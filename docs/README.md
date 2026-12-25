@@ -1,0 +1,17 @@
+# Chaos and Opportunity — Docs
+
+Design documents, technical notes, and playtest records for **Chaos and
+Opportunity** live here and are surfaced in
+[Asset Studio Hub](https://asset-studio.dragonden.stream/?p=worlds-chaos).
+
+## Current References
+
+- [Chaos and Opportunity design thread](https://board.dragonden.stream/t/den-01MANWC0X4A5G01TW1KA7G58JS)
+  (`den-01MANWC0X4A5G01TW1KA7G58JS` on board `rusty-worlds`) — active evolving
+  design covering the premise, asymmetric seats, physical logistics, news &
+  wireless, and simulation LOD.
+- [Rusty Worlds design](https://github.com/FuzzySlipper/rusty-worlds/blob/main/docs/design.md) —
+  shared layer architecture (`time.md`, `actors.md`, `places.md`).
+- [Rusty Engine changes](https://wiki.dragonden.stream/wiki/rusty-engine/changes) —
+  voxel volumes, destruction, crowds, fire, water, smoke, blasts, and weather
+  fronts.

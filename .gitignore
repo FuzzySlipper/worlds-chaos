@@ -1,0 +1,14 @@
+bin/
+obj/
+node_modules/
+local/
+
+# Development sessions of `rusty dev`: logs, records and saves.
+.runtime/
+
+# Local Asset Studio state (SQLite store, concept images, reviews).
+.asset-studio/
+
+# Copied into the UI source by each UI build: Worlds' TypeScript and Engine declarations.
+ui/worlds/
+ui/engine-types/

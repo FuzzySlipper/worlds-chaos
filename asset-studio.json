@@ -1,0 +1,46 @@
+{
+  "schema": "asset-studio/1",
+  "project": "worlds-chaos",
+  "title": "Chaos and Opportunity",
+  "shortTitle": "Chaos & Opportunity",
+  "stores": {
+    "sqlite": ".asset-studio/studio.sqlite3",
+    "conceptImages": ".asset-studio/concept-images"
+  },
+  "feed": {
+    "url": "http://192.168.1.10:8960/feed"
+  },
+  "imggen": {
+    "dir": "authoring/imggen",
+    "examplesDir": ".asset-studio/imggen-examples",
+    "hosts": [
+      { "id": "gpu-lab", "url": "http://192.168.1.20:8188", "role": "inference" },
+      { "id": "den-nimo", "url": "http://192.168.1.23:8188", "role": "both" },
+      { "id": "den-m5", "url": "http://192.168.1.24:8188", "role": "both" }
+    ]
+  },
+  "projectManagement": {
+    "meta": {
+      "description": "First-person sandbox RPG built on Rusty Worlds and Rusty Engine, where asymmetric rival seats play independent strategic games across a destructible open world.",
+      "status": "active",
+      "tags": ["rusty-worlds", "rpg", "sandbox", "voxel", "simulation"],
+      "repoUrl": "https://github.com/FuzzySlipper/worlds-chaos"
+    },
+    "docs": {
+      "enabled": true,
+      "roots": ["docs"],
+      "includeRootMarkdown": true,
+      "writable": true
+    },
+    "tasks": {
+      "enabled": true,
+      "defaultReviewStatus": true
+    },
+    "crew": {
+      "enabled": false,
+      "scope": "worlds-chaos",
+      "board": "rusty-worlds",
+      "thread": "den-01MANWC0X4A5G01TW1KA7G58JS"
+    }
+  }
+}
