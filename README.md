@@ -21,12 +21,15 @@ physical, destructible landscape.
 
 ## Status
 
-Bootstrap hello world in place: a walkable field, sky, single `RustyWorlds.Time.Clock`,
-and UI page wired to pinned Rusty Worlds and Rusty Engine releases. The core
-simulation mechanisms (coarse world simulation, simulation level-of-detail
-handoffs, and strategic board primitives) are being proven in
+Early playable slice on pinned Rusty Worlds and Rusty Engine releases:
+**Redgate** (joined town, joined Granary, and apart Watchhouse behind a usable
+door), open valley outside the west gate, and **Northbank** (a second Guild town
+1.2 km north linked by road signposts with origin rebasing), populated with
+patrolling and interactable residents (`E` to use doors, signposts, and speak)
+on a single `RustyWorlds.Time.Clock`. The coarse-simulation and distant-battle
+handoff machinery is being proven in
 [Rusty Worlds](https://github.com/FuzzySlipper/rusty-worlds) / Crossroads before
-scaling out here.
+building rival seats on top of it here.
 
 ## Relationship to Rusty Worlds and Rusty Engine
 

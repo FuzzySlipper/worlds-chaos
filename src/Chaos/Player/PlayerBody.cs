@@ -60,7 +60,7 @@ internal sealed class PlayerBody : IDisposable
     {
         Bindings = FpsInputBindings.Standard with
         {
-            CrouchKey = KeyboardControl.KeyC, SprintKey = KeyboardControl.None, SprintButton = ControllerButton.None, UseKey = KeyboardControl.None, UseButton = ControllerButton.None,
+            CrouchKey = KeyboardControl.KeyC, SprintKey = KeyboardControl.None, SprintButton = ControllerButton.None,
         },
         PointerLookConfig = FpsInputConfig.Standard.PointerLookConfig with
         {

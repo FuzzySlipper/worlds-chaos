@@ -8,11 +8,11 @@ using RustyWorlds.Time;
 
 namespace Chaos;
 
-/// <summary>A field to walk about in, and one clock.</summary>
-public sealed class ChaosProduct : IEngineProduct, ITimeRules
+/// <summary>Chaos and Opportunity game product: places, residents, one world clock, and first-person play.</summary>
+public sealed class ChaosProduct : IEngineProduct
 {
     private readonly IEngineContext engine;
-    private readonly BoxWorld field;
+    private readonly ChaosWorld world;
     private readonly FpsInput input;
     private readonly PlayerBody player;
     private readonly UiStream stream;
@@ -22,62 +22,93 @@ public sealed class ChaosProduct : IEngineProduct, ITimeRules
 
     public ChaosProduct(ProductCreateContext context) : this(context.Engine) { }
 
-    internal ChaosProduct(IEngineContext engine)
+    internal ChaosProduct(IEngineContext engine, ChaosSave? saved = null, int loadsIn = 1)
     {
         this.engine = engine;
         PlayerTuning tuning = new();
-        field = new BoxWorld(engine,
-        [
-            new(new(0, -.5f, 0), new(80, 1, 80), new(.30f, .42f, .22f, 1)),
-            new(new(3, 1, -8), new(2, 2, 2), new(.55f, .45f, .35f, 1)),
-        ], sky: new DaySky(engine));
+        world = new ChaosWorld(engine, tuning, saved, loadsIn);
         input = new FpsInput(engine, PlayerBody.Reads(tuning, []));
-        player = new PlayerBody(engine, field.Session, tuning, input);
-        player.Place(Vector3.Zero, 0);
-        // The world begins at noon on day 0. Its unit is the second.
-        Clock = new Clock(this, [new Every("noon", 24 * 3600, _ => Days++, 12 * 3600)], 12 * 3600);
+        player = new PlayerBody(engine, world.Session, tuning, input);
+        player.Place(world.PlayerSceneFeet, world.PlayerYawDegrees, onFloor: true, crouched: world.PlayerCrouches);
+        world.BindPlayer(player.MoveOrigin, (feet, yawRadians) => player.Place(feet, yawRadians * 180 / MathF.PI, onFloor: true));
         stream = engine.Ui.OpenStream(new UiStreamRequest("chaos", "chaos.page.v1"));
         page = new UiProjectionPublisher(engine.Ui, stream);
     }
 
-    internal Clock Clock { get; }
+    internal ChaosWorld World => world;
+    internal Clock Clock => world.Clock;
     internal PlayerBody Player => player;
-    internal int Days { get; private set; }
+    internal int Days => world.Days;
 
-    public void Start() => running = true;
+    public void Start()
+    {
+        running = true;
+        engine.GameplayTime.SetRate(world.Play.Rate);
+    }
+
     public void Pause() { running = false; player.ReleaseInput(); }
     public void Resume() { running = true; player.ReleaseInput(); }
-    public void Restart() { player.Place(Vector3.Zero, 0); Start(); }
+
+    public void Restart()
+    {
+        player.Place(world.PlayerSceneFeet, world.PlayerYawDegrees, onFloor: true);
+        Start();
+    }
 
     public ProductUpdateResult Update(ProductUpdate update)
     {
         if (!running || disposed) return ProductUpdateResult.None;
         ProductUpdateFacts facts = update.Facts;
         FpsInputFrame frame = player.ReadInput(update.Input, (float)facts.HostElapsedSeconds);
-        if (frame.JumpPressed) player.Jump();
+        bool held = world.Play.HeldBy is not null;
+        if (!held)
+        {
+            if (frame.JumpPressed) player.Jump();
+            player.Crouch(frame.CrouchHeld);
+            if (frame.UsePressed) world.UsePointed();
+        }
         for (uint i = 0; i < facts.AdmittedStepCount; i++) Step(frame, (float)facts.FixedDeltaSeconds);
+        if (facts.AdmittedStepCount == 0) world.StepCrossings();
+        double rate = world.Play.Rate;
+        if (rate != facts.GameplayRate) engine.GameplayTime.SetRate(rate);
+        world.Look(player.Gaze);
         player.Publish((facts.SimulationStep + facts.AdmittedStepCount) * facts.FixedDeltaSeconds);
-        field.Publish();
-        values.Clear();
-        TimeSpan now = TimeSpan.FromSeconds(Clock.Now);
-        page.Publish(values, values.Object(("worlds", SampleNotice.Write(values)), ("time", values.String($"Day {now.Days}, {now:hh\\:mm\\:ss}"))));
+        world.Publish();
+        PublishUi();
         return ProductUpdateResult.None;
     }
 
     internal void Step(FpsInputFrame frame, float seconds)
     {
-        player.Step(frame, seconds);
-        Clock.Step(seconds);
+        if (world.Play.HeldBy is null)
+        {
+            player.Step(frame, seconds);
+            if (player.Crouched != world.PlayerCrouches) world.ReshapePlayer(player.Size);
+        }
+        world.Step(seconds, player.Feet, player.Looks.YawRadians);
+    }
+
+    private void PublishUi()
+    {
+        values.Clear();
+        TimeSpan now = TimeSpan.FromSeconds(world.Clock.Now);
+        page.Publish(values, values.Object(
+            ("worlds", SampleNotice.Write(values)),
+            ("time", values.String($"Day {now.Days}, {now:hh\\:mm\\:ss}")),
+            ("place", values.String(world.CurrentPlaceSummary)),
+            ("notice", values.String(world.LastNotice)),
+            ("prompt", values.String(world.Prompt))));
     }
 
     public void Shutdown() => Dispose();
+
     public void Dispose()
     {
         if (disposed) return;
         disposed = true;
         player.Dispose();
         input.Dispose();
-        field.Dispose();
+        world.Dispose();
         stream.Dispose();
     }
 }
