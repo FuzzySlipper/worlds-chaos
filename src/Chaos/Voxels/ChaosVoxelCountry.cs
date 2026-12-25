@@ -32,6 +32,9 @@ internal readonly record struct ChaosCountryReadout(
     int RecordedEdits,
     ChaosGrassMode GrassMode,
     ChaosTreeMode TreeMode,
+    ChaosWeatherPreset Weather,
+    bool MaxGraphics,
+    bool PostEnabled,
     int TreesTilesCommitted,
     long TreesCommitted,
     double LastStreamMs,
@@ -51,9 +54,6 @@ internal sealed class ChaosVoxelCountry : IDisposable
     /// <summary>Origin rebase step aligned to Ring 2's 64 m chunk width (also exact multiples of Ring 1's 16 m and Ring 0's 4 m).</summary>
     internal const long RebaseQuantum = 64;
     internal const double RebaseThresholdMetres = 192;
-
-    private const ulong SkyLightId = 5002;
-    private const float FogSeesMetres = 950f;
 
     internal static readonly ChaosVoxelRingSpec NearSpec = new(
         Name: "near",
@@ -101,14 +101,14 @@ internal sealed class ChaosVoxelCountry : IDisposable
     private readonly ChaosVoxelRing mid;
     private readonly ChaosVoxelRing far;
     private readonly ChaosGrassSystem grass;
-    private readonly DaySky sky;
-    private readonly Light hemisphere;
-    private readonly RendererSettingsRequest previousRendererSettings;
+    private readonly ChaosAtmosphere atmosphere;
+    private readonly ChaosSite coastSite;
+    private readonly float coastYawDegrees;
     private readonly bool includeTrees;
 
     private ChaosCubeTrees? trees;
     private ChaosGrassMode grassMode = ChaosGrassMode.None;
-    private ChaosTreeMode treeMode = ChaosTreeMode.Cubes;
+    private ChaosTreeMode treeMode = ChaosTreeMode.HybridSprites;
     private long originX;
     private long originZ;
     private int originRebases;
@@ -121,55 +121,34 @@ internal sealed class ChaosVoxelCountry : IDisposable
         this.includeTrees = includeTrees;
 
         land = ChaosLand.Generate(seed);
+        (coastSite, coastYawDegrees) = FindScenicCoast(land);
         palette = new ChaosVoxelPalette(engine);
-
-        previousRendererSettings = engine.RendererSettings.Read().Requested;
-        engine.RendererSettings.Set(previousRendererSettings with
-        {
-            Antialiasing = Antialiasing.Temporal,
-            AmbientOcclusion = AmbientOcclusionMode.ScreenSpace,
-            AmbientOcclusionStrength = 0.9f,
-            AmbientOcclusionRadius = 0.55f,
-            OcclusionCulling = true,
-            SteadySunShadows = true,
-            SmallestCube = 2,
-        });
 
         near = new ChaosVoxelRing(engine, jobs, land, palette, NearSpec);
         mid = new ChaosVoxelRing(engine, jobs, land, palette, MidSpec);
         far = new ChaosVoxelRing(engine, jobs, land, palette, FarSpec);
         grass = new ChaosGrassSystem(engine, near.Presentation, mid.Presentation);
-
-        sky = new DaySky(engine, sees: FogSeesMetres);
-        hemisphere = engine.Graphics.CreateLight(new LightRequest(
-            SkyLightId, false, 0,
-            LightDescriptor.Hemisphere(
-                ChaosVoxelPalette.Linear(0x8EB6E8),
-                ChaosVoxelPalette.Linear(0x4E5434),
-                0.55f)));
-
-        engine.CameraView.SetToneMapping(new ToneMappingRequest(ToneMappingOperator.AcesFilmic, 1.12f));
-        engine.CameraView.SetBloom(new BloomRequest(1.65f, 0.08f));
-        engine.CameraView.SetClouds(new CloudsRequest(0.38f, new Vector2(4f, 2f), 680f, 440f, Vector3.One) with
-        {
-            PixelMetres = 16f,
-            ShadeSteps = 6,
-        });
+        atmosphere = new ChaosAtmosphere(engine, near.Session, seed, land.SeaLevel);
 
         long started = Stopwatch.GetTimestamp();
         ChaosSite start = land.Redgate;
         ApplyOrigin(QuantizeOrigin(start.X), QuantizeOrigin(start.Z), countAsRebase: false);
         FillAll(start.X, start.Z);
-        SetGrassMode(ChaosGrassMode.CubeFlora, LocalFromWorld(start.X, start.Elevation, start.Z));
+        Vector3 startLocal = LocalFromWorld(start.X, start.Elevation, start.Z);
+        SetGrassMode(ChaosGrassMode.DaggerFlora, startLocal);
+        atmosphere.FollowViewer(startLocal, originX, originZ, forceRebake: true);
         InitialFillMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
     }
 
     internal ChaosLand Land => land;
+    internal ChaosSite CoastSite => coastSite;
+    internal float CoastYawDegrees => coastYawDegrees;
     internal SpatialSession CollisionSession => near.Session;
     internal ChaosVoxelPalette Palette => palette;
     internal ChaosVoxelRing NearRing => near;
     internal ChaosVoxelRing MidRing => mid;
     internal ChaosVoxelRing FarRing => far;
+    internal ChaosAtmosphere Atmosphere => atmosphere;
     internal long OriginX => originX;
     internal long OriginZ => originZ;
     internal int OriginRebases => originRebases;
@@ -178,10 +157,23 @@ internal sealed class ChaosVoxelCountry : IDisposable
     internal bool AllSettled => near.Settled && mid.Settled && far.Settled;
     internal ChaosGrassMode GrassMode => grassMode;
     internal ChaosTreeMode TreeMode => treeMode;
+    internal ChaosWeatherPreset Weather => atmosphere.Preset;
+    internal bool MaxGraphics => atmosphere.MaxGraphics;
+    internal bool PostEnabled => atmosphere.PostEnabled;
     internal double TreeGrowMs => trees?.GrowMilliseconds ?? 0;
     internal double TreeCubeMeshMs => trees?.CubeMeshMilliseconds ?? 0;
     internal double TreeHybridMeshMs => trees?.HybridMeshMilliseconds ?? 0;
     internal int TreeHybridAvgTris => trees?.HybridAvgTriangles ?? 0;
+
+    internal void SetWeather(ChaosWeatherPreset preset) => atmosphere.SetPreset(preset);
+
+    internal void SetMaxGraphics(bool enabled, Vector3 localViewer)
+    {
+        atmosphere.SetMaxGraphics(enabled);
+        atmosphere.FollowViewer(localViewer, originX, originZ, forceRebake: true);
+    }
+
+    internal void SetPostEnabled(bool enabled) => atmosphere.SetPostEnabled(enabled);
 
     /// <summary>Switches between None, real small-cube Voxels, CubeFlora scatter, and DaggerFlora scatter live.</summary>
     internal void SetGrassMode(ChaosGrassMode next, Vector3 localViewer)
@@ -246,6 +238,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
 
         if (includeTrees && trees is null) AttachCamera(null);
         trees?.Step();
+        atmosphere.FollowViewer(localViewer, originX, originZ, forceRebake: rebased);
 
         lastStreamMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         return rebased;
@@ -270,7 +263,9 @@ internal sealed class ChaosVoxelCountry : IDisposable
         FillAll(worldX, worldZ);
         trees?.Step();
         double surface = ChaosVoxelPitch.Snap(land.HeightAt(worldX, worldZ), ChaosVoxelPitch.Medium);
-        return LocalFromWorld(worldX, surface, worldZ);
+        Vector3 local = LocalFromWorld(worldX, surface, worldZ);
+        atmosphere.FollowViewer(local, originX, originZ, forceRebake: true);
+        return local;
     }
 
     /// <summary>
@@ -379,6 +374,9 @@ internal sealed class ChaosVoxelCountry : IDisposable
             RecordedEdits: near.RecordedEditCount,
             GrassMode: grassMode,
             TreeMode: treeMode,
+            Weather: atmosphere.Preset,
+            MaxGraphics: atmosphere.MaxGraphics,
+            PostEnabled: atmosphere.PostEnabled,
             TreesTilesCommitted: trees?.TilesCommitted ?? 0,
             TreesCommitted: trees?.TreesCommitted ?? 0,
             LastStreamMs: lastStreamMs,
@@ -391,13 +389,50 @@ internal sealed class ChaosVoxelCountry : IDisposable
         disposed = true;
         trees?.Dispose();
         grass.Dispose();
+        atmosphere.Dispose();
         far.Dispose();
         mid.Dispose();
         near.Dispose();
-        engine.RendererSettings.Set(previousRendererSettings);
-        hemisphere.Dispose();
-        sky.Dispose();
         palette.Dispose();
+    }
+
+    /// <summary>Scans the generated country for an open sandy/cliff shoreline right next to open sea water, facing out to sea.</summary>
+    private static (ChaosSite Site, float YawDegrees) FindScenicCoast(ChaosLand land)
+    {
+        double bestX = land.Redgate.X, bestZ = land.Redgate.Z, bestElev = land.Redgate.Elevation;
+        float bestYaw = 0f;
+        double bestScore = double.NegativeInfinity;
+        for (int z = -3400; z <= 3400; z += 48)
+        for (int x = -3400; x <= 3400; x += 48)
+        {
+            ChaosColumn c = land.ColumnAt(x, z);
+            if (!c.IsDryLand || c.SurfaceY < land.SeaLevel + 1.0 || c.SurfaceY > land.SeaLevel + 9.0) continue;
+            // Prefer open beach/headland where the immediate shoreline drops straight into open sea.
+            Vector2 seaDir = Vector2.Zero;
+            int seaHits = 0;
+            ReadOnlySpan<(int dx, int dz)> probes = [(32, 0), (-32, 0), (0, 32), (0, -32), (64, 64), (-64, 64), (64, -64), (-64, -64)];
+            foreach ((int dx, int dz) in probes)
+            {
+                if (land.ColumnAt(x + dx, z + dz).WaterKind == ChaosWaterKind.Sea)
+                {
+                    seaDir += Vector2.Normalize(new Vector2(dx, dz));
+                    seaHits++;
+                }
+            }
+            if (seaHits < 3 || seaDir.LengthSquared() < 0.25f) continue;
+            double openBonus = c.TopMaterial == ChaosTerrainMaterial.Sand ? 12.0 : 0.0;
+            double score = seaHits * 8.0 + openBonus - Math.Abs(c.SurfaceY - (land.SeaLevel + 3.2));
+            if (score > bestScore)
+            {
+                bestScore = score;
+                bestX = x;
+                bestZ = z;
+                bestElev = ChaosVoxelPitch.Snap(c.SurfaceY, ChaosVoxelPitch.Medium);
+                // Yaw 0 looks along -Z, yaw +90 looks along +X.
+                bestYaw = MathF.Atan2(seaDir.X, -seaDir.Y) * (180f / MathF.PI);
+            }
+        }
+        return (new ChaosSite("coast", "Coast Headland", ChaosSiteKind.Outpost, 0, bestX, bestZ, bestElev, 1.0), bestYaw);
     }
 
     private bool MaybeRebase(double worldX, double worldZ, Action<Vector3>? onRebase)

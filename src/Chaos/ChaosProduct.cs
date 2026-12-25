@@ -170,12 +170,12 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return result;
     }
 
-    internal void JumpToSite(ChaosSite site)
+    internal void JumpToSite(ChaosSite site, float yawDegrees = 0f)
     {
         if (mode != ChaosMode.Country || country is null) return;
         Vector3 feet = country.JumpTo(site, ShiftLocalViewer);
         flying = false;
-        player.Place(feet, yawDegrees: 0, onFloor: true);
+        player.Place(feet, yawDegrees, onFloor: true);
         flyEyes = player.Eyes;
         countryNotice = $"Jumped to {site.Name} ({site.X:0} m, {site.Z:0} m, elev {site.Elevation:0.0} m).";
     }
@@ -214,7 +214,50 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             + FormattableString.Invariant(
             $"near={r.Near.EngineChunks}ch/{r.Near.SolidVoxels}v mid={r.Mid.EngineChunks}ch/{r.Mid.SolidVoxels}v far={r.Far.EngineChunks}ch/{r.Far.SolidVoxels}v ")
             + FormattableString.Invariant(
-            $"edits={r.RecordedEdits} grass={r.GrassMode} trees={r.TreeMode}:{r.TreesCommitted}({r.TreesTilesCommitted}t) flying={flying} streamMs={r.LastStreamMs:0.0} fillMs={r.InitialFillMs:0.0}");
+            $"edits={r.RecordedEdits} grass={r.GrassMode} trees={r.TreeMode}:{r.TreesCommitted}({r.TreesTilesCommitted}t) weather={r.Weather} gfx={(r.MaxGraphics ? "max" : "classic")} post={r.PostEnabled} flying={flying} streamMs={r.LastStreamMs:0.0} fillMs={r.InitialFillMs:0.0}");
+    }
+
+    [DebugCommand("chaos.weather", Description = "Switches atmosphere & weather preset: golden, noon, misty, or storm.")]
+    public string SetWeather(string name)
+    {
+        if (mode != ChaosMode.Country || country is null) return "Switch to 'country' mode first.";
+        ChaosWeatherPreset? parsed = name.ToLowerInvariant() switch
+        {
+            "golden" or "sunset" or "dusk" => ChaosWeatherPreset.Golden,
+            "noon" or "clear" or "day" => ChaosWeatherPreset.Noon,
+            "misty" or "mist" or "fog" or "morning" => ChaosWeatherPreset.Misty,
+            "storm" or "rain" or "squall" => ChaosWeatherPreset.Storm,
+            _ => null,
+        };
+        if (parsed is null) return $"Unknown weather '{name}'. Use: golden, noon, misty, storm.";
+        country.SetWeather(parsed.Value);
+        countryNotice = $"Weather preset: {parsed.Value}";
+        PublishUi();
+        return Inspect();
+    }
+
+    [DebugCommand("chaos.graphics", Description = "Toggles graphics preset: max (RT, volumetrics, GI, ocean, reflections) or classic.")]
+    public string SetGraphics(string preset)
+    {
+        if (mode != ChaosMode.Country || country is null) return "Switch to 'country' mode first.";
+        bool max;
+        if (preset.Equals("max", StringComparison.OrdinalIgnoreCase) || preset.Equals("11", StringComparison.OrdinalIgnoreCase)) max = true;
+        else if (preset.Equals("classic", StringComparison.OrdinalIgnoreCase) || preset.Equals("crisp", StringComparison.OrdinalIgnoreCase)) max = false;
+        else return $"Unknown graphics preset '{preset}'. Use: max or classic.";
+        country.SetMaxGraphics(max, flying ? flyEyes : player.Feet);
+        countryNotice = max ? "Graphics: MAX (RT, Volumetrics, GI, Ocean, Reflections)" : "Graphics: Classic crisp";
+        PublishUi();
+        return Inspect();
+    }
+
+    [DebugCommand("chaos.post", Description = "Toggles custom filmic atmosphere post-process image effect (true/false).")]
+    public string SetPost(bool on)
+    {
+        if (mode != ChaosMode.Country || country is null) return "Switch to 'country' mode first.";
+        country.SetPostEnabled(on);
+        countryNotice = $"Post-process grade: {(on ? "ON" : "OFF")}";
+        PublishUi();
+        return Inspect();
     }
 
     [DebugCommand("chaos.grass", Description = "Switches grass mode: none, voxels (real 12.5 cm cubes), cube-flora (6.25 cm fake cube scatter), or dagger-flora (perturbed voxel blades + dagger tufts).")]
@@ -278,10 +321,16 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return Inspect();
     }
 
-    [DebugCommand("chaos.goto", Description = "Jumps to a named country site (redgate, northbank, millford, stonebridge, ashvale, highwatch).")]
+    [DebugCommand("chaos.goto", Description = "Jumps to a named country site (redgate, northbank, millford, stonebridge, ashvale, highwatch, coast).")]
     public string GoTo(string siteName)
     {
         if (mode != ChaosMode.Country || country is null) return "Switch to 'country' mode first.";
+        if (siteName.Equals("coast", StringComparison.OrdinalIgnoreCase))
+        {
+            JumpToSite(country.CoastSite, country.CoastYawDegrees);
+            PublishUi();
+            return Inspect();
+        }
         foreach (ChaosSite site in country.Land.Sites)
         {
             if (site.Id.Equals(siteName, StringComparison.OrdinalIgnoreCase) || site.Name.Equals(siteName, StringComparison.OrdinalIgnoreCase))
@@ -291,7 +340,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 return Inspect();
             }
         }
-        return $"Unknown site '{siteName}'. Sites: {string.Join(", ", country.Land.Sites.Select(s => s.Name))}.";
+        return $"Unknown site '{siteName}'. Sites: {string.Join(", ", country.Land.Sites.Select(s => s.Name))}, Coast.";
     }
 
     [DebugCommand("chaos.fly", Description = "Toggles flight in country mode (true/false).")]
@@ -397,6 +446,30 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             country.SetTreeMode(next);
             countryNotice = $"Tree mode: {next}";
         }
+        if (keys.Pressed(KeyboardControl.KeyV))
+        {
+            ChaosWeatherPreset next = country!.Weather switch
+            {
+                ChaosWeatherPreset.Golden => ChaosWeatherPreset.Noon,
+                ChaosWeatherPreset.Noon => ChaosWeatherPreset.Misty,
+                ChaosWeatherPreset.Misty => ChaosWeatherPreset.Storm,
+                _ => ChaosWeatherPreset.Golden,
+            };
+            country.SetWeather(next);
+            countryNotice = $"Weather: {next}";
+        }
+        if (keys.Pressed(KeyboardControl.KeyP))
+        {
+            bool next = !country!.PostEnabled;
+            country.SetPostEnabled(next);
+            countryNotice = $"Post-process grade: {(next ? "ON" : "OFF")}";
+        }
+        if (keys.Pressed(KeyboardControl.KeyM))
+        {
+            bool next = !country!.MaxGraphics;
+            country.SetMaxGraphics(next, flying ? flyEyes : player.Feet);
+            countryNotice = next ? "Graphics: MAX (11/11)" : "Graphics: Classic crisp";
+        }
 
         IReadOnlyList<ChaosSite> sites = country!.Land.Sites;
         if (keys.Pressed(KeyboardControl.Digit1) && sites.Count > 0) JumpToSite(sites[0]);
@@ -405,6 +478,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (keys.Pressed(KeyboardControl.Digit4) && sites.Count > 3) JumpToSite(sites[3]);
         if (keys.Pressed(KeyboardControl.Digit5) && sites.Count > 4) JumpToSite(sites[4]);
         if (keys.Pressed(KeyboardControl.Digit6) && sites.Count > 5) JumpToSite(sites[5]);
+        if (keys.Pressed(KeyboardControl.Digit7)) JumpToSite(country.CoastSite, country.CoastYawDegrees);
 
         if (!flying)
         {
@@ -474,7 +548,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         string rings = FormattableString.Invariant(
             $"Cubes: 12.5cm {r.Near.EngineChunks}ch ({r.Near.SolidVoxels:N0}) · 50cm {r.Mid.EngineChunks}ch ({r.Mid.SolidVoxels:N0}) · 2m {r.Far.EngineChunks}ch ({r.Far.SolidVoxels:N0})");
         string worldLine = FormattableString.Invariant(
-            $"World ({r.WorldX:0}, {r.WorldZ:0}) m · Origin ({r.OriginX}, {r.OriginZ}) [rebases: {r.OriginRebases}] · Grass: {r.GrassMode} · Trees: {r.TreeMode} ({r.TreesCommitted}) · Edits: {r.RecordedEdits}");
+            $"World ({r.WorldX:0}, {r.WorldZ:0}) m · Weather: {r.Weather} · Gfx: {(r.MaxGraphics ? "MAX" : "Classic")} · Grass: {r.GrassMode} · Trees: {r.TreeMode} ({r.TreesCommitted})");
 
         page.Publish(values, values.Object(
             ("worlds", SampleNotice.Write(values)),
@@ -484,6 +558,6 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             ("convoy", values.String(worldLine)),
             ("notice", values.String(countryNotice)),
             ("prompt", values.String("")),
-            ("controls", values.String("WASD move · F fly (Shift fast) · G grass mode · T tree mode · B blast · 1-6 sites · F2 town"))));
+            ("controls", values.String("WASD move · F fly · V weather · M max/classic gfx · P post-FX · G grass · T trees · B blast · 1-7 sites/coast · F2 town"))));
     }
 }

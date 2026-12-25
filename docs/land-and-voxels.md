@@ -81,6 +81,30 @@ destructible resolution, `ChaosVoxelCountry` runs three concentric
 | `cube-flora` | `hybrid` | **28.6** | 5.83 ms | 2.39 ms | 6.93 ms |
 | `dagger-flora` | `hybrid` | **39.4** | 5.37 ms | 2.11 ms | 7.10 ms |
 
+## Full Engine Graphics Suite ("Cranked to 11", `ChaosAtmosphere`)
+
+`ChaosVoxelCountry` defaults to **`DaggerFlora` grass** + **`HybridSprites` trees** (upgraded with outward-facing domed leaf facets + grazing-angle Bayer dissolve in `content/shaders/foliage-cards.wgsl` so edge-on slivers vanish without billboard spinning) and turns on every major Rusty Engine visual system so Patch can evaluate them and later dial back or crunchify individual effects:
+
+- **Hardware Ray Tracing** (`Chaos.csproj` manifest + `RendererSettings`): `RayTracedShadows`, `RayTracedDirectLight`, and `RayTracedReflections` (active on ray-query GPUs such as RX 9070 XT).
+- **Volumetrics & Atmosphere**: `VolumetricCloudsQuality.High` (3D raymarched cumulus), `VolumetricFogQuality.High` (crepuscular sunlit forest god-rays), blended `noon.png`/`sunset.png` sky dome, `SetAutoExposure`, `SetBloom`, and 4 live weather presets (`V` / `chaos.weather golden|noon|misty|storm`) including storm precipitation streaks and gleaming surface wetness (`SetWetness`).
+- **Real 3D Ocean & Reflective River Water**: `engine.Ocean` (`OceanWater.Temperate`, bound to Ring 0's `SpatialSession` at `SeaLevel` so waves rebase automatically) paired with animated `MaterialWater` (`foam.png` + `ripples.png`) on inland rivers & lakes and `ScreenReflectionsQuality.High`.
+- **Multi-Bounce Indirect GI**: 3-bounce `IndirectLightRequest` probe volume following the viewer in 16 m strides.
+- **Live Wind**: `CameraView.SetWind` drives both `DaggerFlora` meadow ripples and `HybridSprites` leaf flutter (with gentle trunk sway).
+- **Custom Post-Process (`content/shaders/atmosphere-grade.wgsl`)**: filmic warm/cool split-tone grade, non-sky micro-contrast, and soft vignette (`P` / `chaos.post true|false`).
+
+### Measured 11/11 GPU Pass Breakdown (1280×720, AMD RX 9070 XT)
+
+| Pass | Non-RT Volumetrics+Ocean | Full Hardware RT (`11/11`) | Notes |
+|---|---:|---:|---|
+| `world` | 3.10 ms | 2.27–4.81 ms | 3 concentric rings + scatter + hybrid trees |
+| `shadows` / `ray-direct` | 1.76–1.92 ms | 0.44–5.39 ms (`ray-direct`) | RT direct light replaces shadow maps |
+| `ray-blas` + `ray-scene` | — | ~30.9 ms (on rebuild) + 0.63 ms | Dominant RT cost when streaming chunks |
+| `clouds` + `cloudscape` | 0.53 ms | 0.56–0.64 ms | High volumetric 3D cumulus |
+| `volumetric-fog` | 0.24 ms | 0.37–1.07 ms | Forest god-rays / crepuscular shafts |
+| `ocean-waves` + `surface` + `rays` | 0.19 ms | 0.78–1.45 ms | Rolling 3D sea + ray-traced reflections |
+| `precipitation` (Storm) | 0.06 ms | 0.06 ms | 36,000 rain streaks |
+| `image-effect` | 0.02 ms | 0.01–0.02 ms | `atmosphere-grade.wgsl` |
+
 ## Controls & Debug Commands
 
 Launching via `rusty dev --live-debug` opens directly in **country mode** on
@@ -88,9 +112,13 @@ Redgate's 12.5 cm cobblestone plateau:
 
 - `WASD` / `Space` / `C`: walk, jump, crouch on 12.5 cm small cubes
 - `F`: toggle free flight (`32 m/s`, hold `Shift` for `96 m/s`)
+- `V`: cycle weather (`Golden` → `Noon` → `Misty` → `Storm`)
+- `M`: toggle graphics preset (`MAX 11/11` ↔ `Classic crisp`)
+- `P`: toggle custom filmic post-process image effect
 - `G`: cycle grass mode (`None` → `Voxels` → `CubeFlora` → `DaggerFlora`)
 - `T`: toggle tree mode (`Cubes` ↔ `HybridSprites`)
 - `B`: blast a stratified crater at the crosshair
 - `1`–`6`: jump between Redgate, Northbank, Millford, Stonebridge, Ashvale, and Highwatch
+- `7`: jump to the scenic **Coast Headland** overlooking the 3D ocean
 - `F2`: toggle between **country mode** (small-cube terrain) and **town mode** (Redgate interiors + Northbank grain convoy)
-- Live debug commands: `chaos.inspect`, `chaos.mode country|town`, `chaos.grass <none|voxels|cube-flora|dagger-flora>`, `chaos.trees <cubes|hybrid>`, `chaos.goto <site>`, `chaos.fly true|false`, `chaos.blast [radius]`, `chaos.view <x> <z> <height> <yaw> <pitch>`
+- Live debug commands: `chaos.inspect`, `chaos.mode country|town`, `chaos.weather golden|noon|misty|storm`, `chaos.graphics max|classic`, `chaos.post true|false`, `chaos.grass none|voxels|cube-flora|dagger-flora`, `chaos.trees cubes|hybrid`, `chaos.goto <site|coast>`, `chaos.fly true|false`, `chaos.blast [radius]`, `chaos.view <x> <z> <height> <yaw> <pitch>`

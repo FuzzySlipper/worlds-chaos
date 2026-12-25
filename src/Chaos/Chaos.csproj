@@ -7,6 +7,9 @@
     <RustyEngineProductContentRoot>$(Root)/content</RustyEngineProductContentRoot>
     <RustyEngineProductDefaultWorldLights>disabled</RustyEngineProductDefaultWorldLights>
     <RustyEngineProductSceneShadows>enabled</RustyEngineProductSceneShadows>
+    <RustyEngineProductRayTracedShadows>enabled</RustyEngineProductRayTracedShadows>
+    <RustyEngineProductRayTracedDirectLight>enabled</RustyEngineProductRayTracedDirectLight>
+    <RustyEngineProductRayTracedReflections>enabled</RustyEngineProductRayTracedReflections>
     <RustyEngineProductUiProjectionStream>chaos</RustyEngineProductUiProjectionStream>
     <RustyEngineProductUiProjectionContract>chaos.page.v1</RustyEngineProductUiProjectionContract>
     <RustyEngineProductUiSourceRoot>$(Root)/ui</RustyEngineProductUiSourceRoot>

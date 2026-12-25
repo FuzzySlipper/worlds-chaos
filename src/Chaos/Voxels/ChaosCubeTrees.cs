@@ -194,21 +194,41 @@ internal sealed class ChaosCubeTrees : IDisposable
             tex = null;
         }
 
+        RenderResource? cardShader = null;
+        try
+        {
+            cardShader = Keep(eng.Graphics.OpenResource(new RenderResourceRequest("shaders/foliage-cards.wgsl")).Handle);
+        }
+        catch
+        {
+            cardShader = null;
+        }
+
         MaterialRequest req = tex is not null
-            ? new MaterialRequest(new Color(1, 1, 1, 1), new RenderResourceReference(tex), 0.86f, new Color(1, 1, 1, 1), Vector3.Zero, 0, true) with
+            ? new MaterialRequest(new Color(1, 1, 1, 1), new RenderResourceReference(tex), 0.84f, new Color(1, 1, 1, 1), Vector3.Zero, 0, true) with
             {
                 AlphaMode = MaterialAlphaMode.Mask,
                 AlphaCutoff = 0.50f,
                 WindBend = 0.011f,
-                WindFlutter = 0.09f,
+                WindFlutter = 0.16f,
                 WindBow = 1.6f,
             }
-            : new MaterialRequest(fallbackColor, default, 0.88f, new Color(1, 1, 1, 1), Vector3.Zero, 0, true) with
+            : new MaterialRequest(fallbackColor, default, 0.86f, new Color(1, 1, 1, 1), Vector3.Zero, 0, true) with
             {
                 WindBend = 0.011f,
-                WindFlutter = 0.06f,
+                WindFlutter = 0.12f,
                 WindBow = 1.6f,
             };
+
+        if (cardShader is not null && tex is not null)
+        {
+            req = req with
+            {
+                // Dissolve grazing edge-on cards (|N·V| in 0.24..0.50) via 4x4 Bayer dither so thin slices vanish.
+                Shader = new MaterialShader(cardShader, new Vector4(0.24f, 0.50f, 64f, 0f)),
+            };
+        }
+
         return Keep(eng.Graphics.CreateMaterial(req));
     }
 
@@ -390,52 +410,67 @@ internal sealed class ChaosCubeTrees : IDisposable
     {
         Random rng = new((int)bp.Seed + 4109);
         Vector3 crownCenter = bp.CrownCenterMetres;
-        int cardsPerClump = simplified ? 2 : 4;
+
+        // Domed outward-facing tangential leaf facets around each branch clump (like overlapping bush shingles)
+        // paired with grazing-angle Bayer dissolve in foliage-cards.wgsl so paper-thin edge slices never show.
+        Vector3[] domeDirs = simplified
+            ? [Vector3.Normalize(new(1, 0.55f, 0)), Vector3.Normalize(new(-0.5f, 0.55f, 0.866f)), Vector3.Normalize(new(-0.5f, 0.55f, -0.866f))]
+            : [
+                Vector3.Normalize(new(1.0f, 0.35f, 0.1f)),
+                Vector3.Normalize(new(-0.5f, 0.35f, 0.866f)),
+                Vector3.Normalize(new(-0.5f, 0.35f, -0.866f)),
+                Vector3.Normalize(new(0.25f, 0.85f, 0.45f)),
+                Vector3.Normalize(new(-0.35f, 0.85f, -0.35f)),
+                Vector3.Normalize(new(0.1f, -0.65f, 0.75f)),
+            ];
 
         foreach (CanopyClump clump in bp.Clumps)
         {
             Vector3 c = clump.CenterMetres;
-            float r = clump.RadiusMetres * 1.18f;
-            Vector3 fromCrown = c - crownCenter;
-            Vector3 sphereNormal = fromCrown.LengthSquared() > 1e-4f
-                ? Vector3.Normalize(fromCrown + Vector3.UnitY * 0.55f)
-                : Vector3.UnitY;
+            float r = clump.RadiusMetres * 1.12f;
+            float spin = (float)(rng.NextDouble() * Math.Tau);
+            Quaternion spinQ = Quaternion.CreateFromAxisAngle(Vector3.UnitY, spin);
 
-            // Sunlit top vs shaded interior leaf tint (matches VGA layered crown shading).
-            float sunFactor = Math.Clamp(0.55f + 0.45f * Vector3.Dot(sphereNormal, Vector3.UnitY), 0.35f, 1.0f);
-            Color tint = new(
-                0.76f + 0.32f * sunFactor,
-                0.80f + 0.28f * sunFactor,
-                0.72f + 0.22f * sunFactor,
-                1f);
-
-            // Place intersecting angled leaf-cluster cards around the branch tip so the crown reads volumetric from every angle.
-            for (int k = 0; k < cardsPerClump; k++)
+            foreach (Vector3 rawDir in domeDirs)
             {
-                float yaw = k * (MathF.PI / cardsPerClump) + (float)(rng.NextDouble() * 0.45);
-                float tilt = k == cardsPerClump - 1 && !simplified
-                    ? 1.12f // Nearly horizontal upper leaf cap to close the crown from aerial views!
-                    : (float)((rng.NextDouble() - 0.5) * 0.65);
+                Vector3 dir = Vector3.Normalize(Vector3.Transform(rawDir, spinQ));
+                Vector3 facetCenter = c + dir * (r * 0.36f);
+                Vector3 fromCrown = facetCenter - crownCenter;
+                Vector3 sphereNormal = fromCrown.LengthSquared() > 1e-4f
+                    ? Vector3.Normalize(fromCrown + Vector3.UnitY * 0.60f)
+                    : Vector3.UnitY;
 
-                Quaternion rot = Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw)
-                    * Quaternion.CreateFromAxisAngle(Vector3.UnitX, tilt);
-                Vector3 right = Vector3.Transform(Vector3.UnitX, rot) * r;
-                Vector3 up = Vector3.Transform(Vector3.UnitY, rot) * (r * 0.92f);
-                Vector3 jitter = new(
-                    (float)(rng.NextDouble() - 0.5) * r * 0.28f,
-                    (float)(rng.NextDouble() - 0.5) * r * 0.20f,
-                    (float)(rng.NextDouble() - 0.5) * r * 0.28f);
-                Vector3 mid = c + jitter;
+                // Build a tangent frame perpendicular to `dir` (facing outward from the leafy clump).
+                Vector3 refUp = MathF.Abs(dir.Y) > 0.92f ? Vector3.UnitX : Vector3.UnitY;
+                Vector3 right = Vector3.Normalize(Vector3.Cross(refUp, dir));
+                Vector3 up = Vector3.Cross(dir, right);
+                float cardScale = r * (0.86f + (float)rng.NextDouble() * 0.24f);
+                Vector3 rVec = right * cardScale;
+                Vector3 uVec = up * (cardScale * 0.92f);
 
+                float sunFactor = Math.Clamp(0.50f + 0.50f * Vector3.Dot(sphereNormal, Vector3.UnitY), 0.30f, 1.0f);
+                Color botC = new(0.62f + 0.28f * sunFactor, 0.66f + 0.26f * sunFactor, 0.60f + 0.20f * sunFactor, 0.65f);
+                Color topC = new(0.82f + 0.30f * sunFactor, 0.86f + 0.28f * sunFactor, 0.74f + 0.22f * sunFactor, 1.0f);
+
+                // Slightly domed 4-quad tent (center pulled outward by 0.22*r) so facets never read as dead-flat boards!
+                Vector3 peak = facetCenter + dir * (cardScale * 0.24f);
                 uint f = (uint)pos.Count;
-                pos.AddRange([mid - right - up, mid + right - up, mid + right + up, mid - right + up]);
-                norm.AddRange([sphereNormal, sphereNormal, sphereNormal, sphereNormal]);
-                uv.AddRange([new Vector2(0, 1), new Vector2(1, 1), new Vector2(1, 0), new Vector2(0, 0)]);
-                // Slightly brighter top vertices on each card for crisp sunlit crown edges.
-                Color botC = new(tint.R * 0.78f, tint.G * 0.80f, tint.B * 0.78f, 0.55f);
-                Color topC = new(MathF.Min(1.15f, tint.R * 1.06f), MathF.Min(1.15f, tint.G * 1.06f), tint.B, 1.0f);
-                col.AddRange([botC, botC, topC, topC]);
-                idx.AddRange([f, f + 1, f + 2, f, f + 2, f + 3]);
+                pos.AddRange([
+                    facetCenter - rVec - uVec,
+                    facetCenter + rVec - uVec,
+                    facetCenter + rVec + uVec,
+                    facetCenter - rVec + uVec,
+                    peak,
+                ]);
+                norm.AddRange([sphereNormal, sphereNormal, sphereNormal, sphereNormal, sphereNormal]);
+                uv.AddRange([new Vector2(0, 1), new Vector2(1, 1), new Vector2(1, 0), new Vector2(0, 0), new Vector2(0.5f, 0.5f)]);
+                col.AddRange([botC, botC, topC, topC, topC]);
+                idx.AddRange([
+                    f + 0, f + 1, f + 4,
+                    f + 1, f + 2, f + 4,
+                    f + 2, f + 3, f + 4,
+                    f + 3, f + 0, f + 4,
+                ]);
             }
         }
     }

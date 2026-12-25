@@ -452,7 +452,10 @@ internal sealed class ChaosVoxelRing : IDisposable
                 }
 
                 int topY = TopVoxelIndex(surfaceY + spec.YBiasMetres, voxelSize);
-                int waterY = c00.IsUnderWater ? TopVoxelIndex(c00.WaterY + spec.YBiasMetres, voxelSize) : int.MinValue;
+                // Real 3D engine.Ocean renders open sea waves at SeaLevel; keep voxel water only for inland rivers & lakes.
+                int waterY = (c00.IsUnderWater && c00.WaterKind != ChaosWaterKind.Sea)
+                    ? TopVoxelIndex(c00.WaterY + spec.YBiasMetres, voxelSize)
+                    : int.MinValue;
 
                 int idx = row + lx;
                 topVoxels[idx] = topY;

@@ -207,6 +207,17 @@ public sealed class VoxelTerrainTests
             string cubeTreesOut = game.SetTrees("cubes");
             Assert.Contains("trees=Cubes:", cubeTreesOut);
             Assert.Equal(ChaosTreeMode.Cubes, country.TreeMode);
+
+            // Verify all weather presets, graphics toggle (max <-> classic), post-FX toggle, and coastal jump work cleanly.
+            Assert.Contains("weather=Noon", game.SetWeather("noon"));
+            Assert.Contains("weather=Misty", game.SetWeather("misty"));
+            Assert.Contains("weather=Storm", game.SetWeather("storm"));
+            Assert.Contains("weather=Golden", game.SetWeather("golden"));
+            Assert.Contains("gfx=classic", game.SetGraphics("classic"));
+            Assert.Contains("gfx=max", game.SetGraphics("max"));
+            Assert.Contains("post=False", game.SetPost(false));
+            Assert.Contains("post=True", game.SetPost(true));
+            Assert.Contains("mode=country", game.GoTo("coast"));
         });
     }
 }

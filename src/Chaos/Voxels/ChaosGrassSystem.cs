@@ -86,8 +86,8 @@ internal sealed class ChaosGrassSystem : IDisposable
             new MaterialRequest(new Color(1, 1, 1, 1), default, 0.86f, new Color(1, 1, 1, 1), Vector3.Zero, 0, true) with
             {
                 FlatShading = true,
-                WindBend = 0.055f,
-                WindFlutter = 0.085f,
+                WindBend = 0.095f,
+                WindFlutter = 0.14f,
             }));
         perturbedBladeLook = Keep(engine.Graphics.CreateMeshAppearance(
             Keep(engine.Graphics.CreateMeshResource(BuildPerturbedVoxelClump(perturbedBladeMat, seed: 303)))));
@@ -100,8 +100,8 @@ internal sealed class ChaosGrassSystem : IDisposable
                 {
                     AlphaMode = MaterialAlphaMode.Mask,
                     AlphaCutoff = 0.50f,
-                    WindBend = 0.04f,
-                    WindFlutter = 0.065f,
+                    WindBend = 0.085f,
+                    WindFlutter = 0.12f,
                 }));
             daggerTuftLook = Keep(engine.Graphics.CreateMeshAppearance(
                 Keep(engine.Graphics.CreateMeshResource(BuildDaggerCrossedTuft(daggerTuftMat, width: 0.58f, height: 0.46f)))));
