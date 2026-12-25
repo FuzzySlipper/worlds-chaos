@@ -1,0 +1,406 @@
+using System.Numerics;
+using Chaos.Land;
+using Rusty.Engine;
+
+namespace Chaos.Voxels;
+
+/// <summary>Additional voxel material slots used for small-cube trees beyond <see cref="ChaosTerrainMaterial"/>.</summary>
+internal static class ChaosTreeSlot
+{
+    internal const uint OakBark = 18;
+    internal const uint OakLeaf = 19;
+    internal const uint OakLeafLight = 20;
+    internal const uint PineBark = 21;
+    internal const uint PineNeedle = 22;
+    internal const uint PineNeedleDark = 23;
+}
+
+/// <summary>
+/// Small-cube material palette for Chaos and Opportunity's terrain and trees.
+/// Uses <c>shaders/cubes.wgsl</c> for per-cube tone, brick-like strata patches, landscape stretches,
+/// corner grime, and odd-cube accents with no external texture files required.
+/// </summary>
+internal sealed class ChaosVoxelPalette : IDisposable
+{
+    internal const float CornerShade = 0.42f;
+    private static readonly Color White = new(1, 1, 1, 1);
+
+    private sealed record Look(uint BaseColor)
+    {
+        public float Roughness { get; init; } = 0.92f;
+        public float Metalness { get; init; }
+        public (float Cube, float Patch, float Stretch) Tones { get; init; } = (0.18f, 0.14f, 0.24f);
+        public Vector2 Patch { get; init; } = new(3, 2);
+        public float Stretch { get; init; } = 44;
+        public (uint Dark, uint Light) Lean { get; init; } = (0xD6DCE8, 0xFFF4DC);
+        public (uint Color, float Amount) Grime { get; init; } = (0x1B1813, 0.58f);
+        public (uint Color, float Share, float Clump) Odd { get; init; }
+        public float Grain { get; init; } = 0.11f;
+        public float Strength { get; init; } = 1.0f;
+        public bool NonCollidable { get; init; }
+    }
+
+    private static readonly IReadOnlyDictionary<uint, Look> Looks = new Dictionary<uint, Look>
+    {
+        [(uint)ChaosTerrainMaterial.Water] = new(0x2F6682)
+        {
+            Roughness = 0.14f,
+            Tones = (0.10f, 0.10f, 0.20f),
+            Patch = new(5, 2),
+            Stretch = 56,
+            Lean = (0x8AB4CC, 0xD6F0FF),
+            Grime = (0x133042, 0.45f),
+            Odd = (0xA6D4E8, 0.03f, 0.7f),
+            Grain = 0.04f,
+            Strength = 0.1f,
+            NonCollidable = true,
+        },
+        [(uint)ChaosTerrainMaterial.Grass] = new(0x5A7E36)
+        {
+            Roughness = 0.91f,
+            Tones = (0.30f, 0.16f, 0.34f),
+            Patch = new(2, 1),
+            Stretch = 54,
+            Lean = (0x9CBC9E, 0xF8EC9E),
+            Grime = (0x121B0C, 0.65f),
+            Odd = (0x8DA242, 0.05f, 0.8f),
+            Strength = 0.6f,
+        },
+        [(uint)ChaosTerrainMaterial.Meadow] = new(0x6E8E3E)
+        {
+            Roughness = 0.90f,
+            Tones = (0.32f, 0.16f, 0.34f),
+            Patch = new(2, 1),
+            Stretch = 52,
+            Lean = (0xA4C29A, 0xFFF2AA),
+            Grime = (0x18220E, 0.62f),
+            Odd = (0xD6BE58, 0.035f, 0.9f),
+            Strength = 0.6f,
+        },
+        [(uint)ChaosTerrainMaterial.ForestFloor] = new(0x475A2D)
+        {
+            Roughness = 0.94f,
+            Tones = (0.28f, 0.16f, 0.30f),
+            Patch = new(2, 2),
+            Stretch = 40,
+            Lean = (0x7D9268, 0xC8BC7A),
+            Grime = (0x14170C, 0.72f),
+            Odd = (0x7E5A38, 0.09f, 0.7f),
+            Strength = 0.65f,
+        },
+        [(uint)ChaosTerrainMaterial.Sand] = new(0xC9A86A)
+        {
+            Roughness = 0.95f,
+            Tones = (0.16f, 0.10f, 0.24f),
+            Patch = new(4, 1),
+            Stretch = 48,
+            Lean = (0xC6B292, 0xFFF0C6),
+            Grime = (0x4D3C22, 0.45f),
+            Odd = (0xE5CFA0, 0.04f, 0.6f),
+            Strength = 0.55f,
+        },
+        [(uint)ChaosTerrainMaterial.Riverbed] = new(0x6B665A)
+        {
+            Roughness = 0.86f,
+            Tones = (0.24f, 0.16f, 0.22f),
+            Patch = new(2, 1),
+            Stretch = 36,
+            Lean = (0x929AA6, 0xD6CCB8),
+            Grime = (0x1F2422, 0.65f),
+            Odd = (0x8F8A7B, 0.10f, 0.5f),
+            Strength = 1.1f,
+        },
+        [(uint)ChaosTerrainMaterial.Snow] = new(0xDCE4EC)
+        {
+            Roughness = 0.82f,
+            Tones = (0.09f, 0.08f, 0.14f),
+            Patch = new(4, 2),
+            Stretch = 64,
+            Lean = (0xB6CEE8, 0xFFFFFF),
+            Grime = (0x6D86A4, 0.35f),
+            Grain = 0.06f,
+            Strength = 0.45f,
+        },
+        [(uint)ChaosTerrainMaterial.Ice] = new(0x9BC4DC)
+        {
+            Roughness = 0.24f,
+            Tones = (0.14f, 0.12f, 0.18f),
+            Patch = new(3, 2),
+            Stretch = 40,
+            Lean = (0x78AAC8, 0xEEF8FF),
+            Grime = (0x3D627A, 0.42f),
+            Grain = 0.05f,
+            Strength = 1.2f,
+        },
+        [(uint)ChaosTerrainMaterial.Soil] = new(0x694A32)
+        {
+            Roughness = 0.96f,
+            Tones = (0.26f, 0.18f, 0.22f),
+            Patch = new(3, 2),
+            Stretch = 38,
+            Lean = (0x94847A, 0xD8BC9C),
+            Grime = (0x21150D, 0.66f),
+            Odd = (0x806D56, 0.05f, 0.5f),
+            Strength = 0.85f,
+        },
+        [(uint)ChaosTerrainMaterial.Clay] = new(0x8C5D3E)
+        {
+            Roughness = 0.92f,
+            Tones = (0.20f, 0.16f, 0.22f),
+            Patch = new(4, 2),
+            Stretch = 36,
+            Lean = (0xA88E80, 0xE6C2A0),
+            Grime = (0x321D11, 0.60f),
+            Strength = 1.0f,
+        },
+        [(uint)ChaosTerrainMaterial.Gravel] = new(0x7D7970)
+        {
+            Roughness = 0.95f,
+            Tones = (0.28f, 0.14f, 0.20f),
+            Patch = new(2, 1),
+            Stretch = 34,
+            Lean = (0x9A9EA6, 0xDED8CC),
+            Grime = (0x292622, 0.60f),
+            Odd = (0xA49C8C, 0.12f, 0.3f),
+            Strength = 1.0f,
+        },
+        [(uint)ChaosTerrainMaterial.RoadDirt] = new(0x8A6C48)
+        {
+            Roughness = 0.94f,
+            Tones = (0.20f, 0.14f, 0.24f),
+            Patch = new(3, 1),
+            Stretch = 42,
+            Lean = (0xA69682, 0xE8D4B0),
+            Grime = (0x2C2014, 0.55f),
+            Odd = (0x9C9282, 0.08f, 0.4f),
+            Strength = 1.0f,
+        },
+        [(uint)ChaosTerrainMaterial.RoadCobble] = new(0x8E897E)
+        {
+            Roughness = 0.90f,
+            Tones = (0.22f, 0.14f, 0.18f),
+            Patch = new(2, 2),
+            Stretch = 36,
+            Lean = (0xA4A8B4, 0xEAE4D4),
+            Grime = (0x2A2924, 0.65f),
+            Odd = (0x6C7A4A, 0.04f, 0.9f),
+            Strength = 1.8f,
+        },
+        [(uint)ChaosTerrainMaterial.Shale] = new(0x555A62)
+        {
+            Roughness = 0.92f,
+            Tones = (0.18f, 0.16f, 0.22f),
+            Patch = new(6, 1),
+            Stretch = 44,
+            Lean = (0x8A94A8, 0xCDD2DA),
+            Grime = (0x1B1D22, 0.68f),
+            Strength = 1.8f,
+        },
+        [(uint)ChaosTerrainMaterial.Sandstone] = new(0xAC7B54)
+        {
+            Roughness = 0.94f,
+            Tones = (0.18f, 0.16f, 0.24f),
+            Patch = new(6, 1),
+            Stretch = 48,
+            Lean = (0xC09A84, 0xF6D8B4),
+            Grime = (0x3D2618, 0.62f),
+            Odd = (0xC4986C, 0.05f, 0.8f),
+            Strength = 2.0f,
+        },
+        [(uint)ChaosTerrainMaterial.Limestone] = new(0xA4A092)
+        {
+            Roughness = 0.93f,
+            Tones = (0.16f, 0.14f, 0.22f),
+            Patch = new(5, 2),
+            Stretch = 52,
+            Lean = (0xB8BEC8, 0xF4EEDB),
+            Grime = (0x34322B, 0.62f),
+            Odd = (0xC2BCAA, 0.04f, 0.7f),
+            Strength = 2.2f,
+        },
+        [(uint)ChaosTerrainMaterial.Granite] = new(0x73747A)
+        {
+            Roughness = 0.94f,
+            Tones = (0.22f, 0.14f, 0.22f),
+            Patch = new(3, 2),
+            Stretch = 48,
+            Lean = (0x9AA2B4, 0xE2E0DC),
+            Grime = (0x202226, 0.66f),
+            Odd = (0xB68A42, 0.015f, 0.9f),
+            Strength = 2.8f,
+        },
+        [ChaosTreeSlot.OakBark] = new(0x5A412E)
+        {
+            Roughness = 0.95f,
+            Tones = (0.24f, 0.18f, 0.20f),
+            Patch = new(1, 5),
+            Stretch = 28,
+            Grime = (0x1B120B, 0.72f),
+            Odd = (0x62703A, 0.05f, 1.0f),
+            Strength = 1.2f,
+        },
+        [ChaosTreeSlot.OakLeaf] = new(0x477A2A)
+        {
+            Roughness = 0.82f,
+            Tones = (0.48f, 0.18f, 0.28f),
+            Patch = new(2, 2),
+            Stretch = 22,
+            Lean = (0x8EB48A, 0xF8E884),
+            Grime = (0x121F0A, 0.70f),
+            Odd = (0xA89234, 0.04f, 0.7f),
+            Strength = 0.3f,
+        },
+        [ChaosTreeSlot.OakLeafLight] = new(0x669636)
+        {
+            Roughness = 0.80f,
+            Tones = (0.42f, 0.16f, 0.26f),
+            Patch = new(2, 2),
+            Stretch = 22,
+            Lean = (0x9AC08C, 0xFFF296),
+            Grime = (0x18260D, 0.64f),
+            Strength = 0.3f,
+        },
+        [ChaosTreeSlot.PineBark] = new(0x4E3828)
+        {
+            Roughness = 0.95f,
+            Tones = (0.24f, 0.18f, 0.20f),
+            Patch = new(1, 5),
+            Stretch = 28,
+            Grime = (0x17100A, 0.72f),
+            Strength = 1.2f,
+        },
+        [ChaosTreeSlot.PineNeedle] = new(0x2F542C)
+        {
+            Roughness = 0.85f,
+            Tones = (0.38f, 0.16f, 0.24f),
+            Patch = new(2, 2),
+            Stretch = 24,
+            Lean = (0x6D907A, 0xB8CE88),
+            Grime = (0x0D1A0E, 0.72f),
+            Strength = 0.3f,
+        },
+        [ChaosTreeSlot.PineNeedleDark] = new(0x223E24)
+        {
+            Roughness = 0.88f,
+            Tones = (0.34f, 0.14f, 0.22f),
+            Patch = new(2, 2),
+            Stretch = 24,
+            Lean = (0x5B7B6B, 0x99B27A),
+            Grime = (0x09130A, 0.75f),
+            Strength = 0.3f,
+        },
+    };
+
+    private static readonly VoxelMaterialCollision[] PlayableCollision =
+        [.. Looks.Where(entry => entry.Value.NonCollidable).Select(entry => new VoxelMaterialCollision(entry.Key, false))];
+
+    private static readonly VoxelMaterialCollision[] BackdropCollision =
+        [.. Looks.Keys.Select(slot => new VoxelMaterialCollision(slot, false))];
+
+    private readonly List<IDisposable> owned = [];
+    private readonly Dictionary<uint, MaterialRequest> requests = [];
+
+    internal ChaosVoxelPalette(IEngineContext engine)
+    {
+        RenderResource? shader = TryOpenCubeShader(engine);
+        List<VoxelSceneMaterialBinding> bindings = new(Looks.Count);
+        foreach ((uint slot, Look look) in Looks)
+        {
+            MaterialRequest request = new MaterialRequest(Opaque(look.BaseColor), default, look.Roughness, White, Vector3.Zero, 0, false) with
+            {
+                Metalness = look.Metalness,
+            };
+            if (shader is not null)
+            {
+                request = request with
+                {
+                    Shader = new MaterialShader(shader,
+                        new Vector4(look.Tones.Cube, look.Tones.Patch, look.Tones.Stretch, slot * 97f),
+                        new Vector4(Linear(look.Lean.Dark), 0),
+                        new Vector4(Linear(look.Lean.Light), 0),
+                        new Vector4(Linear(look.Grime.Color), look.Grime.Amount)) with
+                    {
+                        Parameter4 = new Vector4(Linear(look.Odd.Color), look.Odd.Share),
+                        Parameter5 = new Vector4(look.Patch, look.Stretch, look.Odd.Clump),
+                        Parameter6 = new Vector4(-0.55f, 0, 0, look.Grain),
+                    },
+                };
+            }
+            requests[slot] = request;
+            Material material = Keep(engine.Graphics.CreateMaterial(request));
+            bindings.Add(new VoxelSceneMaterialBinding(slot, material));
+        }
+        Bindings = [.. bindings];
+        HasCubeShader = shader is not null;
+    }
+
+    internal VoxelSceneMaterialBinding[] Bindings { get; }
+    internal bool HasCubeShader { get; }
+
+    internal static void ConfigureSession(IEngineContext engine, SpatialSession session, bool collides)
+    {
+        engine.Voxel.ConfigureVertexOcclusion(new VoxelVertexOcclusionRequest(session, CornerShade));
+        VoxelMaterialCollision[] policies = collides ? PlayableCollision : BackdropCollision;
+        if (policies.Length > 0) engine.Voxel.ConfigureMaterialCollision(new VoxelMaterialCollisionRequest(session, policies));
+    }
+
+    internal static float Strength(ChaosTerrainMaterial material) =>
+        Looks.TryGetValue((uint)material, out Look? look) ? look.Strength : 1.0f;
+
+    internal VoxelSceneMaterialBinding[] CreateSwayingTreeBindings(IEngineContext engine, List<IDisposable> keeper)
+    {
+        uint[] slots =
+        [
+            ChaosTreeSlot.OakBark, ChaosTreeSlot.OakLeaf, ChaosTreeSlot.OakLeafLight,
+            ChaosTreeSlot.PineBark, ChaosTreeSlot.PineNeedle, ChaosTreeSlot.PineNeedleDark,
+        ];
+        VoxelSceneMaterialBinding[] bindings = new VoxelSceneMaterialBinding[slots.Length];
+        for (int i = 0; i < slots.Length; i++)
+        {
+            uint slot = slots[i];
+            bool isLeaf = slot != ChaosTreeSlot.OakBark && slot != ChaosTreeSlot.PineBark;
+            Material material = engine.Graphics.CreateMaterial(requests[slot] with
+            {
+                WindBend = 0.011f,
+                WindFlutter = isLeaf ? 0.028f : 0f,
+                WindBow = 1.6f,
+            });
+            keeper.Add(material);
+            bindings[i] = new VoxelSceneMaterialBinding(slot, material);
+        }
+        return bindings;
+    }
+
+    internal static Vector3 Linear(uint color) => new(Decode(color >> 16), Decode(color >> 8), Decode(color));
+
+    internal static Color Opaque(uint color) => new(Decode(color >> 16), Decode(color >> 8), Decode(color), 1);
+
+    public void Dispose()
+    {
+        for (int i = owned.Count - 1; i >= 0; i--) owned[i].Dispose();
+    }
+
+    private RenderResource? TryOpenCubeShader(IEngineContext engine)
+    {
+        try
+        {
+            return Keep(engine.Graphics.OpenResource(new RenderResourceRequest("shaders/cubes.wgsl")).Handle);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static float Decode(uint channel)
+    {
+        float value = (channel & 255) / 255f;
+        return value <= 0.04045f ? value / 12.92f : MathF.Pow((value + 0.055f) / 1.055f, 2.4f);
+    }
+
+    private T Keep<T>(T resource) where T : IDisposable
+    {
+        owned.Add(resource);
+        return resource;
+    }
+}

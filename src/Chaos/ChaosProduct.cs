@@ -1,49 +1,97 @@
 using System.Numerics;
+using Chaos.Land;
 using Chaos.Player;
+using Chaos.Voxels;
 using Chaos.World;
 using Rusty.Engine;
+using Rusty.Engine.Debugging;
 using Rusty.Engine.Input;
 using RustyWorlds.Presentation;
 using RustyWorlds.Time;
 
 namespace Chaos;
 
-/// <summary>Chaos and Opportunity game product: places, residents, grain convoy, one world clock, and first-person play.</summary>
-public sealed class ChaosProduct : IEngineProduct
+/// <summary>Active play mode for <see cref="ChaosProduct"/>.</summary>
+internal enum ChaosMode
 {
+    Town,
+    Country,
+}
+
+/// <summary>
+/// Chaos and Opportunity game product: supports both the 8.192 km streaming small-cube voxel country
+/// (default when launched via <c>rusty dev</c>) and the Redgate/Northbank town + grain convoy simulation
+/// (toggleable with F2 or <c>chaos.mode</c>).
+/// </summary>
+public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, IDebugCommandModule
+{
+    private const float FlySpeed = 32f;
+    private const float FlyFastSpeed = 96f;
+
     private readonly IEngineContext engine;
-    private readonly ChaosWorld world;
+    private readonly PreparationJobs? jobs;
+    private readonly PlayerTuning tuning = new();
     private readonly FpsInput input;
-    private readonly PlayerBody player;
     private readonly UiStream stream;
     private readonly UiProjectionPublisher page;
     private readonly UiValueBuilder values = new();
+
+    private ChaosMode mode;
+    private ChaosWorld? world;
+    private ChaosVoxelCountry? country;
+    private PlayerBody player = null!;
+    private bool flying;
+    private Vector3 flyEyes;
+    private string countryNotice = "Redgate plateau — 12.5 cm / 50 cm / 2 m concentric small cubes.";
     private bool running, disposed;
 
-    public ChaosProduct(ProductCreateContext context) : this(context.Engine) { }
+    /// <summary>Entry point used by Rusty Engine host (<c>rusty dev</c>): starts in the streaming small-cube voxel country.</summary>
+    public ChaosProduct(ProductCreateContext context)
+    {
+        engine = context.Engine;
+        jobs = context.Jobs;
+        input = new FpsInput(engine, PlayerBody.Reads(tuning, []));
+        stream = engine.Ui.OpenStream(new UiStreamRequest("chaos", "chaos.page.v1"));
+        page = new UiProjectionPublisher(engine.Ui, stream);
+        EnterCountry(ChaosVoxelCountry.DefaultSeed, includeTrees: true);
+    }
 
+    /// <summary>Headless / test constructor for the town + grain convoy simulation (preserves existing test defaults).</summary>
     internal ChaosProduct(IEngineContext engine, ChaosSave? saved = null, int loadsIn = 1, double pace = ChaosWorld.ClockPace, GateTimes gateTimes = default)
     {
         this.engine = engine;
-        PlayerTuning tuning = new();
-        world = new ChaosWorld(engine, tuning, saved, loadsIn, pace, gateTimes);
         input = new FpsInput(engine, PlayerBody.Reads(tuning, []));
-        player = new PlayerBody(engine, world.Session, tuning, input);
-        player.Place(world.PlayerSceneFeet, world.PlayerYawDegrees, onFloor: true, crouched: world.PlayerCrouches);
-        world.BindPlayer(player.MoveOrigin, (feet, yawRadians) => player.Place(feet, yawRadians * 180 / MathF.PI, onFloor: true));
         stream = engine.Ui.OpenStream(new UiStreamRequest("chaos", "chaos.page.v1"));
         page = new UiProjectionPublisher(engine.Ui, stream);
+        EnterTown(saved, loadsIn, pace, gateTimes);
     }
 
-    internal ChaosWorld World => world;
-    internal Clock Clock => world.Clock;
+    private ChaosProduct(IEngineContext engine, PreparationJobs? jobs, ulong seed, bool includeTrees)
+    {
+        this.engine = engine;
+        this.jobs = jobs;
+        input = new FpsInput(engine, PlayerBody.Reads(tuning, []));
+        stream = engine.Ui.OpenStream(new UiStreamRequest("chaos", "chaos.page.v1"));
+        page = new UiProjectionPublisher(engine.Ui, stream);
+        EnterCountry(seed, includeTrees);
+    }
+
+    internal static ChaosProduct CreateCountry(IEngineContext engine, PreparationJobs? jobs = null, ulong seed = ChaosVoxelCountry.DefaultSeed, bool includeTrees = true) =>
+        new(engine, jobs, seed, includeTrees);
+
+    internal ChaosMode Mode => mode;
+    internal ChaosWorld World => world ?? throw new InvalidOperationException("Not in town mode.");
+    internal ChaosVoxelCountry Country => country ?? throw new InvalidOperationException("Not in country mode.");
+    internal Clock Clock => World.Clock;
     internal PlayerBody Player => player;
-    internal int Days => world.Days;
+    internal int Days => World.Days;
+    internal bool Flying => flying;
 
     public void Start()
     {
         running = true;
-        engine.GameplayTime.SetRate(world.Play.Rate);
+        engine.GameplayTime.SetRate(mode == ChaosMode.Town ? world!.Play.Rate : 1.0);
+        PublishUi();
     }
 
     public void Pause() { running = false; player.ReleaseInput(); }
@@ -51,7 +99,10 @@ public sealed class ChaosProduct : IEngineProduct
 
     public void Restart()
     {
-        player.Place(world.PlayerSceneFeet, world.PlayerYawDegrees, onFloor: true);
+        if (mode == ChaosMode.Town)
+            player.Place(world!.PlayerSceneFeet, world.PlayerYawDegrees, onFloor: true);
+        else
+            JumpToSite(country!.Land.Redgate);
         Start();
     }
 
@@ -60,7 +111,219 @@ public sealed class ChaosProduct : IEngineProduct
         if (!running || disposed) return ProductUpdateResult.None;
         ProductUpdateFacts facts = update.Facts;
         FpsInputFrame frame = player.ReadInput(update.Input, (float)facts.HostElapsedSeconds);
-        bool held = world.Play.HeldBy is not null;
+        PhysicalInputState keys = input.Physical;
+
+        if (keys.Pressed(KeyboardControl.F2))
+        {
+            SwitchMode(mode == ChaosMode.Country ? ChaosMode.Town : ChaosMode.Country);
+            PublishUi();
+            return ProductUpdateResult.None;
+        }
+
+        if (mode == ChaosMode.Country)
+        {
+            UpdateCountry(frame, keys, facts);
+        }
+        else
+        {
+            UpdateTown(frame, facts);
+        }
+
+        PublishUi();
+        return ProductUpdateResult.None;
+    }
+
+    internal void Step(FpsInputFrame frame, float seconds)
+    {
+        if (mode == ChaosMode.Country)
+        {
+            StepCountry(frame, seconds);
+            return;
+        }
+
+        if (world!.Play.HeldBy is null)
+        {
+            player.Step(frame, seconds, world.Obstacles);
+            if (player.Crouched != world.PlayerCrouches) world.ReshapePlayer(player.Size);
+        }
+        world.Step(seconds, player.Feet, player.Looks.YawRadians);
+    }
+
+    internal void SwitchMode(ChaosMode next)
+    {
+        if (next == mode) return;
+        if (next == ChaosMode.Country) EnterCountry(ChaosVoxelCountry.DefaultSeed, includeTrees: true);
+        else EnterTown();
+        if (running) engine.GameplayTime.SetRate(mode == ChaosMode.Town ? world!.Play.Rate : 1.0);
+    }
+
+    internal ChaosBlastResult BlastAhead(float radiusMetres = 1.6f)
+    {
+        if (mode != ChaosMode.Country || country is null) return default;
+        Vector3 eye = flying ? flyEyes : player.Eyes;
+        ChaosBlastResult result = country.BlastCrater(eye, player.Forward, radiusMetres);
+        countryNotice = result.Hit
+            ? (result.RemovedVoxels > 0
+                ? $"Blasted {result.RemovedVoxels} cubes (exposed {result.DeepestExposed})."
+                : "Hit hard bedrock — blast had no effect.")
+            : "No terrain within 80 m of crosshair.";
+        return result;
+    }
+
+    internal void JumpToSite(ChaosSite site)
+    {
+        if (mode != ChaosMode.Country || country is null) return;
+        Vector3 feet = country.JumpTo(site, ShiftLocalViewer);
+        flying = false;
+        player.Place(feet, yawDegrees: 0, onFloor: true);
+        flyEyes = player.Eyes;
+        countryNotice = $"Jumped to {site.Name} ({site.X:0} m, {site.Z:0} m, elev {site.Elevation:0.0} m).";
+    }
+
+    internal void SetFlying(bool enabled)
+    {
+        if (mode != ChaosMode.Country || country is null || flying == enabled) return;
+        if (enabled)
+        {
+            flying = true;
+            flyEyes = player.Eyes;
+            countryNotice = "Flight enabled (WASD + look, Space up, C down, Shift fast).";
+        }
+        else
+        {
+            flying = false;
+            (double wx, _, double wz) = country.WorldFromLocal(flyEyes);
+            double groundY = ChaosVoxelPitch.Snap(country.Land.HeightAt(wx, wz), ChaosVoxelPitch.Medium);
+            float feetY = MathF.Max((float)groundY, flyEyes.Y - (tuning.Height - tuning.EyeBelowTop));
+            player.Place(new Vector3(flyEyes.X, feetY, flyEyes.Z), player.YawDegrees, onFloor: feetY <= groundY + 0.05f);
+            countryNotice = "Flight disabled — walking on 12.5 cm cubes.";
+        }
+    }
+
+    public void RegisterDebugCommands(IDebugCommandModuleRegistrar registrar) => registrar.Register(this);
+
+    [DebugCommand("chaos.inspect", Description = "Read-only snapshot of active mode, position, rings, origin, and streaming.")]
+    public string Inspect()
+    {
+        if (mode == ChaosMode.Town && world is not null)
+            return FormattableString.Invariant($"mode=town place=\"{world.CurrentPlaceSummary}\" convoy=\"{world.ConvoyLine}\"");
+
+        ChaosCountryReadout r = country!.Readout(flying ? flyEyes : player.Feet);
+        return FormattableString.Invariant(
+            $"mode=country seed={r.Seed} pos=({r.WorldX:0.0},{r.WorldY:0.0},{r.WorldZ:0.0}) origin=({r.OriginX},{r.OriginZ}) rebases={r.OriginRebases} ")
+            + FormattableString.Invariant(
+            $"near={r.Near.EngineChunks}ch/{r.Near.SolidVoxels}v mid={r.Mid.EngineChunks}ch/{r.Mid.SolidVoxels}v far={r.Far.EngineChunks}ch/{r.Far.SolidVoxels}v ")
+            + FormattableString.Invariant(
+            $"edits={r.RecordedEdits} trees={r.TreesCommitted}({r.TreesTilesCommitted}t) flying={flying} streamMs={r.LastStreamMs:0.0} fillMs={r.InitialFillMs:0.0}");
+    }
+
+    [DebugCommand("chaos.view", Description = "Places the viewer at world (x, z), heightAboveGround metres up, looking at (yaw, pitch) degrees.")]
+    public string SetView(double worldX, double worldZ, float heightAboveGround, float yawDegrees, float pitchDegrees)
+    {
+        if (mode != ChaosMode.Country || country is null) return "Switch to 'country' mode first.";
+        Vector3 feet = country.JumpToWorld(worldX, worldZ, ShiftLocalViewer);
+        flying = heightAboveGround > 2.0f;
+        player.Place(feet, yawDegrees, onFloor: !flying);
+        if (MathF.Abs(pitchDegrees) > 0.01f) player.LookBy(0, pitchDegrees);
+        flyEyes = new Vector3(feet.X, feet.Y + heightAboveGround, feet.Z);
+        if (flying) player.PublishAt(flyEyes, 0);
+        else player.Publish(0);
+        PublishUi();
+        return Inspect();
+    }
+
+    [DebugCommand("chaos.mode", Description = "Switches between 'country' (small-cube voxel terrain) and 'town' (Redgate & grain convoy).")]
+    public string SetMode(string name)
+    {
+        if (name.Equals("country", StringComparison.OrdinalIgnoreCase)) SwitchMode(ChaosMode.Country);
+        else if (name.Equals("town", StringComparison.OrdinalIgnoreCase)) SwitchMode(ChaosMode.Town);
+        else return $"Unknown mode '{name}'. Use 'country' or 'town'.";
+        PublishUi();
+        return Inspect();
+    }
+
+    [DebugCommand("chaos.goto", Description = "Jumps to a named country site (redgate, northbank, millford, stonebridge, ashvale, highwatch).")]
+    public string GoTo(string siteName)
+    {
+        if (mode != ChaosMode.Country || country is null) return "Switch to 'country' mode first.";
+        foreach (ChaosSite site in country.Land.Sites)
+        {
+            if (site.Id.Equals(siteName, StringComparison.OrdinalIgnoreCase) || site.Name.Equals(siteName, StringComparison.OrdinalIgnoreCase))
+            {
+                JumpToSite(site);
+                PublishUi();
+                return Inspect();
+            }
+        }
+        return $"Unknown site '{siteName}'. Sites: {string.Join(", ", country.Land.Sites.Select(s => s.Name))}.";
+    }
+
+    [DebugCommand("chaos.fly", Description = "Toggles flight in country mode (true/false).")]
+    public string ToggleFly(bool on)
+    {
+        if (mode != ChaosMode.Country) return "Switch to 'country' mode first.";
+        SetFlying(on);
+        PublishUi();
+        return Inspect();
+    }
+
+    [DebugCommand("chaos.blast", Description = "Blasts a stratified crater into 12.5 cm terrain cubes ahead of the crosshair.")]
+    public string Blast(float radiusMetres = 1.6f)
+    {
+        if (mode != ChaosMode.Country) return "Switch to 'country' mode first.";
+        ChaosBlastResult result = BlastAhead(Math.Clamp(radiusMetres, 0.4f, 6.0f));
+        PublishUi();
+        return FormattableString.Invariant($"hit={result.Hit} removed={result.RemovedVoxels} exposed={result.DeepestExposed}");
+    }
+
+    public void Shutdown() => Dispose();
+
+    public void Dispose()
+    {
+        if (disposed) return;
+        disposed = true;
+        DisposeActiveScene();
+        input.Dispose();
+        stream.Dispose();
+    }
+
+    private void EnterCountry(ulong seed, bool includeTrees)
+    {
+        DisposeActiveScene();
+        mode = ChaosMode.Country;
+        flying = false;
+        country = new ChaosVoxelCountry(engine, jobs, seed, includeTrees);
+        player = new PlayerBody(engine, country.CollisionSession, tuning, input, ChaosVoxelCountry.DrawDistanceMetres);
+        player.Place(country.SpawnFeetAt(country.Land.Redgate), yawDegrees: 0, onFloor: true);
+        flyEyes = player.Eyes;
+        country.AttachCamera(player.Camera);
+        countryNotice = $"Redgate ({country.Land.Redgate.X:0} m, {country.Land.Redgate.Z:0} m) — filled in {country.InitialFillMs:0} ms.";
+    }
+
+    private void EnterTown(ChaosSave? saved = null, int loadsIn = 1, double pace = ChaosWorld.ClockPace, GateTimes gateTimes = default)
+    {
+        DisposeActiveScene();
+        mode = ChaosMode.Town;
+        flying = false;
+        world = new ChaosWorld(engine, tuning, saved, loadsIn, pace, gateTimes);
+        player = new PlayerBody(engine, world.Session, tuning, input);
+        player.Place(world.PlayerSceneFeet, world.PlayerYawDegrees, onFloor: true, crouched: world.PlayerCrouches);
+        world.BindPlayer(player.MoveOrigin, (feet, yawRadians) => player.Place(feet, yawRadians * 180 / MathF.PI, onFloor: true));
+    }
+
+    private void DisposeActiveScene()
+    {
+        player?.Dispose();
+        player = null!;
+        country?.Dispose();
+        country = null;
+        world?.Dispose();
+        world = null;
+    }
+
+    private void UpdateTown(FpsInputFrame frame, ProductUpdateFacts facts)
+    {
+        bool held = world!.Play.HeldBy is not null;
         if (!held)
         {
             if (frame.JumpPressed) player.Jump();
@@ -74,42 +337,99 @@ public sealed class ChaosProduct : IEngineProduct
         world.Look(player.Gaze);
         player.Publish((facts.SimulationStep + facts.AdmittedStepCount) * facts.FixedDeltaSeconds);
         world.Publish();
-        PublishUi();
-        return ProductUpdateResult.None;
     }
 
-    internal void Step(FpsInputFrame frame, float seconds)
+    private void UpdateCountry(FpsInputFrame frame, PhysicalInputState keys, ProductUpdateFacts facts)
     {
-        if (world.Play.HeldBy is null)
+        if (keys.Pressed(KeyboardControl.KeyF)) SetFlying(!flying);
+        if (keys.Pressed(KeyboardControl.KeyB)) BlastAhead();
+
+        IReadOnlyList<ChaosSite> sites = country!.Land.Sites;
+        if (keys.Pressed(KeyboardControl.Digit1) && sites.Count > 0) JumpToSite(sites[0]);
+        if (keys.Pressed(KeyboardControl.Digit2) && sites.Count > 1) JumpToSite(sites[1]);
+        if (keys.Pressed(KeyboardControl.Digit3) && sites.Count > 2) JumpToSite(sites[2]);
+        if (keys.Pressed(KeyboardControl.Digit4) && sites.Count > 3) JumpToSite(sites[3]);
+        if (keys.Pressed(KeyboardControl.Digit5) && sites.Count > 4) JumpToSite(sites[4]);
+        if (keys.Pressed(KeyboardControl.Digit6) && sites.Count > 5) JumpToSite(sites[5]);
+
+        if (!flying)
         {
-            player.Step(frame, seconds, world.Obstacles);
-            if (player.Crouched != world.PlayerCrouches) world.ReshapePlayer(player.Size);
+            if (frame.JumpPressed) player.Jump();
+            player.Crouch(frame.CrouchHeld);
         }
-        world.Step(seconds, player.Feet, player.Looks.YawRadians);
+
+        for (uint i = 0; i < facts.AdmittedStepCount; i++) StepCountry(frame, (float)facts.FixedDeltaSeconds);
+
+        Vector3 viewer = flying ? flyEyes : player.Feet;
+        country.Step(viewer, ShiftLocalViewer);
+
+        double sampleTime = (facts.SimulationStep + facts.AdmittedStepCount) * facts.FixedDeltaSeconds;
+        if (flying)
+            player.PublishAt(flyEyes, sampleTime);
+        else
+            player.Publish(sampleTime);
+    }
+
+    private void StepCountry(FpsInputFrame frame, float seconds)
+    {
+        if (flying)
+        {
+            PhysicalInputState keys = input.Physical;
+            float speed = keys.Held(KeyboardControl.ShiftLeft) || keys.Held(KeyboardControl.ShiftRight) ? FlyFastSpeed : FlySpeed;
+            Vector3 forward = player.Forward;
+            Vector3 right = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitY));
+            Vector3 move = forward * frame.Movement.Y + right * frame.Movement.X;
+            if (frame.JumpHeld) move += Vector3.UnitY;
+            if (frame.CrouchHeld) move -= Vector3.UnitY;
+            if (move.LengthSquared() > 1e-6f)
+                flyEyes += Vector3.Normalize(move) * (speed * seconds);
+            return;
+        }
+
+        player.Step(frame, seconds);
+    }
+
+    private void ShiftLocalViewer(Vector3 delta)
+    {
+        player.MoveOrigin(delta);
+        flyEyes += delta;
     }
 
     private void PublishUi()
     {
         values.Clear();
-        TimeSpan now = TimeSpan.FromSeconds(world.Clock.Now);
+        if (mode == ChaosMode.Town && world is not null)
+        {
+            TimeSpan now = TimeSpan.FromSeconds(world.Clock.Now);
+            page.Publish(values, values.Object(
+                ("worlds", SampleNotice.Write(values)),
+                ("mode", values.String("town")),
+                ("time", values.String($"Day {now.Days}, {now:hh\\:mm\\:ss}")),
+                ("place", values.String(world.CurrentPlaceSummary)),
+                ("convoy", values.String(world.ConvoyLine)),
+                ("notice", values.String(world.LastNotice)),
+                ("prompt", values.String(world.Prompt)),
+                ("controls", values.String("WASD walk · E use · C crouch · F2 small-cube country"))));
+            return;
+        }
+
+        ChaosCountryReadout r = country!.Readout(flying ? flyEyes : player.Feet);
+        string travel = flying ? "FLYING" : (player.Grounded ? "Walking" : "Airborne");
+        string header = FormattableString.Invariant(
+            $"{r.NearestSiteName} ({r.NearestSiteDistance:0} m) · {r.CountryDescription} · {r.Column.Biome} / {r.Column.RockKind} · elev {r.WorldY:0.1} m · {travel}");
+        string rings = FormattableString.Invariant(
+            $"Cubes: 12.5cm {r.Near.EngineChunks}ch ({r.Near.SolidVoxels:N0}) · 50cm {r.Mid.EngineChunks}ch ({r.Mid.SolidVoxels:N0}) · 2m {r.Far.EngineChunks}ch ({r.Far.SolidVoxels:N0})");
+        string worldLine = FormattableString.Invariant(
+            $"World ({r.WorldX:0}, {r.WorldZ:0}) m · Origin ({r.OriginX}, {r.OriginZ}) [rebases: {r.OriginRebases}] · Trees: {r.TreesCommitted} · Edits: {r.RecordedEdits}");
+
         page.Publish(values, values.Object(
             ("worlds", SampleNotice.Write(values)),
-            ("time", values.String($"Day {now.Days}, {now:hh\\:mm\\:ss}")),
-            ("place", values.String(world.CurrentPlaceSummary)),
-            ("convoy", values.String(world.ConvoyLine)),
-            ("notice", values.String(world.LastNotice)),
-            ("prompt", values.String(world.Prompt))));
-    }
-
-    public void Shutdown() => Dispose();
-
-    public void Dispose()
-    {
-        if (disposed) return;
-        disposed = true;
-        player.Dispose();
-        input.Dispose();
-        world.Dispose();
-        stream.Dispose();
+            ("mode", values.String("country")),
+            ("time", values.String(header)),
+            ("place", values.String(rings)),
+            ("convoy", values.String(worldLine)),
+            ("notice", values.String(countryNotice)),
+            ("prompt", values.String("")),
+            ("controls", values.String("WASD move · F fly (Shift fast) · B blast crater · 1-6 jump sites · F2 town mode"))));
     }
 }

@@ -74,6 +74,7 @@ internal sealed class PlayerBody : IDisposable
 
     /// <summary>The middle of the capsule.</summary>
     internal Vector3 Position { get; private set; }
+    internal Camera Camera => camera;
     internal Vector3 Feet => Position - Vector3.UnitY * (Size.Height / 2);
     internal Vector3 Eyes => Position + Vector3.UnitY * (Size.Height / 2 - tuning.EyeBelowTop);
     internal Gaze Gaze => new(Eyes, Forward);
@@ -219,6 +220,15 @@ internal sealed class PlayerBody : IDisposable
         engine.CameraView.UpdateCameraSample(new CameraSampleRequest(camera, Descriptor(pose), worldSeconds, flies ? 0 : 1d / 60,
             flies ? CameraInterpolation.Latest : CameraInterpolation.Position, cut || flies != apart ? (byte)1 : (byte)0));
         (cut, apart) = (false, flies);
+    }
+
+    /// <summary>Publishes the active camera at an explicit eye position (e.g. free flight) while preserving look pitch/yaw and held keys.</summary>
+    internal void PublishAt(Vector3 eyePosition, double worldSeconds)
+    {
+        CameraPose pose = new(eyePosition, PitchDegrees, YawDegrees);
+        engine.CameraView.UpdateCameraSample(new CameraSampleRequest(camera, Descriptor(pose), worldSeconds, 0,
+            CameraInterpolation.Latest, cut || !apart ? (byte)1 : (byte)0));
+        (cut, apart) = (false, true);
     }
 
     public void Dispose()

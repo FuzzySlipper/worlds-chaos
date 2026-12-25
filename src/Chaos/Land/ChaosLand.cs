@@ -65,6 +65,181 @@ internal sealed class ChaosLand
     internal double HeightAt(double x, double z) => ColumnAt(x, z).SurfaceY;
 
     /// <summary>
+    /// Fast chunk-grid sampler for small-cube voxel realization: pre-filters site pads and road segments by the chunk
+    /// bounds and computes local slope from adjacent sampled cells instead of extra map lookups.
+    /// <paramref name="columns"/> must have length <c>size * size</c> (indexed <c>z * size + x</c>).
+    /// </summary>
+    internal void SampleChunkColumns(double originX, double originZ, double step, int size, Span<ChaosColumn> columns, out double minHaloY)
+    {
+        int gridSize = size + 2;
+        double[] rawY = new double[gridSize * gridSize];
+        Ground[] grounds = new Ground[size * size];
+
+        // Sample natural height over a 1-cell halo so slope and cliff skirts need zero extra map calls.
+        for (int gz = 0; gz < gridSize; gz++)
+        {
+            double wz = originZ + (gz - 1) * step;
+            int row = gz * gridSize;
+            for (int gx = 0; gx < gridSize; gx++)
+            {
+                double wx = originX + (gx - 1) * step;
+                Ground g = Map.At(wx, wz);
+                rawY[row + gx] = NaturalHeight(g, wx, wz);
+                if (gx >= 1 && gx <= size && gz >= 1 && gz <= size)
+                    grounds[(gz - 1) * size + (gx - 1)] = g;
+            }
+        }
+
+        double minX = originX - step, maxX = originX + size * step;
+        double minZ = originZ - step, maxZ = originZ + size * step;
+
+        List<ChaosSitePad>? activePads = null;
+        foreach (ChaosSitePad pad in pads)
+        {
+            double reach = pad.Radius + pad.BlendWidth;
+            if (pad.X + reach < minX || pad.X - reach > maxX || pad.Z + reach < minZ || pad.Z - reach > maxZ) continue;
+            (activePads ??= []).Add(pad);
+        }
+
+        List<ChaosRoadSegment>? activeRoads = null;
+        foreach (ChaosRoadSegment seg in roads)
+        {
+            double reach = seg.HalfWidth + seg.BlendWidth;
+            double sMinX = Math.Min(seg.X0, seg.X1) - reach, sMaxX = Math.Max(seg.X0, seg.X1) + reach;
+            double sMinZ = Math.Min(seg.Z0, seg.Z1) - reach, sMaxZ = Math.Max(seg.Z0, seg.Z1) + reach;
+            if (sMaxX < minX || sMinX > maxX || sMaxZ < minZ || sMinZ > maxZ) continue;
+            (activeRoads ??= []).Add(seg);
+        }
+
+        double haloMin = double.PositiveInfinity;
+        for (int i = 0; i < gridSize; i++)
+        {
+            haloMin = Math.Min(haloMin, rawY[i]);
+            haloMin = Math.Min(haloMin, rawY[(gridSize - 1) * gridSize + i]);
+            haloMin = Math.Min(haloMin, rawY[i * gridSize]);
+            haloMin = Math.Min(haloMin, rawY[i * gridSize + (gridSize - 1)]);
+        }
+        minHaloY = haloMin;
+
+        double invSpan = 1.0 / (2.0 * step);
+        for (int z = 0; z < size; z++)
+        {
+            double wz = originZ + z * step;
+            int gRow = (z + 1) * gridSize;
+            int outRow = z * size;
+            for (int x = 0; x < size; x++)
+            {
+                double wx = originX + x * step;
+                Ground g = grounds[outRow + x];
+                int center = gRow + x + 1;
+                double surface = rawY[center];
+                double dxH = (rawY[center + 1] - rawY[center - 1]) * invSpan;
+                double dzH = (rawY[center + gridSize] - rawY[center - gridSize]) * invSpan;
+                double slope = Math.Sqrt(dxH * dxH + dzH * dzH);
+                double waterY = Math.Max(SeaLevel, Math.Max(g.RiverSurface, g.LakeSurface));
+
+                bool onPad = false;
+                ChaosTerrainMaterial? overrideTop = null;
+                if (activePads is not null)
+                {
+                    foreach (ChaosSitePad pad in activePads)
+                    {
+                        double w = pad.WeightAt(wx, wz);
+                        if (w <= 0) continue;
+                        surface += (pad.Elevation - surface) * w;
+                        slope *= 1 - w;
+                        if (w >= .999)
+                        {
+                            onPad = true;
+                            overrideTop = pad.Surface;
+                        }
+                    }
+                }
+
+                bool onRoad = false;
+                if (!onPad && activeRoads is not null)
+                {
+                    foreach (ChaosRoadSegment seg in activeRoads)
+                    {
+                        (double w, double roadY) = seg.Sample(wx, wz);
+                        if (w <= 0) continue;
+                        surface += (roadY - surface) * w;
+                        slope *= 1 - .7 * w;
+                        if (w >= .95)
+                        {
+                            onRoad = true;
+                            overrideTop = seg.Surface;
+                        }
+                    }
+                }
+
+                ChaosWaterKind waterKind = waterY > surface
+                    ? (g.InLake ? ChaosWaterKind.Lake : g.InRiver ? ChaosWaterKind.River : ChaosWaterKind.Sea)
+                    : ChaosWaterKind.None;
+
+                Biome biome = Biomes.Of(g.Temperature, g.Moisture, g.Rock, new());
+                double hardness = Rock.Hardness(Seed, wx, wz, ChaosLandRecipe.RockRules);
+                double solubility = Rock.Solubility(Seed, wx, wz, ChaosLandRecipe.RockRules);
+                RockKind rockKind = Rock.Kind(hardness, solubility, ChaosLandRecipe.RockRules);
+                ChaosTerrainMaterial bedrock = BedrockFor(rockKind);
+
+                ChaosTerrainMaterial top;
+                ChaosTerrainMaterial subsurface;
+                double soilDepth;
+
+                if (overrideTop is ChaosTerrainMaterial authored)
+                {
+                    top = authored;
+                    subsurface = ChaosTerrainMaterial.Gravel;
+                    soilDepth = 1.0;
+                }
+                else if (waterKind == ChaosWaterKind.River)
+                {
+                    top = ChaosTerrainMaterial.Riverbed;
+                    subsurface = ChaosTerrainMaterial.Gravel;
+                    soilDepth = .6;
+                }
+                else if (waterKind != ChaosWaterKind.None)
+                {
+                    top = ChaosTerrainMaterial.Sand;
+                    subsurface = ChaosTerrainMaterial.Clay;
+                    soilDepth = .8;
+                }
+                else if (g.Rock >= .55 || slope >= .65)
+                {
+                    top = bedrock;
+                    subsurface = bedrock;
+                    soilDepth = 0;
+                }
+                else if (surface <= SeaLevel + SandBand && !g.InRiver)
+                {
+                    top = ChaosTerrainMaterial.Sand;
+                    subsurface = ChaosTerrainMaterial.Sand;
+                    soilDepth = 1.4;
+                }
+                else
+                {
+                    (top, subsurface, soilDepth) = BiomeStrata(biome, g.Rock, slope);
+                }
+
+                columns[outRow + x] = new ChaosColumn(
+                    SurfaceY: surface,
+                    WaterY: waterY,
+                    WaterKind: waterKind,
+                    Biome: biome,
+                    RockKind: rockKind,
+                    Slope: slope,
+                    TopMaterial: top,
+                    SubsurfaceMaterial: subsurface,
+                    BedrockMaterial: bedrock,
+                    SoilDepth: soilDepth,
+                    IsOnSitePad: onPad,
+                    IsOnRoad: onRoad);
+            }
+        }
+    }
+
+    /// <summary>
     /// Samples the full stratified terrain column at (x, z) for small-cube voxel realization,
     /// road draping, and gameplay queries. Thread-safe and allocation-free.
     /// </summary>
