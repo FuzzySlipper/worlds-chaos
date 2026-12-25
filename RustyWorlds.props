@@ -1,0 +1,68 @@
+<Project>
+  <!-- How a game gets Rusty Worlds. A game copies this file unchanged and imports it from its Directory.Build.props,
+       below its three pins: RustyEnginePackageVersion, WorldsVersion and WorldsSha256.
+
+       Each project that uses Worlds then has:
+
+         <PackageReference Include="RustyWorlds" Version="[$(WorldsVersion)]" Condition="'$(WorldsSource)' == ''" />
+         <ProjectReference Include="$(WorldsSource)/src/RustyWorlds.Presentation/RustyWorlds.Presentation.csproj" Condition="'$(WorldsSource)' != ''" />
+
+       WorldsSource is the one switch to a local checkout: the full path of a rusty-worlds repository, given for a
+       single build as an environment variable or with -p:WorldsSource=<path>. It is never committed. -->
+  <PropertyGroup>
+    <!-- A library built against another Engine starts and then fails with a missing method. -->
+    <WarningsAsErrors>$(WarningsAsErrors);NU1608</WarningsAsErrors>
+    <WorldsCache Condition="'$(WorldsCache)' == '' and '$(XDG_CACHE_HOME)' != ''">$(XDG_CACHE_HOME)/rusty-worlds</WorldsCache>
+    <WorldsCache Condition="'$(WorldsCache)' == '' and '$(HOME)' != ''">$(HOME)/.cache/rusty-worlds</WorldsCache>
+    <WorldsCache Condition="'$(WorldsCache)' == ''">$(USERPROFILE)/.cache/rusty-worlds</WorldsCache>
+    <!-- One folder for each version, so two never mix. -->
+    <WorldsFeed Condition="'$(WorldsFeed)' == ''">$(WorldsCache)/$(WorldsVersion)</WorldsFeed>
+    <WorldsReleases Condition="'$(WorldsReleases)' == ''">https://github.com/FuzzySlipper/rusty-worlds/releases</WorldsReleases>
+    <_WorldsPackageName>RustyWorlds.$(WorldsVersion).nupkg</_WorldsPackageName>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(WorldsSource)' == ''">
+    <RestoreAdditionalProjectSources>$(RestoreAdditionalProjectSources);$(WorldsFeed)</RestoreAdditionalProjectSources>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(WorldsSource)' != ''">
+    <RustyWorldsUi>$(WorldsSource)/src/ui</RustyWorldsUi>
+  </PropertyGroup>
+  <Import Project="$(WorldsSource)/src/package/RustyWorlds.targets" Condition="'$(WorldsSource)' != '' and Exists('$(WorldsSource)/src/package/RustyWorlds.targets')" />
+
+  <!-- Downloads the pinned release when this machine doesn't have it. The file joins the feed only after its hash matched. -->
+  <Target Name="FetchRustyWorlds" Condition="'$(WorldsSource)' == '' and !Exists('$(WorldsFeed)/$(_WorldsPackageName)')">
+    <PropertyGroup>
+      <_WorldsPart>$(WorldsFeed)/.part-$([System.Guid]::NewGuid().ToString('N'))</_WorldsPart>
+    </PropertyGroup>
+    <Message Importance="high" Text="Downloading RustyWorlds $(WorldsVersion)" />
+    <DownloadFile SourceUrl="$(WorldsReleases)/download/v$(WorldsVersion)/$(_WorldsPackageName)" DestinationFolder="$(_WorldsPart)" Retries="3" />
+    <GetFileHash Files="$(_WorldsPart)/$(_WorldsPackageName)">
+      <Output TaskParameter="Hash" PropertyName="_WorldsHash" />
+    </GetFileHash>
+    <Move SourceFiles="$(_WorldsPart)/$(_WorldsPackageName)" DestinationFolder="$(WorldsFeed)" Condition="'$(_WorldsHash)' == '$(WorldsSha256)'" />
+    <RemoveDir Directories="$(_WorldsPart)" />
+  </Target>
+
+  <Target Name="CheckRustyWorlds" BeforeTargets="Restore;_GenerateRestoreGraph" DependsOnTargets="FetchRustyWorlds" Condition="'$(WorldsSource)' == ''">
+    <GetFileHash Files="$(WorldsFeed)/$(_WorldsPackageName)" Condition="Exists('$(WorldsFeed)/$(_WorldsPackageName)')">
+      <Output TaskParameter="Hash" PropertyName="_WorldsHash" />
+    </GetFileHash>
+    <Error Condition="'$(_WorldsHash)' != '$(WorldsSha256)'"
+           Text="RustyWorlds $(WorldsVersion) has SHA-256 $(_WorldsHash), but WorldsSha256 pins $(WorldsSha256). Copy the version and hash together from $(WorldsReleases)/tag/v$(WorldsVersion). If the hash there is the pinned one, the file is damaged or was replaced: delete $(WorldsFeed) and build again." />
+    <Unzip SourceFiles="$(WorldsFeed)/$(_WorldsPackageName)" DestinationFolder="$(WorldsFeed)" Include="engine-version.txt" />
+    <PropertyGroup>
+      <_WorldsEngine>$([System.IO.File]::ReadAllText('$(WorldsFeed)/engine-version.txt').Trim())</_WorldsEngine>
+    </PropertyGroup>
+    <Error Condition="'$(_WorldsEngine)' != '$(RustyEnginePackageVersion)'"
+           Text="RustyWorlds $(WorldsVersion) was built for Rusty Engine $(_WorldsEngine), but RustyEnginePackageVersion pins $(RustyEnginePackageVersion). The two move together: pin a RustyWorlds release built for $(RustyEnginePackageVersion) ($(WorldsReleases)), or put the Engine pin back to $(_WorldsEngine)." />
+    <Error Condition="'$(RustyEngineUseSourceDevelopment)' == 'true'"
+           Text="This build uses a local Engine, and the packaged RustyWorlds was built for a published one. Build Worlds from source as well: set WorldsSource to the full path of a rusty-worlds checkout." />
+  </Target>
+
+  <Target Name="CheckRustyWorldsSource" BeforeTargets="Restore;_GenerateRestoreGraph" Condition="'$(WorldsSource)' != ''">
+    <Error Condition="'$(CI)' == 'true'"
+           Text="WorldsSource is set to '$(WorldsSource)' in a check. A local Worlds path is for one build on one machine: take it out of the committed files and give it as an environment variable or with -p:WorldsSource=. Checks build against the pinned release." />
+    <Error Condition="!$([System.IO.Path]::IsPathRooted('$(WorldsSource)')) or !Exists('$(WorldsSource)/src/package/RustyWorlds.targets')"
+           Text="WorldsSource is '$(WorldsSource)', which is not a rusty-worlds checkout. Give the full path of one, or unset WorldsSource to use the pinned release." />
+  </Target>
+</Project>

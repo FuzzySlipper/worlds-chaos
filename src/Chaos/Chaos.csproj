@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RustyEngineProductEntryType>Chaos.ChaosProduct</RustyEngineProductEntryType>
+    <RustyEngineProductId>worlds-chaos</RustyEngineProductId>
+    <RustyEngineProductTitle>Chaos and Opportunity</RustyEngineProductTitle>
+    <Root>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/../..'))</Root>
+    <RustyEngineProductContentRoot>$(Root)/content</RustyEngineProductContentRoot>
+    <RustyEngineProductDefaultWorldLights>disabled</RustyEngineProductDefaultWorldLights>
+    <RustyEngineProductSceneShadows>enabled</RustyEngineProductSceneShadows>
+    <RustyEngineProductUiProjectionStream>chaos</RustyEngineProductUiProjectionStream>
+    <RustyEngineProductUiProjectionContract>chaos.page.v1</RustyEngineProductUiProjectionContract>
+    <RustyEngineProductUiSourceRoot>$(Root)/ui</RustyEngineProductUiSourceRoot>
+    <RustyEngineProductUiRoot>$(MSBuildProjectDirectory)/obj/ui</RustyEngineProductUiRoot>
+    <RustyEngineProductUiBuildCommand>node "$(Root)/node_modules/typescript/bin/tsc" -p "$(RustyEngineProductUiSourceRoot)/tsconfig.json" --outDir "$(RustyEngineProductUiRoot)"</RustyEngineProductUiBuildCommand>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Rusty.Engine" Version="[$(RustyEnginePackageVersion)]" />
+    <PackageReference Include="RustyWorlds" Version="[$(WorldsVersion)]" Condition="'$(WorldsSource)' == ''" />
+    <ProjectReference Include="$(WorldsSource)/src/RustyWorlds.Presentation/RustyWorlds.Presentation.csproj" Condition="'$(WorldsSource)' != ''" />
+    <InternalsVisibleTo Include="Chaos.Tests" />
+    <RustyEngineProductUiInput Include="$(Root)/package-lock.json" />
+  </ItemGroup>
+  <Target Name="InstallTypeScript" BeforeTargets="BuildRustyEngineProductUi" Inputs="$(Root)/package-lock.json" Outputs="$(Root)/node_modules/.package-lock.json">
+    <Exec Command="npm ci --no-audit --no-fund" WorkingDirectory="$(Root)" />
+  </Target>
+  <Target Name="CopyEngineUiTypes" BeforeTargets="BuildRustyEngineProductUi">
+    <Copy SourceFiles="$(RustyEngineProductUiTypes)" DestinationFolder="$(RustyEngineProductUiSourceRoot)/engine-types" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

@@ -1,0 +1,56 @@
+name: check
+
+# Default check on every push and pull request. A commit that already passed on its branch
+# isn't re-run when main fast-forwards to it.
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Look whether this commit has passed already
+        id: before
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/check.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success" \
+            --jq '.workflow_runs[0].html_url // empty') || { echo "::warning::GitHub didn't say, so everything runs."; passed=; }
+          [ -z "$passed" ] || echo "This commit has passed already: $passed" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "passed=$passed" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        if: "!steps.before.outputs.passed"
+      - uses: actions/setup-dotnet@v4
+        if: "!steps.before.outputs.passed"
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@v4
+        if: "!steps.before.outputs.passed"
+        with:
+          node-version: 24
+
+      - name: Get rusty and the pinned Engine
+        if: "!steps.before.outputs.passed"
+        run: |
+          pin=$(sed -nE 's|.*<RustyEnginePackageVersion>(.*)</RustyEnginePackageVersion>.*|\1|p' Directory.Build.props)
+          curl -fsSL --retry 5 --retry-all-errors https://raw.githubusercontent.com/FuzzySlipper/rusty-engine/main/scripts/install-rusty.sh |
+            bash -s -- --version "$pin"
+          "$HOME/.local/bin/rusty" install
+
+      - name: Check
+        if: "!steps.before.outputs.passed"
+        run: scripts/check.sh

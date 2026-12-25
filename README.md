@@ -21,10 +21,12 @@ physical, destructible landscape.
 
 ## Status
 
-Early design and bootstrap. The core simulation mechanisms (coarse world
-simulation, simulation level-of-detail handoffs, and strategic board primitives)
-are being designed alongside [Rusty Worlds](https://github.com/FuzzySlipper/rusty-worlds)
-and proven first in Crossroads before scaling out here.
+Bootstrap hello world in place: a walkable field, sky, single `RustyWorlds.Time.Clock`,
+and UI page wired to pinned Rusty Worlds and Rusty Engine releases. The core
+simulation mechanisms (coarse world simulation, simulation level-of-detail
+handoffs, and strategic board primitives) are being proven in
+[Rusty Worlds](https://github.com/FuzzySlipper/rusty-worlds) / Crossroads before
+scaling out here.
 
 ## Relationship to Rusty Worlds and Rusty Engine
 
@@ -41,18 +43,26 @@ and proven first in Crossroads before scaling out here.
   19th-century fantasy technology and magic, towns and building realization
   rules, news and wireless broadcasts, player recovery, scoring, and look.
 
-## Building with Rusty Worlds (once scaffolded)
+## Run and Test
 
-Like Crossroads and the other Rusty Worlds games, this project will pin its
-matching Engine and Worlds releases in `Directory.Build.props` using
-`RustyWorlds.props`:
+Pin updates move `RustyEnginePackageVersion`, `WorldsVersion`, and `WorldsSha256`
+together in [Directory.Build.props](Directory.Build.props) (never run `rusty update`
+on its own, since a Worlds release matches one Engine version).
 
-1. Copy `RustyWorlds.props` from
-   [rusty-worlds](https://github.com/FuzzySlipper/rusty-worlds/blob/main/crossroads/RustyWorlds.props)
-   and pin `RustyEnginePackageVersion`, `WorldsVersion`, and `WorldsSha256`.
-2. Run `rusty install` to fetch the pinned Engine pair, then `rusty dev --live-debug`.
-3. For local co-development against a `rusty-worlds` checkout, pass
-   `WorldsSource` for that command only (never commit local paths):
+```bash
+rusty install
+rusty dev --live-debug
+```
+
+To run the headless tests or the full local check (matching GitHub Actions):
+
+```bash
+dotnet test tests/Chaos.Tests
+scripts/check.sh
+```
+
+For local co-development against a `rusty-worlds` checkout, pass `WorldsSource`
+for that command only (never commit local paths):
 
 ```bash
 WorldsSource="/path/to/rusty-worlds" rusty dev --live-debug
