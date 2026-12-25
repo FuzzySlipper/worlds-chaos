@@ -1,0 +1,149 @@
+using RustyWorlds.Land;
+
+namespace Chaos.Land;
+
+/// <summary>Standard small-cube voxel pitches in metres (matching Rusty Engine small-cubes).</summary>
+internal static class ChaosVoxelPitch
+{
+    /// <summary>6.25 cm cubes (fine architectural/prop detail with CubeRelief).</summary>
+    internal const float Fine = 0.0625f;
+
+    /// <summary>12.5 cm cubes (standard destructible terrain and building pitch).</summary>
+    internal const float Medium = 0.125f;
+
+    /// <summary>50 cm cubes (coarse background terrain pitch).</summary>
+    internal const float Coarse = 0.5f;
+
+    /// <summary>Quantizes a continuous elevation in metres to the nearest whole voxel step.</summary>
+    internal static int ToVoxelY(double metres, float pitch) => (int)Math.Round(metres / pitch, MidpointRounding.AwayFromZero);
+
+    /// <summary>Snaps a continuous elevation in metres to the exact height of a voxel boundary.</summary>
+    internal static double Snap(double metres, float pitch) => ToVoxelY(metres, pitch) * (double)pitch;
+}
+
+/// <summary>Material IDs for stratified small-cube terrain columns.</summary>
+internal enum ChaosTerrainMaterial : byte
+{
+    Air,
+    Water,
+    Grass,
+    Meadow,
+    ForestFloor,
+    Sand,
+    Riverbed,
+    Snow,
+    Ice,
+    Soil,
+    Clay,
+    Gravel,
+    RoadDirt,
+    RoadCobble,
+    Shale,
+    Sandstone,
+    Limestone,
+    Granite,
+}
+
+/// <summary>What kind of water covers a column, if any.</summary>
+internal enum ChaosWaterKind : byte
+{
+    None,
+    River,
+    Lake,
+    Sea,
+}
+
+/// <summary>
+/// A flat, voxel-aligned plateau pad for a settlement or fort so small-cube meshing merges its
+/// ground into minimal faces while blending smoothly into surrounding hills.
+/// </summary>
+internal sealed record ChaosSitePad(
+    string Id,
+    double X,
+    double Z,
+    double Radius,
+    double BlendWidth,
+    double Elevation,
+    ChaosTerrainMaterial Surface = ChaosTerrainMaterial.RoadCobble)
+{
+    /// <summary>Returns blend weight in [0, 1]: 1 across the flat plateau, smoothly falling to 0 outside Radius + BlendWidth.</summary>
+    internal double WeightAt(double x, double z)
+    {
+        double dx = x - X, dz = z - Z;
+        double dist = Math.Sqrt(dx * dx + dz * dz);
+        if (dist <= Radius) return 1;
+        if (dist >= Radius + BlendWidth || BlendWidth <= 0) return 0;
+        return 1 - LandNoise.Ease(Radius, Radius + BlendWidth, dist);
+    }
+}
+
+/// <summary>A graded road segment between two world coordinates, with a smooth blend skirt.</summary>
+internal sealed record ChaosRoadSegment(
+    double X0,
+    double Z0,
+    double Y0,
+    double X1,
+    double Z1,
+    double Y1,
+    double HalfWidth,
+    double BlendWidth,
+    ChaosTerrainMaterial Surface = ChaosTerrainMaterial.RoadDirt)
+{
+    /// <summary>Returns blend weight in [0, 1] and interpolated road deck elevation at (x, z).</summary>
+    internal (double Weight, double Elevation) Sample(double x, double z)
+    {
+        double vx = X1 - X0, vz = Z1 - Z0;
+        double lenSq = vx * vx + vz * vz;
+        double t = lenSq < 1e-9 ? 0 : Math.Clamp(((x - X0) * vx + (z - Z0) * vz) / lenSq, 0, 1);
+        double px = X0 + vx * t, pz = Z0 + vz * t;
+        double dist = Math.Sqrt((x - px) * (x - px) + (z - pz) * (z - pz));
+        double y = Y0 + (Y1 - Y0) * t;
+        if (dist <= HalfWidth) return (1, y);
+        if (dist >= HalfWidth + BlendWidth || BlendWidth <= 0) return (0, y);
+        return (1 - LandNoise.Ease(HalfWidth, HalfWidth + BlendWidth, dist), y);
+    }
+}
+
+/// <summary>
+/// Stratified vertical column sampled from <see cref="ChaosLand"/> at one (x, z) point.
+/// Designed to feed small-cube voxel chunk realization directly without heightfield assumptions.
+/// </summary>
+internal readonly record struct ChaosColumn(
+    double SurfaceY,
+    double WaterY,
+    ChaosWaterKind WaterKind,
+    Biome Biome,
+    RockKind RockKind,
+    double Slope,
+    ChaosTerrainMaterial TopMaterial,
+    ChaosTerrainMaterial SubsurfaceMaterial,
+    ChaosTerrainMaterial BedrockMaterial,
+    double SoilDepth,
+    bool IsOnSitePad,
+    bool IsOnRoad)
+{
+    internal bool IsUnderWater => WaterKind != ChaosWaterKind.None && WaterY > SurfaceY;
+    internal bool IsDryLand => !IsUnderWater;
+
+    internal int SurfaceVoxelY(float pitch) => ChaosVoxelPitch.ToVoxelY(SurfaceY, pitch);
+    internal int WaterVoxelY(float pitch) => ChaosVoxelPitch.ToVoxelY(WaterY, pitch);
+
+    /// <summary>
+    /// Returns the voxel material for a cell centred at elevation <paramref name="y"/>,
+    /// exposing Top -> Subsurface -> Bedrock strata when terrain is dug or blasted.
+    /// </summary>
+    internal ChaosTerrainMaterial MaterialAtY(double y, float pitch = ChaosVoxelPitch.Medium)
+    {
+        double topY = ChaosVoxelPitch.Snap(SurfaceY, pitch);
+        if (y > topY)
+        {
+            if (IsUnderWater && y <= ChaosVoxelPitch.Snap(WaterY, pitch)) return ChaosTerrainMaterial.Water;
+            return ChaosTerrainMaterial.Air;
+        }
+        double depth = topY - y;
+        double crustThickness = Math.Max(pitch, 0.25);
+        if (depth <= crustThickness) return TopMaterial;
+        if (depth <= SoilDepth) return SubsurfaceMaterial;
+        return BedrockMaterial;
+    }
+}

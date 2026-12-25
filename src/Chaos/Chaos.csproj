@@ -17,6 +17,8 @@
     <PackageReference Include="Rusty.Engine" Version="[$(RustyEnginePackageVersion)]" />
     <PackageReference Include="RustyWorlds" Version="[$(WorldsVersion)]" Condition="'$(WorldsSource)' == ''" />
     <ProjectReference Include="$(WorldsSource)/src/RustyWorlds.Presentation/RustyWorlds.Presentation.csproj" Condition="'$(WorldsSource)' != ''" />
+    <PackageReference Include="RustyWorlds.Land" Version="[$(WorldsLandVersion)]" Condition="'$(WorldsSource)' == ''" />
+    <ProjectReference Include="$(WorldsSource)/src/RustyWorlds.Land/RustyWorlds.Land.csproj" Condition="'$(WorldsSource)' != ''" />
     <InternalsVisibleTo Include="Chaos.Tests" />
     <RustyEngineProductUiInput Include="$(Root)/package-lock.json" />
   </ItemGroup>

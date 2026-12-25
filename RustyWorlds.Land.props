@@ -1,0 +1,61 @@
+<Project>
+  <!-- How a project gets RustyWorlds.Land, the steps that make land, with or without the rest of Rusty Worlds. It copies this
+       file unchanged and imports it from its Directory.Build.props, below two pins from a release's page: WorldsVersion and
+       WorldsLandSha256. A project that uses RustyWorlds as well imports RustyWorlds.props before this file. Both packages then
+       have the one WorldsVersion.
+
+       The land needs no Engine, so it can also come from a newer release than the rest, for a project that isn't ready to move
+       its Engine. WorldsLandVersion then names that release, beside WorldsLandSha256 from the same page.
+
+       Each project that makes land then has:
+
+         <PackageReference Include="RustyWorlds.Land" Version="[$(WorldsLandVersion)]" Condition="'$(WorldsSource)' == ''" />
+         <ProjectReference Include="$(WorldsSource)/src/RustyWorlds.Land/RustyWorlds.Land.csproj" Condition="'$(WorldsSource)' != ''" />
+
+       WorldsSource is the one switch to a local checkout: the full path of a rusty-worlds repository, given for a single build
+       as an environment variable or with -p:WorldsSource=<path>. It is never committed. The package needs no Engine; building it
+       from a checkout needs the Engine which that checkout pins. -->
+  <PropertyGroup>
+    <WorldsCache Condition="'$(WorldsCache)' == '' and '$(XDG_CACHE_HOME)' != ''">$(XDG_CACHE_HOME)/rusty-worlds</WorldsCache>
+    <WorldsCache Condition="'$(WorldsCache)' == '' and '$(HOME)' != ''">$(HOME)/.cache/rusty-worlds</WorldsCache>
+    <WorldsCache Condition="'$(WorldsCache)' == ''">$(USERPROFILE)/.cache/rusty-worlds</WorldsCache>
+    <WorldsFeed Condition="'$(WorldsFeed)' == ''">$(WorldsCache)/$(WorldsVersion)</WorldsFeed>
+    <WorldsLandVersion Condition="'$(WorldsLandVersion)' == ''">$(WorldsVersion)</WorldsLandVersion>
+    <WorldsLandFeed Condition="'$(WorldsLandFeed)' == '' and '$(WorldsLandVersion)' == '$(WorldsVersion)'">$(WorldsFeed)</WorldsLandFeed>
+    <WorldsLandFeed Condition="'$(WorldsLandFeed)' == ''">$(WorldsCache)/$(WorldsLandVersion)</WorldsLandFeed>
+    <WorldsReleases Condition="'$(WorldsReleases)' == ''">https://github.com/FuzzySlipper/rusty-worlds/releases</WorldsReleases>
+    <_WorldsLandName>RustyWorlds.Land.$(WorldsLandVersion).nupkg</_WorldsLandName>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(WorldsSource)' == '' and !$(RestoreAdditionalProjectSources.Contains('$(WorldsLandFeed)'))">
+    <RestoreAdditionalProjectSources>$(RestoreAdditionalProjectSources);$(WorldsLandFeed)</RestoreAdditionalProjectSources>
+  </PropertyGroup>
+
+  <!-- Downloads the pinned release when this machine doesn't have it. The file joins the feed only after its hash matched. -->
+  <Target Name="FetchRustyWorldsLand" Condition="'$(WorldsSource)' == '' and !Exists('$(WorldsLandFeed)/$(_WorldsLandName)')">
+    <PropertyGroup>
+      <_WorldsLandPart>$(WorldsLandFeed)/.part-$([System.Guid]::NewGuid().ToString('N'))</_WorldsLandPart>
+    </PropertyGroup>
+    <Message Importance="high" Text="Downloading RustyWorlds.Land $(WorldsLandVersion)" />
+    <DownloadFile SourceUrl="$(WorldsReleases)/download/v$(WorldsLandVersion)/$(_WorldsLandName)" DestinationFolder="$(_WorldsLandPart)" Retries="3" />
+    <GetFileHash Files="$(_WorldsLandPart)/$(_WorldsLandName)">
+      <Output TaskParameter="Hash" PropertyName="_WorldsLandHash" />
+    </GetFileHash>
+    <Move SourceFiles="$(_WorldsLandPart)/$(_WorldsLandName)" DestinationFolder="$(WorldsLandFeed)" Condition="'$(_WorldsLandHash)' == '$(WorldsLandSha256)'" />
+    <RemoveDir Directories="$(_WorldsLandPart)" />
+  </Target>
+
+  <Target Name="CheckRustyWorldsLand" BeforeTargets="Restore;_GenerateRestoreGraph" DependsOnTargets="FetchRustyWorldsLand" Condition="'$(WorldsSource)' == ''">
+    <GetFileHash Files="$(WorldsLandFeed)/$(_WorldsLandName)" Condition="Exists('$(WorldsLandFeed)/$(_WorldsLandName)')">
+      <Output TaskParameter="Hash" PropertyName="_WorldsLandHash" />
+    </GetFileHash>
+    <Error Condition="'$(_WorldsLandHash)' != '$(WorldsLandSha256)'"
+           Text="RustyWorlds.Land $(WorldsLandVersion) has SHA-256 $(_WorldsLandHash), but WorldsLandSha256 pins $(WorldsLandSha256). Copy the version and hash together from $(WorldsReleases)/tag/v$(WorldsLandVersion). If the hash there is the pinned one, the file is damaged or was replaced: delete $(WorldsLandFeed) and build again." />
+  </Target>
+
+  <Target Name="CheckRustyWorldsLandSource" BeforeTargets="Restore;_GenerateRestoreGraph" Condition="'$(WorldsSource)' != ''">
+    <Error Condition="'$(CI)' == 'true'"
+           Text="WorldsSource is set to '$(WorldsSource)' in a check. A local Worlds path is for one build on one machine: take it out of the committed files and give it as an environment variable or with -p:WorldsSource=. Checks build against the pinned release." />
+    <Error Condition="!$([System.IO.Path]::IsPathRooted('$(WorldsSource)')) or !Exists('$(WorldsSource)/src/RustyWorlds.Land/RustyWorlds.Land.csproj')"
+           Text="WorldsSource is '$(WorldsSource)', which is not a rusty-worlds checkout that has the land. Give the full path of one, or unset WorldsSource to use the pinned release." />
+  </Target>
+</Project>

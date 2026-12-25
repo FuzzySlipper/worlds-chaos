@@ -4,6 +4,12 @@ Design documents, technical notes, and playtest records for **Chaos and
 Opportunity** live here and are surfaced in
 [Asset Studio Hub](https://asset-studio.dragonden.stream/?p=worlds-chaos).
 
+## Documents
+
+- [land-and-voxels.md](land-and-voxels.md) — `RustyWorlds.Land` country recipe,
+  stratified terrain columns, and how they feed the upcoming small-cube voxel
+  terrain stage.
+
 ## Current References
 
 - [Chaos and Opportunity design thread](https://board.dragonden.stream/t/den-01MANWC0X4A5G01TW1KA7G58JS)

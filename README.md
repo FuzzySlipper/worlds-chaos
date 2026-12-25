@@ -21,17 +21,19 @@ physical, destructible landscape.
 
 ## Status
 
-Early playable slice on pinned Rusty Worlds and Rusty Engine releases:
+Early playable slice on pinned Rusty Worlds (`0.1.25-dev`) and Rusty Engine releases:
 **Redgate** (joined town, joined Granary with grain bin, controllable West Gate
 and lever, and apart Watchhouse behind a usable door), open valley outside the
 west gate, **Northbank** (a second Guild town 1.2 km north linked by road
-signposts with origin rebasing), patrolling and interactable residents, and a
+signposts with origin rebasing), patrolling and interactable residents, a
 **grain wagon convoy** running the 1,266.5 m valley road from Northbank to
 Redgate Granary via `RustyWorlds.Roads` and `RustyWorlds.Containers` on a single
 `RustyWorlds.Time.Clock` (`E` to use doors, signposts, levers, wagons, and
-speak). The distant-battle handoff machinery is being proven in
-[Rusty Worlds](https://github.com/FuzzySlipper/rusty-worlds) / Crossroads before
-building rival seats on top of it here.
+speak), and a standalone Engine-free **`Chaos.Land`** country generator on
+`RustyWorlds.Land` producing stratified small-cube-ready terrain columns,
+voxel-aligned settlement pads, and road corridors (see [docs/land-and-voxels.md](docs/land-and-voxels.md)).
+Small-cube voxel terrain rendering and distant-battle handoffs will follow as
+dedicated stages.
 
 ## Relationship to Rusty Worlds and Rusty Engine
 
