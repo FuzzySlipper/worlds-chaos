@@ -6,10 +6,21 @@ using RustyWorlds.Land;
 
 namespace Chaos.Voxels;
 
+/// <summary>Selectable tree rendering methods for head-to-head visual and performance comparison.</summary>
+internal enum ChaosTreeMode
+{
+    /// <summary>Full 12.5 cm small-cube trunks, limbs, and foliage clusters (4 cube-mesh LOD levels).</summary>
+    Cubes,
+
+    /// <summary>12.5 cm small-cube trunks &amp; branches paired with VGA pixel-art alpha-cutout sprite leaf cards.</summary>
+    HybridSprites,
+}
+
 /// <summary>
-/// Small-cube oak and pine forests planted deterministically over <see cref="ChaosLand"/> via <c>engine.Vegetation</c>.
-/// Attached to Ring 0's <see cref="SpatialSession"/> so trees automatically track <c>WorldOrigin</c> rebases and
-/// stream lazily in 64 m tiles across the entire 8.192 km country with 3 coarse cube-mesh LOD levels.
+/// Deterministic oak and pine forests planted across the 8.192 km <see cref="ChaosLand"/> via <c>engine.Vegetation</c>.
+/// Supports instant live switching between <see cref="ChaosTreeMode.Cubes"/> (full tiny-cube trees) and
+/// <see cref="ChaosTreeMode.HybridSprites"/> (identical cube trunks &amp; branches with VGA pixel-art sprite leaf cards)
+/// on the exact same tree placements for apples-to-apples visual and GPU performance comparisons.
 /// </summary>
 internal sealed class ChaosCubeTrees : IDisposable
 {
@@ -30,20 +41,34 @@ internal sealed class ChaosCubeTrees : IDisposable
     private readonly List<IDisposable> owned = [];
     private readonly VegetationField field;
     private readonly float[] flatSamples = new float[4 * 4];
+
+    // Pre-built layer appearances for both tree modes so switching is instantaneous with identical tree placements.
+    private readonly (Appearance Near, VegetationLod[] Coarser)[] cubeLayers = new (Appearance, VegetationLod[])[TotalKinds];
+    private readonly (Appearance Near, VegetationLod[] Coarser)[] hybridLayers = new (Appearance, VegetationLod[])[TotalKinds];
+
+    private ChaosTreeMode mode = ChaosTreeMode.Cubes;
     private bool disposed;
 
-    internal ChaosCubeTrees(IEngineContext engine, SpatialSession session, ChaosLand land, ChaosVoxelPalette palette, Camera? followCamera, double focusX, double focusZ)
+    internal ChaosCubeTrees(
+        IEngineContext engine,
+        SpatialSession session,
+        ChaosLand land,
+        ChaosVoxelPalette palette,
+        Camera? followCamera,
+        double focusX,
+        double focusZ,
+        ChaosTreeMode initialMode = ChaosTreeMode.Cubes)
     {
         this.engine = engine;
         this.land = land;
 
         long t0 = Stopwatch.GetTimestamp();
-        TreeTemplate[] templates = new TreeTemplate[TotalKinds];
+        TreeBlueprint[] blueprints = new TreeBlueprint[TotalKinds];
         Parallel.For(0, TotalKinds, i =>
         {
-            templates[i] = i < OakKinds
-                ? TreeTemplate.GrowOak((uint)(100 + i * 997))
-                : TreeTemplate.GrowPine((uint)(500 + (i - OakKinds) * 1013));
+            blueprints[i] = i < OakKinds
+                ? TreeBlueprint.GrowOak((uint)(100 + i * 997))
+                : TreeBlueprint.GrowPine((uint)(500 + (i - OakKinds) * 1013));
         });
         GrowMilliseconds = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
 
@@ -52,39 +77,71 @@ internal sealed class ChaosCubeTrees : IDisposable
             ? VegetationFocus.Following(followCamera)
             : VegetationFocus.At(focusX, 0, focusZ);
         field = Keep(engine.Vegetation.Create(new VegetationFieldCreateRequest(session, TileMetres, 1, focus)));
-        VoxelSceneMaterialBinding[] swaying = palette.CreateSwayingTreeBindings(engine, owned);
 
-        for (uint i = 0; i < TotalKinds; i++)
+        // Build full tiny-cube meshes (mode: Cubes).
+        VoxelSceneMaterialBinding[] swaying = palette.CreateSwayingTreeBindings(engine, owned);
+        for (int i = 0; i < TotalKinds; i++)
         {
-            TreeTemplate tpl = templates[i];
-            CubeMeshRequest req = new CubeMeshRequest(tpl.Size, Cube, tpl.Foot, tpl.Slots, swaying) with
+            TreeBlueprint bp = blueprints[i];
+            CubeMeshRequest req = new CubeMeshRequest(bp.Size, Cube, bp.Foot, bp.FullSlots, swaying) with
             {
                 CornerOcclusion = ChaosVoxelPalette.CornerShade,
                 Deferred = true,
             };
-            Appearance MakeLod(uint step) =>
+            Appearance MakeCubeLod(uint step) =>
                 Keep(engine.Graphics.CreateMeshAppearance(Keep(engine.Graphics.CreateCubeMesh(req with { Step = step }))));
 
-            engine.Vegetation.SetLayer(new VegetationLayerRequest(field, i, MakeLod(1), default(OptionalMaterial), 0, ReachMetres) with
-            {
-                Fade = 1f,
-                CastsShadows = true,
-            });
-            engine.Vegetation.SetLayerDetail(new VegetationLayerDetailRequest(
-                field,
-                i,
-                CoarserLods.Select(l => VegetationLod.Mesh(MakeLod(l.Step), l.FromMetres)).ToArray(),
-                LodBandMetres));
+            cubeLayers[i] = (
+                MakeCubeLod(1),
+                CoarserLods.Select(l => VegetationLod.Mesh(MakeCubeLod(l.Step), l.FromMetres)).ToArray());
         }
-        MeshMilliseconds = Stopwatch.GetElapsedTime(t1).TotalMilliseconds;
+        CubeMeshMilliseconds = Stopwatch.GetElapsedTime(t1).TotalMilliseconds;
+
+        // Build hybrid meshes: exact same cube trunks & branches + VGA pixel-art sprite leaf cards (mode: HybridSprites).
+        long t2 = Stopwatch.GetTimestamp();
+        Material oakBarkMat = palette.CreateSwayingWoodMaterial(engine, ChaosTreeSlot.OakBark, owned);
+        Material pineBarkMat = palette.CreateSwayingWoodMaterial(engine, ChaosTreeSlot.PineBark, owned);
+        Material oakLeafSpriteMat = CreateLeafSpriteMaterial(engine, "textures/foliage/oak-leaves.png", ChaosVoxelPalette.Opaque(0x528030));
+        Material pineLeafSpriteMat = CreateLeafSpriteMaterial(engine, "textures/foliage/pine-bough.png", ChaosVoxelPalette.Opaque(0x2E582C));
+
+        int totalHybridTris = 0;
+        for (int i = 0; i < TotalKinds; i++)
+        {
+            TreeBlueprint bp = blueprints[i];
+            bool isPine = i >= OakKinds;
+            Material woodMat = isPine ? pineBarkMat : oakBarkMat;
+            Material leafMat = isPine ? pineLeafSpriteMat : oakLeafSpriteMat;
+
+            MeshResourceCreateRequest fullMeshReq = BuildHybridTreeMesh(bp, woodMat, leafMat, isPine, simplified: false);
+            MeshResourceCreateRequest farMeshReq = BuildHybridTreeMesh(bp, woodMat, leafMat, isPine, simplified: true);
+            totalHybridTris += fullMeshReq.Indices.Length / 3;
+
+            Appearance nearLook = Keep(engine.Graphics.CreateMeshAppearance(Keep(engine.Graphics.CreateMeshResource(fullMeshReq))));
+            Appearance farLook = Keep(engine.Graphics.CreateMeshAppearance(Keep(engine.Graphics.CreateMeshResource(farMeshReq))));
+            hybridLayers[i] = (nearLook, [VegetationLod.Mesh(farLook, 90f)]);
+        }
+        HybridAvgTriangles = totalHybridTris / TotalKinds;
+        HybridMeshMilliseconds = Stopwatch.GetElapsedTime(t2).TotalMilliseconds;
+
+        ApplyLayers(initialMode);
     }
 
+    internal ChaosTreeMode Mode => mode;
     internal double GrowMilliseconds { get; }
-    internal double MeshMilliseconds { get; }
+    internal double CubeMeshMilliseconds { get; }
+    internal double HybridMeshMilliseconds { get; }
+    internal int HybridAvgTriangles { get; }
     internal int TilesCommitted { get; private set; }
     internal long TreesCommitted { get; private set; }
 
-    /// <summary>Answers pending 64 m tile requests from the Engine with deterministic small-cube tree placements.</summary>
+    /// <summary>Switches between full small-cube trees and hybrid cube-trunk + sprite-leaf trees in place.</summary>
+    internal void SetMode(ChaosTreeMode next)
+    {
+        if (disposed || mode == next) return;
+        ApplyLayers(next);
+    }
+
+    /// <summary>Answers pending 64 m tile requests from the Engine with deterministic tree placements.</summary>
     internal void Step()
     {
         if (disposed) return;
@@ -110,6 +167,51 @@ internal sealed class ChaosCubeTrees : IDisposable
         for (int i = owned.Count - 1; i >= 0; i--) owned[i].Dispose();
     }
 
+    private void ApplyLayers(ChaosTreeMode next)
+    {
+        mode = next;
+        (Appearance Near, VegetationLod[] Coarser)[] active = next == ChaosTreeMode.Cubes ? cubeLayers : hybridLayers;
+        for (uint i = 0; i < TotalKinds; i++)
+        {
+            engine.Vegetation.SetLayer(new VegetationLayerRequest(field, i, active[i].Near, default(OptionalMaterial), 0, ReachMetres) with
+            {
+                Fade = 1f,
+                CastsShadows = true,
+            });
+            engine.Vegetation.SetLayerDetail(new VegetationLayerDetailRequest(field, i, active[i].Coarser, LodBandMetres));
+        }
+    }
+
+    private Material CreateLeafSpriteMaterial(IEngineContext eng, string path, Color fallbackColor)
+    {
+        RenderResource? tex = null;
+        try
+        {
+            tex = Keep(eng.Graphics.OpenResource(new RenderResourceRequest(path, TextureFilter.NearestMipmapped, TextureWrap.Clamp)).Handle);
+        }
+        catch
+        {
+            tex = null;
+        }
+
+        MaterialRequest req = tex is not null
+            ? new MaterialRequest(new Color(1, 1, 1, 1), new RenderResourceReference(tex), 0.86f, new Color(1, 1, 1, 1), Vector3.Zero, 0, true) with
+            {
+                AlphaMode = MaterialAlphaMode.Mask,
+                AlphaCutoff = 0.50f,
+                WindBend = 0.011f,
+                WindFlutter = 0.09f,
+                WindBow = 1.6f,
+            }
+            : new MaterialRequest(fallbackColor, default, 0.88f, new Color(1, 1, 1, 1), Vector3.Zero, 0, true) with
+            {
+                WindBend = 0.011f,
+                WindFlutter = 0.06f,
+                WindBow = 1.6f,
+            };
+        return Keep(eng.Graphics.CreateMaterial(req));
+    }
+
     private VegetationRecord[] PopulateTile(long tileX, long tileZ)
     {
         const int cellsPerSide = 8; // 8 m spacing candidate grid -> up to 64 trees per 64x64 m tile
@@ -127,7 +229,6 @@ internal sealed class ChaosCubeTrees : IDisposable
             double wx = baseX + (gx + jx) * cellMetres;
             double wz = baseZ + (gz + jz) * cellMetres;
 
-            // Keep inside generated country bounds with margin.
             if (Math.Abs(wx) > 3950 || Math.Abs(wz) > 3950) continue;
 
             ChaosColumn col = land.ColumnAt(wx, wz);
@@ -139,11 +240,11 @@ internal sealed class ChaosCubeTrees : IDisposable
             (double chance, bool preferPine) = col.Biome switch
             {
                 Biome.Rainforest => (0.68, false),
-                Biome.TemperateForest => (0.56, false),
-                Biome.BorealForest => (0.60, true),
-                Biome.Grassland => (0.09, false),
-                Biome.Shrubland => (0.12, false),
-                Biome.ColdSteppe => (0.10, true),
+                Biome.TemperateForest => (0.58, false),
+                Biome.BorealForest => (0.62, true),
+                Biome.Grassland => (0.11, false),
+                Biome.Shrubland => (0.14, false),
+                Biome.ColdSteppe => (0.12, true),
                 _ => (0.0, false),
             };
             if (chance <= 0) continue;
@@ -151,7 +252,6 @@ internal sealed class ChaosCubeTrees : IDisposable
             double roll = ((h >> 16) & 0xFFFF) / 65535.0;
             if (roll >= chance) continue;
 
-            // Snap to 0.125 m cube grid and quarter turns so tree voxels align cleanly with terrain cubes.
             double snappedX = Math.Floor(wx / Cube) * Cube;
             double snappedZ = Math.Floor(wz / Cube) * Cube;
             double snappedY = ChaosVoxelPitch.Snap(col.SurfaceY, Cube);
@@ -166,12 +266,251 @@ internal sealed class ChaosCubeTrees : IDisposable
                 : (((h >> 22) & 3u) == 0 && col.SurfaceY > 18);
             uint layer = usePine ? (uint)OakKinds + variant : variant;
             float yaw = ((h >> 26) & 3u) * (MathF.PI * 0.5f);
-            float scale = 0.85f + (((h >> 28) & 15u) / 15f) * 0.35f;
+            float scale = 0.85f + (((h >> 28) & 15u) / 15f) * 0.38f;
 
             list.Add(new VegetationRecord(layer, new Vector3(localX, (float)snappedY, localZ), yaw, scale));
         }
 
         return list.Count == 0 ? [] : [.. list];
+    }
+
+    /// <summary>
+    /// Builds a hybrid mesh: the exact 12.5 cm small-cube wood skeleton (exposed cube faces only, with UV in cubes for
+    /// <c>cubes.wgsl</c>) plus angled VGA pixel-art sprite leaf cards clustered at every limb tip / pine whorl.
+    /// </summary>
+    private static MeshResourceCreateRequest BuildHybridTreeMesh(TreeBlueprint bp, Material woodMat, Material leafMat, bool isPine, bool simplified)
+    {
+        List<Vector3> pos = [], norm = [];
+        List<Vector2> uv = [];
+        List<Color> col = [];
+        List<uint> idx = [];
+
+        // Group 0: Small-cube wood trunk & branches (greedy-free exposed face emission over the compact wood grid).
+        uint woodStart = 0;
+        EmitCubeWoodFaces(bp, simplified ? 2 : 1, pos, norm, uv, col, idx);
+        uint woodCount = (uint)idx.Count - woodStart;
+
+        // Group 1: Pixel-art sprite leaf cards anchored directly onto the wood branches.
+        uint leafStart = (uint)idx.Count;
+        if (isPine)
+            EmitPineSpriteCards(bp, simplified, pos, norm, uv, col, idx);
+        else
+            EmitOakSpriteCards(bp, simplified, pos, norm, uv, col, idx);
+        uint leafCount = (uint)idx.Count - leafStart;
+
+        List<MeshGroup> groups = [];
+        List<MeshMaterialBinding> bindings = [];
+        if (woodCount > 0)
+        {
+            groups.Add(new MeshGroup(0, woodStart, woodCount));
+            bindings.Add(new MeshMaterialBinding(0, woodMat));
+        }
+        if (leafCount > 0)
+        {
+            uint slot = (uint)bindings.Count;
+            groups.Add(new MeshGroup(slot, leafStart, leafCount));
+            bindings.Add(new MeshMaterialBinding(slot, leafMat));
+        }
+
+        return new MeshResourceCreateRequest(
+            pos.ToArray(), norm.ToArray(), uv.ToArray(), col.ToArray(), idx.ToArray(),
+            groups.ToArray(), bindings.ToArray());
+    }
+
+    private static void EmitCubeWoodFaces(
+        TreeBlueprint bp, int step,
+        List<Vector3> pos, List<Vector3> norm, List<Vector2> uv, List<Color> col, List<uint> idx)
+    {
+        int sx = (int)bp.Size.X, sy = (int)bp.Size.Y, sz = (int)bp.Size.Z;
+        int fx = (int)bp.Foot.X, fy = (int)bp.Foot.Y, fz = (int)bp.Foot.Z;
+        float s = Cube * step;
+
+        bool WoodAt(int x, int y, int z)
+        {
+            if (x < 0 || y < 0 || z < 0 || x >= sx || y >= sy || z >= sz) return false;
+            return bp.WoodSlots[x + sx * (y + sy * z)] != 0;
+        }
+
+        // Subsampled occupancy helper when step == 2 for distant LOD.
+        bool BlockWood(int bx, int by, int bz)
+        {
+            if (step == 1) return WoodAt(bx, by, bz);
+            for (int dz = 0; dz < step; dz++)
+            for (int dy = 0; dy < step; dy++)
+            for (int dx = 0; dx < step; dx++)
+                if (WoodAt(bx + dx, by + dy, bz + dz)) return true;
+            return false;
+        }
+
+        void Face(Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3, Vector3 n, Vector2 uv0, Vector2 uv1, Vector2 uv2, Vector2 uv3, float shade)
+        {
+            uint f = (uint)pos.Count;
+            Color c = new(shade, shade, shade, 1f);
+            pos.AddRange([p0, p1, p2, p3]);
+            norm.AddRange([n, n, n, n]);
+            uv.AddRange([uv0, uv1, uv2, uv3]);
+            col.AddRange([c, c, c, c]);
+            idx.AddRange([f, f + 1, f + 2, f, f + 2, f + 3]);
+        }
+
+        for (int z = 0; z < sz; z += step)
+        for (int y = 0; y < sy; y += step)
+        for (int x = 0; x < sx; x += step)
+        {
+            if (!BlockWood(x, y, z)) continue;
+            float x0 = (x - fx) * Cube, y0 = (y - fy) * Cube, z0 = (z - fz) * Cube;
+            float x1 = x0 + s, y1 = y0 + s, z1 = z0 + s;
+            // Subtle darker shade under canopy limbs so trunk depth reads crisp.
+            float vShade = y < fy + 16 ? 0.96f : 0.86f;
+
+            if (!BlockWood(x - step, y, z))
+                Face(new(x0, y0, z0), new(x0, y0, z1), new(x0, y1, z1), new(x0, y1, z0), -Vector3.UnitX,
+                    new(z, y), new(z + step, y), new(z + step, y + step), new(z, y + step), vShade);
+            if (!BlockWood(x + step, y, z))
+                Face(new(x1, y0, z1), new(x1, y0, z0), new(x1, y1, z0), new(x1, y1, z1), Vector3.UnitX,
+                    new(z + step, y), new(z, y), new(z, y + step), new(z + step, y + step), vShade);
+            if (!BlockWood(x, y - step, z))
+                Face(new(x0, y0, z0), new(x1, y0, z0), new(x1, y0, z1), new(x0, y0, z1), -Vector3.UnitY,
+                    new(x, z), new(x + step, z), new(x + step, z + step), new(x, z + step), vShade * 0.85f);
+            if (!BlockWood(x, y + step, z))
+                Face(new(x0, y1, z1), new(x1, y1, z1), new(x1, y1, z0), new(x0, y1, z0), Vector3.UnitY,
+                    new(x, z + step), new(x + step, z + step), new(x + step, z), new(x, z), vShade);
+            if (!BlockWood(x, y, z - step))
+                Face(new(x1, y0, z0), new(x0, y0, z0), new(x0, y1, z0), new(x1, y1, z0), -Vector3.UnitZ,
+                    new(x + step, y), new(x, y), new(x, y + step), new(x + step, y + step), vShade);
+            if (!BlockWood(x, y, z + step))
+                Face(new(x0, y0, z1), new(x1, y0, z1), new(x1, y1, z1), new(x0, y1, z1), Vector3.UnitZ,
+                    new(x, y), new(x + step, y), new(x + step, y + step), new(x, y + step), vShade);
+        }
+    }
+
+    private static void EmitOakSpriteCards(
+        TreeBlueprint bp, bool simplified,
+        List<Vector3> pos, List<Vector3> norm, List<Vector2> uv, List<Color> col, List<uint> idx)
+    {
+        Random rng = new((int)bp.Seed + 4109);
+        Vector3 crownCenter = bp.CrownCenterMetres;
+        int cardsPerClump = simplified ? 2 : 4;
+
+        foreach (CanopyClump clump in bp.Clumps)
+        {
+            Vector3 c = clump.CenterMetres;
+            float r = clump.RadiusMetres * 1.18f;
+            Vector3 fromCrown = c - crownCenter;
+            Vector3 sphereNormal = fromCrown.LengthSquared() > 1e-4f
+                ? Vector3.Normalize(fromCrown + Vector3.UnitY * 0.55f)
+                : Vector3.UnitY;
+
+            // Sunlit top vs shaded interior leaf tint (matches VGA layered crown shading).
+            float sunFactor = Math.Clamp(0.55f + 0.45f * Vector3.Dot(sphereNormal, Vector3.UnitY), 0.35f, 1.0f);
+            Color tint = new(
+                0.76f + 0.32f * sunFactor,
+                0.80f + 0.28f * sunFactor,
+                0.72f + 0.22f * sunFactor,
+                1f);
+
+            // Place intersecting angled leaf-cluster cards around the branch tip so the crown reads volumetric from every angle.
+            for (int k = 0; k < cardsPerClump; k++)
+            {
+                float yaw = k * (MathF.PI / cardsPerClump) + (float)(rng.NextDouble() * 0.45);
+                float tilt = k == cardsPerClump - 1 && !simplified
+                    ? 1.12f // Nearly horizontal upper leaf cap to close the crown from aerial views!
+                    : (float)((rng.NextDouble() - 0.5) * 0.65);
+
+                Quaternion rot = Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw)
+                    * Quaternion.CreateFromAxisAngle(Vector3.UnitX, tilt);
+                Vector3 right = Vector3.Transform(Vector3.UnitX, rot) * r;
+                Vector3 up = Vector3.Transform(Vector3.UnitY, rot) * (r * 0.92f);
+                Vector3 jitter = new(
+                    (float)(rng.NextDouble() - 0.5) * r * 0.28f,
+                    (float)(rng.NextDouble() - 0.5) * r * 0.20f,
+                    (float)(rng.NextDouble() - 0.5) * r * 0.28f);
+                Vector3 mid = c + jitter;
+
+                uint f = (uint)pos.Count;
+                pos.AddRange([mid - right - up, mid + right - up, mid + right + up, mid - right + up]);
+                norm.AddRange([sphereNormal, sphereNormal, sphereNormal, sphereNormal]);
+                uv.AddRange([new Vector2(0, 1), new Vector2(1, 1), new Vector2(1, 0), new Vector2(0, 0)]);
+                // Slightly brighter top vertices on each card for crisp sunlit crown edges.
+                Color botC = new(tint.R * 0.78f, tint.G * 0.80f, tint.B * 0.78f, 0.55f);
+                Color topC = new(MathF.Min(1.15f, tint.R * 1.06f), MathF.Min(1.15f, tint.G * 1.06f), tint.B, 1.0f);
+                col.AddRange([botC, botC, topC, topC]);
+                idx.AddRange([f, f + 1, f + 2, f, f + 2, f + 3]);
+            }
+        }
+    }
+
+    private static void EmitPineSpriteCards(
+        TreeBlueprint bp, bool simplified,
+        List<Vector3> pos, List<Vector3> norm, List<Vector2> uv, List<Color> col, List<uint> idx)
+    {
+        Random rng = new((int)bp.Seed + 5201);
+        int armsPerWhorl = simplified ? 3 : 6;
+        int stride = simplified ? 2 : 1;
+
+        for (int i = 0; i < bp.Clumps.Count; i += stride)
+        {
+            CanopyClump whorl = bp.Clumps[i];
+            float y = whorl.CenterMetres.Y;
+            float reach = whorl.RadiusMetres;
+            float frac = i / (float)Math.Max(1, bp.Clumps.Count - 1);
+            float cardLen = MathF.Max(0.85f, reach * 1.32f);
+            float cardWide = MathF.Max(0.70f, reach * 1.08f);
+
+            for (int a = 0; a < armsPerWhorl; a++)
+            {
+                float yaw = a * (MathF.Tau / armsPerWhorl) + i * 0.65f + (float)(rng.NextDouble() * 0.35);
+                Vector3 outDir = new(MathF.Cos(yaw), 0, MathF.Sin(yaw));
+                Vector3 side = new(-outDir.Z, 0, outDir.X);
+
+                // Drooping conifer bough plane angling down & outward from the cube trunk (classic Shot 4 spruce profile!).
+                Vector3 anchor = new(whorl.CenterMetres.X, y + 0.12f, whorl.CenterMetres.Z);
+                Vector3 tip = anchor + outDir * cardLen - Vector3.UnitY * (cardLen * (0.34f - 0.12f * frac));
+                Vector3 halfW = side * (cardWide * 0.5f);
+                Vector3 n = Vector3.Normalize(outDir * 0.55f + Vector3.UnitY * 0.84f);
+
+                float shade = 0.72f + 0.35f * frac;
+                Color innerC = new(shade * 0.68f, shade * 0.74f, shade * 0.72f, 0.25f);
+                Color outerC = new(shade * 1.04f, shade * 1.06f, shade * 0.96f, 1.0f);
+
+                uint f = (uint)pos.Count;
+                pos.AddRange([anchor - halfW * 0.7f, anchor + halfW * 0.7f, tip + halfW, tip - halfW]);
+                norm.AddRange([n, n, n, n]);
+                uv.AddRange([new Vector2(0, 1), new Vector2(1, 1), new Vector2(1, 0), new Vector2(0, 0)]);
+                col.AddRange([innerC, innerC, outerC, outerC]);
+                idx.AddRange([f, f + 1, f + 2, f, f + 2, f + 3]);
+
+                // Crossed upright serrated needle fin along the bough spine so side silhouettes stay rich & crunchy.
+                if (!simplified)
+                {
+                    Vector3 upFin = Vector3.UnitY * (cardWide * 0.44f);
+                    uint f2 = (uint)pos.Count;
+                    pos.AddRange([anchor - upFin * 0.35f, tip - upFin * 0.35f, tip + upFin * 0.65f, anchor + upFin * 0.65f]);
+                    norm.AddRange([n, n, n, n]);
+                    uv.AddRange([new Vector2(0, 1), new Vector2(1, 1), new Vector2(1, 0), new Vector2(0, 0)]);
+                    col.AddRange([innerC, outerC, outerC, innerC]);
+                    idx.AddRange([f2, f2 + 1, f2 + 2, f2, f2 + 2, f2 + 3]);
+                }
+            }
+        }
+
+        // Crossed spire tuft anchored seamlessly into the top whorl (no floating gap).
+        if (bp.Clumps.Count > 0)
+        {
+            Vector3 top = bp.Clumps[^1].CenterMetres - Vector3.UnitY * 0.15f;
+            float w = 0.78f, h = 1.55f;
+            Color tipC = new(0.96f, 1.02f, 0.90f, 1f);
+            for (int c = 0; c < 2; c++)
+            {
+                Vector3 across = c == 0 ? Vector3.UnitX * w : Vector3.UnitZ * w;
+                uint f = (uint)pos.Count;
+                pos.AddRange([top - across - Vector3.UnitY * 0.35f, top + across - Vector3.UnitY * 0.35f, top + across + Vector3.UnitY * h, top - across + Vector3.UnitY * h]);
+                norm.AddRange([Vector3.UnitY, Vector3.UnitY, Vector3.UnitY, Vector3.UnitY]);
+                uv.AddRange([new Vector2(0, 1), new Vector2(1, 1), new Vector2(1, 0), new Vector2(0, 0)]);
+                col.AddRange([tipC, tipC, tipC, tipC]);
+                idx.AddRange([f, f + 1, f + 2, f, f + 2, f + 3]);
+            }
+        }
     }
 
     private static uint Hash(long x, long z, ulong seed)
@@ -188,157 +527,261 @@ internal sealed class ChaosCubeTrees : IDisposable
         return resource;
     }
 
-    private sealed record TreeTemplate(VoxelBodyCell Size, VoxelBodyCell Foot, uint[] Slots)
+    private readonly record struct CanopyClump(Vector3 CenterMetres, float RadiusMetres);
+
+    /// <summary>
+    /// Shared small-cube blueprint for one tree variant: holds both the complete cube grid (wood + leaves) for
+    /// <see cref="ChaosTreeMode.Cubes"/> AND the wood-only cube grid + canopy clump anchors for
+    /// <see cref="ChaosTreeMode.HybridSprites"/>.
+    /// </summary>
+    private sealed record TreeBlueprint(
+        uint Seed,
+        VoxelBodyCell Size,
+        VoxelBodyCell Foot,
+        uint[] FullSlots,
+        uint[] WoodSlots,
+        List<CanopyClump> Clumps,
+        Vector3 CrownCenterMetres)
     {
-        internal static TreeTemplate GrowOak(uint seed)
+        internal static TreeBlueprint GrowOak(uint seed)
         {
+            // Modeled after csharp-cube-look's Growth.Tree: flared knotted roots, leaning trunk, curving spreading limbs,
+            // and layered multi-lobe leaf bunches (dark core -> mid leaf -> sunlit tips).
             Random rng = new((int)seed);
-            int trunkHeight = rng.Next(26, 38); // 3.25..4.75 m trunk
-            int crownRadius = rng.Next(18, 25); // 2.25..3.1 m canopy reach
-            int totalHeight = trunkHeight + (int)(crownRadius * 2.1f) + 14 + BuriedCubes;
-            int width = (int)(crownRadius * 3.1f) + 10;
-            int cx = width / 2, cz = width / 2;
-            uint[] grid = new uint[width * totalHeight * width];
+            float high = rng.Next(66, 92); // 8.25..11.5 m tall
+            float spread = high * 0.48f;
+            float thick = high * 0.056f;
 
-            void Set(int x, int y, int z, uint slot)
+            Dictionary<(int X, int Y, int Z), uint> full = [];
+            Dictionary<(int X, int Y, int Z), uint> wood = [];
+            List<(Vector3 Pos, float Radius)> rawClumps = [];
+
+            void SetWood(int x, int y, int z)
             {
-                if (x < 0 || y < 0 || z < 0 || x >= width || y >= totalHeight || z >= width) return;
-                grid[x + width * (y + totalHeight * z)] = slot;
+                full[(x, y, z)] = ChaosTreeSlot.OakBark;
+                wood[(x, y, z)] = ChaosTreeSlot.OakBark;
             }
 
-            // Flared trunk extending BuriedCubes below ground so hillsides never expose floating roots.
-            for (int y = 0; y < BuriedCubes + trunkHeight; y++)
+            void Disc(Vector3 at, float radius, float knotted)
             {
-                float t = Math.Max(0f, (y - BuriedCubes) / (float)trunkHeight);
-                float r = y < BuriedCubes + 5 ? 2.7f : 2.1f - t * 0.75f;
-                int ir = (int)MathF.Ceiling(r);
-                for (int dz = -ir; dz <= ir; dz++)
-                for (int dx = -ir; dx <= ir; dx++)
-                    if (dx * dx + dz * dz <= r * r)
-                        Set(cx + dx, y, cz + dz, ChaosTreeSlot.OakBark);
-            }
-
-            // 5–7 spreading asymmetric boughs ending in rounded, unclipped leafy clusters.
-            int boughs = rng.Next(5, 8);
-            int crownBaseY = BuriedCubes + trunkHeight - 5;
-            for (int b = 0; b < boughs; b++)
-            {
-                float angle = b * (MathF.Tau / boughs) + (float)(rng.NextDouble() * 0.55 - 0.275);
-                float reach = crownRadius * (0.48f + (float)rng.NextDouble() * 0.36f);
-                float rise = crownRadius * (0.36f + (float)rng.NextDouble() * 0.48f);
-                int steps = (int)reach + 4;
-                for (int s = 0; s <= steps; s++)
+                int reach = (int)(radius * (1f + knotted)) + 1;
+                int cx = (int)MathF.Round(at.X), cy = (int)MathF.Round(at.Y), cz = (int)MathF.Round(at.Z);
+                for (int dz = -reach; dz <= reach; dz++)
+                for (int dx = -reach; dx <= reach; dx++)
                 {
-                    float u = s / (float)steps;
-                    int bx = cx + (int)MathF.Round(MathF.Cos(angle) * reach * u);
-                    int by = crownBaseY + (int)MathF.Round(rise * u);
-                    int bz = cz + (int)MathF.Round(MathF.Sin(angle) * reach * u);
-                    for (int dy = -1; dy <= 1; dy++)
-                    for (int dx = -1; dx <= 1; dx++)
-                    for (int dz = -1; dz <= 1; dz++)
-                        if (dx * dx + dy * dy + dz * dz <= (u < 0.45f ? 2 : 1))
-                            Set(bx + dx, by + dy, bz + dz, ChaosTreeSlot.OakBark);
+                    float turn = MathF.Atan2(dz, dx);
+                    float edge = radius * (1f + knotted * MathF.Sin(turn * 5f + seed));
+                    if (MathF.Sqrt(dx * dx + dz * dz) <= edge) SetWood(cx + dx, cy, cz + dz);
                 }
-
-                int tipX = cx + (int)MathF.Round(MathF.Cos(angle) * reach);
-                int tipY = crownBaseY + (int)MathF.Round(rise);
-                int tipZ = cz + (int)MathF.Round(MathF.Sin(angle) * reach);
-                float lobeR = crownRadius * (0.46f + (float)rng.NextDouble() * 0.16f);
-                AddLeafCluster(tipX, tipY, tipZ, lobeR, rng, Set);
             }
 
-            // Two-tier central crown dome so oaks have a tall organic silhouette rather than a flat slab.
-            AddLeafCluster(cx, BuriedCubes + trunkHeight + (int)(crownRadius * 0.48f), cz, crownRadius * 0.68f, rng, Set);
-            AddLeafCluster(
-                cx + rng.Next(-3, 4),
-                BuriedCubes + trunkHeight + (int)(crownRadius * 0.92f),
-                cz + rng.Next(-3, 4),
-                crownRadius * 0.46f,
-                rng,
-                Set);
-
-            return new TreeTemplate(
-                new VoxelBodyCell((uint)width, (uint)totalHeight, (uint)width),
-                new VoxelBodyCell((uint)cx, BuriedCubes, (uint)cz),
-                grid);
-        }
-
-        private static void AddLeafCluster(int ox, int oy, int oz, float radius, Random rng, Action<int, int, int, uint> set)
-        {
-            int ir = (int)MathF.Ceiling(radius);
-            int ry = (int)MathF.Ceiling(radius * 0.78f);
-            for (int dz = -ir; dz <= ir; dz++)
-            for (int dy = -ry; dy <= ry; dy++)
-            for (int dx = -ir; dx <= ir; dx++)
+            void BallWood(Vector3 at, float radius)
             {
-                float d = MathF.Sqrt((dx * dx + dz * dz) / (radius * radius) + (dy * dy) / (ry * ry));
-                if (d > 1.0f) continue;
-                // Ragged outer foliage edge so crowns read as natural small-cube leaves, not smooth spheres.
-                if (d > 0.72f && rng.NextDouble() > (1.05f - d) * 2.6f) continue;
-                uint slot = dy > ry * 0.25f && rng.NextDouble() < 0.45 ? ChaosTreeSlot.OakLeafLight : ChaosTreeSlot.OakLeaf;
-                set(ox + dx, oy + dy, oz + dz, slot);
-            }
-        }
-
-        internal static TreeTemplate GrowPine(uint seed)
-        {
-            Random rng = new((int)seed);
-            int height = rng.Next(62, 86); // 7.75..10.75 m tall
-            int baseRadius = rng.Next(15, 21);
-            int totalHeight = height + BuriedCubes + 4;
-            int width = baseRadius * 2 + 5;
-            int cx = width / 2, cz = width / 2;
-            uint[] grid = new uint[width * totalHeight * width];
-
-            void Set(int x, int y, int z, uint slot)
-            {
-                if (x < 0 || y < 0 || z < 0 || x >= width || y >= totalHeight || z >= width) return;
-                grid[x + width * (y + totalHeight * z)] = slot;
+                int reach = (int)radius + 1;
+                int cx = (int)MathF.Round(at.X), cy = (int)MathF.Round(at.Y), cz = (int)MathF.Round(at.Z);
+                float rSq = radius * radius + 0.4f;
+                for (int dz = -reach; dz <= reach; dz++)
+                for (int dy = -reach; dy <= reach; dy++)
+                for (int dx = -reach; dx <= reach; dx++)
+                    if (dx * dx + dy * dy + dz * dz <= rSq) SetWood(cx + dx, cy + dy, cz + dz);
             }
 
-            // Straight tapering trunk.
-            for (int y = 0; y < BuriedCubes + height - 4; y++)
+            void Bunch(Vector3 at, float radius, float flat, float faces, bool darkOnly)
             {
-                float t = Math.Max(0f, (y - BuriedCubes) / (float)height);
-                float r = 1.9f * (1f - t * 0.65f);
-                int ir = (int)MathF.Ceiling(r);
-                for (int dz = -ir; dz <= ir; dz++)
-                for (int dx = -ir; dx <= ir; dx++)
-                    if (dx * dx + dz * dz <= r * r)
-                        Set(cx + dx, y, cz + dz, ChaosTreeSlot.PineBark);
-            }
-
-            // Tiered conical pine boughs.
-            int startY = BuriedCubes + rng.Next(12, 18);
-            int tiers = (height - 14) / 7;
-            for (int tier = 0; tier <= tiers; tier++)
-            {
-                float frac = tier / (float)Math.Max(1, tiers);
-                int ty = startY + tier * 7;
-                float rMax = baseRadius * (1f - frac * 0.80f);
-                for (int dy = 0; dy < 8; dy++)
+                float h = radius * flat;
+                for (int y = (int)MathF.Floor(at.Y - h); y <= at.Y + h; y++)
                 {
-                    float localR = rMax * (1f - dy / 9.5f);
-                    int ir = (int)MathF.Ceiling(localR);
-                    for (int dz = -ir; dz <= ir; dz++)
-                    for (int dx = -ir; dx <= ir; dx++)
+                    float up = (y + 0.5f - at.Y) / h;
+                    float reachSq = radius * radius * (1f - up * up);
+                    if (reachSq <= 0) continue;
+                    float light = up + 0.55f * faces;
+                    uint slot = darkOnly
+                        ? ChaosTreeSlot.OakLeafDark
+                        : light > 0.42f ? ChaosTreeSlot.OakLeafLight
+                        : light < -0.38f ? ChaosTreeSlot.OakLeafDark
+                        : ChaosTreeSlot.OakLeaf;
+                    for (int z = (int)MathF.Floor(at.Z - radius); z <= at.Z + radius; z++)
+                    for (int x = (int)MathF.Floor(at.X - radius); x <= at.X + radius; x++)
                     {
-                        float dist = MathF.Sqrt(dx * dx + dz * dz);
-                        if (dist > localR) continue;
-                        if (dist > localR * 0.72f && rng.NextDouble() > 0.65) continue;
-                        uint slot = (dy < 2 || dist < localR * 0.45f) ? ChaosTreeSlot.PineNeedleDark : ChaosTreeSlot.PineNeedle;
-                        Set(cx + dx, ty + dy, cz + dz, slot);
+                        float dx = x + 0.5f - at.X, dz = z + 0.5f - at.Z;
+                        if (dx * dx + dz * dz <= reachSq && !full.ContainsKey((x, y, z)))
+                            full[(x, y, z)] = slot;
                     }
                 }
             }
 
-            // Pointed spire tip.
-            for (int dy = 0; dy < 5; dy++) Set(cx, BuriedCubes + height - 2 + dy, cz, ChaosTreeSlot.PineNeedle);
+            void AddClump(Vector3 at, float radius, uint clumpSeed)
+            {
+                rawClumps.Add((at, radius));
+                const float flat = 0.76f, golden = 2.39996f;
+                float bunchR = Math.Clamp(radius * 0.34f, 1.8f, 5.2f);
+                Bunch(at, radius * 0.78f, flat, 0f, darkOnly: true);
+                int count = Math.Clamp((int)(2.8f * radius * radius / (bunchR * bunchR)), 6, 22);
+                Random cRng = new((int)clumpSeed);
+                for (int i = 0; i < count; i++)
+                {
+                    float up = 1f - 2f * (i + 0.5f) / count;
+                    float ring = MathF.Sqrt(Math.Max(0f, 1f - up * up));
+                    float turn = i * golden + (float)cRng.NextDouble() * 1.1f;
+                    Vector3 dir = new(ring * MathF.Cos(turn), up * flat, ring * MathF.Sin(turn));
+                    Bunch(at + dir * radius * (0.74f + 0.24f * (float)cRng.NextDouble()),
+                        bunchR * (0.74f + 0.56f * (float)cRng.NextDouble()), 0.82f, up, darkOnly: false);
+                }
+            }
 
-            return new TreeTemplate(
-                new VoxelBodyCell((uint)width, (uint)totalHeight, (uint)width),
-                new VoxelBodyCell((uint)cx, BuriedCubes, (uint)cz),
-                grid);
+            // Trunk with flared roots extending BuriedCubes below y = 0.
+            Vector3 lean = new((float)(rng.NextDouble() - 0.5) * 0.26f, 1f, (float)(rng.NextDouble() - 0.5) * 0.26f);
+            Vector3 at = new(0, -BuriedCubes, 0);
+            int trunkSteps = (int)(high * 0.58f) + BuriedCubes;
+            for (int s = 0; s < trunkSteps; s++, at += lean)
+            {
+                float share = s / (float)trunkSteps;
+                float flare = 1.25f * MathF.Exp(-Math.Max(0, s - BuriedCubes) / (high * 0.06f));
+                float radius = thick * (1.02f - 0.48f * share + flare);
+                Disc(at, radius, share < 0.22f ? 0.32f : 0.12f);
+            }
+
+            // Crown summit clump + 6–8 gnarled spreading limbs.
+            AddClump(at + new Vector3(0, high * 0.10f, 0), spread * 0.42f, seed + 50);
+            int limbs = rng.Next(6, 9);
+            for (int l = 0; l < limbs; l++)
+            {
+                float turn = l * 2.39996f + (float)rng.NextDouble() * 0.65f;
+                float from = 0.34f + 0.24f * l / limbs;
+                Vector3 limbAt = new(lean.X * (from * high + BuriedCubes), from * high, lean.Z * (from * high + BuriedCubes));
+                Vector3 outDir = new(MathF.Cos(turn), 0, MathF.Sin(turn));
+                Vector3 side = new(-outDir.Z, 0, outDir.X);
+                float len = spread * (0.58f + 0.38f * (float)rng.NextDouble());
+                float rise = 0.32f + 0.54f * (float)rng.NextDouble();
+                float leafR = spread * (0.28f + 0.11f * (float)rng.NextDouble());
+                int steps = Math.Max(4, (int)(len * 1.1f));
+                for (int s = 0; s < steps; s++)
+                {
+                    float share = s / (float)steps;
+                    limbAt += (outDir + Vector3.UnitY * rise * (0.4f + share) + side * 0.45f * MathF.Sin(share * 5f + seed + l)) * (len / steps);
+                    BallWood(limbAt, Math.Max(0.8f, thick * 0.55f * (1f - 0.72f * share)));
+                }
+                AddClump(limbAt, leafR, seed + 70 + (uint)l * 17);
+                AddClump(limbAt - outDir * leafR * 0.75f + side * leafR * 0.5f + new Vector3(0, leafR * 0.38f, 0), leafR * 0.78f, seed + 190 + (uint)l * 17);
+            }
+
+            return Pack(seed, full, wood, rawClumps);
+        }
+
+        internal static TreeBlueprint GrowPine(uint seed)
+        {
+            // Towering serrated mountain conifer inspired by Shot 4 & csharp-cube-look Growth.Pine.
+            Random rng = new((int)seed);
+            int high = rng.Next(78, 112); // 9.75..14.0 m tall alpine spruce/pine
+            int trunkRadius = Math.Max(2, high / 38);
+
+            Dictionary<(int X, int Y, int Z), uint> full = [];
+            Dictionary<(int X, int Y, int Z), uint> wood = [];
+            List<(Vector3 Pos, float Radius)> whorls = [];
+
+            void SetWood(int x, int y, int z)
+            {
+                full[(x, y, z)] = ChaosTreeSlot.PineBark;
+                wood[(x, y, z)] = ChaosTreeSlot.PineBark;
+            }
+
+            // Straight tapering trunk extending BuriedCubes below ground.
+            for (int y = -BuriedCubes; y < high - 3; y++)
+            {
+                float t = Math.Max(0f, y / (float)high);
+                float r = y < 4 ? trunkRadius * 1.25f : trunkRadius * (1f - 0.65f * t);
+                int ir = (int)MathF.Ceiling(r);
+                for (int dz = -ir; dz <= ir; dz++)
+                for (int dx = -ir; dx <= ir; dx++)
+                    if (dx * dx + dz * dz <= r * r + 0.25f) SetWood(dx, y, dz);
+            }
+
+            int startY = high / 6;
+            int tierSpacing = Math.Max(6, high / 12);
+            for (int up = startY; up < high + 2; up++)
+            {
+                float share = (up - startY) / (float)(high + 2 - startY);
+                float within = ((up - startY) % tierSpacing) / (float)tierSpacing;
+                float reach = (1f - share) * high * 0.26f * (1.18f - 0.62f * within) + 0.8f;
+                int ir = (int)MathF.Ceiling(reach) + 1;
+
+                // Record whorl anchor once per tier for hybrid pine-bough sprite cards + add subtle cube stub branches.
+                if ((up - startY) % tierSpacing == 0)
+                {
+                    whorls.Add((new Vector3(0, up + 1.5f, 0), reach));
+                    int stubLen = Math.Max(1, (int)(reach * 0.42f));
+                    for (int arm = 0; arm < 4; arm++)
+                    {
+                        float a = arm * (MathF.PI * 0.5f) + up * 0.4f;
+                        for (int s = 1; s <= stubLen; s++)
+                            SetWood((int)MathF.Round(MathF.Cos(a) * s), up, (int)MathF.Round(MathF.Sin(a) * s));
+                    }
+                }
+
+                for (int dz = -ir; dz <= ir; dz++)
+                for (int dx = -ir; dx <= ir; dx++)
+                {
+                    float off = MathF.Sqrt(dx * dx + dz * dz);
+                    float ragged = 1.9f * (float)rng.NextDouble();
+                    if (off > reach - ragged) continue;
+                    if (full.ContainsKey((dx, up, dz))) continue;
+                    uint slot = (within < 0.28f || off < reach * 0.45f)
+                        ? ChaosTreeSlot.PineNeedleDark
+                        : (within > 0.72f && off > reach * 0.55f) ? ChaosTreeSlot.PineNeedleLight
+                        : ChaosTreeSlot.PineNeedle;
+                    full[(dx, up, dz)] = slot;
+                }
+            }
+
+            for (int dy = 0; dy < 5; dy++) full[(0, high + 1 + dy, 0)] = ChaosTreeSlot.PineNeedleLight;
+
+            return Pack(seed, full, wood, whorls);
+        }
+
+        private static TreeBlueprint Pack(
+            uint seed,
+            Dictionary<(int X, int Y, int Z), uint> full,
+            Dictionary<(int X, int Y, int Z), uint> wood,
+            List<(Vector3 Pos, float Radius)> rawClumps)
+        {
+            int x0 = 0, x1 = 0, y0 = -BuriedCubes, y1 = 0, z0 = 0, z1 = 0;
+            foreach ((int x, int y, int z) in full.Keys)
+            {
+                if (x < x0) x0 = x;
+                if (x > x1) x1 = x;
+                if (y < y0) y0 = y;
+                if (y > y1) y1 = y;
+                if (z < z0) z0 = z;
+                if (z > z1) z1 = z;
+            }
+
+            int sx = x1 - x0 + 1, sy = y1 - y0 + 1, sz = z1 - z0 + 1;
+            uint[] fullArr = new uint[sx * sy * sz];
+            uint[] woodArr = new uint[sx * sy * sz];
+
+            foreach (((int x, int y, int z), uint slot) in full)
+                fullArr[(x - x0) + sx * ((y - y0) + sy * (z - z0))] = slot;
+            foreach (((int x, int y, int z), uint slot) in wood)
+                woodArr[(x - x0) + sx * ((y - y0) + sy * (z - z0))] = slot;
+
+            List<CanopyClump> clumps = new(rawClumps.Count);
+            Vector3 avg = Vector3.Zero;
+            foreach ((Vector3 pos, float rad) in rawClumps)
+            {
+                Vector3 mPos = pos * Cube;
+                clumps.Add(new CanopyClump(mPos, rad * Cube));
+                avg += mPos;
+            }
+            if (clumps.Count > 0) avg /= clumps.Count;
+
+            return new TreeBlueprint(
+                seed,
+                new VoxelBodyCell((uint)sx, (uint)sy, (uint)sz),
+                new VoxelBodyCell((uint)(-x0), (uint)(-y0), (uint)(-z0)),
+                fullArr,
+                woodArr,
+                clumps,
+                avg);
         }
     }
 }

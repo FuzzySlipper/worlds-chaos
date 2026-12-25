@@ -30,6 +30,8 @@ internal readonly record struct ChaosCountryReadout(
     ChaosVoxelRingStats Mid,
     ChaosVoxelRingStats Far,
     int RecordedEdits,
+    ChaosGrassMode GrassMode,
+    ChaosTreeMode TreeMode,
     int TreesTilesCommitted,
     long TreesCommitted,
     double LastStreamMs,
@@ -98,12 +100,15 @@ internal sealed class ChaosVoxelCountry : IDisposable
     private readonly ChaosVoxelRing near;
     private readonly ChaosVoxelRing mid;
     private readonly ChaosVoxelRing far;
+    private readonly ChaosGrassSystem grass;
     private readonly DaySky sky;
     private readonly Light hemisphere;
     private readonly RendererSettingsRequest previousRendererSettings;
     private readonly bool includeTrees;
 
     private ChaosCubeTrees? trees;
+    private ChaosGrassMode grassMode = ChaosGrassMode.None;
+    private ChaosTreeMode treeMode = ChaosTreeMode.Cubes;
     private long originX;
     private long originZ;
     private int originRebases;
@@ -133,16 +138,17 @@ internal sealed class ChaosVoxelCountry : IDisposable
         near = new ChaosVoxelRing(engine, jobs, land, palette, NearSpec);
         mid = new ChaosVoxelRing(engine, jobs, land, palette, MidSpec);
         far = new ChaosVoxelRing(engine, jobs, land, palette, FarSpec);
+        grass = new ChaosGrassSystem(engine, near.Presentation, mid.Presentation);
 
         sky = new DaySky(engine, sees: FogSeesMetres);
         hemisphere = engine.Graphics.CreateLight(new LightRequest(
             SkyLightId, false, 0,
             LightDescriptor.Hemisphere(
-                ChaosVoxelPalette.Linear(0xA6C6EE),
-                ChaosVoxelPalette.Linear(0x7B7D52),
-                0.85f)));
+                ChaosVoxelPalette.Linear(0x8EB6E8),
+                ChaosVoxelPalette.Linear(0x4E5434),
+                0.55f)));
 
-        engine.CameraView.SetToneMapping(new ToneMappingRequest(ToneMappingOperator.AcesFilmic, 1.05f));
+        engine.CameraView.SetToneMapping(new ToneMappingRequest(ToneMappingOperator.AcesFilmic, 1.12f));
         engine.CameraView.SetBloom(new BloomRequest(1.65f, 0.08f));
         engine.CameraView.SetClouds(new CloudsRequest(0.38f, new Vector2(4f, 2f), 680f, 440f, Vector3.One) with
         {
@@ -154,6 +160,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         ChaosSite start = land.Redgate;
         ApplyOrigin(QuantizeOrigin(start.X), QuantizeOrigin(start.Z), countAsRebase: false);
         FillAll(start.X, start.Z);
+        SetGrassMode(ChaosGrassMode.CubeFlora, LocalFromWorld(start.X, start.Elevation, start.Z));
         InitialFillMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
     }
 
@@ -169,12 +176,44 @@ internal sealed class ChaosVoxelCountry : IDisposable
     internal double InitialFillMs { get; }
     internal double LastStreamMs => lastStreamMs;
     internal bool AllSettled => near.Settled && mid.Settled && far.Settled;
+    internal ChaosGrassMode GrassMode => grassMode;
+    internal ChaosTreeMode TreeMode => treeMode;
+    internal double TreeGrowMs => trees?.GrowMilliseconds ?? 0;
+    internal double TreeCubeMeshMs => trees?.CubeMeshMilliseconds ?? 0;
+    internal double TreeHybridMeshMs => trees?.HybridMeshMilliseconds ?? 0;
+    internal int TreeHybridAvgTris => trees?.HybridAvgTriangles ?? 0;
+
+    /// <summary>Switches between None, real small-cube Voxels, CubeFlora scatter, and DaggerFlora scatter live.</summary>
+    internal void SetGrassMode(ChaosGrassMode next, Vector3 localViewer)
+    {
+        if (disposed || grassMode == next) return;
+        bool wasVoxels = grassMode == ChaosGrassMode.Voxels;
+        bool wantVoxels = next == ChaosGrassMode.Voxels;
+        grassMode = next;
+
+        grass.ApplyMode(next);
+        if (wasVoxels != wantVoxels)
+        {
+            (double wx, _, double wz) = WorldFromLocal(localViewer);
+            near.SetVoxelGrass(wantVoxels, wx, wz);
+        }
+        engine.VoxelScenePresentation.RefreshScene(near.Presentation);
+        engine.VoxelScenePresentation.RefreshScene(mid.Presentation);
+    }
+
+    /// <summary>Switches between full tiny-cube trees and hybrid cube-trunk + sprite-leaf trees in place.</summary>
+    internal void SetTreeMode(ChaosTreeMode next)
+    {
+        if (disposed || treeMode == next) return;
+        treeMode = next;
+        trees?.SetMode(next);
+    }
 
     /// <summary>Binds small-cube forests to the active camera so 64 m tiles stream around the viewer across rebases.</summary>
     internal void AttachCamera(Camera? camera)
     {
         if (!includeTrees || trees is not null || disposed) return;
-        trees = new ChaosCubeTrees(engine, near.Session, land, palette, camera, land.Redgate.X, land.Redgate.Z);
+        trees = new ChaosCubeTrees(engine, near.Session, land, palette, camera, land.Redgate.X, land.Redgate.Z, treeMode);
     }
 
     internal Vector3 LocalFromWorld(double worldX, double worldY, double worldZ) =>
@@ -338,6 +377,8 @@ internal sealed class ChaosVoxelCountry : IDisposable
             Mid: mid.ReadStats(),
             Far: far.ReadStats(),
             RecordedEdits: near.RecordedEditCount,
+            GrassMode: grassMode,
+            TreeMode: treeMode,
             TreesTilesCommitted: trees?.TilesCommitted ?? 0,
             TreesCommitted: trees?.TreesCommitted ?? 0,
             LastStreamMs: lastStreamMs,
@@ -349,6 +390,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         if (disposed) return;
         disposed = true;
         trees?.Dispose();
+        grass.Dispose();
         far.Dispose();
         mid.Dispose();
         near.Dispose();

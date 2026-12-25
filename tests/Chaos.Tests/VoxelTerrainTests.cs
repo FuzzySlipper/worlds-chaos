@@ -169,4 +169,44 @@ public sealed class VoxelTerrainTests
             Assert.Contains("mode=country", backInspect);
         });
     }
+
+    [Fact]
+    public void Grass_and_tree_modes_switch_live_and_voxel_grass_adds_non_collidable_small_cubes()
+    {
+        using EngineTestHost host = CreateHostWithContent();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: true);
+            ChaosVoxelCountry country = game.Country;
+
+            // Move off Redgate's stone pad onto surrounding grassy terrain so voxel grass grows inside Ring 0.
+            ChaosSite ashvale = country.Land.Sites.First(s => s.Id == "ashvale");
+            game.JumpToSite(ashvale);
+
+            string noneOut = game.SetGrass("none");
+            Assert.Contains("grass=None", noneOut);
+            ulong solidNone = country.NearRing.ReadStats().SolidVoxels;
+
+            string voxelsOut = game.SetGrass("voxels");
+            Assert.Contains("grass=Voxels", voxelsOut);
+            ulong solidVoxels = country.NearRing.ReadStats().SolidVoxels;
+            Assert.True(solidVoxels > solidNone + 1000, $"Expected real voxel grass to add >1000 cubes, delta={solidVoxels - solidNone}");
+
+            string cubeFloraOut = game.SetGrass("cube-flora");
+            Assert.Contains("grass=CubeFlora", cubeFloraOut);
+            Assert.Equal(solidNone, country.NearRing.ReadStats().SolidVoxels);
+
+            string daggerFloraOut = game.SetGrass("dagger-flora");
+            Assert.Contains("grass=DaggerFlora", daggerFloraOut);
+            Assert.Equal(solidNone, country.NearRing.ReadStats().SolidVoxels);
+
+            string hybridTreesOut = game.SetTrees("hybrid");
+            Assert.Contains("trees=HybridSprites:", hybridTreesOut);
+            Assert.Equal(ChaosTreeMode.HybridSprites, country.TreeMode);
+
+            string cubeTreesOut = game.SetTrees("cubes");
+            Assert.Contains("trees=Cubes:", cubeTreesOut);
+            Assert.Equal(ChaosTreeMode.Cubes, country.TreeMode);
+        });
+    }
 }

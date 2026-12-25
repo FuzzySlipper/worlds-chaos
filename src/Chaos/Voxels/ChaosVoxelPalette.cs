@@ -4,15 +4,21 @@ using Rusty.Engine;
 
 namespace Chaos.Voxels;
 
-/// <summary>Additional voxel material slots used for small-cube trees beyond <see cref="ChaosTerrainMaterial"/>.</summary>
+/// <summary>Additional voxel material slots used for small-cube trees and real-voxel grass beyond <see cref="ChaosTerrainMaterial"/>.</summary>
 internal static class ChaosTreeSlot
 {
     internal const uint OakBark = 18;
     internal const uint OakLeaf = 19;
     internal const uint OakLeafLight = 20;
-    internal const uint PineBark = 21;
-    internal const uint PineNeedle = 22;
-    internal const uint PineNeedleDark = 23;
+    internal const uint OakLeafDark = 21;
+    internal const uint PineBark = 22;
+    internal const uint PineNeedle = 23;
+    internal const uint PineNeedleDark = 24;
+    internal const uint PineNeedleLight = 25;
+    internal const uint GrassBlade = 26;
+    internal const uint GrassTip = 27;
+    internal const uint WildflowerGold = 28;
+    internal const uint WildflowerBlue = 29;
 }
 
 /// <summary>
@@ -229,65 +235,130 @@ internal sealed class ChaosVoxelPalette : IDisposable
             Odd = (0xB68A42, 0.015f, 0.9f),
             Strength = 2.8f,
         },
-        [ChaosTreeSlot.OakBark] = new(0x5A412E)
+        [ChaosTreeSlot.OakBark] = new(0x4E3624)
         {
             Roughness = 0.95f,
-            Tones = (0.24f, 0.18f, 0.20f),
+            Tones = (0.28f, 0.20f, 0.22f),
             Patch = new(1, 5),
             Stretch = 28,
-            Grime = (0x1B120B, 0.72f),
-            Odd = (0x62703A, 0.05f, 1.0f),
+            Grime = (0x160E08, 0.78f),
+            Odd = (0x546830, 0.06f, 1.0f),
             Strength = 1.2f,
         },
-        [ChaosTreeSlot.OakLeaf] = new(0x477A2A)
+        [ChaosTreeSlot.OakLeaf] = new(0x3D6D24)
         {
-            Roughness = 0.82f,
-            Tones = (0.48f, 0.18f, 0.28f),
+            Roughness = 0.84f,
+            Tones = (0.52f, 0.18f, 0.28f),
             Patch = new(2, 2),
             Stretch = 22,
-            Lean = (0x8EB48A, 0xF8E884),
-            Grime = (0x121F0A, 0.70f),
+            Lean = (0x7CA678, 0xF8E87C),
+            Grime = (0x0E1B08, 0.76f),
             Odd = (0xA89234, 0.04f, 0.7f),
             Strength = 0.3f,
         },
-        [ChaosTreeSlot.OakLeafLight] = new(0x669636)
+        [ChaosTreeSlot.OakLeafLight] = new(0x649434)
         {
             Roughness = 0.80f,
-            Tones = (0.42f, 0.16f, 0.26f),
+            Tones = (0.44f, 0.16f, 0.26f),
             Patch = new(2, 2),
             Stretch = 22,
-            Lean = (0x9AC08C, 0xFFF296),
-            Grime = (0x18260D, 0.64f),
+            Lean = (0x98C088, 0xFFF490),
+            Grime = (0x16240B, 0.68f),
             Strength = 0.3f,
         },
-        [ChaosTreeSlot.PineBark] = new(0x4E3828)
-        {
-            Roughness = 0.95f,
-            Tones = (0.24f, 0.18f, 0.20f),
-            Patch = new(1, 5),
-            Stretch = 28,
-            Grime = (0x17100A, 0.72f),
-            Strength = 1.2f,
-        },
-        [ChaosTreeSlot.PineNeedle] = new(0x2F542C)
-        {
-            Roughness = 0.85f,
-            Tones = (0.38f, 0.16f, 0.24f),
-            Patch = new(2, 2),
-            Stretch = 24,
-            Lean = (0x6D907A, 0xB8CE88),
-            Grime = (0x0D1A0E, 0.72f),
-            Strength = 0.3f,
-        },
-        [ChaosTreeSlot.PineNeedleDark] = new(0x223E24)
+        [ChaosTreeSlot.OakLeafDark] = new(0x234218)
         {
             Roughness = 0.88f,
+            Tones = (0.40f, 0.14f, 0.24f),
+            Patch = new(2, 2),
+            Stretch = 20,
+            Lean = (0x5A7E5E, 0x9AC070),
+            Grime = (0x081206, 0.82f),
+            Strength = 0.3f,
+        },
+        [ChaosTreeSlot.PineBark] = new(0x422E20)
+        {
+            Roughness = 0.95f,
+            Tones = (0.26f, 0.18f, 0.20f),
+            Patch = new(1, 5),
+            Stretch = 28,
+            Grime = (0x140D08, 0.78f),
+            Strength = 1.2f,
+        },
+        [ChaosTreeSlot.PineNeedle] = new(0x254A26)
+        {
+            Roughness = 0.86f,
+            Tones = (0.40f, 0.16f, 0.24f),
+            Patch = new(2, 2),
+            Stretch = 24,
+            Lean = (0x5E8472, 0xA8C87A),
+            Grime = (0x0A160B, 0.78f),
+            Strength = 0.3f,
+        },
+        [ChaosTreeSlot.PineNeedleDark] = new(0x16301C)
+        {
+            Roughness = 0.89f,
             Tones = (0.34f, 0.14f, 0.22f),
             Patch = new(2, 2),
             Stretch = 24,
-            Lean = (0x5B7B6B, 0x99B27A),
-            Grime = (0x09130A, 0.75f),
+            Lean = (0x4A6B5C, 0x86A46A),
+            Grime = (0x060E08, 0.82f),
             Strength = 0.3f,
+        },
+        [ChaosTreeSlot.PineNeedleLight] = new(0x467634)
+        {
+            Roughness = 0.82f,
+            Tones = (0.38f, 0.16f, 0.24f),
+            Patch = new(2, 2),
+            Stretch = 24,
+            Lean = (0x7CA27C, 0xD6E88A),
+            Grime = (0x122210, 0.70f),
+            Strength = 0.3f,
+        },
+        [ChaosTreeSlot.GrassBlade] = new(0x3D6A24)
+        {
+            Roughness = 0.88f,
+            Tones = (0.46f, 0.12f, 0.30f),
+            Patch = new(1, 2),
+            Stretch = 40,
+            Lean = (0x769A6E, 0xD8EA78),
+            Grime = (0x0C1608, 0.74f),
+            Strength = 0.2f,
+            NonCollidable = true,
+        },
+        [ChaosTreeSlot.GrassTip] = new(0x749C36)
+        {
+            Roughness = 0.84f,
+            Tones = (0.48f, 0.10f, 0.32f),
+            Patch = new(1, 1),
+            Stretch = 36,
+            Lean = (0x9EC27A, 0xFFF48E),
+            Grime = (0x18260C, 0.56f),
+            Odd = (0xC6B856, 0.08f, 0.6f),
+            Strength = 0.2f,
+            NonCollidable = true,
+        },
+        [ChaosTreeSlot.WildflowerGold] = new(0xE8C438)
+        {
+            Roughness = 0.76f,
+            Tones = (0.28f, 0f, 0.10f),
+            Patch = new(1, 1),
+            Stretch = 24,
+            Lean = (0xD89E28, 0xFFF69A),
+            Grime = (0x4A3810, 0.35f),
+            Strength = 0.15f,
+            NonCollidable = true,
+        },
+        [ChaosTreeSlot.WildflowerBlue] = new(0x7278D4)
+        {
+            Roughness = 0.78f,
+            Tones = (0.28f, 0f, 0.10f),
+            Patch = new(1, 1),
+            Stretch = 24,
+            Lean = (0x545AA8, 0xB8C2FF),
+            Grime = (0x24264E, 0.35f),
+            Strength = 0.15f,
+            NonCollidable = true,
         },
     };
 
@@ -351,8 +422,8 @@ internal sealed class ChaosVoxelPalette : IDisposable
     {
         uint[] slots =
         [
-            ChaosTreeSlot.OakBark, ChaosTreeSlot.OakLeaf, ChaosTreeSlot.OakLeafLight,
-            ChaosTreeSlot.PineBark, ChaosTreeSlot.PineNeedle, ChaosTreeSlot.PineNeedleDark,
+            ChaosTreeSlot.OakBark, ChaosTreeSlot.OakLeaf, ChaosTreeSlot.OakLeafLight, ChaosTreeSlot.OakLeafDark,
+            ChaosTreeSlot.PineBark, ChaosTreeSlot.PineNeedle, ChaosTreeSlot.PineNeedleDark, ChaosTreeSlot.PineNeedleLight,
         ];
         VoxelSceneMaterialBinding[] bindings = new VoxelSceneMaterialBinding[slots.Length];
         for (int i = 0; i < slots.Length; i++)
@@ -369,6 +440,18 @@ internal sealed class ChaosVoxelPalette : IDisposable
             bindings[i] = new VoxelSceneMaterialBinding(slot, material);
         }
         return bindings;
+    }
+
+    internal Material CreateSwayingWoodMaterial(IEngineContext engine, uint slot, List<IDisposable> keeper)
+    {
+        Material material = engine.Graphics.CreateMaterial(requests[slot] with
+        {
+            WindBend = 0.011f,
+            WindFlutter = 0f,
+            WindBow = 1.6f,
+        });
+        keeper.Add(material);
+        return material;
     }
 
     internal static Vector3 Linear(uint color) => new(Decode(color >> 16), Decode(color >> 8), Decode(color));

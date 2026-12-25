@@ -65,7 +65,27 @@ internal sealed class ChaosVoxelRing : IDisposable
     private readonly Dictionary<ColumnKey, (int MinY, int MaxY)> columnEditYBounds = [];
 
     private ColumnKey centre;
+    private volatile bool voxelGrassEnabled;
     private bool disposed;
+
+    internal bool VoxelGrassEnabled => voxelGrassEnabled;
+
+    /// <summary>Toggles real small-cube grass blades in this ring and synchronously rebuilds all resident chunks.</summary>
+    internal void SetVoxelGrass(bool enabled, double worldX, double worldZ)
+    {
+        if (voxelGrassEnabled == enabled) return;
+        voxelGrassEnabled = enabled;
+        RebuildAll(worldX, worldZ);
+    }
+
+    /// <summary>Evicts all resident chunks and synchronously refills around (worldX, worldZ).</summary>
+    internal void RebuildAll(double worldX, double worldZ)
+    {
+        DropPending();
+        List<ColumnKey> existing = [.. resident.Keys];
+        if (existing.Count > 0) Apply([], existing, deferred: false);
+        Fill(worldX, worldZ);
+    }
 
     internal ChaosVoxelRing(IEngineContext engine, PreparationJobs? jobs, ChaosLand land, ChaosVoxelPalette palette, ChaosVoxelRingSpec spec)
     {
@@ -393,6 +413,9 @@ internal sealed class ChaosVoxelRing : IDisposable
         byte[] bedMat = new byte[ChunkEdge * ChunkEdge];
         int[] crustVoxels = new int[ChunkEdge * ChunkEdge];
         int[] soilVoxels = new int[ChunkEdge * ChunkEdge];
+        byte[] grassHeights = new byte[ChunkEdge * ChunkEdge];
+        byte[] flowerSlots = new byte[ChunkEdge * ChunkEdge];
+        bool growGrass = voxelGrassEnabled && spec.VoxelSize <= 0.13f;
 
         int minSurfaceVoxel = int.MaxValue;
         int maxTopVoxel = int.MinValue;
@@ -440,8 +463,20 @@ internal sealed class ChaosVoxelRing : IDisposable
                 crustVoxels[idx] = Math.Max(1, (int)Math.Ceiling(Math.Max(voxelSize, 0.25) / voxelSize));
                 soilVoxels[idx] = Math.Max(crustVoxels[idx], (int)Math.Ceiling(c00.SoilDepth / voxelSize));
 
-                if (topY < minSurfaceVoxel) minSurfaceVoxel = topY;
                 int highest = waterY > topY ? waterY : topY;
+                if (growGrass && !c00.IsUnderWater && !c00.IsOnSitePad && !c00.IsOnRoad && c00.Slope < 0.58
+                    && c00.TopMaterial is ChaosTerrainMaterial.Grass or ChaosTerrainMaterial.Meadow or ChaosTerrainMaterial.ForestFloor)
+                {
+                    int wxCell = col.X * ChunkEdge + lx;
+                    int wzCell = col.Z * ChunkEdge + lz;
+                    (byte bladeH, byte flower) = SampleVoxelGrassBlade(wxCell, wzCell, c00.TopMaterial);
+                    grassHeights[idx] = bladeH;
+                    flowerSlots[idx] = flower;
+                    int grassTop = topY + bladeH + (flower != 0 ? 1 : 0);
+                    if (grassTop > highest) highest = grassTop;
+                }
+
+                if (topY < minSurfaceVoxel) minSurfaceVoxel = topY;
                 if (highest > maxTopVoxel) maxTopVoxel = highest;
             }
         }
@@ -479,7 +514,10 @@ internal sealed class ChaosVoxelRing : IDisposable
                     int idx = row + lx;
                     int topY = topVoxels[idx];
                     int waterY = waterVoxels[idx];
-                    int highest = waterY > topY ? waterY : topY;
+                    byte bladeH = grassHeights[idx];
+                    byte flower = flowerSlots[idx];
+                    int grassTop = bladeH > 0 ? topY + bladeH + (flower != 0 ? 1 : 0) : topY;
+                    int highest = Math.Max(waterY > topY ? waterY : topY, grassTop);
                     if (highest < chunkBaseY) continue;
 
                     int yMin = Math.Max(chunkBaseY, floorVoxel);
@@ -495,7 +533,20 @@ internal sealed class ChaosVoxelRing : IDisposable
                         uint mat;
                         if (vy > topY)
                         {
-                            mat = (uint)ChaosTerrainMaterial.Water;
+                            if (waterY >= vy)
+                            {
+                                mat = (uint)ChaosTerrainMaterial.Water;
+                            }
+                            else if (bladeH > 0)
+                            {
+                                int above = vy - topY;
+                                if (flower != 0 && above == bladeH + 1) mat = flower;
+                                else mat = above >= bladeH ? ChaosTreeSlot.GrassTip : ChaosTreeSlot.GrassBlade;
+                            }
+                            else
+                            {
+                                continue;
+                            }
                         }
                         else
                         {
@@ -554,6 +605,48 @@ internal sealed class ChaosVoxelRing : IDisposable
         double farX = Math.Max(Math.Abs(minX - centreX), Math.Abs(maxX - centreX));
         double farZ = Math.Max(Math.Abs(minZ - centreZ), Math.Abs(maxZ - centreZ));
         return farX * farX + farZ * farZ < (double)spec.InnerSkipMetres * spec.InnerSkipMetres;
+    }
+
+    private static (byte BladeHeight, byte FlowerSlot) SampleVoxelGrassBlade(int wx, int wz, ChaosTerrainMaterial mat)
+    {
+        // Clump field over ~2 m patches so meadows have dense knee-high tufts separated by short turf paths (Cottage Shot 1 style).
+        float clump = SmoothCellNoise(wx / 14f, wz / 14f, 371u);
+        float density = mat switch
+        {
+            ChaosTerrainMaterial.Meadow => 0.44f,
+            ChaosTerrainMaterial.Grass => 0.36f,
+            _ => 0.24f,
+        };
+        float threshold = density * (0.45f + 1.10f * clump);
+        float roll = CellHash01(wx, wz, 113u);
+        if (roll >= threshold) return (0, 0);
+
+        float tallRoll = CellHash01(wx, wz, 229u);
+        int maxH = clump > 0.65f ? 4 : clump > 0.40f ? 3 : 2;
+        byte h = (byte)Math.Clamp(1 + (int)(tallRoll * maxH), 1, 4);
+
+        byte flower = 0;
+        if (h >= 2 && mat != ChaosTerrainMaterial.ForestFloor && CellHash01(wx, wz, 375u) < 0.055f && SmoothCellNoise(wx / 22f, wz / 22f, 377u) > 0.52f)
+            flower = (byte)(SmoothCellNoise(wx / 44f, wz / 44f, 379u) > 0.5f ? ChaosTreeSlot.WildflowerGold : ChaosTreeSlot.WildflowerBlue);
+        return (h, flower);
+    }
+
+    private static float CellHash01(int x, int z, uint salt)
+    {
+        uint h = (uint)x * 0x9E3779B1u ^ (uint)z * 0x85EBCA77u ^ salt * 0xC2B2AE3Du;
+        h = (h ^ (h >> 15)) * 0x2C1B3C6Du;
+        h = (h ^ (h >> 12)) * 0x297A2D39u;
+        return ((h ^ (h >> 15)) & 0xFFFFFFu) / 16777216f;
+    }
+
+    private static float SmoothCellNoise(float x, float z, uint salt)
+    {
+        int x0 = (int)MathF.Floor(x), z0 = (int)MathF.Floor(z);
+        float fx = x - x0, fz = z - z0;
+        float ux = fx * fx * (3f - 2f * fx), uz = fz * fz * (3f - 2f * fz);
+        float a = CellHash01(x0, z0, salt), b = CellHash01(x0 + 1, z0, salt);
+        float c = CellHash01(x0, z0 + 1, salt), d = CellHash01(x0 + 1, z0 + 1, salt);
+        return (a + (b - a) * ux) * (1f - uz) + (c + (d - c) * ux) * uz;
     }
 
     private static List<ColumnKey> BuildSpiralOrder(int radius)

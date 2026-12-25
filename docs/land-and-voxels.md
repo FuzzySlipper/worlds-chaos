@@ -48,26 +48,49 @@ destructible resolution, `ChaosVoxelCountry` runs three concentric
   close-up micro-grain, vertex-occlusion corner grime (`CornerShade = 0.42`),
   and odd-cube accents while respecting `surface.cube_width` for Engine cube
   levels (`SmallestCube = 2`).
-- **Planted small-cube forests (`ChaosCubeTrees`)**: 4 oak and 4 pine 12.5 cm
-  cube-mesh templates (`Graphics.CreateCubeMesh` with 4 LOD steps `1, 2, 4, 8`
-  reaching `480 m`) streamed lazily in 64 m tiles through `engine.Vegetation`
-  bound to Ring 0's `SpatialSession` so trees track `WorldOrigin` rebases across
-  the entire 8.192 km country.
-- **Stratified destruction & persistence**: blasting a crater (`B` or
-  `chaos.blast`) carves a ragged, material-strength-weighted sphere into Ring
-  0's 12.5 cm cubes, exposing topsoil and underlying shale/sandstone/limestone/
-  granite bedrock. Every cleared voxel is recorded in Ring 0's persistent edit
-  table and replayed automatically whenever a chunk is evicted and re-admitted.
+- **Planted forests (`ChaosCubeTrees`, toggle with `T` or `chaos.trees cubes|hybrid`)**:
+  4 oak + 4 pine templates sharing the exact same 12.5 cm gnarled small-cube
+  root/trunk/limb skeleton, streamed lazily in 64 m tiles through
+  `engine.Vegetation` bound to Ring 0's `SpatialSession` (reaching `480 m`):
+  - **`cubes`**: full tiny-cube trunks, limbs, and multi-lobe leaf clusters (4 cube-mesh LOD steps `1, 2, 4, 8`).
+  - **`hybrid`**: identical small-cube trunks & branches paired with VGA pixel-art alpha-cutout sprite leaf cards (`content/textures/foliage/oak-leaves.png` & `pine-bough.png`, `NearestMipmapped`, wind flutter).
+- **Grass methods (`ChaosGrassSystem` + Ring 0 voxel grass, cycle with `G` or `chaos.grass none|voxels|cube-flora|dagger-flora`)**:
+  - **`voxels`**: actual non-collidable 12.5 cm grass & wildflower cubes baked directly into Ring 0's `SpatialSession` (no wind sway, 40 m Ring 0 reach).
+  - **`cube-flora`**: fake 6.25 cm square cube-stalk clumps & cube wildflower buds scattered via `VoxelScenePresentation.SetScatter` across Ring 0 & Ring 1 (78 m reach, swaying in wind, zero alpha overdraw).
+  - **`dagger-flora`**: rusty-dagger style perturbed fake-voxel jagged blade prisms + crossed pixel-art `dagger-tuft.png` cards via `SetScatter` across Ring 0 & Ring 1 (78 m reach, swaying in wind).
+
+## Measured Vulkan Performance (1280×720, AMD Radeon RX 9070 XT)
+
+### View A — Meadow & River Valley Hillside (Ashvale, ~15M solid cubes resident across 3 rings)
+
+| Grass | Trees | World GPU | Shadows GPU | AO GPU | Scatter-Select GPU | Ring 0 Voxels |
+|---|---|---:|---:|---:|---:|---:|
+| `none` | `cubes` | 0.70 ms | 2.60 ms | 0.23 ms | 0.03 ms | 8,977,296 |
+| `voxels` | `cubes` | 1.10 ms | 2.60 ms | 0.32 ms | 0.02 ms | 9,174,940 (+198k) |
+| `cube-flora` | `cubes` | 1.25 ms | 2.36 ms | 0.41 ms | 0.03 ms | 8,977,296 |
+| `dagger-flora` | `cubes` | 1.25 ms | 2.35 ms | 0.41 ms | 0.03 ms | 8,977,296 |
+| `cube-flora` | `hybrid` | 1.35 ms | **0.81 ms** | 0.55 ms | 0.03 ms | 8,977,296 |
+| `dagger-flora` | `hybrid` | 1.36 ms | **1.94 ms** | 0.57 ms | 0.03 ms | 8,977,296 |
+
+### View B — Dense Woodland Close-Up (Northbank forest canopy)
+
+| Grass | Trees | Stream FPS | Render ms | World GPU | Shadows GPU |
+|---|---|---:|---:|---:|---:|
+| `voxels` | `cubes` | 17.0 | 4.80 ms | 1.30 ms | 6.90 ms |
+| `cube-flora` | `cubes` | 15.0 | 6.06 ms | 1.95 ms | 6.91 ms |
+| `cube-flora` | `hybrid` | **28.6** | 5.83 ms | 2.39 ms | 6.93 ms |
+| `dagger-flora` | `hybrid` | **39.4** | 5.37 ms | 2.11 ms | 7.10 ms |
 
 ## Controls & Debug Commands
 
 Launching via `rusty dev --live-debug` opens directly in **country mode** on
-Redgate's 12.5 cm cobblestone plateau (~13M solid cubes resident across the 3
-rings, ~2 s initial fill, < 1 ms steady-state streaming):
+Redgate's 12.5 cm cobblestone plateau:
 
 - `WASD` / `Space` / `C`: walk, jump, crouch on 12.5 cm small cubes
 - `F`: toggle free flight (`32 m/s`, hold `Shift` for `96 m/s`)
+- `G`: cycle grass mode (`None` → `Voxels` → `CubeFlora` → `DaggerFlora`)
+- `T`: toggle tree mode (`Cubes` ↔ `HybridSprites`)
 - `B`: blast a stratified crater at the crosshair
 - `1`–`6`: jump between Redgate, Northbank, Millford, Stonebridge, Ashvale, and Highwatch
 - `F2`: toggle between **country mode** (small-cube terrain) and **town mode** (Redgate interiors + Northbank grain convoy)
-- Live debug commands: `chaos.inspect`, `chaos.mode country|town`, `chaos.goto <site>`, `chaos.fly true|false`, `chaos.blast [radius]`, `chaos.view <x> <z> <height> <yaw> <pitch>`
+- Live debug commands: `chaos.inspect`, `chaos.mode country|town`, `chaos.grass <none|voxels|cube-flora|dagger-flora>`, `chaos.trees <cubes|hybrid>`, `chaos.goto <site>`, `chaos.fly true|false`, `chaos.blast [radius]`, `chaos.view <x> <z> <height> <yaw> <pitch>`

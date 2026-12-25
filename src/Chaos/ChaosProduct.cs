@@ -214,7 +214,43 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             + FormattableString.Invariant(
             $"near={r.Near.EngineChunks}ch/{r.Near.SolidVoxels}v mid={r.Mid.EngineChunks}ch/{r.Mid.SolidVoxels}v far={r.Far.EngineChunks}ch/{r.Far.SolidVoxels}v ")
             + FormattableString.Invariant(
-            $"edits={r.RecordedEdits} trees={r.TreesCommitted}({r.TreesTilesCommitted}t) flying={flying} streamMs={r.LastStreamMs:0.0} fillMs={r.InitialFillMs:0.0}");
+            $"edits={r.RecordedEdits} grass={r.GrassMode} trees={r.TreeMode}:{r.TreesCommitted}({r.TreesTilesCommitted}t) flying={flying} streamMs={r.LastStreamMs:0.0} fillMs={r.InitialFillMs:0.0}");
+    }
+
+    [DebugCommand("chaos.grass", Description = "Switches grass mode: none, voxels (real 12.5 cm cubes), cube-flora (6.25 cm fake cube scatter), or dagger-flora (perturbed voxel blades + dagger tufts).")]
+    public string SetGrass(string name)
+    {
+        if (mode != ChaosMode.Country || country is null) return "Switch to 'country' mode first.";
+        ChaosGrassMode? parsed = name.ToLowerInvariant() switch
+        {
+            "none" or "off" => ChaosGrassMode.None,
+            "voxels" or "voxel" or "cubes" => ChaosGrassMode.Voxels,
+            "cube-flora" or "cubeflora" or "fake-cubes" => ChaosGrassMode.CubeFlora,
+            "dagger-flora" or "daggerflora" or "dagger" => ChaosGrassMode.DaggerFlora,
+            _ => null,
+        };
+        if (parsed is null) return $"Unknown grass mode '{name}'. Use: none, voxels, cube-flora, dagger-flora.";
+        country.SetGrassMode(parsed.Value, flying ? flyEyes : player.Feet);
+        countryNotice = $"Grass mode: {parsed.Value}";
+        PublishUi();
+        return Inspect();
+    }
+
+    [DebugCommand("chaos.trees", Description = "Switches tree mode: cubes (full tiny-cube trees) or hybrid (cube trunks & branches + VGA pixel-art sprite leaves).")]
+    public string SetTrees(string name)
+    {
+        if (mode != ChaosMode.Country || country is null) return "Switch to 'country' mode first.";
+        ChaosTreeMode? parsed = name.ToLowerInvariant() switch
+        {
+            "cubes" or "cube" or "voxels" => ChaosTreeMode.Cubes,
+            "hybrid" or "sprites" or "hybrid-sprites" => ChaosTreeMode.HybridSprites,
+            _ => null,
+        };
+        if (parsed is null) return $"Unknown tree mode '{name}'. Use: cubes or hybrid.";
+        country.SetTreeMode(parsed.Value);
+        countryNotice = $"Tree mode: {parsed.Value} (cube mesh {country.TreeCubeMeshMs:0} ms, hybrid mesh {country.TreeHybridMeshMs:0} ms, avg {country.TreeHybridAvgTris} tris)";
+        PublishUi();
+        return Inspect();
     }
 
     [DebugCommand("chaos.view", Description = "Places the viewer at world (x, z), heightAboveGround metres up, looking at (yaw, pitch) degrees.")]
@@ -343,6 +379,24 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     {
         if (keys.Pressed(KeyboardControl.KeyF)) SetFlying(!flying);
         if (keys.Pressed(KeyboardControl.KeyB)) BlastAhead();
+        if (keys.Pressed(KeyboardControl.KeyG))
+        {
+            ChaosGrassMode next = country!.GrassMode switch
+            {
+                ChaosGrassMode.None => ChaosGrassMode.Voxels,
+                ChaosGrassMode.Voxels => ChaosGrassMode.CubeFlora,
+                ChaosGrassMode.CubeFlora => ChaosGrassMode.DaggerFlora,
+                _ => ChaosGrassMode.None,
+            };
+            country.SetGrassMode(next, flying ? flyEyes : player.Feet);
+            countryNotice = $"Grass mode: {next}";
+        }
+        if (keys.Pressed(KeyboardControl.KeyT))
+        {
+            ChaosTreeMode next = country!.TreeMode == ChaosTreeMode.Cubes ? ChaosTreeMode.HybridSprites : ChaosTreeMode.Cubes;
+            country.SetTreeMode(next);
+            countryNotice = $"Tree mode: {next}";
+        }
 
         IReadOnlyList<ChaosSite> sites = country!.Land.Sites;
         if (keys.Pressed(KeyboardControl.Digit1) && sites.Count > 0) JumpToSite(sites[0]);
@@ -420,7 +474,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         string rings = FormattableString.Invariant(
             $"Cubes: 12.5cm {r.Near.EngineChunks}ch ({r.Near.SolidVoxels:N0}) · 50cm {r.Mid.EngineChunks}ch ({r.Mid.SolidVoxels:N0}) · 2m {r.Far.EngineChunks}ch ({r.Far.SolidVoxels:N0})");
         string worldLine = FormattableString.Invariant(
-            $"World ({r.WorldX:0}, {r.WorldZ:0}) m · Origin ({r.OriginX}, {r.OriginZ}) [rebases: {r.OriginRebases}] · Trees: {r.TreesCommitted} · Edits: {r.RecordedEdits}");
+            $"World ({r.WorldX:0}, {r.WorldZ:0}) m · Origin ({r.OriginX}, {r.OriginZ}) [rebases: {r.OriginRebases}] · Grass: {r.GrassMode} · Trees: {r.TreeMode} ({r.TreesCommitted}) · Edits: {r.RecordedEdits}");
 
         page.Publish(values, values.Object(
             ("worlds", SampleNotice.Write(values)),
@@ -430,6 +484,6 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             ("convoy", values.String(worldLine)),
             ("notice", values.String(countryNotice)),
             ("prompt", values.String("")),
-            ("controls", values.String("WASD move · F fly (Shift fast) · B blast crater · 1-6 jump sites · F2 town mode"))));
+            ("controls", values.String("WASD move · F fly (Shift fast) · G grass mode · T tree mode · B blast · 1-6 sites · F2 town"))));
     }
 }
