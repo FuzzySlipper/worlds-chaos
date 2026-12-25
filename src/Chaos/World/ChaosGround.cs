@@ -10,7 +10,7 @@ namespace Chaos.World;
 /// Tracks loaded ground pieces, their solid boxes, navigation grids, and wayfinders.
 /// Pieces load on demand and unload cleanly when the player leaves them.
 /// </summary>
-internal sealed class ChaosGround(BoxWorld boxes, Grounds grounds, Atlas atlas, WalkGround walk, Action<Part> onLoaded, Func<Things> things)
+internal sealed class ChaosGround(BoxWorld boxes, Grounds grounds, Atlas atlas, WalkGround walk, ShutDoors shutDoors, Action<Part> onLoaded, Func<Things> things)
 {
     private readonly List<Piece> pieces = [];
 
@@ -28,7 +28,7 @@ internal sealed class ChaosGround(BoxWorld boxes, Grounds grounds, Atlas atlas, 
         {
             Stretch stretch = grounds.Load(atlas[part.Zero.Place], boxes.Session);
             stretch.Around(part.Zero with { Feet = part.Zero.Feet + part.Middle }, part.Reach);
-            WalkGrid grid = boxes.WaysOf(part.Id, null);
+            WalkGrid grid = boxes.WaysOf(part.Id, shutDoors);
             Wayfinder ways = new(walk, new WalkRules
             {
                 Footing = new Footing(walk, [grid], new(6, 1), within: 1, againAfter: 600),
@@ -59,6 +59,12 @@ internal sealed class ChaosGround(BoxWorld boxes, Grounds grounds, Atlas atlas, 
         Piece? before = Here;
         Here = piece;
         if (before is not null && before != piece) LetGo(before, roster);
+    }
+
+    /// <summary>Applies any gate/door changes to all ready navigation grids.</summary>
+    internal void Step()
+    {
+        foreach (Piece piece in pieces) if (piece.Stretch.Ready) piece.Grid.Update();
     }
 
     /// <summary>Returns the loaded piece containing <paramref name="spot"/>, or null if not ready.</summary>

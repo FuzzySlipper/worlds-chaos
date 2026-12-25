@@ -8,7 +8,7 @@ using RustyWorlds.Time;
 
 namespace Chaos;
 
-/// <summary>Chaos and Opportunity game product: places, residents, one world clock, and first-person play.</summary>
+/// <summary>Chaos and Opportunity game product: places, residents, grain convoy, one world clock, and first-person play.</summary>
 public sealed class ChaosProduct : IEngineProduct
 {
     private readonly IEngineContext engine;
@@ -22,11 +22,11 @@ public sealed class ChaosProduct : IEngineProduct
 
     public ChaosProduct(ProductCreateContext context) : this(context.Engine) { }
 
-    internal ChaosProduct(IEngineContext engine, ChaosSave? saved = null, int loadsIn = 1)
+    internal ChaosProduct(IEngineContext engine, ChaosSave? saved = null, int loadsIn = 1, double pace = ChaosWorld.ClockPace, GateTimes gateTimes = default)
     {
         this.engine = engine;
         PlayerTuning tuning = new();
-        world = new ChaosWorld(engine, tuning, saved, loadsIn);
+        world = new ChaosWorld(engine, tuning, saved, loadsIn, pace, gateTimes);
         input = new FpsInput(engine, PlayerBody.Reads(tuning, []));
         player = new PlayerBody(engine, world.Session, tuning, input);
         player.Place(world.PlayerSceneFeet, world.PlayerYawDegrees, onFloor: true, crouched: world.PlayerCrouches);
@@ -82,7 +82,7 @@ public sealed class ChaosProduct : IEngineProduct
     {
         if (world.Play.HeldBy is null)
         {
-            player.Step(frame, seconds);
+            player.Step(frame, seconds, world.Obstacles);
             if (player.Crouched != world.PlayerCrouches) world.ReshapePlayer(player.Size);
         }
         world.Step(seconds, player.Feet, player.Looks.YawRadians);
@@ -96,6 +96,7 @@ public sealed class ChaosProduct : IEngineProduct
             ("worlds", SampleNotice.Write(values)),
             ("time", values.String($"Day {now.Days}, {now:hh\\:mm\\:ss}")),
             ("place", values.String(world.CurrentPlaceSummary)),
+            ("convoy", values.String(world.ConvoyLine)),
             ("notice", values.String(world.LastNotice)),
             ("prompt", values.String(world.Prompt))));
     }

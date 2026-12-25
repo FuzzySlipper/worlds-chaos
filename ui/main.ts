@@ -6,6 +6,7 @@ interface Facts {
   readonly worlds: WorldsNoticeFacts;
   readonly time: string;
   readonly place: string;
+  readonly convoy: string;
   readonly notice: string;
   readonly prompt: string;
 }
@@ -13,16 +14,18 @@ interface Facts {
 export const mountProductUi: RustyApplicationUiMount = (root, context) => {
   const document = root.ownerDocument;
   const panel = document.createElement('div');
-  panel.style.cssText = 'position:fixed;top:24px;left:28px;max-width:520px;pointer-events:none;color:#f2eee4;font:15px/1.4 system-ui;text-shadow:0 1px 3px #000';
+  panel.style.cssText = 'position:fixed;top:24px;left:28px;max-width:560px;pointer-events:none;color:#f2eee4;font:15px/1.4 system-ui;text-shadow:0 1px 3px #000';
 
   const notice = worldsNotice(document);
   const time = document.createElement('p');
   time.style.cssText = 'margin:4px 0 0;font-weight:600';
   const place = document.createElement('p');
   place.style.cssText = 'margin:2px 0 0;opacity:0.92';
+  const convoy = document.createElement('p');
+  convoy.style.cssText = 'margin:2px 0 0;color:#cbe5ff';
   const last = document.createElement('p');
   last.style.cssText = 'margin:8px 0 0;color:#f5d996';
-  panel.append(notice.element, time, place, last);
+  panel.append(notice.element, time, place, convoy, last);
 
   const reticle = document.createElement('div');
   reticle.style.cssText = 'position:fixed;top:50%;left:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:rgba(242,238,228,0.8);box-shadow:0 0 3px #000;pointer-events:none';
@@ -38,6 +41,7 @@ export const mountProductUi: RustyApplicationUiMount = (root, context) => {
     notice.show(facts.worlds);
     time.textContent = facts.time;
     place.textContent = facts.place;
+    convoy.textContent = facts.convoy;
     last.textContent = facts.notice;
     prompt.textContent = facts.prompt;
   });

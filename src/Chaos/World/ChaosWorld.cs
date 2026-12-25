@@ -3,30 +3,40 @@ using System.Text.Json;
 using Chaos.Player;
 using Rusty.Engine;
 using Rusty.Engine.Entities;
+using Rusty.Engine.Mechanics;
 using RustyWorlds.Actors;
 using RustyWorlds.Between;
+using RustyWorlds.Containers;
 using RustyWorlds.Handling;
 using RustyWorlds.Places;
 using RustyWorlds.Playing;
+using RustyWorlds.Roads;
 using RustyWorlds.Time;
 using RustyWorlds.Walking;
 
 namespace Chaos.World;
 
-/// <summary>Serializable snapshot of Chaos world state.</summary>
+/// <summary>Per-actor persistent state kept in the ledger (currently the player's pack).</summary>
+internal sealed record ActorKept(string? Pack = null);
+
+/// <summary>Serializable snapshot of Chaos world state (saved as one consistent part).</summary>
 internal sealed record ChaosSave(
-    LedgerState<object, string> People,
+    LedgerState<ActorKept, string> People,
     ThingsState Things,
     ClockState Clock,
+    IReadOnlyList<JourneyState> Journeys,
     IReadOnlyList<PostEntry> Posts,
+    GateTimes Gate,
+    bool ConvoyDelivered,
+    double? ConvoyArrivedAt,
     int Days,
     bool Crouched);
 
 /// <summary>
 /// Owns the Chaos world simulation: single world clock, places, loaded ground pieces, residents,
-/// doors/signposts, interactions, and save/load state.
+/// Northbank-to-Redgate grain convoy, doors/signposts, inventory containers, interactions, and save/load state.
 /// </summary>
-internal sealed class ChaosWorld : IActorMaker<object, string>, IRosterRules, ICrossingRules, ITimeRules, IUseRules, IDisposable
+internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules, ICrossingRules, ITimeRules, IUseRules, IHarmRules, IDisposable
 {
     /// <summary>World seconds per play second. Kept as one constant until Patch chooses the final pace.</summary>
     internal const double ClockPace = 1;
@@ -34,6 +44,7 @@ internal sealed class ChaosWorld : IActorMaker<object, string>, IRosterRules, IC
     /// <summary>How far the player can move from the scene origin before it rebases.</summary>
     private const float OriginWithin = 64;
 
+    private static readonly StatId FullHealth = StatId.Parse("health-at-best");
     private static readonly Vector3 DoorSize = new(1.2f, 2.1f, .12f);
     private static readonly Vector3 SignSize = new(1.4f, 2.1f, .14f);
     private static readonly Shape DoorShape = new(new Extent(-DoorSize / 2, DoorSize / 2)) { Facing = -Vector3.UnitZ };
@@ -43,43 +54,55 @@ internal sealed class ChaosWorld : IActorMaker<object, string>, IRosterRules, IC
 
     private readonly BoxWorld boxes;
     private readonly EntityStore store = new();
+    private readonly ClosedWays closedWays = new();
+    private readonly ShutDoors shutDoors;
     private readonly Grounds grounds;
     private readonly ChaosGround ground;
     private readonly Edges edges;
     private readonly SceneOrigin origin;
     private readonly ClearSpots spots;
     private readonly People usablePeople;
+    private readonly Doorways doorways;
+    private readonly ChaosGoods goods;
     private readonly List<Thing> drawnThings = [];
+    private readonly List<CharacterObstacle> obstaclesBuffer = [];
     private readonly List<string> warned = [];
     private readonly BodySize crouchedSize;
+    private readonly double pace;
+    private CharacterObstacle[] obstacles = [];
     private Action<Vector3>? movePlayerOrigin;
     private Action<Vector3, float>? placePlayer;
     private bool crossing;
     private ulong step;
 
-    internal ChaosWorld(IEngineContext engine, PlayerTuning tuning, ChaosSave? saved = null, int loadsIn = 1)
+    internal ChaosWorld(IEngineContext engine, PlayerTuning tuning, ChaosSave? saved = null, int loadsIn = 1, double pace = ClockPace, GateTimes gateTimes = default)
     {
+        this.pace = pace;
         crouchedSize = new(tuning.Radius, tuning.CrouchedHeight);
         boxes = new BoxWorld(engine, [], sky: new DaySky(engine));
-        Walk = new WalkGround(new Barriers(engine.Spatial, Session, null));
+        shutDoors = new ShutDoors(closedWays);
+        Walk = new WalkGround(new Barriers(engine.Spatial, Session, shutDoors));
         Atlas = ChaosMap.BuildAtlas();
         Play = new PlayTime();
 
         store.Register(EngineComponentTypes.Transform);
-        Ledger = new Ledger<object, string>(this);
+        goods = new ChaosGoods(warned.Add);
+        Ledger = new Ledger<ActorKept, string>(this);
         if (saved is not null) Ledger.Restore(saved.People);
 
         PlayerCrouches = saved?.Crouched ?? false;
         Days = saved?.Days ?? 0;
         double startClock = saved?.Clock.Now ?? 12 * 3600;
         Roster = new Roster(store, Ledger, this, startClock);
+        Harm = new Harm(Ledger, Roster, this);
         Player = Ledger.Know(ActorOrigin.Named("player"));
 
         Things = new Things(store, this, warned.Add) { Floor = Walk };
         if (saved is not null) Things.Restore(saved.Things);
+        Contents = new Contents(Things, Ledger, Roster, goods.Containers, goods);
 
         grounds = new Grounds(Atlas, engine.WorldOrigin);
-        ground = new ChaosGround(boxes, grounds, Atlas, Walk, OnPartLoaded, () => Things) { LoadsIn = 1 };
+        ground = new ChaosGround(boxes, grounds, Atlas, Walk, shutDoors, OnPartLoaded, () => Things) { LoadsIn = 1 };
 
         // A spot under a roof has one even if its outer place says open sky (when ground is loaded).
         Atlas.SpotFirst(ChaosMap.Roof, (in Spot at, out bool roof) =>
@@ -94,8 +117,11 @@ internal sealed class ChaosWorld : IActorMaker<object, string>, IRosterRules, IC
         if (saved is not null) People.Posts.Restore(saved.Posts);
 
         usablePeople = new People(Roster, new BodySize(.3f, .3f), who => Ledger.OriginOf(who).Name);
+        doorways = new Doorways(closedWays, Things, usablePeople, Walk.Barriers, ChaosMap.Valley);
         Uses = new Uses(Ledger, Roster, Walk.Barriers, this, Things, usablePeople) { Play = Play };
         Pointing = new Pointing(Uses, Player);
+
+        Convoy = new ChaosConvoy(Ledger, Roster, Atlas, ground, Walk, Things, Contents, goods, doorways, pace, saved?.Gate ?? gateTimes, note => LastNotice = note, () => Player, at => GroundAt(at) == Ground.Ready);
 
         edges = new Edges(Atlas, Roster,
             new AsTheyEnter("announce arrival", edge =>
@@ -132,6 +158,7 @@ internal sealed class ChaosWorld : IActorMaker<object, string>, IRosterRules, IC
         Crossings = new Crossings(Player, Atlas, Roster, edges, this, origin) { OriginWithin = OriginWithin };
         Play.Holds("crossing", () => Crossings.HoldsWorld);
 
+        // Gates settle before journeys on the exact same moment, matching journeys.md.
         Clock = new Clock(this,
         [
             new Steady("people", stretch =>
@@ -139,15 +166,25 @@ internal sealed class ChaosWorld : IActorMaker<object, string>, IRosterRules, IC
                 if (stretch.Doing is null) Roster.Lived(stretch.To);
                 else Roster.Pass(stretch.To);
             }),
+            new Due("west-gate-shut", () => Convoy.Gate.Shuts, _ => Convoy.ApplyScheduledShut()),
+            new Due("west-gate-open", () => Convoy.Gate.Opens, _ => Convoy.ApplyScheduledOpen()),
+            new Due("journeys", () => Convoy.Journeys.NextAt, Convoy.Journeys.SettleAt),
             new Every("noon", 24 * 3600, _ => Days++, 12 * 3600),
-        ], saved?.Clock ?? new ClockState(12 * 3600)) { Pace = ClockPace };
+            new AtAStop("everyone", _ =>
+            {
+                Roster.Place();
+                Convoy.OnClockStop();
+            }),
+        ], saved?.Clock ?? new ClockState(12 * 3600)) { Pace = pace };
 
         if (saved is not null)
         {
+            Convoy.Restore(saved.Journeys, saved.ConvoyDelivered, saved.ConvoyArrivedAt);
             Spot target = Ledger.WhereaboutsOf(Player)?.Spot ?? ChaosMap.PlayerStart;
             Crossings.Ask(new Trip("saved", target) { HoldsWorld = true });
             while (Crossings.HoldsWorld) StepCrossings();
             Roster.Step(Clock.Now);
+            Convoy.OnClockStop();
         }
         else
         {
@@ -157,6 +194,9 @@ internal sealed class ChaosWorld : IActorMaker<object, string>, IRosterRules, IC
             Roster.Send(Player, Whereabouts.At(ChaosMap.PlayerStart));
             Roster.Belong(ChaosMap.RedgatePart.Zero.Place, ChaosPeople.LivingFor(ChaosMap.RedgatePart));
             Roster.Step(Clock.Now);
+            Convoy.StartFresh();
+            Roster.Step(Clock.Now);
+            Things.ComeAll();
         }
 
         ground.LoadsIn = Math.Max(1, loadsIn);
@@ -168,10 +208,13 @@ internal sealed class ChaosWorld : IActorMaker<object, string>, IRosterRules, IC
     internal Atlas Atlas { get; }
     internal PlayTime Play { get; }
     internal Clock Clock { get; }
-    internal Ledger<object, string> Ledger { get; }
+    internal Ledger<ActorKept, string> Ledger { get; }
     internal Roster Roster { get; }
+    internal Harm Harm { get; }
     internal ChaosPeople People { get; }
+    internal ChaosConvoy Convoy { get; }
     internal Things Things { get; }
+    internal Contents Contents { get; }
     internal Uses Uses { get; }
     internal Pointing Pointing { get; }
     internal Crossings Crossings { get; }
@@ -185,6 +228,11 @@ internal sealed class ChaosWorld : IActorMaker<object, string>, IRosterRules, IC
     internal float PlayerYawDegrees => Roster.StandingOf(Player).Yaw * 180 / MathF.PI;
     internal Spot PlayerSpot => Roster.Where(Player)!.Value;
     internal string CurrentPlaceName => Atlas.Ask(ChaosMap.Called, PlayerSpot);
+
+    internal ulong PlayerGrain =>
+        Roster.TryGet(Player, out Actor? you) && Contents.PackOf(you) is HoldsThings pack
+            ? goods.Count(pack.Container, ChaosGoods.Grain)
+            : 0;
 
     internal string CurrentPlaceSummary
     {
@@ -200,6 +248,8 @@ internal sealed class ChaosWorld : IActorMaker<object, string>, IRosterRules, IC
         }
     }
 
+    internal string ConvoyLine => $"{Convoy.StatusSummary} · Pack: {PlayerGrain} grain";
+
     internal string Prompt
     {
         get
@@ -209,6 +259,20 @@ internal sealed class ChaosWorld : IActorMaker<object, string>, IRosterRules, IC
             Use first = Pointing.Offered[0];
             if (first.WhyNot is string why) return $"{first.Words} ({why})";
             return Pointing.InHand == InHand.Yes ? $"[E] {first.Words}" : $"{first.Words} (move closer)";
+        }
+    }
+
+    /// <summary>Dynamic physical obstacles for the player body: shut West Gate leaf and the grain wagon.</summary>
+    internal ReadOnlyMemory<CharacterObstacle> Obstacles
+    {
+        get
+        {
+            obstaclesBuffer.Clear();
+            foreach (SpatialEntityCollider door in shutDoors.Colliders.Span)
+                obstaclesBuffer.Add(new CharacterObstacle(door.Entity, new Transform(Vector3.Zero, Quaternion.Identity, Vector3.One), door.Min, door.Max, true, Vector3.Zero, Vector3.Zero));
+            Convoy.AppendWagonObstacles(obstaclesBuffer);
+            obstacles = obstaclesBuffer.Count == 0 ? [] : [.. obstaclesBuffer];
+            return obstacles;
         }
     }
 
@@ -252,10 +316,12 @@ internal sealed class ChaosWorld : IActorMaker<object, string>, IRosterRules, IC
     /// <summary>Passes <paramref name="worldSeconds"/> on the single world clock in due order.</summary>
     internal void Rest(double worldSeconds)
     {
+        Convoy.Journeys.BackToTheRoad();
         Clock.Begin("resting", worldSeconds);
         Clock.Pass();
         Roster.Step(Clock.Now);
         People.Posts.Review();
+        Convoy.OnClockStop();
     }
 
     /// <summary>Advances active place crossings even while the world is held for loading.</summary>
@@ -280,25 +346,32 @@ internal sealed class ChaosWorld : IActorMaker<object, string>, IRosterRules, IC
         if (wasHeld || Play.HeldBy is not null) return;
         step++;
         Roster.Walk(Player, playerFeet, playerYawRadians);
+        // Journeys roll before the clock so any obstacle is known before a gate or arrival falls due.
+        Convoy.Journeys.Step(seconds, Clock.Pace);
         Clock.Step(seconds);
         Roster.Step(Clock.Now);
+        ground.Step();
+        Convoy.StepAfterClock(seconds, step);
         People.Step(seconds, playerFeet, step);
         Things.Step(seconds);
         Uses.Step(seconds);
+        Contents.Step();
         edges.Step();
         origin.Follow(PlayerSpot, OriginWithin);
     }
 
-    /// <summary>Publishes all dynamic visuals (residents, doors, signposts) to the Engine.</summary>
+    /// <summary>Publishes all dynamic visuals (residents, convoy, gate, doors, signposts) to the Engine.</summary>
     internal void Publish()
     {
         ulong id = 1;
         People.Draw(boxes, ref id);
+        Convoy.Draw(boxes, ref id);
         drawnThings.Clear();
         if (Roster.Where(Player) is Spot at) Things.About(drawnThings, at.Place);
         foreach (Thing thing in drawnThings)
         {
             if (thing.Stands is not Placed placed) continue;
+            if (thing.Id is ChaosMap.GrainWagonId or ChaosMap.WestGateId or ChaosMap.WestGateLeverId or ChaosMap.GranaryBinId) continue;
             bool isSign = thing.Id is "northbank-post" or "redgate-post";
             Vector3 size = placed.Shape.Boxes[0].Max - placed.Shape.Boxes[0].Min;
             boxes.Draw(id++, new Box(placed.Bounds.Middle, size, isSign ? SignTimber : Oak), placed.Turn);
@@ -307,7 +380,7 @@ internal sealed class ChaosWorld : IActorMaker<object, string>, IRosterRules, IC
     }
 
     internal ChaosSave Save() =>
-        new(Ledger.Read(), Things.Read(), Clock.Read(), People.Posts.Read(), Days, PlayerCrouches);
+        new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches);
 
     internal string SaveJson() => JsonSerializer.Serialize(Save(), JsonOptions);
 
@@ -329,38 +402,77 @@ internal sealed class ChaosWorld : IActorMaker<object, string>, IRosterRules, IC
                     .Give(new Called(side.Id, Kind: ThingKind.Place));
             });
         }
+        Convoy?.OnPartLoaded(part);
         Things.ComeAll();
     }
 
     private void OnCrossingEnd(TripEnd end)
     {
         Pointing.Forget();
-        if (end.Arrived) LastNotice = $"Arrived in {CurrentPlaceName}.";
+        if (end.Arrived)
+        {
+            Convoy.Journeys.Step(0, pace);
+            LastNotice = $"Arrived in {CurrentPlaceName}.";
+        }
         else if (end.Why is string why) LastNotice = why;
     }
 
     // IActorMaker
 
-    public void Make(ActorId who, Actor actor, ActorOrigin origin, object? kept, string? notes)
+    public void Make(ActorId who, Actor actor, ActorOrigin origin, ActorKept? kept, string? notes)
     {
         actor.Add(new Body(origin.Name == "player" && PlayerCrouches ? crouchedSize : ChaosPeople.PersonSize));
         actor.Add(new Side(ChaosPeople.SideOf(origin.Name)));
-        if (origin.Name != "player")
+        StatsComponent stats = new();
+        Stat full = new(2);
+        stats.AddStat(FullHealth, full);
+        stats.AddTrack(Health, new Track(full));
+        actor.Add(stats);
+
+        if (origin.Name == "player")
         {
-            actor.Give(new OneUse(new(ChaosPeople.SpeakVerb, $"Speak with {ChaosPeople.DisplayName(origin.Name)}"), _ =>
-            {
-                LastNotice = People.SpeakLine(origin.Name, Days, Clock.Now % (24 * 3600));
-                return null;
-            }));
+            actor.Give(new HoldsThings(Contents, goods.Pack(actor.Entity, kept?.Pack), who));
+            return;
         }
+
+        actor.Give(new OneUse(new(ChaosPeople.SpeakVerb, $"Speak with {ChaosPeople.DisplayName(origin.Name)}"), _ =>
+        {
+            LastNotice = People.SpeakLine(origin.Name, Days, Clock.Now % (24 * 3600), Convoy.InGranary, Convoy.OnWagon, Convoy.Delivered);
+            return null;
+        }));
     }
 
-    public object? Read(ActorId who, Actor actor, ActorOrigin origin) => null;
+    public ActorKept? Read(ActorId who, Actor actor, ActorOrigin origin)
+    {
+        string? pack = Contents.PackOf(actor) is HoldsThings its ? goods.Write(its.Container) : null;
+        return string.IsNullOrEmpty(pack) ? null : new ActorKept(pack);
+    }
+
+    public void Unmake(ActorId who, Actor actor)
+    {
+        if (Contents.PackOf(actor) is HoldsThings pack) goods.Containers.Retire(pack.Container);
+    }
 
     // IRosterRules
 
-    public Ground GroundAt(in Spot spot) => grounds.GroundAt(spot);
-    public Spot? Room(ActorId who, in Spot near, BodySize body) => spots.Near(who, near, body);
+    public Ground GroundAt(in Spot spot)
+    {
+        Ground state = grounds.GroundAt(spot);
+        if (state != Ground.Ready) return state;
+        Part part = ChaosMap.PartOf(Atlas, spot);
+        Vector3 local = Atlas.In(part.Zero.Place, spot).Feet - part.Zero.Feet;
+        return local.X >= part.Least.X && local.X <= part.Most.X && local.Z >= part.Least.Z && local.Z <= part.Most.Z
+            ? Ground.Ready
+            : Ground.Elsewhere;
+    }
+
+    public Spot? Directed(ActorId who, string director, double moment) => Convoy.Journeys.Where(who, moment);
+
+    public Spot? Room(ActorId who, in Spot near, BodySize body) =>
+        who == Convoy.Carter || who == Convoy.Escort
+            ? Convoy.RoomForConvoyMember(who, near, body, (w, n, b) => spots.Near(w, n, b))
+            : spots.Near(who, near, body);
+
     public void NoRoom(ActorId who) => Crossings.NoRoom(who);
 
     public void Placed(ActorId who, Actor actor, in Spot at)
@@ -381,26 +493,37 @@ internal sealed class ChaosWorld : IActorMaker<object, string>, IRosterRules, IC
     // ICrossingRules
 
     public string? Refuses(Trip trip) => null;
-    public IGetsReady MakeReady(Trip trip) => new Making(ground, Roster, ground.Need(ChaosMap.PartOf(Atlas, trip.To!.Value)));
+    public IGetsReady MakeReady(Trip trip) => new Making(ground, Roster, Convoy, ground.Need(ChaosMap.PartOf(Atlas, trip.To!.Value)));
     public Spot? Room(in Traveller who, in Spot near, IReadOnlyList<Arrival> taken) => spots.Near(who.Who, near, who.Body, taken);
     public Spot Settles(in Traveller who, in Spot found) => spots.OnFloor(found);
 
     // IUseRules
 
-    public float Reach(ActorId who, Actor actor) => 2.2f;
+    public float Reach(ActorId who, Actor actor) => 2.4f;
     public void Told(in Used used) { }
     public void Warn(string what) => warned.Add(what);
 
+    // IHarmRules
+
+    public TrackId Health { get; } = TrackId.Parse("health");
+    public bool Protects(ActorId who, ActorOrigin origin) => origin.Name == "player";
+    public Fate WithoutHealth(ActorId who, Actor actor, Fate was, in Blow blow) => Fate.Dead;
+    public void Hurt(ActorId who, Actor actor, in Blow blow, double lost) { }
+    public void FateChanged(in FateChange change, Actor actor) { }
+
     public void Dispose() => boxes.Dispose();
 
-    private sealed class Making(ChaosGround ground, Roster roster, ChaosGround.Piece piece) : IGetsReady
+    private sealed class Making(ChaosGround ground, Roster roster, ChaosConvoy convoy, ChaosGround.Piece piece) : IGetsReady
     {
         public Readiness Look() => ground.GoOn(piece) ? Readiness.Ready : Readiness.NotYet;
 
         public void Arrived()
         {
+            // Send any in-play convoy back to its road before releasing the old ground piece.
+            convoy.Journeys.BackToTheRoad();
             ground.Stand(piece, roster);
             roster.Belong(piece.Part.Zero.Place, ChaosPeople.LivingFor(piece.Part));
+            convoy.SeeToTheWagon(convoy.Way?.InPlay != false);
         }
 
         public void LetGo() => ground.LetGo(piece, roster);

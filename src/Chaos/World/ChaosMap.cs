@@ -2,6 +2,7 @@ using System.Numerics;
 using Rusty.Engine;
 using RustyWorlds.Actors;
 using RustyWorlds.Places;
+using RustyWorlds.Roads;
 
 namespace Chaos.World;
 
@@ -18,13 +19,17 @@ internal sealed record DoorSide(string Id, Spot At, string Verb, string Words, b
 
 /// <summary>
 /// Static geography of the valley slice:
-/// - Redgate (Crown garrison town, joined on the valley) with a joined Granary and an apart Watchhouse behind a door.
+/// - Redgate (Crown garrison town, joined on the valley) with a joined Granary, an apart Watchhouse behind a door,
+///   a controllable West Gate, and a grain bin inside the Granary.
 /// - Open valley ground outside Redgate's west gate so walking out crosses place and law boundaries seamlessly.
-/// - Northbank (Guild river town, joined on the valley 1.2 km north), linked to Redgate by road signposts.
+/// - Northbank (Guild river town, joined on the valley 1.2 km north), linked to Redgate by road signposts and
+///   a continuous 1,266.5 m grain road.
 /// </summary>
 internal static class ChaosMap
 {
     internal const string Valley = "valley", Redgate = "redgate", Granary = "granary", Watchhouse = "watchhouse", Northbank = "northbank";
+    internal const string GrainWagonId = "grain-wagon", WestGateId = "west-gate", WestGateLeverId = "west-gate-lever", GranaryBinId = "granary-bin";
+    internal const string GrainRoadName = "northbank-to-redgate";
 
     /// <summary>Side length of one valley memory square, in metres.</summary>
     internal const int SquareSide = 32;
@@ -38,6 +43,25 @@ internal static class ChaosMap
     /// <summary>Where the player begins, in Redgate's market square facing north.</summary>
     internal static readonly Spot PlayerStart = new(Redgate, new(-2, 0, 2), 0);
 
+    /// <summary>
+    /// Axis-aligned road from Northbank's depot yard down the valley, through Redgate's West Gate (at 1,237 m),
+    /// and up to Redgate Granary's doorway (total length 1,266.5 m).
+    /// </summary>
+    internal const double WestGateMetres = 1237;
+    internal static readonly Road GrainRoad = new(
+        GrainRoadName,
+        Valley,
+        [
+            new(0, 0, -1206),
+            new(0, 0, -1176),
+            new(0, 0, -32),
+            new(-26, 0, -32),
+            new(-26, 0, 0),
+            new(4.5f, 0, 0),
+            new(4.5f, 0, -4),
+        ],
+        new Gate(WestGateId, WestGateMetres));
+
     internal static readonly Question<string> Called = new("what it is called", "");
     internal static readonly Question<string?> Law = new("whose law holds", null);
     internal static readonly Question<bool> Roof = new("a roof", false);
@@ -46,26 +70,56 @@ internal static class ChaosMap
     internal static readonly Question<bool> Open = new("open ground", false);
 
     private const float Wall = .35f, TownWall = 3.2f, GranaryHigh = 3.2f, WatchHigh = 3.0f;
-    private static readonly Color
+    internal const float WestGateX = -20;
+
+    internal static readonly Color
         Grass = new(.29f, .38f, .22f, 1),
+        RoadDirt = new(.44f, .38f, .29f, 1),
         Cobble = new(.47f, .45f, .41f, 1),
         Stone = new(.40f, .39f, .38f, 1),
         Plaster = new(.66f, .60f, .49f, 1),
         Timber = new(.40f, .28f, .17f, 1),
+        PaleTimber = new(.58f, .45f, .29f, 1),
         Slate = new(.30f, .33f, .37f, 1),
+        Iron = new(.22f, .23f, .26f, 1),
+        GrainGold = new(.82f, .70f, .36f, 1),
         Crate = new(.64f, .52f, .30f, 1),
         Water = new(.20f, .34f, .44f, 1),
         Brick = new(.52f, .32f, .26f, 1);
 
+    /// <summary>Redgate's West Gate leaf across x = -20, z in [-2.8, 2.8], swinging inward (east) around its south hinge.</summary>
+    internal static readonly Box WestGateLeaf = Solid(new(WestGateX - .08f, 0, -2.8f), new(WestGateX + .08f, 2.4f, 2.8f), Timber);
+    internal static readonly Vector3 WestGateHinge = new(WestGateX, 0, 2.8f);
+    internal static readonly Box WestGateLeverBox = Solid(new(-19.55f, .9f, 3.15f), new(-19.15f, 1.55f, 3.45f), Iron);
+    internal static readonly Box GranaryBinBox = Solid(new(11.6f, 0, -7.8f), new(13.8f, 1.0f, -5.8f), Plaster);
+
+    internal static (Box Box, float Yaw) WestGateLeafAt(float openFraction)
+    {
+        float yaw = -openFraction * MathF.PI / 2;
+        (float sin, float cos) = MathF.SinCos(yaw);
+        Vector3 off = WestGateLeaf.Centre - WestGateHinge;
+        return (WestGateLeaf with { Centre = WestGateHinge + new Vector3(off.X * cos - off.Z * sin, off.Y, off.X * sin + off.Z * cos) }, yaw);
+    }
+
+    internal static Box WestGateHandleAt(bool shut) =>
+        Solid(new(-19.40f + (shut ? .12f : -.12f), 1.35f, 3.22f), new(-19.30f + (shut ? .12f : -.12f), 1.75f, 3.38f), PaleTimber);
+
     private static readonly Box[] RedgateBoxes =
     [
-        // Valley approach west of Redgate and cobblestone market square.
+        // Valley approach west of Redgate (including NW road apron to z = -26) and cobblestone market square.
         Solid(new(-34, -1, -20), new(-20, 0, 20), Grass),
+        Solid(new(-30, -1, -26), new(-22, 0, -20), Grass),
         Solid(new(-20, -1, -20), new(20, 0, 20), Cobble),
 
-        // Outer valley edge parapet west of the gate so nobody walks off the map.
+        // Dirt road strips marking the convoy's approach through the West Gate to the Granary.
+        Solid(new(-27.4f, -.2f, -26), new(-24.6f, .02f, 1.4f), RoadDirt),
+        Solid(new(-24.6f, -.2f, -1.4f), new(5.4f, .02f, 1.4f), RoadDirt),
+        Solid(new(3.1f, -.2f, -4.8f), new(5.4f, .02f, -1.4f), RoadDirt),
+
+        // Outer valley edge parapet west of the gate (open road gap at x in [-29, -23] on z = -20).
         Solid(new(-34.6f, -1, -20.6f), new(-34, 2.2f, 20.6f), Stone),
-        Solid(new(-34, -1, -20.6f), new(-20, 2.2f, -20), Stone),
+        Solid(new(-34, -1, -20.6f), new(-29, 2.2f, -20), Stone),
+        Solid(new(-23, -1, -20.6f), new(-20, 2.2f, -20), Stone),
         Solid(new(-34, -1, 20), new(-20, 2.2f, 20.6f), Stone),
 
         // Redgate west curtain wall with a 6 m wide West Gate at z in [-3, 3].
@@ -91,8 +145,8 @@ internal static class ChaosMap
         Solid(new(6 + Wall, 0, 1 - Wall), new(15, GranaryHigh, 1), Plaster),
         Solid(new(15 - Wall, 0, -9 + Wall), new(15, GranaryHigh, 1 - Wall), Plaster),
         Solid(new(6, GranaryHigh, -9), new(15, GranaryHigh + .25f, 1), Timber),
-        // Grain crates stacked inside the granary along its east wall.
-        Solid(new(13.0f, 0, -7.8f), new(14.3f, 1.3f, -5.8f), Crate),
+        // Granary grain bin and side crates.
+        GranaryBinBox,
         Solid(new(13.0f, 0, -2.2f), new(14.3f, 1.1f, -.4f), Crate),
 
         // Watchhouse exterior block on the south side of the square; its north wall at z = 10 holds watchhouse-door.
@@ -111,26 +165,28 @@ internal static class ChaosMap
         Solid(new(0, 0, -.4f), new(8, WatchHigh, 0), Stone),
         Solid(new(0, 0, 7), new(8, WatchHigh, 7.4f), Stone),
         Solid(new(-.4f, WatchHigh, -.4f), new(8.4f, WatchHigh + .25f, 7.4f), Timber),
-        // Officer's duty desk and dispatch chest inside the watchhouse.
         Solid(new(5.4f, 0, 4.4f), new(7.3f, .9f, 6.2f), Timber),
         Solid(new(.6f, 0, 5.2f), new(1.8f, .7f, 6.4f), Crate),
     ];
 
     private static readonly Box[] NorthbankBoxes =
     [
-        // River port cobble yard.
+        // River port cobble yard plus south road apron to z = 22 for departing wagons.
         Solid(new(-16, -1, -14), new(16, 0, 14), Cobble),
+        Solid(new(-4, -1, 14), new(4, 0, 22), Grass),
+        Solid(new(-1.5f, -.2f, -7), new(1.5f, .02f, 22), RoadDirt),
+
         // River strip visible beyond the north quay wall.
         Solid(new(-20, -1.2f, -22), new(20, -.4f, -14), Water),
         // Low stone quay parapet along the north riverfront.
         Solid(new(-16, 0, -14.4f), new(16, 1.0f, -14), Stone),
-        // West, east, and south yard walls (south gate holds redgate-post).
+        // West, east, and south yard walls with an open 6 m road arch at x in [-3, 3].
         Solid(new(-16.4f, 0, -14), new(-16, 2.8f, 14), Stone),
         Solid(new(16, 0, -14), new(16.4f, 2.8f, 14), Stone),
         Solid(new(-16, 0, 14), new(-3, 2.8f, 14.4f), Stone),
         Solid(new(3, 0, 14), new(16, 2.8f, 14.4f), Stone),
-        Solid(new(-3, 2.5f, 14), new(3, 3.0f, 14.4f), Timber),
-        Solid(new(-3.2f, 0, 14.1f), new(3.2f, 2.5f, 14.4f), Timber),
+        Solid(new(-3, 2.8f, 14), new(3, 3.2f, 14.4f), Timber),
+
         // Guild depot warehouse on the east side (open doorway facing west at z in [-3, 1]).
         Solid(new(6, 0, -8), new(6 + Wall, 3.2f, -3), Timber),
         Solid(new(6, 0, 1), new(6 + Wall, 3.2f, 6), Timber),
@@ -148,10 +204,10 @@ internal static class ChaosMap
         Id: 1,
         Name: Redgate,
         Zero: new(Valley, Vector3.Zero),
-        Middle: new(-7, 0, 0),
+        Middle: new(-7, 0, -2),
         Reach: 32,
         Boxes: RedgateBoxes,
-        Least: new(-34, -1, -20),
+        Least: new(-34, -1, -26),
         Most: new(20, 4, 20));
 
     internal static readonly Part WatchhousePart = new(
@@ -168,11 +224,11 @@ internal static class ChaosMap
         Id: 3,
         Name: Northbank,
         Zero: new(Valley, NorthbankOrigin),
-        Middle: Vector3.Zero,
+        Middle: new(0, 0, 4),
         Reach: 24,
         Boxes: NorthbankBoxes,
         Least: new(-16, -1, -14),
-        Most: new(16, 4, 14));
+        Most: new(16, 4, 22));
 
     /// <summary>Door leading between Redgate's square and the apart Watchhouse interior.</summary>
     internal static readonly DoorSide WatchhouseDoor = new(
@@ -197,7 +253,7 @@ internal static class ChaosMap
 
     internal static readonly DoorSide RedgatePost = new(
         "redgate-post",
-        new(Northbank, new(0, 0, 13.8f), 0),
+        new(Northbank, new(4.2f, 0, 13.8f), 0),
         "travel-redgate",
         "Travel to Redgate (1.2 km)",
         IsSignpost: true);

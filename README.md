@@ -22,12 +22,14 @@ physical, destructible landscape.
 ## Status
 
 Early playable slice on pinned Rusty Worlds and Rusty Engine releases:
-**Redgate** (joined town, joined Granary, and apart Watchhouse behind a usable
-door), open valley outside the west gate, and **Northbank** (a second Guild town
-1.2 km north linked by road signposts with origin rebasing), populated with
-patrolling and interactable residents (`E` to use doors, signposts, and speak)
-on a single `RustyWorlds.Time.Clock`. The coarse-simulation and distant-battle
-handoff machinery is being proven in
+**Redgate** (joined town, joined Granary with grain bin, controllable West Gate
+and lever, and apart Watchhouse behind a usable door), open valley outside the
+west gate, **Northbank** (a second Guild town 1.2 km north linked by road
+signposts with origin rebasing), patrolling and interactable residents, and a
+**grain wagon convoy** running the 1,266.5 m valley road from Northbank to
+Redgate Granary via `RustyWorlds.Roads` and `RustyWorlds.Containers` on a single
+`RustyWorlds.Time.Clock` (`E` to use doors, signposts, levers, wagons, and
+speak). The distant-battle handoff machinery is being proven in
 [Rusty Worlds](https://github.com/FuzzySlipper/rusty-worlds) / Crossroads before
 building rival seats on top of it here.
 
