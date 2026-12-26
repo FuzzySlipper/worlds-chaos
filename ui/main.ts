@@ -136,6 +136,7 @@ export const mountProductUi: RustyApplicationUiMount = (root, context) => {
     if (envelope?.stream !== 'chaos') return;
     const facts = envelope.value as unknown as Facts;
     notice.show(facts.worlds);
+    panel.hidden = reticle.hidden = facts.mode === 'party';
     time.textContent = facts.time;
     place.textContent = facts.place;
     convoy.textContent = facts.convoy;

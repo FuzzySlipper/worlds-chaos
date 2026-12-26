@@ -1,0 +1,227 @@
+using System.Numerics;
+using Chaos.Player;
+using Chaos.Voxels;
+using Rusty.Engine;
+using Rusty.Engine.Input;
+
+namespace Chaos.Field;
+
+/// <summary>Three local figures on the cottage path, independent of the town roster.</summary>
+internal sealed class CottageParty : IDisposable
+{
+    private const ulong FirstId = 90_000;
+    private readonly IEngineContext engine;
+    private readonly ChaosVoxelCountry country;
+    private readonly Stack<IDisposable> owned = [];
+    private readonly AppearanceFact[] facts = new AppearanceFact[4];
+    private readonly CharacterObstacle[] obstacles = new CharacterObstacle[3];
+    private readonly Carbine rifle = new();
+    private readonly Appearance held;
+    private readonly uint thumb;
+    private readonly JointOverride[] grip = new JointOverride[1];
+    private AnimationInstance? hands;
+    private float lastRoll = -1;
+    private readonly RenderResource shader;
+    private readonly Sitter[] cast;
+    private int portrait = -1;
+    private static readonly Color White = new(1, 1, 1, 1);
+
+    private sealed class Sitter(Appearance look, Vector3 offset, float yaw, float eyeHeight, int blinkLeft, int blinkRight, int count)
+    {
+        internal readonly Appearance Look = look;
+        internal readonly Vector3 Offset = offset;
+        internal readonly Quaternion Facing = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI + yaw);
+        internal readonly float EyeHeight = eyeHeight;
+        internal readonly float[] Weights = new float[count];
+        internal readonly int Left = blinkLeft, Right = blinkRight;
+        internal AnimationInstance? Pose;
+        internal double WavingUntil;
+    }
+
+    internal CottageParty(IEngineContext engine, ChaosVoxelCountry country)
+    {
+        this.engine = engine;
+        this.country = country;
+        shader = Open("shaders/painted.wgsl");
+        RenderResource steel = Open("shaders/carbine.wgsl");
+        RenderResource ramps = Open("atelier/carbine-ramps.png");
+        Material[] finishes = new Material[12];
+        for (int i = 0; i < finishes.Length; i++)
+            finishes[i] = Own(engine.Graphics.CreateMaterial(new MaterialRequest(White, default, i < 4 ? .36f : .73f, White, Vector3.Zero, 0, true)
+            {
+                Shader = new MaterialShader(steel, new Vector4(i, 0, 0, 0)) { TextureA = ramps, Skinned = true },
+            }));
+        held = Load("carbine", finishes, out RenderResource carbine);
+        thumb = AnimationJoints.IndexOf(engine.Animation.ReadJoints(carbine).Span, "Shooting thumb");
+        cast = [
+            Dress("bruce", 1.07f, 1.64f, .34f, 1.635f),
+            Dress("jelena", .28f, 1.90f, .12f, 1.559f),
+            Dress("zuri", -.58f, 1.68f, -.15f, 1.491f)
+        ];
+        Place();
+        country.Atmosphere.SetFieldStudy(true);
+    }
+
+    internal bool Help { get; private set; } = true;
+    internal ReadOnlyMemory<CharacterObstacle> Obstacles => obstacles;
+
+    private T Own<T>(T handle) where T : IDisposable
+    {
+        owned.Push(handle);
+        return handle;
+    }
+
+    private RenderResource Open(string file, TextureColorSpace space = TextureColorSpace.Srgb) =>
+        Own(engine.Graphics.OpenResource(new RenderResourceRequest(file, TextureFilter.NearestMipmapped, TextureWrap.Clamp, space)).Handle);
+
+    // The order here is the GLB material order in scripts/atelier.
+    private Material Finish(int kind, float roughness, RenderResourceReference texture = default, RenderResourceReference height = default) =>
+        Own(engine.Graphics.CreateMaterial(new MaterialRequest(White, texture, roughness, White, Vector3.Zero, 0, true)
+        {
+            Shader = new MaterialShader(shader, new Vector4(kind, 0, 0, 0)) { TextureA = height, Skinned = true },
+        }));
+
+    private Appearance Load(string name, Material[] finishes, out RenderResource model)
+    {
+        using ContentReference source = engine.Content.OpenReference(new($"atelier/{name}.glb"));
+        model = Own(engine.Animation.OpenAnimatedMeshFromContent(new(source)));
+        Appearance look = Own(engine.Animation.CreateAnimatedMeshAppearance(new(model)));
+        MeshMaterialBinding[] bindings = new MeshMaterialBinding[finishes.Length];
+        for (int i = 0; i < finishes.Length; i++) bindings[i] = new((uint)i, finishes[i]);
+        engine.Animation.UpdateAnimatedMeshMaterials(new(look, bindings));
+        return look;
+    }
+
+    private Sitter Dress(string name, float across, float ahead, float yaw, float eyeHeight)
+    {
+        Material face = Finish(0, .8f, Open($"atelier/{name}-skin.png"));
+        Material coat = Finish(2, .88f, Open($"atelier/{name}-cloth.png"), Open($"atelier/{name}-ridges.png", TextureColorSpace.Linear));
+        Appearance look = Load(name, [face, Finish(1, .68f), coat, Finish(3, .64f), Finish(4, .38f), Finish(5, .34f)], out RenderResource model);
+        ReadOnlySpan<AnimationMorphTarget> targets = engine.Animation.ReadMorphTargets(model).Span;
+        int left = -1, right = -1;
+        for (int i = 0; i < targets.Length; i++)
+        {
+            if (targets[i].Name == "blink_L") left = i;
+            if (targets[i].Name == "blink_R") right = i;
+        }
+        return new Sitter(look, new Vector3(across, 0, ahead), yaw, eyeHeight, left, right, targets.Length);
+    }
+
+    internal Vector3 Centre => country.SpawnFeetAt(country.CottageSite) + new Vector3(.13f, 1.35f, 1.85f);
+
+    private float Ground(Vector3 p)
+    {
+        Vector3 above = p + Vector3.UnitY * 2;
+        SpatialHit earth = engine.Spatial.PickVoxel(new(country.CollisionSession, above, -Vector3.UnitY, 12));
+        SpatialHit stone = engine.Spatial.PickVoxel(new(country.Cottage.Session, above, -Vector3.UnitY, 12));
+        float y = earth.Present ? earth.Point.Y : p.Y;
+        if (stone.Present) y = MathF.Max(y, stone.Point.Y);
+        return y;
+    }
+
+    // The flagstones are a second, finer voxel session. Probe under the soles,
+    // since the centre of the stance can be a crack between two stones.
+    internal void Place()
+    {
+        Vector3 path = country.SpawnFeetAt(country.CottageSite);
+        for (int i = 0; i < cast.Length; i++)
+        {
+            Sitter person = cast[i];
+            Vector3 at = path + person.Offset;
+            Vector3 right = Vector3.Transform(Vector3.UnitX * .14f, person.Facing);
+            Vector3 toes = Vector3.Transform(Vector3.UnitZ * .11f, person.Facing);
+            at.Y = Math.Max(Math.Max(Ground(at + right), Ground(at - right)),
+                Math.Max(Ground(at + toes + right), Ground(at + toes - right)));
+            Transform pose = new(at, person.Facing, Vector3.One);
+            ulong id = FirstId + (ulong)i;
+            facts[i] = new(id, false, 0, pose, person.Look, true, RenderLayer.Scene);
+            obstacles[i] = new(id, pose, new(-.22f, 0, -.15f), new(.22f, person.EyeHeight + .1f, .15f), true, Vector3.Zero, Vector3.Zero);
+        }
+    }
+
+    private int Greet(Vector3 eyes, Vector3 forward)
+    {
+        int greet = -1;
+        float facing = .88f;
+        for (int i = 0; i < cast.Length; i++)
+        {
+            Vector3 toward = facts[i].Transform.Translation + Vector3.UnitY * (cast[i].EyeHeight - .1f) - eyes;
+            float dot = Vector3.Dot(forward, Vector3.Normalize(toward));
+            if (dot <= facing || toward.LengthSquared() >= 25) continue;
+            greet = i;
+            facing = dot;
+        }
+        return greet;
+    }
+
+    private void FramePortrait(PhysicalInputState keys, PlayerBody player, Vector3 eyes, bool aiming)
+    {
+        if (keys.Pressed(KeyboardControl.KeyI) || keys.Pressed(KeyboardControl.KeyR) || aiming || player.Moving || keys.Pressed(KeyboardControl.KeyF))
+            portrait = -1;
+        if (keys.Pressed(KeyboardControl.Digit0))
+        {
+            portrait = portrait == cast.Length - 1 ? -1 : portrait + 1;
+            Vector3 target = portrait < 0 ? Centre : facts[portrait].Transform.Translation + Vector3.UnitY * (cast[portrait].EyeHeight - .07f);
+            Vector3 direction = target - eyes;
+            player.Face(direction);
+            // Keep roughly 57 cm in frame, including when the player has walked closer.
+            player.PortraitFov = Math.Clamp(2 * MathF.Atan2(.285f, direction.Length()) * 180 / MathF.PI, 8, 75);
+        }
+        if (portrait < 0) player.PortraitFov = null;
+    }
+
+    internal void Present(PhysicalInputState keys, PlayerBody player, Vector3 eyes, double seconds, float delta)
+    {
+        bool aiming = keys.Held(PointerButton.Secondary) || keys.Held(KeyboardControl.KeyQ);
+        FramePortrait(keys, player, eyes, aiming);
+        if (keys.Pressed(KeyboardControl.KeyI)) rifle.ToggleInspect();
+        if (keys.Pressed(KeyboardControl.KeyR)) rifle.ToggleSling();
+        if (keys.Pressed(KeyboardControl.KeyH)) Help = !Help;
+        Transform hold = rifle.Pose(delta, seconds, player.Moving, aiming);
+
+        facts[^1] = new(FirstId + 3, false, 0, hold, held, rifle.Visible && portrait < 0, RenderLayer.Viewmodel, ShadowCasting.None);
+        engine.Graphics.PublishSnapshot(facts);
+        hands ??= engine.Animation.CreateInstance(new(held, facts[^1].ObjectId));
+        if (lastRoll != rifle.ThumbRoll)
+        {
+            lastRoll = rifle.ThumbRoll;
+            grip[0] = JointOverride.AddLocalRotation(thumb, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -1.66f), lastRoll);
+            engine.Animation.SetPose(new(hands, default, grip));
+        }
+
+        Animate(keys.Pressed(KeyboardControl.KeyE) ? Greet(eyes, player.Forward) : -1, seconds);
+    }
+
+    private void Animate(int greet, double seconds)
+    {
+        for (int i = 0; i < cast.Length; i++)
+        {
+            Sitter person = cast[i];
+            bool first = person.Pose is null;
+            person.Pose ??= engine.Animation.CreateInstance(new(person.Look, facts[i].ObjectId));
+            bool waving = greet == i;
+            if (first || waving || (person.WavingUntil > 0 && seconds >= person.WavingUntil))
+            {
+                person.WavingUntil = waving ? seconds + 3 : 0;
+                engine.Animation.SetPlayback(new(person.Pose, AnimationPlaybackKind.Play, waving ? "Wave" : "Standing-Idle",
+                    AnimationLoopMode.Repeat, 1, 1, true, first ? 0 : .18f, false, waving ? 0 : i * .29f));
+            }
+            if (person.Left >= 0 && person.Right >= 0)
+            {
+                float close = Math.Max(0, 1 - MathF.Abs((float)((seconds + i * .84) % (3.9 + i * .42)) - .11f) * 10);
+                if (close == person.Weights[person.Left]) continue;
+                person.Weights[person.Left] = person.Weights[person.Right] = close;
+                engine.Animation.SetMorphWeights(new(person.Pose, person.Weights));
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        foreach (Sitter person in cast) person.Pose?.Dispose();
+        hands?.Dispose();
+        engine.Graphics.PublishSnapshot([]);
+        country.Atmosphere.SetFieldStudy(false);
+        while (owned.TryPop(out IDisposable? resource)) resource.Dispose();
+    }
+}

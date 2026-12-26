@@ -6,6 +6,8 @@ Opportunity** live here and are surfaced in
 
 ## Documents
 
+- [cottage-party.md](cottage-party.md) — playable visual study, costume and carbine
+  sources, Studio Brushwork recipe, shaders and instructions for rebuilding the art.
 - [land-and-voxels.md](land-and-voxels.md) — `RustyWorlds.Land` country recipe,
   stratified terrain columns, and how they feed the upcoming small-cube voxel
   terrain stage.

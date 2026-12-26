@@ -1,0 +1,15 @@
+{
+  "name": "chaos-atelier",
+  "type": "module",
+  "private": true,
+  "description": "Offline authoring for the Redgate cast and carbine. No dependencies at play time.",
+  "dependencies": {
+    "@gltf-transform/core": "4.2.1",
+    "@gltf-transform/functions": "4.2.1",
+    "sharp": "0.34.5",
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "prettier": "3.6.2"
+  }
+}

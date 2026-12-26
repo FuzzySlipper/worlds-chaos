@@ -75,6 +75,7 @@ internal sealed class PlayerBody : IDisposable
     /// <summary>The middle of the capsule.</summary>
     internal Vector3 Position { get; private set; }
     internal Camera Camera => camera;
+    internal float? PortraitFov { get; set; }
     internal Vector3 Feet => Position - Vector3.UnitY * (Size.Height / 2);
     internal Vector3 Eyes => Position + Vector3.UnitY * (Size.Height / 2 - tuning.EyeBelowTop);
     internal Gaze Gaze => new(Eyes, Forward);
@@ -182,9 +183,10 @@ internal sealed class PlayerBody : IDisposable
             input.Config.PointerLookConfig with { HorizontalRadiansPerUnit = 1, VerticalRadiansPerUnit = 1, InvertVertical = false })).After;
 
     /// <summary>Turns the view to a point.</summary>
-    internal void LookAt(Vector3 point)
+    internal void LookAt(Vector3 point) => Face(point - Eyes);
+
+    internal void Face(Vector3 way)
     {
-        Vector3 way = point - Eyes;
         double yaw = Math.Atan2(way.X, -way.Z) * 180 / Math.PI, pitch = Math.Atan2(way.Y, Math.Sqrt(way.X * way.X + way.Z * way.Z)) * 180 / Math.PI;
         LookBy(Math.IEEERemainder(yaw - YawDegrees, 360), pitch - PitchDegrees);
     }
@@ -243,6 +245,6 @@ internal sealed class PlayerBody : IDisposable
     private CameraDescriptor Descriptor(CameraPose pose) => new(
         pose,
         CameraBasisMode.Derived, default,
-        new CameraProjection(CameraProjectionKind.Perspective, input.FieldOfView(tuning.FieldOfViewDegrees), 0, .05, drawnTo),
-        new CameraViewport(0, 0, 1, 1));
+        new CameraProjection(CameraProjectionKind.Perspective, PortraitFov ?? input.FieldOfView(tuning.FieldOfViewDegrees), 0, .05, drawnTo),
+        new CameraViewport(0, 0, 1, 1), Field.Carbine.VerticalFieldOfView);
 }

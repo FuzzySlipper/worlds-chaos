@@ -1,0 +1,14 @@
+{
+  "project": "worlds-chaos",
+  "serve": {
+    "command": "PATH=\"$HOME/.local/bin:$HOME/.dotnet:$PATH\" exec rusty dev --live-debug --bind-host {host} --port {port} --diagnostics-log {session_dir}/rusty-engine-diagnostics.ndjson",
+    "instanceArgs": "--instance {instance} --label {label}",
+    "keepArgs": "--keep",
+    "stopCommand": "PATH=\"$HOME/.local/bin:$PATH\" rusty dev stop --project src/Chaos/Chaos.csproj --instance {instance}",
+    "healthUrl": "/",
+    "readyText": "<title>Rusty Product Host</title>",
+    "reusePolicy": "broker_owned",
+    "startupTimeout": "180s"
+  },
+  "playtest": {"viewport":{"width":1280,"height":720},"headed":false,"recordVideo":false}
+}

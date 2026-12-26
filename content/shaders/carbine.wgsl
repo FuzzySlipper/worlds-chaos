@@ -1,0 +1,61 @@
+// Each material has a painted 11-colour scale. Retain highlights on the
+// fittings as the barrel rolls, and keep grain fixed to the stock in cm.
+#import rusty::types::Surface
+#import rusty::material::{material, product_map_a}
+#import rusty::shade::standard_shade
+#import rusty::view::frame
+#import rusty::finish::light_nearest
+
+fn walnut(p: vec2<f32>) -> f32 {
+    let z = p.x;
+    let flow = p.y + .31 * sin(z * .31) + .17 * sin(p.y * 2.1 + z * .12) + .062 * sin(z * 1.31);
+    let knot = length(vec2<f32>((z + 7.) * .29, flow + 1.4));
+    let cut = flow + .28 * exp(-knot * knot) + .19 * sin(2.2 * knot);
+    let streak = sin(cut * 6.7) * .72 + sin(cut * 11.2 + z * .14) * .38;
+    let dark = max(0.,sin(3.7 * cut + .6)) * .58 + .82 * exp(-knot * 2.);
+    return streak + smoothstep(.68,.97,sin(15. * cut + .45)) * .46 - dark;
+}
+
+fn fleck(p: vec2<f32>) -> f32 {
+    var q = fract(p.xyx * vec3<f32>(.1031, .1030, .0973));
+    q += dot(q, q.yzx + 31.32);
+    return fract((q.x + q.y) * q.z) - .5;
+}
+
+fn shade(s: Surface) -> vec4<f32> {
+    let row = i32(material.parameters[0].x);
+    let metal = row < 4;
+    let wood = row == 4 || row == 5;
+    let look = normalize(frame.camera.xyz - s.world_position);
+    let n = s.normal;
+    let key = normalize(vec3<f32>(-.67,.80,-.28));
+    let reflected = reflect(-look,n);
+    let dotKey = dot(n,key);
+    let gloss = max(0.,dot(reflected,key));
+    var value = 2.38 + n.y * 1.34 + max(0.,dotKey) * 3.42 + min(0.,dotKey) * .68;
+    let grain = floor(s.uv * 8.);
+    if wood {
+        value += walnut(grain / 8.) + pow(gloss,5.) * 1.22 + fleck(grain)*.62;
+    } else if row >= 6 && row <= 8 {
+        // Broken ochre strokes on the hide, longer strokes along the wool.
+        let form = floor(vec2<f32>(grain.x*.35,grain.y-.32*grain.x));
+        value += fleck(grain)*.83 + fleck(form)*.57 + pow(gloss,5.)*.85;
+        value -= select(.18,.62,row == 8);
+    } else {
+        value += s.uv.y;
+        if metal {
+            let glint = dot(reflected,vec3<f32>(-.31,.83,.16));
+            value += 2.8 * pow(gloss,12.) + 1.45 * max(0.,glint)
+              + 2.48 * max(0.,1. - abs(glint-.48)*8.)
+              + 1.72 * max(0.,1. - abs(glint-.845)*9.)
+              + pow(1. - abs(dot(n,look)),4.) * 2.4 - .43;
+        } else {
+            value += pow(gloss,5.) * .80;
+        }
+    }
+    let slot = i32(clamp(round(value),0.,10.));
+    let dye = textureLoad(product_map_a, vec2<i32>(slot,row),0).rgb;
+    let light = standard_shade(s);
+    let accent = clamp(light.rgb / max(s.base.rgb,vec3<f32>(.025)),vec3<f32>(.2),vec3<f32>(1.65));
+    return vec4<f32>(light_nearest(dye) * mix(vec3<f32>(1.),accent,.18),light.a);
+}

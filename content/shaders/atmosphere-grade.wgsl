@@ -1,7 +1,7 @@
 // Subtle filmic atmosphere grade & micro-contrast post-process (`CameraView.SetImageEffect`).
 // effect_parameter(0): x = grade strength (0..1), y = warm/cool split (0..1), z = vignette strength (0..1), w = crispness (0..1).
 
-#import rusty::image::{ImagePixel, effect_parameter, picture_at}
+#import rusty::image::{ImagePixel, effect_parameter, picture_at, picture_size}
 
 fn image_effect(pixel: ImagePixel) -> vec4<f32> {
     let params = effect_parameter(0u);
@@ -11,6 +11,26 @@ fn image_effect(pixel: ImagePixel) -> vec4<f32> {
     }
 
     var rgb = pixel.color.rgb;
+    if effect_parameter(1u).x > .5 {
+        // The field study's 640 x 360 viewmodel grid at 16:9. Snap to
+        // actual sample centres so upscaling does not wash out the engraving.
+        let size = picture_size();
+        let pitch = max(1., round(size.y / 360.));
+        let cell = floor(pixel.uv * size / pitch);
+        let snapped = picture_at((cell * pitch + vec2<f32>(.5)) / size).rgb;
+        if pixel.viewmodel {
+            rgb = snapped;
+            return vec4<f32>(rgb, pixel.color.a);
+        }
+        let close = select(1. - smoothstep(3.5,7.,pixel.distance),0.,pixel.sky);
+        rgb = mix(rgb,snapped,close);
+        rgb += (round(rgb * 47.) / 47. - rgb) * close * .65;
+        // Cool and subdue the meadow, keeping the scarlet uniforms and roofs warm.
+        let grass = smoothstep(.015, .24, min(rgb.g - rgb.b, rgb.g - rgb.r + .05));
+        let luma = dot(rgb, vec3<f32>(.27, .57, .16));
+        rgb = mix(rgb, vec3<f32>(luma)*vec3<f32>(.87,.9,.94), .51 * grass);
+        return vec4<f32>(rgb, pixel.color.a);
+    }
 
     // Gentle local crispness (unsharp mask on non-sky terrain & foliage for painterly clarity).
     let crisp = params.w;

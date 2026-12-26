@@ -51,6 +51,7 @@ internal sealed class ChaosAtmosphere : IDisposable
     private ChaosWeatherPreset preset = ChaosWeatherPreset.Golden;
     private bool maxGraphics = true;
     private bool postEnabled = true;
+    private bool fieldStudy;
     private bool probesEnabled;
     private (long X, long Y, long Z) lastIndirectCell = (long.MinValue, 0, 0);
     private bool disposed;
@@ -290,7 +291,6 @@ internal sealed class ChaosAtmosphere : IDisposable
             {
                 Wisps = 0.45f,
             });
-            engine.CameraView.SetAutoExposure(new AutoExposureRequest(true, 1.1f, 0.95f, 2.6f, 0.19f));
         }
         else
         {
@@ -300,9 +300,9 @@ internal sealed class ChaosAtmosphere : IDisposable
                 PixelMetres = 16f,
                 ShadeSteps = 6,
             });
-            engine.CameraView.SetAutoExposure(new AutoExposureRequest(false, 1.0f, 0.9f, 2.0f, 0.18f));
         }
 
+        ApplyExposure();
         engine.CameraView.SetToneMapping(new ToneMappingRequest(ToneMappingOperator.AcesFilmic, exposure));
         engine.CameraView.SetBloom(new BloomRequest(1.08f, bloomInt));
         engine.CameraView.SetWind(new WindRequest(windDir, windStrength, windGust));
@@ -330,6 +330,17 @@ internal sealed class ChaosAtmosphere : IDisposable
         _ = storm;
     }
 
+    private void ApplyExposure() => engine.CameraView.SetAutoExposure(maxGraphics
+        ? new AutoExposureRequest(true, 1.1f, 0.95f, fieldStudy ? 1.26f : 2.6f, 0.19f)
+        : new AutoExposureRequest(false, 1.0f, 0.9f, 2.0f, 0.18f));
+
+    internal void SetFieldStudy(bool enabled)
+    {
+        fieldStudy = enabled;
+        ApplyExposure();
+        ApplyPostProcess(postEnabled);
+    }
+
     private void ApplyPostProcess(bool enabled)
     {
         if (!enabled || postShader is null)
@@ -340,7 +351,7 @@ internal sealed class ChaosAtmosphere : IDisposable
         // Subtle warm/cool painterly grade + gentle local crispness + soft vignette.
         engine.CameraView.SetImageEffect(new ImageEffectRequest(
             new RenderResourceReference(postShader),
-            new Vector4(0.85f, 0.55f, 0.32f, 0.65f)));
+            new Vector4(0.85f, 0.55f, 0.32f, 0.65f)) { Parameter1 = new Vector4(fieldStudy ? 1 : 0, 0, 0, 0) });
     }
 
     private static LightRequest BuildSun(ChaosWeatherPreset p)
