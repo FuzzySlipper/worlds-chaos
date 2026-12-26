@@ -21,7 +21,7 @@ physical, destructible landscape.
 
 ## Status
 
-Early playable slice on pinned Rusty Worlds (`0.1.25-dev`) and Rusty Engine releases:
+Early playable slice on pinned Rusty Worlds (`0.1.44-dev`) and Rusty Engine releases:
 
 - **Large-scale small-cube voxel country (`country` mode, default in `rusty dev`):**
   8,192 m seeded country on `RustyWorlds.Land` (`Chaos.Land`) rendered with

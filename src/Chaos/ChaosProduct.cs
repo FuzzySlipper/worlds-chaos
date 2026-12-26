@@ -537,7 +537,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 ("convoy", values.String(world.ConvoyLine)),
                 ("notice", values.String(world.LastNotice)),
                 ("prompt", values.String(world.Prompt)),
-                ("controls", values.String("WASD walk · E use · C crouch · F2 small-cube country"))));
+                ("controls", values.String("WASD walk · E use · C crouch · ` console · F2 small-cube country"))));
             return;
         }
 
@@ -558,6 +558,6 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             ("convoy", values.String(worldLine)),
             ("notice", values.String(countryNotice)),
             ("prompt", values.String("")),
-            ("controls", values.String("WASD move · F fly · V weather · M max/classic gfx · P post-FX · G grass · T trees · B blast · 1-7 sites/coast · F2 town"))));
+            ("controls", values.String("WASD move · F fly · V weather · M max/classic gfx · P post-FX · G grass · T trees · B blast · 1-7 sites/coast · ` console · F2 town"))));
     }
 }

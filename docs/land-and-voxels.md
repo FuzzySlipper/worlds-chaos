@@ -118,6 +118,7 @@ Redgate's 12.5 cm cobblestone plateau:
 - `G`: cycle grass mode (`None` → `Voxels` → `CubeFlora` → `DaggerFlora`)
 - `T`: toggle tree mode (`Cubes` ↔ `HybridSprites`)
 - `B`: blast a stratified crater at the crosshair
+- `` ` `` (backquote): toggle the in-game live-debug developer shell (Console, Renderer metrics, Scene tree) when running `rusty dev --live-debug`
 - `1`–`6`: jump between Redgate, Northbank, Millford, Stonebridge, Ashvale, and Highwatch
 - `7`: jump to the scenic **Coast Headland** overlooking the 3D ocean
 - `F2`: toggle between **country mode** (small-cube terrain) and **town mode** (Redgate interiors + Northbank grain convoy)
