@@ -42,5 +42,17 @@
       "board": "rusty-worlds",
       "thread": "den-01MANWC0X4A5G01TW1KA7G58JS"
     }
-  }
+  },
+  "plugins": [
+    {
+      "id": "web-play",
+      "label": "Play in Browser",
+      "tabLabel": "Play",
+      "icon": "🌐",
+      "preset": "rusty-web",
+      "pinToTopBar": true,
+      "slots": ["tab"],
+      "config": {}
+    }
+  ]
 }
