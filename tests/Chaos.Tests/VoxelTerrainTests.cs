@@ -220,4 +220,33 @@ public sealed class VoxelTerrainTests
             Assert.Contains("mode=country", game.GoTo("coast"));
         });
     }
+
+    [Fact]
+    public void Wilderness_cottage_builds_6_25cm_voxels_with_reliefs_exclusions_and_rebases_cleanly()
+    {
+        using EngineTestHost host = CreateHostWithContent();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            ChaosVoxelCountry country = game.Country;
+
+            ChaosCottageReadout info = country.Cottage.Readout();
+            Assert.True(info.Chunks >= 40, $"Expected cottage to span >= 40 chunks, got {info.Chunks}");
+            Assert.True(info.SolidVoxels >= 100_000, $"Expected detailed 6.25 cm cottage voxels, got {info.SolidVoxels}");
+            Assert.True(info.ReliefMaterials >= 12, $"Expected half-cube relief materials, got {info.ReliefMaterials}");
+            Assert.True(country.Cottage.ExcludesTree(info.WorldX, info.WorldZ));
+            Assert.False(country.Cottage.ExcludesTree(info.WorldX + 40, info.WorldZ + 40));
+
+            string inspect = game.InspectCottage();
+            Assert.Contains("cottage=", inspect);
+            Assert.Contains("reliefs=", inspect);
+
+            // Jump to the cottage approach path and verify rebasing keeps solid cottage voxels intact and player grounded.
+            string gotoOut = game.GoTo("cottage");
+            Assert.Contains("mode=country", gotoOut);
+            for (int i = 0; i < 20; i++) game.Step(Still, 1f / 60);
+            Assert.True(game.Player.Grounded, "Player should stand grounded on the cottage meadow approach path.");
+            Assert.Equal(info.SolidVoxels, country.Cottage.Readout().SolidVoxels);
+        });
+    }
 }

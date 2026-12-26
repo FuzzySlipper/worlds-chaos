@@ -184,6 +184,7 @@ internal sealed class ChaosAtmosphere : IDisposable
                 SpecularAntialiasing = true,
                 ClusteredLighting = true,
                 OcclusionCulling = true,
+                SurfaceRelief = true,
                 SmallestCube = 2,
             });
         }
@@ -207,6 +208,7 @@ internal sealed class ChaosAtmosphere : IDisposable
                 SpecularAntialiasing = true,
                 ClusteredLighting = true,
                 OcclusionCulling = true,
+                SurfaceRelief = true,
                 SmallestCube = 2,
             });
         }

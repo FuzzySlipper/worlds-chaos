@@ -321,13 +321,19 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return Inspect();
     }
 
-    [DebugCommand("chaos.goto", Description = "Jumps to a named country site (redgate, northbank, millford, stonebridge, ashvale, highwatch, coast).")]
+    [DebugCommand("chaos.goto", Description = "Jumps to a named country site (redgate, northbank, millford, stonebridge, ashvale, highwatch, coast, cottage).")]
     public string GoTo(string siteName)
     {
         if (mode != ChaosMode.Country || country is null) return "Switch to 'country' mode first.";
         if (siteName.Equals("coast", StringComparison.OrdinalIgnoreCase))
         {
             JumpToSite(country.CoastSite, country.CoastYawDegrees);
+            PublishUi();
+            return Inspect();
+        }
+        if (siteName.Equals("cottage", StringComparison.OrdinalIgnoreCase))
+        {
+            JumpToSite(country.CottageSite, country.CottageYawDegrees);
             PublishUi();
             return Inspect();
         }
@@ -340,7 +346,16 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 return Inspect();
             }
         }
-        return $"Unknown site '{siteName}'. Sites: {string.Join(", ", country.Land.Sites.Select(s => s.Name))}, Coast.";
+        return $"Unknown site '{siteName}'. Sites: {string.Join(", ", country.Land.Sites.Select(s => s.Name))}, Coast, Cottage.";
+    }
+
+    [DebugCommand("chaos.cottage", Description = "Reports the wilderness cottage world position, chunk count, voxels, and half-cube relief materials.")]
+    public string InspectCottage()
+    {
+        if (mode != ChaosMode.Country || country is null) return "Switch to 'country' mode first.";
+        ChaosCottageReadout c = country.Cottage.Readout();
+        return FormattableString.Invariant(
+            $"cottage=({c.WorldX:0.0},{c.FloorY:0.00},{c.WorldZ:0.0}) approach=({country.CottageSite.X:0.0},{country.CottageSite.Z:0.0}) yaw={country.CottageYawDegrees:0} chunks={c.Chunks} voxels={c.SolidVoxels} reliefs={c.ReliefMaterials} buildMs={c.BuildMs:0.0}");
     }
 
     [DebugCommand("chaos.fly", Description = "Toggles flight in country mode (true/false).")]
@@ -479,6 +494,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (keys.Pressed(KeyboardControl.Digit5) && sites.Count > 4) JumpToSite(sites[4]);
         if (keys.Pressed(KeyboardControl.Digit6) && sites.Count > 5) JumpToSite(sites[5]);
         if (keys.Pressed(KeyboardControl.Digit7)) JumpToSite(country.CoastSite, country.CoastYawDegrees);
+        if (keys.Pressed(KeyboardControl.Digit8)) JumpToSite(country.CottageSite, country.CottageYawDegrees);
 
         if (!flying)
         {
@@ -558,6 +574,6 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             ("convoy", values.String(worldLine)),
             ("notice", values.String(countryNotice)),
             ("prompt", values.String("")),
-            ("controls", values.String("WASD move · F fly · V weather · M max/classic gfx · P post-FX · G grass · T trees · B blast · 1-7 sites/coast · ` console · F2 town"))));
+            ("controls", values.String("WASD move · F fly · V weather · M max/classic gfx · P post-FX · G grass · T trees · B blast · 1-8 sites/coast/cottage · ` console · F2 town"))));
     }
 }

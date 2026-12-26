@@ -102,6 +102,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
     private readonly ChaosVoxelRing far;
     private readonly ChaosGrassSystem grass;
     private readonly ChaosAtmosphere atmosphere;
+    private readonly ChaosCottage cottage;
     private readonly ChaosSite coastSite;
     private readonly float coastYawDegrees;
     private readonly bool includeTrees;
@@ -132,7 +133,10 @@ internal sealed class ChaosVoxelCountry : IDisposable
 
         long started = Stopwatch.GetTimestamp();
         ChaosSite start = land.Redgate;
-        ApplyOrigin(QuantizeOrigin(start.X), QuantizeOrigin(start.Z), countAsRebase: false);
+        long startOriginX = QuantizeOrigin(start.X);
+        long startOriginZ = QuantizeOrigin(start.Z);
+        cottage = new ChaosCottage(engine, land, startOriginX, startOriginZ);
+        ApplyOrigin(startOriginX, startOriginZ, countAsRebase: false);
         FillAll(start.X, start.Z);
         Vector3 startLocal = LocalFromWorld(start.X, start.Elevation, start.Z);
         SetGrassMode(ChaosGrassMode.DaggerFlora, startLocal);
@@ -143,6 +147,9 @@ internal sealed class ChaosVoxelCountry : IDisposable
     internal ChaosLand Land => land;
     internal ChaosSite CoastSite => coastSite;
     internal float CoastYawDegrees => coastYawDegrees;
+    internal ChaosCottage Cottage => cottage;
+    internal ChaosSite CottageSite => cottage.Site;
+    internal float CottageYawDegrees => cottage.ApproachYawDegrees;
     internal SpatialSession CollisionSession => near.Session;
     internal ChaosVoxelPalette Palette => palette;
     internal ChaosVoxelRing NearRing => near;
@@ -205,7 +212,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
     internal void AttachCamera(Camera? camera)
     {
         if (!includeTrees || trees is not null || disposed) return;
-        trees = new ChaosCubeTrees(engine, near.Session, land, palette, camera, land.Redgate.X, land.Redgate.Z, treeMode);
+        trees = new ChaosCubeTrees(engine, near.Session, land, palette, camera, land.Redgate.X, land.Redgate.Z, treeMode, cottage.ExcludesTree);
     }
 
     internal Vector3 LocalFromWorld(double worldX, double worldY, double worldZ) =>
@@ -389,6 +396,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         disposed = true;
         trees?.Dispose();
         grass.Dispose();
+        cottage.Dispose();
         atmosphere.Dispose();
         far.Dispose();
         mid.Dispose();
@@ -455,6 +463,10 @@ internal sealed class ChaosVoxelCountry : IDisposable
         near.RebaseOrigin(targetX, targetZ);
         mid.RebaseOrigin(targetX, targetZ);
         far.RebaseOrigin(targetX, targetZ);
+        cottage.RebaseOrigin(targetX, targetZ);
+        VoxelSceneScatterExclusion[] exclusions = cottage.LocalScatterExclusions(targetX, targetZ);
+        engine.VoxelScenePresentation.SetScatterExclusions(new VoxelSceneScatterExclusionRequest(near.Presentation, exclusions));
+        engine.VoxelScenePresentation.SetScatterExclusions(new VoxelSceneScatterExclusionRequest(mid.Presentation, exclusions));
         originX = targetX;
         originZ = targetZ;
         if (countAsRebase) originRebases++;

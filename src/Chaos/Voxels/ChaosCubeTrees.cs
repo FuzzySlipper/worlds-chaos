@@ -38,6 +38,7 @@ internal sealed class ChaosCubeTrees : IDisposable
 
     private readonly IEngineContext engine;
     private readonly ChaosLand land;
+    private readonly Func<double, double, bool>? excludeTree;
     private readonly List<IDisposable> owned = [];
     private readonly VegetationField field;
     private readonly float[] flatSamples = new float[4 * 4];
@@ -57,10 +58,12 @@ internal sealed class ChaosCubeTrees : IDisposable
         Camera? followCamera,
         double focusX,
         double focusZ,
-        ChaosTreeMode initialMode = ChaosTreeMode.Cubes)
+        ChaosTreeMode initialMode = ChaosTreeMode.Cubes,
+        Func<double, double, bool>? excludeTree = null)
     {
         this.engine = engine;
         this.land = land;
+        this.excludeTree = excludeTree;
 
         long t0 = Stopwatch.GetTimestamp();
         TreeBlueprint[] blueprints = new TreeBlueprint[TotalKinds];
@@ -250,6 +253,7 @@ internal sealed class ChaosCubeTrees : IDisposable
             double wz = baseZ + (gz + jz) * cellMetres;
 
             if (Math.Abs(wx) > 3950 || Math.Abs(wz) > 3950) continue;
+            if (excludeTree?.Invoke(wx, wz) == true) continue;
 
             ChaosColumn col = land.ColumnAt(wx, wz);
             if (!col.IsDryLand || col.IsOnSitePad || col.IsOnRoad || col.Slope > 0.50) continue;
