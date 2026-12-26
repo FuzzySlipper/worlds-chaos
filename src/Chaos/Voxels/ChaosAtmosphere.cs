@@ -33,7 +33,7 @@ internal sealed class ChaosAtmosphere : IDisposable
     private const ulong SunLightId = 5001;
     private const ulong FillLightId = 5002;
     private const float IndirectStride = 16f;
-    private static readonly Vector3 IndirectHalfExtents = new(36f, 14f, 36f);
+    private static readonly Vector3 IndirectHalfExtents = new(20f, 10f, 20f);
 
     private readonly IEngineContext engine;
     private readonly SpatialSession session;
@@ -51,6 +51,7 @@ internal sealed class ChaosAtmosphere : IDisposable
     private ChaosWeatherPreset preset = ChaosWeatherPreset.Golden;
     private bool maxGraphics = true;
     private bool postEnabled = true;
+    private bool probesEnabled;
     private (long X, long Y, long Z) lastIndirectCell = (long.MinValue, 0, 0);
     private bool disposed;
 
@@ -80,6 +81,7 @@ internal sealed class ChaosAtmosphere : IDisposable
     internal ChaosWeatherPreset Preset => preset;
     internal bool MaxGraphics => maxGraphics;
     internal bool PostEnabled => postEnabled;
+    internal bool ProbesEnabled => probesEnabled;
     internal bool HasOcean => ocean is not null;
 
     internal void SetPreset(ChaosWeatherPreset next)
@@ -105,13 +107,25 @@ internal sealed class ChaosAtmosphere : IDisposable
         ApplyPostProcess(enabled);
     }
 
-    /// <summary>Updates the multi-bounce indirect light probe volume around the viewer in 16 m strides.</summary>
+    internal void SetProbesEnabled(bool enabled)
+    {
+        if (disposed || probesEnabled == enabled) return;
+        probesEnabled = enabled;
+        lastIndirectCell = (long.MinValue, 0, 0);
+        if (!enabled) engine.CameraView.SetIndirectLight(default);
+    }
+
+    /// <summary>Updates the optional baked indirect light probe volume around the viewer when explicitly enabled via <c>chaos.probes</c>.</summary>
     internal void FollowViewer(Vector3 localViewer, long originX, long originZ, bool forceRebake = false)
     {
         if (disposed) return;
-        if (!maxGraphics)
+        if (!maxGraphics || !probesEnabled)
         {
-            engine.CameraView.SetIndirectLight(default);
+            if (lastIndirectCell.X != long.MinValue)
+            {
+                lastIndirectCell = (long.MinValue, 0, 0);
+                engine.CameraView.SetIndirectLight(default);
+            }
             return;
         }
 
@@ -134,8 +148,8 @@ internal sealed class ChaosAtmosphere : IDisposable
         engine.CameraView.SetIndirectLight(new IndirectLightRequest(
             localCenter,
             IndirectHalfExtents,
-            2.0f,
-            3,
+            3.0f,
+            2,
             IndirectAmbient.Floor,
             session));
     }

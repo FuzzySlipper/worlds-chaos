@@ -217,6 +217,9 @@ public sealed class VoxelTerrainTests
             Assert.Contains("gfx=max", game.SetGraphics("max"));
             Assert.Contains("post=False", game.SetPost(false));
             Assert.Contains("post=True", game.SetPost(true));
+            Assert.False(country.ProbesEnabled);
+            Assert.Contains("probes=True", game.SetProbes(true));
+            Assert.Contains("probes=False", game.SetProbes(false));
             Assert.Contains("mode=country", game.GoTo("coast"));
         });
     }

@@ -269,8 +269,20 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (mode != ChaosMode.Country || country is null) return "Switch to 'country' mode first.";
         country.SetPostEnabled(on);
         countryNotice = $"Post-process grade: {(on ? "ON" : "OFF")}";
+        countryHudDirty = true;
         PublishUi();
         return Inspect();
+    }
+
+    [DebugCommand("chaos.probes", Description = "Toggles CPU-baked indirect light probe volume (off by default to avoid draw hitches over dense small-cube geometry; prefer RT GI under DLSS).")]
+    public string SetProbes(bool on)
+    {
+        if (mode != ChaosMode.Country || country is null) return "Switch to 'country' mode first.";
+        country.SetProbesEnabled(on, flying ? flyEyes : player.Feet);
+        countryNotice = $"Baked indirect light probes: {(on ? "ON" : "OFF")}";
+        countryHudDirty = true;
+        PublishUi();
+        return $"probes={country.ProbesEnabled}";
     }
 
     [DebugCommand("chaos.grass", Description = "Switches grass mode: none, voxels (real 12.5 cm cubes), cube-flora (6.25 cm fake cube scatter), or dagger-flora (perturbed voxel blades + dagger tufts).")]

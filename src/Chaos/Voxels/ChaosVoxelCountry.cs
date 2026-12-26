@@ -167,6 +167,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
     internal ChaosWeatherPreset Weather => atmosphere.Preset;
     internal bool MaxGraphics => atmosphere.MaxGraphics;
     internal bool PostEnabled => atmosphere.PostEnabled;
+    internal bool ProbesEnabled => atmosphere.ProbesEnabled;
     internal double TreeGrowMs => trees?.GrowMilliseconds ?? 0;
     internal double TreeCubeMeshMs => trees?.CubeMeshMilliseconds ?? 0;
     internal double TreeHybridMeshMs => trees?.HybridMeshMilliseconds ?? 0;
@@ -181,6 +182,12 @@ internal sealed class ChaosVoxelCountry : IDisposable
     }
 
     internal void SetPostEnabled(bool enabled) => atmosphere.SetPostEnabled(enabled);
+
+    internal void SetProbesEnabled(bool enabled, Vector3 localViewer)
+    {
+        atmosphere.SetProbesEnabled(enabled);
+        atmosphere.FollowViewer(localViewer, originX, originZ, forceRebake: true);
+    }
 
     /// <summary>Switches between None, real small-cube Voxels, CubeFlora scatter, and DaggerFlora scatter live.</summary>
     internal void SetGrassMode(ChaosGrassMode next, Vector3 localViewer)
