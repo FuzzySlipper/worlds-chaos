@@ -27,6 +27,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 {
     private const float FlySpeed = 32f;
     private const float FlyFastSpeed = 96f;
+    private const double CountryHudIntervalSeconds = 0.25;
 
     private readonly IEngineContext engine;
     private readonly PreparationJobs? jobs;
@@ -43,6 +44,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private bool flying;
     private Vector3 flyEyes;
     private string countryNotice = "Redgate plateau — 12.5 cm / 50 cm / 2 m concentric small cubes.";
+    private double countryHudElapsed;
+    private bool countryHudDirty = true;
+    private (string Header, string Rings, string WorldLine, string Notice) lastCountryHud;
     private bool running, disposed;
 
     /// <summary>Entry point used by Rusty Engine host (<c>rusty dev</c>): starts in the streaming small-cube voxel country.</summary>
@@ -90,6 +94,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     public void Start()
     {
         running = true;
+        countryHudDirty = true;
+        lastCountryHud = default;
         engine.GameplayTime.SetRate(mode == ChaosMode.Town ? world!.Play.Rate : 1.0);
         PublishUi();
     }
@@ -123,13 +129,20 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (mode == ChaosMode.Country)
         {
             UpdateCountry(frame, keys, facts);
+            countryHudElapsed += facts.HostElapsedSeconds;
+            if (countryHudDirty || countryHudElapsed >= CountryHudIntervalSeconds)
+            {
+                countryHudElapsed = 0;
+                countryHudDirty = false;
+                PublishUi();
+            }
         }
         else
         {
             UpdateTown(frame, facts);
+            PublishUi();
         }
 
-        PublishUi();
         return ProductUpdateResult.None;
     }
 
@@ -392,6 +405,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         DisposeActiveScene();
         mode = ChaosMode.Country;
         flying = false;
+        countryHudDirty = true;
+        lastCountryHud = default;
         country = new ChaosVoxelCountry(engine, jobs, seed, includeTrees);
         player = new PlayerBody(engine, country.CollisionSession, tuning, input, ChaosVoxelCountry.DrawDistanceMetres);
         player.Place(country.SpawnFeetAt(country.Land.Redgate), yawDegrees: 0, onFloor: true);
@@ -441,8 +456,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
     private void UpdateCountry(FpsInputFrame frame, PhysicalInputState keys, ProductUpdateFacts facts)
     {
-        if (keys.Pressed(KeyboardControl.KeyF)) SetFlying(!flying);
-        if (keys.Pressed(KeyboardControl.KeyB)) BlastAhead();
+        if (keys.Pressed(KeyboardControl.KeyF)) { SetFlying(!flying); countryHudDirty = true; }
+        if (keys.Pressed(KeyboardControl.KeyB)) { BlastAhead(); countryHudDirty = true; }
         if (keys.Pressed(KeyboardControl.KeyG))
         {
             ChaosGrassMode next = country!.GrassMode switch
@@ -454,12 +469,14 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             };
             country.SetGrassMode(next, flying ? flyEyes : player.Feet);
             countryNotice = $"Grass mode: {next}";
+            countryHudDirty = true;
         }
         if (keys.Pressed(KeyboardControl.KeyT))
         {
             ChaosTreeMode next = country!.TreeMode == ChaosTreeMode.Cubes ? ChaosTreeMode.HybridSprites : ChaosTreeMode.Cubes;
             country.SetTreeMode(next);
             countryNotice = $"Tree mode: {next}";
+            countryHudDirty = true;
         }
         if (keys.Pressed(KeyboardControl.KeyV))
         {
@@ -472,29 +489,32 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             };
             country.SetWeather(next);
             countryNotice = $"Weather: {next}";
+            countryHudDirty = true;
         }
         if (keys.Pressed(KeyboardControl.KeyP))
         {
             bool next = !country!.PostEnabled;
             country.SetPostEnabled(next);
             countryNotice = $"Post-process grade: {(next ? "ON" : "OFF")}";
+            countryHudDirty = true;
         }
         if (keys.Pressed(KeyboardControl.KeyM))
         {
             bool next = !country!.MaxGraphics;
             country.SetMaxGraphics(next, flying ? flyEyes : player.Feet);
             countryNotice = next ? "Graphics: MAX (11/11)" : "Graphics: Classic crisp";
+            countryHudDirty = true;
         }
 
         IReadOnlyList<ChaosSite> sites = country!.Land.Sites;
-        if (keys.Pressed(KeyboardControl.Digit1) && sites.Count > 0) JumpToSite(sites[0]);
-        if (keys.Pressed(KeyboardControl.Digit2) && sites.Count > 1) JumpToSite(sites[1]);
-        if (keys.Pressed(KeyboardControl.Digit3) && sites.Count > 2) JumpToSite(sites[2]);
-        if (keys.Pressed(KeyboardControl.Digit4) && sites.Count > 3) JumpToSite(sites[3]);
-        if (keys.Pressed(KeyboardControl.Digit5) && sites.Count > 4) JumpToSite(sites[4]);
-        if (keys.Pressed(KeyboardControl.Digit6) && sites.Count > 5) JumpToSite(sites[5]);
-        if (keys.Pressed(KeyboardControl.Digit7)) JumpToSite(country.CoastSite, country.CoastYawDegrees);
-        if (keys.Pressed(KeyboardControl.Digit8)) JumpToSite(country.CottageSite, country.CottageYawDegrees);
+        if (keys.Pressed(KeyboardControl.Digit1) && sites.Count > 0) { JumpToSite(sites[0]); countryHudDirty = true; }
+        if (keys.Pressed(KeyboardControl.Digit2) && sites.Count > 1) { JumpToSite(sites[1]); countryHudDirty = true; }
+        if (keys.Pressed(KeyboardControl.Digit3) && sites.Count > 2) { JumpToSite(sites[2]); countryHudDirty = true; }
+        if (keys.Pressed(KeyboardControl.Digit4) && sites.Count > 3) { JumpToSite(sites[3]); countryHudDirty = true; }
+        if (keys.Pressed(KeyboardControl.Digit5) && sites.Count > 4) { JumpToSite(sites[4]); countryHudDirty = true; }
+        if (keys.Pressed(KeyboardControl.Digit6) && sites.Count > 5) { JumpToSite(sites[5]); countryHudDirty = true; }
+        if (keys.Pressed(KeyboardControl.Digit7)) { JumpToSite(country.CoastSite, country.CoastYawDegrees); countryHudDirty = true; }
+        if (keys.Pressed(KeyboardControl.Digit8)) { JumpToSite(country.CottageSite, country.CottageYawDegrees); countryHudDirty = true; }
 
         if (!flying)
         {
@@ -565,6 +585,10 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             $"Cubes: 12.5cm {r.Near.EngineChunks}ch ({r.Near.SolidVoxels:N0}) · 50cm {r.Mid.EngineChunks}ch ({r.Mid.SolidVoxels:N0}) · 2m {r.Far.EngineChunks}ch ({r.Far.SolidVoxels:N0})");
         string worldLine = FormattableString.Invariant(
             $"World ({r.WorldX:0}, {r.WorldZ:0}) m · Weather: {r.Weather} · Gfx: {(r.MaxGraphics ? "MAX" : "Classic")} · Grass: {r.GrassMode} · Trees: {r.TreeMode} ({r.TreesCommitted})");
+
+        (string, string, string, string) nextHud = (header, rings, worldLine, countryNotice);
+        if (nextHud == lastCountryHud) return;
+        lastCountryHud = nextHud;
 
         page.Publish(values, values.Object(
             ("worlds", SampleNotice.Write(values)),

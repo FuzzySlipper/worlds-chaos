@@ -239,9 +239,17 @@ internal sealed class ChaosVoxelCountry : IDisposable
         double worldZ = localViewer.Z + originZ;
 
         bool rebased = MaybeRebase(worldX, worldZ, onRebase);
-        near.Follow(worldX, worldZ);
-        mid.Follow(worldX, worldZ);
-        far.Follow(worldX, worldZ);
+        bool needsRefresh = near.Follow(worldX, worldZ);
+        needsRefresh |= mid.Follow(worldX, worldZ);
+        needsRefresh |= far.Follow(worldX, worldZ);
+        if (needsRefresh)
+        {
+            // A single RefreshScene projects all 4 voxel presentations together in the Engine.
+            engine.VoxelScenePresentation.RefreshScene(near.Presentation);
+            near.MarkPresented();
+            mid.MarkPresented();
+            far.MarkPresented();
+        }
 
         if (includeTrees && trees is null) AttachCamera(null);
         trees?.Step();
@@ -460,13 +468,17 @@ internal sealed class ChaosVoxelCountry : IDisposable
 
     private void ApplyOrigin(long targetX, long targetZ, bool countAsRebase)
     {
-        near.RebaseOrigin(targetX, targetZ);
-        mid.RebaseOrigin(targetX, targetZ);
-        far.RebaseOrigin(targetX, targetZ);
-        cottage.RebaseOrigin(targetX, targetZ);
+        near.RebaseOrigin(targetX, targetZ, refresh: false);
+        mid.RebaseOrigin(targetX, targetZ, refresh: false);
+        far.RebaseOrigin(targetX, targetZ, refresh: false);
+        cottage.RebaseOrigin(targetX, targetZ, refresh: false);
         VoxelSceneScatterExclusion[] exclusions = cottage.LocalScatterExclusions(targetX, targetZ);
         engine.VoxelScenePresentation.SetScatterExclusions(new VoxelSceneScatterExclusionRequest(near.Presentation, exclusions));
         engine.VoxelScenePresentation.SetScatterExclusions(new VoxelSceneScatterExclusionRequest(mid.Presentation, exclusions));
+        engine.VoxelScenePresentation.RefreshScene(near.Presentation);
+        near.MarkPresented();
+        mid.MarkPresented();
+        far.MarkPresented();
         originX = targetX;
         originZ = targetZ;
         if (countAsRebase) originRebases++;

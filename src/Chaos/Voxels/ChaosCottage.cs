@@ -127,10 +127,10 @@ internal sealed class ChaosCottage : IDisposable
     }
 
     /// <summary>Rebases the cottage session and its warm point lights in lockstep with <see cref="ChaosVoxelCountry"/>.</summary>
-    internal void RebaseOrigin(long originX, long originZ)
+    internal void RebaseOrigin(long originX, long originZ, bool refresh = true)
     {
         if (disposed) return;
-        ApplyOriginInternal(originX, originZ, updateLights: true);
+        ApplyOriginInternal(originX, originZ, updateLights: true, refreshPresentation: refresh);
     }
 
     internal ChaosCottageReadout Readout()
@@ -146,12 +146,12 @@ internal sealed class ChaosCottage : IDisposable
         for (int i = owned.Count - 1; i >= 0; i--) owned[i].Dispose();
     }
 
-    private void ApplyOriginInternal(long originX, long originZ, bool updateLights)
+    private void ApplyOriginInternal(long originX, long originZ, bool updateLights, bool refreshPresentation = true)
     {
         using WorldOriginPrepared prepared = engine.WorldOrigin.Prepare(
             new WorldOriginPrepareRequest(session, originX, 0, originZ, ReadOnlyMemory<WorldOriginEntityRow>.Empty));
         engine.WorldOrigin.Commit(new WorldOriginCommitRequest(prepared));
-        engine.VoxelScenePresentation.RefreshScene(presentation);
+        if (refreshPresentation) engine.VoxelScenePresentation.RefreshScene(presentation);
 
         if (!updateLights) return;
         foreach ((Light handle, PointLightSpec spec) in lights)

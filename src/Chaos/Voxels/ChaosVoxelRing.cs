@@ -65,6 +65,8 @@ internal sealed class ChaosVoxelRing : IDisposable
     private readonly Dictionary<ColumnKey, (int MinY, int MaxY)> columnEditYBounds = [];
 
     private ColumnKey centre;
+    private ulong lastPresentedMeshRevision;
+    private int deferredWatchUpdates;
     private volatile bool voxelGrassEnabled;
     private bool disposed;
 
@@ -149,10 +151,15 @@ internal sealed class ChaosVoxelRing : IDisposable
 
         ApplyBatched(prepared, evict, deferred: false);
         engine.VoxelScenePresentation.RefreshScene(presentation);
+        MarkPresented();
     }
 
-    /// <summary>Streams one frame's bounded share of columns around global world (x, z).</summary>
-    internal void Follow(double worldX, double worldZ)
+    /// <summary>
+    /// Streams one frame's bounded share of columns around global world (x, z).
+    /// Returns <see langword="true"/> only when chunks were admitted/evicted or an asynchronous
+    /// deferred mesh batch finished installing (so the caller can issue a single shared <c>RefreshScene</c>).
+    /// </summary>
+    internal bool Follow(double worldX, double worldZ)
     {
         centre = ColumnAt(worldX, worldZ);
 
@@ -202,18 +209,42 @@ internal sealed class ChaosVoxelRing : IDisposable
             List<PreparedColumn> arriving = ready.GetRange(0, take);
             ready.RemoveRange(0, take);
             Apply(arriving, evict, deferred: true);
+            deferredWatchUpdates = 45;
+            return true;
         }
 
-        engine.VoxelScenePresentation.RefreshScene(presentation);
+        if (deferredWatchUpdates > 0)
+        {
+            ulong meshRev = engine.Voxel.ReadScene(new VoxelSceneReadRequest(session)).MeshRevision;
+            if (meshRev != lastPresentedMeshRevision)
+            {
+                lastPresentedMeshRevision = meshRev;
+                deferredWatchUpdates = 20;
+                return true;
+            }
+            deferredWatchUpdates--;
+        }
+
+        return false;
+    }
+
+    /// <summary>Records that the current scene mesh revision has been projected to the renderer.</summary>
+    internal void MarkPresented()
+    {
+        lastPresentedMeshRevision = engine.Voxel.ReadScene(new VoxelSceneReadRequest(session)).MeshRevision;
     }
 
     /// <summary>Rebases this ring's <see cref="SpatialSession"/> to whole-metre world origin (originX, 0, originZ).</summary>
-    internal void RebaseOrigin(long originX, long originZ)
+    internal void RebaseOrigin(long originX, long originZ, bool refresh = true)
     {
         using WorldOriginPrepared prepared = engine.WorldOrigin.Prepare(
             new WorldOriginPrepareRequest(session, originX, 0, originZ, ReadOnlyMemory<WorldOriginEntityRow>.Empty));
         engine.WorldOrigin.Commit(new WorldOriginCommitRequest(prepared));
-        engine.VoxelScenePresentation.RefreshScene(presentation);
+        if (refresh)
+        {
+            engine.VoxelScenePresentation.RefreshScene(presentation);
+            MarkPresented();
+        }
     }
 
     /// <summary>Records persistent edits (global voxel coordinates) so evicted chunks restore them upon return.</summary>
