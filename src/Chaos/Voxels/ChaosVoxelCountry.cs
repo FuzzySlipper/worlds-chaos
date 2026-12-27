@@ -75,7 +75,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         Name: "mid",
         VoxelSize: ChaosVoxelPitch.Coarse, // 0.5 m (50 cm) -> 16 m chunks
         RadiusChunks: 11,                  // 176 m radius (352 m x 352 m)
-        InnerSkipMetres: 0f,               // Tucked -0.18 m below Ring 0; craters cleared via IsCoarseCellCleared
+        InnerSkipMetres: 32f,              // 8 m overlap tucked below Ring 0; cleared only once Near.AreaIsIn
         YBiasMetres: -0.18f,
         Collides: false,
         PadUnderMetres: 2.5f,
@@ -88,7 +88,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         Name: "far",
         VoxelSize: 2.0f,                   // 2.0 m cubes -> 64 m chunks
         RadiusChunks: 11,                  // 704 m radius (~1.4 km wide horizon)
-        InnerSkipMetres: 0f,               // Tucked -0.65 m below Ring 1
+        InnerSkipMetres: 148f,             // 28 m overlap tucked below Ring 1; cleared only once Mid.AreaIsIn
         YBiasMetres: -0.65f,
         Collides: false,
         PadUnderMetres: 6.0f,
@@ -332,14 +332,17 @@ internal sealed class ChaosVoxelCountry : IDisposable
         bool rebased = followOrigin(worldX, worldZ);
         Vector3 shiftedViewer = rebased ? LocalFromWorld(worldX, localViewer.Y, worldZ) : localViewer;
         long tNear = Stopwatch.GetTimestamp();
-        bool changed = near.Follow(worldX, worldZ);
+        bool nearChanged = near.Follow(worldX, worldZ);
         long tMid = Stopwatch.GetTimestamp();
-        changed |= mid.Follow(worldX, worldZ);
+        mid.UpdateInnerHole(worldX, worldZ, snapMetres: 4.0, (hx, hz) => near.AreaIsIn(hx, hz, 33.0));
+        bool midChanged = mid.Follow(worldX, worldZ);
         long tFar = Stopwatch.GetTimestamp();
-        changed |= far.Follow(worldX, worldZ);
+        far.UpdateInnerHole(worldX, worldZ, snapMetres: 16.0, (hx, hz) => near.AreaIsIn(worldX, worldZ, 33.0) && mid.AreaIsIn(hx, hz, 150.0));
+        bool farChanged = far.Follow(worldX, worldZ);
         long tRef = Stopwatch.GetTimestamp();
-        if (changed)
-            engine.VoxelScenePresentation.RefreshScene(near.Presentation);
+        if (nearChanged) engine.VoxelScenePresentation.RefreshScene(near.Presentation);
+        if (midChanged) engine.VoxelScenePresentation.RefreshScene(mid.Presentation);
+        if (farChanged) engine.VoxelScenePresentation.RefreshScene(far.Presentation);
         long tW = Stopwatch.GetTimestamp();
 
         if (includeTrees && trees is null) AttachCamera(null, worldX, worldZ);
@@ -389,16 +392,18 @@ internal sealed class ChaosVoxelCountry : IDisposable
             {
                 // Make only the immediate collider ring solid now; remaining near/mid/far chunks stream smoothly in the background.
                 near.MakeNow(worldX, worldZ, carryRadius);
-                mid.Follow(worldX, worldZ);
-                far.Follow(worldX, worldZ);
+                mid.UpdateInnerHole(worldX, worldZ, snapMetres: 4.0, (hx, hz) => near.AreaIsIn(hx, hz, 33.0));
+                if (mid.Follow(worldX, worldZ)) engine.VoxelScenePresentation.RefreshScene(mid.Presentation);
+                far.UpdateInnerHole(worldX, worldZ, snapMetres: 16.0, (hx, hz) => near.AreaIsIn(worldX, worldZ, 33.0) && mid.AreaIsIn(hx, hz, 150.0));
+                if (far.Follow(worldX, worldZ)) engine.VoxelScenePresentation.RefreshScene(far.Presentation);
             }
             else
             {
-                bool changed = near.Follow(worldX, worldZ);
-                changed |= mid.Follow(worldX, worldZ);
-                changed |= far.Follow(worldX, worldZ);
-                if (changed)
-                    engine.VoxelScenePresentation.RefreshScene(near.Presentation);
+                if (near.Follow(worldX, worldZ)) engine.VoxelScenePresentation.RefreshScene(near.Presentation);
+                mid.UpdateInnerHole(worldX, worldZ, snapMetres: 4.0, (hx, hz) => near.AreaIsIn(hx, hz, 33.0));
+                if (mid.Follow(worldX, worldZ)) engine.VoxelScenePresentation.RefreshScene(mid.Presentation);
+                far.UpdateInnerHole(worldX, worldZ, snapMetres: 16.0, (hx, hz) => near.AreaIsIn(worldX, worldZ, 33.0) && mid.AreaIsIn(hx, hz, 150.0));
+                if (far.Follow(worldX, worldZ)) engine.VoxelScenePresentation.RefreshScene(far.Presentation);
             }
         }
         trees?.Step();
@@ -667,7 +672,9 @@ internal sealed class ChaosVoxelCountry : IDisposable
     private void FillAll(double worldX, double worldZ)
     {
         near.Fill(worldX, worldZ);
+        mid.SetInnerHoleImmediate(worldX, worldZ, snapMetres: 4.0);
         mid.Fill(worldX, worldZ);
+        far.SetInnerHoleImmediate(worldX, worldZ, snapMetres: 16.0);
         far.Fill(worldX, worldZ);
     }
 

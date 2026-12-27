@@ -51,8 +51,11 @@ internal sealed class ChaosVoxelRing : IDisposable
     private readonly double reachMetres;
     private readonly bool ownsSession;
 
+    private InnerHole? activeHole;
     private long evictedChunks;
     private bool disposed;
+
+    internal readonly record struct InnerHole(double X, double Z, double Radius);
 
     internal ChaosVoxelRing(
         IEngineContext engine,
@@ -87,6 +90,12 @@ internal sealed class ChaosVoxelRing : IDisposable
     internal int ResidentChunks => streamer.Resident;
     internal int ResidentColumns => ResidentChunks;
     internal bool Settled => streamer.AllIsIn;
+    internal int InFlight => streamer.InFlight;
+    internal string DebugSettledState()
+    {
+        VoxelSceneReadout s = engine.Voxel.ReadScene(new VoxelSceneReadRequest(session));
+        return $"{spec.Name}:settled={streamer.AllIsIn},inFlight={streamer.InFlight},res={streamer.Resident},src={s.SourceRevision},mesh={s.MeshRevision},col={s.CollisionRevision}";
+    }
     internal double SampleMilliseconds => streamer.SampleMilliseconds;
 
     /// <summary>Toggles real small-cube grass blades in this ring and synchronously rebuilds all resident chunks.</summary>
@@ -113,6 +122,94 @@ internal sealed class ChaosVoxelRing : IDisposable
     /// </summary>
     internal bool CollidersReadyAround(double worldX, double worldZ, double radiusMetres) =>
         streamer.GroundIsIn(worldX, land.HeightAt(worldX, worldZ), worldZ, radiusMetres);
+
+    /// <summary>True once every wanted column within <paramref name="radiusMetres"/> of global (worldX, worldZ) is resident and colliding.</summary>
+    internal bool AreaIsIn(double worldX, double worldZ, double radiusMetres) =>
+        streamer.AreaIsIn(worldX, worldZ, radiusMetres);
+
+    /// <summary>Sets this coarse ring's inner skip hole immediately (used before synchronous <see cref="Fill"/> once the finer ring is already filled).</summary>
+    internal void SetInnerHoleImmediate(double worldX, double worldZ, double snapMetres)
+    {
+        if (spec.InnerSkipMetres <= 0f) return;
+        double hx = (Math.Floor(worldX / snapMetres) + 0.5) * snapMetres;
+        double hz = (Math.Floor(worldZ / snapMetres) + 0.5) * snapMetres;
+        InnerHole next = new(hx, hz, spec.InnerSkipMetres);
+        activeHole = next;
+        sampler.SetInnerHole(next);
+    }
+
+    /// <summary>
+    /// Updates this coarse ring's inner hole only when the viewer enters a new snapped cell AND
+    /// <paramref name="canClearHole"/> confirms finer ring(s) already cover the new middle, asking <see cref="VoxelStreamer"/>
+    /// to re-sample only the columns whose inside/straddling mask changed so no gap ever opens.
+    /// </summary>
+    internal void UpdateInnerHole(double worldX, double worldZ, double snapMetres, Func<double, double, bool> canClearHole)
+    {
+        if (spec.InnerSkipMetres <= 0f) return;
+        double hx = (Math.Floor(worldX / snapMetres) + 0.5) * snapMetres;
+        double hz = (Math.Floor(worldZ / snapMetres) + 0.5) * snapMetres;
+        if (activeHole is InnerHole cur && cur.X == hx && cur.Z == hz) return;
+        if (!canClearHole(hx, hz)) return;
+
+        InnerHole? previous = activeHole;
+        InnerHole next = new(hx, hz, spec.InnerSkipMetres);
+        activeHole = next;
+        sampler.SetInnerHole(next);
+
+        long vyMin = (long)Math.Floor(-32.0 / spec.VoxelSize);
+        long vyMax = (long)Math.Ceiling(192.0 / spec.VoxelSize);
+        AskHoleBoundary(previous, next, vyMin, vyMax);
+    }
+
+    private void AskHoleBoundary(InnerHole? oldHole, InnerHole newHole, long vyMin, long vyMax)
+    {
+        HashSet<(long X, long Z)> checkedCols = [];
+        ScanHole(oldHole);
+        ScanHole(newHole);
+
+        void ScanHole(InnerHole? hole)
+        {
+            if (hole is not InnerHole h) return;
+            long minCx = (long)Math.Floor((h.X - h.Radius) / chunkMetres) - 1;
+            long maxCx = (long)Math.Floor((h.X + h.Radius) / chunkMetres) + 1;
+            long minCz = (long)Math.Floor((h.Z - h.Radius) / chunkMetres) - 1;
+            long maxCz = (long)Math.Floor((h.Z + h.Radius) / chunkMetres) + 1;
+            for (long cz = minCz; cz <= maxCz; cz++)
+            for (long cx = minCx; cx <= maxCx; cx++)
+            {
+                if (!checkedCols.Add((cx, cz))) continue;
+                bool wasFullOut = oldHole is not InnerHole o1 || !IntersectsHole(cx, cz, o1, chunkMetres);
+                bool nowFullOut = !IntersectsHole(cx, cz, newHole, chunkMetres);
+                if (wasFullOut && nowFullOut) continue;
+
+                bool wasFullIn = oldHole is InnerHole o2 && IsWhollyInside(cx, cz, o2, chunkMetres);
+                bool nowFullIn = IsWhollyInside(cx, cz, newHole, chunkMetres);
+                if (wasFullIn && nowFullIn) continue;
+
+                streamer.AskAgain(new VoxelBodySceneRegion(
+                    new VoxelAddress(cx * ChunkEdge, vyMin, cz * ChunkEdge),
+                    new VoxelAddress(cx * ChunkEdge + ChunkEdge - 1, vyMax, cz * ChunkEdge + ChunkEdge - 1)));
+            }
+        }
+    }
+
+    internal static bool IsWhollyInside(long colX, long colZ, in InnerHole hole, double chunkMetres)
+    {
+        double minX = colX * chunkMetres, maxX = minX + chunkMetres;
+        double minZ = colZ * chunkMetres, maxZ = minZ + chunkMetres;
+        double farX = Math.Max(Math.Abs(minX - hole.X), Math.Abs(maxX - hole.X));
+        double farZ = Math.Max(Math.Abs(minZ - hole.Z), Math.Abs(maxZ - hole.Z));
+        return farX * farX + farZ * farZ < hole.Radius * hole.Radius;
+    }
+
+    internal static bool IntersectsHole(long colX, long colZ, in InnerHole hole, double chunkMetres)
+    {
+        double minX = colX * chunkMetres, maxX = minX + chunkMetres;
+        double minZ = colZ * chunkMetres, maxZ = minZ + chunkMetres;
+        double nearX = Math.Clamp(hole.X, minX, maxX) - hole.X;
+        double nearZ = Math.Clamp(hole.Z, minZ, maxZ) - hole.Z;
+        return nearX * nearX + nearZ * nearZ < hole.Radius * hole.Radius;
+    }
 
     /// <summary>Synchronously fills every column in the ring around global world (x, z) and evicts anything out of range.</summary>
     internal void Fill(double worldX, double worldZ)
@@ -233,6 +330,46 @@ internal sealed class ChaosVoxelRing : IDisposable
         streamer.AskAgain(new VoxelBodySceneRegion(new VoxelAddress(vx0, vy0, vz0), new VoxelAddress(vx1, vy1, vz1)));
     }
 
+    /// <summary>Returns whether this ring's sampler currently skips the voxel column containing (worldX, worldZ) inside its inner hole.</summary>
+    internal bool IsInsideActiveInnerHole(double worldX, double worldZ)
+    {
+        if (activeHole is not InnerHole hole) return false;
+        double dx = worldX - hole.X, dz = worldZ - hole.Z;
+        return dx * dx + dz * dz < hole.Radius * hole.Radius;
+    }
+
+    /// <summary>
+    /// Samples the highest solid voxel top Y in this ring at global (worldX, worldZ) using the exact same
+    /// <see cref="IVoxelChunkSampler"/> that feeds <see cref="VoxelStreamer"/>, or null if the column is empty/skipped.
+    /// </summary>
+    internal double? SampleTopSolidY(double worldX, double worldZ)
+    {
+        long vx = (long)Math.Floor(worldX / spec.VoxelSize);
+        long vz = (long)Math.Floor(worldZ / spec.VoxelSize);
+        long cx = FloorDiv((int)vx, ChunkEdge);
+        long cz = FloorDiv((int)vz, ChunkEdge);
+        VoxelColumnExtent ext = sampler.Extent(cx, cz);
+        if (ext.Lowest > ext.Highest) return null;
+
+        int lx = (int)(vx - cx * ChunkEdge);
+        int lz = (int)(vz - cz * ChunkEdge);
+        double? top = null;
+        for (long cy = ext.Highest; cy >= ext.Lowest; cy--)
+        {
+            uint[] mats = sampler.SampleRawChunk(cx, cy, cz);
+            int zBase = lz * ChunkEdge * ChunkEdge;
+            for (int ly = ChunkEdge - 1; ly >= 0; ly--)
+            {
+                if (mats[zBase + ly * ChunkEdge + lx] != 0)
+                {
+                    top = (cy * ChunkEdge + ly + 1) * spec.VoxelSize;
+                    return top;
+                }
+            }
+        }
+        return top;
+    }
+
     internal int RecordedEditCount => land.RecordedEditCount;
 
     internal ChunkEditsSave[] ExportChunkEdits() => land.ExportChunkEdits();
@@ -288,7 +425,10 @@ internal sealed class ChaosVoxelRing : IDisposable
         [ThreadStatic]
         private static ColumnCache? threadCache;
 
+        private sealed class HoleBox(InnerHole value) { internal readonly InnerHole Value = value; }
+
         private volatile bool voxelGrassEnabled;
+        private volatile HoleBox? innerHole;
         private int recipeVersion;
 
         internal bool VoxelGrassEnabled => voxelGrassEnabled;
@@ -299,21 +439,51 @@ internal sealed class ChaosVoxelRing : IDisposable
             Interlocked.Increment(ref recipeVersion);
         }
 
+        internal void SetInnerHole(InnerHole? hole)
+        {
+            innerHole = hole is InnerHole h ? new HoleBox(h) : null;
+            Interlocked.Increment(ref recipeVersion);
+        }
+
         public VoxelColumnExtent Extent(long x, long z)
         {
+            HoleBox? hole = innerHole;
+            if (hole is not null && IsWhollyInside(x, z, hole.Value, chunkMetres))
+                return VoxelColumnExtent.Empty;
             ColumnCache cache = GetOrPrepareColumn((int)x, (int)z);
             return new VoxelColumnExtent(cache.LowChunkY, cache.HighChunkY);
         }
 
-        public void Fill(VoxelChunkSamples chunk)
+        internal uint[] SampleRawChunk(long cx, long cy, long cz)
         {
-            int colX = (int)chunk.Chunk.X;
-            int cy = (int)chunk.Chunk.Y;
-            int colZ = (int)chunk.Chunk.Z;
+            uint[] mats = new uint[ChunkVolume];
+            FillRaw((int)cx, (int)cy, (int)cz, mats);
+            return mats;
+        }
+
+        public void Fill(VoxelChunkSamples chunk) =>
+            FillRaw((int)chunk.Chunk.X, (int)chunk.Chunk.Y, (int)chunk.Chunk.Z, chunk.Materials);
+
+        private void FillRaw(int colX, int cy, int colZ, uint[] materials)
+        {
+            HoleBox? hole = innerHole;
+            bool straddlesHole = false;
+            double holeX = 0, holeZ = 0, holeRadiusSq = 0;
+            if (hole is not null)
+            {
+                if (IsWhollyInside(colX, colZ, hole.Value, chunkMetres))
+                    return;
+                straddlesHole = IntersectsHole(colX, colZ, hole.Value, chunkMetres);
+                if (straddlesHole)
+                {
+                    holeX = hole.Value.X;
+                    holeZ = hole.Value.Z;
+                    holeRadiusSq = hole.Value.Radius * hole.Value.Radius;
+                }
+            }
             ColumnCache cache = GetOrPrepareColumn(colX, colZ);
             if (cy < cache.LowChunkY || cy > cache.HighChunkY) return;
 
-            uint[] materials = chunk.Materials;
             int chunkBaseY = cy * ChunkEdge;
             int chunkTopY = chunkBaseY + ChunkEdge - 1;
             int floorVoxel = cache.FloorVoxel;
@@ -323,8 +493,15 @@ internal sealed class ChaosVoxelRing : IDisposable
             {
                 int row = lz * ChunkEdge;
                 int zBase = lz * ChunkEdge * ChunkEdge;
+                double dzHole = straddlesHole ? (cache.ChunkMinZ + (lz + 0.5) * voxelSize) - holeZ : 0;
+                double dzHoleSq = dzHole * dzHole;
                 for (int lx = 0; lx < ChunkEdge; lx++)
                 {
+                    if (straddlesHole)
+                    {
+                        double dxHole = (cache.ChunkMinX + (lx + 0.5) * voxelSize) - holeX;
+                        if (dxHole * dxHole + dzHoleSq < holeRadiusSq) continue;
+                    }
                     int idx = row + lx;
                     int topY = cache.TopVoxels[idx];
                     int waterY = cache.WaterVoxels[idx];
@@ -380,6 +557,22 @@ internal sealed class ChaosVoxelRing : IDisposable
                     cache.ColBoxes, cache.ColSpans,
                     colX, colZ, cy, cy,
                     ChunkEdge, voxelSize, spec.YBiasMetres, materials);
+                if (straddlesHole)
+                {
+                    for (int lz = 0; lz < ChunkEdge; lz++)
+                    {
+                        double dzHole = (cache.ChunkMinZ + (lz + 0.5) * voxelSize) - holeZ;
+                        double dzHoleSq = dzHole * dzHole;
+                        int zBase = lz * ChunkEdge * ChunkEdge;
+                        for (int lx = 0; lx < ChunkEdge; lx++)
+                        {
+                            double dxHole = (cache.ChunkMinX + (lx + 0.5) * voxelSize) - holeX;
+                            if (dxHole * dxHole + dzHoleSq >= holeRadiusSq) continue;
+                            for (int ly = 0; ly < ChunkEdge; ly++)
+                                materials[zBase + ly * ChunkEdge + lx] = 0;
+                        }
+                    }
+                }
             }
 
             // Replay persistent craters, wall breaches, and bridge cuts.

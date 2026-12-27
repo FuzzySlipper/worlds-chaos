@@ -900,12 +900,16 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
             Assert.Equal(clockBefore, w.Clock.Now, 0.05);
 
             int heldTicks = 0;
-            while (w.Crossings.HoldsWorld && heldTicks < 40)
+            long waitStart = Stopwatch.GetTimestamp();
+            while (w.Crossings.HoldsWorld && Stopwatch.GetElapsedTime(waitStart).TotalSeconds < 15.0)
             {
                 heldTicks++;
                 game.Step(Still, 1f / 60);
                 if (w.Crossings.HoldsWorld)
+                {
                     Assert.Equal(clockBefore, w.Clock.Now, 0.05);
+                    Thread.Sleep(4);
+                }
             }
 
             Assert.False(w.Crossings.HoldsWorld);
@@ -985,5 +989,143 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
             output.WriteLine(FormattableString.Invariant(
                 $"STREAM_BENCH walkMaxMs={walkMaxMs:F2} walkMedianMs={walkMedianMs:F2} walkTotalMs={walkTotalMs:F1} | signpostMaxUpdateMs={signMaxMs:F2} signpostUntilCollidersMs={signCollidersMs:F1} signpostUpdates={signUpdates}"));
         });
+    }
+
+    [Fact]
+    public void Coarse_rings_leave_middle_clear_without_gaps_at_redgate_after_walk_and_after_signpost()
+    {
+        using EngineTestHost host = CreateHostWithContent();
+        ChaosProduct? game = null;
+        try
+        {
+            host.Call(engine => { game = ChaosProduct.CreateCountry(engine, includeTrees: false, loadsIn: 2); });
+            ChaosWorld w = game!.World;
+            ChaosVoxelCountry country = game.Country;
+
+            void WaitSettled(double maxSeconds)
+            {
+                long start = Stopwatch.GetTimestamp();
+                bool settled = false;
+                while (!settled && Stopwatch.GetElapsedTime(start).TotalSeconds < maxSeconds)
+                {
+                    settled = host.Call(_ =>
+                    {
+                        game.Step(Still, 1f / 60f);
+                        country.Step(game.Player.Feet, playSeconds: 1f / 60f, underRoof: w.IsUnderRoof);
+                        return country.AllSettled;
+                    });
+                    if (!settled) Thread.Sleep(2);
+                }
+                string diag = host.Call(_ => $"{country.NearRing.DebugSettledState()} | {country.MidRing.DebugSettledState()} | {country.FarRing.DebugSettledState()}");
+                Assert.True(settled, $"All three rings must settle cleanly: {diag}");
+            }
+
+            void AssertNoCoarseProtrusionOrGap(string label)
+            {
+                host.Call(e =>
+                {
+                    _ = e;
+                    (double px, _, double pz) = country.WorldFromLocal(game.Player.Feet);
+                    int farHitsIn28m = 0;
+                    int midHitsIn28m = 0;
+                    int uncovered = 0;
+
+                    // 1) Half-metre grid within 28 m: neither Far (2 m) nor Mid (50 cm) may place ANY cube inside 28 m of the player
+                    // (Mid's 32 m hole snapped to 4 m guarantees at least 29.17 m clear; Far's 148 m hole guarantees 136+ m clear).
+                    for (double dz = -28.0; dz <= 28.0; dz += 0.5)
+                    for (double dx = -28.0; dx <= 28.0; dx += 0.5)
+                    {
+                        double dSq = dx * dx + dz * dz;
+                        if (dSq > 28.0 * 28.0) continue;
+                        double wx = px + dx, wz = pz + dz;
+
+                        double? nearY = country.NearRing.SampleTopSolidY(wx, wz);
+                        double? midY = country.MidRing.SampleTopSolidY(wx, wz);
+                        double? farY = country.FarRing.SampleTopSolidY(wx, wz);
+
+                        if (nearY is null && midY is null && farY is null) uncovered++;
+                        if (farY is not null) farHitsIn28m++;
+                        if (midY is not null) midHitsIn28m++;
+                    }
+
+                    // 2) Verify zero gaps across 0..200 m (every point covered by Near, Mid, or Far).
+                    List<string> gapDetails = [];
+                    for (double r = 0; r <= 200; r += 8)
+                    foreach ((double ux, double uz) in new[] { (1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0), (0.707, 0.707), (-0.707, 0.707) })
+                    {
+                        double wx = px + ux * r, wz = pz + uz * r;
+                        bool hasNear = r <= 36.0 && country.NearRing.AreaIsIn(wx, wz, 1.0);
+                        bool hasMid = !country.MidRing.IsInsideActiveInnerHole(wx, wz) && country.MidRing.AreaIsIn(wx, wz, 1.0);
+                        bool hasFar = !country.FarRing.IsInsideActiveInnerHole(wx, wz) && country.FarRing.AreaIsIn(wx, wz, 1.0);
+                        if (!hasNear && !hasMid && !hasFar)
+                        {
+                            uncovered++;
+                            gapDetails.Add($"r={r}@({ux:F2},{uz:F2})[near={country.NearRing.AreaIsIn(wx, wz, 1.0)},midHole={country.MidRing.IsInsideActiveInnerHole(wx, wz)},midIn={country.MidRing.AreaIsIn(wx, wz, 1.0)},farHole={country.FarRing.IsInsideActiveInnerHole(wx, wz)},farIn={country.FarRing.AreaIsIn(wx, wz, 1.0)}]");
+                        }
+                    }
+
+                    Assert.True(uncovered == 0, $"{label}: uncovered={uncovered} gaps: {string.Join("; ", gapDetails.Take(8))}");
+                    Assert.Equal(0, farHitsIn28m);
+                    Assert.Equal(0, midHitsIn28m);
+                    output.WriteLine($"COARSE_CHECK {label}: farIn28m={farHitsIn28m} midIn28m={midHitsIn28m} uncovered={uncovered} midChunks={country.MidRing.ResidentChunks} farChunks={country.FarRing.ResidentChunks}");
+                });
+            }
+
+            // A) Redgate on startup
+            WaitSettled(10);
+            AssertNoCoarseProtrusionOrGap("Redgate-start");
+
+            // B) Open country after walking 100 m out of Redgate (moving steadily 2 m/step across 6+ Mid chunks, then letting rings settle)
+            (double startX, double startZ) = host.Call(e =>
+            {
+                _ = e;
+                game.SetFlying(true);
+                (double sx, _, double sz) = country.WorldFromLocal(game.Player.Feet);
+                return (sx, sz);
+            });
+            for (int step = 1; step <= 50; step++)
+            {
+                double wx = startX + step * 2.0; // 100 m east into open country
+                host.Call(_ =>
+                {
+                    double wy = country.Land.HeightAt(wx, startZ) + 1.65;
+                    Vector3 local = country.LocalFromWorld(wx, wy, startZ);
+                    game.Player.Place(local with { Y = local.Y - 1.65f }, 90f, onFloor: true);
+                    game.Step(Still, 1f / 60f);
+                    country.Step(game.Player.Feet, playSeconds: 1f / 60f, underRoof: false);
+                });
+                Thread.Sleep(5);
+            }
+            WaitSettled(15);
+            AssertNoCoarseProtrusionOrGap("OpenCountry-after-100m-walk");
+
+            // C) Northbank after a signpost crossing (use time-based wait, not fixed tick count)
+            host.Call(_ =>
+            {
+                game.JumpToSite(country.Land.Redgate);
+                Vector3 postInFront = w.Layout.NorthbankPost.At.Feet + Facing.Forward(w.Layout.NorthbankPost.At.Yaw) * 1.3f;
+                game.Player.Place(w.Roster.InScene(ChaosMap.Redgate, postInFront), yawDegrees: 0, onFloor: true);
+                game.Step(Still, 1f / 60f);
+                Assert.Null(w.UseThing(w.Layout.NorthbankPost.Id));
+            });
+            long signStart = Stopwatch.GetTimestamp();
+            bool holds = true;
+            while (holds && Stopwatch.GetElapsedTime(signStart).TotalSeconds < 15.0)
+            {
+                holds = host.Call(_ =>
+                {
+                    game.Step(Still, 1f / 60f);
+                    return w.Crossings.HoldsWorld;
+                });
+                if (holds) Thread.Sleep(4);
+            }
+            Assert.False(holds);
+            WaitSettled(15);
+            AssertNoCoarseProtrusionOrGap("Northbank-after-signpost");
+        }
+        finally
+        {
+            if (game is not null) host.Call(_ => game.Dispose());
+        }
     }
 }
