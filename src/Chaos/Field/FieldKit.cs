@@ -43,6 +43,7 @@ internal sealed class FieldKit
     internal bool Inspecting { get; private set; }
     internal bool Visible => down < 1;
     internal float ThumbRoll => Ease(aim);
+    internal bool CanReach => Showing == FieldItem.Carbine && Selected == Showing && !Slung && !Inspecting && down == 0 && inspect == 0 && aim == 0;
 
     internal void Cycle(int step)
     {

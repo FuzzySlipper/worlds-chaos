@@ -92,6 +92,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     internal PlayerBody Player => player;
     internal int Days => World.Days;
     internal bool Flying => flying;
+    internal CottageLatch? Latch => party?.Door;
 
     public void Start()
     {
@@ -203,6 +204,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         player.PortraitFov = null;
         party.Dispose();
         party = null;
+        country!.Cottage.ShowClosedDoor(country.OriginX, country.OriginZ);
         lastCountryHud = default;
     }
 
@@ -211,6 +213,15 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         JumpToSite(country!.CottageSite, country.CottageYawDegrees);
         party = new CottageParty(engine, country);
         player.LookAt(party.Centre);
+    }
+
+    private void VisitPorch()
+    {
+        if (party is null) VisitParty();
+        flying = false;
+        party!.AtPorch(player);
+        flyEyes = player.Eyes;
+        countryHudDirty = true;
     }
 
     internal void SetFlying(bool enabled)
@@ -366,10 +377,16 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return Inspect();
     }
 
-    [DebugCommand("chaos.goto", Description = "Jumps to a named country site (redgate, northbank, millford, stonebridge, ashvale, highwatch, coast, cottage, party).")]
+    [DebugCommand("chaos.goto", Description = "Jumps to a named country site (redgate, northbank, millford, stonebridge, ashvale, highwatch, coast, cottage, party, latch).")]
     public string GoTo(string siteName)
     {
         if (mode != ChaosMode.Country || country is null) return "Switch to 'country' mode first.";
+        if (siteName.Equals("latch", StringComparison.OrdinalIgnoreCase))
+        {
+            VisitPorch();
+            PublishUi();
+            return Inspect();
+        }
         if (siteName.Equals("party", StringComparison.OrdinalIgnoreCase))
         {
             VisitParty();
@@ -397,7 +414,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 return Inspect();
             }
         }
-        return $"Unknown site '{siteName}'. Sites: {string.Join(", ", country.Land.Sites.Select(s => s.Name))}, Coast, Cottage, Party.";
+        return $"Unknown site '{siteName}'. Sites: {string.Join(", ", country.Land.Sites.Select(s => s.Name))}, Coast, Cottage, Party, Latch.";
     }
 
     [DebugCommand("chaos.cottage", Description = "Reports the wilderness cottage world position, chunk count, voxels, and half-cube relief materials.")]
@@ -450,6 +467,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         player.Place(country.SpawnFeetAt(country.Land.Redgate), yawDegrees: 0, onFloor: true);
         flyEyes = player.Eyes;
         country.AttachCamera(player.Camera);
+        country.Cottage.ShowClosedDoor(country.OriginX, country.OriginZ);
         countryNotice = $"Redgate ({country.Land.Redgate.X:0} m, {country.Land.Redgate.Z:0} m) — filled in {country.InitialFillMs:0} ms.";
     }
 
@@ -469,6 +487,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         LeaveParty();
         player?.Dispose();
         player = null!;
+        if (country is not null) engine.Graphics.PublishSnapshot([]);
         country?.Dispose();
         country = null;
         world?.Dispose();
@@ -555,6 +574,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (keys.Pressed(KeyboardControl.Digit7)) { JumpToSite(country.CoastSite, country.CoastYawDegrees); countryHudDirty = true; }
         if (keys.Pressed(KeyboardControl.Digit8)) { JumpToSite(country.CottageSite, country.CottageYawDegrees); countryHudDirty = true; }
         if (keys.Pressed(KeyboardControl.Digit9)) { VisitParty(); countryHudDirty = true; }
+        if (keys.Pressed(KeyboardControl.KeyL)) VisitPorch();
         if (party is not null && (keys.Pressed(KeyboardControl.KeyH) || keys.Pressed(KeyboardControl.KeyX) || keys.Pressed(KeyboardControl.KeyZ)))
             countryHudDirty = true;
 
@@ -579,6 +599,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
     private void StepCountry(FpsInputFrame frame, float seconds)
     {
+        party?.Step(seconds, player.Feet);
         if (flying)
         {
             PhysicalInputState keys = input.Physical;
@@ -599,7 +620,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private void ShiftLocalViewer(Vector3 delta)
     {
         player.MoveOrigin(delta);
-        party?.Place();
+        if (party is null) country!.Cottage.ShowClosedDoor(country.OriginX, country.OriginZ);
+        else party.Place();
         flyEyes += delta;
     }
 
@@ -623,7 +645,10 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
         if (party is not null)
         {
-            string help = party.Help ? $"{party.Selected}   ·   Z / X cycle   ·   I inspect   ·   RMB ready   ·   R stow   ·   0 portraits   ·   E greet   ·   V weather   ·   H tips   ·   8 leave" : "";
+            bool porch = party.Door.Active || party.Paused || Vector3.Distance(player.Feet, party.Door.Approach) < 2;
+            string help = !party.Help ? "" : porch
+                ? $"{party.Selected}   ·   {(party.CarryingCarbine ? "E latch / cancel   ·   L reset" : "L equip carbine and reset")}   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   H tips   ·   9 path"
+                : $"{party.Selected}   ·   Z / X cycle   ·   I inspect   ·   RMB ready   ·   R stow   ·   0 portraits   ·   E greet   ·   L porch   ·   V weather   ·   H tips   ·   8 leave";
             if (lastCountryHud.Header == "party" && lastCountryHud.Notice == help) return;
             lastCountryHud = ("party", "", "", help);
             page.Publish(values, values.Object(("worlds", SampleNotice.Write(values)), ("mode", values.String("party")),
@@ -653,6 +678,6 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             ("convoy", values.String(worldLine)),
             ("notice", values.String(countryNotice)),
             ("prompt", values.String("")),
-            ("controls", values.String("WASD move · F fly · V weather · M max/classic gfx · P post-FX · G grass · T trees · B blast · 1-8 sites/coast/cottage · 9 party · ` console · F2 town"))));
+            ("controls", values.String("WASD move · F fly · V weather · M max/classic gfx · P post-FX · G grass · T trees · B blast · 1-8 sites/coast/cottage · 9 party · L porch · ` console · F2 town"))));
     }
 }

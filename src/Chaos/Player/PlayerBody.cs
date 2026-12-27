@@ -76,6 +76,7 @@ internal sealed class PlayerBody : IDisposable
     internal Vector3 Position { get; private set; }
     internal Camera Camera => camera;
     internal float? PortraitFov { get; set; }
+    internal float ViewFov => PortraitFov ?? input.FieldOfView(tuning.FieldOfViewDegrees);
     internal Vector3 Feet => Position - Vector3.UnitY * (Size.Height / 2);
     internal Vector3 Eyes => Position + Vector3.UnitY * (Size.Height / 2 - tuning.EyeBelowTop);
     internal Gaze Gaze => new(Eyes, Forward);
@@ -245,6 +246,6 @@ internal sealed class PlayerBody : IDisposable
     private CameraDescriptor Descriptor(CameraPose pose) => new(
         pose,
         CameraBasisMode.Derived, default,
-        new CameraProjection(CameraProjectionKind.Perspective, PortraitFov ?? input.FieldOfView(tuning.FieldOfViewDegrees), 0, .05, drawnTo),
+        new CameraProjection(CameraProjectionKind.Perspective, ViewFov, 0, .05, drawnTo),
         new CameraViewport(0, 0, 1, 1), Field.FieldKit.VerticalFieldOfView);
 }

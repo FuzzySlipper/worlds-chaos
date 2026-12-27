@@ -8,7 +8,9 @@ The same path without the party is **8**. No Studio process is needed to play.
 | --- | --- |
 | Mouse, WASD | Move around the figures. Walk up to see the paint on the coat and cuffs. |
 | 0 | Frame Bruce, Jelena, Zuri, then the group. Walking also exits the portrait lens. |
-| E | Greet the person in front of you. Watch the cuff and the shoulder as they wave. |
+| E | Greet a person, or operate the latch while carrying the carbine. Press again to withdraw. |
+| L | Go straight to the porch and reset the latch. |
+| J / N | Pause or resume the latch action / step through it while paused. |
 | X / Z | Cycle forward or back through the carbine, pistol, pickaxe and sword. |
 | I | Turn the item to inspect it. Cycle while inspecting to compare details. |
 | Hold right mouse or Q | Sight the carbine or pistol, brace the pick, or raise the sabre into guard. Release to carry. |
@@ -22,6 +24,38 @@ This is a visual study. The figures have collision, an idle pose, blinking and
 a greeting. They have no jobs or combat behaviour. The holds demonstrate
 equipment without firing, digging or attacking. The sleeves and skirt use bone weights fitted for
 these poses. Check new poses at the elbow, hem and shoulder before using them.
+
+## Try the latch
+
+In country mode press **L** or run `chaos.goto latch`. This puts the carbine
+in your hands on the porch. Press **E** and keep looking at the latch. When
+the door swings clear, **W** takes you inside. The door waits for you to come
+back out before closing. Press **L** at any time to reset the test.
+
+Try a short sidestep first, or crouch and look up at the handle. Press **E**
+a second time while reaching. Before the latch trips, the hand lets go and
+the door stays shut. Once it trips, the door keeps swinging. Turning away,
+walking out of reach, aiming or changing equipment also interrupts the reach.
+
+**J** pauses and resumes the latch action. While paused, **N** advances the
+action by 1/30 second. You can still look and move. To see how the fingers
+leave the stock, press **L**, **J**, **E**, then tap **N**.
+
+[SupportHand](../src/Chaos/Field/SupportHand.cs) drives the carbine glove
+directly. The closed grasp is the model's rest pose. Each finger opens in
+three places as the wrist clears the stock. The palm follows the wooden
+[lever](../scripts/atelier/latch.mjs) through the turn, then the wrist rolls
+back under the stock. The cuff follows the wrist and the wool sleeve bends
+toward an anchor below the frame. At rest only the shooting thumb needs an
+override for aiming.
+
+[CottageLatch](../src/Chaos/Field/CottageLatch.cs) times the catch at 1.24 s,
+hand release at 1.57 s and return to carry at 2.52 s. The scene and equipment
+cameras have different fields of view, so the hand tracks the handle's
+projected position. The finger shapes are fitted to this particular lever
+and stock. There is no finger collision or full-body arm solve. The hinge
+uses a timed swing and the player meets the door's axis-aligned bounds.
+This experiment is local to the cottage party and the carbine.
 
 ## How the paint gets into the game
 
@@ -74,6 +108,7 @@ independently of Studio. Rebuild the carbine when changing the shared palette.
 ```sh
 npm ci --prefix scripts/atelier
 node scripts/atelier/carbine.mjs
+node scripts/atelier/latch.mjs
 node scripts/atelier/pistol.mjs
 node scripts/atelier/pickaxe.mjs
 node scripts/atelier/sword.mjs

@@ -136,6 +136,7 @@ export function workshop() {
       });
     });
     rings(sections, m, s);
+    return sections;
   }
   function badge(x, y, z, r, m, slot = true) {
     const h = x < 0 ? -1 : 1;
@@ -184,23 +185,21 @@ export function workshop() {
   function fold(sections, axis, other, m, s = 0, n = 12) {
     const U = unit(axis),
       V = unit(other);
-    rings(
-      sections.map(([x, y, z, r, b = r]) =>
-        Array.from({ length: n }, (_, i) => {
-          const t = (TAU * (i + 0.5)) / n;
-          return vert(add([x, y, z], add(mul(U, r * cos(t)), mul(V, b * sin(t)))));
-        }),
-      ),
-      m,
-      s,
+    const rows = sections.map(([x, y, z, r, b = r]) =>
+      Array.from({ length: n }, (_, i) => {
+        const t = (TAU * (i + 0.5)) / n;
+        return vert(add([x, y, z], add(mul(U, r * cos(t)), mul(V, b * sin(t)))));
+      }),
     );
+    rings(rows, m, s);
+    return rows;
   }
   const finger = (p, r, m = 'leather', s = 0) => {
     const v0 = unit(sub(p[1], p[0])),
       v1 = unit(sub(p.at(-1), p.at(-2))),
       r0 = r[0],
       r1 = r.at(-1);
-    tube(
+    return tube(
       [sub(p[0], mul(v0, r0 * 0.57)), ...p, add(p.at(-1), mul(v1, r1 * 0.54)), add(p.at(-1), mul(v1, r1 * 0.74))],
       [r0 * 0.52, ...r, r1 * 0.79, r1 * 0.47],
       m,
@@ -208,23 +207,28 @@ export function workshop() {
       s,
     );
   };
-  async function save(name, { thumb, woodAxis = Z, brushed = false, metalAxis = Z } = {}) {
+  async function save(name, { rig, woodAxis = Z, brushed = false, metalAxis = Z } = {}) {
     const { doc, mesh } = model('Redgate ' + name);
-    if (thumb) {
-      // A fixed, two-handed grip with a separate thumb joint. It rolls around
-      // the wrist of the stock as the butt seats against the shoulder.
-      const grip = doc.createNode('Hold');
-      const digit = doc.createNode('Shooting thumb').setTranslation([0, -0.0254, 0.074]);
-      grip.addChild(digit);
-      const binding = [...new Matrix4().elements, ...new Matrix4().makeTranslation(0, 0.0254, -0.074).elements];
-      const skin = doc
-        .createSkin()
-        .addJoint(grip)
-        .addJoint(digit)
-        .setSkeleton(grip)
-        .setInverseBindMatrices(attribute(doc, 'MAT4', new Float32Array(binding)));
+    if (rig) {
+      // Author pivots on the finished grip. Convert to parent-relative offsets
+      // in GLB metres, retaining the exact closed hand as the bind pose.
+      const nodes = [],
+        binding = [],
+        skin = doc.createSkin();
+      for (const { name, centre, parent } of rig.bones) {
+        const [x, y, z] = centre;
+        const relative = sub(centre, rig.bones[parent]?.centre ?? [0, 0, 0]);
+        const joint = doc
+          .createNode(name)
+          .setTranslation([relative[0] * 0.01, relative[1] * 0.01, -relative[2] * 0.01]);
+        if (parent !== undefined) nodes[parent].addChild(joint);
+        nodes.push(joint);
+        skin.addJoint(joint);
+        binding.push(...new Matrix4().makeTranslation(-x * 0.01, -y * 0.01, z * 0.01).elements);
+      }
+      skin.setSkeleton(nodes[0]).setInverseBindMatrices(attribute(doc, 'MAT4', new Float32Array(binding)));
       doc.getRoot().listScenes()[0].listChildren()[0].setSkin(skin);
-      doc.getRoot().listScenes()[0].addChild(grip);
+      doc.getRoot().listScenes()[0].addChild(nodes[0]);
     }
     const sums = pts.map(() => [0, 0, 0]);
     for (const { a, b, c, n } of tris) for (const i of [a, b, c]) sums[i] = add(sums[i], n);
@@ -258,9 +262,10 @@ export function workshop() {
           } else if (slot === 'walnut' || slot === 'wood') {
             uv.push(dot(pts[i], woodAxis), woodAxis === Z ? y - 0.48 * x : z - 0.48 * x);
           } else uv.push(z, supple ? y - 0.48 * x : finish);
-          if (thumb) {
-            joints.push(i >= thumb[0] && i < thumb[1] ? 1 : 0, 0, 0, 0);
-            weights.push(1, 0, 0, 0);
+          if (rig) {
+            const [joint, second = 0, blend = 0] = rig.weights[i] ?? [0];
+            joints.push(joint, second, 0, 0);
+            weights.push(1 - blend, blend, 0, 0);
           }
         }
       }
@@ -270,7 +275,7 @@ export function workshop() {
         normals,
         uv,
         colors,
-        ...(thumb ? { joints, weights } : {}),
+        ...(rig ? { joints, weights } : {}),
       });
     }
     // Index the shared corners while preserving the normal splits along engraved edges.

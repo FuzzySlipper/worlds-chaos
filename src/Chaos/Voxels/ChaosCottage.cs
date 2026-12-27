@@ -31,6 +31,10 @@ internal sealed class ChaosCottage : IDisposable
     internal const int PerMetre = 16;
     internal const int ChunkEdge = 32;        // 2.0 m chunks (divides 64 m RebaseQuantum cleanly)
     internal const int ChunkVolume = ChunkEdge * ChunkEdge * ChunkEdge;
+    internal const ulong DoorId = 90_100;
+    internal const int DoorWidth = 19;
+    internal const int DoorHeight = 33;
+    internal const int DoorDepth = 3;
 
     /// <summary>Radius around the cottage anchor kept clear of generated forest trees so oaks frame the yard cleanly.</summary>
     internal const double TreeClearRadiusMetres = 14.5;
@@ -100,6 +104,20 @@ internal sealed class ChaosCottage : IDisposable
     internal double BuildMilliseconds { get; }
     internal SpatialSession Session => session;
     internal VoxelScenePresentation Presentation => presentation;
+    internal Appearance FrontDoor { get; private set; } = null!;
+    internal Vector3 HingeWorld { get; private set; }
+
+    // The hinge is on the interior corner. The grid includes the straps
+    // on the front face, so its origin swings around that corner as well.
+    internal Transform DoorPose(long originX, long originZ, float angle)
+    {
+        Quaternion turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, -angle);
+        Vector3 hinge = HingeWorld - new Vector3(originX, 0, originZ);
+        return new(hinge + Vector3.Transform(new Vector3(0, 0, -DoorDepth * VoxelSize), turn), turn, Vector3.One);
+    }
+
+    internal void ShowClosedDoor(long originX, long originZ) =>
+        engine.Graphics.PublishSnapshot([new(DoorId, false, 0, DoorPose(originX, originZ, 0), FrontDoor, true, RenderLayer.Scene)]);
 
     /// <summary>Returns true if a candidate forest tree at world (wx, wz) should be skipped to preserve the cottage clearing and path sightline.</summary>
     internal bool ExcludesTree(double wx, double wz)
@@ -742,8 +760,8 @@ internal sealed class ChaosCottage : IDisposable
 
     private void BuildPorchAndDoorway(CubeCanvas c, int centerX, int wallZ)
     {
-        const int doorHalfW = 9;    // 1.125 m wide recessed doorway
-        const int doorH = 32;       // 2.0 m tall arched oak door
+        const int doorHalfW = DoorWidth / 2;
+        const int doorH = DoorHeight - 1;
         const int porchHalfW = 18;
         int porchFrontZ = wallZ - 18;
 
@@ -761,7 +779,12 @@ internal sealed class ChaosCottage : IDisposable
             }
         }
 
-        // 2. Cut deep 3-cube arched stone doorway recess + carved DoorWood inset-panel front door + iron straps.
+        // The same cubes and material relief as the wall, with the leaf
+        // in its own mesh so the entrance is really clear when it swings.
+        HingeWorld = WorldFromLocalCube(centerX - doorHalfW, 3, wallZ + 5);
+        uint[] cells = new uint[DoorWidth * DoorHeight * DoorDepth];
+        void Leaf(int x, int y, int z, uint slot) =>
+            cells[x - centerX + doorHalfW + DoorWidth * (y - 3 + DoorHeight * z)] = slot;
         for (int y = 3; y <= 3 + doorH; y++)
         for (int x = centerX - doorHalfW - 2; x <= centerX + doorHalfW + 2; x++)
         {
@@ -779,30 +802,26 @@ internal sealed class ChaosCottage : IDisposable
                 continue;
             }
 
-            // Clear 2-cube porch recess in front of the door.
-            c.Set(x, y, wallZ, 0);
-            c.Set(x, y, wallZ + 1, 0);
-            c.Set(x, y, wallZ + 2, 0);
-
-            // Recessed paneled oak door at wallZ + 3 (2 cubes thick -> DoorPanelRelief cuts 3.125 cm recessed panels!).
+            for (int z = wallZ - 2; z < wallZ + 5; z++) c.Set(x, y, z, 0);
             bool isSpyGlass = y >= 24 && y <= 29 && dx <= 3;
             bool isSpyCross = isSpyGlass && (dx == 0 || y == 26);
-            if (isSpyGlass)
-            {
-                c.Set(x, y, wallZ + 3, isSpyCross ? ChaosCottageSlot.WindowLead : ChaosCottageSlot.WindowGlow);
-                c.Set(x, y, wallZ + 4, ChaosCottageSlot.WindowGlow);
-            }
-            else
-            {
-                c.Set(x, y, wallZ + 3, ChaosCottageSlot.DoorWood);
-                c.Set(x, y, wallZ + 4, ChaosCottageSlot.DoorWood);
-            }
+            uint face = isSpyGlass ? ChaosCottageSlot.WindowGlow : ChaosCottageSlot.DoorWood;
+            Leaf(x, y, 1, isSpyCross ? ChaosCottageSlot.WindowLead : face);
+            Leaf(x, y, 2, face);
         }
 
-        // Wrought-iron strap hinges & ring handle standing proud by 1 cube on the oak door face.
+        // Forged straps and latch backplate.
         foreach (int hy in (int[])[10, 26])
-            c.Box(centerX - doorHalfW + 1, hy, wallZ + 2, centerX - doorHalfW + 8, hy + 2, wallZ + 3, ChaosCottageSlot.Iron);
-        c.Box(centerX + doorHalfW - 4, 16, wallZ + 2, centerX + doorHalfW - 2, 19, wallZ + 3, ChaosCottageSlot.Iron);
+        for (int y = hy; y < hy + 2; y++)
+        for (int x = 0; x < (hy == 10 ? 7 : 5); x++)
+            Leaf(centerX - doorHalfW + x, y, 0, ChaosCottageSlot.Iron);
+        for (int y = 19; y <= 23; y++)
+        for (int x = 14; x <= 15; x++)
+            Leaf(centerX - doorHalfW + x, y, 0, ChaosCottageSlot.Iron);
+        MeshResource doorMesh = Keep(engine.Graphics.CreateCubeMesh(new CubeMeshRequest(
+            new(DoorWidth, DoorHeight, DoorDepth), VoxelSize, default, cells, palette.Bindings)
+            { CornerOcclusion = ChaosCottagePalette.CornerShade, Relief = true }));
+        FrontDoor = Keep(engine.Graphics.CreateMeshAppearance(doorMesh));
 
         // 3. Porch oak columns on stone plinth bases + curved knee-braces.
         foreach (int side in (int[])[-1, +1])

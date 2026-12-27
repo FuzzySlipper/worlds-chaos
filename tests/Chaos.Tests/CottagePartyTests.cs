@@ -1,6 +1,7 @@
 using System.Numerics;
 using Chaos.Field;
 using Rusty.Engine;
+using Rusty.Engine.Input;
 using Rusty.Engine.Testing;
 
 namespace Chaos.Tests;
@@ -68,15 +69,20 @@ public sealed class CottagePartyTests
         Assert.Equal(FieldItem.Sword, kit.Showing);
     }
 
-    [Fact]
-    public void A_visit_loads_the_cast_and_releases_the_portrait_camera_on_return_to_the_cottage()
+    private static EngineTestHost AtCottage()
     {
         string content = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../content"));
-        using EngineTestHost host = EngineTestHost.Create(new EngineTestHostOptions
+        return EngineTestHost.Create(new EngineTestHostOptions
         {
             Content = Directory.EnumerateFiles(content, "*", SearchOption.AllDirectories)
                 .ToDictionary(file => Path.GetRelativePath(content, file).Replace('\\', '/'), file => (ReadOnlyMemory<byte>)File.ReadAllBytes(file)),
         });
+    }
+
+    [Fact]
+    public void A_visit_loads_the_cast_and_releases_the_portrait_camera_on_return_to_the_cottage()
+    {
+        using EngineTestHost host = AtCottage();
         host.Call(engine =>
         {
             using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
@@ -107,6 +113,133 @@ public sealed class CottagePartyTests
             Press(KeyboardControl.Digit8);
             Assert.Null(game.Player.PortraitFov);
             Assert.Equal(ChaosMode.Country, game.Mode);
+        });
+    }
+
+    [Fact]
+    public void Door_click_commits_once_and_the_player_can_walk_through_the_opening()
+    {
+        using EngineTestHost host = AtCottage();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            game.Start();
+            ulong tick = 0;
+            void Press(KeyboardControl key)
+            {
+                var facts = new ProductUpdateFacts(ProductLifecycleState.Running, 1, 1, 0, tick++, 60, 1, 0, 1.0 / 60);
+                game.Update(new ProductUpdate(facts, [
+                    new ProductInputEvent { Kind = InputEventKind.Key, Keyboard = key, Edge = InputEdge.Pressed },
+                    new ProductInputEvent { Kind = InputEventKind.Key, Keyboard = key, Edge = InputEdge.Released }
+                ]));
+            }
+            void Run(int steps, float walk = 0)
+            {
+                FpsInputFrame input = new() { Movement = new(0, walk) };
+                for (int i = 0; i < steps; i++) game.Step(input, 1f / 60);
+                tick += (ulong)steps;
+            }
+
+            Press(KeyboardControl.KeyL);
+            CottageLatch door = game.Latch!;
+            float start = game.Player.Feet.Z;
+            Run(32, 1);
+            Assert.InRange(game.Player.Feet.Z - start, .35f, .60f);
+
+            Press(KeyboardControl.KeyL);
+            Press(KeyboardControl.KeyE);
+            Run(66);
+            Assert.True(door.Active);
+            Transform pressed = door.Lever;
+            Press(KeyboardControl.KeyE);
+            Assert.True(door.Returning);
+            Run(36);
+            Assert.False(door.Active);
+            Assert.NotEqual(pressed, door.Lever);
+            Assert.Equal(0f, door.Angle);
+
+            Press(KeyboardControl.KeyE);
+            Run(79);
+            Assert.True(door.Angle > 0);
+            Press(KeyboardControl.KeyE);
+            Assert.True(door.Returning);
+            Run(86);
+            Assert.False(door.Active);
+            Assert.True(door.Angle > 1.4f);
+            Run(32, 1);
+            Assert.True(game.Player.Feet.Z > start + 1.6f);
+            Run(230);
+            Assert.True(door.Angle > 1.4f);
+            Run(42, -1);
+            Run(150);
+            Assert.True(game.Player.Feet.Z < start + .4f);
+            Assert.Equal(0f, door.Angle);
+            Press(KeyboardControl.KeyL);
+            Press(KeyboardControl.KeyJ);
+            Press(KeyboardControl.KeyE);
+            Run(30);
+            Assert.Equal(0f, door.Time);
+            Press(KeyboardControl.KeyN);
+            Assert.Equal(1f / 30, door.Time);
+            Press(KeyboardControl.KeyJ);
+            Run(41);
+            game.Player.LookBy(100, 0);
+            Press(KeyboardControl.KeyH);
+            Assert.True(door.Returning);
+            Run(40);
+            Assert.False(door.Active);
+            Assert.Equal(0f, door.Angle);
+        });
+    }
+
+    [Fact]
+    public void Glove_tracks_the_moving_handle_across_both_lenses_and_leaves_no_overrides_on_the_support_hand()
+    {
+        using EngineTestHost host = AtCottage();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            using ContentReference source = engine.Content.OpenReference(new("atelier/carbine.glb"));
+            using RenderResource model = engine.Animation.OpenAnimatedMeshFromContent(new(source));
+            var rig = engine.Animation.ReadJoints(model);
+            var hand = new SupportHand(rig);
+            uint palm = AnimationJoints.IndexOf(rig.Span, "Support palm");
+            uint finger = AnimationJoints.IndexOf(rig.Span, "Finger 3");
+            uint shootingThumb = AnimationJoints.IndexOf(rig.Span, "Shooting thumb");
+            var door = new CottageLatch(game.Country);
+            var kit = new FieldKit();
+
+            foreach (var (offset, fov) in new[] { (new Vector3(-.25f, 1.65f, 0), 75f), (new Vector3(.22f, .95f, .14f), 93f) })
+            {
+                Vector3 eye = door.Approach + offset;
+                Vector3 look = Vector3.Normalize(door.Handle - eye + new Vector3(-.12f, .09f, 0));
+                Assert.False(door.Begin(eye - look, look));
+                Assert.True(door.Begin(eye, look));
+                for (int frame = 0; frame < 160; frame++)
+                {
+                    Transform hold = SupportHand.Lower(kit.Pose(1f / 60, frame / 60d, true, false), door);
+                    var pose = hand.Pose(hold, 0, door, eye, look, fov);
+                    if (frame == 24)
+                        Assert.True(MathF.Abs(pose.ToArray().Single(p => p.Joint == finger).Rotation.Z) > .15f);
+                    if (frame is >= 53 and <= 92)
+                    {
+                        Vector3 centre = pose.ToArray().Single(p => p.Joint == palm).Translation;
+                        Vector3 inView = Vector3.Transform(centre, hold.Rotation) + hold.Translation;
+                        Vector3 right = Vector3.Normalize(Vector3.Cross(look, Vector3.UnitY));
+                        Vector3 up = Vector3.Cross(right, look);
+                        Vector3 delta = door.Handle - eye;
+                        Vector2 handle = new(Vector3.Dot(delta, right), Vector3.Dot(delta, up));
+                        handle /= Vector3.Dot(delta, look) * MathF.Tan(fov * MathF.PI / 360);
+                        Vector2 glove = new Vector2(inView.X, inView.Y) / (-inView.Z * MathF.Tan(FieldKit.VerticalFieldOfView * MathF.PI / 360));
+                        Assert.True(Vector2.Distance(handle, glove) < .001f);
+                    }
+                    if (frame == (int)MathF.Ceiling(CottageLatch.Regrip * 60))
+                        Assert.Equal(shootingThumb, Assert.Single(pose.ToArray()).Joint);
+                    door.Step(1f / 60, door.Approach);
+                }
+                Assert.False(door.Active);
+                door.Reset();
+            }
         });
     }
 }

@@ -15,12 +15,15 @@ internal sealed class CottageParty : IDisposable
     private readonly Stack<IDisposable> owned = [];
     private readonly AppearanceFact[] facts;
     private readonly CharacterObstacle[] obstacles;
-    private readonly FieldKit kit = new();
+    private FieldKit kit = new();
     private readonly Appearance[] equipment;
-    private readonly uint thumb;
-    private readonly JointOverride[] grip = new JointOverride[1];
+    private readonly SupportHand support;
+    private readonly Appearance latch;
     private AnimationInstance? hands;
-    private float lastRoll = -1;
+    private double heldAt;
+    internal CottageLatch Door { get; }
+    internal bool Paused { get; private set; }
+    internal bool CarryingCarbine => kit.CanReach && portrait < 0;
     private readonly RenderResource shader;
     private readonly Sitter[] cast;
     private int portrait = -1;
@@ -59,14 +62,18 @@ internal sealed class CottageParty : IDisposable
         Appearance sword = Load("sword", finishes, out _);
         for (int i = 0; i < 2; i++) finishes[i] = FinishRow(i, 1.43f, skinned: false);
         equipment = [rifle, pistol, Load("pickaxe", finishes, out _), sword];
-        thumb = AnimationJoints.IndexOf(engine.Animation.ReadJoints(carbine).Span, "Shooting thumb");
+        support = new(engine.Animation.ReadJoints(carbine));
+        Door = new(country);
+        Material[] hardware = new Material[6];
+        for (int i = 0; i < hardware.Length; i++) hardware[i] = FinishRow(i, 0, skinned: false);
+        latch = Load("latch", hardware, out _);
         cast = [
             Dress("bruce", 1.07f, 1.64f, .34f, 1.635f),
             Dress("jelena", .28f, 1.90f, .12f, 1.559f),
             Dress("zuri", -.58f, 1.68f, -.15f, 1.491f)
         ];
-        facts = new AppearanceFact[cast.Length + equipment.Length];
-        obstacles = new CharacterObstacle[cast.Length];
+        facts = new AppearanceFact[cast.Length + equipment.Length + 2];
+        obstacles = new CharacterObstacle[cast.Length + CottageLatch.ObstacleCount];
         Place();
         country.Atmosphere.SetFieldStudy(true);
     }
@@ -147,6 +154,30 @@ internal sealed class CottageParty : IDisposable
             facts[i] = new(id, false, 0, pose, person.Look, true, RenderLayer.Scene);
             obstacles[i] = new(id, pose, new(-.22f, 0, -.15f), new(.22f, person.EyeHeight + .1f, .15f), true, Vector3.Zero, Vector3.Zero);
         }
+        Door.Place(obstacles.AsSpan(cast.Length));
+    }
+
+    internal void AtPorch(PlayerBody player)
+    {
+        kit = new();
+        portrait = -1;
+        Paused = false;
+        player.PortraitFov = null;
+        Door.Reset();
+        Door.Place(obstacles.AsSpan(cast.Length));
+        player.Place(Door.Approach, 180, onFloor: true, crouched: false);
+        player.LookAt(Door.Handle + new Vector3(-.185f, .145f, 0));
+    }
+
+    internal void Step(float delta, Vector3 feet)
+    {
+        if (!Paused) AdvanceDoor(delta, feet);
+    }
+
+    private void AdvanceDoor(float delta, Vector3 feet)
+    {
+        Door.Step(delta, feet);
+        obstacles[cast.Length] = Door.DoorObstacle();
     }
 
     private int Greet(Vector3 eyes, Vector3 forward)
@@ -169,7 +200,7 @@ internal sealed class CottageParty : IDisposable
         if (keys.Pressed(KeyboardControl.KeyI) || keys.Pressed(KeyboardControl.KeyR) || keys.Pressed(KeyboardControl.KeyX)
             || keys.Pressed(KeyboardControl.KeyZ) || aiming || player.Moving || keys.Pressed(KeyboardControl.KeyF))
             portrait = -1;
-        if (keys.Pressed(KeyboardControl.Digit0))
+        if (!Door.Active && keys.Pressed(KeyboardControl.Digit0))
         {
             portrait = portrait == cast.Length - 1 ? -1 : portrait + 1;
             Vector3 target = portrait < 0 ? Centre : facts[portrait].Transform.Translation + Vector3.UnitY * (cast[portrait].EyeHeight - .07f);
@@ -190,7 +221,31 @@ internal sealed class CottageParty : IDisposable
         if (keys.Pressed(KeyboardControl.KeyI)) kit.ToggleInspect();
         if (keys.Pressed(KeyboardControl.KeyR)) kit.ToggleSling();
         if (keys.Pressed(KeyboardControl.KeyH)) Help = !Help;
-        Transform hold = kit.Pose(delta, seconds, player.Moving, aiming);
+        if (keys.Pressed(KeyboardControl.KeyJ))
+        {
+            Paused = !Paused;
+            heldAt = seconds;
+        }
+        if (Paused && keys.Pressed(KeyboardControl.KeyN))
+        {
+            const float frame = 1f / 30;
+            AdvanceDoor(frame, player.Feet);
+            heldAt += frame;
+        }
+
+        bool use = keys.Pressed(KeyboardControl.KeyE);
+        bool ready = CarryingCarbine && !aiming;
+        int greet = -1;
+        if (Door.Active)
+        {
+            if (use || !ready || !Door.InReach(eyes, player.Forward, following: true)) Door.Cancel();
+        }
+        else if (use && !(ready && Door.Begin(eyes, player.Forward)))
+            greet = Greet(eyes, player.Forward);
+
+        // Finish withdrawing before switching equipment or taking aim.
+        Transform hold = kit.Pose(Door.Active ? 0 : delta, Paused ? heldAt : seconds, player.Moving, aiming && !Door.Active);
+        if (Door.Active) hold = SupportHand.Lower(hold, Door);
 
         for (int i = 0; i < equipment.Length; i++)
         {
@@ -198,16 +253,16 @@ internal sealed class CottageParty : IDisposable
             int slot = cast.Length + i;
             facts[slot] = new(FirstId + (ulong)slot, false, 0, hold, equipment[i], visible, RenderLayer.Viewmodel, ShadowCasting.None);
         }
+        facts[^2] = new(ChaosCottage.DoorId, false, 0, Door.Leaf, country.Cottage.FrontDoor, true, RenderLayer.Scene);
+        facts[^1] = new(ChaosCottage.DoorId + 1, false, 0, Door.Lever, latch, true, RenderLayer.Scene);
         engine.Graphics.PublishSnapshot(facts);
         hands ??= engine.Animation.CreateInstance(new(equipment[0], facts[cast.Length].ObjectId));
-        if (kit.Showing == FieldItem.Carbine && lastRoll != kit.ThumbRoll)
+        if (kit.Showing == FieldItem.Carbine)
         {
-            lastRoll = kit.ThumbRoll;
-            grip[0] = JointOverride.AddLocalRotation(thumb, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -1.66f), lastRoll);
-            engine.Animation.SetPose(new(hands, default, grip));
+            var pose = support.Pose(hold, kit.ThumbRoll, Door, eyes, player.Forward, player.ViewFov);
+            if (!pose.IsEmpty) engine.Animation.SetPose(new(hands, default, pose));
         }
-
-        Animate(keys.Pressed(KeyboardControl.KeyE) ? Greet(eyes, player.Forward) : -1, seconds);
+        Animate(greet, seconds);
     }
 
     private void Animate(int greet, double seconds)

@@ -1,0 +1,151 @@
+using System.Numerics;
+using Chaos.Voxels;
+using Rusty.Engine;
+
+namespace Chaos.Field;
+
+/// <summary>The spring latch, hinge and hand share one action timeline. Up to
+/// the click we can withdraw. After it the door has its own momentum.</summary>
+internal sealed class CottageLatch(ChaosVoxelCountry country)
+{
+    private const float Cell = ChaosCottage.VoxelSize;
+    private const float Width = ChaosCottage.DoorWidth * Cell;
+    private const float Swing = 1.47f;
+    internal const float Click = 1.24f;
+    internal const float Released = 1.57f;
+    internal const float Regrip = 2.52f;
+    internal const int ObstacleCount = 10;
+    private const float ShutAt = 4.8f;
+    private const float End = 6.1f;
+    private float spring;
+    private float retreat;
+    private float leverAtRelease;
+    internal float Time { get; private set; }
+    internal bool Active { get; private set; }
+    internal bool Returning { get; private set; }
+    internal float ReturnBlend => Smooth(0, .49f, retreat);
+    internal float Angle => Swing * Smooth(Click, 2.48f, spring) * (1 - Smooth(ShutAt, End, spring));
+    private float Press => Returning ? leverAtRelease * (1 - Smooth(0, .22f, retreat))
+        : Smooth(1.00f, Click, Time) * (1 - Smooth(1.40f, 1.80f, Time));
+    internal Transform Leaf => country.Cottage.DoorPose(country.OriginX, country.OriginZ, Angle);
+    private Vector3 Hinge => country.Cottage.HingeWorld - new Vector3(country.OriginX, 0, country.OriginZ);
+    internal Vector3 Approach => Hinge + new Vector3(.77f, 0, -.97f);
+
+    internal Transform Lever
+    {
+        get
+        {
+            Transform leaf = Leaf;
+            return new(leaf.Translation + Vector3.Transform(new Vector3(15 * Cell, 19.5f * Cell, 0), leaf.Rotation),
+                leaf.Rotation * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -.35f * Press), Vector3.One);
+        }
+    }
+
+    internal Vector3 Handle
+    {
+        get
+        {
+            Transform lever = Lever;
+            return lever.Translation + Vector3.Transform(new Vector3(0, -.123f, -.094f), lever.Rotation);
+        }
+    }
+
+    internal static float Smooth(float start, float end, float t)
+    {
+        float u = Math.Clamp((t - start) / (end - start), 0, 1);
+        return u * u * (3 - 2 * u);
+    }
+
+    internal bool InReach(Vector3 eye, Vector3 forward, bool following = false)
+    {
+        Vector3 to = Handle - eye;
+        float depth = Vector3.Dot(to, forward);
+        float distance = to.Length();
+        return eye.Z < Hinge.Z - .21f && depth > .15f &&
+            distance < (following ? 1.42f : 1.12f) &&
+            depth > (following ? .55f : .78f) * distance;
+    }
+
+    internal bool Begin(Vector3 eyes, Vector3 forward)
+    {
+        if (Active || spring != 0 || !InReach(eyes, forward)) return false;
+        Active = true;
+        Time = 0;
+        return true;
+    }
+
+    internal void Cancel()
+    {
+        if (!Active || Returning || Time >= Released) return;
+        leverAtRelease = Press;
+        Returning = true;
+    }
+
+    internal void Reset()
+    {
+        Active = Returning = false;
+        Time = spring = retreat = 0;
+    }
+
+    internal void Step(float seconds, Vector3 feet)
+    {
+        if (spring > 0)
+        {
+            // There is a latch only on the outside. Wait until the player
+            // is back on the porch and clear of the threshold.
+            bool clear = feet.Z < Hinge.Z - .55f;
+            if (spring < ShutAt || clear) spring += seconds;
+            // Reopen if the traveller steps back into the sweep as it shuts.
+            else if (spring > ShutAt) spring = Math.Max(ShutAt, spring - seconds);
+            if (spring >= End) spring = 0;
+        }
+        if (!Active) return;
+        if (Returning)
+        {
+            retreat += seconds;
+            if (retreat < .49f) return;
+        }
+        else
+        {
+            float previous = Time;
+            Time += seconds;
+            if (previous < Click && Time >= Click) spring = Time;
+            if (Time < Regrip) return;
+        }
+        Active = Returning = false;
+        Time = retreat = 0;
+    }
+
+    // Player motion uses the country's terrain session. Include the porch
+    // and threshold from the finer cottage grid in the same obstacle list.
+    internal void Place(Span<CharacterObstacle> boxes)
+    {
+        Vector3 origin = Hinge;
+        CharacterObstacle Block(ulong id, Vector3 min, Vector3 max) =>
+            new(ChaosCottage.DoorId + id, new(origin, Quaternion.Identity, Vector3.One),
+                min * Cell, max * Cell, true, Vector3.Zero, Vector3.Zero);
+        boxes[0] = DoorObstacle();
+        // Landing and the two steps down to the path.
+        boxes[1] = Block(11, new(-11, -32, -23), new(30, 0, 0));
+        boxes[2] = Block(12, new(-4, -32, -26), new(23, -2, -23));
+        boxes[3] = Block(13, new(-4, -32, -29), new(23, -4, -26));
+        // Floor and the five wall spans either side of the opening.
+        boxes[4] = Block(14, new(-40, -32, 0), new(61, -1, 75));
+        boxes[5] = Block(15, new(-45, -4, -5), new(0, 37, 0));
+        boxes[6] = Block(16, new(ChaosCottage.DoorWidth, -4, -5), new(66, 37, 0));
+        boxes[7] = Block(17, new(-45, -4, 0), new(-40, 37, 75));
+        boxes[8] = Block(18, new(61, -4, 0), new(66, 37, 75));
+        boxes[9] = Block(19, new(-45, -4, 75), new(66, 37, 80));
+    }
+
+    // CharacterObstacle expects world-aligned bounds relative to its
+    // translation. Project the width and thickness onto the two ground axes.
+    internal CharacterObstacle DoorObstacle()
+    {
+        (float sin, float cos) = MathF.SinCos(Angle);
+        const float depth = 2 * Cell;
+        return new(ChaosCottage.DoorId, new(Hinge, Quaternion.Identity, Vector3.One),
+            new(0, 0, -depth * cos), new(Width * cos + depth * sin, ChaosCottage.DoorHeight * Cell, Width * sin),
+            true, Vector3.Zero, Vector3.Zero);
+    }
+}

@@ -278,10 +278,19 @@ tube(
   [0.28, 0.22, 0.19, 0.1],
   'iron',
 );
-// Support hand and cuff.
+// Joint centres are in the same centimetre space as the stock. The palm
+// origin is inside the wood, so that it also describes the grasp on a lever.
+const rig = { bones: [{ name: 'Hold', centre: [0, 0, 0] }], weights: [] };
+function pivot(name, centre, parent = 0) {
+  return rig.bones.push({ name, centre, parent }) - 1;
+}
+const palm = pivot('Support palm', [0, -2, 18.18]);
+const cuff = pivot('Support cuff', [-4.55, -14.47, 10.6]);
+const elbow = pivot('Sleeve end', [-8, -27, 2]);
 const F = [0.1, -0.61, 0.81];
-fold(
+const sleeve = fold(
   [
+    [-12, -38, -6, 6.44, 6.44],
     [-8, -27, 2, 6.2, 6.2],
     [-6, -20, 7.4, 6.8, 6.1],
     [-5.9, -18.1, 8.4, 5.65, 5.71],
@@ -297,6 +306,13 @@ fold(
   'cloth',
   -0.36,
 );
+// Put the loose fabric on the forearm. Keep the cuff itself with the wrist.
+const sleeveEnd = pts.length;
+for (const row of sleeve) {
+  const height = row.reduce((sum, i) => sum + pts[i][1], 0) / row.length;
+  const mix = Math.min(1, Math.max(0, (-height - 14.47) / (27 - 14.47)));
+  for (const i of row) rig.weights[i] = [cuff, elbow, mix];
+}
 fold(
   [
     [-4.48, -14.3, 10.42, 5.16, 5.03],
@@ -356,34 +372,101 @@ rod([-4.8, -7.37, 12.59], [-4.84, -7.33, 12.51], 0.33, 'gold', 10);
 fold(
   [
     [-2.2, -8.97, 15.18, 3.54, 3.25],
-    [-1.9, -7.84, 15.98, 3.67, 3.8],
-    [-1.08, -6.72, 17.14, 4.03, 4.48],
-    [-0.43, -5.37, 17.84, 4.09, 4.6],
-    [-0.26, -4.37, 18.26, 3.78, 4.4],
-    [-0.22, -3.5, 18.3, 2.62, 3.98],
+    [-1.84, -7.82, 16.18, 3.57, 3.78],
+    [-1.14, -6.64, 17.44, 3.87, 4.48],
+    [-0.43, -5.35, 17.84, 3.64, 4.55],
+    [-0.21, -4.4, 18.05, 3.05, 4.45],
+    [-0.22, -3.65, 18.31, 2.36, 3.94],
   ],
   X,
   [0, -0.21, 0.97],
   'leather',
   -0.8,
 );
-for (let j = 0; j < 4; j++) {
-  const z = 14.88 + 2.2 * j,
-    h = j === 3 ? 0.2 : j === 0 ? -0.94 : 0;
-  finger(
+// Three raised welts and the tucked edge on the back of the glove.
+for (let j = 0; j < 3; j++) {
+  const z = 16.34 + 1.9 * j;
+  tube(
     [
-      [1.09, -6.45 + 0.13 * j, z - 0.56],
-      [2.68, -5.23 + 0.08 * j, z - 0.22],
-      [3.53, -3.67, z],
-      [3.47, -1.64 + h, z + 0.14],
-      [2.89, -0.22 + h, z + 0.28],
-      [2.3, 0.24 + h, z + 0.36],
+      [-1.89, -9.13, z - 1.74],
+      [-0.96, -8.33, z - 0.9],
+      [0.09, -7.69, z - 0.43],
+      [1.25, -7.02, z],
+      [2.17, -6.27, z + 0.14],
     ],
-    [1.05, 1.14, 1.11, 1.07, 1.02, 0.97],
+    [0.06, 0.16, 0.19, 0.17, 0.056],
+    'seam',
+    7,
+    0.48,
+  );
+}
+tube(
+  [
+    [-3.77, -7.64, 14.73],
+    [-3.94, -6.52, 13.91],
+    [-2.53, -5.83, 13.71],
+    [-0.57, -5.53, 13.46],
+    [1.14, -5.45, 13.99],
+  ],
+  [0.05, 0.11, 0.12, 0.11, 0.04],
+  'seam',
+  7,
+  0.12,
+);
+for (let i = sleeveEnd; i < pts.length; i++) rig.weights[i] = [palm];
+for (let j = 0; j < 4; j++) {
+  const z = 14.88 + 2.2 * j;
+  const h = [-0.92, 0.03, 0.46, 0.15][j];
+  const path = [
+    [1.09, -6.45 + 0.13 * j, z - 0.56],
+    [2.68, -5.43 + 0.12 * j, z - 0.22],
+    [3.52, -3.67, z],
+    [3.53, -1.64 + h * 0.56, z + 0.14],
+    [2.85, -0.22 + h, z + 0.28],
+    [2.19, 0.28 + h, z + 0.36],
+  ];
+  const r = j === 0 ? 0.86 : j === 3 ? 0.94 : 1;
+  const rows = finger(
+    path,
+    [1.06, 1.09, 1.0, 1.04, 0.936, 0.865].map((v) => v * r),
     'leather',
     -0.16,
   );
+  // A fine turned edge over each knuckle, weighted to the same joint as the leather.
+  const trim = pts.length;
+  tube(
+    [
+      [3.52 + 0.76 * r, -3.72, z - 0.48],
+      [3.52 + 0.94 * r, -3.63, z - 0.09],
+      [3.52 + 0.88 * r, -3.58, z + 0.31],
+    ],
+    [0.025, 0.077, 0.039],
+    'seam',
+    6,
+    0.84,
+  );
+  const base = pivot('Finger ' + j, path[1], palm);
+  const middle = pivot('Knuckle ' + j, path[3], base);
+  const tip = pivot('Tip ' + j, path[4], middle);
+  for (let i = trim; i < pts.length; i++) rig.weights[i] = [base];
+  const bends = [
+    [palm],
+    [palm],
+    [palm, base, 0.55],
+    [base],
+    [base, middle, 0.55],
+    [middle, tip, 0.4],
+    [tip],
+    [tip],
+    [tip],
+  ];
+  rows.forEach((row, n) => {
+    for (const i of row) rig.weights[i] = bends[n];
+  });
 }
+const supportThumb = pivot('Support thumb', [-3.77, -5.14, 14.78], palm);
+const thumbJoint = pivot('Thumb tip', [-3.24, -2.4, 17.15], supportThumb);
+const padStart = pts.length;
 finger(
   [
     [-3.14, -6.88, 14.64],
@@ -393,7 +476,7 @@ finger(
     [-3.1, -1.8, 18.36],
     [-2.92, -1.43, 19.77],
   ],
-  [1.84, 1.93, 1.61, 1.28, 1.17, 1.1],
+  [1.84, 1.84, 1.52, 1.19, 1.08, 1.01],
   'leather',
   0.2,
 );
@@ -417,22 +500,10 @@ tube(
     [-2.55, -0.65, 18.53],
     [-2.36, -0.6, 19.83],
   ],
-  0.098,
+  0.055,
   'seam',
   6,
   0.54,
-);
-tube(
-  [
-    [-4.5, -2.68, 17.35],
-    [-4.38, -2.09, 16.96],
-    [-4.06, -1.49, 16.73],
-    [-3.52, -1.28, 16.61],
-  ],
-  0.082,
-  'seam',
-  6,
-  -1,
 );
 for (let i = 0; i < 5; i++)
   rod(
@@ -467,6 +538,13 @@ for (let i = 0; i < 3; i++) {
     6,
     -0.77,
   );
+}
+// Stitches follow the same bend as the hide underneath them.
+for (let i = padStart; i < pts.length; i++) {
+  const [, y, z] = pts[i];
+  const bend = Math.min(1, Math.max(0, (z - 16.2) * 0.58));
+  rig.weights[i] =
+    bend > 0 ? [supportThumb, thumbJoint, bend] : [palm, supportThumb, Math.min(1, Math.max(0, (y + 6.35) * 0.55))];
 }
 // Grip hand. The thumb hooks over the stock, three fingers below the guard.
 fold(
@@ -513,7 +591,7 @@ finger(
     [2.62, -3.09, 2.84],
     [2.35, -2.81, 4.31],
   ],
-  [1.21, 1.15, 1.09, 1, 0.91],
+  [1.12, 1.06, 1, 0.92, 0.84],
   'leather',
 );
 for (let i = 0; i < 3; i++) {
@@ -529,7 +607,7 @@ for (let i = 0; i < 3; i++) {
       [-2.81, -3.29 + b, z + 0.28],
       [-2.59, -2.97 + b, z + 0.53],
     ],
-    [1.15, 1.18, 1.14, 1.12, 1.12, 1.01, 0.94],
+    [1.07, 1.09, 1.05, 1.03, 1.03, 0.93, 0.87],
     'leather',
     -0.15 * i,
   );
@@ -604,7 +682,8 @@ for (let i = 0; i < 4; i++) {
   );
 }
 
-const thumbEnd = pts.length;
+const rightThumb = pivot('Shooting thumb', [0, -2.54, -7.4]);
+for (let i = thumbStart; i < pts.length; i++) rig.weights[i] = [rightThumb];
 // A pair of scrolls on the lock and a brass wire inlay.
 for (const side of [-1, 1]) {
   tube(
@@ -633,4 +712,4 @@ for (let i = 0; i < 4; i++)
   rod([-0.78 + 0.39 * i, 0.34, -1.435], [-0.65 + 0.39 * i, 0.57, -1.435], 0.049, 'gold', 6, 0.7);
 
 await writeRamps();
-await save('carbine', { thumb: [thumbStart, thumbEnd] });
+await save('carbine', { rig });
