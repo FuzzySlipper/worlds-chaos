@@ -107,13 +107,15 @@ internal sealed class ChaosReports
     internal const string ReceiptHolder = "redgate-receipt";
 
     private readonly List<BramOrder> orders = [];
+    private readonly Func<string, bool> isAlive;
     private PendingReceipt? pendingReceipt;
     private double? decidesAt;
     private double receiptTravelSeconds;
     private long nextHappening;
 
-    internal ChaosReports(ReportsSave? saved, double startClock, double pace, BramSchedule schedule = default)
+    internal ChaosReports(ReportsSave? saved, double startClock, double pace, BramSchedule schedule = default, Func<string, bool>? isAlive = null)
     {
+        this.isAlive = isAlive ?? (_ => true);
         double travel = schedule.ReceiptTravelSeconds > 0 ? schedule.ReceiptTravelSeconds : DefaultReceiptTravelSeconds;
         double deadlineOffset = schedule.DecisionDeadlineOffsetSeconds > 0 ? schedule.DecisionDeadlineOffsetSeconds : DefaultDecisionDeadlineOffsetSeconds;
         receiptTravelSeconds = saved?.ReceiptTravelSeconds ?? (travel * pace);
@@ -172,7 +174,7 @@ internal sealed class ChaosReports
     }
 
     /// <summary>
-    /// Called at the exact arrival moment in Redgate: Maren witnesses <paramref name="unloaded"/> sacks
+    /// Called at the exact arrival moment in Redgate: if Maren is alive, she witnesses <paramref name="unloaded"/> sacks
     /// actually accepted into Redgate Granary and sends a signed receipt north to Bram.
     /// </summary>
     internal void OnUnloaded(ulong unloaded, double at, bool carterAlive)
@@ -184,10 +186,13 @@ internal sealed class ChaosReports
             At = at,
             Happening = happening,
         };
-        Learned marenLearned = Knowledge.Learns("maren", receipt, How.Saw, at);
-        Knowledge.Hears(ReceiptHolder, "maren", marenLearned.Account, How.Told, at);
         if (carterAlive)
             Knowledge.Learns("carter", receipt, How.Saw, at);
+
+        if (!isAlive("maren")) return;
+
+        Learned marenLearned = Knowledge.Learns("maren", receipt, How.Saw, at);
+        Knowledge.Hears(ReceiptHolder, "maren", marenLearned.Account, How.Told, at);
 
         pendingReceipt = new PendingReceipt(
             ArrivesAt: at + receiptTravelSeconds,
@@ -330,6 +335,8 @@ internal sealed class ChaosReports
     private void DeliverReceipt(double at)
     {
         pendingReceipt = null;
+        if (!isAlive("bram")) return;
+
         foreach (Learned written in Knowledge.Of(ReceiptHolder, at))
             Knowledge.Hears("bram", ReceiptHolder, written.Account, How.Read, at);
 
@@ -342,6 +349,7 @@ internal sealed class ChaosReports
     private void DecideAtDeadline(double at)
     {
         decidesAt = null;
+        if (!isAlive("bram")) return;
         orders.Add(MakeOrder(at, isFollowUp: false));
     }
 
@@ -349,11 +357,29 @@ internal sealed class ChaosReports
     {
         IReadOnlyList<Learned> bramKnows = Knowledge.Of("bram", at);
         Learned? sent = LatestOf(bramKnows, Dispatched);
-        ulong sentSacks = (ulong)Math.Max(0, Math.Round(sent?.Account.Much ?? ChaosGoods.WagonLoad));
-        string sentAt = sent is not null ? ChaosKnowingRules.FormatClock(sent.Account.At) : "departure";
 
         Weighed weighed = Knowledge.GoesBy("bram", ConvoyMatter, at);
         Learned? delivery = weighed.Goes?.Account.What == Delivered ? weighed.Goes : LatestOf(bramKnows, Delivered);
+
+        if (sent is null)
+        {
+            return delivery is null
+                ? new BramOrder(
+                    At: at,
+                    Action: BramAction.SendInquiry,
+                    ReplacementSacks: 0,
+                    Why: $"I have no record of what was dispatched and have heard nothing from Redgate by {ChaosKnowingRules.FormatClock(at)}; sending a rider to inquire.",
+                    IsFollowUp: isFollowUp)
+                : new BramOrder(
+                    At: at,
+                    Action: BramAction.HoldSteady,
+                    ReplacementSacks: 0,
+                    Why: $"Maren's signed receipt reports {ChaosKnowingRules.Sacks(delivery.Account.Much)} unloaded at {ChaosKnowingRules.FormatClock(delivery.Account.At)}, but I have no dispatch record to compare it against.",
+                    IsFollowUp: isFollowUp);
+        }
+
+        ulong sentSacks = (ulong)Math.Max(0, Math.Round(sent.Account.Much ?? 0));
+        string sentAt = ChaosKnowingRules.FormatClock(sent.Account.At);
 
         if (delivery is null)
         {

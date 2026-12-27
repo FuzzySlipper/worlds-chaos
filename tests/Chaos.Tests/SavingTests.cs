@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Numerics;
 using Chaos.Land;
 using Chaos.Saving;
@@ -416,6 +417,93 @@ public sealed class SavingTests
         {
             if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
         }
+    }
+
+    [Fact]
+    public void Crater_save_scales_to_100_craters_within_milliseconds()
+    {
+        using EngineTestHost host = CreateHostWithContent();
+        host.Call(engine =>
+        {
+            byte[] fullSave;
+            int totalCubesAt100;
+
+            using (ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false))
+            {
+                ChaosVoxelRing near = game.Country.NearRing;
+
+                // Warm serializer once (just like ChaosSaves.Begin does at startup).
+                _ = game.Saves.SaveManual(ChaosSaves.ByHand, "warmup");
+
+                int[] milestones = [1, 30, 100];
+                int placed = 0;
+                foreach (int target in milestones)
+                {
+                    while (placed < target)
+                    {
+                        int cx = (placed % 10) * 40;
+                        int cz = (placed / 10) * 40;
+                        List<(int X, int Y, int Z, ushort Slot)> edits = [];
+                        const int r = 12; // 1.5 m radius in 12.5 cm cubes -> ~3,797 hemisphere cubes
+                        for (int dz = -r; dz <= r; dz++)
+                        for (int dx = -r; dx <= r; dx++)
+                        for (int dy = -r; dy <= 0; dy++)
+                        {
+                            if (dx * dx + dy * dy + dz * dz <= r * r)
+                                edits.Add((cx + dx, 80 + dy, cz + dz, 0));
+                        }
+                        near.RecordEdits(edits.ToArray());
+                        placed++;
+                    }
+
+                    long t0 = Stopwatch.GetTimestamp();
+                    byte[] saveBytes = new ChaosSavedGame(
+                        ChaosSavedGame.CurrentVersion, "bench", ChaosMode.Country, "Redgate", ["bench"], 0, 1, null, null,
+                        game.Country.Save(game.Player.Feet, 0, 0, false, false, false)).ToBytes();
+                    double dirtyMs = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
+
+                    long t1 = Stopwatch.GetTimestamp();
+                    byte[] cachedBytes = new ChaosSavedGame(
+                        ChaosSavedGame.CurrentVersion, "bench", ChaosMode.Country, "Redgate", ["bench"], 0, 2, null, null,
+                        game.Country.Save(game.Player.Feet, 0, 0, false, false, false)).ToBytes();
+                    double cachedMs = Stopwatch.GetElapsedTime(t1).TotalMilliseconds;
+
+                    Assert.Equal(saveBytes.Length, cachedBytes.Length);
+                    Assert.True(cachedMs < 50, $"100-crater save took {cachedMs:F2} ms ({cachedBytes.Length / 1024.0:F1} KB)");
+
+                    Console.WriteLine(FormattableString.Invariant(
+                        $"CRATER_BENCH craters={target} cubes={near.RecordedEditCount} dirtyMs={dirtyMs:F2} cachedMs={cachedMs:F2} bytes={saveBytes.Length}"));
+                }
+
+                // Measure realistic steady-state: 1 new crater added on top of 100 existing craters.
+                {
+                    List<(int X, int Y, int Z, ushort Slot)> oneMore = [];
+                    const int r = 12;
+                    for (int dz = -r; dz <= r; dz++)
+                    for (int dx = -r; dx <= r; dx++)
+                    for (int dy = -r; dy <= 0; dy++)
+                        if (dx * dx + dy * dy + dz * dz <= r * r)
+                            oneMore.Add((440 + dx, 80 + dy, 440 + dz, 0));
+                    near.RecordEdits(oneMore.ToArray());
+
+                    long tOne = Stopwatch.GetTimestamp();
+                    fullSave = new ChaosSavedGame(
+                        ChaosSavedGame.CurrentVersion, "bench", ChaosMode.Country, "Redgate", ["bench"], 0, 3, null, null,
+                        game.Country.Save(game.Player.Feet, 0, 0, false, false, false)).ToBytes();
+                    double oneMoreMs = Stopwatch.GetElapsedTime(tOne).TotalMilliseconds;
+                    Console.WriteLine(FormattableString.Invariant(
+                        $"CRATER_BENCH craters=101(+1) cubes={near.RecordedEditCount} oneMoreMs={oneMoreMs:F2} bytes={fullSave.Length}"));
+                }
+
+                totalCubesAt100 = near.RecordedEditCount;
+            }
+
+            // Verify 101-crater round-trip restores exact cube count cleanly.
+            ChaosSavedGame? parsed = ChaosSavedGame.FromBytes(fullSave);
+            Assert.NotNull(parsed?.Country);
+            using ChaosProduct reloaded = ChaosProduct.CreateCountry(engine, includeTrees: false, saved: parsed!.Country);
+            Assert.Equal(totalCubesAt100, reloaded.Country.NearRing.RecordedEditCount);
+        });
     }
 
     private static void AdvancePlay(ChaosProduct game, double seconds)

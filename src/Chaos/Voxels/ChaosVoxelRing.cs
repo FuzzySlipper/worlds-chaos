@@ -1,5 +1,7 @@
-using Rusty.Engine;
+using System.Buffers.Binary;
 using Chaos.Land;
+using Chaos.Saving;
+using Rusty.Engine;
 
 namespace Chaos.Voxels;
 
@@ -62,6 +64,7 @@ internal sealed class ChaosVoxelRing : IDisposable
     // Guarded by editLock so background workers can read safely while the main thread records blasts.
     private readonly object editLock = new();
     private readonly Dictionary<(int X, int Y, int Z), Dictionary<(int X, int Y, int Z), ushort>> chunkEdits = [];
+    private readonly Dictionary<(int X, int Y, int Z), byte[]> packedChunkCache = [];
     private readonly Dictionary<ColumnKey, (int MinY, int MaxY)> columnEditYBounds = [];
 
     private ColumnKey centre;
@@ -262,6 +265,7 @@ internal sealed class ChaosVoxelRing : IDisposable
                 if (!chunkEdits.TryGetValue(chunkKey, out Dictionary<(int, int, int), ushort>? cells))
                     chunkEdits[chunkKey] = cells = [];
                 cells[(vx - cx * ChunkEdge, vy - cy * ChunkEdge, vz - cz * ChunkEdge)] = slot;
+                packedChunkCache.Remove(chunkKey);
 
                 ColumnKey col = new(cx, cz);
                 if (columnEditYBounds.TryGetValue(col, out (int MinY, int MaxY) bounds))
@@ -285,52 +289,72 @@ internal sealed class ChaosVoxelRing : IDisposable
         }
     }
 
-    /// <summary>Exports all recorded voxel edits as a deterministic flat array of [vx, vy, vz, slot] quads.</summary>
-    internal int[] ExportEdits()
+    /// <summary>
+    /// Exports all recorded voxel edits as per-chunk packed 4-byte records, repacking only chunks modified since the last save.
+    /// </summary>
+    internal ChunkEditsSave[] ExportChunkEdits()
     {
-        List<(int X, int Y, int Z, ushort Slot)> list = [];
         lock (editLock)
         {
-            foreach (((int cx, int cy, int cz), Dictionary<(int X, int Y, int Z), ushort> cells) in chunkEdits)
+            if (chunkEdits.Count == 0) return [];
+            ChunkEditsSave[] result = new ChunkEditsSave[chunkEdits.Count];
+            int idx = 0;
+            foreach (((int cx, int cy, int cz) key, Dictionary<(int X, int Y, int Z), ushort> cells) in chunkEdits)
             {
-                int baseX = cx * ChunkEdge;
-                int baseY = cy * ChunkEdge;
-                int baseZ = cz * ChunkEdge;
-                foreach (((int lx, int ly, int lz), ushort slot) in cells)
-                    list.Add((baseX + lx, baseY + ly, baseZ + lz, slot));
+                if (!packedChunkCache.TryGetValue(key, out byte[]? packed))
+                {
+                    packed = new byte[cells.Count * 4];
+                    int o = 0;
+                    foreach (((int lx, int ly, int lz), ushort slot) in cells)
+                    {
+                        ushort local = (ushort)((lz << 10) | (ly << 5) | lx);
+                        BinaryPrimitives.WriteUInt16LittleEndian(packed.AsSpan(o, 2), local);
+                        BinaryPrimitives.WriteUInt16LittleEndian(packed.AsSpan(o + 2, 2), slot);
+                        o += 4;
+                    }
+                    packedChunkCache[key] = packed;
+                }
+                result[idx++] = new ChunkEditsSave(key.cx, key.cy, key.cz, packed);
             }
+            return result;
         }
-        list.Sort(static (a, b) =>
-        {
-            int c = a.X.CompareTo(b.X);
-            if (c != 0) return c;
-            c = a.Y.CompareTo(b.Y);
-            return c != 0 ? c : a.Z.CompareTo(b.Z);
-        });
-        int[] packed = new int[list.Count * 4];
-        for (int i = 0; i < list.Count; i++)
-        {
-            int o = i * 4;
-            packed[o] = list[i].X;
-            packed[o + 1] = list[i].Y;
-            packed[o + 2] = list[i].Z;
-            packed[o + 3] = list[i].Slot;
-        }
-        return packed;
     }
 
-    /// <summary>Restores packed [vx, vy, vz, slot] voxel edits before chunks are generated so craters survive reloads.</summary>
-    internal void ImportEdits(ReadOnlySpan<int> packed)
+    /// <summary>Restores packed per-chunk voxel edits before chunks are generated so craters survive reloads.</summary>
+    internal void ImportChunkEdits(IReadOnlyList<ChunkEditsSave>? chunks)
     {
-        int count = packed.Length / 4;
-        if (count == 0) return;
-        (int X, int Y, int Z, ushort Slot)[] edits = new (int, int, int, ushort)[count];
-        for (int i = 0; i < count; i++)
+        if (chunks is null || chunks.Count == 0) return;
+        lock (editLock)
         {
-            int o = i * 4;
-            edits[i] = (packed[o], packed[o + 1], packed[o + 2], (ushort)packed[o + 3]);
+            foreach (ChunkEditsSave chunk in chunks)
+            {
+                byte[] packed = chunk.Packed;
+                int count = packed.Length / 4;
+                if (count == 0) continue;
+
+                (int X, int Y, int Z) key = (chunk.X, chunk.Y, chunk.Z);
+                if (!chunkEdits.TryGetValue(key, out Dictionary<(int, int, int), ushort>? cells))
+                    chunkEdits[key] = cells = new Dictionary<(int, int, int), ushort>(count);
+
+                for (int i = 0; i < count; i++)
+                {
+                    int o = i * 4;
+                    ushort local = BinaryPrimitives.ReadUInt16LittleEndian(packed.AsSpan(o, 2));
+                    ushort slot = BinaryPrimitives.ReadUInt16LittleEndian(packed.AsSpan(o + 2, 2));
+                    int lx = local & 31;
+                    int ly = (local >> 5) & 31;
+                    int lz = (local >> 10) & 31;
+                    cells[(lx, ly, lz)] = slot;
+                }
+
+                packedChunkCache[key] = [.. packed];
+                ColumnKey col = new(chunk.X, chunk.Z);
+                if (columnEditYBounds.TryGetValue(col, out (int MinY, int MaxY) bounds))
+                    columnEditYBounds[col] = (Math.Min(bounds.MinY, chunk.Y), Math.Max(bounds.MaxY, chunk.Y));
+                else
+                    columnEditYBounds[col] = (chunk.Y, chunk.Y);
+            }
         }
-        RecordEdits(edits);
     }
 
     internal ChaosVoxelRingStats ReadStats()

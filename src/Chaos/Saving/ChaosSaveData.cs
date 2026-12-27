@@ -23,6 +23,9 @@ internal sealed class ChaosSaveTuning
 /// <summary>Serializable patrol progress for one resident so patrols resume cleanly across reloads.</summary>
 internal sealed record PatrolState(string OriginName, int Index, float Wait, Spot? At = null);
 
+/// <summary>Packed per-chunk voxel edits: 4 bytes per cell (little-endian ushort local index + ushort material slot).</summary>
+internal sealed record ChunkEditsSave(int X, int Y, int Z, byte[] Packed);
+
 /// <summary>Serializable snapshot of the small-cube voxel country (seed, clock, viewer, visual settings, and blasted craters).</summary>
 internal sealed record CountrySave(
     ulong Seed,
@@ -42,7 +45,7 @@ internal sealed record CountrySave(
     bool PostEnabled,
     bool ProbesEnabled,
     bool InParty,
-    int[] Craters);
+    IReadOnlyList<ChunkEditsSave> Craters);
 
 /// <summary>One persisted save slot envelope covering whichever Chaos mode(s) the player has visited.</summary>
 internal sealed record ChaosSavedGame(
@@ -57,7 +60,7 @@ internal sealed record ChaosSavedGame(
     ChaosSave? Town,
     CountrySave? Country)
 {
-    internal const int CurrentVersion = 2;
+    internal const int CurrentVersion = 3;
 
     internal static readonly JsonSerializerOptions JsonOptions = new()
     {

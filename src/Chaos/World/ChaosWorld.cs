@@ -132,7 +132,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Uses = new Uses(Ledger, Roster, Walk.Barriers, this, Things, usablePeople) { Play = Play };
         Pointing = new Pointing(Uses, Player);
 
-        Reports = new ChaosReports(saved?.Reports, startClock, pace, bramSchedule);
+        Reports = new ChaosReports(saved?.Reports, startClock, pace, bramSchedule, IsPersonAlive);
         Convoy = new ChaosConvoy(
             Ledger, Roster, Atlas, ground, Walk, Things, Contents, goods, doorways, pace,
             saved?.Gate ?? gateTimes,
@@ -441,6 +441,15 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal static ChaosSave LoadJson(string json) =>
         JsonSerializer.Deserialize<ChaosSave>(json, JsonOptions) ?? throw new InvalidOperationException("Invalid Chaos save JSON.");
 
+    private bool IsPersonAlive(string originName) => originName switch
+    {
+        "bram" => Ledger.FateOf(People.Bram) == Fate.Alive,
+        "maren" => Ledger.FateOf(People.Maren) == Fate.Alive,
+        "mercer" => Ledger.FateOf(People.Mercer) == Fate.Alive,
+        "hale" => Ledger.FateOf(People.Hale) == Fate.Alive,
+        _ => true,
+    };
+
     private void OnPartLoaded(Part part)
     {
         foreach ((DoorSide side, DoorSide other) in ChaosMap.Links)
@@ -504,7 +513,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             if (origin.Name == "carter")
                 Reports.PlayerObservedWagon(Convoy.OnWagon, Clock.Now);
 
-            LastNotice = People.SpeakLine(origin.Name, Days, Clock.Now % (24 * 3600), Convoy.InGranary, Convoy.OnWagon, Convoy.Delivered);
+            LastNotice = People.SpeakLine(origin.Name, Days, Clock.Now % (24 * 3600), Convoy.OnWagon);
             return null;
         }));
     }

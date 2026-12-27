@@ -104,19 +104,13 @@ internal sealed class ChaosPeople : IPostRules
         _ => "crown",
     };
 
-    internal string SpeakLine(string originName, int days, double secondsOfDay, ulong granaryGrain, ulong wagonGrain, bool convoyArrived)
+    internal string SpeakLine(string originName, int days, double secondsOfDay, ulong wagonGrain)
     {
         string watch = secondsOfDay switch { < 6 * 3600 or >= 20 * 3600 => "night watch", < 12 * 3600 => "morning", < 18 * 3600 => "afternoon", _ => "evening" };
         return originName switch
         {
             "mercer" => $"Captain Mercer: \"Quiet {watch} at the west gate (day {days}). Keep clear of the wall if the garrison drills.\"",
-            "maren" => granaryGrain > 0
-                ? $"Maren: \"We have {granaryGrain} sacks of grain dry and stacked in the granary now.\""
-                : $"Maren: \"The granary bin is empty. Northbank's grain convoy is still on the road.\"",
             "hale" => $"Corporal Hale: \"Dispatches from the valley go on the desk. Captain Mercer holds the outer gate.\"",
-            "bram" => convoyArrived
-                ? $"Factor Bram: \"Our grain convoy reached Redgate. Northbank wharf is open under Guild charter.\""
-                : $"Factor Bram: \"Our wagon left with {wagonGrain} sacks for Redgate. Keep the valley road clear.\"",
             "carter" => $"Tomas the Carter: \"Hauling {wagonGrain} sacks of Northbank grain to Redgate Granary. Mind the wheels.\"",
             "escort-1" => $"Guild Escort: \"Hired to see this wagon safely through Redgate's West Gate.\"",
             _ => $"{DisplayName(originName)} nods.",

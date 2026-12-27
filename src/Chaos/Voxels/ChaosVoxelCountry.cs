@@ -142,8 +142,8 @@ internal sealed class ChaosVoxelCountry : ITimeRules, IDisposable
         grass = new ChaosGrassSystem(engine, near.Presentation, mid.Presentation);
         atmosphere = new ChaosAtmosphere(engine, near.Session, activeSeed, land.SeaLevel);
 
-        if (saved?.Craters is { Length: >= 4 } craters)
-            near.ImportEdits(craters);
+        if (saved?.Craters is { Count: > 0 } craters)
+            near.ImportChunkEdits(craters);
 
         long started = Stopwatch.GetTimestamp();
         double startX = saved?.WorldX ?? land.Redgate.X;
@@ -205,7 +205,7 @@ internal sealed class ChaosVoxelCountry : ITimeRules, IDisposable
             PostEnabled: atmosphere.PostEnabled,
             ProbesEnabled: atmosphere.ProbesEnabled,
             InParty: inParty,
-            Craters: near.ExportEdits());
+            Craters: near.ExportChunkEdits());
     }
 
     internal ChaosLand Land => land;

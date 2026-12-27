@@ -238,6 +238,39 @@ public sealed class BramKnowledgeTests
         });
     }
 
+    [Fact]
+    public void Dead_bram_does_not_issue_orders_and_dead_maren_sends_no_receipt()
+    {
+        using EngineTestHost host = EngineTestHost.Create();
+
+        // If Bram dies before his deadline, no dead factor gives orders.
+        host.Call(engine =>
+        {
+            using ChaosProduct game = new(engine);
+            ChaosWorld world = game.World;
+            CrossToNorthbank(game);
+            world.Harm.Hurt(world.People.Bram, Blow.Everything("ambush"));
+            world.Rest(1500);
+            Assert.True(world.Convoy.Delivered);
+            Assert.Empty(world.Reports.Orders);
+            Assert.Empty(world.Warned);
+        });
+
+        // If Maren dies before the convoy arrives, no receipt is sent and Bram sends an inquiry at deadline.
+        host.Call(engine =>
+        {
+            using ChaosProduct game = new(engine);
+            ChaosWorld world = game.World;
+            world.Harm.Hurt(world.People.Maren, Blow.Everything("ambush"));
+            world.Rest(1500);
+            Assert.True(world.Convoy.Delivered);
+            Assert.Null(world.Reports.PendingReceipt);
+            Assert.Single(world.Reports.Orders);
+            Assert.Equal(BramAction.SendInquiry, world.Reports.FirstOrder!.Action);
+            Assert.Empty(world.Warned);
+        });
+    }
+
     private static void CrossToNorthbank(ChaosProduct game)
     {
         ChaosWorld world = game.World;
