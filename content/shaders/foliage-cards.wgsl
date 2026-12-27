@@ -5,7 +5,7 @@
 // paper-thin slivers vanish without billboard spinning.
 //
 // material.parameters[0]: x = fade start |N·V| (e.g. 0.24), y = fade full |N·V| (e.g. 0.48),
-//                         z = texture height, w = painted atlas columns (zero for the original).
+//                         z = texture height, w = atlas width / height (zero for the original).
 
 #import rusty::types::{Surface, Caster}
 #import rusty::view::frame
@@ -65,6 +65,11 @@ fn shade(surface: Surface) -> vec4<f32> {
     // A whole spray shares one lighting normal. Keep a reflected glint on
     // its lighter marks without bleaching the entire plane at once.
     var leaves = surface;
+#ifdef GARDEN
+    // A flower opens to the sky. Passing the plane of a stem mustn't
+    // flip a whole spray from sun to shade.
+    leaves.normal = select(-leaves.normal, leaves.normal, leaves.normal.y > 0.);
+#endif
     leaves.roughness = max(.78, leaves.roughness);
     let lit = standard_shade(leaves);
     let shoulder = leaves.base.rgb * vec3<f32>(1.85, 1.63, 1.45) + .023;

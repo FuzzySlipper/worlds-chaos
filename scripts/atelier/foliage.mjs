@@ -1,4 +1,4 @@
-// Original indexed cutouts for the painted grass and tree modes. Each atlas
+// Original indexed cutouts for the meadow, trees and garden. Each atlas
 // has four equal cells, left to right. Run with node scripts/atelier/foliage.mjs.
 import sharp from 'sharp';
 import { fileURLToPath } from 'node:url';
@@ -58,6 +58,111 @@ await atlas('verge', 48, 32,
       }
     }
   });
+
+// Kitchen garden. Three upright sprays and a spread of leaves seen from
+// above. Give the tallest bloom a side view to the right and a top below.
+await atlas('garden', 64, 64, [
+  '132e2b', '1d4138', '2f553e', '496b41', '6d8546', '99a05c',
+  '531e2b', '852433', 'b53534', 'd34e37', 'f39259',
+  '7c4022', 'b46420', 'db8b26', 'efb940', 'f8da81',
+  '37314d', '51487a', '72659f', '9485bd', 'c4b9df',
+], (tile, rand, dot) => {
+  function dab(x, y, ink) {
+    if (x > 46 && x < 49) return; // gutter between the spray and the side profile
+    dot(x, y, ink);
+  }
+  // A stroke curves away from the root, widens, then breaks into a point.
+  function leaf(x, y, dx, dy, width, light) {
+    const len = Math.hypot(dx, dy);
+    const curl = rand() * 5 - 2.5;
+    for (let i = 0; i <= 30; i++) {
+      const t = i / 30;
+      const r = width * Math.sin(t * Math.PI) * (.6 + t);
+      const bend = curl * 4 * t * (1 - t);
+      for (let w = -r; w <= r; w += .65) {
+        const tone = light + (t > .28) + (w > 0) + (t > .64 && w > 0);
+        dab(x + dx * t - dy / len * (w + bend), y + dy * t + dx / len * (w + bend), tone);
+      }
+    }
+  }
+  if (tile === 3) {
+    for (let i = 0; i < 23; i++) {
+      const a = i * 2.4;
+      const r = 21 - i * .49 + rand() * 2;
+      leaf(24, 23, Math.cos(a) * r, Math.sin(a) * r, 2 + rand() * 2, (i > 11) + (rand() > .71));
+    }
+    return;
+  }
+
+  const base = 6 + tile * 5;
+  function fleck(x, y, radius, ink) {
+    for (let i = -radius; i <= radius; i++)
+      for (let j = -radius; j <= radius; j++)
+        if (i * i + j * j <= radius * radius + 1) dab(x + i, y + j, base + ink);
+  }
+  function head(x, y, radius, above) {
+    if (tile === 2) {
+      // Narrow spires, with gaps between the lower whorls.
+      if (above) {
+        fleck(x, y, 2, 1);
+        fleck(x - 1, y, 1, 3);
+      } else {
+        for (let i = 0; i < 6 + radius; i++) {
+          const side = i % 2 ? 1 : -1;
+          const u = x + side * (i > 7 ? 1 : 1.6);
+          const v = y + 7 - i * 1.4;
+          fleck(u, v, 1, i < 4 ? 1 : 2);
+          dab(u - 1, v - 1, base + (i > 7 ? 4 : 3));
+          dab(x, v, base + 1);
+        }
+      }
+      return;
+    }
+    const squash = above ? 1 : tile === 1 ? .49 : .76;
+    // Geranium florets in little knots, calendula rays around a dark eye.
+    for (let i = 0; i < 23; i++) {
+      const angle = i * 2.4;
+      const r = radius * (1 - i / 26);
+      const u = x + Math.cos(angle) * r;
+      const v = y + Math.sin(angle) * r * squash;
+      const tone = (v < y ? 2 : 0) + (rand() > .45);
+      fleck(u, v, tile === 0 && radius > 3 && i < 14 ? 2 : 1, tone);
+      if (tone > 1 && i % 2) dab(u - 1, v - 1, base + 4);
+    }
+    if (tile === 1) fleck(x, y - 1, above ? 2 : 1, 0);
+  }
+  for (let i = 0; i < 14; i++) {
+    const dx = (i % 2 ? -1 : 1) * (6 + rand() * 16);
+    leaf(24, 47, dx, -4 - rand() * 20, tile === 2 ? 1.2 : 2.8, i % 2);
+  }
+  for (const [x, y, r] of [[37, 22, 2], [11, 17, 3], [24, 10, 5]]) {
+    const stem = t => 24 + (x - 24) * t + Math.sin(t * Math.PI) * (x > 22 ? 2 : -3);
+    for (let i = 47; i >= y; i--) {
+      const u = stem((47 - i) / (47 - y));
+      dab(u, i, 1);
+      dab(u - 1, i, 3);
+    }
+    for (let i = 0; i < 5; i++) {
+      const t = .12 + i * .14;
+      const dx = (i % 2 ? -1 : 1) * (6 + rand() * 7);
+      leaf(stem(t), 47 + (y - 47) * t, dx, -1 - rand() * 7, tile === 2 ? 1 : 2.6, 1 + (i === 3));
+    }
+    if (r === 2 && tile !== 2) {
+      fleck(x, y, 2, 1);
+      fleck(x, y - 2, 1, 3);
+    } else {
+      head(x, y, r, false);
+    }
+  }
+  head(24, 56, 5, true);
+  for (let y = 10; y < 48; y++) {
+    dab(56, y, 1);
+    dab(55, y, 3);
+  }
+  for (let i = 0; i < 5; i++)
+    leaf(56, 44 - 5 * i, i % 2 ? -6 : 6, -5, tile === 2 ? 1 : 2, 1);
+  head(56, 10, 5, false);
+});
 
 // Oak ends. Each spray has a dense heart and separate stair-stepped tips.
 // Vary the edge and the holes more than the interior of each cluster.

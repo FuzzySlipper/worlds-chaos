@@ -78,8 +78,8 @@ between two masses. Walk under it and look back towards the sun.
 Watch for a whole card turning white, a flat slice cutting across the
 view or a row of highlights crawling along a branch.
 
-The [atlas source](../scripts/atelier/foliage.mjs) paints the oak sprays
-and grass fans. Change their shapes and colour steps there. Run
+The [atlas source](../scripts/atelier/foliage.mjs) paints the oak sprays,
+grass fans and garden flowers. Change their shapes and colour steps there. Run
 `npm ci --prefix scripts/atelier` and `node scripts/atelier/foliage.mjs`
 from the repository root to rebuild them.
 
@@ -133,6 +133,37 @@ across them.
 | Window | `#3E5D51` shutter, `#5E5D65` upper glass, `#D7954C` warm glass | A cool frame around the local light |
 | Paving | `#827D78` worn flag, `#625F67` slate | Whole slabs leading the eye to the steps, even after rain |
 
+## Where the wood ends and the flowers begin
+
+[![Geraniums growing over the rim of the timber box below the lit panes](art/geraniums.webp)](art/geraniums.webp)
+
+**Walk past the object and watch what separates.** The sill sticks out
+from the wall. The front board hides the soil, then you see over it.
+Give both edges real depth. A geranium stem built from the same cubes
+would be as thick as the board. Paint the stem and let its leaves cross
+the edge. Keep the dark line beneath the box.
+
+Try the same test on other props. A sign needs a thick board and a
+bracket. Paint the lettering on the board. A torn notice can lie flat
+against the wall until a corner lifts away. That corner earns a small
+cutout of its own. Check what remains if the wall comes down.
+
+[![Spikes of lavender, red geraniums and patches of calendula beside the solid pumpkins](art/kitchen-garden.webp)](art/kitchen-garden.webp)
+
+**Plant in groups.** Give lavender a tall, narrow stroke. Hold the red
+geranium heads lower and save the old gold for a few gaps. Leave earth
+between clumps. Keep the pumpkins solid enough to see one shoulder
+pass in front of the next.
+
+[Watch the turn between the beds](art/garden-turn.mp4). Follow a single
+red head as the camera passes it. The [flower cutouts](../src/Chaos/Voxels/ChaosCottageFlowers.cs)
+stay planted in the top soil cubes. A narrow side and a small top keep
+the main flower visible as the wider spray turns edge on. Both faces
+take light from the sky. A solid layer of green cubes underneath gave
+the window box a second straight rim, so the leaves meet the soil directly.
+These flowers are scenery. Something the player can pick needs its own
+interaction and persistent state.
+
 ## Review at walking height
 
 [![Rain softens the woodland behind the cottage while the window and path remain visible](art/cottage-rain.webp)](art/cottage-rain.webp)
@@ -148,6 +179,7 @@ normal-speed turn or walk with the stills.
 | View | Look for |
 | --- | --- |
 | **8** on the path | The route to the door reads through the grass. The roof stays distinct from the trees behind it. |
+| Through the garden gate | The plants stay put as you turn. Look down for a flower collapsing to a line or a leaf poking through a board. |
 | **9** with the party | The coats, faces and carbine hold attention. The turf leaves space around the feet. |
 | **Shift+T** in either view | Compare painted grass and trees with Dagger grass and hybrid trees. Let the crowns finish loading. **T** cycles trees alone. **G** cycles grass outside the party. |
 | **V** through mist and rain | The far tree line recedes. A wet stone catches light while the field keeps its colour. |
@@ -164,3 +196,7 @@ For the roof, use `chaos.view -1925 70 6 157 -8`. For the window, use
 walk to the porch and turn past the well. Watch for a bright seam that
 walks across the tower or a row of tiles that sparkles more than the
 glass. Try **L** and **E** to check the hand against the working door.
+
+See the window box at `chaos.view -1922.65 75.5 1.7 161 -14`. Start the
+garden turn at `chaos.view -1919 73.6 1.7 85 -25` and look down at the
+bed from `chaos.view -1916.7 72.9 1.7 151 -48`.

@@ -25,7 +25,7 @@ internal readonly record struct ChaosCottageReadout(
 /// paneled door &amp; flickering wrought-iron lantern, winding flagstone path, roofed wishing well,
 /// fenced kitchen garden, woodpile, barrel, and climbing ivy.
 /// </summary>
-internal sealed class ChaosCottage : IDisposable
+internal sealed partial class ChaosCottage : IDisposable
 {
     internal const float VoxelSize = 0.0625f; // 6.25 cm (16 cubes per metre; 3.125 cm half-cube relief)
     internal const int PerMetre = 16;
@@ -90,6 +90,7 @@ internal sealed class ChaosCottage : IDisposable
         CubeCanvas canvas = new(originVx, floorVy, originVz);
         BuildCottageAndYard(canvas);
         chunkCount = AdmitCanvas(canvas);
+        PlantFlowers();
         engine.VoxelScenePresentation.RefreshScene(presentation);
 
         // Create warm cottage point lights (porch lantern + window spills).
@@ -169,6 +170,8 @@ internal sealed class ChaosCottage : IDisposable
     {
         if (disposed) return;
         disposed = true;
+        foreach (uint slot in plantedSlots)
+            engine.VoxelScenePresentation.RemoveScatter(new(presentation, slot));
         for (int i = owned.Count - 1; i >= 0; i--) owned[i].Dispose();
     }
 
@@ -703,7 +706,7 @@ internal sealed class ChaosCottage : IDisposable
             }
         }
 
-        // 4. Timber window flower box overflowing with red & gold voxel blooms!
+        // 4. Leave a solid rim around the two rows of planted earth.
         if (withFlowerBox)
         {
             int bx0 = centerX - halfW + 1;
@@ -713,25 +716,8 @@ internal sealed class ChaosCottage : IDisposable
             int zMin = Math.Min(zBox1, zBox2), zMax = Math.Max(zBox1, zBox2);
             c.Box(bx0, baseY - 4, zMin, bx1 + 1, baseY, zMax + 1, ChaosCottageSlot.Timber);
             for (int x = bx0 + 1; x < bx1; x++)
-            {
-                c.Set(x, baseY - 1, wallZ + outZ * 3, ChaosCottageSlot.GardenSoil);
-                c.Set(x, baseY - 1, wallZ + outZ * 4, ChaosCottageSlot.GardenSoil);
-                float h = Hash01(x, baseY, wallZ, 107);
-                c.Set(x, baseY, wallZ + outZ * 3, h < 0.55f ? ChaosCottageSlot.IvyLeaf : ChaosCottageSlot.IvyDark);
-                c.Set(x, baseY, wallZ + outZ * 4, h < 0.45f ? ChaosCottageSlot.IvyLeaf : ChaosCottageSlot.IvyDark);
-                if (h > 0.42f)
-                {
-                    uint flower = h > 0.72f ? ChaosCottageSlot.FlowerRed : ChaosCottageSlot.FlowerGold;
-                    c.Set(x, baseY + 1, wallZ + outZ * (h > 0.6f ? 4 : 3), flower);
-                    if (h > 0.85f) c.Set(x, baseY + 2, wallZ + outZ * 4, flower);
-                }
-                // Trailing ivy tendrils dipping slightly below the box lip.
-                if (Hash01(x, 9, wallZ, 113) < 0.26f)
-                {
-                    c.Set(x, baseY - 2, wallZ + outZ * 5, ChaosCottageSlot.IvyLeaf);
-                    c.Set(x, baseY - 3, wallZ + outZ * 5, ChaosCottageSlot.IvyDark);
-                }
-            }
+            for (int d = 3; d <= 4; d++)
+                c.Set(x, baseY - 1, wallZ + outZ * d, ChaosCottageSlot.WindowBoxSoil);
         }
     }
 
@@ -1226,7 +1212,7 @@ internal sealed class ChaosCottage : IDisposable
         DrawSplitRailFence(c, xEnd, zFar, xEnd, zNear);
         DrawSplitRailFence(c, xStart, zFar, xStart, zNear - 24); // leave open garden gate gap near the house
 
-        // Three raised tilled soil beds with pumpkins, lavender, scarlet/gold blooms & leafy herbs!
+        // Three raised beds. Leave some bare earth between irregular groups of flowers.
         for (int bed = 0; bed < 3; bed++)
         {
             int bz0 = zFar + 10 + bed * 22;
@@ -1243,32 +1229,30 @@ internal sealed class ChaosCottage : IDisposable
                 else
                 {
                     int mound = 2 + (int)(Hash01(x / 3, z / 3, bed, 241) * 2f);
-                    c.Box(x, gy - 2, z, x + 1, gy + mound, z + 1, ChaosCottageSlot.GardenSoil);
+                    int top = gy + mound - 1;
+                    c.Box(x, gy - 2, z, x + 1, top + 1, z + 1, ChaosCottageSlot.GardenSoil);
+                    // The low leaves spread up to four cubes from the root.
+                    if (bed == 0 || x < xStart + 12 || x > xEnd - 12 || z < bz0 + 4 || z > bz1 - 4) continue;
+
+                    // Stagger the planting centres. Only tag the top layer, so
+                    // removing the root also removes the spray from that spot.
+                    int along = x - xStart - 9;
+                    int drift = along / 12;
+                    int across = z - bz0 - (drift % 2 == 0 ? 6 : 7);
+                    int dx = along % 12 - 5;
+                    if (dx * dx + 2 * across * across > 35) continue;
+                    uint planting = (drift + bed) % 3 == 0
+                        ? ChaosCottageSlot.CalendulaSoil
+                        : bed == 1 ? ChaosCottageSlot.LavenderSoil : ChaosCottageSlot.GeraniumSoil;
+                    c.Set(x, top, z, planting);
                 }
             }
 
-            // Plant rows along each bed.
-            for (int x = xStart + 14; x <= xEnd - 14; x += 12)
+            if (bed == 0)
             {
                 int z = (bz0 + bz1) / 2;
-                int y = GroundLocalY(x, z) + 3;
-                switch (bed)
-                {
-                    case 0:
-                        // Ribbed orange pumpkins with tiny green stems!
-                        BuildPumpkin(c, x, y, z, radius: 3);
-                        break;
-                    case 1:
-                        // Lush cottage lavender & gold marigold tufts.
-                        BuildFlowerTuft(c, x, y, z, ChaosCottageSlot.FlowerLavender, (uint)(x * 7 + bed));
-                        BuildFlowerTuft(c, x + 5, y, z + 2, ChaosCottageSlot.FlowerGold, (uint)(x * 13 + bed));
-                        break;
-                    default:
-                        // Scarlet geraniums & bushy green herbs.
-                        BuildFlowerTuft(c, x, y, z, ChaosCottageSlot.FlowerRed, (uint)(x * 11 + bed));
-                        BuildFlowerTuft(c, x + 4, y, z - 2, ChaosCottageSlot.FlowerGold, (uint)(x * 17 + bed));
-                        break;
-                }
+                for (int x = xStart + 14; x <= xEnd - 14; x += 12)
+                    BuildPumpkin(c, x, GroundLocalY(x, z) + 3, z, radius: 3);
             }
         }
     }
@@ -1316,20 +1300,6 @@ internal sealed class ChaosCottage : IDisposable
         }
         c.Set(cx, y + radius + 2, cz, ChaosCottageSlot.IvyDark);
         c.Set(cx + 1, y + radius + 2, cz, ChaosCottageSlot.IvyLeaf);
-    }
-
-    private static void BuildFlowerTuft(CubeCanvas c, int cx, int y, int cz, uint flowerSlot, uint seed)
-    {
-        for (int dz = -3; dz <= 3; dz++)
-        for (int dx = -3; dx <= 3; dx++)
-        {
-            if (dx * dx + dz * dz > 10) continue;
-            float h = Hash01(dx + 10, dz + 10, (int)seed, 263);
-            if (h < 0.35f) continue;
-            int tall = 2 + (int)(h * 4f);
-            for (int dy = 0; dy < tall; dy++)
-                c.Set(cx + dx, y + dy, cz + dz, dy < tall - 1 ? ChaosCottageSlot.IvyLeaf : flowerSlot);
-        }
     }
 
     private void BuildFirewoodAndBarrel(CubeCanvas c, int wallX, int wallZ)

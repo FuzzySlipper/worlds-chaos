@@ -30,14 +30,15 @@ internal static class ChaosCottageSlot
     internal const uint GardenSoil = 22;
     internal const uint IvyLeaf = 23;
     internal const uint IvyDark = 24;
-    internal const uint FlowerRed = 25;
-    internal const uint FlowerGold = 26;
-    internal const uint FlowerLavender = 27;
+    internal const uint GeraniumSoil = 25;
+    internal const uint CalendulaSoil = 26;
+    internal const uint LavenderSoil = 27;
     internal const uint Pumpkin = 28;
     internal const uint HearthFire = 29;
     internal const uint Firewood = 30;
     internal const uint UpperGlass = 31;
     internal const uint SlateFlag = 32;
+    internal const uint WindowBoxSoil = 33;
 }
 
 /// <summary>
@@ -541,33 +542,6 @@ internal sealed class ChaosCottagePalette : IDisposable
             Lean = (0x143022, 0x6E9C48),
             Grime = (0x08140A, 0.80f),
         },
-        [ChaosCottageSlot.FlowerRed] = new(0xC83C34)
-        {
-            Roughness = 0.92f,
-            Tones = (0.28f, 0.08f, 0.12f),
-            Patch = new(1, 1),
-            Stretch = 12,
-            Lean = (0x7E1C26, 0xF28466),
-            Grime = (0x3A1014, 0.46f),
-        },
-        [ChaosCottageSlot.FlowerGold] = new(0xDCAC30)
-        {
-            Roughness = 0.92f,
-            Tones = (0.26f, 0.08f, 0.12f),
-            Patch = new(1, 1),
-            Stretch = 12,
-            Lean = (0xA87218, 0xF4E684),
-            Grime = (0x44300E, 0.42f),
-        },
-        [ChaosCottageSlot.FlowerLavender] = new(0x8268C2)
-        {
-            Roughness = 0.92f,
-            Tones = (0.26f, 0.08f, 0.12f),
-            Patch = new(1, 1),
-            Stretch = 12,
-            Lean = (0x4C3C88, 0xC2B2EE),
-            Grime = (0x261C46, 0.44f),
-        },
         [ChaosCottageSlot.Pumpkin] = new(0xD46820)
         {
             Roughness = 0.88f,
@@ -673,6 +647,14 @@ internal sealed class ChaosCottagePalette : IDisposable
             }
 
             bindings.Add(new VoxelSceneMaterialBinding(slot, material));
+            if (slot == ChaosCottageSlot.GardenSoil)
+            {
+                // One earth material. The planting plan lives on the exposed soil cubes.
+                bindings.Add(new(ChaosCottageSlot.GeraniumSoil, material));
+                bindings.Add(new(ChaosCottageSlot.CalendulaSoil, material));
+                bindings.Add(new(ChaosCottageSlot.LavenderSoil, material));
+                bindings.Add(new(ChaosCottageSlot.WindowBoxSoil, material));
+            }
         }
 
         Bindings = [.. bindings];
