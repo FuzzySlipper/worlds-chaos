@@ -176,6 +176,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     internal PistolWhip? Whip => party?.Whip;
     internal Fists? Fists => party?.Fists;
     internal SpellCast? Spell => party?.Spell;
+    internal HandAction? HandAction => party?.Action;
+    internal PracticeBall? PracticeBall => party?.Ball;
     internal float Guard => party?.Guard ?? 0;
     internal Sabre? Sabre => party?.Sabre;
     internal PickaxeSwing? Pick => party?.Pick;
@@ -521,7 +523,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return Inspect();
     }
 
-    [DebugCommand("chaos.goto", Description = "Jumps to a named country site (redgate, northbank, millford, stonebridge, ashvale, highwatch, range, coast, cottage, party, latch, reload, carbine, sword, pickaxe, flint-pistol, flint-rifle, fists, spell).")]
+    [DebugCommand("chaos.goto", Description = "Jumps to a named country site (redgate, northbank, millford, stonebridge, ashvale, highwatch, range, coast, cottage, party, latch, reload, carbine, sword, pickaxe, flint-pistol, flint-rifle, fists, spell, hands).")]
     public string GoTo(string siteName)
     {
         if (siteName.Equals("range", StringComparison.OrdinalIgnoreCase))
@@ -538,6 +540,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             "sword" => FieldStudy.Sword,
             "fists" or "unarmed" => FieldStudy.Fists,
             "spell" => FieldStudy.Spell,
+            "hands" => FieldStudy.Hands,
             "pickaxe" => FieldStudy.Pickaxe,
             "flint-pistol" => FieldStudy.FlintPistol,
             "flint-rifle" => FieldStudy.FlintRifle,
@@ -576,7 +579,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 return Inspect();
             }
         }
-        return $"Unknown site '{siteName}'. Sites: {string.Join(", ", country.Land.Sites.Select(s => s.Name))}, Range, Coast, Cottage, Party, Latch, Reload, Carbine, Sword, Pickaxe, Flint-pistol, Flint-rifle, Fists, Spell.";
+        return $"Unknown site '{siteName}'. Sites: {string.Join(", ", country.Land.Sites.Select(s => s.Name))}, Range, Coast, Cottage, Party, Latch, Reload, Carbine, Sword, Pickaxe, Flint-pistol, Flint-rifle, Fists, Spell, Hands.";
     }
 
     [DebugCommand("chaos.cottage", Description = "Reports the wilderness cottage world position, chunk count, voxels, and half-cube relief materials.")]
@@ -1000,8 +1003,13 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (keys.Pressed(KeyboardControl.Digit5) && sites.Count > 4) { JumpToSite(sites[4]); hudDirty = true; }
         if (keys.Pressed(KeyboardControl.Digit6) && sites.Count > 5) { JumpToSite(sites[5]); hudDirty = true; }
         if (keys.Pressed(KeyboardControl.Digit7)) { JumpToSite(country.CoastSite, country.CoastYawDegrees); hudDirty = true; }
-        if (keys.Pressed(KeyboardControl.Digit8)) { JumpToSite(country.CottageSite, country.CottageYawDegrees); hudDirty = true; }
         bool shift = keys.Held(KeyboardControl.ShiftLeft) || keys.Held(KeyboardControl.ShiftRight);
+        if (keys.Pressed(KeyboardControl.Digit8))
+        {
+            if (shift) VisitStudy(FieldStudy.Hands);
+            else JumpToSite(country.CottageSite, country.CottageYawDegrees);
+            hudDirty = true;
+        }
         if (keys.Pressed(KeyboardControl.Digit9))
         {
             if (shift) VisitStudy(FieldStudy.Spell);
@@ -1139,6 +1147,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     {
         player.MoveOrigin(delta);
         party?.Effects.Shift(delta);
+        party?.Ball.Shift(delta);
         countryArms?.ShiftOrigin(delta);
         if (party is null) country!.Cottage.ShowClosedDoor(country.OriginX, country.OriginZ);
         else party.Place();
@@ -1153,7 +1162,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         {
             bool porch = party.Door.Active || Vector3.Distance(player.Feet, party.Door.Approach) < 2;
             string blade = party.Bayonet.Mounted ? "MMB / Enter thrust   ·   O remove bayonet" : "MMB / Enter bash   ·   O fix bayonet";
-            string help = !party.Help ? "" : party.Selected == FieldItem.Spell
+            string help = !party.Help ? "" : party.Selected == FieldItem.Hands
+                ? $"{(party.Action.Left ? "Left" : "Right")} hand   ·   O switch   ·   LMB / E / U use   ·   MMB / Enter throw   ·   Hold RMB / Q to aim, release to throw   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   H tips"
+                : party.Selected == FieldItem.Spell
                 ? $"Spell · {party.Spell.Hands}   ·   O change hands   ·   LMB / U quick   ·   MMB / Enter long   ·   Hold RMB / Q channel   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   Z / X cycle   ·   H tips"
                 : party.Selected == FieldItem.Fists
                 ? $"Fists   ·   LMB / U jab and cross   ·   MMB / Enter hook   ·   RMB / Q / G guard   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips"

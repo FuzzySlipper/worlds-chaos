@@ -4,7 +4,7 @@ using Rusty.Engine;
 namespace Chaos.Field;
 
 /// <summary>Matches the equipment slots in CottageParty.</summary>
-internal enum FieldItem { Carbine, Pistol, Pickaxe, FlintPistol, FlintRifle, Sword, Fists, Spell }
+internal enum FieldItem { Carbine, Pistol, Pickaxe, FlintPistol, FlintRifle, Sword, Fists, Spell, Hands }
 
 /// <summary>Camera-space holds. Positions are in metres, turns in radians
 /// (pitch, yaw, roll). Each model carries its own fitted glove and cuff.</summary>
@@ -17,7 +17,7 @@ internal sealed class FieldKit(FieldItem initial = FieldItem.Carbine)
 
     // Keep the sabre and revolver one step either side of the carbine.
     private static readonly FieldItem[] Order = [FieldItem.Carbine, FieldItem.Pistol, FieldItem.Pickaxe,
-        FieldItem.FlintPistol, FieldItem.FlintRifle, FieldItem.Spell, FieldItem.Fists, FieldItem.Sword];
+        FieldItem.FlintPistol, FieldItem.FlintRifle, FieldItem.Spell, FieldItem.Hands, FieldItem.Fists, FieldItem.Sword];
 
     private static readonly Poses[] Holds =
     [
@@ -51,7 +51,10 @@ internal sealed class FieldKit(FieldItem initial = FieldItem.Carbine)
             new(Vector3.Zero, new(.056f, 0, 0)), .57f),
         new Poses(new(Vector3.Zero, Vector3.Zero),
             new(new(0, .034f, .043f), new(.061f, -.04f, .055f)),
-            new(Vector3.Zero, new(.025f, 0, 0)), .62f)
+            new(Vector3.Zero, new(.025f, 0, 0)), .62f),
+        new Poses(new(Vector3.Zero, Vector3.Zero),
+            new(new(0, .242f, -.024f), new(.045f, 0, 0)),
+            new(Vector3.Zero, Vector3.Zero), .43f)
     ];
 
     private float inspect, aim, down, walk, stride, cover;

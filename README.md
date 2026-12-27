@@ -41,8 +41,11 @@ Early playable slice on pinned Rusty Worlds (`0.1.70-dev`) and Rusty Engine rele
   doors, signposts, levers, wagons, and speak).
 - **[Cottage party](docs/cottage-party.md)** — press `9` for
   three animated figures in painted uniforms. Use `X` and `Z` to cycle through
-  six weapons, fists and casting gloves, `I` to inspect, `0` for portraits
+  six weapons, fists, casting gloves and a free hand, `I` to inspect, `0` for portraits
   and `8` for the empty path. See the illustrated [art direction guide](docs/art-direction.md).
+  Press `Shift+8` for [use and throw](docs/cottage-party.md#try-use-and-throw).
+  Use `O` to switch hands, `E` to reach and `Enter` to throw.
+  Hold `Q` to aim and release it to throw.
   Press `Shift+9` for [spellcasting](docs/cottage-party.md#try-spellcasting).
   Use `O` to choose both hands, left or right. Left-click for a quick cast,
   middle-click for a longer cast or hold right-click to channel.

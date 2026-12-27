@@ -11,21 +11,22 @@ material and motion choices. For gameplay wiring, see
 | --- | --- |
 | Mouse, WASD | Move around the figures. Walk up to see the paint on the coat and cuffs. |
 | 0 | Frame Bruce, Jelena, Zuri, then the group. Walking also exits the portrait lens. |
-| E | Greet a person, or operate the latch while carrying the carbine. Press again to withdraw. |
+| E | Reach with a free hand, greet a person or operate the latch with the carbine. Press again to leave the latch. |
 | L | Go straight to the porch and reset the latch. |
 | Shift+L | Raise both fists by the well. |
+| Shift+8 | Use or throw with either hand. |
 | Shift+9 | Equip the casting gloves by the well. |
 | Hold G | Guard with a weapon or both fists. Outside the study G cycles grass. |
 | Y | Equip the carbine by the well and clear the study's powder smoke. |
 | Shift+K / Shift+Y | Equip the flintlock pistol or rifle by the well. |
-| O | Change casting hands or fix or remove the bayonet on a rifle. |
-| Middle click or Enter | Long cast, hook, sabre or bayonet thrust, buttstock bash or pistol whip. |
-| Left click or U | Quick cast, jab or cross, fire the drawn gun, cut with the sabre or swing the pickaxe. Hold to repeat pickaxe swings. |
+| O | Switch the free hand, change casting hands or toggle a rifle bayonet. |
+| Middle click or Enter | Throw, long cast, hook, sabre or bayonet thrust, buttstock bash or pistol whip. |
+| Left click or U | Reach, quick cast, jab or cross, fire the drawn gun, cut with the sabre or swing the pickaxe. Hold to repeat pickaxe swings. |
 | K | Equip the revolver by the well. With the revolver drawn, reload or interrupt the reload. |
 | J / N | Pause or resume the hand and weapon animation. Advance the paused action by 1/30 second. |
-| X / Z | Cycle through the carbine, revolver, pickaxe, flintlock pistol, flintlock rifle, casting gloves, fists and sabre. |
+| X / Z | Cycle through the carbine, revolver, pickaxe, flintlock pistol, flintlock rifle, casting gloves, free hand, fists and sabre. |
 | I | Turn the item to inspect it. Cycle while inspecting to compare details. |
-| Hold right mouse or Q | Channel a spell, sight a gun, brace the pick, or guard with the sabre or both fists. |
+| Hold right mouse or Q | Aim a throw, channel a spell, sight a gun, brace the pick, or guard with the sabre or both fists. |
 | R | Stow or draw the selected item. |
 | V | Cycle fine weather, mist, rain and storm. |
 | T | Compare cube and hybrid sprite trees. |
@@ -37,6 +38,33 @@ This is a visual study. The figures have collision, an idle pose, blinking and
 a greeting. They have no jobs or combat behaviour. The sleeves and skirt use
 bone weights fitted for these poses. Check new poses at the elbow, hem and
 shoulder before using them.
+
+## Try use and throw
+
+Press **Shift+8** or run `chaos.goto hands`. The hand starts below the
+frame. Tap **O** between actions to switch sides.
+
+- **E**, left click or **U** reaches towards the centre of the view. The
+  fingers close at 0.30 s, turn and pull slightly, then release. The hand
+  returns below the frame by 0.84 s.
+- Middle click or **Enter** throws a stitched practice ball. The hand draws
+  it up, snaps forward and releases at 19/30 s. Recovery ends at 1.17 s.
+- Hold right mouse or **Q** to stay at the 0.50 s wind-up. Aim and release
+  to finish the throw. Stow with **R** or switch items before committing
+  to lower the ball instead. **J** pauses the hand and flight together.
+
+[HandAction](../src/Chaos/Field/HandAction.cs) shares the [open glove](../src/Chaos/Field/OpenGlove.cs)
+with casting. The round grip fits a 32 mm radius. Keep an object at
+`Prop(hold)` while `ShowProp` is true. On the release step the same method
+samples the exact release pose, even if the wrist has moved beyond it.
+[PracticeBall](../src/Chaos/Field/PracticeBall.cs) changes from the hand
+lens to the scene lens, then follows a spinning arc in world space.
+
+These are visual studies. A gameplay interaction can use the crossing of
+`HandAction.Contact` to time the grasp. For a throwable, replace the
+practice flight with one world launch at `Releasing` and acknowledge it
+with `Presented()`. The preview ball has no inventory, impact or damage
+effects. The porch latch keeps its own handle-specific motion.
 
 ## Try spellcasting
 
@@ -420,6 +448,7 @@ node scripts/atelier/pickaxe.mjs
 node scripts/atelier/sword.mjs
 node scripts/atelier/fists.mjs
 node scripts/atelier/casting.mjs
+node scripts/atelier/practice-ball.mjs
 node scripts/atelier/cast.mjs "$STUDIO"
 ```
 

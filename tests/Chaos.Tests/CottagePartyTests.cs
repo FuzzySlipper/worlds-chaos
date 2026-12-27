@@ -38,7 +38,7 @@ public sealed class CottagePartyTests
         FieldKit kit = new();
         kit.ToggleInspect();
         kit.Pose(1, 0, false, false);
-        foreach (FieldItem next in new[] { FieldItem.Pistol, FieldItem.Pickaxe, FieldItem.FlintPistol, FieldItem.FlintRifle, FieldItem.Spell, FieldItem.Fists, FieldItem.Sword, FieldItem.Carbine })
+        foreach (FieldItem next in new[] { FieldItem.Pistol, FieldItem.Pickaxe, FieldItem.FlintPistol, FieldItem.FlintRifle, FieldItem.Spell, FieldItem.Hands, FieldItem.Fists, FieldItem.Sword, FieldItem.Carbine })
         {
             FieldItem old = kit.Showing;
             kit.Cycle(1);
@@ -159,6 +159,177 @@ public sealed class CottagePartyTests
             Press(KeyboardControl.KeyU);
             Assert.False(fists.Active);
         });
+    }
+
+    [Fact]
+    public void Hand_actions_pause_hold_release_and_cancel_without_using_ammo()
+    {
+        using EngineTestHost host = AtCottage();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            game.Start();
+            game.GoTo("hands");
+            HandAction hand = game.HandAction!;
+            PracticeBall ball = game.PracticeBall!;
+            var before = game.World.Armory.Save();
+            ulong tick = 0;
+            void Press(KeyboardControl key) => UpdateStudy(game, ref tick, key);
+            void Aim(InputEdge edge)
+            {
+                var facts = new ProductUpdateFacts(ProductLifecycleState.Running, 1, 1, 0, tick++, 60, 1, 0, 1.0 / 60);
+                game.Update(new ProductUpdate(facts, [
+                    new ProductInputEvent { Kind = InputEventKind.Key, Keyboard = KeyboardControl.KeyQ, Edge = edge }
+                ]));
+            }
+            void Run(int frames)
+            {
+                for (int i = 0; i < frames; i++) game.Step(default, 1f / 60);
+                tick += (ulong)frames;
+                Press(KeyboardControl.None);
+            }
+
+            Press(KeyboardControl.KeyE);
+            Press(KeyboardControl.Enter);
+            Assert.True(hand.Active && hand.Motion == HandMotion.Use && !hand.Carrying);
+            Run(54);
+            Press(KeyboardControl.KeyO);
+            Aim(InputEdge.Pressed);
+            Run(66);
+            Assert.True(hand.Left && hand.Carrying && !ball.Flying);
+            Assert.Equal(HandAction.Ready, hand.Time);
+            Press(KeyboardControl.KeyR);
+            Run(22);
+            Assert.False(hand.Active || ball.Flying);
+            Aim(InputEdge.Released);
+            Press(KeyboardControl.KeyR);
+            for (int i = 0; i < 38; i++) Press(KeyboardControl.None);
+            Aim(InputEdge.Pressed);
+            Run(42);
+            Aim(InputEdge.Released);
+            Run(10);
+            Assert.True(ball.Flying && !hand.Carrying);
+            Press(KeyboardControl.KeyJ);
+            Transform paused = ball.Pose();
+            Run(12);
+            Assert.Equal(paused, ball.Pose());
+            Press(KeyboardControl.KeyN);
+            Assert.NotEqual(paused, ball.Pose());
+            Press(KeyboardControl.KeyJ);
+            Run(60);
+            Assert.False(ball.Flying);
+            Press(KeyboardControl.Enter);
+            Run(46);
+            Assert.True(ball.Flying);
+            Press(KeyboardControl.KeyY);
+            Assert.False(hand.Active || ball.Flying);
+            Assert.Equal(before, game.World.Armory.Save());
+        });
+    }
+
+    [Fact]
+    public void Hand_action_grip_follows_either_palm_and_hands_off_once_even_across_a_long_step()
+    {
+        using EngineTestHost host = AtCottage();
+        host.Call(engine =>
+        {
+            using ContentReference source = engine.Content.OpenReference(new("atelier/casting.glb"));
+            using RenderResource model = engine.Animation.OpenAnimatedMeshFromContent(new(source));
+            using Appearance look = engine.Animation.CreateAnimatedMeshAppearance(new(model));
+            using AnimationInstance instance = engine.Animation.CreateInstance(new(look, 1));
+            var rig = engine.Animation.ReadJoints(model);
+            int Joint(string name) => (int)AnimationJoints.IndexOf(rig.Span, name);
+            Transform origin = new(Vector3.Zero, Quaternion.Identity, Vector3.One);
+            HandAction hand = new(rig);
+            FieldKit kit = new(FieldItem.Hands);
+            kit.ToggleInspect();
+            Transform inspect = kit.Pose(1, .3, false, false);
+            Transform[] Sample()
+            {
+                engine.Animation.SetPose(new(instance, default, hand.Pose(origin)));
+                return engine.Animation.SampleJointPose(AnimationPoseSampleRequest.OfClip(instance, "", 0, origin))
+                    .ToArray().Select(j => j.World).ToArray();
+            }
+            foreach (string side in new[] { "Right", "Left" })
+            {
+                var rest = Sample();
+                hand.Begin(HandMotion.Use);
+                Assert.Equal(inspect, hand.Hold(inspect));
+                hand.Swap();
+                Assert.Equal(side == "Left", hand.Left);
+                hand.Step(HandAction.Contact, false);
+                var use = Sample();
+                int palm = Joint(side + " palm");
+                Vector3 socket = new(hand.Left ? .0475f : -.0475f, .0017f, -.0845f);
+                Vector3 centre = use[palm].Translation + Vector3.Transform(socket, use[palm].Rotation);
+                Assert.True(centre.Z < -.54f && new Vector2(centre.X, centre.Y).Length() < .025f);
+                Assert.True(Vector3.Distance(centre, hand.Prop(hand.Hold(inspect)).Translation) < .0001f);
+                Assert.Equal(0, use[Joint(hand.Left ? "Right palm" : "Left palm")].Scale.X);
+                Assert.Equal(0, use[Joint("Spark 0")].Scale.X);
+                Assert.False(hand.Carrying || hand.Releasing);
+                hand.Step(1, false);
+                Assert.Equal(rest, Sample());
+
+                hand.Begin(HandMotion.Throw, hold: true);
+                Assert.False(hand.ShowProp);
+                Assert.Equal(inspect, hand.Hold(inspect));
+                hand.Step(2, true);
+                Assert.True(hand.ShowProp && !hand.Releasing);
+                Assert.Equal(HandAction.Ready, hand.Time);
+                var raised = Sample();
+                Transform prop = hand.Prop(origin);
+                Assert.True(Vector3.Distance(prop.Translation,
+                    raised[palm].Translation + Vector3.Transform(socket, raised[palm].Rotation)) < .0001f);
+                for (int i = 0; i < 4; i++)
+                    Assert.InRange(Vector3.Distance(raised[Joint(side + $" tip {i}")].Translation, prop.Translation), .035f, .049f);
+                hand.Step(HandAction.Release - hand.Time, false);
+                Assert.True(hand.Releasing && !hand.Carrying);
+                Transform release = hand.Prop(origin);
+                hand.Presented();
+                hand.Step(1, false);
+                Assert.False(hand.Active || hand.Releasing);
+                Assert.Equal(inspect, hand.Hold(inspect));
+                Assert.Equal(rest, Sample());
+                hand.Begin(HandMotion.Throw);
+                hand.Step(HandAction.Release + .13f, false);
+                Assert.True(hand.Releasing);
+                Assert.Equal(release, hand.Prop(origin));
+                hand.Presented();
+                hand.Step(1, false);
+                hand.Swap();
+            }
+        });
+    }
+
+    [Fact]
+    public void Hand_action_launch_preserves_the_camera_projection_then_falls_and_rebases_in_world_space()
+    {
+        Vector3 eyes = new(4, 1.7f, -3);
+        Vector3 forward = Vector3.Normalize(new Vector3(.6f, .21f, -.35f));
+        Vector3 right = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitY));
+        Vector3 up = Vector3.Cross(right, forward);
+        Transform grip = new(new(.08f, .05f, -.54f), Quaternion.Identity, Vector3.One);
+        foreach (float fov in new[] { 70f, 93f })
+        {
+            PracticeBall ball = new();
+            ball.Launch(grip, eyes, forward, fov, 0);
+            Transform start = ball.Pose();
+            Vector3 d = start.Translation - eyes;
+            Vector2 scene = new(Vector3.Dot(d, right), Vector3.Dot(d, up));
+            scene /= Vector3.Dot(d, forward) * MathF.Tan(fov * MathF.PI / 360);
+            float lens = MathF.Tan(FieldKit.VerticalFieldOfView * MathF.PI / 360);
+            Assert.True(Vector2.Distance(scene, new Vector2(.08f, .05f) / (.54f * lens)) < .0001f);
+            Assert.Equal(1 / lens, start.Scale.X / MathF.Tan(fov * MathF.PI / 360), .0001f);
+            ball.Step(.1f);
+            Vector3 a = ball.Pose().Translation;
+            ball.Step(.1f);
+            Vector3 b = ball.Pose().Translation;
+            Assert.True(Vector3.Dot(a - start.Translation, forward) > .8f);
+            Assert.Equal(-.0981f, b.Y - 2 * a.Y + start.Translation.Y, .0001f);
+            Vector3 shift = new(64, 0, -64);
+            ball.Shift(shift);
+            Assert.True(Vector3.Distance(b + shift, ball.Pose().Translation) < .0001f);
+        }
     }
 
     [Fact]
