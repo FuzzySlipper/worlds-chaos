@@ -282,7 +282,7 @@ internal sealed class CottageParty : IDisposable
         // Keep both hands on their current contacts until the action finishes.
         bool busy = Door.Active || Reload.Active || Shot.Active;
         Transform carry = kit.Pose(busy ? 0 : delta, Paused ? heldAt : seconds, player.Moving, aiming && !busy);
-        Transform hold = Shot.Active ? Shot.Recoil(carry, kit.ThumbRoll) : carry;
+        Transform hold = Shot.Active ? Shot.Hold(carry, kit.ThumbRoll) : carry;
         if (Door.Active) hold = SupportHand.Lower(hold, Door);
         if (Reload.Active) hold = Reload.Hold(hold);
 
@@ -297,7 +297,7 @@ internal sealed class CottageParty : IDisposable
         facts[^1] = new(ChaosCottage.DoorId + 1, false, 0, Door.Lever, latch, true, RenderLayer.Scene);
         engine.Graphics.PublishSnapshot(facts);
         hands ??= engine.Animation.CreateInstance(new(equipment[0], facts[cast.Length].ObjectId));
-        Shot.Present(hands, carry, eyes, player.Forward, player.ViewFov, player.Feet.Y, seconds);
+        Shot.Present(hands, carry, hold, eyes, player, seconds);
         if (kit.Showing == FieldItem.Carbine)
         {
             var pose = support.Pose(hold, kit.ThumbRoll, Door, eyes, player.Forward, player.ViewFov, Shot);

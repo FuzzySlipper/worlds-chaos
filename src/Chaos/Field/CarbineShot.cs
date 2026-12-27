@@ -1,4 +1,5 @@
 using System.Numerics;
+using Chaos.Player;
 using Rusty.Engine;
 using static Chaos.Field.FieldKit;
 
@@ -9,14 +10,16 @@ namespace Chaos.Field;
 internal sealed class CarbineShot : IDisposable
 {
     internal const float Strike = .095f;
-    internal const float Duration = .82f;
+    internal const float Duration = CarbineReload.Ready;
+    internal const int JointCount = 4 + CarbineReload.Parts + SupportGlove.Count;
     private const float FlashSeconds = .105f;
-    private static readonly Vector3 PinTop = new(-.0233f, .0197f, -.05f);
-    private static readonly Vector3 Muzzle = new(0, 0, -.5642f);
+    internal static readonly Vector3 PinTop = new(-.0233f, .0197f, -.05f);
+    internal static readonly Vector3 Muzzle = new(0, 0, -.5642f);
+    private readonly CarbineReload reload;
     private readonly IEngineContext engine;
     private readonly uint hammer, pin, trigger, index;
     private readonly Light light;
-    private Vector3 lamp, flashDirection;
+    private Vector3 lamp;
     private double litUntil;
     private ulong seed;
     private bool discharge;
@@ -24,6 +27,7 @@ internal sealed class CarbineShot : IDisposable
     internal CarbineShot(IEngineContext engine, ReadOnlyMemory<AnimationJointInfo> rig)
     {
         this.engine = engine;
+        reload = new(rig);
         uint Joint(string name) => AnimationJoints.IndexOf(rig.Span, name);
         hammer = Joint("Hammer");
         pin = Joint("Firing pin");
@@ -54,19 +58,21 @@ internal sealed class CarbineShot : IDisposable
         if (Time >= Duration) Active = false;
     }
 
-    internal void Pose(Span<JointOverride> joints)
+    internal void Pose(Span<JointOverride> joints, SupportGlove glove, Transform hold)
     {
         float t = Time;
         float pull = Smooth(0, .065f, t) * (1 - Smooth(.22f, .38f, t));
         float fall = Smooth(.027f, Strike, t) * (1 - Smooth(.36f, .65f, t));
         float press = Smooth(.081f, Strike, t) * (1 - Smooth(.145f, .21f, t));
-        // The hammer rebounds off the pin, then catches with a small overshoot.
-        float catchBack = Smooth(.55f, .65f, t) * (1 - Smooth(.65f, .715f, t));
+        // Leave the hammer partway back until the new cap is in place.
+        float halfCock = Smooth(.36f, .59f, t) - Smooth(6.63f, 6.92f, t);
+        float catchBack = Smooth(6.81f, 6.94f, t) - Smooth(6.94f, 7.02f, t);
         joints[0] = JointOverride.AddLocalRotation(trigger, Quaternion.CreateFromAxisAngle(Vector3.UnitX, -.29f * pull));
         joints[1] = JointOverride.AddLocalRotation(index, Quaternion.CreateFromAxisAngle(Vector3.UnitY, .19f * pull));
         joints[2] = JointOverride.AddLocalRotation(hammer, Quaternion.CreateFromAxisAngle(Vector3.UnitX,
-            -.246f * fall - .129f * press + .046f * catchBack));
+            -.246f * fall - .129f * press - .076f * halfCock + .046f * catchBack));
         joints[3] = JointOverride.Place(pin, PoseSpace.Model, PinTop - Vector3.UnitY * (.005f * press), Quaternion.Identity);
+        reload.Pose(joints[4..], glove, hold, t);
     }
 
     internal Transform Recoil(Transform hold, float aim)
@@ -85,40 +91,59 @@ internal sealed class CarbineShot : IDisposable
         return new(hold.Translation + Vector3.Transform(shift, hold.Rotation), hold.Rotation * turn, Vector3.One);
     }
 
+    internal Transform Hold(Transform carry, float aim) => CarbineReload.Hold(Recoil(carry, aim), Time);
+
     // Inverse of the lens correction used to reach the latch. Convert the
     // barrel to the world lens before leaving particles at its tip.
-    internal static (Vector3 At, Vector3 Direction) Barrel(Transform hold, Vector3 eyes, Vector3 forward, float fov)
+    internal static (Vector3 At, Vector3 Direction, Vector3 Cap) Barrel(Transform hold, Vector3 eyes, Vector3 forward, float fov)
     {
         Vector3 right = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitY));
         Vector3 up = Vector3.Cross(right, forward);
         float lens = MathF.Tan(fov * MathF.PI / 360) / MathF.Tan(VerticalFieldOfView * MathF.PI / 360);
         Vector3 World(Vector3 p) => (right * p.X + up * p.Y) * lens - forward * p.Z;
         Vector3 tip = hold.Translation + Vector3.Transform(Muzzle, hold.Rotation);
-        return (eyes + World(tip), Vector3.Normalize(World(Vector3.Transform(-Vector3.UnitZ, hold.Rotation))));
+        Vector3 cap = hold.Translation + Vector3.Transform(PinTop, hold.Rotation);
+        return (eyes + World(tip), Vector3.Normalize(World(Vector3.Transform(-Vector3.UnitZ, hold.Rotation))), eyes + World(cap));
     }
 
-    internal void Present(AnimationInstance rifle, Transform hold, Vector3 eyes, Vector3 forward, float fov, float floor, double seconds)
+    internal void Present(AnimationInstance rifle, Transform carry, Transform hold, Vector3 eyes, PlayerBody player, double seconds)
     {
         if (discharge)
         {
             discharge = false;
-            var (muzzle, direction) = Barrel(hold, eyes, forward, fov);
-            engine.PowderSmoke.Fire(muzzle, direction, 6, MathF.Max(0, muzzle.Y - floor));
+            var (muzzle, direction, cap) = Barrel(carry, eyes, player.Forward, player.ViewFov);
+            engine.PowderSmoke.Fire(muzzle, direction, 6, MathF.Max(0, muzzle.Y - player.Feet.Y));
             Burst(muzzle, direction);
+            CapFlash(cap, player.Forward);
             lamp = muzzle + direction * .16f;
-            flashDirection = Vector3.Transform(-Vector3.UnitZ, hold.Rotation);
             litUntil = seconds + FlashSeconds;
         }
         if (litUntil == 0) return;
         float fade = Math.Clamp((float)(litUntil - seconds) / FlashSeconds, 0, 1);
-        Illuminate(rifle, fade * fade);
+        // The metal moves under recoil while the free sparks stay in the scene.
+        Vector3 capPosition = hold.Translation + Vector3.Transform(PinTop - .004f * Vector3.UnitY, hold.Rotation);
+        Illuminate(rifle, fade * fade, capPosition);
         if (fade == 0) litUntil = 0;
     }
 
-    private void Illuminate(AnimationInstance rifle, float brightness)
+    // A small lick of light escaping the edge of the hammer, just a few frames.
+    private void CapFlash(Vector3 at, Vector3 forward)
+    {
+        Vector3 right = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitY));
+        Vector3 outwards = Vector3.Normalize(Vector3.Cross(right, forward) - right);
+        var snap = ParticleEffects.MuzzleFlash(at, outwards, ++seed, .033f);
+        engine.Presentation.EmitParticles(snap with
+        {
+            SignalId = "carbine.cap", BurstCount = 3, MaxParticles = 3,
+            LifetimeMinSeconds = .032f, LifetimeMaxSeconds = .052f,
+            Motion = snap.Motion with { ConeDegrees = 35, ConeSpeedMin = .28f, ConeSpeedMax = .76f },
+        });
+    }
+
+    private void Illuminate(AnimationInstance rifle, float brightness, Vector3 capPosition = default)
     {
         engine.Graphics.UpdateLight(new(light, Flash(brightness)));
-        engine.Animation.SetInstanceParameter(new(rifle, new Vector4(flashDirection, brightness)));
+        engine.Animation.SetInstanceParameter(new(rifle, new Vector4(capPosition, brightness)));
     }
 
     // Adapt the Engine skirmish effects for a muzzle less than a metre from

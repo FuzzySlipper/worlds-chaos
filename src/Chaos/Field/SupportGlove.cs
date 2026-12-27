@@ -21,7 +21,7 @@ internal sealed class SupportGlove
     // The wrist-to-knuckle line and the row of knuckles define the glove's
     // axes. The stock itself is already held with the wrist bent back.
     private static readonly Vector3 Along = Vector3.Normalize(new Vector3(.0268f, -.0525f, -.1796f) - Wrist);
-    private static readonly Vector3 PalmNormal = Vector3.Normalize(Vector3.Cross(Along, -Vector3.UnitZ));
+    internal static readonly Vector3 PalmNormal = Vector3.Normalize(Vector3.Cross(Along, -Vector3.UnitZ));
     private static readonly Vector3 ThumbSide = Vector3.Cross(PalmNormal, Along);
     // Artist's guide for a loose reach. These are projections of the
     // forearm on the glove axes. Let the forearm roll before bending sideways.
@@ -161,6 +161,15 @@ internal sealed class SupportGlove
     {
         joints[17] = JointOverride.AddLocalRotation(thumb, Quaternion.CreateFromAxisAngle(Vector3.UnitY, -.03f * push));
         joints[18] = JointOverride.AddLocalRotation(thumbTip, Quaternion.CreateFromAxisAngle(Vector3.UnitY, -.035f * push));
+    }
+
+    internal void ReloadThumb(Span<JointOverride> joints, float open, float release, float pinch)
+    {
+        float grasp = release * (1 - open);
+        joints[17] = JointOverride.AddLocalRotation(thumb, Quaternion.CreateFromYawPitchRoll(0,
+            .22f * open + (.8f - .5f * pinch) * grasp, .27f * open - (.34f - .08f * pinch) * grasp));
+        joints[18] = JointOverride.AddLocalRotation(thumbTip, Quaternion.CreateFromYawPitchRoll(
+            -.65f * grasp - .16f * open, .52f * grasp + .17f * open, -.82f * grasp));
     }
 
     internal void LatchThumb(Span<JointOverride> joints, float peel, float reach)

@@ -11,7 +11,7 @@ internal sealed class SupportHand
 {
     private readonly SupportGlove glove;
     private readonly uint shootingThumb;
-    private readonly JointOverride[] joints = new JointOverride[1 + SupportGlove.Count];
+    private readonly JointOverride[] joints = new JointOverride[1 + CarbineShot.JointCount];
     private float lastRoll = -1;
     private Transform target;
 
@@ -50,18 +50,23 @@ internal sealed class SupportHand
     internal ReadOnlyMemory<JointOverride> Pose(Transform hold, float roll, CottageLatch door,
         Vector3 eye, Vector3 forward, float fieldOfView, CarbineShot? shot = null)
     {
-        bool firing = shot is { Active: true };
-        if (!door.Active && !firing && lastRoll == roll) return default;
-        lastRoll = door.Active || firing ? -1 : roll;
-        joints[0] = JointOverride.AddLocalRotation(shootingThumb, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -1.66f), roll);
-        if (firing)
+        if (!door.Active && shot?.Active != true && lastRoll == roll) return default;
+        lastRoll = -1;
+        float thumb = roll;
+        if (shot is { Active: true })
         {
-            shot!.Pose(joints.AsSpan(1));
-            return joints.AsMemory(0, 5);
+            thumb *= 1 - CarbineReload.Release(shot.Time);
+            shot.Pose(joints.AsSpan(1), glove, hold);
         }
+        joints[0] = JointOverride.AddLocalRotation(shootingThumb, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -1.66f), thumb);
+        if (shot?.Active == true) return joints;
         // Replacing the overrides with just the shooting thumb restores all
         // the original contacts, even after a cancelled reach.
-        if (!door.Active) return joints.AsMemory(0, 1);
+        if (!door.Active)
+        {
+            lastRoll = roll;
+            return joints.AsMemory(0, 1);
+        }
 
         float t = door.Time;
         if (!door.Returning && t <= Released) target = OnHandle(door, eye, forward, fieldOfView);
@@ -98,6 +103,6 @@ internal sealed class SupportHand
             glove.Finger(support, i, open * (1 - (.32f - .07f * i) * loose), close);
         }
         glove.LatchThumb(support, Open(t), reach);
-        return joints;
+        return joints.AsMemory(0, 1 + SupportGlove.Count);
     }
 }

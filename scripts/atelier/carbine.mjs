@@ -92,6 +92,64 @@ lathe(
   16,
   'steel',
 );
+// The muzzle turns toward the eye during the reload. Leave a dark recess
+// inside the bright cut edge for the paper and rod to disappear into.
+lathe(
+  [0, 0, 56.42],
+  Z,
+  X,
+  [
+    [0, 1.2],
+    [0.055, 1.17],
+    [0.055, 0.95],
+    [0.01, 0.9],
+  ],
+  16,
+  'steel',
+  0.8,
+  PI / 16,
+  false,
+);
+rod([0, 0, 56.4], [0, 0, 56.435], 0.91, 'black', 16, -4);
+
+// The iron rod rests under the stock. The two brass ferrules stay on the
+// rifle when the flared head and shaft slide out as one piece.
+for (const z of [46.8, 50.8]) {
+  rod([0, -2.1, z], [0, -2.1, z + 0.72], 0.54, 'bronze', 10);
+  rod([0, -2.1, z + 0.72], [0, -2.1, z + 0.88], 0.56, 'gold', 10);
+}
+const rodStart = pts.length;
+rod([0, -2.1, 5.8], [0, -2.1, 53.4], 0.295, 'steel', 10, 0.35);
+rod([0, -2.1, 5.8], [0, -2.1, 6.64], 0.352, 'bronze', 10);
+rod([0, -2.1, 53.3], [0, -2.1, 54.57], 0.34, 'iron', 12, 0.6, 0.71);
+rod([0, -2.1, 54.57], [0, -2.1, 54.8], 0.71, 'gold', 12, 1);
+rigid(rodStart, pivot('Ramrod', [0, -2.1, 5.8]));
+
+// A rolled paper cartridge with a creased end, two turns of thread and
+// a narrow overlapping fold. Its resting position is inside the stock.
+const paperStart = pts.length;
+lathe(
+  [0, 0, 8],
+  Z,
+  X,
+  [
+    [0, 0.48],
+    [0.31, 0.72],
+    [1.58, 0.76],
+    [2, 0.65],
+    [2.34, 0.73],
+    [7.22, 0.75],
+    [7.68, 0.57],
+    [8, 0.51],
+  ],
+  12,
+  'ivory',
+  -0.18,
+);
+for (const z of [9.65, 9.86, 14.63]) rod([0, 0, z], [0, 0, z + 0.11], 0.764, 'wood', 12);
+slab(-0.64, 0.32, 12.28, 0.11, 0.22, 5.75, 'ivory', -1.4);
+slab(0, 0, 16.17, 1.02, 0.39, 0.62, 'ivory', 0.55);
+rigid(paperStart, pivot('Paper cartridge', [0, 0, 8]));
 for (const [z, w, r, m, n] of [
   [-0.85, 0.31, 1.94, 'gold', 8],
   [0.04, 0.12, 1.97, 'bronze', 8],
@@ -221,8 +279,12 @@ rod([-2.33, 1.12, 5], [-2.33, 1.21, 5], 0.47, 'iron', 10);
 const pinStart = pts.length;
 rod([-2.33, 0.94, 5], [-2.33, 1.83, 5], 0.275, 'steel', 10, 1);
 rod([-2.33, 1.71, 5], [-2.33, 1.89, 5], 0.425, 'gold', 12, 1);
-rod([-2.33, 1.89, 5], [-2.33, 1.97, 5], 0.395, 'bronze', 12, 0, 0.32);
-rigid(pinStart, pivot('Firing pin', [-2.33, 1.97, 5]));
+const pin = pivot('Firing pin', [-2.33, 1.97, 5]);
+rigid(pinStart, pin);
+const capStart = pts.length;
+rod([-2.33, 1.41, 5], [-2.33, 1.87, 5], 0.5, 'bronze', 12, 1.25, 0.55);
+rod([-2.33, 1.87, 5], [-2.33, 1.97, 5], 0.55, 'gold', 12, 1.62, 0.46);
+rigid(capStart, pivot('Copper cap', [-2.33, 1.97, 5], pin));
 // High swept hammer. Thick forged spine with facet planes and inset cheek.
 badge(-2.57, -1.23, 1.5, 1.12, 'iron', false);
 badge(-3.82, -1.16, 1.5, 0.77, 'bronze', false);

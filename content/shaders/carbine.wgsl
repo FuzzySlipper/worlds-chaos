@@ -71,11 +71,17 @@ fn shade(s: Surface) -> vec4<f32> {
     // texture coordinate runs along the barrel in centimetres.
     let flash = s.instance_parameter;
     if flash.w > 0. {
+        let from_cap = s.world_position - flash.xyz;
+        let axis = from_cap / max(length(from_cap), .001);
         let along = clamp((s.uv.x + 10.) / 66., 0., 1.);
-        let facing = max(0., dot(n,flash.xyz));
-        let glint = select(0., 1.6 * pow(max(0.,dot(reflected,flash.xyz)), 8.), metal);
+        let facing = max(0., dot(n,axis));
+        let glint = select(0., 1.6 * pow(max(0.,dot(reflected,axis)), 8.), metal);
         let wash = (.14 + 1.4 * along * along) * (.36 + 1.5 * facing + glint);
         rgb += (dye + vec3<f32>(.12)) * vec3<f32>(1.55,.58,.12) * (round(wash * 8.) / 8.) * flash.w;
+        // A brief copper glint remains visible on the cheek of the hammer
+        // even when the gun itself hides the little burst behind it.
+        let heat = max(0., 1. - length(from_cap) / .024);
+        rgb += vec3<f32>(5., 1.7, .29) * heat * heat * smoothstep(.22, .96, flash.w);
     }
     return vec4<f32>(rgb,light.a);
 }

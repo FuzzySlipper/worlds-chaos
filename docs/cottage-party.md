@@ -11,7 +11,7 @@ The same path without the party is **8**. No Studio process is needed to play.
 | E | Greet a person, or operate the latch while carrying the carbine. Press again to withdraw. |
 | L | Go straight to the porch and reset the latch. |
 | Y | Equip the carbine by the well and clear the study's powder smoke. |
-| Left click or U | Fire the drawn carbine once. |
+| Left click or U | Fire the drawn carbine once and start its automatic reload. |
 | K | Equip the revolver by the well. With the revolver drawn, reload or interrupt the reload. |
 | J / N | Pause or resume the hand and weapon animation. Advance the paused action by 1/30 second. |
 | X / Z | Cycle forward or back through the carbine, pistol, pickaxe and sword. |
@@ -38,11 +38,17 @@ and light follow world time even when the pose is paused.
 
 [CarbineShot](../src/Chaos/Field/CarbineShot.cs) pulls the trigger with the
 index finger. The hammer swings on the lockplate screw and drives the pin
-into its socket. At the strike the shot takes the muzzle position and barrel
+into its socket. A brief spark escapes beside the cap and lights the cheek
+of the hammer. At the strike the shot takes the muzzle position and barrel
 direction from the pose before recoil, compensating for the two camera
-lenses. Both gloves stay on the stock as it kicks back and rises. The
-hammer returns automatically for another take after 0.82 seconds. There
-is no projectile, damage, ammunition count or carbine reload.
+lenses. Both gloves stay on the stock as it kicks back and rises.
+
+The [reload](../src/Chaos/Field/CarbineReload.cs) follows automatically.
+The stock drops below the frame as the left hand reaches for a paper
+cartridge. The hand changes grip twice on the rod, returns it under the
+barrel and brings a fresh copper cap to the lock. The whole action takes
+7.26 seconds. Press **Y** to reset at any point. This is a visual sequence
+with no projectile, damage or ammunition count.
 
 The flash and sparks use the Engine's Skirmish effects tuned for a close
 view. A point light catches the grass and smoke. The same pulse lights the
