@@ -59,9 +59,26 @@ export function sleeve(tools, wrist, direction, across, hem, skin) {
   row('cloth', hem + 12.08, 4.53, 4.07, -1.95, -0.22);
   row('cloth', hem + 12.98, 4.62, 4.18, -1.92, 0.12);
   row('cloth', hem + 16.2, 4.85, 4.32);
-  row('cloth', hem + 20.5, 5.09, 4.54);
-  row('cloth', hem + 25, 5.18, 4.68);
-  row('cloth', hem + 32, 5.29, 4.84);
+  if (skin) {
+    // Small, staggered compression folds, then a hollow at the elbow.
+    // Continue far enough up the arm to cover the edge of a wide view.
+    row('cloth', 18.8, 4.99, 4.48, 0.13, 0.05);
+    row('cloth', 20.2, 4.99, 4.5, 0.93, 0.29);
+    row('cloth', 20.75, 4.92, 4.44, 1.07, -0.21);
+    row('cloth', 21.38, 4.98, 4.51, 1.04, 0.23);
+    row('cloth', 23.1, 4.91, 4.45, -0.34, -0.28);
+    row('cloth', 24.05, 4.93, 4.43, -0.75, 0.26);
+    row('cloth', 24.7, 4.8, 4.36, -0.81, -0.09);
+    row('cloth', 26.03, 5.12, 4.59, -0.27, 0.21);
+    row('cloth', 28.55, 5.24, 4.68, 0.6);
+    row('cloth', 33, 5.41, 4.9);
+    row('cloth', 42, 5.68, 5.23);
+    row('cloth', 56, 6.26, 5.84);
+  } else {
+    row('cloth', hem + 20.5, 5.09, 4.54);
+    row('cloth', hem + 25, 5.18, 4.68);
+    row('cloth', hem + 32, 5.29, 4.84);
+  }
   plate(previous.reverse(), finish);
 
   const strap = (a, d, rise) => point(hem + d, (3.29 + rise) * Math.cos(a), (2.94 + rise) * Math.sin(a));

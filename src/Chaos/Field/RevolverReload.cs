@@ -171,7 +171,7 @@ internal sealed class RevolverReload
         Span<JointOverride> fingers = left.AsSpan(2);
         Quaternion hand = lockTurn * Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI)
             * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 2.27f);
-        glove.Place(fingers, tool + Vector3.Transform(Vector3.UnitZ * .068f, turn), hand, Model(new(-.272f, -.368f, -.231f)), 1);
+        glove.Place(fingers, tool + Vector3.Transform(Vector3.UnitZ * .068f, turn), hand, hold, 1);
         for (int i = 0; i < 4; i++)
             glove.Finger(fingers, i, (.105f - i * .03f) * (1 - push), 1.1f + push * .24f);
         glove.Thumb(fingers, .07f * (1 - push), .22f + .35f * push);

@@ -219,6 +219,8 @@ public sealed class CottagePartyTests
                 {
                     Transform hold = SupportHand.Lower(kit.Pose(1f / 60, frame / 60d, true, false), door);
                     var pose = hand.Pose(hold, 0, door, eye, look, fov);
+                    if (door.Active)
+                        CheckArm(pose.Span[1..], hold, frame is >= 53 and <= 92);
                     if (frame == 24)
                         Assert.True(MathF.Abs(pose.ToArray().Single(p => p.Joint == finger).Rotation.Z) > .15f);
                     if (frame is >= 53 and <= 92)
@@ -239,6 +241,61 @@ public sealed class CottagePartyTests
                 }
                 Assert.False(door.Active);
                 door.Reset();
+            }
+        });
+    }
+
+    // Reconstruct the wrist from the fitted grasp and the shoulder from
+    // the upper sleeve independently of the hand placement code.
+    private static float CheckArm(ReadOnlySpan<JointOverride> arm, Transform hold, bool planted)
+    {
+        Vector3 wrist = arm[0].Translation + Vector3.Transform(new Vector3(-.021f, -.065f, .0298f), arm[0].Rotation);
+        Vector3 elbow = arm[2].Translation;
+        Assert.Equal(elbow, arm[3].Translation);
+        Assert.Equal(elbow, arm[4].Translation);
+        Vector3 bind = new(-.059f, -.185f, .132f);
+        Assert.Equal(bind.Length(), Vector3.Distance(wrist, elbow), .0001f);
+        Assert.True(Vector3.Distance(elbow - wrist, Vector3.Transform(bind, arm[2].Rotation)) < .0001f);
+        Vector3 up = Vector3.Transform(Vector3.Normalize(bind), arm[3].Rotation);
+        if (planted)
+        {
+            Vector3 shoulder = hold.Translation + Vector3.Transform(elbow + .322f * up, hold.Rotation);
+            Assert.True(Vector3.Distance(shoulder, new(-.306f, -.198f, -.127f)) < .0001f);
+        }
+        return Vector3.Dot(Vector3.Normalize(elbow - wrist), up);
+    }
+
+    [Fact]
+    public void Reload_bends_the_elbow_without_stretching_the_sleeve_even_when_interrupted()
+    {
+        using EngineTestHost host = AtCottage();
+        host.Call(engine =>
+        {
+            using ContentReference gunSource = engine.Content.OpenReference(new("atelier/pistol.glb"));
+            using ContentReference toolSource = engine.Content.OpenReference(new("atelier/loader.glb"));
+            using RenderResource gun = engine.Animation.OpenAnimatedMeshFromContent(new(gunSource));
+            using RenderResource tool = engine.Animation.OpenAnimatedMeshFromContent(new(toolSource));
+            var reload = new RevolverReload(engine.Animation.ReadJoints(gun), engine.Animation.ReadJoints(tool));
+            FieldKit kit = new(FieldItem.Pistol);
+            foreach (int cancelAt in new[] { -1, 100, 124 })
+            {
+                reload.Begin();
+                int visible = 0;
+                for (int frame = 0; frame < 220 && reload.Active; frame++)
+                {
+                    if (frame == cancelAt) reload.Cancel();
+                    Transform hold = reload.Hold(kit.Pose(1f / 60, frame / 60d, false, false));
+                    reload.Pose(hold);
+                    if (reload.ShowLoader)
+                    {
+                        float alignment = CheckArm(reload.Left.Span[2..], hold, true);
+                        if (frame == 92) Assert.InRange(alignment, -.4f, .7f);
+                        visible++;
+                    }
+                    reload.Step(1f / 60);
+                }
+                Assert.True(visible > 40);
+                Assert.False(reload.Active);
             }
         });
     }

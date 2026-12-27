@@ -44,7 +44,8 @@ internal sealed class SupportHand
         Vector3 z = Camera(Vector3.Transform(-Vector3.UnitY, turn));
         Quaternion rotation = Quaternion.CreateFromRotationMatrix(new(
             x.X, x.Y, x.Z, 0, y.X, y.Y, y.Z, 0, z.X, z.Y, z.Z, 0, 0, 0, 0, 1));
-        return new(centre * .86f, rotation * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -.52f), Vector3.One);
+        rotation *= Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -.52f);
+        return new(SupportGlove.Reach(centre * .86f, rotation), rotation, Vector3.One);
     }
 
     internal ReadOnlyMemory<JointOverride> Pose(Transform hold, float roll, CottageLatch door,
@@ -72,7 +73,7 @@ internal sealed class SupportHand
         Quaternion turn = Quaternion.Slerp(Quaternion.Identity, inverse * midway, Smooth(0, .69f, reach));
         turn = Quaternion.Slerp(turn, inverse * target.Rotation, Smooth(.33f, 1, reach));
         Span<JointOverride> support = joints.AsSpan(1);
-        glove.Place(support, at, turn, Model(new(-.19f, -.26f, -.126f)), reach);
+        glove.Place(support, at, turn, hold, reach);
 
         float Open(float u)
         {

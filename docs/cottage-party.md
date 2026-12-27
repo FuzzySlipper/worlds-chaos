@@ -74,9 +74,8 @@ leave the stock, press **L**, **J**, **E**, then tap **N**.
 directly. The closed grasp is the model's rest pose. Each finger opens in
 three places as the wrist clears the stock. The palm follows the wooden
 [lever](../scripts/atelier/latch.mjs) through the turn, then the wrist rolls
-back under the stock. The cuff follows the wrist and the wool sleeve bends
-toward an anchor below the frame. At rest only the shooting thumb needs an
-override for aiming.
+back under the stock. At rest only the shooting thumb needs an override
+for aiming.
 
 [CottageLatch](../src/Chaos/Field/CottageLatch.cs) times the catch at 1.24 s,
 hand release at 1.57 s and return to carry at 2.52 s. The scene and equipment
@@ -141,6 +140,13 @@ The oval cuff fits closely around the leather wrist. Let the fabric widen
 gradually toward the elbow, with shallow creases where it bends. The narrow
 braid and flat brass buttons carry the uniform detail. Check the cut during
 the reload and the door reach, when the player sees the whole forearm.
+
+The left elbow bends between the glove and a shoulder just outside the
+camera view. The forearm keeps its fitted length of 23.5 cm. The cuff can
+roll with the hand, and a separate joint supports the fabric in the crook
+of the elbow. For a distant handle, ease the glove closer to the camera
+along the same viewing ray to preserve contact on screen. Check the bend
+with **J** and **N** as the loader lines up and the latch starts to turn.
 
 ## Rebuild the art
 

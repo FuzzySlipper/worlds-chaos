@@ -9,14 +9,21 @@ export function supportGlove(tools, rig) {
   const { pivot } = rig;
   const palm = pivot('Support palm', [0, -2, 18.18]);
   const cuff = pivot('Support cuff', [-4.55, -14.47, 10.6]);
-  const elbow = pivot('Sleeve end', [-8, -27, 2]);
+  const elbow = pivot('Elbow', [-8, -27, 2]);
+  // The hinge and the two sleeve sections share the same centre.
+  const upper = pivot('Upper sleeve', rig.bones[elbow].centre);
+  const fold = pivot('Elbow fold', rig.bones[elbow].centre);
   const wrist = [-2.1, -8.5, 15.2];
   const along = (joint) => rig.bones[joint].centre.map((n, i) => n - wrist[i]);
-  const seam = Math.hypot(...along(cuff)),
-    length = Math.hypot(...along(elbow));
+  const length = Math.hypot(...along(elbow));
   sleeve(tools, wrist, along(elbow), X, 2.35, (i, d) => {
-    const mix = Math.min(1, Math.max(0, (d - seam) / (length - seam)));
-    rig.weights[i] = [cuff, elbow, mix];
+    if (d < 10) {
+      rig.weights[i] = [cuff, elbow, Math.max(0, (d - 1) / 9)];
+    } else {
+      // Preserve a short, firm section between the wrist and elbow.
+      const u = Math.min(1, Math.abs(d - length) / 8.5);
+      rig.weights[i] = [fold, d < length ? elbow : upper, u * (2 - u)];
+    }
   });
   const digits = [];
   for (let j = 0; j < 4; j++) {
