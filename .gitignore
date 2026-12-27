@@ -1,6 +1,7 @@
 bin/
 obj/
 node_modules/
+__pycache__/
 local/
 
 # Development sessions of `rusty dev`: logs, records and saves.

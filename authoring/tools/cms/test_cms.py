@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""Smoke & contract tests for the Chaos Buildings & Towns Asset Studio sidecar API."""
+
+from __future__ import annotations
+
+import json
+import threading
+import unittest
+from http.server import ThreadingHTTPServer
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+from buildings import BuildingStore
+from server import Handler, REPO
+
+
+class ChaosBuildingsApiTests(unittest.TestCase):
+    server: ThreadingHTTPServer
+    thread: threading.Thread
+    base: str
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        Handler.store = BuildingStore(REPO)
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        port = cls.server.server_address[1]
+        cls.base = f"http://127.0.0.1:{port}"
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.server.shutdown()
+        cls.server.server_close()
+
+    def get_json(self, path: str) -> dict:
+        with urlopen(self.base + path, timeout=30) as resp:
+            self.assertEqual(resp.status, 200)
+            return json.loads(resp.read().decode("utf-8"))
+
+    def post_json(self, path: str, body: dict, method: str = "POST") -> tuple[int, dict]:
+        req = Request(
+            self.base + path,
+            data=json.dumps(body).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method=method,
+        )
+        try:
+            with urlopen(req, timeout=30) as resp:
+                return resp.status, json.loads(resp.read().decode("utf-8"))
+        except HTTPError as err:
+            return err.code, json.loads(err.read().decode("utf-8"))
+
+    def test_health_and_plugin_bundle_served(self) -> None:
+        health = self.get_json("/health")
+        self.assertTrue(health["ok"])
+        with urlopen(self.base + "/plugin/buildings.mjs", timeout=10) as resp:
+            self.assertEqual(resp.status, 200)
+            body = resp.read().decode("utf-8")
+            self.assertIn("mount", body)
+
+    def test_overview_lists_granary_and_both_townhouses(self) -> None:
+        data = self.get_json("/api/buildings")
+        ids = {b["id"] for b in data["buildings"]}
+        self.assertTrue({"redgate_granary", "townhouse_125", "townhouse_0625"}.issubset(ids))
+        self.assertIn("redgate", data["palettes"])
+        self.assertIn("poor_quarter", data["palettes"])
+        self.assertIn("rich_quarter", data["palettes"])
+        self.assertEqual(data["blockMetresDefault"], 16.0)
+
+    def test_inspect_lod_blast_and_compare(self) -> None:
+        detail = self.get_json("/api/buildings/townhouse_125?palette=rich_quarter&variant=tall&lod=near")
+        self.assertEqual(detail["palette"], "rich_quarter")
+        self.assertGreater(len(detail["boxes"]), 20)
+
+        lods = self.get_json("/api/buildings/townhouse_125/lod?palette=redgate")
+        self.assertEqual([r["ring"] for r in lods["rings"]], ["Near", "Mid", "Far"])
+
+        status, blast = self.post_json("/api/buildings/townhouse_125/blast", {"x": 3.75, "y": 4.5, "z": 5.75, "radius": 2.0})
+        self.assertEqual(status, 200)
+        self.assertGreater(blast["removedByBlast"], 200)
+
+        cmp = self.get_json("/api/buildings/compare?palette=redgate")
+        self.assertGreater(cmp["cubeRatio"], 6.0)
+        self.assertLess(cmp["cubeRatio"], 10.0)
+
+    def test_check_and_safe_save_rejects_invalid_and_stale_sha(self) -> None:
+        detail = self.get_json("/api/buildings/townhouse_125")
+        bad_chaos = json.loads(json.dumps(detail["chaosEditable"]))
+        bad_chaos["doors"][0]["width"] = 2  # 0.25 m < 0.75 m -> must fail BuildingCheck
+
+        status, checked = self.post_json("/api/buildings/townhouse_125/check", {"chaos": bad_chaos})
+        self.assertEqual(status, 200)
+        self.assertFalse(checked["ok"])
+
+        # PUT with stale sha256 must return 409 Conflict
+        status_409, _ = self.post_json(
+            "/api/buildings/townhouse_125",
+            {"chaos": detail["chaosEditable"], "sha256": "0000000000", "allowMain": True},
+            method="PUT",
+        )
+        self.assertEqual(status_409, 409)
+
+        # PUT with invalid chaos must return 400 and refuse write
+        status_400, body_400 = self.post_json(
+            "/api/buildings/townhouse_125",
+            {"chaos": bad_chaos, "sha256": detail["sha256"], "allowMain": True},
+            method="PUT",
+        )
+        self.assertEqual(status_400, 400)
+        self.assertTrue(len(body_400["issues"]) > 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

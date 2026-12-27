@@ -1,4 +1,5 @@
 using System.Numerics;
+using Chaos.Buildings;
 
 namespace Chaos.Land;
 
@@ -40,10 +41,26 @@ internal sealed class ChaosStructures
     private const double ParapetHeight = 0.625;
     private const double PierHalfLength = 0.625;
 
-    private readonly ChaosStructureBox[] boxes;
+    private sealed record BoxSnapshot(ChaosStructureBox[] Boxes, Dictionary<(int X, int Z), int[]> Grid);
+
+    private readonly ChaosStructureBox[] baseBoxes;
+    private readonly BoxSnapshot baseSnapshot;
     private readonly ChaosBridgeSpan[] bridgeSpans;
-    private readonly Dictionary<(int X, int Z), int[]> boxGrid;
     private readonly Dictionary<(int X, int Z), int[]> spanGrid;
+    private volatile BoxSnapshot boxSnapshot;
+
+    private ChaosStructures(
+        ChaosStructureBox[] baseBoxes,
+        BoxSnapshot baseSnapshot,
+        ChaosBridgeSpan[] bridgeSpans,
+        Dictionary<(int X, int Z), int[]> spanGrid)
+    {
+        this.baseBoxes = baseBoxes;
+        this.baseSnapshot = baseSnapshot;
+        this.bridgeSpans = bridgeSpans;
+        this.spanGrid = spanGrid;
+        boxSnapshot = baseSnapshot;
+    }
 
     internal ChaosStructures(
         Vector3 redgateOrigin,
@@ -56,7 +73,9 @@ internal sealed class ChaosStructures
         List<ChaosStructureBox> builtBoxes = [];
         AppendRedgate(builtBoxes, redgateOrigin, redgateQuarterTurns);
         AppendNorthbank(builtBoxes, northbankOrigin, northbankQuarterTurns);
-        boxes = [.. builtBoxes];
+        baseBoxes = [.. builtBoxes];
+        baseSnapshot = new BoxSnapshot(baseBoxes, IndexBoxes(baseBoxes));
+        boxSnapshot = baseSnapshot;
 
         List<ChaosBridgeSpan> builtSpans = [];
         double distInBridge = 0;
@@ -98,12 +117,30 @@ internal sealed class ChaosStructures
         }
         bridgeSpans = [.. builtSpans];
 
-        boxGrid = IndexBoxes(boxes);
         spanGrid = IndexSpans(bridgeSpans);
     }
 
-    internal IReadOnlyList<ChaosStructureBox> Boxes => boxes;
+    internal IReadOnlyList<ChaosStructureBox> Boxes => boxSnapshot.Boxes;
     internal IReadOnlyList<ChaosBridgeSpan> BridgeSpans => bridgeSpans;
+
+    /// <summary>Creates an isolated per-<see cref="ChaosLand"/> instance sharing immutable base geometry and bridge spans.</summary>
+    internal ChaosStructures CloneForInstance() =>
+        new(baseBoxes, baseSnapshot, bridgeSpans, spanGrid);
+
+    /// <summary>Replaces dynamic showcase boxes (used by <c>chaos.building</c> / <c>chaos.street</c> / <c>chaos.compare</c>) atomically.</summary>
+    internal void SetShowcaseBoxes(IReadOnlyList<ChaosStructureBox> extraBoxes)
+    {
+        if (extraBoxes.Count == 0)
+        {
+            boxSnapshot = baseSnapshot;
+            return;
+        }
+        ChaosStructureBox[] combined = new ChaosStructureBox[baseBoxes.Length + extraBoxes.Count];
+        Array.Copy(baseBoxes, combined, baseBoxes.Length);
+        for (int i = 0; i < extraBoxes.Count; i++)
+            combined[baseBoxes.Length + i] = extraBoxes[i];
+        boxSnapshot = new BoxSnapshot(combined, IndexBoxes(combined));
+    }
 
     /// <summary>Exact integer-preserving 90-degree rotation around +Y (yaw increases by +quarterTurns * PI/2).</summary>
     internal static Vector3 RotateQuarter(Vector3 local, int quarterTurns) => (((quarterTurns % 4) + 4) % 4) switch
@@ -126,11 +163,12 @@ internal sealed class ChaosStructures
     internal uint SampleAt(double wx, double wy, double wz)
     {
         (int cx, int cz) = (Cell(wx), Cell(wz));
-        if (boxGrid.TryGetValue((cx, cz), out int[]? bIndices))
+        BoxSnapshot snap = boxSnapshot;
+        if (snap.Grid.TryGetValue((cx, cz), out int[]? bIndices))
         {
             foreach (int i in bIndices)
             {
-                ChaosStructureBox b = boxes[i];
+                ChaosStructureBox b = snap.Boxes[i];
                 if (wx >= b.Min.X && wx <= b.Max.X && wy >= b.Min.Y && wy <= b.Max.Y && wz >= b.Min.Z && wz <= b.Max.Z)
                     return b.MaterialSlot;
             }
@@ -164,15 +202,16 @@ internal sealed class ChaosStructures
         HashSet<int>? seenBoxes = null;
         HashSet<int>? seenSpans = null;
 
+        BoxSnapshot snap = boxSnapshot;
         for (int cz = minCz; cz <= maxCz; cz++)
         for (int cx = minCx; cx <= maxCx; cx++)
         {
-            if (boxGrid.TryGetValue((cx, cz), out int[]? bList))
+            if (snap.Grid.TryGetValue((cx, cz), out int[]? bList))
             {
                 foreach (int idx in bList)
                 {
                     if (!(seenBoxes ??= []).Add(idx)) continue;
-                    ChaosStructureBox b = boxes[idx];
+                    ChaosStructureBox b = snap.Boxes[idx];
                     if (b.Max.X < minX || b.Min.X > maxX || b.Max.Z < minZ || b.Min.Z > maxZ) continue;
                     (outBoxes ??= []).Add(b);
                     if (b.Min.Y < minY) minY = b.Min.Y;
@@ -347,9 +386,7 @@ internal sealed class ChaosStructures
 
     private static void AppendRedgate(List<ChaosStructureBox> into, Vector3 origin, int q)
     {
-        const float wall = 0.375f; // 3 × 12.5 cm cubes (closest exact cube match to 35 cm)
         const float townWall = 3.25f;
-        const float granaryH = 3.25f;
 
         void Add(Vector3 min, Vector3 max, uint mat)
         {
@@ -386,16 +423,10 @@ internal sealed class ChaosStructures
             Add(new(p - 0.5f, townWall, 19.625f), new(p + 0.5f, townWall + 0.5f, 20.375f), ChaosStructureSlot.StoneMasonry);
         }
 
-        // Redgate Granary at x in [6, 15], z in [-9, 1], open west doorway z in [-5.5, -2.5] (bin stays a Thing).
-        Add(new(6, 0, -9), new(6 + wall, granaryH, -5.5f), ChaosStructureSlot.PlasterWall);
-        Add(new(6, 0, -2.5f), new(6 + wall, granaryH, 1), ChaosStructureSlot.PlasterWall);
-        Add(new(6, 2.375f, -5.5f), new(6 + wall, granaryH, -2.5f), ChaosStructureSlot.PlasterWall);
-        Add(new(6 + wall, 0, -9), new(15, granaryH, -9 + wall), ChaosStructureSlot.PlasterWall);
-        Add(new(6 + wall, 0, 1 - wall), new(15, granaryH, 1), ChaosStructureSlot.PlasterWall);
-        Add(new(15 - wall, 0, -9 + wall), new(15, granaryH, 1 - wall), ChaosStructureSlot.PlasterWall);
-        Add(new(5.75f, granaryH, -9.25f), new(15.25f, granaryH + 0.375f, 1.25f), ChaosStructureSlot.TimberBeam);
-        Add(new(6.75f, granaryH + 0.375f, -8.5f), new(14.25f, granaryH + 0.875f, 0.5f), ChaosStructureSlot.SlateRoof);
-        Add(new(13.0f, 0, -2.25f), new(14.375f, 1.125f, -0.375f), ChaosStructureSlot.WoodCrate);
+        // Redgate Granary loaded from content/buildings/redgate_granary.json (exact 12.5 cm cube parity, bin stays a Thing).
+        ChaosBuilding granary = ChaosBuildingLibrary.Default.Get("redgate_granary");
+        ChaosBuildingPalette redgatePalette = ChaosBuildingLibrary.Default.Palettes.GetOrDefault(granary.Meta.DefaultPalette);
+        into.AddRange(granary.ToBoxes(new Vector3(5.75f, 0f, -9.25f), origin, q, redgatePalette));
 
         // Watchhouse exterior block on the south side of the square (interior stays Apart behind watchhouse-door).
         Add(new(-14, 0, 10), new(-6, 3.625f, 17), ChaosStructureSlot.BrickWall);

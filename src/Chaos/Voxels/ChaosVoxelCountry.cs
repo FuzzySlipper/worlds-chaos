@@ -107,6 +107,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
     private readonly ChaosWeather weather;
     private readonly ChaosAtmosphere atmosphere;
     private readonly ChaosCottage cottage;
+    private readonly ChaosBuildingShowcase buildingShowcase;
     private readonly ChaosSite coastSite;
     private readonly float coastYawDegrees;
     private readonly bool includeTrees;
@@ -170,6 +171,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         prepareOrigin(startX, startZ);
         (long startOriginX, long startOriginZ) = readOrigin();
         cottage = new ChaosCottage(engine, land, startOriginX, startOriginZ);
+        buildingShowcase = new ChaosBuildingShowcase(engine, land, palette);
         ApplyOrigin(startOriginX, startOriginZ, countAsRebase: false);
         FillAll(startX, startZ);
 
@@ -595,12 +597,22 @@ internal sealed class ChaosVoxelCountry : IDisposable
             InitialFillMs: InitialFillMs);
     }
 
+    internal ChaosBuildingShowcase BuildingShowcase => buildingShowcase;
+
+    internal void RebuildRingsAround(double worldX, double worldZ)
+    {
+        near.RebuildAll(worldX, worldZ);
+        mid.RebuildAll(worldX, worldZ);
+        far.RebuildAll(worldX, worldZ);
+    }
+
     public void Dispose()
     {
         if (disposed) return;
         disposed = true;
         trees?.Dispose();
         grass.Dispose();
+        buildingShowcase.Dispose();
         cottage.Dispose();
         atmosphere.Dispose();
         far.Dispose();
@@ -654,6 +666,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         mid.RebaseOrigin(targetX, targetZ, refresh: false);
         far.RebaseOrigin(targetX, targetZ, refresh: false);
         cottage.RebaseOrigin(targetX, targetZ, refresh: false);
+        buildingShowcase.RebaseOrigin(targetX, targetZ, refresh: false);
         VoxelSceneScatterExclusion[] exclusions = cottage.LocalScatterExclusions(targetX, targetZ);
         engine.VoxelScenePresentation.SetScatterExclusions(new VoxelSceneScatterExclusionRequest(near.Presentation, exclusions));
         engine.VoxelScenePresentation.SetScatterExclusions(new VoxelSceneScatterExclusionRequest(mid.Presentation, exclusions));

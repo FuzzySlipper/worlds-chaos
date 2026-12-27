@@ -722,6 +722,70 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return notice;
     }
 
+    [DebugCommand("chaos.building", Description = "Places an authored building on the showcase plot east of Redgate: chaos.building <id> [palette] [variant].")]
+    public string PlaceBuilding(string id = "townhouse_125", string palette = "", string variant = "")
+    {
+        ChaosShowcasePlacement result = country!.BuildingShowcase.PlaceSingle(
+            id.Trim(),
+            string.IsNullOrWhiteSpace(palette) ? null : palette.Trim(),
+            string.IsNullOrWhiteSpace(variant) ? null : variant.Trim(),
+            country.OriginX,
+            country.OriginZ,
+            (wx, wz) => country.RebuildRingsAround(wx, wz));
+        MovePlayerToShowcase(result);
+        return result.Summary;
+    }
+
+    [DebugCommand("chaos.compare", Description = "Places townhouse_125 (12.5 cm) and townhouse_0625 (6.25 cm) side by side for cube-size comparison.")]
+    public string CompareBuildingCubeSizes(string palette = "redgate")
+    {
+        ChaosShowcasePlacement result = country!.BuildingShowcase.PlaceCubeSizeComparison(
+            string.IsNullOrWhiteSpace(palette) ? null : palette.Trim(),
+            country.OriginX,
+            country.OriginZ,
+            (wx, wz) => country.RebuildRingsAround(wx, wz));
+        MovePlayerToShowcase(result);
+        return result.Summary;
+    }
+
+    [DebugCommand("chaos.street", Description = "Places a street of 5 house variants across 2 palettes: chaos.street [125|0625] [paletteA] [paletteB] [count].")]
+    public string PlaceBuildingStreet(string scale = "125", string paletteA = "poor_quarter", string paletteB = "rich_quarter", int count = 10)
+    {
+        bool useFine = scale.Trim() is "0625" or "6.25" or "fine";
+        ChaosShowcasePlacement result = country!.BuildingShowcase.PlaceStreet(
+            useFine,
+            string.IsNullOrWhiteSpace(paletteA) ? null : paletteA.Trim(),
+            string.IsNullOrWhiteSpace(paletteB) ? null : paletteB.Trim(),
+            count,
+            country.OriginX,
+            country.OriginZ,
+            (wx, wz) => country.RebuildRingsAround(wx, wz));
+        MovePlayerToShowcase(result);
+        return result.Summary;
+    }
+
+    [DebugCommand("chaos.building.clear", Description = "Clears any showcase buildings placed east of Redgate.")]
+    public string ClearBuildingShowcase()
+    {
+        country!.BuildingShowcase.Clear((wx, wz) => country.RebuildRingsAround(wx, wz));
+        notice = "Cleared building showcase plot.";
+        hudDirty = true;
+        PublishUi();
+        return notice;
+    }
+
+    private void MovePlayerToShowcase(ChaosShowcasePlacement placement)
+    {
+        LeaveParty(restoreArms: true);
+        flying = false;
+        Vector3 localFeet = country!.LocalFromWorld(placement.ViewerWorldFeet.X, placement.ViewerWorldFeet.Y, placement.ViewerWorldFeet.Z);
+        player.Place(localFeet, placement.ViewerYawDegrees, onFloor: true);
+        flyEyes = player.Eyes;
+        notice = placement.Summary;
+        hudDirty = true;
+        PublishUi();
+    }
+
     public void Shutdown()
     {
         if (!disposed && !broken) saves.Quit();

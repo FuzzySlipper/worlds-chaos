@@ -117,7 +117,7 @@ internal sealed record ChaosRoadSegment(
     }
 }
 
-/// <summary>Voxel material slots for town buildings and river bridges (30..36, above terrain 0..17 and trees/grass 18..29).</summary>
+/// <summary>Voxel material slots for town buildings and river bridges (30..52, above terrain 0..17 and trees/grass 18..29).</summary>
 internal static class ChaosStructureSlot
 {
     internal const uint StoneMasonry = 30;
@@ -127,6 +127,54 @@ internal static class ChaosStructureSlot
     internal const uint SlateRoof = 34;
     internal const uint WoodCrate = 35;
     internal const uint BridgeStone = 36;
+    internal const uint StonePlinth = 37;
+    internal const uint StoneQuoin = 38;
+    internal const uint PlasterCream = 39;
+    internal const uint PlasterWeathered = 40;
+    internal const uint TimberDark = 41;
+    internal const uint PlankFloor = 42;
+    internal const uint DoorOak = 43;
+    internal const uint ShutterSage = 44;
+    internal const uint ShutterOchre = 45;
+    internal const uint ShutterBurgundy = 46;
+    internal const uint ClayTileRoof = 47;
+    internal const uint ThatchRoof = 48;
+    internal const uint WindowLead = 49;
+    internal const uint WindowGlass = 50;
+    internal const uint IronTrim = 51;
+    internal const uint ChimneyBrick = 52;
+
+    internal static bool TryParse(string name, out uint slot)
+    {
+        slot = name switch
+        {
+            nameof(StoneMasonry) => StoneMasonry,
+            nameof(PlasterWall) => PlasterWall,
+            nameof(TimberBeam) => TimberBeam,
+            nameof(BrickWall) => BrickWall,
+            nameof(SlateRoof) => SlateRoof,
+            nameof(WoodCrate) => WoodCrate,
+            nameof(BridgeStone) => BridgeStone,
+            nameof(StonePlinth) => StonePlinth,
+            nameof(StoneQuoin) => StoneQuoin,
+            nameof(PlasterCream) => PlasterCream,
+            nameof(PlasterWeathered) => PlasterWeathered,
+            nameof(TimberDark) => TimberDark,
+            nameof(PlankFloor) => PlankFloor,
+            nameof(DoorOak) => DoorOak,
+            nameof(ShutterSage) => ShutterSage,
+            nameof(ShutterOchre) => ShutterOchre,
+            nameof(ShutterBurgundy) => ShutterBurgundy,
+            nameof(ClayTileRoof) => ClayTileRoof,
+            nameof(ThatchRoof) => ThatchRoof,
+            nameof(WindowLead) => WindowLead,
+            nameof(WindowGlass) => WindowGlass,
+            nameof(IronTrim) => IronTrim,
+            nameof(ChimneyBrick) => ChimneyBrick,
+            _ => 0,
+        };
+        return slot != 0;
+    }
 }
 
 /// <summary>One river bridge along the primary routed road.</summary>

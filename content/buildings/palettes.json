@@ -1,0 +1,110 @@
+{
+  "schema": "chaos-building-palettes/1",
+  "default": "redgate",
+  "palettes": {
+    "redgate": {
+      "name": "Redgate Garrison Town",
+      "description": "Limestone plinths, warm ochre limewash plaster, oak beams, and blue-grey slate roofs.",
+      "wealth": "modest",
+      "roles": {
+        "wall":         { "slot": "PlasterWall",  "color": "#b8a98e" },
+        "wall_upper":   { "slot": "PlasterCream", "color": "#d4c5a6" },
+        "plinth":       { "slot": "StonePlinth",  "color": "#62666e" },
+        "stone":        { "slot": "StoneMasonry", "color": "#7c7972" },
+        "quoin":        { "slot": "StoneQuoin",   "color": "#a69e8c" },
+        "brick":        { "slot": "BrickWall",    "color": "#8e4e3d" },
+        "trim":         { "slot": "TimberBeam",   "color": "#5e4229" },
+        "beam":         { "slot": "TimberDark",   "color": "#3d2a1c" },
+        "roof":         { "slot": "SlateRoof",    "color": "#464f5c" },
+        "roof_trim":    { "slot": "TimberDark",   "color": "#3d2a1c" },
+        "floor":        { "slot": "PlankFloor",   "color": "#886240" },
+        "stair":        { "slot": "TimberBeam",   "color": "#5e4229" },
+        "door":         { "slot": "DoorOak",      "color": "#643b22" },
+        "shutter":      { "slot": "ShutterSage",  "color": "#3f6a4e" },
+        "window_frame": { "slot": "WindowLead",   "color": "#32363e" },
+        "window_glass": { "slot": "WindowGlass",  "color": "#f6b854" },
+        "chimney":      { "slot": "ChimneyBrick", "color": "#9c4a38" },
+        "iron":         { "slot": "IronTrim",     "color": "#2e323a" },
+        "crate":        { "slot": "WoodCrate",    "color": "#9c7e4c" }
+      }
+    },
+    "poor_quarter": {
+      "name": "Poor Quarter / Timber & Thatch",
+      "description": "Weathered cob plaster, rough dark timber, fieldstone footing, and weathered thatch or dark shingle roofs.",
+      "wealth": "poor",
+      "roles": {
+        "wall":         { "slot": "PlasterWeathered", "color": "#9d927c" },
+        "wall_upper":   { "slot": "PlankFloor",       "color": "#7c6044" },
+        "plinth":       { "slot": "StoneMasonry",     "color": "#68665e" },
+        "stone":        { "slot": "StoneMasonry",     "color": "#6f6c64" },
+        "quoin":        { "slot": "TimberDark",       "color": "#4a3524" },
+        "brick":        { "slot": "BrickWall",        "color": "#7d493b" },
+        "trim":         { "slot": "TimberDark",       "color": "#443020" },
+        "beam":         { "slot": "TimberDark",       "color": "#352417" },
+        "roof":         { "slot": "ThatchRoof",       "color": "#8a784c" },
+        "roof_trim":    { "slot": "TimberDark",       "color": "#3d2a1c" },
+        "floor":        { "slot": "PlankFloor",       "color": "#78583a" },
+        "stair":        { "slot": "TimberDark",       "color": "#4a3322" },
+        "door":         { "slot": "TimberBeam",       "color": "#5a3d24" },
+        "shutter":      { "slot": "ShutterOchre",     "color": "#8c6e3b" },
+        "window_frame": { "slot": "TimberDark",       "color": "#3d2a1c" },
+        "window_glass": { "slot": "WindowGlass",      "color": "#e5a644" },
+        "chimney":      { "slot": "StonePlinth",      "color": "#62666e" },
+        "iron":         { "slot": "IronTrim",         "color": "#2e323a" },
+        "crate":        { "slot": "WoodCrate",        "color": "#8d7145" }
+      }
+    },
+    "rich_quarter": {
+      "name": "Rich Quarter / Brick & Dressed Stone",
+      "description": "Flemish brick ground floors, pale cream upper stucco, dressed limestone quoins, terracotta tiles, and deep burgundy shutters.",
+      "wealth": "rich",
+      "roles": {
+        "wall":         { "slot": "BrickWall",       "color": "#964e3d" },
+        "wall_upper":   { "slot": "PlasterCream",    "color": "#e4dac2" },
+        "plinth":       { "slot": "StoneQuoin",      "color": "#a8a190" },
+        "stone":        { "slot": "StoneQuoin",      "color": "#a69e8c" },
+        "quoin":        { "slot": "StoneQuoin",      "color": "#c2baa8" },
+        "brick":        { "slot": "BrickWall",       "color": "#964e3d" },
+        "trim":         { "slot": "TimberDark",      "color": "#3b281c" },
+        "beam":         { "slot": "TimberDark",      "color": "#332218" },
+        "roof":         { "slot": "ClayTileRoof",    "color": "#8c4a34" },
+        "roof_trim":    { "slot": "StoneQuoin",      "color": "#b4ac9b" },
+        "floor":        { "slot": "PlankFloor",      "color": "#906844" },
+        "stair":        { "slot": "DoorOak",         "color": "#6b4126" },
+        "door":         { "slot": "DoorOak",         "color": "#5e331c" },
+        "shutter":      { "slot": "ShutterBurgundy", "color": "#6a2e32" },
+        "window_frame": { "slot": "WindowLead",      "color": "#282c34" },
+        "window_glass": { "slot": "WindowGlass",     "color": "#ffca66" },
+        "chimney":      { "slot": "ChimneyBrick",    "color": "#a04c3a" },
+        "iron":         { "slot": "IronTrim",        "color": "#242830" },
+        "crate":        { "slot": "WoodCrate",       "color": "#a68652" }
+      }
+    },
+    "northbank": {
+      "name": "Northbank River Guild",
+      "description": "Heavy river-stone bases, tarred timber warehouse framing, slate roofs, and sage shutters.",
+      "wealth": "modest",
+      "roles": {
+        "wall":         { "slot": "TimberBeam",   "color": "#5e4229" },
+        "wall_upper":   { "slot": "PlasterWall",  "color": "#bfb298" },
+        "plinth":       { "slot": "BridgeStone",  "color": "#6e6c66" },
+        "stone":        { "slot": "BridgeStone",  "color": "#6e6c66" },
+        "quoin":        { "slot": "StoneMasonry", "color": "#85827a" },
+        "brick":        { "slot": "BrickWall",    "color": "#874a3a" },
+        "trim":         { "slot": "TimberDark",   "color": "#3c291b" },
+        "beam":         { "slot": "TimberDark",   "color": "#332216" },
+        "roof":         { "slot": "SlateRoof",    "color": "#3f4a59" },
+        "roof_trim":    { "slot": "TimberDark",   "color": "#3c291b" },
+        "floor":        { "slot": "PlankFloor",   "color": "#835f3e" },
+        "stair":        { "slot": "TimberBeam",   "color": "#5e4229" },
+        "door":         { "slot": "DoorOak",      "color": "#5c3620" },
+        "shutter":      { "slot": "ShutterSage",  "color": "#3c644b" },
+        "window_frame": { "slot": "WindowLead",   "color": "#30353d" },
+        "window_glass": { "slot": "WindowGlass",  "color": "#f6b854" },
+        "chimney":      { "slot": "ChimneyBrick", "color": "#944636" },
+        "iron":         { "slot": "IronTrim",     "color": "#2b3038" },
+        "crate":        { "slot": "WoodCrate",    "color": "#9c7e4c" }
+      }
+    }
+  }
+}

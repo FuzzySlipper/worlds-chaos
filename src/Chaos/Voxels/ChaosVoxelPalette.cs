@@ -31,10 +31,13 @@ internal sealed class ChaosVoxelPalette : IDisposable
     internal const float CornerShade = 0.42f;
     private static readonly Color White = new(1, 1, 1, 1);
 
+    private sealed record ReliefSpec(string Picture, uint Border, float Wear);
+
     private sealed record Look(uint BaseColor)
     {
         public float Roughness { get; init; } = 0.92f;
         public float Metalness { get; init; }
+        public Vector3 Emission { get; init; }
         public (float Cube, float Patch, float Stretch) Tones { get; init; } = (0.18f, 0.14f, 0.24f);
         public Vector2 Patch { get; init; } = new(3, 2);
         public float Stretch { get; init; } = 44;
@@ -44,7 +47,176 @@ internal sealed class ChaosVoxelPalette : IDisposable
         public float Grain { get; init; } = 0.11f;
         public float Strength { get; init; } = 1.0f;
         public bool NonCollidable { get; init; }
+        public ReliefSpec? Relief { get; init; }
     }
+
+    private const string StoneCourseRelief = """
+        ........................
+        .###########.###########
+        .###########.###########
+        .###########.###########
+        .###########.###########
+        .###########.###########
+        ........................
+        #####.###########.######
+        #####.###########.######
+        #####.###########.######
+        #####.###########.######
+        #####.###########.######
+        """;
+
+    private const string PlinthStoneRelief = """
+        ................................
+        .##############..##############.
+        .##############..##############.
+        .##############..##############.
+        .##############..##############.
+        .##############..##############.
+        .##############..##############.
+        ................................
+        #######..##############..#######
+        #######..##############..#######
+        #######..##############..#######
+        #######..##############..#######
+        #######..##############..#######
+        #######..##############..#######
+        """;
+
+    private const string QuoinFrameRelief = """
+        ............
+        .##########.
+        .##########.
+        .##########.
+        .##########.
+        .##########.
+        .##########.
+        .##########.
+        .##########.
+        .##########.
+        .##########.
+        ............
+        """;
+
+    private const string InsetPlasterRelief = """
+        ########################
+        ########################
+        ##....................##
+        ##....................##
+        ##..#..............#..##
+        ##....................##
+        ##....................##
+        ##....................##
+        ##....................##
+        ##....................##
+        ##....................##
+        ##....................##
+        ##....................##
+        ##....................##
+        ##....................##
+        ##....................##
+        ##....................##
+        ##....................##
+        ##....................##
+        ##..#..............#..##
+        ##....................##
+        ##....................##
+        ########################
+        ########################
+        """;
+
+    private const string TimberBeamRelief = """
+        ################
+        ################
+        ##............##
+        ##..#......#..##
+        ##............##
+        ##............##
+        ##............##
+        ##............##
+        ##............##
+        ##............##
+        ##............##
+        ##............##
+        ##..#......#..##
+        ##............##
+        ################
+        ################
+        """;
+
+    private const string PlanksRelief = """
+        ................................
+        .##############################.
+        .##############################.
+        .##############################.
+        ................................
+        ###############..###############
+        ###############..###############
+        ###############..###############
+        """;
+
+    private const string DoorPanelRelief = """
+        ####################
+        ####################
+        ##................##
+        ##.#..#......#..#.##
+        ##................##
+        ##....########....##
+        ##....########....##
+        ##....########....##
+        ##....########....##
+        ##................##
+        ##....########....##
+        ##....########....##
+        ##....########....##
+        ##....########....##
+        ##................##
+        ##.#..#......#..#.##
+        ##................##
+        ####################
+        ####################
+        """;
+
+    private const string ShutterLouverRelief = """
+        ##############
+        ##############
+        ##..........##
+        ##.########.##
+        ##..........##
+        ##.########.##
+        ##..........##
+        ##.########.##
+        ##..........##
+        ##.########.##
+        ##..........##
+        ##.########.##
+        ##..........##
+        ##############
+        ##############
+        """;
+
+    private const string ShingleRelief = """
+        ........................
+        .#####.#####.#####.#####
+        .#####.#####.#####.#####
+        .#####.#####.#####.#####
+        .#####.#####.#####.#####
+        ........................
+        ###.#####.#####.#####.##
+        ###.#####.#####.#####.##
+        ###.#####.#####.#####.##
+        ###.#####.#####.#####.##
+        """;
+
+    private const string BrickRelief = """
+        ........................
+        .#######.#######.#######
+        .#######.#######.#######
+        .#######.#######.#######
+        ........................
+        ####.#######.#######.###
+        ####.#######.#######.###
+        ####.#######.#######.###
+        """;
 
     private static readonly IReadOnlyDictionary<uint, Look> Looks = new Dictionary<uint, Look>
     {
@@ -370,6 +542,7 @@ internal sealed class ChaosVoxelPalette : IDisposable
             Grime = (0x22201C, 0.68f),
             Odd = (0x626A4A, 0.04f, 0.85f),
             Strength = 2.0f,
+            Relief = new(StoneCourseRelief, Border: 0, Wear: 0.34f),
         },
         [ChaosStructureSlot.PlasterWall] = new(0xB8A98E)
         {
@@ -380,6 +553,7 @@ internal sealed class ChaosVoxelPalette : IDisposable
             Lean = (0xC0B4A4, 0xFFF4DC),
             Grime = (0x463B2C, 0.52f),
             Strength = 1.4f,
+            Relief = new(InsetPlasterRelief, Border: 6, Wear: 0.16f),
         },
         [ChaosStructureSlot.TimberBeam] = new(0x5E4229)
         {
@@ -390,6 +564,7 @@ internal sealed class ChaosVoxelPalette : IDisposable
             Lean = (0x7A6252, 0xC6A27C),
             Grime = (0x1B120A, 0.74f),
             Strength = 1.2f,
+            Relief = new(TimberBeamRelief, Border: 3, Wear: 0.22f),
         },
         [ChaosStructureSlot.BrickWall] = new(0x8E4E3D)
         {
@@ -401,6 +576,7 @@ internal sealed class ChaosVoxelPalette : IDisposable
             Grime = (0x2D1610, 0.66f),
             Odd = (0x6B3C30, 0.08f, 0.6f),
             Strength = 1.8f,
+            Relief = new(BrickRelief, Border: 0, Wear: 0.30f),
         },
         [ChaosStructureSlot.SlateRoof] = new(0x464F5C)
         {
@@ -411,6 +587,7 @@ internal sealed class ChaosVoxelPalette : IDisposable
             Lean = (0x667892, 0xB8C6D6),
             Grime = (0x181C24, 0.64f),
             Strength = 1.5f,
+            Relief = new(ShingleRelief, Border: 0, Wear: 0.24f),
         },
         [ChaosStructureSlot.WoodCrate] = new(0x9C7E4C)
         {
@@ -421,6 +598,7 @@ internal sealed class ChaosVoxelPalette : IDisposable
             Lean = (0xB0946E, 0xF2D8A2),
             Grime = (0x362816, 0.58f),
             Strength = 0.9f,
+            Relief = new(PlanksRelief, Border: 0, Wear: 0.18f),
         },
         [ChaosStructureSlot.BridgeStone] = new(0x6E6C66)
         {
@@ -432,6 +610,193 @@ internal sealed class ChaosVoxelPalette : IDisposable
             Grime = (0x1E2220, 0.72f),
             Odd = (0x4D6440, 0.06f, 0.85f),
             Strength = 1.8f,
+            Relief = new(StoneCourseRelief, Border: 0, Wear: 0.36f),
+        },
+        [ChaosStructureSlot.StonePlinth] = new(0x62666E)
+        {
+            Roughness = 0.95f,
+            Tones = (0.22f, 0.20f, 0.20f),
+            Patch = new(6, 3),
+            Stretch = 32,
+            Lean = (0x4A5876, 0xC6C4BC),
+            Grime = (0x16181E, 0.76f),
+            Odd = (0x526440, 0.06f, 0.85f),
+            Strength = 2.4f,
+            Relief = new(PlinthStoneRelief, Border: 0, Wear: 0.42f),
+        },
+        [ChaosStructureSlot.StoneQuoin] = new(0xA69E8C)
+        {
+            Roughness = 0.92f,
+            Tones = (0.16f, 0.14f, 0.16f),
+            Patch = new(4, 3),
+            Stretch = 28,
+            Lean = (0x7E8CA8, 0xF4ECD6),
+            Grime = (0x26221C, 0.64f),
+            Strength = 2.2f,
+            Relief = new(QuoinFrameRelief, Border: 2, Wear: 0.24f),
+        },
+        [ChaosStructureSlot.PlasterCream] = new(0xD4C5A6)
+        {
+            Roughness = 0.94f,
+            Tones = (0.12f, 0.09f, 0.18f),
+            Patch = new(6, 6),
+            Stretch = 42,
+            Lean = (0x909AA8, 0xF8F0DC),
+            Grime = (0x443B2E, 0.62f),
+            Grain = 0.14f,
+            Strength = 1.4f,
+            Relief = new(InsetPlasterRelief, Border: 6, Wear: 0.16f),
+        },
+        [ChaosStructureSlot.PlasterWeathered] = new(0x9D927C)
+        {
+            Roughness = 0.95f,
+            Tones = (0.18f, 0.14f, 0.20f),
+            Patch = new(5, 4),
+            Stretch = 36,
+            Lean = (0x7E786E, 0xDDD0B4),
+            Grime = (0x363024, 0.70f),
+            Grain = 0.15f,
+            Strength = 1.2f,
+            Relief = new(InsetPlasterRelief, Border: 5, Wear: 0.26f),
+        },
+        [ChaosStructureSlot.TimberDark] = new(0x3D2A1C)
+        {
+            Roughness = 0.93f,
+            Tones = (0.18f, 0.16f, 0.16f),
+            Patch = new(2, 8),
+            Stretch = 26,
+            Lean = (0x261E2C, 0x8E6846),
+            Grime = (0x100A08, 0.78f),
+            Grain = 0.14f,
+            Strength = 1.3f,
+            Relief = new(TimberBeamRelief, Border: 2, Wear: 0.26f),
+        },
+        [ChaosStructureSlot.PlankFloor] = new(0x886240)
+        {
+            Roughness = 0.90f,
+            Tones = (0.18f, 0.18f, 0.18f),
+            Patch = new(8, 2),
+            Stretch = 32,
+            Lean = (0x5E4844, 0xDCAC74),
+            Grime = (0x24180E, 0.64f),
+            Grain = 0.13f,
+            Strength = 1.1f,
+            Relief = new(PlanksRelief, Border: 0, Wear: 0.18f),
+        },
+        [ChaosStructureSlot.DoorOak] = new(0x643B22)
+        {
+            Roughness = 0.86f,
+            Tones = (0.16f, 0.14f, 0.14f),
+            Patch = new(2, 8),
+            Stretch = 24,
+            Lean = (0x422628, 0xC07E4A),
+            Grime = (0x1A0E08, 0.70f),
+            Grain = 0.12f,
+            Strength = 1.2f,
+            Relief = new(DoorPanelRelief, Border: 4, Wear: 0.14f),
+        },
+        [ChaosStructureSlot.ShutterSage] = new(0x3F6A4E)
+        {
+            Roughness = 0.86f,
+            Tones = (0.16f, 0.12f, 0.16f),
+            Patch = new(4, 4),
+            Stretch = 28,
+            Lean = (0x244644, 0x90BE8E),
+            Grime = (0x12221A, 0.62f),
+            Strength = 0.9f,
+            Relief = new(ShutterLouverRelief, Border: 3, Wear: 0.15f),
+        },
+        [ChaosStructureSlot.ShutterOchre] = new(0x8C6E3B)
+        {
+            Roughness = 0.88f,
+            Tones = (0.18f, 0.14f, 0.16f),
+            Patch = new(4, 4),
+            Stretch = 28,
+            Lean = (0x5C4422, 0xD8B46E),
+            Grime = (0x2A1E0C, 0.64f),
+            Strength = 0.9f,
+            Relief = new(ShutterLouverRelief, Border: 3, Wear: 0.20f),
+        },
+        [ChaosStructureSlot.ShutterBurgundy] = new(0x6A2E32)
+        {
+            Roughness = 0.85f,
+            Tones = (0.15f, 0.12f, 0.16f),
+            Patch = new(4, 4),
+            Stretch = 28,
+            Lean = (0x3A161E, 0xB4605C),
+            Grime = (0x1E0A0E, 0.64f),
+            Strength = 0.9f,
+            Relief = new(ShutterLouverRelief, Border: 3, Wear: 0.14f),
+        },
+        [ChaosStructureSlot.ClayTileRoof] = new(0x8C4A34)
+        {
+            Roughness = 0.90f,
+            Tones = (0.24f, 0.20f, 0.22f),
+            Patch = new(3, 2),
+            Stretch = 28,
+            Lean = (0x522E36, 0xE69A68),
+            Grime = (0x24120E, 0.68f),
+            Odd = (0x62723C, 0.05f, 0.85f),
+            Strength = 1.4f,
+            Relief = new(ShingleRelief, Border: 0, Wear: 0.28f),
+        },
+        [ChaosStructureSlot.ThatchRoof] = new(0x8A784C)
+        {
+            Roughness = 0.96f,
+            Tones = (0.30f, 0.20f, 0.24f),
+            Patch = new(2, 4),
+            Stretch = 26,
+            Lean = (0x584A2E, 0xD8C27C),
+            Grime = (0x2A2212, 0.72f),
+            Odd = (0x5E6C38, 0.08f, 0.9f),
+            Strength = 0.7f,
+        },
+        [ChaosStructureSlot.WindowLead] = new(0x32363E)
+        {
+            Roughness = 0.48f,
+            Metalness = 0.55f,
+            Tones = (0.10f, 0.06f, 0.08f),
+            Patch = new(2, 2),
+            Stretch = 16,
+            Lean = (0x1E222A, 0x6A707C),
+            Grime = (0x121418, 0.50f),
+            Strength = 1.6f,
+        },
+        [ChaosStructureSlot.WindowGlass] = new(0xF6B854)
+        {
+            Roughness = 0.35f,
+            Emission = new Vector3(0.95f, 0.52f, 0.14f),
+            Tones = (0.18f, 0.10f, 0.12f),
+            Patch = new(3, 3),
+            Stretch = 16,
+            Lean = (0xC46C20, 0xFFE898),
+            Grime = (0x542C10, 0.38f),
+            Grain = 0.05f,
+            Strength = 0.4f,
+        },
+        [ChaosStructureSlot.IronTrim] = new(0x2E323A)
+        {
+            Roughness = 0.42f,
+            Metalness = 0.78f,
+            Tones = (0.12f, 0.08f, 0.10f),
+            Patch = new(2, 2),
+            Stretch = 16,
+            Lean = (0x1C222C, 0x6C7482),
+            Grime = (0x101216, 0.55f),
+            Grain = 0.08f,
+            Strength = 2.6f,
+        },
+        [ChaosStructureSlot.ChimneyBrick] = new(0x9C4A38)
+        {
+            Roughness = 0.92f,
+            Tones = (0.22f, 0.20f, 0.18f),
+            Patch = new(4, 2),
+            Stretch = 28,
+            Lean = (0x5C2E38, 0xEA9A6E),
+            Grime = (0x221412, 0.70f),
+            Odd = (0x6A3A30, 0.12f, 0.5f),
+            Strength = 1.9f,
+            Relief = new(BrickRelief, Border: 0, Wear: 0.34f),
         },
     };
 
@@ -481,7 +846,7 @@ internal sealed class ChaosVoxelPalette : IDisposable
             }
             else
             {
-                request = new MaterialRequest(Opaque(look.BaseColor), default, look.Roughness, White, Vector3.Zero, 0, false) with
+                request = new MaterialRequest(Opaque(look.BaseColor), default, look.Roughness, White, look.Emission, 0, false) with
                 {
                     Metalness = look.Metalness,
                 };
@@ -504,6 +869,8 @@ internal sealed class ChaosVoxelPalette : IDisposable
             }
             requests[slot] = request;
             Material material = Keep(engine.Graphics.CreateMaterial(request));
+            if (look.Relief is ReliefSpec relief)
+                engine.Graphics.SetCubeRelief(new CubeReliefRequest(material, relief.Picture, relief.Border, relief.Wear));
             bindings.Add(new VoxelSceneMaterialBinding(slot, material));
         }
         Bindings = [.. bindings];

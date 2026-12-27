@@ -1,0 +1,19 @@
+{
+  "name": "worlds-chaos-cms-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node scripts/build.mjs --check",
+    "build": "node scripts/build.mjs",
+    "watch": "node scripts/build.mjs --watch"
+  },
+  "dependencies": {
+    "preact": "10.26.4",
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.187.0",
+    "esbuild": "^0.25.0",
+    "typescript": "5.9.2"
+  }
+}

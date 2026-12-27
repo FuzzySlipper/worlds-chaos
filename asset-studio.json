@@ -3,6 +3,9 @@
   "project": "worlds-chaos",
   "title": "Chaos and Opportunity",
   "shortTitle": "Chaos & Opportunity",
+  "mounts": {
+    "buildings": { "path": "content/buildings" }
+  },
   "stores": {
     "sqlite": ".asset-studio/studio.sqlite3",
     "conceptImages": ".asset-studio/concept-images"
@@ -18,6 +21,19 @@
       { "id": "den-nimo", "url": "http://192.168.1.23:8188", "role": "both" },
       { "id": "den-m5", "url": "http://192.168.1.24:8188", "role": "both" }
     ]
+  },
+  "worktrees": {
+    "enabled": true,
+    "maxActive": 2,
+    "idleTimeoutMinutes": 20
+  },
+  "services": {
+    "chaos-api": {
+      "label": "Chaos Buildings API",
+      "command": ["python3", "authoring/tools/cms/server.py", "--host", "127.0.0.1", "--port", "{port}"],
+      "healthPath": "/health",
+      "restartNote": "Restarting rebuilds BuildingCheck on the next request if C# sources changed."
+    }
   },
   "projectManagement": {
     "meta": {
@@ -44,6 +60,33 @@
     }
   },
   "plugins": [
+    {
+      "id": "buildings",
+      "label": "Buildings & Towns",
+      "tabLabel": "Buildings",
+      "icon": "🏘️",
+      "group": "Buildings",
+      "uiModule": "plugin/buildings.mjs",
+      "slots": ["tab"],
+      "apiProxy": { "service": "chaos-api" }
+    },
+    {
+      "id": "voxel-lab",
+      "label": "Voxel Lab",
+      "tabLabel": "Voxel Lab",
+      "icon": "🧱",
+      "group": "Buildings",
+      "preset": "voxel-kit",
+      "slots": ["tab"],
+      "config": {
+        "files": [
+          { "id": "surfaces", "label": "Building Roles & Reliefs", "path": "content/buildings/surfaces.json" },
+          { "id": "redgate_granary", "label": "Redgate Granary (12.5 cm)", "path": "content/buildings/redgate_granary.json", "surfaces": "content/buildings/surfaces.json" },
+          { "id": "townhouse_125", "label": "Townhouse (12.5 cm)", "path": "content/buildings/townhouse_125.json", "surfaces": "content/buildings/surfaces.json" },
+          { "id": "townhouse_0625", "label": "Townhouse (6.25 cm)", "path": "content/buildings/townhouse_0625.json", "surfaces": "content/buildings/surfaces.json" }
+        ]
+      }
+    },
     {
       "id": "web-play",
       "label": "Play in Browser",

@@ -107,7 +107,7 @@ internal sealed class ChaosLand
         NorthbankQuarterTurns = cached.NorthbankQuarterTurns;
         WestGateOutboundMetres = cached.WestGateOutboundMetres;
         WestGateReturnMetres = cached.WestGateReturnMetres;
-        structures = cached.Structures;
+        structures = cached.Structures.CloneForInstance();
     }
 
     /// <summary>Generates a fresh country from <paramref name="seed"/> (reusing bounded cached fields/routing/structures per seed; mutable cube edits are per instance).</summary>
