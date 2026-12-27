@@ -29,6 +29,15 @@
     <Exec Command="npm ci --no-audit --no-fund" WorkingDirectory="$(Root)" />
   </Target>
   <Target Name="CopyEngineUiTypes" BeforeTargets="BuildRustyEngineProductUi">
-    <Copy SourceFiles="$(RustyEngineProductUiTypes)" DestinationFolder="$(RustyEngineProductUiSourceRoot)/engine-types" SkipUnchangedFiles="true" />
+    <PropertyGroup>
+      <_EngineUiTypesCopy>$(RustyEngineProductUiSourceRoot)/engine-types/rusty-engine-product-ui.d.ts</_EngineUiTypesCopy>
+    </PropertyGroup>
+    <GetFileHash Files="$(RustyEngineProductUiTypes)">
+      <Output TaskParameter="Hash" PropertyName="_EngineUiTypesHash" />
+    </GetFileHash>
+    <GetFileHash Files="$(_EngineUiTypesCopy)" Condition="Exists('$(_EngineUiTypesCopy)')">
+      <Output TaskParameter="Hash" PropertyName="_EngineUiTypesCopyHash" />
+    </GetFileHash>
+    <Copy SourceFiles="$(RustyEngineProductUiTypes)" DestinationFiles="$(_EngineUiTypesCopy)" Condition="'$(_EngineUiTypesHash)' != '$(_EngineUiTypesCopyHash)'" />
   </Target>
 </Project>
