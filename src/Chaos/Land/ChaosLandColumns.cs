@@ -64,7 +64,8 @@ internal sealed record ChaosSitePad(
     double Radius,
     double BlendWidth,
     double Elevation,
-    ChaosTerrainMaterial Surface = ChaosTerrainMaterial.RoadCobble)
+    ChaosTerrainMaterial Surface = ChaosTerrainMaterial.RoadCobble,
+    bool SuppressesRoad = true)
 {
     /// <summary>Returns blend weight in [0, 1]: 1 across the flat plateau, smoothly falling to 0 outside Radius + BlendWidth.</summary>
     internal double WeightAt(double x, double z)
@@ -96,7 +97,10 @@ internal sealed record ChaosRoadSegment(
     {
         double vx = X1 - X0, vz = Z1 - Z0;
         double lenSq = vx * vx + vz * vz;
-        double t = lenSq < 1e-9 ? 0 : Math.Clamp(((x - X0) * vx + (z - Z0) * vz) / lenSq, 0, 1);
+        double rawT = lenSq < 1e-9 ? 0 : ((x - X0) * vx + (z - Z0) * vz) / lenSq;
+        // Bridge segments never extend past their start/end onto the dry approach ramp (prevents ledges before decks).
+        if (IsBridge && (rawT < 0 || rawT > 1)) return (0, rawT < 0 ? Y0 : Y1, double.PositiveInfinity);
+        double t = Math.Clamp(rawT, 0, 1);
         double px = X0 + vx * t, pz = Z0 + vz * t;
         double dist = Math.Sqrt((x - px) * (x - px) + (z - pz) * (z - pz));
         double y = Y0 + (Y1 - Y0) * t;

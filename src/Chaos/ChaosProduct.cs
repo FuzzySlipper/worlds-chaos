@@ -330,6 +330,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         flying = false;
         player.Place(feet, yawDegrees, onFloor: true);
         flyEyes = player.Eyes;
+        world!.SyncCubeGroundAfterJump(country, feet, player.Looks.YawRadians);
         saves.Autosave.Ask(ChaosSaves.Arriving);
         countryNotice = $"Jumped to {site.Name} ({site.X:0} m, {site.Z:0} m, elev {site.Elevation:0.0} m).";
     }
@@ -536,6 +537,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         player.Place(feet, yawDegrees, onFloor: !flying);
         if (MathF.Abs(pitchDegrees) > 0.01f) player.LookBy(0, pitchDegrees);
         flyEyes = new Vector3(feet.X, feet.Y + heightAboveGround, feet.Z);
+        world!.SyncCubeGroundAfterJump(country, flying ? flyEyes : feet, player.Looks.YawRadians);
         if (flying) player.PublishAt(flyEyes, 0);
         else player.Publish(0);
         PublishUi();
@@ -844,7 +846,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         world.SetOriginMovedListener(null);
         world.SetBridgeCubeListeners(null, null);
         world.BindPlayer(null, null);
-        world.EnsureOnValley();
+        world.BeginCubeStretch();
 
         country = new ChaosVoxelCountry(
             engine,
@@ -857,7 +859,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             () => world.CurrentOrigin,
             includeTrees,
             saved,
-            onVoxelsEdited: world.NotifyVoxelsEdited);
+            onVoxelsEdited: world.NotifyVoxelsEdited,
+            sharedSession: world.Session);
         world.SetBridgeCubeListeners(
             edits => country?.ApplyExternalEdits(edits),
             coords => country?.ClearExternalEdits(coords));
@@ -898,8 +901,14 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             countryNotice = $"Redgate ({country.Land.Redgate.X:0} m, {country.Land.Redgate.Z:0} m) — filled in {country.InitialFillMs:0} ms.";
         }
 
+        world.EnterCubeGround(country, flying ? flyEyes : player.Feet, player.Looks.YawRadians);
         world.SetOriginMovedListener(r => country.OnOriginMoved(r));
-        world.BindPlayer(ShiftLocalViewer, null);
+        world.BindPlayer(ShiftLocalViewer, (feet, yawRadians) =>
+        {
+            flying = false;
+            player.Place(feet, yawRadians * 180 / MathF.PI, onFloor: true);
+            flyEyes = player.Eyes;
+        });
     }
 
     private void EnterTown(ChaosSave? saved = null, int loadsIn = 1, double pace = ChaosWorld.ClockPace, GateTimes gateTimes = default, BramSchedule bramSchedule = default, ChaosGrainTuning? grainTuning = null)
@@ -920,6 +929,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         {
             world.SetOriginMovedListener(null);
             world.BindPlayer(null, null);
+            world.LeaveCubeGround();
             world.SetTownVisuals(true);
             world.PrepareOrigin(world.PlayerSpot, countAsRebase: false);
         }
@@ -1038,15 +1048,25 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         {
             if (frame.JumpPressed) player.Jump();
             player.Crouch(frame.CrouchHeld);
+            if (frame.UsePressed && party is null) world!.UsePointed();
         }
 
         for (uint i = 0; i < facts.AdmittedStepCount; i++) Step(frame, (float)facts.FixedDeltaSeconds);
 
         Vector3 viewer = flying ? flyEyes : player.Feet;
-        country.Step(viewer, ShiftLocalViewer, (float)(facts.AdmittedStepCount * facts.FixedDeltaSeconds));
+        if (world!.IsOnValley)
+            country.Step(viewer, ShiftLocalViewer, (float)(facts.AdmittedStepCount * facts.FixedDeltaSeconds));
 
         double sampleTime = (facts.SimulationStep + facts.AdmittedStepCount) * facts.FixedDeltaSeconds;
-        party?.Present(keys, player, flying ? flyEyes : player.Eyes, sampleTime, (float)facts.HostElapsedSeconds);
+        if (party is not null)
+        {
+            party.Present(keys, player, flying ? flyEyes : player.Eyes, sampleTime, (float)facts.HostElapsedSeconds);
+        }
+        else
+        {
+            world.Look(player.Gaze);
+            world.Publish(country.Cottage.ClosedDoorFact(country.OriginX, country.OriginZ));
+        }
         if (flying)
             player.PublishAt(flyEyes, sampleTime);
         else
@@ -1055,23 +1075,45 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
     private void StepCountry(FpsInputFrame frame, float seconds)
     {
-        world!.StepBackground(seconds);
-        party?.Step(seconds, player.Feet);
-        if (flying)
+        if (party is not null)
         {
-            PhysicalInputState keys = input.Physical;
-            float speed = keys.Held(KeyboardControl.ShiftLeft) || keys.Held(KeyboardControl.ShiftRight) ? FlyFastSpeed : FlySpeed;
-            Vector3 forward = player.Forward;
-            Vector3 right = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitY));
-            Vector3 move = forward * frame.Movement.Y + right * frame.Movement.X;
-            if (frame.JumpHeld) move += Vector3.UnitY;
-            if (frame.CrouchHeld) move -= Vector3.UnitY;
-            if (move.LengthSquared() > 1e-6f)
-                flyEyes += Vector3.Normalize(move) * (speed * seconds);
+            world!.StepBackground(seconds);
+            party.Step(seconds, player.Feet);
+            if (flying)
+            {
+                StepFlyCamera(frame, seconds);
+                return;
+            }
+            player.Step(frame, seconds, party.Obstacles);
             return;
         }
 
-        player.Step(frame, seconds, party?.Obstacles ?? default);
+        if (flying)
+        {
+            StepFlyCamera(frame, seconds);
+            world!.StepCubeGround(seconds, flyEyes, player.Looks.YawRadians, flying: true);
+            return;
+        }
+
+        if (world!.CubeGroundReady || !world.IsOnValley)
+        {
+            player.Step(frame, seconds, world.Obstacles);
+            if (player.Crouched != world.PlayerCrouches) world.ReshapePlayer(player.Size);
+        }
+        world.StepCubeGround(seconds, player.Feet, player.Looks.YawRadians, flying: false);
+    }
+
+    private void StepFlyCamera(FpsInputFrame frame, float seconds)
+    {
+        PhysicalInputState keys = input.Physical;
+        float speed = keys.Held(KeyboardControl.ShiftLeft) || keys.Held(KeyboardControl.ShiftRight) ? FlyFastSpeed : FlySpeed;
+        Vector3 forward = player.Forward;
+        Vector3 right = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitY));
+        Vector3 move = forward * frame.Movement.Y + right * frame.Movement.X;
+        if (frame.JumpHeld) move += Vector3.UnitY;
+        if (frame.CrouchHeld) move -= Vector3.UnitY;
+        if (move.LengthSquared() > 1e-6f)
+            flyEyes += Vector3.Normalize(move) * (speed * seconds);
     }
 
     private void ShiftLocalViewer(Vector3 delta)
@@ -1145,9 +1187,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             ("time", values.String(header)),
             ("place", values.String(rings)),
             ("convoy", values.String(worldLine)),
-            ("notice", values.String(countryNotice)),
-            ("prompt", values.String("")),
+            ("notice", values.String(string.IsNullOrEmpty(world?.LastNotice) ? countryNotice : world.LastNotice)),
+            ("prompt", values.String(world?.Prompt ?? "")),
             ("saving", values.String(saves.Sign)),
-            ("controls", values.String("WASD move · F fly · V weather · M max/classic gfx · P post-FX · G grass · T trees · B blast · 1-8 sites/coast/cottage · 9 party · F5 save · F9 load · ` console · F2 town"))));
+            ("controls", values.String("WASD move · E use · F fly · V weather · M max/classic gfx · P post-FX · G grass · T trees · B blast · 1-8 sites/coast/cottage · 9 party · F5 save · F9 load · ` console · F2 town"))));
     }
 }

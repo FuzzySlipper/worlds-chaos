@@ -349,7 +349,11 @@ internal sealed class ChaosAtmosphere : IDisposable
         for (int i = playingThunder.Count - 1; i >= 0; i--)
         {
             double ago = playingThunder[i].Ago + playSeconds;
-            if (ago >= ThunderLongestSeconds) playingThunder.RemoveAt(i);
+            if (ago >= ThunderLongestSeconds)
+            {
+                engine.Audio.RetireOneShot(playingThunder[i].Sound);
+                playingThunder.RemoveAt(i);
+            }
             else playingThunder[i] = playingThunder[i] with { Ago = ago };
         }
     }

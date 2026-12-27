@@ -1,4 +1,6 @@
+using System.Buffers.Binary;
 using System.Numerics;
+using Chaos.Saving;
 using RustyWorlds.Land;
 using RustyWorlds.Roads;
 
@@ -67,6 +69,9 @@ internal sealed class ChaosLand
     // Single source of truth for 12.5 cm voxel edits (craters, wall breaches, blasted/destroyed bridge decks).
     private readonly object editLock = new();
     private readonly Dictionary<(int X, int Y, int Z), ushort> voxelEdits = [];
+    private readonly Dictionary<(int Cx, int Cy, int Cz), Dictionary<(int Lx, int Ly, int Lz), ushort>> chunkEdits = [];
+    private readonly Dictionary<(int Cx, int Cy, int Cz), byte[]> packedChunkCache = [];
+    private readonly Dictionary<(int Cx, int Cz), (int MinY, int MaxY)> columnEditYBounds = [];
     private readonly Dictionary<(int Cx, int Cz), int> editColumnCounts = [];
     private readonly Dictionary<int, bool> bridgePassableCache = [];
     private volatile bool hasVoxelEdits;
@@ -160,6 +165,15 @@ internal sealed class ChaosLand
     internal ChaosSite Northbank => sites[1];
     internal bool HasVoxelEdits => hasVoxelEdits;
 
+    internal int RecordedEditCount
+    {
+        get
+        {
+            if (!hasVoxelEdits) return 0;
+            lock (editLock) return voxelEdits.Count;
+        }
+    }
+
     internal IReadOnlyList<int> DestroyedBridges
     {
         get
@@ -179,12 +193,21 @@ internal sealed class ChaosLand
         {
             foreach ((int vx, int vy, int vz, ushort slot) in edits)
             {
+                int cx = FloorDiv(vx, 32), cy = FloorDiv(vy, 32), cz = FloorDiv(vz, 32);
                 if (!voxelEdits.ContainsKey((vx, vy, vz)))
-                {
-                    (int cx, int cz) = (FloorDiv(vx, 32), FloorDiv(vz, 32));
                     editColumnCounts[(cx, cz)] = editColumnCounts.TryGetValue((cx, cz), out int c) ? c + 1 : 1;
-                }
                 voxelEdits[(vx, vy, vz)] = slot;
+
+                (int Cx, int Cy, int Cz) ck = (cx, cy, cz);
+                if (!chunkEdits.TryGetValue(ck, out Dictionary<(int, int, int), ushort>? cells))
+                    chunkEdits[ck] = cells = [];
+                cells[(vx - cx * 32, vy - cy * 32, vz - cz * 32)] = slot;
+                packedChunkCache.Remove(ck);
+
+                if (columnEditYBounds.TryGetValue((cx, cz), out (int MinY, int MaxY) bounds))
+                    columnEditYBounds[(cx, cz)] = (Math.Min(bounds.MinY, cy), Math.Max(bounds.MaxY, cy));
+                else
+                    columnEditYBounds[(cx, cz)] = (cy, cy);
             }
             hasVoxelEdits = voxelEdits.Count > 0;
             bridgePassableCache.Clear();
@@ -200,15 +223,163 @@ internal sealed class ChaosLand
             foreach ((int vx, int vy, int vz) in coords)
             {
                 if (!voxelEdits.Remove((vx, vy, vz))) continue;
-                (int cx, int cz) = (FloorDiv(vx, 32), FloorDiv(vz, 32));
+                int cx = FloorDiv(vx, 32), cy = FloorDiv(vy, 32), cz = FloorDiv(vz, 32);
                 if (editColumnCounts.TryGetValue((cx, cz), out int c))
                 {
-                    if (c <= 1) editColumnCounts.Remove((cx, cz));
-                    else editColumnCounts[(cx, cz)] = c - 1;
+                    if (c <= 1)
+                    {
+                        editColumnCounts.Remove((cx, cz));
+                        columnEditYBounds.Remove((cx, cz));
+                    }
+                    else
+                    {
+                        editColumnCounts[(cx, cz)] = c - 1;
+                    }
+                }
+
+                (int Cx, int Cy, int Cz) ck = (cx, cy, cz);
+                if (chunkEdits.TryGetValue(ck, out Dictionary<(int, int, int), ushort>? cells))
+                {
+                    cells.Remove((vx - cx * 32, vy - cy * 32, vz - cz * 32));
+                    packedChunkCache.Remove(ck);
+                    if (cells.Count == 0) chunkEdits.Remove(ck);
                 }
             }
             hasVoxelEdits = voxelEdits.Count > 0;
             bridgePassableCache.Clear();
+        }
+    }
+
+    /// <summary>Expands a 12.5 cm chunk column's vertical chunk range if persistent edits exist in it.</summary>
+    internal void ExpandColumnEditYBounds(int colX, int colZ, ref int lowChunkY, ref int highChunkY)
+    {
+        if (!hasVoxelEdits) return;
+        lock (editLock)
+        {
+            if (columnEditYBounds.TryGetValue((colX, colZ), out (int minY, int maxY) bounds))
+            {
+                lowChunkY = Math.Min(lowChunkY, bounds.minY);
+                highChunkY = Math.Max(highChunkY, bounds.maxY);
+            }
+        }
+    }
+
+    /// <summary>Replays all persistent 12.5 cm voxel edits into a prepared NearRing chunk column buffer.</summary>
+    internal void ApplyChunkEditsToColumn(int colX, int colZ, int lowChunkY, int highChunkY, int chunkEdge, uint[] materials)
+    {
+        if (!hasVoxelEdits) return;
+        int chunkVolume = chunkEdge * chunkEdge * chunkEdge;
+        lock (editLock)
+        {
+            for (int cy = lowChunkY; cy <= highChunkY; cy++)
+            {
+                if (!chunkEdits.TryGetValue((colX, cy, colZ), out Dictionary<(int Lx, int Ly, int Lz), ushort>? edits)) continue;
+                int chunkOffset = (cy - lowChunkY) * chunkVolume;
+                foreach (((int ex, int ey, int ez), ushort slot) in edits)
+                    materials[chunkOffset + (ez * chunkEdge + ey) * chunkEdge + ex] = slot;
+            }
+        }
+    }
+
+    /// <summary>Exports all recorded 12.5 cm voxel edits as packed 4-byte records, repacking only dirty chunks.</summary>
+    internal ChunkEditsSave[] ExportChunkEdits()
+    {
+        if (!hasVoxelEdits) return [];
+        lock (editLock)
+        {
+            if (chunkEdits.Count == 0) return [];
+            ChunkEditsSave[] result = new ChunkEditsSave[chunkEdits.Count];
+            int idx = 0;
+            foreach (((int cx, int cy, int cz) key, Dictionary<(int Lx, int Ly, int Lz), ushort> cells) in chunkEdits)
+            {
+                if (!packedChunkCache.TryGetValue(key, out byte[]? packed))
+                {
+                    packed = new byte[cells.Count * 4];
+                    int o = 0;
+                    foreach (((int lx, int ly, int lz), ushort slot) in cells)
+                    {
+                        ushort local = (ushort)((lz << 10) | (ly << 5) | lx);
+                        BinaryPrimitives.WriteUInt16LittleEndian(packed.AsSpan(o, 2), local);
+                        BinaryPrimitives.WriteUInt16LittleEndian(packed.AsSpan(o + 2, 2), slot);
+                        o += 4;
+                    }
+                    packedChunkCache[key] = packed;
+                }
+                result[idx++] = new ChunkEditsSave(key.cx, key.cy, key.cz, packed);
+            }
+            return result;
+        }
+    }
+
+    /// <summary>Restores packed per-chunk 12.5 cm voxel edits once into this land.</summary>
+    internal void ImportChunkEdits(IReadOnlyList<ChunkEditsSave>? chunks)
+    {
+        if (chunks is null || chunks.Count == 0) return;
+        lock (editLock)
+        {
+            foreach (ChunkEditsSave chunk in chunks)
+            {
+                byte[] packed = chunk.Packed;
+                int count = packed.Length / 4;
+                if (count == 0) continue;
+
+                (int Cx, int Cy, int Cz) ck = (chunk.X, chunk.Y, chunk.Z);
+                if (!chunkEdits.TryGetValue(ck, out Dictionary<(int Lx, int Ly, int Lz), ushort>? cells))
+                    chunkEdits[ck] = cells = new Dictionary<(int, int, int), ushort>(count);
+
+                int added = 0;
+                for (int i = 0; i < count; i++)
+                {
+                    int o = i * 4;
+                    ushort local = BinaryPrimitives.ReadUInt16LittleEndian(packed.AsSpan(o, 2));
+                    ushort slot = BinaryPrimitives.ReadUInt16LittleEndian(packed.AsSpan(o + 2, 2));
+                    int lx = local & 31;
+                    int ly = (local >> 5) & 31;
+                    int lz = (local >> 10) & 31;
+                    cells[(lx, ly, lz)] = slot;
+                    (int vx, int vy, int vz) = (chunk.X * 32 + lx, chunk.Y * 32 + ly, chunk.Z * 32 + lz);
+                    if (!voxelEdits.ContainsKey((vx, vy, vz))) added++;
+                    voxelEdits[(vx, vy, vz)] = slot;
+                }
+
+                if (added > 0)
+                    editColumnCounts[(chunk.X, chunk.Z)] = editColumnCounts.TryGetValue((chunk.X, chunk.Z), out int c) ? c + added : added;
+
+                packedChunkCache[ck] = [.. packed];
+                if (columnEditYBounds.TryGetValue((chunk.X, chunk.Z), out (int MinY, int MaxY) bounds))
+                    columnEditYBounds[(chunk.X, chunk.Z)] = (Math.Min(bounds.MinY, chunk.Y), Math.Max(bounds.MaxY, chunk.Y));
+                else
+                    columnEditYBounds[(chunk.X, chunk.Z)] = (chunk.Y, chunk.Y);
+            }
+            hasVoxelEdits = voxelEdits.Count > 0;
+            bridgePassableCache.Clear();
+        }
+    }
+
+    /// <summary>Whether the 12.5 cm road surface around (wx, wz) has been blasted down into a crater deep enough to stop a wagon (&gt;= 0.5 m).</summary>
+    internal bool IsRoadCratered(double wx, double wz, double roadY)
+    {
+        if (!hasVoxelEdits) return false;
+        const double pitch = ChaosVoxelPitch.Medium;
+        int cx = (int)Math.Floor(wx / pitch);
+        int cz = (int)Math.Floor(wz / pitch);
+        int topVy = ChaosVoxelPitch.ToVoxelY(roadY, (float)pitch) - 1;
+        lock (editLock)
+        {
+            for (int dz = -3; dz <= 3; dz += 3)
+            for (int dx = -3; dx <= 3; dx += 3)
+            {
+                int clearedDepth = 0;
+                for (int d = 0; d < 4; d++)
+                {
+                    if (voxelEdits.TryGetValue((cx + dx, topVy - d, cz + dz), out ushort slot) && slot == 0)
+                        clearedDepth++;
+                    else
+                        break;
+                }
+                if (clearedDepth >= 4) return true; // >= 0.5 m sheer drop right in the wheel path
+            }
+            return false;
         }
     }
 
@@ -401,11 +572,14 @@ internal sealed class ChaosLand
 
             double halfUsable = Math.Max(0.75, span.HalfWidth - span.ParapetWidth - 0.125);
             int halfSteps = (int)Math.Floor(halfUsable / pitch);
-            int slices = Math.Max(1, (int)Math.Ceiling(len / 0.25));
+            double margin = Math.Min(0.25, len * 0.25);
+            double scanLen = Math.Max(0, len - 2.0 * margin);
+            int slices = Math.Max(1, (int)Math.Ceiling(scanLen / 0.25));
 
             for (int s = 0; s <= slices; s++)
             {
-                double t = (double)s / slices;
+                double along = scanLen > 0 ? margin + scanLen * s / slices : len * 0.5;
+                double t = along / len;
                 double sx = span.X0 + dx * t;
                 double sz = span.Z0 + dz * t;
                 double deckY = span.Y0 + (span.Y1 - span.Y0) * t;
@@ -537,6 +711,7 @@ internal sealed class ChaosLand
                 double waterY = Math.Max(SeaLevel, Math.Max(g.RiverSurface, g.LakeSurface));
 
                 bool onPad = false;
+                bool suppressesRoad = false;
                 ChaosTerrainMaterial? overrideTop = null;
                 if (activePads is not null)
                 {
@@ -550,6 +725,7 @@ internal sealed class ChaosLand
                         if (w >= .999)
                         {
                             onPad = true;
+                            if (pad.SuppressesRoad) suppressesRoad = true;
                             overrideTop = pad.Surface;
                         }
                     }
@@ -559,7 +735,7 @@ internal sealed class ChaosLand
                 bool onBridge = false;
                 double? bridgeDeckY = null;
                 int bridgeIndex = 0;
-                if (!onPad && activeRoads is not null)
+                if (!suppressesRoad && activeRoads is not null)
                 {
                     if (SampleBestRoad(activeRoads, wx, wz, out double bestW, out double bestY, out ChaosRoadSegment? bestSeg))
                     {
@@ -685,6 +861,7 @@ internal sealed class ChaosLand
         double slope = Math.Sqrt(((hx - surface) * (hx - surface) + (hz - surface) * (hz - surface)) / 4.0);
 
         bool onPad = false;
+        bool suppressesRoad = false;
         ChaosTerrainMaterial? overrideTop = null;
         foreach (ChaosSitePad pad in pads)
         {
@@ -696,6 +873,7 @@ internal sealed class ChaosLand
             if (w >= .999)
             {
                 onPad = true;
+                if (pad.SuppressesRoad) suppressesRoad = true;
                 overrideTop = pad.Surface;
             }
         }
@@ -704,7 +882,7 @@ internal sealed class ChaosLand
         bool onBridge = false;
         double? bridgeDeckY = null;
         int bridgeIndex = 0;
-        if (!onPad && roadGrid.TryGetValue((RoadCell(x), RoadCell(z)), out int[]? cellSegments))
+        if (!suppressesRoad && roadGrid.TryGetValue((RoadCell(x), RoadCell(z)), out int[]? cellSegments))
         {
             if (SampleBestRoad(cellSegments, x, z, out double bestW, out double bestY, out ChaosRoadSegment? bestSeg))
             {
@@ -1015,7 +1193,9 @@ internal sealed class ChaosLand
                 ChaosSiteKind.TradeTown => 30,
                 _ => 16,
             };
-            result[i] = new ChaosSitePad(site.Id, site.X, site.Z, radius, BlendWidth: 16, site.Elevation);
+            result[i] = new ChaosSitePad(
+                site.Id, site.X, site.Z, radius, BlendWidth: 16, site.Elevation,
+                SuppressesRoad: site.Kind != ChaosSiteKind.Outpost);
         }
         return result;
     }
@@ -1089,7 +1269,7 @@ internal sealed class ChaosLand
             northQ = BestQuarterTurn(new(0, 0, 1), nDirX, nDirZ);
             redQ = BestQuarterTurn(new(-1, 0, 0), rDirX, rDirZ);
 
-            (double nxExit, double nzExit) = TransformLocal(northbank, northQ, 0, 29);
+            (double nxExit, double nzExit) = TransformLocal(northbank, northQ, 0, 30);
             Vector3 nFwd = ChaosStructures.RotateQuarter(new(0, 0, 1), northQ);
             while (firstOut <= lastOut)
             {
@@ -1099,7 +1279,7 @@ internal sealed class ChaosLand
                 else break;
             }
 
-            (double rxApp, double rzApp) = TransformLocal(redgate, redQ, -40, 0);
+            (double rxApp, double rzApp) = TransformLocal(redgate, redQ, -42, 0);
             Vector3 rOut = ChaosStructures.RotateQuarter(new(-1, 0, 0), redQ);
             while (lastOut >= firstOut)
             {
@@ -1126,8 +1306,8 @@ internal sealed class ChaosLand
             redQ = BestQuarterTurn(new(-1, 0, 0), northbank.X - redgate.X, northbank.Z - redgate.Z);
             AppendPoint(plan, TransformLocal(northbank, northQ, 0, -6));
             AppendPoint(plan, TransformLocal(northbank, northQ, 0, 14));
-            (double nxExit, double nzExit) = TransformLocal(northbank, northQ, 0, 29);
-            (double rxApp, double rzApp) = TransformLocal(redgate, redQ, -40, 0);
+            (double nxExit, double nzExit) = TransformLocal(northbank, northQ, 0, 30);
+            (double rxApp, double rzApp) = TransformLocal(redgate, redQ, -42, 0);
             double dx = rxApp - nxExit, dz = rzApp - nzExit;
             int steps = Math.Max(4, (int)Math.Ceiling(Math.Sqrt(dx * dx + dz * dz) / 32.0));
             for (int i = 0; i <= steps; i++)
@@ -1149,7 +1329,7 @@ internal sealed class ChaosLand
             Ground g = map.At(px, pz);
             ChaosSitePad? insidePad = null;
             foreach (ChaosSitePad pad in pads)
-                if (pad.WeightAt(px, pz) >= 0.999) { insidePad = pad; break; }
+                if (pad.SuppressesRoad && pad.WeightAt(px, pz) >= 0.999) { insidePad = pad; break; }
 
             if (insidePad is not null)
             {
@@ -1185,9 +1365,15 @@ internal sealed class ChaosLand
                     double w = pad.WeightAt(px, pz);
                     if (w <= 0) continue;
                     h += (pad.Elevation - h) * w;
+                    if (w >= 0.999 && pad.SuppressesRoad)
+                    {
+                        h = pad.Elevation;
+                        pinnedPad[i] = true;
+                        break;
+                    }
                 }
                 rawY[i] = h;
-                minY[i] = sea + 0.5;
+                minY[i] = pinnedPad[i] ? h : sea + 0.5;
             }
         }
 
@@ -1220,12 +1406,12 @@ internal sealed class ChaosLand
             if (!crossesRiver) continue;
 
             double deckMin = waterY + BridgeClearanceMetres;
-            if (i > 0)
+            if (i > 0 && !pinnedPad[i])
             {
                 rawY[i] = Math.Max(rawY[i], deckMin);
                 minY[i] = Math.Max(minY[i], deckMin);
             }
-            if (i + 1 < n - 1)
+            if (i + 1 < n - 1 && !pinnedPad[i + 1])
             {
                 rawY[i + 1] = Math.Max(rawY[i + 1], deckMin);
                 minY[i + 1] = Math.Max(minY[i + 1], deckMin);
@@ -1257,13 +1443,14 @@ internal sealed class ChaosLand
             }
             smoothedY = next;
         }
-        // Final bidirectional ramp clamp so every segment meets maxRampGrade even next to steep banks.
+        // Final bidirectional ramp clamp so every segment meets grade limits both uphill and downhill into pinned pads.
+        const double maxDownGrade = 0.16;
         for (int i = 1; i < n - 1; i++)
             if (!pinnedPad[i])
-                smoothedY[i] = Math.Max(minY[i], Math.Max(smoothedY[i], smoothedY[i - 1] - segHoriz[i - 1] * maxRampGrade));
+                smoothedY[i] = Math.Max(minY[i], Math.Clamp(smoothedY[i], smoothedY[i - 1] - segHoriz[i - 1] * maxRampGrade, smoothedY[i - 1] + segHoriz[i - 1] * maxDownGrade));
         for (int i = n - 2; i >= 1; i--)
             if (!pinnedPad[i])
-                smoothedY[i] = Math.Max(minY[i], Math.Max(smoothedY[i], smoothedY[i + 1] - segHoriz[i] * maxRampGrade));
+                smoothedY[i] = Math.Max(minY[i], Math.Clamp(smoothedY[i], smoothedY[i + 1] - segHoriz[i] * maxRampGrade, smoothedY[i + 1] + segHoriz[i] * maxDownGrade));
 
         Vector3[] points = new Vector3[n];
         for (int i = 0; i < n; i++)
@@ -1460,8 +1647,8 @@ internal sealed class ChaosLand
             (double w, double y, double d) = seg.SampleWithDist(x, z);
             if (w <= 0) continue;
             bool better = w > bestWeight
-                || (w == bestWeight && seg.IsBridge && bestSegment is { IsBridge: false })
-                || (w == bestWeight && (seg.IsBridge == (bestSegment?.IsBridge ?? false)) && d < bestDist);
+                || (w == bestWeight && d < bestDist - 1e-6)
+                || (w == bestWeight && Math.Abs(d - bestDist) <= 1e-6 && seg.IsBridge && bestSegment is { IsBridge: false });
             if (better)
             {
                 bestWeight = w;
@@ -1484,8 +1671,8 @@ internal sealed class ChaosLand
             (double w, double y, double d) = seg.SampleWithDist(x, z);
             if (w <= 0) continue;
             bool better = w > bestWeight
-                || (w == bestWeight && seg.IsBridge && bestSegment is { IsBridge: false })
-                || (w == bestWeight && (seg.IsBridge == (bestSegment?.IsBridge ?? false)) && d < bestDist);
+                || (w == bestWeight && d < bestDist - 1e-6)
+                || (w == bestWeight && Math.Abs(d - bestDist) <= 1e-6 && seg.IsBridge && bestSegment is { IsBridge: false });
             if (better)
             {
                 bestWeight = w;

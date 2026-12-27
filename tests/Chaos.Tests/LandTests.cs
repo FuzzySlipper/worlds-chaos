@@ -271,4 +271,75 @@ public sealed class LandTests
             Assert.Equal(land.Redgate.Z + expectedWg.Z, wgSpot.Feet.Z, 0.35);
         }
     }
+
+    [Fact]
+    public void Road_is_clear_at_wagon_width_and_bridges_have_no_approach_ledge_across_25_seeds()
+    {
+        ulong[] seeds = [Chaos.Voxels.ChaosVoxelCountry.DefaultSeed, .. Enumerable.Range(1, 24).Select(i => (ulong)i)];
+        foreach (ulong seed in seeds)
+        {
+            ChaosLand land = seed == 7 ? Seed7.Value : ChaosLand.Generate(seed);
+            Road road = land.BuildPrimaryRoad("check", "valley");
+
+            // 1. Walk the entire road at wagon width (-0.75..+0.75 m) and check 0.45..2.15 m above the road:
+            // no parapet, wall, or stray structure cube may block the wagon or a walker on any seed.
+            ChaosColumn prevCenterCol = land.ColumnAt(road.At(0).Feet.X, road.At(0).Feet.Z);
+            for (double along = 0; along <= road.Length; along += 0.5)
+            {
+                var spot = road.At(along);
+                var nextSpot = road.At(Math.Min(road.Length, along + 0.5));
+                double dx = nextSpot.Feet.X - spot.Feet.X, dz = nextSpot.Feet.Z - spot.Feet.Z;
+                double len = Math.Sqrt(dx * dx + dz * dz);
+                double px = len > 1e-6 ? -dz / len : 0, pz = len > 1e-6 ? dx / len : 1;
+                ChaosColumn centerCol = land.ColumnAt(spot.Feet.X, spot.Feet.Z);
+                double baseY = centerCol.StandY;
+                if (along > 0)
+                {
+                    double step = Math.Abs(baseY - prevCenterCol.StandY);
+                    Assert.True(step <= 0.45,
+                        $"Seed {seed} road cliff at {along:F1} m ({spot.Feet.X:F1},{spot.Feet.Z:F1}): StandY jumped {prevCenterCol.StandY:F2} -> {baseY:F2} (delta={step:F2}, prevBridge={prevCenterCol.IsOnBridge}, curBridge={centerCol.IsOnBridge}, water={centerCol.WaterKind}).");
+                }
+                prevCenterCol = centerCol;
+
+                foreach (double lat in new[] { -0.75, -0.375, 0.0, 0.375, 0.75 })
+                {
+                    double wx = spot.Feet.X + px * lat;
+                    double wz = spot.Feet.Z + pz * lat;
+                    foreach (double h in new[] { 0.45, 1.0, 1.6, 2.15 })
+                    {
+                        uint slot = land.Structures.SampleAt(wx, baseY + h, wz);
+                        Assert.True(slot == 0,
+                            $"Seed {seed} at {along:F1} m (lat={lat:F2}, h={h:F2}, world={wx:F1},{baseY + h:F2},{wz:F1}): road blocked by structure slot {slot}.");
+                    }
+                }
+            }
+
+            // 2. No sudden ledge (> 0.16 m in a 0.5 m step) entering or leaving any bridge deck (outside a town pad edge).
+            foreach (ChaosBridgeCrossing bridge in land.Bridges)
+            {
+                foreach (double edge in new[] { bridge.StartAlongRoad, bridge.EndAlongRoad })
+                {
+                    double start = Math.Max(0, edge - 4.0);
+                    double end = Math.Min(road.Length, edge + 4.0);
+                    var prevSpot = road.At(start);
+                    ChaosColumn prevCol = land.ColumnAt(prevSpot.Feet.X, prevSpot.Feet.Z);
+                    for (double d = start + 0.5; d <= end; d += 0.5)
+                    {
+                        var curSpot = road.At(d);
+                        ChaosColumn curCol = land.ColumnAt(curSpot.Feet.X, curSpot.Feet.Z);
+                        double jump = Math.Abs(curCol.StandY - prevCol.StandY);
+                        double limit = prevCol.IsOnSitePad || curCol.IsOnSitePad ? 0.30 : 0.16;
+                        Assert.True(jump <= limit,
+                            $"Seed {seed} bridge #{bridge.Index} transition at {d:F1} m (edge {edge:F1} m): sudden ledge of {jump:F2} m ({prevCol.StandY:F2} -> {curCol.StandY:F2}).");
+                        prevCol = curCol;
+                    }
+                }
+            }
+            // 3. With unrelated voxel edits active, every untouched bridge must still evaluate passable from its cubes!
+            ChaosLand editProbe = ChaosLand.Generate(seed);
+            editProbe.SetVoxelEdits([(0, 0, 0, 0)]);
+            foreach (ChaosBridgeCrossing bridge in editProbe.Bridges)
+                Assert.True(editProbe.IsBridgePassable(bridge.Index), $"Seed {seed} untouched bridge #{bridge.Index} falsely failed cube passability check!");
+        }
+    }
 }

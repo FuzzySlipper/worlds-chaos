@@ -66,7 +66,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         YBiasMetres: 0f,
         Collides: true,
         PadUnderMetres: 3.0f,
-        OperationsPerUpdate: 24,
+        OperationsPerUpdate: 8,
         JobsAtOnce: 4,
         ColumnsPerJob: 4,
         SampleStride: 2);
@@ -79,7 +79,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         YBiasMetres: -0.18f,
         Collides: false,
         PadUnderMetres: 2.5f,
-        OperationsPerUpdate: 16,
+        OperationsPerUpdate: 6,
         JobsAtOnce: 3,
         ColumnsPerJob: 4,
         SampleStride: 1);
@@ -92,7 +92,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         YBiasMetres: -0.65f,
         Collides: false,
         PadUnderMetres: 6.0f,
-        OperationsPerUpdate: 12,
+        OperationsPerUpdate: 4,
         JobsAtOnce: 2,
         ColumnsPerJob: 4,
         SampleStride: 1);
@@ -123,7 +123,12 @@ internal sealed class ChaosVoxelCountry : IDisposable
     private long originZ;
     private int originRebases;
     private double lastStreamMs;
+    private double peakNearMs, peakMidMs, peakFarMs, peakRefreshMs, peakWeatherMs;
+    private bool pendingRefresh;
     private bool disposed;
+
+    internal string StepPeakSummary => FormattableString.Invariant(
+        $"near={peakNearMs:F2}ms mid={peakMidMs:F2}ms far={peakFarMs:F2}ms refresh={peakRefreshMs:F2}ms weather={peakWeatherMs:F2}ms");
 
     internal ChaosVoxelCountry(
         IEngineContext engine,
@@ -136,7 +141,8 @@ internal sealed class ChaosVoxelCountry : IDisposable
         Func<(long X, long Z)> readOrigin,
         bool includeTrees = true,
         CountrySave? saved = null,
-        Action? onVoxelsEdited = null)
+        Action? onVoxelsEdited = null,
+        SpatialSession? sharedSession = null)
     {
         this.engine = engine;
         this.land = land;
@@ -150,17 +156,12 @@ internal sealed class ChaosVoxelCountry : IDisposable
         (coastSite, coastYawDegrees) = FindScenicCoast(land);
         palette = new ChaosVoxelPalette(engine);
 
-        near = new ChaosVoxelRing(engine, jobs, land, palette, NearSpec);
+        near = new ChaosVoxelRing(engine, jobs, land, palette, NearSpec, sharedSession);
         mid = new ChaosVoxelRing(engine, jobs, land, palette, MidSpec);
         far = new ChaosVoxelRing(engine, jobs, land, palette, FarSpec);
         grass = new ChaosGrassSystem(engine, near.Presentation, mid.Presentation);
         weather = new ChaosWeather(engine, land, land.Seed, saved?.Weather);
         atmosphere = new ChaosAtmosphere(engine, near.Session, land.Seed, land.SeaLevel);
-
-        if (saved?.Craters is { Count: > 0 } craters)
-            near.ImportChunkEdits(craters);
-        if (land.HasVoxelEdits)
-            near.RecordEdits(land.SnapshotEdits());
 
         long started = Stopwatch.GetTimestamp();
         double startX = saved?.WorldX ?? land.Redgate.X;
@@ -219,8 +220,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
             MaxGraphics: atmosphere.MaxGraphics,
             PostEnabled: atmosphere.PostEnabled,
             ProbesEnabled: atmosphere.ProbesEnabled,
-            InParty: inParty,
-            Craters: near.ExportChunkEdits());
+            InParty: inParty);
     }
 
     internal ChaosLand Land => land;
@@ -334,23 +334,39 @@ internal sealed class ChaosVoxelCountry : IDisposable
 
         bool rebased = followOrigin(worldX, worldZ);
         Vector3 shiftedViewer = rebased ? LocalFromWorld(worldX, localViewer.Y, worldZ) : localViewer;
-        bool needsRefresh = near.Follow(worldX, worldZ);
-        needsRefresh |= mid.Follow(worldX, worldZ);
-        needsRefresh |= far.Follow(worldX, worldZ);
-        if (needsRefresh)
+        long tNear = Stopwatch.GetTimestamp();
+        bool needsRefresh = near.Follow(worldX, worldZ, allowApply: true, out bool applied);
+        long tMid = Stopwatch.GetTimestamp();
+        needsRefresh |= mid.Follow(worldX, worldZ, allowApply: !applied, out bool midApplied);
+        applied |= midApplied;
+        long tFar = Stopwatch.GetTimestamp();
+        needsRefresh |= far.Follow(worldX, worldZ, allowApply: !applied, out bool farApplied);
+        applied |= farApplied;
+        long tRef = Stopwatch.GetTimestamp();
+        if (needsRefresh) pendingRefresh = true;
+        // Spread presentation refresh off residency-apply frames so residency + projection never stack on one update.
+        if (pendingRefresh && !applied)
         {
+            pendingRefresh = false;
             // A single RefreshScene projects all 4 voxel presentations together in the Engine.
             engine.VoxelScenePresentation.RefreshScene(near.Presentation);
             near.MarkPresented();
             mid.MarkPresented();
             far.MarkPresented();
         }
+        long tW = Stopwatch.GetTimestamp();
 
         if (includeTrees && trees is null) AttachCamera(null, worldX, worldZ);
         trees?.Step();
         atmosphere.SyncWeather(weather, shiftedViewer, originX, originZ, clock.Now, clock.Pace, playSeconds, forceRefresh: rebased);
+        long tEnd = Stopwatch.GetTimestamp();
 
-        lastStreamMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        peakNearMs = Math.Max(peakNearMs, Stopwatch.GetElapsedTime(tNear, tMid).TotalMilliseconds);
+        peakMidMs = Math.Max(peakMidMs, Stopwatch.GetElapsedTime(tMid, tFar).TotalMilliseconds);
+        peakFarMs = Math.Max(peakFarMs, Stopwatch.GetElapsedTime(tFar, tRef).TotalMilliseconds);
+        peakRefreshMs = Math.Max(peakRefreshMs, Stopwatch.GetElapsedTime(tRef, tW).TotalMilliseconds);
+        peakWeatherMs = Math.Max(peakWeatherMs, Stopwatch.GetElapsedTime(tW, tEnd).TotalMilliseconds);
+        lastStreamMs = Stopwatch.GetElapsedTime(started, tEnd).TotalMilliseconds;
         return rebased;
     }
 
@@ -471,7 +487,8 @@ internal sealed class ChaosVoxelCountry : IDisposable
 
         if (edits.Count == 0) return new ChaosBlastResult(true, 0, new Vector3((float)gx, (float)gy, (float)gz), ChaosTerrainMaterial.Air);
 
-        engine.Voxel.ApplyEdits(new VoxelEditTransaction(near.Session, edits.ToArray()));
+        VoxelEditReceipt editReceipt = engine.Voxel.ApplyEdits(new VoxelEditTransaction(near.Session, edits.ToArray()));
+        near.NoteEditRevision(editReceipt.AcceptedRevision);
         var recordedArray = recorded.ToArray();
         near.RecordEdits(recordedArray);
         engine.VoxelScenePresentation.RefreshScene(near.Presentation);
@@ -619,7 +636,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
 
     private void ApplyOrigin(long targetX, long targetZ, bool countAsRebase)
     {
-        near.RebaseOrigin(targetX, targetZ, refresh: false);
+        if (near.OwnsSession) near.RebaseOrigin(targetX, targetZ, refresh: false);
         mid.RebaseOrigin(targetX, targetZ, refresh: false);
         far.RebaseOrigin(targetX, targetZ, refresh: false);
         cottage.RebaseOrigin(targetX, targetZ, refresh: false);

@@ -227,30 +227,33 @@ internal sealed class ChaosConvoy : IJourneyRules
     /// <summary>Registers Redgate's West Gate, lever, and Granary bin when Redgate loads, and refreshes wagon visibility.</summary>
     internal void OnPartLoaded(Part part)
     {
-        if (part == layout.RedgatePart)
-        {
-            Shape leafShape = layout.WestGateLeaf.Shape();
-            Shape openShape = leafShape.Swung(layout.WestGateHinge - layout.WestGateLeaf.Centre, right: false);
-            things.Add(ChaosMap.WestGateId, new Spot(ChaosMap.Valley, layout.RedgateOrigin + layout.WestGateLeaf.Centre), leafShape, leaf => leaf
-                .Give(new Openable(doorways, new(OpenGateVerb, "Open")) { Takes = .5f, Begins = true, NoHand = "Use the lever beside the gate.", WhenOpen = openShape })
-                .Give(new ClosesWay(doorways))
-                .Give(new Called(ChaosMap.WestGateId, Kind: ThingKind.Place)));
-
-            things.Add(ChaosMap.WestGateLeverId, new Spot(ChaosMap.Valley, layout.RedgateOrigin + layout.WestGateLeverBox.Centre), layout.WestGateLeverBox.Shape(), lever => lever
-                .Give(new GateLever(() => gate.Shut, shut => SetGate(shut, byHand: true), new(ShutGateVerb, "Shut the West Gate"), new(OpenGateVerb, "Open the West Gate"))));
-
-            things.Add(ChaosMap.GranaryBinId, new Spot(ChaosMap.Valley, layout.RedgateOrigin + layout.GranaryBinBox.Centre), layout.GranaryBinBox.Shape(), bin => bin
-                .Give(new HoldsThings(contents))
-                .Give(new OneUse(new(CheckBinVerb, "Check Redgate Granary stores"), _ =>
-                {
-                    notify($"Redgate Granary holds {InGranary} sacks of grain.");
-                    return null;
-                })));
-
-            WorkTheGate();
-            doorways.Step(1);
-        }
+        if (part == layout.RedgatePart) RegisterRedgateThings();
         SeeToTheWagon(Way?.InPlay != false);
+    }
+
+    /// <summary>Registers Redgate's West Gate leaf, lever, and Granary bin on Valley (used by both flat Town and live cube ground).</summary>
+    internal void RegisterRedgateThings()
+    {
+        Shape leafShape = layout.WestGateLeaf.Shape();
+        Shape openShape = leafShape.Swung(layout.WestGateHinge - layout.WestGateLeaf.Centre, right: false);
+        things.Add(ChaosMap.WestGateId, new Spot(ChaosMap.Valley, layout.RedgateOrigin + layout.WestGateLeaf.Centre), leafShape, leaf => leaf
+            .Give(new Openable(doorways, new(OpenGateVerb, "Open")) { Takes = .5f, Begins = true, NoHand = "Use the lever beside the gate.", WhenOpen = openShape })
+            .Give(new ClosesWay(doorways))
+            .Give(new Called(ChaosMap.WestGateId, Kind: ThingKind.Place)));
+
+        things.Add(ChaosMap.WestGateLeverId, new Spot(ChaosMap.Valley, layout.RedgateOrigin + layout.WestGateLeverBox.Centre), layout.WestGateLeverBox.Shape(), lever => lever
+            .Give(new GateLever(() => gate.Shut, shut => SetGate(shut, byHand: true), new(ShutGateVerb, "Shut the West Gate"), new(OpenGateVerb, "Open the West Gate"))));
+
+        things.Add(ChaosMap.GranaryBinId, new Spot(ChaosMap.Valley, layout.RedgateOrigin + layout.GranaryBinBox.Centre), layout.GranaryBinBox.Shape(), bin => bin
+            .Give(new HoldsThings(contents))
+            .Give(new OneUse(new(CheckBinVerb, "Check Redgate Granary stores"), _ =>
+            {
+                notify($"Redgate Granary holds {InGranary} sacks of grain.");
+                return null;
+            })));
+
+        WorkTheGate();
+        doorways.Step(1);
     }
 
     /// <summary>
@@ -419,7 +422,7 @@ internal sealed class ChaosConvoy : IJourneyRules
     {
         ulong next = id;
 
-        if (ground.Here?.Part == layout.RedgatePart)
+        if (ground.IsRedgateLoaded)
         {
             Vector3 redgateOffset = roster.InScene(ChaosMap.Redgate, Vector3.Zero);
             (Box leaf, float swung) = layout.WestGateLeafAt(GateOpenFraction);
@@ -508,7 +511,7 @@ internal sealed class ChaosConvoy : IJourneyRules
         return Rolled.StoppedBy(blocker, clear);
     }
 
-    public bool StaysInTheWay(Journey journey, string what) => false;
+    public bool StaysInTheWay(Journey journey, string what) => what == "crater";
 
     public IReadOnlyList<Vector3>? WayBack(Journey journey, Vector3 from, Vector3 to)
     {
@@ -697,8 +700,8 @@ internal sealed class ChaosConvoy : IJourneyRules
                 roster.Walk(who, OnFloorScene(walker.Feet + off * MathF.Min(1, stride / dist)), target.Yaw);
                 continue;
             }
-            if (ground.Under(roster.Where(who)!.Value) is not ChaosGround.Piece piece) continue;
-            WalkStep next = piece.Ways.Step(walker, new WalkRequest(goal, stride, seconds, piece.Grids, 8192, step));
+            if (ground.GetWalkFor(roster.Where(who)!.Value) is not (Wayfinder ways, ulong[] grids)) continue;
+            WalkStep next = ways.Step(walker, new WalkRequest(goal, stride, seconds, grids, 8192, step));
             if (next.Kind is not (WalkKind.Straight or WalkKind.Stay)) roster.Walk(who, next.Feet, next.Yaw);
         }
     }
@@ -706,6 +709,9 @@ internal sealed class ChaosConvoy : IJourneyRules
     private string? InTheWay(Journey one, double along)
     {
         Spot driverSpot = one.SpotAt(along);
+        if (layout.Land.IsRoadCratered(driverSpot.Feet.X, driverSpot.Feet.Z, driverSpot.Feet.Y))
+            return "crater";
+
         Vector3 driverScene = roster.InScene(driverSpot.Place, driverSpot.Feet);
         Slab way = new(driverScene + Facing.Forward(driverSpot.Yaw) * ((Ahead - Heels) / 2), driverSpot.Yaw, WagonSize.X / 2, (Ahead + Heels) / 2);
         roster.Near(driverSpot.Place, driverScene, 3, nearby);

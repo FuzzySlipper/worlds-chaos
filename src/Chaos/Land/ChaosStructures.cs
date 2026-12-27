@@ -23,7 +23,9 @@ internal readonly record struct ChaosBridgeSpan(
     double ParapetHeight,
     double RiverbedMinY,
     bool PierAtStart,
-    bool PierAtEnd);
+    bool PierAtEnd,
+    bool HasPrevSpan = false,
+    bool HasNextSpan = false);
 
 /// <summary>
 /// Unified structural voxel source for ALL three rings (12.5 cm near, 50 cm mid, 2 m far):
@@ -88,7 +90,9 @@ internal sealed class ChaosStructures
                 ParapetHeight,
                 minBed,
                 pierStart,
-                pierEnd));
+                pierEnd,
+                HasPrevSpan: !startsBridge,
+                HasNextSpan: !endsBridge));
             prevBridge = seg.BridgeIndex;
             distInBridge += segLen;
         }
@@ -321,17 +325,22 @@ internal sealed class ChaosStructures
             deckY = span.Y0;
             return false;
         }
-        double rawT = ((wx - span.X0) * vx + (wz - span.Z0) * vz) / lenSq;
-        if (rawT < -0.05 || rawT > 1.05)
+        double ux = vx / segLen, uz = vz / segLen;
+        double rx = wx - span.X0, rz = wz - span.Z0;
+        double along = rx * ux + rz * uz;
+        // Only extend a small fixed miter past ends where another span of the SAME bridge meets; never project past outer bridge ends onto the road!
+        double minAlong = span.HasPrevSpan ? -0.35 : 0.0;
+        double maxAlong = span.HasNextSpan ? segLen + 0.35 : segLen;
+        if (along < minAlong || along > maxAlong)
         {
             t = 0;
             perp = double.PositiveInfinity;
             deckY = span.Y0;
             return false;
         }
-        t = Math.Clamp(rawT, 0, 1);
-        double px = span.X0 + vx * t, pz = span.Z0 + vz * t;
-        perp = Math.Sqrt((wx - px) * (wx - px) + (wz - pz) * (wz - pz));
+        // Measure perpendicular distance strictly sideways (never distance from endpoint), so parapets stay along sides only.
+        perp = Math.Abs(-rx * uz + rz * ux);
+        t = Math.Clamp(along / segLen, 0, 1);
         deckY = span.Y0 + (span.Y1 - span.Y0) * t;
         return perp <= span.HalfWidth;
     }

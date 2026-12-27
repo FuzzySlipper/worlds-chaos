@@ -43,7 +43,7 @@ internal sealed record ChaosSave(
     bool WagonAtNorthbank = false,
     PostsSave? PostsState = null,
     ulong Seed = ChaosVoxelCountry.DefaultSeed,
-    IReadOnlyList<int>? DestroyedBridges = null);
+    IReadOnlyList<ChunkEditsSave>? VoxelEdits = null);
 
 /// <summary>
 /// Owns the Chaos world simulation: single world clock, places, loaded ground pieces, residents,
@@ -83,9 +83,14 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     private readonly ChaosGoods goods;
     private readonly List<Thing> drawnThings = [];
     private readonly List<CharacterObstacle> obstaclesBuffer = [];
+    private readonly List<ActorId> leavingActors = [];
     private readonly List<string> warned = [];
     private readonly BodySize crouchedSize;
     private readonly double pace;
+    private Placing[]? redgateLivingCache;
+    private Placing[]? northbankLivingCache;
+    private double lastWindowSyncX = double.NaN;
+    private double lastWindowSyncZ = double.NaN;
     private CharacterObstacle[] obstacles = [];
     private DaySky? townSky;
     private bool townVisualsActive;
@@ -116,9 +121,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         this.pace = pace;
         crouchedSize = new(tuning.Radius, tuning.CrouchedHeight);
         Land = land ?? ChaosLand.Generate(saved?.Seed ?? seed);
-        if (saved?.DestroyedBridges is { Count: > 0 } brokenBridges)
-            foreach (int bridgeIndex in brokenBridges)
-                Land.DestroyBridge(bridgeIndex);
+        if (saved?.VoxelEdits is { Count: > 0 } savedEdits)
+            Land.ImportChunkEdits(savedEdits);
         Layout = new ChaosValleyLayout(Land);
 
         townVisualsActive = drawTownVisuals;
@@ -312,13 +316,16 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         if (saved is not null)
         {
             Convoy.Restore(saved.Journeys, saved.ConvoyDelivered, saved.ConvoyArrivedAt, saved.ConvoyReturning, saved.WagonAtNorthbank);
-            Spot target = Ledger.WhereaboutsOf(Player)?.Spot ?? Layout.PlayerStart;
-            Crossings.Ask(new Trip("saved", target) { HoldsWorld = true });
-            while (Crossings.HoldsWorld) StepCrossings();
-            PrepareOrigin(target, countAsRebase: false);
-            Roster.Step(Clock.Now);
-            People.ApplyRestoredPatrolSpots();
-            Convoy.OnClockStop();
+            if (drawTownVisuals)
+            {
+                Spot target = Ledger.WhereaboutsOf(Player)?.Spot ?? Layout.PlayerStart;
+                Crossings.Ask(new Trip("saved", target) { HoldsWorld = true });
+                while (Crossings.HoldsWorld) StepCrossings();
+                PrepareOrigin(target, countAsRebase: false);
+                Roster.Step(Clock.Now);
+                People.ApplyRestoredPatrolSpots();
+                Convoy.OnClockStop();
+            }
         }
         else
         {
@@ -343,6 +350,10 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
     internal ChaosLand Land { get; }
     internal ChaosValleyLayout Layout { get; }
+    internal ChaosGround LoadedGround => ground;
+    internal bool IsCubeGroundActive => ground.IsCubeGroundActive;
+    internal bool CubeGroundReady => ground.CubeGroundReady;
+    internal bool IsOnValley => Atlas.Together(PlayerSpot.Place, ChaosMap.Valley);
     internal SpatialSession Session => boxes.Session;
     internal SceneOrigin Origin => origin;
     internal int OriginRebases => originRebases;
@@ -449,12 +460,144 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     /// <summary>Ensures loaded ground is on Valley (leaving any Apart place like Watchhouse) before entering Country mode.</summary>
     internal void EnsureOnValley()
     {
+        if (ground.IsCubeGroundActive) return;
         if (ground.Here is not null && Atlas.Together(ground.Here.Part.Zero.Place, ChaosMap.Valley)) return;
         Crossings.Ask(new Trip("return-to-valley", Layout.PlayerStart) { HoldsWorld = true });
         while (Crossings.HoldsWorld) StepCrossings();
         PrepareOrigin(Layout.PlayerStart, countAsRebase: false);
         Roster.Step(Clock.Now);
         Convoy.OnClockStop();
+    }
+
+    /// <summary>Releases flat Town box pieces on Valley and opens the moving cube Stretch before voxel chunks are admitted.</summary>
+    internal void BeginCubeStretch()
+    {
+        EnsureOnValley();
+        Convoy.Journeys.BackToTheRoad();
+        ground.BeginCubeStretch(Roster);
+    }
+
+    /// <summary>Attaches live 12.5 cm cube ground, residents, doors, gate, lever, Granary bin, and following WalkGrid.</summary>
+    internal void EnterCubeGround(ChaosVoxelCountry country, Vector3 playerSceneFeet, float playerYawRadians)
+    {
+        if (!ground.IsCubeGroundActive) BeginCubeStretch();
+        ground.AttachCubeCountry(country);
+        RegisterValleyDoorsAndSignposts();
+        Convoy.RegisterRedgateThings();
+        redgateLivingCache ??= ChaosPeople.LivingFor(Layout, Layout.RedgatePart);
+        northbankLivingCache ??= ChaosPeople.LivingFor(Layout, Layout.NorthbankPart);
+        ground.UpdateCubeGround(playerSceneFeet, allowDeferredGrid: false);
+        (double wx, double wy, double wz) = country.WorldFromLocal(playerSceneFeet);
+        Spot playerAt = Atlas.Innermost(new Spot(ChaosMap.Valley, new Vector3((float)wx, (float)wy, (float)wz), playerYawRadians));
+        Roster.Send(Player, Whereabouts.At(playerAt));
+        SyncValleyWindow(wx, wz, force: true);
+        Roster.Step(Clock.Now);
+        People.ApplyRestoredPatrolSpots();
+        if (Roster.PresenceOf(Player) == Presence.Awake)
+            Roster.Walk(Player, playerSceneFeet, playerYawRadians);
+        Things.ComeAll();
+        Convoy.OnClockStop();
+    }
+
+    /// <summary>Leaves live cube ground and restores the flat Town box piece at the player's current settlement (until Step 5 removes Town mode).</summary>
+    internal void LeaveCubeGround()
+    {
+        if (!ground.IsCubeGroundActive) return;
+        Convoy.Journeys.BackToTheRoad();
+        Spot target = PlayerSpot;
+        ground.EndCubeGround(Roster);
+        Part part = Layout.PartOf(Atlas, target);
+        ChaosGround.Piece piece = ground.Need(part);
+        while (!ground.GoOn(piece)) { }
+        ground.Stand(piece, Roster);
+        PrepareOrigin(target, countAsRebase: false);
+        Roster.Belong(part.Zero.Place, ChaosPeople.LivingFor(Layout, part));
+        Roster.Step(Clock.Now);
+        Things.ComeAll();
+        Convoy.OnClockStop();
+    }
+
+    /// <summary>Synchronizes live cube stretch, WalkGrid, residents, things, and convoy immediately after a teleport/jump.</summary>
+    internal void SyncCubeGroundAfterJump(ChaosVoxelCountry country, Vector3 playerSceneFeet, float playerYawRadians)
+    {
+        if (!ground.IsCubeGroundActive) return;
+        Convoy.Journeys.BackToTheRoad();
+        ground.InvalidateCubeWalkGrid(synchronous: true);
+        ground.UpdateCubeGround(playerSceneFeet, allowDeferredGrid: false);
+        (double wx, double wy, double wz) = country.WorldFromLocal(playerSceneFeet);
+        Spot playerAt = Atlas.Innermost(new Spot(ChaosMap.Valley, new Vector3((float)wx, (float)wy, (float)wz), playerYawRadians));
+        Roster.Send(Player, Whereabouts.At(playerAt));
+        SyncValleyWindow(wx, wz, force: true);
+        Roster.Step(Clock.Now);
+        People.ApplyRestoredPatrolSpots();
+        if (Roster.PresenceOf(Player) == Presence.Awake)
+            Roster.Walk(Player, playerSceneFeet, playerYawRadians);
+        Things.ComeAll();
+        Convoy.OnClockStop();
+    }
+
+    /// <summary>Advances live simulation (people, gate, wagon, clock, uses, following WalkGrid) directly on the 12.5 cm cube ground.</summary>
+    internal void StepCubeGround(float seconds, Vector3 playerSceneFeet, float playerYawRadians, bool flying, bool allowDeferredGrid = true)
+    {
+        // Always update cube readiness before StepCrossings so any held crossing waiting on cube colliders can release.
+        bool ready = ground.UpdateCubeGround(playerSceneFeet, allowDeferredGrid);
+        bool wasHeld = Play.HeldBy is not null;
+        StepCrossings();
+        if (wasHeld || Play.HeldBy is not null) return;
+        if (!ready && !flying) return;
+
+        step++;
+        if (Roster.PresenceOf(Player) == Presence.Awake)
+            Roster.Walk(Player, playerSceneFeet, playerYawRadians);
+        Convoy.Journeys.Step(seconds, Clock.Pace);
+        Clock.Step(seconds);
+        if (ready)
+        {
+            (long ox, long oz) = CurrentOrigin;
+            SyncValleyWindow(playerSceneFeet.X + ox, playerSceneFeet.Z + oz, force: false);
+        }
+        Roster.Step(Clock.Now);
+        Convoy.StepAfterClock(seconds, step);
+        People.Step(seconds, playerSceneFeet, step);
+        Things.Step(seconds);
+        if (ready) Things.ComeAll();
+        Uses.Step(seconds);
+        Contents.Step();
+        edges.Step();
+    }
+
+    /// <summary>
+    /// Keeps residents in sync with the moving cube Stretch: retires non-player actors who fell outside
+    /// the loaded window and asks nearby settlement residents (plus ledger actors inside the window) to wake.
+    /// </summary>
+    private void SyncValleyWindow(double wx, double wz, bool force)
+    {
+        if (!force && !double.IsNaN(lastWindowSyncX))
+        {
+            double dx = wx - lastWindowSyncX, dz = wz - lastWindowSyncZ;
+            if (dx * dx + dz * dz < 16.0) return; // re-check every 4 m of travel
+        }
+        lastWindowSyncX = wx;
+        lastWindowSyncZ = wz;
+
+        leavingActors.Clear();
+        foreach (ActorId who in Roster.Awake)
+        {
+            if (who == Player) continue;
+            if (Roster.Where(who) is Spot at && GroundAt(at) == Ground.Elsewhere)
+                leavingActors.Add(who);
+        }
+        foreach (ActorId who in leavingActors) Roster.Leave(who);
+        leavingActors.Clear();
+
+        double dRed = double.Hypot(wx - Land.Redgate.X, wz - Land.Redgate.Z);
+        double dNorth = double.Hypot(wx - Land.Northbank.X, wz - Land.Northbank.Z);
+        if (dRed <= 72.0 && redgateLivingCache is not null)
+            Roster.Belong(ChaosMap.Valley, redgateLivingCache);
+        if (dNorth <= 72.0 && northbankLivingCache is not null)
+            Roster.Belong(ChaosMap.Valley, northbankLivingCache);
+        if (dRed > 72.0 && dNorth > 72.0)
+            Roster.Belong(ChaosMap.Valley, []);
     }
 
     internal void SetTownVisuals(bool active)
@@ -500,7 +643,9 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal void PrepareOrigin(in Spot spot, bool countAsRebase = true)
     {
         Spot target = QuantizeSpot64(Atlas, spot);
-        if (ground.Here is null || !Atlas.Together(target.Place, ground.Here.Part.Zero.Place))
+        bool together = (ground.IsCubeGroundActive && Atlas.Together(target.Place, ChaosMap.Valley))
+            || (ground.Here is not null && Atlas.Together(target.Place, ground.Here.Part.Zero.Place));
+        if (!together)
             throw new InvalidOperationException($"Cannot rebase SceneOrigin to '{target.Place}' while loaded ground is in '{ground.Here?.Part.Zero.Place ?? "<none>"}'.");
         WorldOriginGlobalPosition want = grounds.InWorld(target);
         (long curX, long curZ) = CurrentOrigin;
@@ -530,12 +675,13 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Convoy.NotifyBridgeRestored(bridgeIndex);
     }
 
-    /// <summary>Called after player blasts edit 12.5 cm cubes so any bridge cut below wagon width drops an active wagon on it.</summary>
+    /// <summary>Called after player blasts edit 12.5 cm cubes so any broken bridge drops an active wagon and the WalkGrid re-derives over breaches.</summary>
     internal void NotifyVoxelsEdited()
     {
         foreach (ChaosBridgeCrossing b in Land.Bridges)
             if (Land.IsBridgeDestroyed(b.Index))
                 Convoy.HandleBridgeBroken(b.Index, Clock.Now);
+        ground.InvalidateCubeWalkGrid(synchronous: true);
     }
 
     /// <summary>Advances the single world clock and off-screen simulation while the player is exploring the voxel country.</summary>
@@ -642,7 +788,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     }
 
     /// <summary>Publishes all dynamic visuals (residents, convoy, gate, doors, signposts) to the Engine.</summary>
-    internal void Publish()
+    internal void Publish(AppearanceFact? extra = null)
     {
         ulong id = 1;
         People.Draw(boxes, ref id);
@@ -657,16 +803,33 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             Vector3 size = placed.Shape.Boxes[0].Max - placed.Shape.Boxes[0].Min;
             boxes.Draw(id++, new Box(placed.Bounds.Middle, size, isSign ? SignTimber : Oak), placed.Turn);
         }
-        boxes.Publish();
+        boxes.Publish(extra);
     }
 
     internal ChaosSave Save() =>
-        new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.DestroyedBridges.Count == 0 ? null : [.. Land.DestroyedBridges.Order()]);
+        new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.HasVoxelEdits ? Land.ExportChunkEdits() : null);
 
     internal string SaveJson() => JsonSerializer.Serialize(Save(), JsonOptions);
 
     internal static ChaosSave LoadJson(string json) =>
         JsonSerializer.Deserialize<ChaosSave>(json, JsonOptions) ?? throw new InvalidOperationException("Invalid Chaos save JSON.");
+
+    private void RegisterValleyDoorsAndSignposts()
+    {
+        foreach ((DoorSide side, DoorSide other) in Layout.Links)
+        {
+            if (!Atlas.Together(side.At.Place, ChaosMap.Valley)) continue;
+            Vector3 size = side.IsSignpost ? SignSize : DoorSize;
+            Shape shape = side.IsSignpost ? SignShape : DoorShape;
+            Spot placedAt = side.At with { Feet = side.At.Feet + Facing.Forward(side.At.Yaw) * (size.Z / 2) + Vector3.UnitY * (size.Y / 2) };
+            Things.Add(side.Id, placedAt, shape, thing =>
+            {
+                Use use = new(new(side.Verb, side.Words), side.Words);
+                thing.Give(new LeadsTo(Crossings, use, side.At, other.At) { Then = OnCrossingEnd })
+                    .Give(new Called(side.Id, Kind: ThingKind.Place));
+            });
+        }
+    }
 
     private void OnPartLoaded(Part part)
     {
@@ -754,6 +917,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     {
         Ground state = grounds.GroundAt(spot);
         if (state != Ground.Ready) return state;
+        if (ground.IsCubeGroundActive && Atlas.Together(spot.Place, ChaosMap.Valley))
+            return Ground.Ready;
         Part part = Layout.PartOf(Atlas, spot);
         Vector3 local = Atlas.In(part.Zero.Place, spot).Feet - part.Zero.Feet;
         return local.X >= part.Least.X && local.X <= part.Most.X && local.Z >= part.Least.Z && local.Z <= part.Most.Z

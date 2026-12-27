@@ -116,8 +116,11 @@ internal sealed class ChaosCottage : IDisposable
         return new(hinge + Vector3.Transform(new Vector3(0, 0, -DoorDepth * VoxelSize), turn), turn, Vector3.One);
     }
 
+    internal AppearanceFact ClosedDoorFact(long originX, long originZ) =>
+        new(DoorId, false, 0, DoorPose(originX, originZ, 0), FrontDoor, true, RenderLayer.Scene);
+
     internal void ShowClosedDoor(long originX, long originZ) =>
-        engine.Graphics.PublishSnapshot([new(DoorId, false, 0, DoorPose(originX, originZ, 0), FrontDoor, true, RenderLayer.Scene)]);
+        engine.Graphics.PublishSnapshot([ClosedDoorFact(originX, originZ)]);
 
     /// <summary>Returns true if a candidate forest tree at world (wx, wz) should be skipped to preserve the cottage clearing and path sightline.</summary>
     internal bool ExcludesTree(double wx, double wz)

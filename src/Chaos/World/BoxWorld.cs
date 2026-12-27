@@ -1,5 +1,7 @@
 using System.Numerics;
+using Chaos.Land;
 using Chaos.Player;
+using Chaos.Voxels;
 using Rusty.Engine;
 using RustyWorlds.Handling;
 using RustyWorlds.Walking;
@@ -34,7 +36,7 @@ internal sealed class BoxWorld : IDisposable
     internal BoxWorld(IEngineContext engine, ReadOnlySpan<Box> boxes, Vector3? lamp = null, DaySky? sky = null, bool createDefaultLights = true)
     {
         this.engine = engine;
-        Session = Own(engine.Spatial.CreateSession(new SpatialSessionConfig(1, 16, VoxelSurfaceMode.GreedyCubes)));
+        Session = Own(engine.Spatial.CreateSession(new SpatialSessionConfig(ChaosVoxelPitch.Medium, ChaosVoxelRing.ChunkEdge, VoxelSurfaceMode.GreedyCubes)));
         Add(boxes);
         if (sky is not null)
         {
@@ -142,8 +144,9 @@ internal sealed class BoxWorld : IDisposable
         drawn.Add(new AppearanceFact(FirstDrawnId + id, false, 0, pose, appearance, true, RenderLayer.Scene));
     }
 
-    internal void Publish()
+    internal void Publish(AppearanceFact? extra = null)
     {
+        if (extra is AppearanceFact extraFact) drawn.Add(extraFact);
         engine.Graphics.PublishSnapshot(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(drawn));
         drawn.RemoveRange(solid.Count, drawn.Count - solid.Count);
     }

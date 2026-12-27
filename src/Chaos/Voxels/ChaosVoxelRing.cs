@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using Chaos.Land;
 using Chaos.Saving;
 using Rusty.Engine;
@@ -55,20 +54,16 @@ internal sealed class ChaosVoxelRing : IDisposable
     private readonly List<ColumnKey> spiralOrder;
     private readonly double chunkMetres;
 
-    private readonly Dictionary<ColumnKey, (int Low, int High)> resident = [];
+    private readonly Dictionary<ColumnKey, (int Low, int High, ulong Revision)> resident = [];
     private readonly HashSet<ColumnKey> asked = [];
     private readonly List<PreparationJob<PreparedColumn[]>> running = [];
     private readonly List<PreparedColumn> ready = [];
-
-    // Persistent cell overrides for Ring 0 (world voxel coords -> slot, 0 = air).
-    // Guarded by editLock so background workers can read safely while the main thread records blasts.
-    private readonly object editLock = new();
-    private readonly Dictionary<(int X, int Y, int Z), Dictionary<(int X, int Y, int Z), ushort>> chunkEdits = [];
-    private readonly Dictionary<(int X, int Y, int Z), byte[]> packedChunkCache = [];
-    private readonly Dictionary<ColumnKey, (int MinY, int MaxY)> columnEditYBounds = [];
+    private readonly List<ColumnKey> evictScratch = [];
 
     private ColumnKey centre;
+    private bool ringComplete;
     private ulong lastPresentedMeshRevision;
+    private ulong lastEditRevision;
     private int deferredWatchUpdates;
     private volatile bool voxelGrassEnabled;
     private bool disposed;
@@ -92,7 +87,7 @@ internal sealed class ChaosVoxelRing : IDisposable
         Fill(worldX, worldZ);
     }
 
-    internal ChaosVoxelRing(IEngineContext engine, PreparationJobs? jobs, ChaosLand land, ChaosVoxelPalette palette, ChaosVoxelRingSpec spec)
+    internal ChaosVoxelRing(IEngineContext engine, PreparationJobs? jobs, ChaosLand land, ChaosVoxelPalette palette, ChaosVoxelRingSpec spec, SpatialSession? sharedSession = null)
     {
         this.engine = engine;
         this.jobs = jobs;
@@ -100,12 +95,16 @@ internal sealed class ChaosVoxelRing : IDisposable
         this.spec = spec;
         chunkMetres = ChunkEdge * (double)spec.VoxelSize;
 
-        session = engine.Spatial.CreateSession(new SpatialSessionConfig(spec.VoxelSize, ChunkEdge, VoxelSurfaceMode.GreedyCubes));
+        ownsSession = sharedSession is null;
+        session = sharedSession ?? engine.Spatial.CreateSession(new SpatialSessionConfig(spec.VoxelSize, ChunkEdge, VoxelSurfaceMode.GreedyCubes));
         ChaosVoxelPalette.ConfigureSession(engine, session, spec.Collides);
         presentation = engine.VoxelScenePresentation.ProjectScene(new(session, palette.Bindings));
         spiralOrder = BuildSpiralOrder(spec.RadiusChunks);
     }
 
+    private readonly bool ownsSession;
+
+    internal bool OwnsSession => ownsSession;
     internal SpatialSession Session => session;
     internal VoxelScenePresentation Presentation => presentation;
     internal ChaosVoxelRingSpec Spec => spec;
@@ -113,6 +112,37 @@ internal sealed class ChaosVoxelRing : IDisposable
     internal long EvictedChunks { get; private set; }
     internal int ResidentColumns => resident.Count;
     internal int ResidentChunks => resident.Values.Sum(range => range.High - range.Low + 1);
+
+    /// <summary>
+    /// True only once every chunk column within <paramref name="radiusMetres"/> of global (worldX, worldZ) is resident
+    /// AND <see cref="VoxelSceneReadout.CollisionRevision"/> has caught up to their accepted residency and edit revisions.
+    /// </summary>
+    internal bool CollidersReadyAround(double worldX, double worldZ, double radiusMetres)
+    {
+        int cMinX = (int)Math.Floor((worldX - radiusMetres) / chunkMetres);
+        int cMaxX = (int)Math.Floor((worldX + radiusMetres) / chunkMetres);
+        int cMinZ = (int)Math.Floor((worldZ - radiusMetres) / chunkMetres);
+        int cMaxZ = (int)Math.Floor((worldZ + radiusMetres) / chunkMetres);
+        double rSq = (radiusMetres + chunkMetres * 0.5) * (radiusMetres + chunkMetres * 0.5);
+        ulong needRev = lastEditRevision;
+        for (int cz = cMinZ; cz <= cMaxZ; cz++)
+        for (int cx = cMinX; cx <= cMaxX; cx++)
+        {
+            double mx = (cx + 0.5) * chunkMetres - worldX;
+            double mz = (cz + 0.5) * chunkMetres - worldZ;
+            if (mx * mx + mz * mz > rSq) continue;
+            if (!resident.TryGetValue(new ColumnKey(cx, cz), out (int Low, int High, ulong Revision) entry))
+                return false;
+            if (entry.Revision > needRev) needRev = entry.Revision;
+        }
+        VoxelSceneReadout scene = engine.Voxel.ReadScene(new VoxelSceneReadRequest(session));
+        return scene.CollisionRevision >= needRev;
+    }
+
+    internal void NoteEditRevision(ulong revision)
+    {
+        if (revision > lastEditRevision) lastEditRevision = revision;
+    }
 
     internal bool Settled
     {
@@ -155,16 +185,25 @@ internal sealed class ChaosVoxelRing : IDisposable
         ApplyBatched(prepared, evict, deferred: false);
         engine.VoxelScenePresentation.RefreshScene(presentation);
         MarkPresented();
+        ringComplete = true;
     }
 
     /// <summary>
     /// Streams one frame's bounded share of columns around global world (x, z).
-    /// Returns <see langword="true"/> only when chunks were admitted/evicted or an asynchronous
+    /// Returns <see langword="true"/> only when evictions removed visible chunks or an asynchronous
     /// deferred mesh batch finished installing (so the caller can issue a single shared <c>RefreshScene</c>).
     /// </summary>
-    internal bool Follow(double worldX, double worldZ)
+    internal bool Follow(double worldX, double worldZ, bool allowApply = true) => Follow(worldX, worldZ, allowApply, out _);
+
+    internal bool Follow(double worldX, double worldZ, bool allowApply, out bool didApply)
     {
-        centre = ColumnAt(worldX, worldZ);
+        didApply = false;
+        ColumnKey nextCentre = ColumnAt(worldX, worldZ);
+        if (nextCentre != centre)
+        {
+            centre = nextCentre;
+            ringComplete = false;
+        }
 
         // Harvest completed worker batches.
         for (int i = running.Count - 1; i >= 0; i--)
@@ -173,59 +212,76 @@ internal sealed class ChaosVoxelRing : IDisposable
             ready.AddRange(done);
             running[i].Dispose();
             running.RemoveAt(i);
+            ringComplete = false;
         }
 
-        ScheduleWorkers();
-
-        // Drop stale prepared columns that fell outside the ring or into the inner skip hole while in flight.
-        for (int i = ready.Count - 1; i >= 0; i--)
+        if (!ringComplete)
         {
-            ColumnKey key = ready[i].At;
-            if (!WithinRadius(key, spec.RadiusChunks) || IsInsideInnerSkip(key, centre))
+            bool scheduledAny = ScheduleWorkers();
+
+            // Drop stale prepared columns that fell outside the ring or into the inner skip hole while in flight.
+            for (int i = ready.Count - 1; i >= 0; i--)
             {
-                asked.Remove(key);
-                ready.RemoveAt(i);
+                ColumnKey key = ready[i].At;
+                if (!WithinRadius(key, spec.RadiusChunks) || IsInsideInnerSkip(key, centre))
+                {
+                    asked.Remove(key);
+                    ready.RemoveAt(i);
+                }
             }
-        }
 
-        ready.Sort((a, b) => DistanceSq(a.At).CompareTo(DistanceSq(b.At)));
+            if (allowApply)
+            {
+                if (ready.Count > 1)
+                    ready.Sort((a, b) => DistanceSq(a.At).CompareTo(DistanceSq(b.At)));
 
-        int budget = spec.OperationsPerUpdate;
-        int take = 0;
-        while (take < ready.Count && budget > 0)
-        {
-            budget -= ready[take].HighChunkY - ready[take].LowChunkY + 1;
-            take++;
-        }
+                int budget = spec.OperationsPerUpdate;
+                int take = 0;
+                while (take < ready.Count && budget > 0)
+                {
+                    budget -= ready[take].HighChunkY - ready[take].LowChunkY + 1;
+                    take++;
+                }
 
-        List<ColumnKey> evict = [];
-        foreach ((ColumnKey key, (int low, int high)) in resident)
-        {
-            if (budget <= 0) break;
-            if (WithinRadius(key, spec.RadiusChunks + SlackChunks) && !IsInsideInnerSkip(key, centre)) continue;
-            evict.Add(key);
-            budget -= high - low + 1;
-        }
+                evictScratch.Clear();
+                foreach ((ColumnKey key, (int low, int high, _)) in resident)
+                {
+                    if (budget <= 0) break;
+                    if (WithinRadius(key, spec.RadiusChunks + SlackChunks) && !IsInsideInnerSkip(key, centre)) continue;
+                    evictScratch.Add(key);
+                    budget -= high - low + 1;
+                }
 
-        if (take > 0 || evict.Count > 0)
-        {
-            List<PreparedColumn> arriving = ready.GetRange(0, take);
-            ready.RemoveRange(0, take);
-            Apply(arriving, evict, deferred: true);
-            deferredWatchUpdates = 45;
-            return true;
+                if (take > 0 || evictScratch.Count > 0)
+                {
+                    List<PreparedColumn> arriving = ready.GetRange(0, take);
+                    ready.RemoveRange(0, take);
+                    Apply(arriving, evictScratch, deferred: jobs is not null);
+                    didApply = true;
+                    deferredWatchUpdates = 45;
+                    return true;
+                }
+
+                if (!scheduledAny && running.Count == 0 && ready.Count == 0)
+                    ringComplete = true;
+            }
         }
 
         if (deferredWatchUpdates > 0)
         {
-            ulong meshRev = engine.Voxel.ReadScene(new VoxelSceneReadRequest(session)).MeshRevision;
-            if (meshRev != lastPresentedMeshRevision)
+            VoxelSceneReadout scene = engine.Voxel.ReadScene(new VoxelSceneReadRequest(session));
+            if (scene.MeshRevision != lastPresentedMeshRevision)
             {
-                lastPresentedMeshRevision = meshRev;
-                deferredWatchUpdates = 20;
+                lastPresentedMeshRevision = scene.MeshRevision;
+                deferredWatchUpdates = scene.DirtyChunkCount > 0 || scene.CollisionRevision < scene.SourceRevision ? 20 : 0;
                 return true;
             }
-            deferredWatchUpdates--;
+            if (scene.DirtyChunkCount > 0 || scene.CollisionRevision < scene.SourceRevision)
+            {
+                deferredWatchUpdates--;
+                return true;
+            }
+            deferredWatchUpdates = 0;
         }
 
         return false;
@@ -250,31 +306,11 @@ internal sealed class ChaosVoxelRing : IDisposable
         }
     }
 
-    /// <summary>Records persistent edits (global voxel coordinates) so evicted chunks restore them upon return.</summary>
+    /// <summary>Records persistent edits (global 12.5 cm voxel coordinates) in the single <see cref="ChaosLand"/> store.</summary>
     internal void RecordEdits(ReadOnlySpan<(int X, int Y, int Z, ushort Slot)> edits)
     {
         if (edits.IsEmpty) return;
         if (spec.VoxelSize <= 0.13f) land.SetVoxelEdits(edits);
-        lock (editLock)
-        {
-            foreach ((int vx, int vy, int vz, ushort slot) in edits)
-            {
-                int cx = FloorDiv(vx, ChunkEdge);
-                int cy = FloorDiv(vy, ChunkEdge);
-                int cz = FloorDiv(vz, ChunkEdge);
-                (int X, int Y, int Z) chunkKey = (cx, cy, cz);
-                if (!chunkEdits.TryGetValue(chunkKey, out Dictionary<(int, int, int), ushort>? cells))
-                    chunkEdits[chunkKey] = cells = [];
-                cells[(vx - cx * ChunkEdge, vy - cy * ChunkEdge, vz - cz * ChunkEdge)] = slot;
-                packedChunkCache.Remove(chunkKey);
-
-                ColumnKey col = new(cx, cz);
-                if (columnEditYBounds.TryGetValue(col, out (int MinY, int MaxY) bounds))
-                    columnEditYBounds[col] = (Math.Min(bounds.MinY, cy), Math.Max(bounds.MaxY, cy));
-                else
-                    columnEditYBounds[col] = (cy, cy);
-            }
-        }
     }
 
     /// <summary>Records external 12.5 cm edits (e.g. bridge destruction) and immediately updates any resident chunks.</summary>
@@ -287,14 +323,15 @@ internal sealed class ChaosVoxelRing : IDisposable
         {
             ColumnKey col = new(FloorDiv(vx, ChunkEdge), FloorDiv(vz, ChunkEdge));
             int cy = FloorDiv(vy, ChunkEdge);
-            if (!resident.TryGetValue(col, out (int low, int high) range) || cy < range.low || cy > range.high) continue;
+            if (!resident.TryGetValue(col, out (int low, int high, ulong _) range) || cy < range.low || cy > range.high) continue;
             live.Add(slot == 0
                 ? new VoxelEdit(VoxelEditKind.Clear, new VoxelAddress(vx, vy, vz), 0)
                 : new VoxelEdit(VoxelEditKind.Set, new VoxelAddress(vx, vy, vz), slot));
         }
         if (live.Count > 0)
         {
-            engine.Voxel.ApplyEdits(new VoxelEditTransaction(session, live.ToArray()));
+            VoxelEditReceipt receipt = engine.Voxel.ApplyEdits(new VoxelEditTransaction(session, live.ToArray()));
+            NoteEditRevision(receipt.AcceptedRevision);
             engine.VoxelScenePresentation.RefreshScene(presentation);
             MarkPresented();
         }
@@ -306,23 +343,8 @@ internal sealed class ChaosVoxelRing : IDisposable
         if (coords.IsEmpty) return;
         if (spec.VoxelSize <= 0.13f) land.ClearVoxelEdits(coords);
         HashSet<ColumnKey> dirtyCols = [];
-        lock (editLock)
-        {
-            foreach ((int vx, int vy, int vz) in coords)
-            {
-                int cx = FloorDiv(vx, ChunkEdge);
-                int cy = FloorDiv(vy, ChunkEdge);
-                int cz = FloorDiv(vz, ChunkEdge);
-                (int X, int Y, int Z) chunkKey = (cx, cy, cz);
-                if (chunkEdits.TryGetValue(chunkKey, out Dictionary<(int, int, int), ushort>? cells))
-                {
-                    cells.Remove((vx - cx * ChunkEdge, vy - cy * ChunkEdge, vz - cz * ChunkEdge));
-                    packedChunkCache.Remove(chunkKey);
-                    if (cells.Count == 0) chunkEdits.Remove(chunkKey);
-                }
-                dirtyCols.Add(new ColumnKey(cx, cz));
-            }
-        }
+        foreach ((int vx, _, int vz) in coords)
+            dirtyCols.Add(new ColumnKey(FloorDiv(vx, ChunkEdge), FloorDiv(vz, ChunkEdge)));
         RebuildResidentColumns(dirtyCols);
     }
 
@@ -358,89 +380,11 @@ internal sealed class ChaosVoxelRing : IDisposable
         MarkPresented();
     }
 
-    internal int RecordedEditCount
-    {
-        get
-        {
-            lock (editLock)
-            {
-                int total = 0;
-                foreach (Dictionary<(int, int, int), ushort> dict in chunkEdits.Values) total += dict.Count;
-                return total;
-            }
-        }
-    }
+    internal int RecordedEditCount => land.RecordedEditCount;
 
-    /// <summary>
-    /// Exports all recorded voxel edits as per-chunk packed 4-byte records, repacking only chunks modified since the last save.
-    /// </summary>
-    internal ChunkEditsSave[] ExportChunkEdits()
-    {
-        lock (editLock)
-        {
-            if (chunkEdits.Count == 0) return [];
-            ChunkEditsSave[] result = new ChunkEditsSave[chunkEdits.Count];
-            int idx = 0;
-            foreach (((int cx, int cy, int cz) key, Dictionary<(int X, int Y, int Z), ushort> cells) in chunkEdits)
-            {
-                if (!packedChunkCache.TryGetValue(key, out byte[]? packed))
-                {
-                    packed = new byte[cells.Count * 4];
-                    int o = 0;
-                    foreach (((int lx, int ly, int lz), ushort slot) in cells)
-                    {
-                        ushort local = (ushort)((lz << 10) | (ly << 5) | lx);
-                        BinaryPrimitives.WriteUInt16LittleEndian(packed.AsSpan(o, 2), local);
-                        BinaryPrimitives.WriteUInt16LittleEndian(packed.AsSpan(o + 2, 2), slot);
-                        o += 4;
-                    }
-                    packedChunkCache[key] = packed;
-                }
-                result[idx++] = new ChunkEditsSave(key.cx, key.cy, key.cz, packed);
-            }
-            return result;
-        }
-    }
+    internal ChunkEditsSave[] ExportChunkEdits() => land.ExportChunkEdits();
 
-    /// <summary>Restores packed per-chunk voxel edits before chunks are generated so craters survive reloads.</summary>
-    internal void ImportChunkEdits(IReadOnlyList<ChunkEditsSave>? chunks)
-    {
-        if (chunks is null || chunks.Count == 0) return;
-        List<(int X, int Y, int Z, ushort Slot)>? landSync = spec.VoxelSize <= 0.13f ? [] : null;
-        lock (editLock)
-        {
-            foreach (ChunkEditsSave chunk in chunks)
-            {
-                byte[] packed = chunk.Packed;
-                int count = packed.Length / 4;
-                if (count == 0) continue;
-
-                (int X, int Y, int Z) key = (chunk.X, chunk.Y, chunk.Z);
-                if (!chunkEdits.TryGetValue(key, out Dictionary<(int, int, int), ushort>? cells))
-                    chunkEdits[key] = cells = new Dictionary<(int, int, int), ushort>(count);
-
-                for (int i = 0; i < count; i++)
-                {
-                    int o = i * 4;
-                    ushort local = BinaryPrimitives.ReadUInt16LittleEndian(packed.AsSpan(o, 2));
-                    ushort slot = BinaryPrimitives.ReadUInt16LittleEndian(packed.AsSpan(o + 2, 2));
-                    int lx = local & 31;
-                    int ly = (local >> 5) & 31;
-                    int lz = (local >> 10) & 31;
-                    cells[(lx, ly, lz)] = slot;
-                    landSync?.Add((chunk.X * ChunkEdge + lx, chunk.Y * ChunkEdge + ly, chunk.Z * ChunkEdge + lz, slot));
-                }
-
-                packedChunkCache[key] = [.. packed];
-                ColumnKey col = new(chunk.X, chunk.Z);
-                if (columnEditYBounds.TryGetValue(col, out (int MinY, int MaxY) bounds))
-                    columnEditYBounds[col] = (Math.Min(bounds.MinY, chunk.Y), Math.Max(bounds.MaxY, chunk.Y));
-                else
-                    columnEditYBounds[col] = (chunk.Y, chunk.Y);
-            }
-        }
-        if (landSync is { Count: > 0 }) land.SetVoxelEdits(landSync.ToArray());
-    }
+    internal void ImportChunkEdits(IReadOnlyList<ChunkEditsSave>? chunks) => land.ImportChunkEdits(chunks);
 
     internal ChaosVoxelRingStats ReadStats()
     {
@@ -462,11 +406,13 @@ internal sealed class ChaosVoxelRing : IDisposable
         if (disposed) return;
         disposed = true;
         DropPending();
+        if (!ownsSession && resident.Count > 0)
+            Apply([], [.. resident.Keys], deferred: false);
         presentation.Dispose();
-        session.Dispose();
+        if (ownsSession) session.Dispose();
     }
 
-    private void ScheduleWorkers()
+    private bool ScheduleWorkers()
     {
         if (jobs is null)
         {
@@ -480,25 +426,28 @@ internal sealed class ChaosVoxelRing : IDisposable
                 ready.Add(PrepareColumn(key));
                 added++;
             }
-            return;
+            return added > 0;
         }
 
+        bool scheduled = false;
         List<ColumnKey> batch = [];
         foreach (ColumnKey offset in spiralOrder)
         {
-            if (running.Count >= spec.JobsAtOnce) return;
+            if (running.Count >= spec.JobsAtOnce) return true;
             ColumnKey key = new(centre.X + offset.X, centre.Z + offset.Z);
             if (IsInsideInnerSkip(key, centre) || resident.ContainsKey(key) || !asked.Add(key)) continue;
             batch.Add(key);
             if (batch.Count == spec.ColumnsPerJob) Send();
         }
         if (batch.Count > 0) Send();
+        return scheduled;
 
         void Send()
         {
             ColumnKey[] slice = [.. batch];
             running.Add(jobs.Run(_ => Array.ConvertAll(slice, PrepareColumn)));
             batch.Clear();
+            scheduled = true;
         }
     }
 
@@ -508,6 +457,7 @@ internal sealed class ChaosVoxelRing : IDisposable
         running.Clear();
         ready.Clear();
         asked.Clear();
+        ringComplete = false;
     }
 
     private void ApplyBatched(PreparedColumn[] arriving, List<ColumnKey> evict, bool deferred)
@@ -552,14 +502,14 @@ internal sealed class ChaosVoxelRing : IDisposable
                     (uint)next,
                     ChunkVolume));
             }
-            resident[col.At] = (col.LowChunkY, col.HighChunkY);
+            resident[col.At] = (col.LowChunkY, col.HighChunkY, 0);
             asked.Remove(col.At);
             AdmittedChunks += col.HighChunkY - col.LowChunkY + 1;
         }
 
         foreach (ColumnKey col in evict)
         {
-            if (!resident.Remove(col, out (int low, int high) range)) continue;
+            if (!resident.Remove(col, out (int low, int high, ulong _) range)) continue;
             for (int cy = range.low; cy <= range.high; cy++)
             {
                 ops.Add(new VoxelResidencyOperation(
@@ -573,13 +523,16 @@ internal sealed class ChaosVoxelRing : IDisposable
 
         if (ops.Count == 0) return;
 
-        engine.Voxel.ApplyResidency(new VoxelResidencyTransaction(
+        VoxelResidencyReceipt receipt = engine.Voxel.ApplyResidency(new VoxelResidencyTransaction(
             ReadOnlyMemory<uint>.Empty,
             session,
             ops.ToArray(),
             materials,
             ReadOnlyMemory<float>.Empty,
             deferred));
+
+        foreach (PreparedColumn col in arriving)
+            resident[col.At] = (col.LowChunkY, col.HighChunkY, receipt.AcceptedRevision);
     }
 
     private PreparedColumn PrepareColumn(ColumnKey col)
@@ -696,15 +649,9 @@ internal sealed class ChaosVoxelRing : IDisposable
             highChunkY = Math.Max(highChunkY, FloorDiv(sMaxVy, ChunkEdge));
         }
 
-        // Expand vertical range if any persistent edits exist in this column.
-        lock (editLock)
-        {
-            if (columnEditYBounds.TryGetValue(col, out (int minY, int maxY) bounds))
-            {
-                lowChunkY = Math.Min(lowChunkY, bounds.minY);
-                highChunkY = Math.Max(highChunkY, bounds.maxY);
-            }
-        }
+        // Expand vertical range if any persistent 12.5 cm edits exist in this column.
+        if (spec.VoxelSize <= 0.13f)
+            land.ExpandColumnEditYBounds(col.X, col.Z, ref lowChunkY, ref highChunkY);
 
         int chunkCount = highChunkY - lowChunkY + 1;
         uint[] materials = new uint[chunkCount * ChunkVolume];
@@ -782,16 +729,7 @@ internal sealed class ChaosVoxelRing : IDisposable
         // Replay persistent craters, wall breaches, and bridge cuts.
         if (spec.VoxelSize <= 0.13f)
         {
-            lock (editLock)
-            {
-                for (int cy = lowChunkY; cy <= highChunkY; cy++)
-                {
-                    if (!chunkEdits.TryGetValue((col.X, cy, col.Z), out Dictionary<(int X, int Y, int Z), ushort>? edits)) continue;
-                    int chunkOffset = (cy - lowChunkY) * ChunkVolume;
-                    foreach (((int ex, int ey, int ez), ushort slot) in edits)
-                        materials[chunkOffset + (ez * ChunkEdge + ey) * ChunkEdge + ex] = slot;
-                }
-            }
+            land.ApplyChunkEditsToColumn(col.X, col.Z, lowChunkY, highChunkY, ChunkEdge, materials);
         }
         else if (hasStructures && land.HasEditsInArea(chunkMinX, chunkMaxX, chunkMinZ, chunkMaxZ))
         {

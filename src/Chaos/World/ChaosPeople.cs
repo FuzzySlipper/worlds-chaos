@@ -375,8 +375,8 @@ internal sealed class ChaosPeople : IPostRules
                 continue;
             }
 
-            if (ground.Under(roster.Where(patrol.Who)!.Value) is not ChaosGround.Piece piece) continue;
-            WalkStep next = piece.Ways.Step(walker, new WalkRequest(goal, patrol.Speed * seconds, seconds, piece.Grids, 8192, step));
+            if (ground.GetWalkFor(roster.Where(patrol.Who)!.Value) is not (Wayfinder ways, ulong[] grids)) continue;
+            WalkStep next = ways.Step(walker, new WalkRequest(goal, patrol.Speed * seconds, seconds, grids, 8192, step));
             if (next.Kind is not (WalkKind.Straight or WalkKind.Stay)) roster.Walk(patrol.Who, next.Feet, next.Yaw);
         }
     }

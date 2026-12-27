@@ -460,13 +460,15 @@ public sealed class SavingTests
 
                     long t0 = Stopwatch.GetTimestamp();
                     byte[] saveBytes = new ChaosSavedGame(
-                        ChaosSavedGame.CurrentVersion, "bench", ChaosMode.Country, "Redgate", ["bench"], 0, 1, null, null,
+                        ChaosSavedGame.CurrentVersion, "bench", ChaosMode.Country, "Redgate", ["bench"], 0, 1, null,
+                        game.World.Save(),
                         game.Country.Save(game.Player.Feet, 0, 0, false, false, false)).ToBytes();
                     double dirtyMs = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
 
                     long t1 = Stopwatch.GetTimestamp();
                     byte[] cachedBytes = new ChaosSavedGame(
-                        ChaosSavedGame.CurrentVersion, "bench", ChaosMode.Country, "Redgate", ["bench"], 0, 2, null, null,
+                        ChaosSavedGame.CurrentVersion, "bench", ChaosMode.Country, "Redgate", ["bench"], 0, 2, null,
+                        game.World.Save(),
                         game.Country.Save(game.Player.Feet, 0, 0, false, false, false)).ToBytes();
                     double cachedMs = Stopwatch.GetElapsedTime(t1).TotalMilliseconds;
 
@@ -490,7 +492,8 @@ public sealed class SavingTests
 
                     long tOne = Stopwatch.GetTimestamp();
                     fullSave = new ChaosSavedGame(
-                        ChaosSavedGame.CurrentVersion, "bench", ChaosMode.Country, "Redgate", ["bench"], 0, 3, null, null,
+                        ChaosSavedGame.CurrentVersion, "bench", ChaosMode.Country, "Redgate", ["bench"], 0, 3, null,
+                        game.World.Save(),
                         game.Country.Save(game.Player.Feet, 0, 0, false, false, false)).ToBytes();
                     double oneMoreMs = Stopwatch.GetElapsedTime(tOne).TotalMilliseconds;
                     Console.WriteLine(FormattableString.Invariant(
@@ -500,11 +503,50 @@ public sealed class SavingTests
                 totalCubesAt100 = near.RecordedEditCount;
             }
 
-            // Verify 101-crater round-trip restores exact cube count cleanly.
-            ChaosSavedGame? parsed = ChaosSavedGame.FromBytes(fullSave);
-            Assert.NotNull(parsed?.Country);
-            using ChaosProduct reloaded = ChaosProduct.CreateCountry(engine, includeTrees: false, saved: parsed!.Country);
+            // Verify 101-crater round-trip restores exact cube count cleanly via InMemorySaveStore.
+            using InMemorySaveStore roundTripStore = new();
+            roundTripStore.Write("mine", fullSave);
+            using ChaosProduct reloaded = ChaosProduct.ResumeFromStore(engine, roundTripStore, includeTrees: false);
             Assert.Equal(totalCubesAt100, reloaded.Country.NearRing.RecordedEditCount);
+        });
+    }
+
+    [Fact]
+    public void Shot_bridge_saves_cubes_once_without_carving_a_second_hole_on_reload()
+    {
+        using EngineTestHost host = CreateHostWithContent();
+        host.Call(engine =>
+        {
+            using InMemorySaveStore store = new();
+            int bridgeIndex;
+            int editsBeforeSave;
+
+            using (ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false, saveStore: store))
+            {
+                ChaosLand land = game.Country.Land;
+                ChaosBridgeCrossing bridge = land.Bridges[0];
+                bridgeIndex = bridge.Index;
+                ChaosBridgeSpan span = land.Structures.BridgeSpans.First(s => s.BridgeIndex == bridgeIndex);
+                double mx = 0.5 * (span.X0 + span.X1), mz = 0.5 * (span.Z0 + span.Z1), my = 0.5 * (span.Y0 + span.Y1);
+                game.Country.JumpToWorld(mx, mz);
+
+                double dx = span.X1 - span.X0, dz = span.Z1 - span.Z0, len = Math.Sqrt(dx * dx + dz * dz);
+                double px = len > 1e-6 ? -dz / len : 0, pz = len > 1e-6 ? dx / len : 1;
+                foreach (double off in new[] { -1.6, 0.0, 1.6 })
+                {
+                    Vector3 eye = game.Country.LocalFromWorld(mx + px * off, my + 2.5, mz + pz * off);
+                    game.Country.BlastCrater(eye, -Vector3.UnitY, radiusMetres: 1.8f, power: 3.6f);
+                }
+
+                Assert.False(land.IsBridgePassable(bridgeIndex));
+                editsBeforeSave = land.RecordedEditCount;
+                Assert.True(editsBeforeSave > 50);
+                game.Shutdown();
+            }
+
+            using ChaosProduct resumed = ChaosProduct.ResumeFromStore(engine, store, includeTrees: false);
+            Assert.False(resumed.World.Land.IsBridgePassable(bridgeIndex));
+            Assert.Equal(editsBeforeSave, resumed.World.Land.RecordedEditCount);
         });
     }
 
