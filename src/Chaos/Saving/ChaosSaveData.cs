@@ -41,7 +41,8 @@ internal sealed record CountrySave(
     bool MaxGraphics,
     bool PostEnabled,
     bool ProbesEnabled,
-    bool InParty);
+    bool InParty,
+    string? Place = null);
 
 /// <summary>One persisted save slot envelope covering whichever Chaos mode(s) the player has visited.</summary>
 internal sealed record ChaosSavedGame(

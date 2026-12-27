@@ -75,6 +75,7 @@ internal sealed class ChaosLand
     private readonly Dictionary<(int Cx, int Cz), int> editColumnCounts = [];
     private readonly Dictionary<int, bool> bridgePassableCache = [];
     private volatile bool hasVoxelEdits;
+    private long editVersion;
 
     private ChaosLand(ulong seed, LandFields fields)
     {
@@ -164,6 +165,7 @@ internal sealed class ChaosLand
     internal ChaosSite Redgate => sites[0];
     internal ChaosSite Northbank => sites[1];
     internal bool HasVoxelEdits => hasVoxelEdits;
+    internal long EditVersion => Volatile.Read(ref editVersion);
 
     internal int RecordedEditCount
     {
@@ -211,6 +213,7 @@ internal sealed class ChaosLand
             }
             hasVoxelEdits = voxelEdits.Count > 0;
             bridgePassableCache.Clear();
+            Interlocked.Increment(ref editVersion);
         }
     }
 
@@ -247,6 +250,7 @@ internal sealed class ChaosLand
             }
             hasVoxelEdits = voxelEdits.Count > 0;
             bridgePassableCache.Clear();
+            Interlocked.Increment(ref editVersion);
         }
     }
 
@@ -353,6 +357,7 @@ internal sealed class ChaosLand
             }
             hasVoxelEdits = voxelEdits.Count > 0;
             bridgePassableCache.Clear();
+            Interlocked.Increment(ref editVersion);
         }
     }
 

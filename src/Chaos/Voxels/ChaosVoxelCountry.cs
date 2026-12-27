@@ -164,9 +164,10 @@ internal sealed class ChaosVoxelCountry : IDisposable
         atmosphere = new ChaosAtmosphere(engine, near.Session, land.Seed, land.SeaLevel);
 
         long started = Stopwatch.GetTimestamp();
-        double startX = saved?.WorldX ?? land.Redgate.X;
-        double startZ = saved?.WorldZ ?? land.Redgate.Z;
-        double startY = saved?.WorldY ?? land.Redgate.Elevation;
+        bool savedInApart = saved?.Place is string savedPlace && !savedPlace.Equals(ChaosMap.Valley, StringComparison.OrdinalIgnoreCase);
+        double startX = !savedInApart && saved is not null ? saved.WorldX : land.Redgate.X;
+        double startZ = !savedInApart && saved is not null ? saved.WorldZ : land.Redgate.Z;
+        double startY = !savedInApart && saved is not null ? saved.WorldY : land.Redgate.Elevation;
         prepareOrigin(startX, startZ);
         (long startOriginX, long startOriginZ) = readOrigin();
         cottage = new ChaosCottage(engine, land, startOriginX, startOriginZ);
@@ -220,8 +221,28 @@ internal sealed class ChaosVoxelCountry : IDisposable
             MaxGraphics: atmosphere.MaxGraphics,
             PostEnabled: atmosphere.PostEnabled,
             ProbesEnabled: atmosphere.ProbesEnabled,
-            InParty: inParty);
+            InParty: inParty,
+            Place: ChaosMap.Valley);
     }
+
+    /// <summary>Saves country overlay settings together with an interior/apart place's own coordinates (not valley world coords).</summary>
+    internal CountrySave SaveInPlace(string place, Vector3 placeFeet, float yawDegrees, float pitchDegrees, bool crouched) =>
+        new(
+            WorldX: placeFeet.X,
+            WorldY: placeFeet.Y,
+            WorldZ: placeFeet.Z,
+            YawDegrees: yawDegrees,
+            PitchDegrees: pitchDegrees,
+            Crouched: crouched,
+            Flying: false,
+            GrassMode: grassMode,
+            TreeMode: treeMode,
+            Weather: weather.Save(clock.Now),
+            MaxGraphics: atmosphere.MaxGraphics,
+            PostEnabled: atmosphere.PostEnabled,
+            ProbesEnabled: atmosphere.ProbesEnabled,
+            InParty: false,
+            Place: place);
 
     internal ChaosLand Land => land;
     internal ChaosSite CoastSite => coastSite;

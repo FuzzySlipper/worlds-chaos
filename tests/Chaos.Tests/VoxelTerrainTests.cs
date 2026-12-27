@@ -690,4 +690,198 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
             Assert.Equal(sleptArrival, resumed.World.Convoy.ArrivedAt!.Value, 0.05);
         });
     }
+
+    private static void StepCountryFrames(ChaosProduct game, int count)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            game.Step(Still, 1f / 60f);
+            if (game.World.IsOnValley)
+                game.Country.Step(game.Player.Feet, playSeconds: 1f / 60f);
+        }
+    }
+
+    private static void EnterWatchhouseFromCubes(ChaosProduct game)
+    {
+        ChaosWorld w = game.World;
+        Vector3 outsideDoor = w.Layout.RedgateOrigin + w.Layout.WatchhouseDoor.At.Feet
+            + Facing.Forward(w.Layout.WatchhouseDoor.At.Yaw) * 1.2f;
+        Vector3 feet = game.Country.JumpToWorld(outsideDoor.X, outsideDoor.Z);
+        game.Player.Place(feet, yawDegrees: 0, onFloor: true);
+        w.SyncCubeGroundAfterJump(game.Country, feet, 0);
+        StepCountryFrames(game, 5);
+        Assert.Null(w.UseThing(w.Layout.WatchhouseDoor.Id));
+        StepCountryFrames(game, 30);
+    }
+
+    private static void ExitWatchhouseToCubes(ChaosProduct game)
+    {
+        ChaosWorld w = game.World;
+        Spot exit = ChaosMap.WatchhouseExit.At;
+        game.Player.Place(w.Roster.InScene(exit.Place, exit.Feet + Facing.Forward(exit.Yaw) * 1.0f), yawDegrees: 0, onFloor: true);
+        StepCountryFrames(game, 5);
+        Assert.Null(w.UseThing(ChaosMap.WatchhouseExit.Id));
+        StepCountryFrames(game, 60);
+    }
+
+    [Fact]
+    public void Watchhouse_on_cube_ground_advances_clock_and_exits_without_loading_flat_redgate_or_warnings()
+    {
+        using EngineTestHost host = CreateHostWithContent();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            ChaosWorld w = game.World;
+            EnterWatchhouseFromCubes(game);
+
+            Assert.Equal(ChaosMap.Watchhouse, w.PlayerSpot.Place);
+            Assert.False(w.IsOnValley);
+            Assert.True(game.Player.Grounded);
+            Assert.Equal(Presence.Awake, w.Roster.PresenceOf(w.People.Hale));
+
+            // 5 seconds inside the Watchhouse must advance the single world clock by ~5 seconds.
+            double clockBefore = w.Clock.Now;
+            StepCountryFrames(game, 300);
+            double elapsed = w.Clock.Now - clockBefore;
+            Assert.InRange(elapsed, 4.5, 5.5);
+            Assert.True(game.Player.Grounded);
+
+            // Stepping back out returns to Redgate's 12.5 cm cubes with NO flat town piece loaded and ZERO warnings.
+            ExitWatchhouseToCubes(game);
+            Assert.True(w.IsOnValley);
+            Assert.Equal(ChaosMap.Redgate, w.PlayerSpot.Place);
+            Assert.True(game.Player.Grounded);
+            Assert.True(w.IsCubeGroundActive);
+            Assert.True(w.CubeGroundReady);
+            Assert.Null(w.LoadedGround.Here);
+            Assert.Equal(Presence.Awake, w.Roster.PresenceOf(w.People.Mercer));
+            Assert.Equal(Presence.Away, w.Roster.PresenceOf(w.People.Hale));
+            Assert.Empty(w.Warned);
+        });
+    }
+
+    [Fact]
+    public void Save_inside_watchhouse_in_country_mode_resumes_inside_watchhouse_and_exits_to_cubes()
+    {
+        using EngineTestHost host = CreateHostWithContent();
+        host.Call(engine =>
+        {
+            using InMemorySaveStore store = new();
+            using (ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false, saveStore: store))
+            {
+                EnterWatchhouseFromCubes(game);
+                Assert.Equal(ChaosMap.Watchhouse, game.World.PlayerSpot.Place);
+                Assert.Contains("mine", game.SaveByHand());
+            }
+
+            using ChaosProduct resumed = ChaosProduct.ResumeFromStore(engine, store, includeTrees: false);
+            StepCountryFrames(resumed, 60);
+            Assert.Equal(ChaosMode.Country, resumed.Mode);
+            Assert.Equal(ChaosMap.Watchhouse, resumed.World.PlayerSpot.Place);
+            Assert.False(resumed.World.IsOnValley);
+            Assert.True(resumed.Player.Grounded);
+            Assert.Equal(Presence.Awake, resumed.World.Roster.PresenceOf(resumed.World.People.Hale));
+
+            // Exiting after reload lands back on Redgate's 12.5 cm cubes with no flat boxes and no warnings.
+            ExitWatchhouseToCubes(resumed);
+            Assert.True(resumed.World.IsOnValley);
+            Assert.Equal(ChaosMap.Redgate, resumed.World.PlayerSpot.Place);
+            Assert.True(resumed.Player.Grounded);
+            Assert.Null(resumed.World.LoadedGround.Here);
+            Assert.Empty(resumed.World.Warned);
+        });
+    }
+
+    [Fact]
+    public void Breached_redgate_wall_stays_walkable_after_visiting_watchhouse_and_returning()
+    {
+        using EngineTestHost host = CreateHostWithContent();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            ChaosWorld w = game.World;
+            ChaosVoxelCountry country = game.Country;
+
+            // Blast a walkable breach through Redgate's stone west curtain wall at local (-20, 1.4, 8).
+            Vector3 breachLocal = w.Layout.RotateRedgateLocal(new(-20f, 1.4f, 8f));
+            Vector3 breachWorld = w.Layout.RedgateOrigin + breachLocal;
+            Vector3 outsideLocal = w.Layout.RotateRedgateLocal(new(-23.5f, 0f, 8f));
+            Vector3 outsideWorld = w.Layout.RedgateOrigin + outsideLocal;
+            Vector3 insideLocal = w.Layout.RotateRedgateLocal(new(-16.5f, 0f, 8f));
+            Vector3 insideWorld = w.Layout.RedgateOrigin + insideLocal;
+            Vector3 inwardDir = Vector3.Normalize((insideWorld - outsideWorld) with { Y = 0 });
+
+            ChaosBlastResult blast = country.BlastCrater(
+                country.LocalFromWorld(outsideWorld.X, breachWorld.Y, outsideWorld.Z),
+                inwardDir, radiusMetres: 1.8f, power: 3.8f);
+            Assert.True(blast.Hit && blast.RemovedVoxels > 80);
+
+            // Enter the Watchhouse and come back out: no flat box Redgate wall may re-seal the breach!
+            EnterWatchhouseFromCubes(game);
+            ExitWatchhouseToCubes(game);
+            Assert.Null(w.LoadedGround.Here);
+            Assert.Empty(w.Warned);
+
+            // Stand outside the breach (-23.5) and walk straight through the wall (-20) into Redgate.
+            float yawToInward = MathF.Atan2(inwardDir.X, -inwardDir.Z) * (180f / MathF.PI);
+            Vector3 startFeet = country.LocalFromWorld(outsideWorld.X, w.Layout.RedgateOrigin.Y, outsideWorld.Z);
+            game.Player.Place(startFeet, yawToInward, onFloor: true);
+            w.SyncCubeGroundAfterJump(country, startFeet, yawToInward * MathF.PI / 180f);
+            for (int i = 0; i < 120; i++)
+            {
+                game.Step(WalkForward, 1f / 60f);
+                country.Step(game.Player.Feet, playSeconds: 1f / 60f);
+            }
+            (double endX, _, double endZ) = country.WorldFromLocal(game.Player.Feet);
+            double pastWall = (endX - breachWorld.X) * inwardDir.X + (endZ - breachWorld.Z) * inwardDir.Z;
+            Assert.True(pastWall > 2.0,
+                $"Expected walking straight through the curtain-wall breach after Watchhouse visit, only reached {pastWall:F2} m past wall.");
+            Assert.Equal(ChaosMap.Redgate, w.PlayerSpot.Place);
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Road_crater_stops_grain_wagon_identically_watched_or_unwatched(bool watched)
+    {
+        using EngineTestHost host = CreateHostWithContent();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            ChaosWorld w = game.World;
+            Road road = w.Convoy.OutboundRoad;
+            double at = road.Length - 240.0;
+            Spot c = road.At(at);
+
+            Vector3 feet = game.Country.JumpToWorld(c.Feet.X, c.Feet.Z);
+            game.Player.Place(feet, yawDegrees: 0, onFloor: true);
+            w.SyncCubeGroundAfterJump(game.Country, feet, 0);
+            ChaosBlastResult blast = game.Country.BlastCrater(
+                game.Country.LocalFromWorld(c.Feet.X, c.Feet.Y + 2.2, c.Feet.Z),
+                -Vector3.UnitY, radiusMetres: 2.0f, power: 3.8f);
+            Assert.True(blast.Hit && blast.RemovedVoxels > 60);
+
+            if (watched)
+            {
+                feet = game.Country.JumpToWorld(c.Feet.X + 4, c.Feet.Z + 4);
+                game.Player.Place(feet, yawDegrees: 0, onFloor: true);
+                w.SyncCubeGroundAfterJump(game.Country, feet, 0);
+                game.RestFor(at / ChaosConvoy.Speed - 8.0);
+                StepCountryFrames(game, 1200);
+            }
+            else
+            {
+                game.JumpToSite(game.Country.Land.Northbank);
+            }
+
+            game.RestFor(w.Convoy.OutboundTravelSeconds + 60);
+            Assert.False(w.Convoy.Delivered);
+            Assert.Equal("crater", w.Convoy.EffectiveHeldBy);
+            Assert.NotNull(w.Convoy.Way);
+            double stoppedAt = w.Convoy.Way!.At(w.Clock.Now);
+            Assert.InRange(stoppedAt, at - 6.0, at + 1.0);
+            output.WriteLine($"CRATER_HALT watched={watched} stoppedAt={stoppedAt:F2}m (crater={at:F1}m) held={w.Convoy.EffectiveHeldBy} summary={w.Convoy.StatusSummary}");
+        });
+    }
 }

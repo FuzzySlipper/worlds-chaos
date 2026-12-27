@@ -296,6 +296,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             }),
             new Due("west-gate-shut", () => Convoy.Gate.Shuts, _ => Convoy.ApplyScheduledShut()),
             new Due("west-gate-open", () => Convoy.Gate.Opens, _ => Convoy.ApplyScheduledOpen()),
+            new Due("road-crater", () => Convoy.NextCraterHitAt, Convoy.ApplyCraterHalt),
             new Due("journeys", () => Convoy.Journeys.NextAt, Convoy.Journeys.SettleAt),
             new Due("posts-review", () => People.NextReviewAt, People.ReviewAt),
             Reports.ReceiptLine,
@@ -499,6 +500,33 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Convoy.OnClockStop();
     }
 
+    /// <summary>
+    /// Resumes directly into an <c>Apart</c> interior (such as the Watchhouse) while keeping live 12.5 cm cube ground
+    /// attached and suspended on Valley, so stepping back outside returns cleanly to the cubes with no flat town boxes.
+    /// </summary>
+    internal void EnterCubeGroundInApart(ChaosVoxelCountry country, Spot apartSpot)
+    {
+        if (!ground.IsCubeGroundActive) BeginCubeStretch();
+        ground.AttachCubeCountry(country);
+        ground.SuspendCubeGround();
+        RegisterValleyDoorsAndSignposts();
+        Convoy.RegisterRedgateThings();
+        redgateLivingCache ??= ChaosPeople.LivingFor(Layout, Layout.RedgatePart);
+        northbankLivingCache ??= ChaosPeople.LivingFor(Layout, Layout.NorthbankPart);
+
+        Part apartPart = Layout.PartOf(Atlas, apartSpot);
+        ChaosGround.Piece piece = ground.Need(apartPart);
+        while (!ground.GoOn(piece)) { }
+        ground.Stand(piece, Roster);
+        PrepareOrigin(apartSpot, countAsRebase: false);
+        Roster.Send(Player, Whereabouts.At(apartSpot));
+        Roster.Belong(apartPart.Zero.Place, ChaosPeople.LivingFor(Layout, apartPart));
+        Roster.Step(Clock.Now);
+        People.ApplyRestoredPatrolSpots();
+        Things.ComeAll();
+        Convoy.OnClockStop();
+    }
+
     /// <summary>Leaves live cube ground and restores the flat Town box piece at the player's current settlement (until Step 5 removes Town mode).</summary>
     internal void LeaveCubeGround()
     {
@@ -536,11 +564,14 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Convoy.OnClockStop();
     }
 
-    /// <summary>Advances live simulation (people, gate, wagon, clock, uses, following WalkGrid) directly on the 12.5 cm cube ground.</summary>
+    /// <summary>Advances live simulation (people, gate, wagon, clock, uses, following WalkGrid) directly on the 12.5 cm cube ground or active Apart interior.</summary>
     internal void StepCubeGround(float seconds, Vector3 playerSceneFeet, float playerYawRadians, bool flying, bool allowDeferredGrid = true)
     {
-        // Always update cube readiness before StepCrossings so any held crossing waiting on cube colliders can release.
-        bool ready = ground.UpdateCubeGround(playerSceneFeet, allowDeferredGrid);
+        bool onValley = IsOnValley;
+        // Update cube readiness only while on Valley; inside an Apart interior (Watchhouse), readiness comes from ground.Here.
+        bool ready = onValley
+            ? ground.UpdateCubeGround(playerSceneFeet, allowDeferredGrid)
+            : ground.Here is { Stretch.Ready: true };
         bool wasHeld = Play.HeldBy is not null;
         StepCrossings();
         if (wasHeld || Play.HeldBy is not null) return;
@@ -551,10 +582,14 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             Roster.Walk(Player, playerSceneFeet, playerYawRadians);
         Convoy.Journeys.Step(seconds, Clock.Pace);
         Clock.Step(seconds);
-        if (ready)
+        if (onValley && ready)
         {
             (long ox, long oz) = CurrentOrigin;
             SyncValleyWindow(playerSceneFeet.X + ox, playerSceneFeet.Z + oz, force: false);
+        }
+        else if (!onValley)
+        {
+            ground.Step();
         }
         Roster.Step(Clock.Now);
         Convoy.StepAfterClock(seconds, step);
@@ -681,6 +716,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         foreach (ChaosBridgeCrossing b in Land.Bridges)
             if (Land.IsBridgeDestroyed(b.Index))
                 Convoy.HandleBridgeBroken(b.Index, Clock.Now);
+        Convoy.RefreshRoadCraters(Clock.Now);
         ground.InvalidateCubeWalkGrid(synchronous: true);
     }
 
@@ -953,7 +989,14 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     // ICrossingRules
 
     public string? Refuses(Trip trip) => null;
-    public IGetsReady MakeReady(Trip trip) => new Making(Layout, ground, Roster, Convoy, ground.Need(Layout.PartOf(Atlas, trip.To!.Value)));
+    public IGetsReady MakeReady(Trip trip)
+    {
+        Spot to = trip.To!.Value;
+        // On live cube ground, any trip to Valley waits on the cube stretch and never loads a flat town box piece.
+        if (ground.IsCubeGroundActive && Atlas.Together(to.Place, ChaosMap.Valley))
+            return new CubeValleyMaking(this, to);
+        return new Making(Layout, ground, Roster, Convoy, ground.Need(Layout.PartOf(Atlas, to)));
+    }
     public Spot? Room(in Traveller who, in Spot near, IReadOnlyList<Arrival> taken) => spots.Near(who.Who, near, who.Body, taken);
     public Spot Settles(in Traveller who, in Spot found) => spots.OnFloor(found);
 
@@ -983,13 +1026,36 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
         public void Arrived()
         {
-            // Send any in-play convoy back to its road before releasing the old ground piece.
+            // Send any in-play convoy back to its road before switching ground.
             convoy.Journeys.BackToTheRoad();
+            if (ground.IsCubeGroundActive) ground.SuspendCubeGround();
             ground.Stand(piece, roster);
             roster.Belong(piece.Part.Zero.Place, ChaosPeople.LivingFor(layout, piece.Part));
             convoy.SeeToTheWagon(convoy.Way?.InPlay != false);
         }
 
         public void LetGo() => ground.LetGo(piece, roster);
+    }
+
+    private sealed class CubeValleyMaking(ChaosWorld world, Spot to) : IGetsReady
+    {
+        private readonly Vector3 valleyFeet = world.Atlas.In(ChaosMap.Valley, to).Feet;
+
+        public Readiness Look() => world.ground.PrepareCubeArrival(valleyFeet) ? Readiness.Ready : Readiness.NotYet;
+
+        public void Arrived()
+        {
+            world.Convoy.Journeys.BackToTheRoad();
+            world.ground.LeaveApart(world.Roster);
+            world.PrepareOrigin(to, countAsRebase: false);
+            world.SyncValleyWindow(valleyFeet.X, valleyFeet.Z, force: true);
+            world.Roster.Step(world.Clock.Now);
+            world.ground.InvalidateCubeWalkGrid(synchronous: true);
+            if (world.Roster.PresenceOf(world.Player) == Presence.Awake)
+                world.ground.UpdateCubeGround(world.Roster.StandingOf(world.Player).Feet, allowDeferredGrid: false);
+            world.Convoy.SeeToTheWagon(world.Convoy.Way?.InPlay != false);
+        }
+
+        public void LetGo() { }
     }
 }

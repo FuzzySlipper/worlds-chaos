@@ -125,6 +125,46 @@ internal sealed class ChaosGround(ChaosValleyLayout layout, BoxWorld boxes, Grou
         if (synchronous) cubeGridSyncDerive = true;
     }
 
+    /// <summary>
+    /// Marks the Valley cube stretch not-ready while the player steps into an <c>Apart</c> interior (such as the Watchhouse)
+    /// without disposing the stretch or its 12.5 cm chunks, so returning outside is instant and never loads flat Town boxes.
+    /// </summary>
+    internal void SuspendCubeGround()
+    {
+        if (cubeStretch is not null) cubeStretch.Ready = false;
+    }
+
+    /// <summary>
+    /// Prepares the live cube stretch for a Crossing arriving back on Valley (e.g. exiting Watchhouse or using a signpost):
+    /// streams/fills chunks if the destination is outside the current ring and reports ready once colliders are installed.
+    /// </summary>
+    internal bool PrepareCubeArrival(Vector3 valleyWorldFeet)
+    {
+        if (cubeStretch is null || cubeCountry is null) return false;
+        double wx = valleyWorldFeet.X, wy = valleyWorldFeet.Y, wz = valleyWorldFeet.Z;
+        Spot centre = new(ChaosMap.Valley, new Vector3((float)wx, (float)wy, (float)wz));
+        cubeStretch.Around(centre, CubeStretchRadius);
+        if (!cubeCountry.NearRing.CollidersReadyAround(wx, wz, CubeCarryRadius))
+        {
+            // Stream or fill cubes around the destination when arriving across the valley without loading any flat box piece.
+            cubeCountry.NearRing.Follow(wx, wz, allowApply: true);
+            if (!cubeCountry.NearRing.CollidersReadyAround(wx, wz, CubeCarryRadius))
+                cubeCountry.JumpToWorld(wx, wz);
+        }
+        bool ready = cubeCountry.NearRing.CollidersReadyAround(wx, wz, CubeCarryRadius);
+        cubeStretch.Ready = ready;
+        return ready;
+    }
+
+    /// <summary>Releases any active <c>Apart</c> interior piece (e.g. Watchhouse) when returning to live cube ground.</summary>
+    internal void LeaveApart(Roster roster)
+    {
+        if (Here is null) return;
+        Piece apart = Here;
+        Here = null;
+        LetGo(apart, roster);
+    }
+
     /// <summary>Tears down live cube ground (e.g. when switching back to flat Town mode before Step 5 removes it).</summary>
     internal void EndCubeGround(Roster roster)
     {

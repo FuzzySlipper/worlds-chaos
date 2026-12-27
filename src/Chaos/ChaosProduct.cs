@@ -8,6 +8,7 @@ using Chaos.World;
 using Rusty.Engine;
 using Rusty.Engine.Debugging;
 using Rusty.Engine.Input;
+using RustyWorlds.Actors;
 using RustyWorlds.Presentation;
 using RustyWorlds.Saving;
 using RustyWorlds.Time;
@@ -770,20 +771,26 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     {
         if (world is not null)
         {
-            if (mode == ChaosMode.Town && player is not null)
+            if (player is not null && (mode == ChaosMode.Town || !world.IsOnValley))
                 world.SyncPlayer(player.Feet, player.Looks.YawRadians, player.PitchDegrees, player.Crouched);
             cachedTown = world.Save();
         }
         if (mode == ChaosMode.Country && country is not null && player is not null)
         {
-            cachedCountry = country.Save(flying ? flyEyes : player.Feet, player.YawDegrees, player.PitchDegrees, player.Crouched, flying, party is not null);
+            if (world!.IsOnValley)
+                cachedCountry = country.Save(flying ? flyEyes : player.Feet, player.YawDegrees, player.PitchDegrees, player.Crouched, flying, party is not null);
+            else
+            {
+                Spot apartSpot = world.PlayerSpot;
+                cachedCountry = country.SaveInPlace(apartSpot.Place, apartSpot.Feet, player.YawDegrees, player.PitchDegrees, player.Crouched);
+            }
         }
     }
 
     private ChaosSavedGame TakeSnapshot(string slot, IReadOnlyList<string> reasons, long saveNumber)
     {
         CaptureCurrentMode();
-        string where = mode == ChaosMode.Town && world is not null
+        string where = (mode == ChaosMode.Town || (world is not null && !world.IsOnValley)) && world is not null
             ? world.CurrentPlaceName
             : country!.Readout(flying ? flyEyes : player.Feet).NearestSiteName;
         return new ChaosSavedGame(
@@ -865,8 +872,25 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             edits => country?.ApplyExternalEdits(edits),
             coords => country?.ClearExternalEdits(coords));
         player = new PlayerBody(engine, country.CollisionSession, tuning, input, ChaosVoxelCountry.DrawDistanceMetres);
+        world.SetOriginMovedListener(r => country.OnOriginMoved(r));
 
-        if (saved is not null)
+        Spot? savedLedgerSpot = savedTown is not null ? world.Ledger.WhereaboutsOf(world.Player)?.Spot : null;
+        bool savedInApart = (saved?.Place is string savedPlace && !world.Atlas.Together(savedPlace, ChaosMap.Valley))
+            || (savedLedgerSpot is Spot ls && !world.Atlas.Together(ls.Place, ChaosMap.Valley));
+
+        if (savedInApart)
+        {
+            Spot apartSpot = savedLedgerSpot is Spot ledgerSpot && !world.Atlas.Together(ledgerSpot.Place, ChaosMap.Valley)
+                ? ledgerSpot
+                : new Spot(saved!.Place!, new Vector3((float)saved.WorldX, (float)saved.WorldY, (float)saved.WorldZ), saved.YawDegrees * MathF.PI / 180f);
+            world.EnterCubeGroundInApart(country, apartSpot);
+            player.Place(world.PlayerSceneFeet, saved?.YawDegrees ?? world.PlayerYawDegrees, onFloor: true, crouched: saved?.Crouched ?? world.PlayerCrouches);
+            if (saved is not null && MathF.Abs(saved.PitchDegrees) > 0.001f) player.LookBy(0, saved.PitchDegrees);
+            flyEyes = player.Eyes;
+            country.AttachCamera(player.Camera, country.Land.Redgate.X, country.Land.Redgate.Z);
+            countryNotice = $"Resumed in {world.CurrentPlaceName}.";
+        }
+        else if (saved is not null)
         {
             Vector3 localPos = country.LocalFromWorld(saved.WorldX, saved.WorldY, saved.WorldZ);
             if (saved.Flying)
@@ -891,6 +915,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 country.Cottage.ShowClosedDoor(country.OriginX, country.OriginZ);
             ChaosCountryReadout r = country.Readout(flying ? flyEyes : player.Feet);
             countryNotice = $"Resumed near {r.NearestSiteName} ({r.WorldX:0} m, {r.WorldZ:0} m) — {r.RecordedEdits} crater cubes.";
+            world.EnterCubeGround(country, flying ? flyEyes : player.Feet, player.Looks.YawRadians);
         }
         else
         {
@@ -899,10 +924,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             country.AttachCamera(player.Camera, country.Land.Redgate.X, country.Land.Redgate.Z);
             country.Cottage.ShowClosedDoor(country.OriginX, country.OriginZ);
             countryNotice = $"Redgate ({country.Land.Redgate.X:0} m, {country.Land.Redgate.Z:0} m) — filled in {country.InitialFillMs:0} ms.";
+            world.EnterCubeGround(country, flying ? flyEyes : player.Feet, player.Looks.YawRadians);
         }
 
-        world.EnterCubeGround(country, flying ? flyEyes : player.Feet, player.Looks.YawRadians);
-        world.SetOriginMovedListener(r => country.OnOriginMoved(r));
         world.BindPlayer(ShiftLocalViewer, (feet, yawRadians) =>
         {
             flying = false;
@@ -1065,7 +1089,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         else
         {
             world.Look(player.Gaze);
-            world.Publish(country.Cottage.ClosedDoorFact(country.OriginX, country.OriginZ));
+            world.Publish(world.IsOnValley ? country.Cottage.ClosedDoorFact(country.OriginX, country.OriginZ) : null);
         }
         if (flying)
             player.PublishAt(flyEyes, sampleTime);
@@ -1095,7 +1119,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             return;
         }
 
-        if (world!.CubeGroundReady || !world.IsOnValley)
+        if (world!.Play.HeldBy is null && (world.CubeGroundReady || !world.IsOnValley))
         {
             player.Step(frame, seconds, world.Obstacles);
             if (player.Crouched != world.PlayerCrouches) world.ReshapePlayer(player.Size);

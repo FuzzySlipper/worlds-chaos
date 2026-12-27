@@ -77,6 +77,9 @@ internal sealed class ChaosConvoy : IJourneyRules
     private bool bringReturnInPlay;
     private double? arrivedAt;
     private string? lastHeldBy;
+    private long craterCacheVersion = -1;
+    private readonly List<double> outboundCraterStops = [];
+    private readonly List<double> returnCraterStops = [];
 
     internal ChaosConvoy(
         ChaosValleyLayout layout,
@@ -128,6 +131,12 @@ internal sealed class ChaosConvoy : IJourneyRules
     internal float GateOpenFraction =>
         things.TryGet(ChaosMap.WestGateId, out Actor? leaf) ? leaf.Get<Openable>().Far : gate.Shut ? 0f : 1f;
 
+    internal string? EffectiveHeldBy =>
+        Way is not Journey way ? null
+        : way.Held is { } held ? held.By
+        : way.Speed <= 0 && IsCraterNear(way, way.At(roster.Now)) ? "crater"
+        : null;
+
     internal string StatusSummary
     {
         get
@@ -135,7 +144,8 @@ internal sealed class ChaosConvoy : IJourneyRules
             if (Way is Journey way)
             {
                 double left = Math.Max(0, way.Road.Length - way.At(roster.Now));
-                string state = way.Held is { } held ? $"halted ({held.By})" : way.InPlay ? "in sight" : "on the valley road";
+                string? heldBy = EffectiveHeldBy;
+                string state = heldBy is not null ? $"halted ({heldBy})" : way.InPlay ? "in sight" : "on the valley road";
                 return returning
                     ? $"Convoy: empty wagon returning · {state} ({left:0} m to Northbank)"
                     : $"Convoy: {OnWagon} grain · {state} ({left:0} m to Redgate)";
@@ -144,6 +154,38 @@ internal sealed class ChaosConvoy : IJourneyRules
             if (delivered) return $"Convoy: delivered (wagon away) · {InGranary} grain in Redgate Granary";
             return $"Convoy: stranded with {OnWagon} grain";
         }
+    }
+
+    /// <summary>Next world moment at which an unseen rolling convoy will reach a blasted road crater, or null if clear.</summary>
+    internal double? NextCraterHitAt
+    {
+        get
+        {
+            if (!layout.Land.HasVoxelEdits) return null;
+            if (Way is not { InPlay: false, Held: null, Speed: > 0 } one) return null;
+            double now = roster.Now;
+            double cur = one.At(now);
+            if (FindNextCraterStop(one.Road, cur) is not double stopAt) return null;
+            if (stopAt <= cur) return now;
+            return Math.Round(now + (stopAt - cur) / one.Speed, 3);
+        }
+    }
+
+    /// <summary>Halts an unseen convoy at the exact crater edge (same rule as watched <see cref="InTheWay"/>).</summary>
+    internal void ApplyCraterHalt(double moment)
+    {
+        if (!layout.Land.HasVoxelEdits) return;
+        if (Way is not { InPlay: false, Held: null, Speed: > 0 } one) return;
+        double cur = one.At(moment);
+        if (FindNextCraterStop(one.Road, Math.Max(0, cur - 0.1)) is not double stopAt || stopAt > cur + 0.05) return;
+        Journeys.SetSpeed(one, 0);
+    }
+
+    /// <summary>Resumes an unseen crater-halted convoy if its road crater has since been cleared/restored.</summary>
+    internal void RefreshRoadCraters(double now)
+    {
+        if (Way is { InPlay: false, Held: null, Speed: <= 0 } one && !IsCraterNear(one, one.At(now)))
+            Journeys.SetSpeed(one, Speed / pace);
     }
 
     /// <summary>Starts a fresh grain convoy leaving Northbank for Redgate.</summary>
@@ -352,7 +394,7 @@ internal sealed class ChaosConvoy : IJourneyRules
         if (Way is { InPlay: true } one) MarchEscorts(one, seconds, step);
         carried = OnWagon;
         inGranary = InGranary;
-        string? heldBy = Way?.Held?.By;
+        string? heldBy = EffectiveHeldBy;
         if (heldBy != lastHeldBy)
         {
             lastHeldBy = heldBy;
@@ -526,7 +568,13 @@ internal sealed class ChaosConvoy : IJourneyRules
         return new Takeover(journey.People[0], HandsOver * pace);
     }
 
-    public void Came(Journey journey) => PutWagon(journey, journey.Body, stands: true);
+    public void Came(Journey journey)
+    {
+        // If halted unseen at a crater (Speed == 0), restore cruising speed so Roll hands it to Held(InTheWay, "crater") or resumes if repaired.
+        if (journey.Speed <= 0 && journey.Held is null)
+            Journeys.SetSpeed(journey, Speed / pace);
+        PutWagon(journey, journey.Body, stands: true);
+    }
     public void Went(Journey journey) => SeeToTheWagon(stands: false);
 
     public void Arrived(Journey journey, double moment)
@@ -706,11 +754,89 @@ internal sealed class ChaosConvoy : IJourneyRules
         }
     }
 
+    /// <summary>Single crater rule shared by both watched rolling and unseen clock settlement.</summary>
+    private bool IsCraterAt(Road road, double along)
+    {
+        Spot spot = road.At(Math.Clamp(along, 0, road.Length));
+        return layout.Land.IsRoadCratered(spot.Feet.X, spot.Feet.Z, spot.Feet.Y);
+    }
+
+    private bool IsCraterNear(Journey one, double along) =>
+        IsCraterAt(one.Road, along) || IsCraterAt(one.Road, Math.Min(one.Road.Length, along + 0.25));
+
+    private double? FindNextCraterStop(Road road, double fromAlong)
+    {
+        if (!layout.Land.HasVoxelEdits) return null;
+        EnsureCraterCache();
+        List<double> stops = road.Name == ChaosMap.GrainRoadReturnName ? returnCraterStops : outboundCraterStops;
+        for (int i = 0; i < stops.Count; i++)
+            if (stops[i] >= fromAlong - 0.1)
+                return Math.Max(fromAlong, stops[i]);
+        // Also check if already standing inside a crater interval.
+        return IsCraterAt(road, fromAlong) ? fromAlong : null;
+    }
+
+    private void EnsureCraterCache()
+    {
+        long ver = layout.Land.EditVersion;
+        if (craterCacheVersion == ver) return;
+        craterCacheVersion = ver;
+        outboundCraterStops.Clear();
+        returnCraterStops.Clear();
+        if (!layout.Land.HasVoxelEdits) return;
+
+        ScanRoadCraters(layout.GrainRoad, outboundCraterStops);
+        ScanRoadCraters(layout.GrainRoadReturn, returnCraterStops);
+    }
+
+    private void ScanRoadCraters(Road road, List<double> into)
+    {
+        const double coarseStep = 0.5;
+        bool inside = false;
+        double len = road.Length;
+        for (double d = 0; d <= len; d += coarseStep)
+        {
+            Spot s = road.At(d);
+            if (!layout.Land.HasEditsInArea(s.Feet.X - 1.0, s.Feet.X + 1.0, s.Feet.Z - 1.0, s.Feet.Z + 1.0))
+            {
+                inside = false;
+                continue;
+            }
+            bool hit = layout.Land.IsRoadCratered(s.Feet.X, s.Feet.Z, s.Feet.Y);
+            if (hit && !inside)
+            {
+                // Binary-search exact edge down to Hair (matching Roll's watched stop precision).
+                double clear = Math.Max(0, d - coarseStep);
+                double blocked = d;
+                if (IsCraterAt(road, clear))
+                {
+                    into.Add(clear);
+                }
+                else
+                {
+                    while (blocked - clear > Hair)
+                    {
+                        double mid = 0.5 * (clear + blocked);
+                        if (IsCraterAt(road, mid)) blocked = mid;
+                        else clear = mid;
+                    }
+                    into.Add(clear);
+                }
+                inside = true;
+            }
+            else if (!hit)
+            {
+                inside = false;
+            }
+        }
+    }
+
     private string? InTheWay(Journey one, double along)
     {
-        Spot driverSpot = one.SpotAt(along);
-        if (layout.Land.IsRoadCratered(driverSpot.Feet.X, driverSpot.Feet.Z, driverSpot.Feet.Y))
+        if (IsCraterAt(one.Road, along))
             return "crater";
+
+        Spot driverSpot = one.SpotAt(along);
 
         Vector3 driverScene = roster.InScene(driverSpot.Place, driverSpot.Feet);
         Slab way = new(driverScene + Facing.Forward(driverSpot.Yaw) * ((Ahead - Heels) / 2), driverSpot.Yaw, WagonSize.X / 2, (Ahead + Heels) / 2);
