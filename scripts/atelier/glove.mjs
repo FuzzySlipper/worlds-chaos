@@ -18,6 +18,7 @@ export function gauntlet(tools, hold, rig) {
     const path = p.map(grip);
     if (!pistol) return finger(path, r);
     const joints = name ? [[rig.pivot(name, path[1]), 1]] : undefined;
+    if (name === 'Dispatch index') joints.push([rig.pivot('Dispatch knuckle', path[3], joints[0][0]), 3]);
     digits.push({ path, radii: r, joints });
   };
   const crease = (p, w = 0.063, dye = 'seam') => tube(p.map(grip), w, dye, 6);

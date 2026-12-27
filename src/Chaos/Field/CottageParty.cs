@@ -23,12 +23,15 @@ internal sealed class CottageParty : IDisposable
     private readonly Appearance latch, loader;
     private AnimationInstance? hands, pistolGrip, loadHand, swordArm, pickArms;
     internal RevolverReload Reload { get; }
+    internal RevolverShot PistolShot { get; }
+    internal ShotEffects Effects { get; }
     internal CarbineShot Shot { get; }
     internal CarbineBayonet Bayonet => support.Bayonet;
     internal CarbineMelee Melee => support.Melee;
     internal Sabre Sabre { get; }
     internal PickaxeSwing Pick { get; }
-    internal bool Busy => Door.Active || Reload.Active || Shot.Active || Bayonet.Active || Melee.Active || Sabre.Active || Pick.Active;
+    internal bool Busy => Door.Active || Reload.Active || PistolShot.Active || Shot.Active || Bayonet.Active ||
+        Melee.Active || Sabre.Active || Pick.Active;
     private bool restorePistol, restoreSword, restorePick;
     private double heldAt;
     internal CottageLatch Door { get; }
@@ -70,7 +73,9 @@ internal sealed class CottageParty : IDisposable
         for (int i = 0; i < 4; i++) finishes[i] = FinishRow(i, .74f, skinned: true);
         Appearance pistol = Load("pistol", finishes, out RenderResource revolver);
         loader = Load("loader", finishes, out RenderResource charge);
-        Reload = new(engine.Animation.ReadJoints(revolver), engine.Animation.ReadJoints(charge));
+        var pistolRig = engine.Animation.ReadJoints(revolver);
+        Reload = new(pistolRig, engine.Animation.ReadJoints(charge));
+        PistolShot = new(pistolRig, Reload.Drum);
         Appearance sword = Load("sword", finishes, out RenderResource sabre);
         Sabre = new(engine.Animation.ReadJoints(sabre));
         for (int i = 0; i < 2; i++) finishes[i] = FinishRow(i, 1.43f, skinned: true);
@@ -79,7 +84,8 @@ internal sealed class CottageParty : IDisposable
         equipment = [rifle, pistol, pick, sword];
         var rifleRig = engine.Animation.ReadJoints(carbine);
         support = new(rifleRig);
-        Shot = Own(new CarbineShot(engine, rifleRig));
+        Shot = new(rifleRig);
+        Effects = Own(new ShotEffects(engine));
         Door = new(country);
         Material[] hardware = new Material[6];
         for (int i = 0; i < hardware.Length; i++) hardware[i] = FinishRow(i, 0, skinned: false);
@@ -184,7 +190,9 @@ internal sealed class CottageParty : IDisposable
             _ => FieldItem.Carbine
         });
         Reload.Reset();
-        Shot.Reset(hands);
+        PistolShot.Reset();
+        Shot.Reset();
+        Effects.Reset();
         Bayonet.Reset();
         Melee.Reset();
         Sabre.Reset();
@@ -216,6 +224,7 @@ internal sealed class CottageParty : IDisposable
     private void Advance(float delta, Vector3 feet)
     {
         Shot.Step(delta);
+        PistolShot.Step(delta);
         Bayonet.Step(delta);
         Melee.Step(delta);
         Sabre.Step(delta);
@@ -299,6 +308,7 @@ internal sealed class CottageParty : IDisposable
 
         bool primary = keys.Pressed(PointerButton.Primary) || keys.Pressed(KeyboardControl.KeyU);
         bool melee = keys.Pressed(PointerButton.Middle) || keys.Pressed(KeyboardControl.Enter);
+        if (primary && kit.CanReload && !Busy && portrait < 0) PistolShot.Begin();
         if (!kit.CanSwing) Sabre.ClearQueue();
         else if (portrait < 0 && (primary || melee)) Sabre.Begin(thrust: melee);
         if (kit.CanPick && portrait < 0)
@@ -314,6 +324,7 @@ internal sealed class CottageParty : IDisposable
         // Keep both hands on their current contacts until the action finishes.
         Transform carry = kit.Pose(Busy ? 0 : delta, Paused ? heldAt : seconds, player.Moving, aiming && !Busy, Bayonet.Mounted);
         Transform hold = Shot.Active ? Shot.Hold(carry, kit.ThumbRoll) : carry;
+        if (PistolShot.Active) hold = PistolShot.Hold(carry, kit.ThumbRoll);
         if (Bayonet.Active) hold = Bayonet.Hold(carry);
         if (Melee.Active) hold = Melee.Hold(carry);
         if (Sabre.Active) hold = Sabre.Hold(carry);
@@ -332,7 +343,11 @@ internal sealed class CottageParty : IDisposable
         facts[^1] = new(ChaosCottage.DoorId + 1, false, 0, Door.Lever, latch, true, RenderLayer.Scene);
         engine.Graphics.PublishSnapshot(facts);
         hands ??= engine.Animation.CreateInstance(new(equipment[0], facts[cast.Length].ObjectId));
-        Shot.Present(hands, carry, hold, eyes, player, seconds);
+        if (Shot.Discharge)
+        {
+            Effects.Fire(hands, carry, eyes, player, seconds, pistol: false);
+            Shot.Presented();
+        }
         if (kit.Showing == FieldItem.Carbine)
         {
             var pose = support.Pose(hold, kit.ThumbRoll, Door, eyes, player.Forward, player.ViewFov, Shot);
@@ -352,19 +367,30 @@ internal sealed class CottageParty : IDisposable
             engine.Animation.SetPose(new(pickArms, default, Pick.Pose(hold)));
             restorePick = Pick.Active;
         }
-        if (Reload.Active || restorePistol)
+        if (Reload.Active || PistolShot.Active || PistolShot.Discharge || restorePistol)
         {
             const int pistol = (int)FieldItem.Pistol;
             pistolGrip ??= engine.Animation.CreateInstance(new(equipment[pistol], facts[cast.Length + pistol].ObjectId));
-            Reload.Pose(hold);
-            engine.Animation.SetPose(new(pistolGrip, default, Reload.Gun));
+            if (PistolShot.Discharge)
+            {
+                Effects.Fire(pistolGrip, carry, eyes, player, seconds, pistol: true);
+                PistolShot.Presented();
+            }
+            if (PistolShot.Active)
+                engine.Animation.SetPose(new(pistolGrip, default, PistolShot.Pose()));
+            else
+            {
+                Reload.Pose(hold);
+                engine.Animation.SetPose(new(pistolGrip, default, Reload.Gun));
+            }
             if (Reload.ShowLoader)
             {
                 loadHand ??= engine.Animation.CreateInstance(new(loader, facts[^3].ObjectId));
                 engine.Animation.SetPose(new(loadHand, default, Reload.Left));
             }
-            restorePistol = Reload.Active;
+            restorePistol = Reload.Active || PistolShot.Active;
         }
+        Effects.Present(hold, seconds);
         Animate(greet, seconds);
     }
 

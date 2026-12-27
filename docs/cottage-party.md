@@ -13,7 +13,7 @@ The same path without the party is **8**. No Studio process is needed to play.
 | Y | Equip the carbine by the well and clear the study's powder smoke. |
 | O | Fix or remove the sword bayonet with the carbine drawn. |
 | Middle click or Enter | Thrust with the sabre or fixed bayonet. Bash with the buttstock when the bayonet is off. |
-| Left click or U | Cut with the sabre, swing the pickaxe or fire and reload the carbine. Hold to repeat pickaxe swings. |
+| Left click or U | Fire the carbine or revolver, cut with the sabre or swing the pickaxe. Hold to repeat pickaxe swings. |
 | K | Equip the revolver by the well. With the revolver drawn, reload or interrupt the reload. |
 | J / N | Pause or resume the hand and weapon animation. Advance the paused action by 1/30 second. |
 | X / Z | Cycle forward or back through the carbine, pistol, pickaxe and sword. |
@@ -133,9 +133,23 @@ and the swing does not change the terrain.
 
 ## Try the revolver
 
-Press **K** in country mode or run `chaos.goto reload`. Press **K** again
-to start the reload. If you've already drawn the pistol with **X** or **Z**,
-you can reload where you stand. **R** still stows or draws the weapon.
+Press **K** in country mode or run `chaos.goto reload`. Left-click or
+press **U** for one shot. Hold **Q** or the right mouse button to aim.
+Press **I** to watch the hammer and the brass diamond on the cylinder.
+Press **K** again to reload where you stand, including after drawing the
+revolver with **X** or **Z**. **R** stows or draws the weapon.
+
+[RevolverShot](../src/Chaos/Field/RevolverShot.cs) drives the index finger,
+trigger and hammer. Each pull turns the cylinder one chamber. To inspect
+the timing, pause with **J**, press **U** and tap **N** three times.
+The hammer is back and the cylinder is nearly locked. The fourth step
+drops the hammer. A live round produces a muzzle flash, sparks and a
+small jet at each side of the cylinder gap. The [effects](../src/Chaos/Field/ShotEffects.cs)
+leave the gun before the wrist lifts. Smoke drifts on world time.
+
+The study starts with six rounds. A spent case stays in its chamber
+until ejection. After the sixth shot, another pull cycles the mechanism
+without recoil, light or smoke. Reload with **K** to fire again.
 
 The right thumb works the catch and the top of the revolver tips down.
 The extractor lifts the cases and each one tumbles away. The left hand lifts
@@ -150,7 +164,7 @@ hold. The action remembers what was in the cylinder.
 
 | When interrupted | What happens on the next reload |
 | --- | --- |
-| Before ejection at 0.70 s | The original cases still eject. |
+| Before ejection at 0.70 s | The previous round count and the brass stay in the cylinder. |
 | After ejection, before seating at 1.93 s | The chambers are empty. The hand can bring in a new charge without throwing brass a second time. |
 | After seating | All six rounds stay in the cylinder. Once the hand is clear the closing motion finishes normally. |
 
@@ -158,8 +172,9 @@ hold. The action remembers what was in the cylinder.
 from elapsed time. The gun and loading hand share the same camera transform.
 Before seating, the rounds follow the tool. After seating they follow the
 face of the cylinder through closure. Ejected cases take independent paths
-in camera space. These are first-person effects. The study has no ammunition
-inventory, shooting simulation or persistent cases on the ground.
+in camera space. The round count belongs to this visit to the cottage.
+There is no ammunition inventory, projectile, damage or persistent brass
+on the ground.
 
 ## Try the latch
 

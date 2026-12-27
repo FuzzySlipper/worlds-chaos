@@ -169,6 +169,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     internal bool Flying => flying;
     internal CottageLatch? Latch => party?.Door;
     internal RevolverReload? Reload => party?.Reload;
+    internal RevolverShot? PistolShot => party?.PistolShot;
+    internal ShotEffects? Effects => party?.Effects;
     internal CarbineShot? Shot => party?.Shot;
     internal CarbineBayonet? Bayonet => party?.Bayonet;
     internal CarbineMelee? Melee => party?.Melee;
@@ -1143,7 +1145,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private void ShiftLocalViewer(Vector3 delta)
     {
         player.MoveOrigin(delta);
-        party?.Shot.Shift(delta);
+        party?.Effects.Shift(delta);
         if (party is null) country!.Cottage.ShowClosedDoor(country.OriginX, country.OriginZ);
         else party.Place();
         flyEyes += delta;
@@ -1173,7 +1175,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             bool porch = party.Door.Active || Vector3.Distance(player.Feet, party.Door.Approach) < 2;
             string blade = party.Bayonet.Mounted ? "MMB / Enter thrust   ·   O remove bayonet" : "MMB / Enter bash   ·   O fix bayonet";
             string help = !party.Help ? "" : (party.Selected == FieldItem.Pistol || party.Reload.Active)
-                ? $"Revolver   ·   K reload / cancel   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips   ·   L porch"
+                ? $"Revolver   {party.Reload.Drum.Rounds} / 6   ·   LMB / U fire   ·   RMB / Q aim   ·   K reload / cancel   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips"
                 : party.Selected == FieldItem.Pickaxe
                 ? $"Pickaxe   ·   LMB / U swing or hold to repeat   ·   RMB / Q brace   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips"
                 : party.Selected == FieldItem.Sword

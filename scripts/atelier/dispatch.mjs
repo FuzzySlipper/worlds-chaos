@@ -128,7 +128,7 @@ export function drum(t, rig, hinge, axle) {
   }
   for (let i = start; i < pts.length; i++) rig.weights[i] = [cylinder];
 
-  const star = rig.pivot('Extractor', origin);
+  const star = rig.pivot('Extractor', origin, cylinder);
   start = pts.length;
   lathe(
     origin,
@@ -160,8 +160,11 @@ export function drum(t, rig, hinge, axle) {
     rod([0, axle, 2.5], [1.43 * Math.sin(a), axle + 1.43 * Math.cos(a), 2.5], 0.095, 'steel', 6, 0.36);
   }
   for (let i = start; i < pts.length; i++) rig.weights[i] = [star];
+  // The extractor carries the brass until the reload gives each case
+  // its own model-space trajectory.
+  const brass = rig.pivot('Chamber contents', origin, star);
   seats.forEach(({ x, y }, i) => {
-    const joint = rig.pivot('Case ' + i, [x, y + axle, 2.56]);
+    const joint = rig.pivot('Case ' + i, [x, y + axle, 2.56], brass);
     start = pts.length;
     round(t, x, y + axle, 2.56, false);
     for (let k = start; k < pts.length; k++) rig.weights[k] = [joint];

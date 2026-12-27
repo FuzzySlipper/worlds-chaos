@@ -80,23 +80,26 @@ public sealed class CottagePartyTests
     }
 
     [Fact]
-    public void Carbine_flash_projects_to_the_barrel_with_either_lens_and_hold()
+    public void Carbine_and_revolver_flash_project_to_the_barrel_with_either_lens_and_hold()
     {
         Vector3 eyes = new(5, 1.65f, -4);
         Vector3 forward = Vector3.Normalize(new Vector3(-.4f, .25f, .8f));
         Vector3 right = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitY));
         Vector3 up = Vector3.Cross(right, forward);
         foreach (float fov in new[] { 75f, 93f })
-        foreach (bool aim in new[] { false, true })
+        foreach (bool pistol in new[] { false, true })
+        foreach (var (inspect, aim) in new[] { (false, false), (false, true), (true, false) })
         {
-            FieldKit kit = new();
-            Transform hold = kit.Pose(.5f, 0, false, aim);
-            var (muzzle, direction, _) = CarbineShot.Barrel(hold, eyes, forward, fov);
+            FieldKit kit = new(pistol ? FieldItem.Pistol : FieldItem.Carbine);
+            if (inspect) kit.ToggleInspect();
+            Transform hold = kit.Pose(.6f, 0, false, aim);
+            var (muzzle, direction, _, _) = ShotEffects.Barrel(hold, eyes, forward, fov, pistol);
             Assert.Equal(1, direction.Length(), .0001f);
             Vector3 offset = muzzle - eyes;
             Vector2 flash = new(Vector3.Dot(offset, right), Vector3.Dot(offset, up));
             flash /= Vector3.Dot(offset, forward) * MathF.Tan(fov * MathF.PI / 360);
-            Vector3 tip = hold.Translation + Vector3.Transform(new Vector3(0, 0, -.5642f), hold.Rotation);
+            Vector3 barrelEnd = pistol ? new(0, .0939f, -.26545f) : new(0, 0, -.5642f);
+            Vector3 tip = hold.Translation + Vector3.Transform(barrelEnd, hold.Rotation);
             Vector2 barrel = new Vector2(tip.X, tip.Y) / (-tip.Z * MathF.Tan(FieldKit.VerticalFieldOfView * MathF.PI / 360));
             Assert.True(Vector2.Distance(flash, barrel) < .0001f);
             if (aim) Assert.True(Vector3.Distance(forward, direction) < .0001f);
@@ -175,7 +178,7 @@ public sealed class CottagePartyTests
             Assert.False(shot.Active);
             Assert.Equal(ready, Sample());
             Vector3 shift = new(64, 0, -64);
-            shot.Shift(shift);
+            game.Effects!.Shift(shift);
             Assert.True(Vector3.Distance(smoke[0].At + shift, engine.PowderSmoke.Read().Span[0].At) < .0001f);
             Update(KeyboardControl.KeyL);
             Assert.True(engine.PowderSmoke.Read().IsEmpty);
@@ -688,7 +691,7 @@ public sealed class CottagePartyTests
             int palm = Joint("Support palm"), pin = Joint("Firing pin");
             var door = new CottageLatch(game.Country);
             var hand = new SupportHand(rig);
-            using var shot = new CarbineShot(engine, rig);
+            var shot = new CarbineShot(rig);
             Transform carry = new FieldKit().Pose(1, 0, false, false);
             JointPose[] At(float time)
             {
@@ -976,6 +979,148 @@ public sealed class CottagePartyTests
             Assert.True(Vector3.Distance(shoulder, new(-.306f, -.198f, -.127f)) < .0001f);
         }
         return Vector3.Dot(Vector3.Normalize(elbow - wrist), up);
+    }
+
+    [Fact]
+    public void Revolver_fires_six_times_then_dry_cycles_until_the_loader_seats()
+    {
+        using EngineTestHost host = AtCottage();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            game.Start();
+            ulong tick = 0;
+            void Press(KeyboardControl key) => UpdateStudy(game, ref tick, key);
+            void Run(int frames)
+            {
+                for (int i = 0; i < frames; i++) game.Step(default, 1f / 60);
+                tick += (ulong)frames;
+                Press(KeyboardControl.None);
+            }
+
+            Press(KeyboardControl.KeyK);
+            var reload = game.Reload!;
+            var shot = game.PistolShot!;
+            Press(KeyboardControl.KeyJ);
+            Press(KeyboardControl.KeyU);
+            Run(10);
+            Assert.True(shot.Active);
+            Assert.Equal(0, shot.Time);
+            Press(KeyboardControl.KeyN);
+            Press(KeyboardControl.KeyN);
+            Press(KeyboardControl.KeyN);
+            Press(KeyboardControl.KeyK);
+            Assert.False(reload.Active);
+            Assert.Equal(6, reload.Drum.Rounds);
+            Assert.True(engine.PowderSmoke.Read().IsEmpty);
+            Press(KeyboardControl.KeyN);
+            Assert.Equal(5, reload.Drum.Rounds);
+            var smoke = engine.PowderSmoke.Read().ToArray();
+            Assert.NotEmpty(smoke);
+            Press(KeyboardControl.KeyU);
+            Assert.Equal(smoke, engine.PowderSmoke.Read().ToArray());
+            Press(KeyboardControl.KeyJ);
+            Run(30);
+            for (int i = 4; i >= 0; i--)
+            {
+                engine.PowderSmoke.Clear();
+                Press(KeyboardControl.KeyU);
+                Run(31);
+                Assert.False(shot.Active);
+                Assert.Equal(i, reload.Drum.Rounds);
+                Assert.False(engine.PowderSmoke.Read().IsEmpty);
+            }
+            Assert.Equal(0, reload.Drum.Angle);
+            Assert.True(reload.Drum.HasCases);
+            engine.PowderSmoke.Clear();
+            Press(KeyboardControl.KeyU);
+            Run(12);
+            Transform hold = new FieldKit(FieldItem.Pistol).Pose(1, 0, false, false);
+            Assert.True(shot.Active);
+            Assert.Equal(hold, shot.Hold(hold, 0));
+            Assert.True(engine.PowderSmoke.Read().IsEmpty);
+            Run(12);
+            Press(KeyboardControl.KeyK);
+            Run(47);
+            Assert.False(reload.Drum.HasCases);
+            Assert.Equal(6, reload.Gun.Span[6..].ToArray().Select(j => j.Translation).Distinct().Count());
+            Press(KeyboardControl.KeyK);
+            Run(38);
+            Press(KeyboardControl.KeyU);
+            Run(26);
+            Assert.False(reload.Drum.HasCases);
+            Assert.True(engine.PowderSmoke.Read().IsEmpty);
+            Press(KeyboardControl.KeyK);
+            Run(122);
+            Assert.Equal(6, reload.Drum.Rounds);
+            Press(KeyboardControl.KeyK);
+            Run(68);
+            Press(KeyboardControl.KeyU);
+            Run(9);
+            Assert.Equal(5, reload.Drum.Rounds);
+            Assert.False(engine.PowderSmoke.Read().IsEmpty);
+        });
+    }
+
+    [Fact]
+    public void Revolver_locks_the_next_chamber_before_the_hammer_falls_and_carries_the_brass()
+    {
+        using EngineTestHost host = AtCottage();
+        host.Call(engine =>
+        {
+            using ContentReference source = engine.Content.OpenReference(new("atelier/pistol.glb"));
+            using ContentReference tool = engine.Content.OpenReference(new("atelier/loader.glb"));
+            using RenderResource gun = engine.Animation.OpenAnimatedMeshFromContent(new(source));
+            using RenderResource loader = engine.Animation.OpenAnimatedMeshFromContent(new(tool));
+            using Appearance look = engine.Animation.CreateAnimatedMeshAppearance(new(gun));
+            using AnimationInstance instance = engine.Animation.CreateInstance(new(look, 1));
+            var rig = engine.Animation.ReadJoints(gun);
+            int Joint(string name) => (int)AnimationJoints.IndexOf(rig.Span, name);
+            int hammer = Joint("Hammer"), trigger = Joint("Trigger"), knuckle = Joint("Dispatch knuckle");
+            int cylinder = Joint("Cylinder"), star = Joint("Extractor"), brass = Joint("Case 1");
+            var reload = new RevolverReload(rig, engine.Animation.ReadJoints(loader));
+            var shot = new RevolverShot(rig, reload.Drum);
+            Transform rest = new(Vector3.Zero, Quaternion.Identity, Vector3.One);
+            JointPose[] Sample(ReadOnlyMemory<JointOverride> pose)
+            {
+                engine.Animation.SetPose(new(instance, default, pose));
+                return engine.Animation.SampleJointPose(AnimationPoseSampleRequest.OfClip(instance, "", 0, rest)).ToArray();
+            }
+            shot.Begin();
+            shot.Step(.104f);
+            var cocked = Sample(shot.Pose());
+            Assert.True(cocked[hammer].World.Rotation.X > .2f);
+            Assert.True(cocked[trigger].World.Rotation.X < -.1f);
+            Assert.True(cocked[knuckle].World.Rotation.Y > .5f);
+            Assert.Equal(.5f, cocked[cylinder].World.Rotation.Z, .0001f);
+            Assert.Equal(cocked[cylinder].World.Rotation, cocked[star].World.Rotation);
+            Vector3 aligned = new(0, .0939f, -.0256f);
+            Assert.True(Vector3.Distance(aligned, cocked[brass].World.Translation) < .0001f);
+            Assert.Equal(6, reload.Drum.Rounds);
+            Assert.False(shot.Discharge);
+            shot.Step(RevolverShot.Strike - shot.Time);
+            var strike = Sample(shot.Pose());
+            Assert.True(strike[hammer].World.Rotation.X < 0);
+            Assert.Equal(cocked[cylinder].World, strike[cylinder].World);
+            Assert.True(shot.Discharge);
+            shot.Presented();
+            shot.Step(.08f);
+            Assert.False(shot.Discharge);
+            Assert.True(shot.Hold(rest, 0).Rotation.X > shot.Hold(rest, 1).Rotation.X);
+            Assert.True(shot.Hold(rest, 1).Rotation.X > 0);
+            shot.Step(.3f);
+            Assert.Equal(rest, shot.Hold(rest, 0));
+            reload.Pose(rest);
+            var settled = Sample(reload.Gun);
+            Assert.Equal(strike[cylinder].World, settled[cylinder].World);
+            Assert.True(Vector3.Distance(aligned, settled[brass].World.Translation) < .0001f);
+            reload.Begin();
+            reload.Step(.56f);
+            reload.Cancel();
+            reload.Step(1);
+            Assert.Equal(5, reload.Drum.Rounds);
+            Assert.Equal(MathF.PI / 3, reload.Drum.Angle, .0001f);
+        });
     }
 
     [Fact]

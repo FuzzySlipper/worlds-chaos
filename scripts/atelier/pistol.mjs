@@ -173,6 +173,14 @@ for (let i = 0; i < 6; i++) {
     5,
     0.52,
   );
+  // One small brass lozenge makes the chamber advance readable even at rest.
+  if (i === 5) {
+    plate(
+      [radial(2.49, 5.55), radial(2.49, 6.17, -0.09), radial(2.49, 6.79), radial(2.49, 6.17, 0.09)].map((p) => vert(p)),
+      'gold',
+      1.1,
+    );
+  }
   rod(radial(2.28, 3.94), radial(2.48, 3.94), 0.19, 'gold', 8, 0.55);
   for (let j of [-1, 1]) rod(radial(2.36, 3.91, j * 0.14), radial(2.41, 3.91, j * 0.14), 0.099, 'bronze', 6);
 }
@@ -277,8 +285,6 @@ for (let j of [-1, 1]) {
     6,
     -1.24,
   );
-  badge(j * 0.45, 8.91, -1.08, 0.47, 'gold', false);
-  badge(j * 0.62, 8.91, -1.08, 0.24, 'iron', false);
   // Curled brass fillets on the cheeks of the receiver.
   for (let angle of [-1, 1]) {
     const p = [];
@@ -292,6 +298,7 @@ for (let j of [-1, 1]) {
   start = t.pts.length;
 }
 // Cocking spur and rear notch under a bright barleycorn foresight.
+start = t.pts.length;
 ribbon(
   -0.43,
   0.43,
@@ -318,7 +325,19 @@ tube(
   'iron',
 );
 for (let j = 0; j < 6; j++)
-  rod([-0.48, 9.7 + 0.091 * j, -2.78 - 0.213 * j], [0.48, 9.7 + 0.091 * j, -2.78 - 0.213 * j], 0.104, 'steel', 6, 0.6);
+  rod(
+    [-0.48, 9.7 + 0.091 * j, -2.78 - 0.213 * j],
+    [0.48, 9.7 + 0.091 * j, -2.78 - 0.213 * j],
+    0.104,
+    j === 5 ? 'gold' : 'steel',
+    6,
+    0.6,
+  );
+for (const side of [-1, 1]) {
+  badge(side * 0.45, 8.91, -1.08, 0.47, 'gold', false);
+  badge(side * 0.62, 8.91, -1.08, 0.24, 'iron', false);
+}
+bind(start, rig.pivot('Hammer', [0, 6.53, 0.31]));
 for (let j of [-1, 1]) {
   badge(j * 1.46, 6.53, 0.31, 0.584, 'iron');
   slab(j * 0.562, 10.79, 1.26, 0.626, 0.548, 0.47, 'iron', -0.57);
@@ -343,6 +362,7 @@ tube(
   0.21,
   'gold',
 );
+start = t.pts.length;
 tube(
   [
     [0, 4.8, 5.89],
@@ -353,6 +373,7 @@ tube(
   [0.31, 0.22, 0.16, 0.1],
   'iron',
 );
+bind(start, rig.pivot('Trigger', [0, 4.8, 5.89]));
 gauntlet(t, 'pistol', rig);
 await save('pistol', { rig, woodAxis: Y, brushed: true });
 
