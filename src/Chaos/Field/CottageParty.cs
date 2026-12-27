@@ -131,6 +131,7 @@ internal sealed class CottageParty : IDisposable
 
     internal bool Help { get; private set; } = true;
     internal FieldItem Selected => kit.Selected;
+    internal bool SelectedFirearm => kit.Selected is FieldItem.Pistol or FieldItem.Carbine or FieldItem.FlintPistol or FieldItem.FlintRifle;
     internal ReadOnlyMemory<CharacterObstacle> Obstacles => obstacles;
 
     private T Own<T>(T handle) where T : IDisposable
@@ -350,13 +351,28 @@ internal sealed class CottageParty : IDisposable
         }
 
         bool reload = keys.Pressed(KeyboardControl.KeyK);
+        bool cancelReload = reload || keys.Pressed(KeyboardControl.KeyI) || aiming;
         if (Reload.Active)
         {
-            if (reload || !kit.CanReload || keys.Pressed(KeyboardControl.KeyI) || aiming)
+            if (cancelReload || !kit.CanFireRevolver)
                 Reload.Cancel();
         }
+        else if (Shot.Reloading)
+        {
+            if (cancelReload || !kit.CanFire)
+                Shot.CancelReload();
+        }
+        else if (Flint is { Reloading: true } reloadingFlint)
+        {
+            if (cancelReload || !kit.CanFireFlintlock)
+                reloadingFlint.CancelReload();
+        }
         else if (reload && !blocking && !Busy && kit.CanReload && !aiming && portrait < 0)
-            Reload.Begin();
+        {
+            if (kit.CanFireRevolver) Reload.Begin();
+            else if (kit.CanFire) Shot.BeginReload(Bayonet.Mounted);
+            else if (kit.CanFireFlintlock) Flint!.BeginReload();
+        }
 
         bool use = keys.Pressed(KeyboardControl.KeyE);
         bool ready = CarryingCarbine && !aiming;
@@ -404,7 +420,7 @@ internal sealed class CottageParty : IDisposable
             else if (kit.CanUseRifle && keys.Pressed(KeyboardControl.KeyO)) Bayonet.Begin();
             else if (melee && kit.CanUseRifle) Melee.Begin(Bayonet.Mounted);
             else if (melee && kit.CanWhip) Whip.Begin();
-            else if (primary && kit.CanReload) PistolShot.Begin();
+            else if (primary && kit.CanFireRevolver) PistolShot.Begin();
             else if (primary && kit.CanFireFlintlock) Flint!.Begin();
             else if (primary && kit.CanFire) Shot.Begin(Bayonet.Mounted);
         }

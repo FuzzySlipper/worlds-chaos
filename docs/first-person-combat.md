@@ -92,9 +92,9 @@ authored return to rest. A legal next input can come earlier.
 | Both rifles, bayonet / stock | [RifleMelee](../src/Chaos/Field/RifleMelee.cs) | 0.30, 0.40 | 0.90, 1.10 |
 | Revolver / flintlock pistol whip | [PistolWhip](../src/Chaos/Field/PistolWhip.cs) | 8/30, 10/30 | 0.76, 0.88 |
 | Pickaxe | [PickaxeSwing](../src/Chaos/Field/PickaxeSwing.cs) | 0.60 | 1.56 |
-| Revolver | [RevolverShot](../src/Chaos/Field/RevolverShot.cs) | 4/30 | 0.49 |
-| Percussion carbine | [CarbineShot](../src/Chaos/Field/CarbineShot.cs) | 0.095 | 7.26 including reload |
-| Flintlock pistol / rifle | [FlintlockShot](../src/Chaos/Field/FlintlockShot.cs) | 0.20 | 9.67, 11.30 including reload |
+| Revolver | [RevolverShot](../src/Chaos/Field/RevolverShot.cs) | 4/30 | 0.49 (reload 3.48 via [RevolverReload](../src/Chaos/Field/RevolverReload.cs)) |
+| Percussion carbine | [CarbineShot](../src/Chaos/Field/CarbineShot.cs) | 0.095 | 0.785 shot; 6.98 reload (scaled to `ReloadSeconds`) |
+| Flintlock pistol / rifle | [FlintlockShot](../src/Chaos/Field/FlintlockShot.cs) | 0.20 | 0.88 shot; 9.04 / 10.58 reload (scaled to `ReloadSeconds`) |
 
 The fourteen existing deeds in [weapons.json](../content/tuning/weapons.json)
 start with `WindUp` matching these cues. [WeaponSpec.ToAttack](../src/Chaos/Range/ChaosWeaponData.cs)
@@ -158,8 +158,8 @@ actually starts a new pose, especially where a controller ignores
 | --- | --- | --- |
 | Selection | The armory changes immediately. `FieldKit.Selected` can differ from `Showing` until the weapon drops out of frame. `Busy` freezes that draw. | Resolve a press during a swap before accepting a deed. Keep one item in charge of both hands. Cover input, debug selection, save/load and returning from the cottage. |
 | Bayonet | `ToggleBayonet` changes the combat flag immediately. [RifleBayonet](../src/Chaos/Field/RifleBayonet.cs) seats at 1.51 s of a 2.52 s fit and reverses faster on removal. | Restrict the toggle to rifles. Agree on when the fitted deed becomes available. Restore each blade directly from its own flag, including after an interrupted fit. |
-| Carbine and flintlocks | A shot plays a full automatic loading sequence. Country ammo stays empty until a separate reload completes. `TriggerReload` currently starts only the revolver animation. | Separate recoil and spent hold from loading. Start [muzzle work](../src/Chaos/Field/MuzzleWork.cs) on accepted reload. Preserve the mounted cant, cap or priming work and regrip. |
-| Revolver | [RevolverReload](../src/Chaos/Field/RevolverReload.cs) ejects at 0.70 s, seats at 1.93 s and ends at 3.48 s. The armory ejects at 45% of 2.60 s and refills on completion. The visual drum tracks its own six rounds. | Drive both from the same milestones. Reflect partial reserves, empty chambers, restock and restored brass. Route cancellation to the hands as well as the armory. A pistol whip leaves the chamber unchanged. |
+| Carbine and flintlocks | Split: firing plays only recoil and leaves the lock spent (half-cock, cap gone / frizzen open). Reload (`R` in country play, `K` in the cottage study) triggers [muzzle work](../src/Chaos/Field/MuzzleWork.cs), capping/priming, and smooth cancellation in lockstep with `ChaosArmory`. | Preserve the mounted bayonet cant, cap or priming work, spent lock state across swaps/saves, and regrip. |
+| Revolver | [RevolverReload](../src/Chaos/Field/RevolverReload.cs) scales its pacing to `ChaosArmory.ReloadDuration`, syncs brass/rounds when idle, and routes cancellation to both hands and armory. | Still future work: drive eject/seat milestones from one shared event if partial-stage resumable reloads are added. |
 
 For the planned ability to fumble out of a reload, keep completed stages
 on the weapon. Record irreversible changes once. After ejection, cancelling

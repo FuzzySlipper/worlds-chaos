@@ -4,13 +4,16 @@ using static Chaos.Field.FieldKit;
 
 namespace Chaos.Field;
 
-/// <summary>The two flintlocks share a lock and a priming hand. The short
-/// pistol comes up from the belt in one hand. The rifle rests on the palm.</summary>
+/// <summary>Firing and muzzle-loading for the flintlock pistol and rifle. Firing
+/// runs only the scrape, pan flash, recoil and open-frizzen spent state; reloading
+/// (muzzle work + priming flask + cocking) is triggered separately.</summary>
 internal sealed class FlintlockShot
 {
     internal const float Scrape = .083f;
     internal const float Ignite = .12f;
     internal const float Strike = .20f;
+    internal const float Duration = .88f;
+    internal const float CancelDuration = .32f;
     internal static readonly Vector3 Pan = new(-.0283f, .006f, -.0625f);
     internal static readonly Vector3 RifleMuzzle = new(0, 0, -.79f);
     internal static readonly Vector3 PistolMuzzle = new(0, 0, -.32f);
@@ -20,6 +23,8 @@ internal sealed class FlintlockShot
     private readonly JointOverride[] joints = new JointOverride[11 + SupportGlove.Count];
     private readonly SupportGlove glove;
     private readonly MuzzleWork work;
+    private float reloadDuration;
+    private float cancelCurveTime, cancelElapsed;
 
     internal FlintlockShot(ReadOnlyMemory<AnimationJointInfo> rig, bool pistol)
     {
@@ -40,6 +45,7 @@ internal sealed class FlintlockShot
         else Rifle = new(rig, flintlock: true);
         glove = new(rig);
         work = new(rig, Muzzle, new(0, -.0218f, -.04f), pistol ? .32f : .79f, pistol);
+        reloadDuration = ReloadDuration;
     }
 
     internal bool Pistol { get; }
@@ -48,30 +54,104 @@ internal sealed class FlintlockShot
     private bool Mounted => Rifle?.Bayonet.Mounted == true;
     internal Vector3 Muzzle => Pistol ? PistolMuzzle : RifleMuzzle;
     internal float PrimeAt => Pistol ? 5.85f : 7.48f;
-    internal float Duration => PrimeAt + 3.82f;
+    private float WorkStart => .36f + .28f * (PrimeAt - .36f) / 5.60f;
+    private float FullReloadEnd => PrimeAt + 3.82f;
+    internal float ReloadDuration => FullReloadEnd - WorkStart;
     internal float Time { get; private set; }
-    internal bool Active { get; private set; }
+    internal bool Firing { get; private set; }
+    internal bool Reloading { get; private set; }
+    internal bool CancellingReload { get; private set; }
+    internal bool Active => Firing || Reloading;
+    internal bool Spent { get; private set; }
     internal bool Sparks { get; private set; }
     internal bool PanFlash { get; private set; }
     internal bool Discharge { get; private set; }
-    private float WorkTime => Math.Clamp((Time - .36f) * 5.60f / (PrimeAt - .36f), 0, 5.60f);
+    private float CancelBlend => CancellingReload ? 1 - Smooth(0, CancelDuration, cancelElapsed) : 1f;
+    private float ReloadCurveTime => CancellingReload
+        ? cancelCurveTime
+        : WorkStart + (FullReloadEnd - WorkStart) * Math.Clamp(Time / reloadDuration, 0, 1);
+    private float WorkTime => !Reloading ? 0 : Math.Clamp((ReloadCurveTime - .36f) * 5.60f / (PrimeAt - .36f), 0, 5.60f);
 
     internal void Begin()
     {
         if (Active) return;
         Time = 0;
-        Active = true;
+        Firing = true;
+        Reloading = CancellingReload = false;
+        Spent = false;
+    }
+
+    internal void BeginReload(float? duration = null)
+    {
+        if (Active) return;
+        reloadDuration = MathF.Max(.1f, duration ?? ReloadDuration);
+        Time = 0;
+        cancelElapsed = 0;
+        Reloading = true;
+        Firing = CancellingReload = false;
+        Spent = true;
+    }
+
+    internal void CancelReload()
+    {
+        if (!Reloading || CancellingReload) return;
+        cancelCurveTime = ReloadCurveTime;
+        cancelElapsed = 0;
+        CancellingReload = true;
+    }
+
+    internal void AbortReload()
+    {
+        if (!Reloading) return;
+        Reloading = CancellingReload = false;
+        Time = cancelElapsed = 0;
+        Spent = true;
+    }
+
+    internal void SetSpent(bool spent)
+    {
+        if (!Active) Spent = spent;
     }
 
     internal void Step(float seconds)
     {
         if (!Active) return;
-        float previous = Time;
-        Time = Math.Min(Time + seconds, Duration);
-        if (previous < Scrape && Time >= Scrape) Sparks = true;
-        if (previous < Ignite && Time >= Ignite) PanFlash = true;
-        if (previous < Strike && Time >= Strike) Discharge = true;
-        Active = Time < Duration;
+        if (Firing)
+        {
+            float previous = Time;
+            Time = Math.Min(Time + seconds, Duration);
+            if (previous < Scrape && Time >= Scrape) Sparks = true;
+            if (previous < Ignite && Time >= Ignite) PanFlash = true;
+            if (previous < Strike && Time >= Strike)
+            {
+                Discharge = true;
+                Spent = true;
+            }
+            if (Time >= Duration)
+            {
+                Firing = false;
+                Spent = true;
+            }
+            return;
+        }
+        if (CancellingReload)
+        {
+            cancelElapsed += seconds;
+            if (cancelElapsed >= CancelDuration)
+            {
+                Reloading = CancellingReload = false;
+                Time = cancelElapsed = 0;
+                Spent = true;
+            }
+            return;
+        }
+        Time = Math.Min(Time + seconds, reloadDuration);
+        if (Time >= reloadDuration)
+        {
+            Reloading = false;
+            Time = 0;
+            Spent = false;
+        }
     }
 
     internal void Presented() => Sparks = PanFlash = Discharge = false;
@@ -81,13 +161,14 @@ internal sealed class FlintlockShot
         Rifle?.Bayonet.Reset();
         Rifle?.Melee.Reset();
         Whip?.Reset();
-        Active = false;
-        Time = 0;
+        Firing = Reloading = CancellingReload = Spent = false;
+        Time = cancelElapsed = 0;
         Presented();
     }
 
     private Transform Recoil(Transform ready, float aim)
     {
+        if (!Firing) return ready;
         float t = Time - Strike;
         if (t <= 0 || t >= .68f) return ready;
         float kick = Smooth(0, .05f, t) - Smooth(.05f, .255f, t);
@@ -103,33 +184,50 @@ internal sealed class FlintlockShot
 
     internal Transform Hold(Transform ready, float aim)
     {
-        if (!Active) return ready;
-        Transform pose = MuzzleWork.Hold(Recoil(ready, aim), Muzzle, WorkTime, Mounted);
-        float t = Time - PrimeAt;
-        if (t < 0) return pose;
-        float present = Smooth(0, .73f, t);
-        float pour = Smooth(.70f, 1.19f, t) - Smooth(1.66f, 2.06f, t);
-        float snap = Smooth(2.42f, 2.54f, t) - Smooth(2.54f, 2.68f, t);
-        float cocking = Smooth(2.90f, 3.14f, t) - Smooth(3.14f, 3.32f, t);
-        Vector3 lockView = new(.129f + .012f * cocking, -.109f - .016f * pour - .008f * snap, -.37f);
-        Quaternion turn = Quaternion.CreateFromYawPitchRoll(1.08f, .13f + .052f * cocking, -.34f - .24f * pour + .07f * snap);
-        float lower = Smooth(3.13f, 3.82f, t);
-        return new(Vector3.Lerp(Vector3.Lerp(pose.Translation, lockView, present), ready.Translation, lower),
-            Quaternion.Slerp(Quaternion.Slerp(pose.Rotation, turn, present), ready.Rotation, lower), Vector3.One);
+        if (Firing) return Recoil(ready, aim);
+        if (!Reloading) return ready;
+        float rt = ReloadCurveTime;
+        Transform pose = MuzzleWork.Hold(ready, Muzzle, WorkTime, Mounted);
+        float t = rt - PrimeAt;
+        if (t >= 0)
+        {
+            float present = Smooth(0, .73f, t);
+            float pour = Smooth(.70f, 1.19f, t) - Smooth(1.66f, 2.06f, t);
+            float snap = Smooth(2.42f, 2.54f, t) - Smooth(2.54f, 2.68f, t);
+            float cocking = Smooth(2.90f, 3.14f, t) - Smooth(3.14f, 3.32f, t);
+            Vector3 lockView = new(.129f + .012f * cocking, -.109f - .016f * pour - .008f * snap, -.37f);
+            Quaternion turn = Quaternion.CreateFromYawPitchRoll(1.08f, .13f + .052f * cocking, -.34f - .24f * pour + .07f * snap);
+            float lower = Smooth(3.13f, 3.82f, t);
+            pose = new(Vector3.Lerp(Vector3.Lerp(pose.Translation, lockView, present), ready.Translation, lower),
+                Quaternion.Slerp(Quaternion.Slerp(pose.Rotation, turn, present), ready.Rotation, lower), Vector3.One);
+        }
+        if (!CancellingReload) return pose;
+        float blend = CancelBlend;
+        return new(Vector3.Lerp(ready.Translation, pose.Translation, blend),
+            Quaternion.Slerp(ready.Rotation, pose.Rotation, blend), Vector3.One);
     }
 
-    private float CockAngle => !Active ? 0 : -.48f * Smooth(.022f, Scrape, Time) - .36f * Smooth(Scrape, .139f, Time)
-        + .41f * Smooth(.51f, .86f, Time) + .43f * Smooth(PrimeAt + 2.9f, PrimeAt + 3.16f, Time);
+    private float CockAngle => Firing
+        ? -.48f * Smooth(.022f, Scrape, Time) - .36f * Smooth(Scrape, .139f, Time) + .41f * Smooth(.51f, .86f, Time)
+        : Reloading ? -.43f + .43f * Smooth(PrimeAt + 2.9f, PrimeAt + 3.16f, ReloadCurveTime) * CancelBlend
+        : Spent ? -.43f
+        : 0f;
 
-    private float LidAngle => -1.54f * (Smooth(.097f, .161f, Time) - Smooth(PrimeAt + 2.34f, PrimeAt + 2.54f, Time));
+    private float LidAngle => Firing
+        ? -1.54f * Smooth(.097f, .161f, Time)
+        : Reloading ? -1.54f * (1 - Smooth(PrimeAt + 2.34f, PrimeAt + 2.54f, ReloadCurveTime) * CancelBlend)
+        : Spent ? -1.54f
+        : 0f;
 
     internal ReadOnlyMemory<JointOverride> Pose(Transform hold, float aim, float guard = 0)
     {
-        float t = Time - PrimeAt;
+        float rt = Reloading ? ReloadCurveTime : 0f;
+        float t = Reloading ? rt - PrimeAt : -1f;
         float stage = WorkTime;
-        float release = Smooth(.34f, .82f, stage) * (1 - Smooth(3.18f, 3.76f, t));
-        float pull = Smooth(.015f, .095f, Time) - Smooth(.33f, .53f, Time);
-        float finger = Smooth(0, .056f, Time) - Smooth(.40f, .59f, Time);
+        float blend = CancelBlend;
+        float release = Reloading ? Smooth(.34f, .82f, stage) * (1 - Smooth(3.18f, 3.76f, t)) * blend : 0f;
+        float pull = Firing ? Smooth(.015f, .095f, Time) - Smooth(.33f, .53f, Time) : 0f;
+        float finger = Firing ? Smooth(0, .056f, Time) - Smooth(.40f, .59f, Time) : 0f;
         joints[0] = JointOverride.AddLocalRotation(cock, Quaternion.CreateFromAxisAngle(Vector3.UnitX, CockAngle));
         joints[1] = JointOverride.AddLocalRotation(steel, Quaternion.CreateFromAxisAngle(Vector3.UnitX, LidAngle));
         joints[2] = JointOverride.AddLocalRotation(trigger, Quaternion.CreateFromAxisAngle(Vector3.UnitX, -.31f * pull));
@@ -140,23 +238,26 @@ internal sealed class FlintlockShot
             ? Quaternion.CreateFromAxisAngle(Vector3.UnitY, 1.17f * finger + .32f * pull)
             : Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -1.66f * Rifle!.Thumb(aim) * (1 - release)));
 
-        var (hand, turn, curl, open) = work.Pose(joints.AsSpan(5), hold, stage, Mounted);
+        var (hand, turn, curl, open) = Reloading
+            ? work.Pose(joints.AsSpan(5), hold, stage, Mounted, CancellingReload, blend)
+            : RestWork(joints.AsSpan(5));
         Quaternion inverse = Quaternion.Conjugate(hold.Rotation);
         Vector3 Model(Vector3 v) => Vector3.Transform(v, inverse);
         Vector3 pocket = Model(MuzzleWork.Pocket - hold.Translation);
-        float fetch = Smooth(.42f, 1.12f, t) - Smooth(1.61f, 2.04f, t);
-        float pour = Smooth(.94f, 1.24f, t) - Smooth(1.52f, 1.79f, t);
+        float fetch = (Smooth(.42f, 1.12f, t) - Smooth(1.61f, 2.04f, t)) * blend;
+        float pour = (Smooth(.94f, 1.24f, t) - Smooth(1.52f, 1.79f, t)) * blend;
         Quaternion bottle = inverse * Quaternion.CreateFromYawPitchRoll(-1.37f, -.02f - .60f * pour, .11f);
         Vector3 mouth = Vector3.Lerp(pocket, Pan + Vector3.UnitY * (.049f - .026f * pour), fetch);
         mouth += Model(new(-.122f, .07f, .06f)) * MathF.Sin(MathF.PI * fetch);
-        joints[7] = t is > .42f and < 2.04f ? JointOverride.Place(flask, PoseSpace.Model, mouth, bottle)
+        joints[7] = Reloading && t is > .42f and < 2.04f && (!CancellingReload || blend > .08f)
+            ? JointOverride.Place(flask, PoseSpace.Model, mouth, bottle)
             : JointOverride.LocalScale(flask, 0);
-        joints[8] = t is > 1.19f and < 1.57f
+        joints[8] = Reloading && !CancellingReload && t is > 1.19f and < 1.57f
             ? JointOverride.Place(powder, PoseSpace.Model, mouth + Vector3.UnitY * (.001f * MathF.Sin(93 * t)), Quaternion.Identity)
             : JointOverride.LocalScale(powder, 0);
 
-        float pinch = Smooth(1.78f, 2.09f, t);
-        if (t >= 0)
+        float pinch = Smooth(1.78f, 2.09f, t) * blend;
+        if (Reloading && t >= 0)
         {
             float stow = Smooth(0, .42f, t);
             Vector3 grasp = mouth + Vector3.Transform(Vector3.UnitZ * .103f, bottle);
@@ -172,9 +273,13 @@ internal sealed class FlintlockShot
             target += Model(new(-.026f, .046f, .03f)) * MathF.Sin(across * MathF.PI);
             hand = Vector3.Lerp(hand, target, Smooth(1.96f, 2.33f, t));
             turn = Quaternion.Slerp(turn, tips, pinch);
-            open = .65f * (1 - stow) + .62f * (Smooth(1.72f, 2.05f, t) - Smooth(2.07f, 2.33f, t))
-                + .44f * MathF.Sin(across * MathF.PI) + Smooth(3.10f, 3.37f, t) - Smooth(3.60f, 3.82f, t);
+            open = (.65f * (1 - stow) + .62f * (Smooth(1.72f, 2.05f, t) - Smooth(2.07f, 2.33f, t))
+                + .44f * MathF.Sin(across * MathF.PI) + Smooth(3.10f, 3.37f, t) - Smooth(3.60f, 3.82f, t)) * blend;
             curl = 1.36f + .76f * pinch;
+        }
+        else if (CancellingReload)
+        {
+            open *= blend;
         }
         if (Pistol)
         {
@@ -196,7 +301,7 @@ internal sealed class FlintlockShot
                 turn = Quaternion.Slerp(inverse * MuzzleWork.Fetch, turn, Smooth(.32f, 1, release));
                 turn = Quaternion.Slerp(Quaternion.Identity, turn, Smooth(0, .62f, release));
             }
-            else if (stage < .82f) turn = Quaternion.Slerp(Quaternion.Identity, turn, release);
+            else if (CancellingReload || stage < .82f) turn = Quaternion.Slerp(Quaternion.Identity, turn, release);
             hand = Vector3.Lerp(SupportGlove.Grip, hand, release);
         }
         hand += Model(new(-.11f, -.038f, .048f)) * MathF.Sin(release * MathF.PI);
@@ -206,5 +311,11 @@ internal sealed class FlintlockShot
             glove.Finger(fingers, i, open * (.7f + .09f * i), release * (1 - open) * (i == 3 ? curl - 2.18f * pinch : curl));
         glove.ReloadThumb(fingers, open, release, pinch);
         return joints.AsMemory(0, 10 + SupportGlove.Count);
+    }
+
+    private (Vector3 Hand, Quaternion Turn, float Curl, float Open) RestWork(Span<JointOverride> workJoints)
+    {
+        work.PoseRest(workJoints);
+        return (SupportGlove.Grip, Quaternion.Identity, 0f, 0f);
     }
 }

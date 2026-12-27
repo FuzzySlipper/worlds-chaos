@@ -46,6 +46,7 @@ internal sealed class ChaosArmory
     internal float ReloadElapsed { get; private set; }
     internal float ReloadDuration { get; private set; }
     internal bool ReloadEjected { get; private set; }
+    internal bool LastReloadCancelled { get; private set; }
     internal bool IsReloading => ReloadingWeapon is not null;
     internal float ReloadProgress => ReloadDuration > 0f ? Math.Clamp(ReloadElapsed / ReloadDuration, 0f, 1f) : 0f;
 
@@ -203,10 +204,17 @@ internal sealed class ChaosArmory
         ReloadElapsed = 0f;
         ReloadDuration = MathF.Max(0.1f, spec.ReloadSeconds);
         ReloadEjected = false;
+        LastReloadCancelled = false;
         return null;
     }
 
     internal void CancelReload()
+    {
+        if (ReloadingWeapon is not null) LastReloadCancelled = true;
+        ClearReloadState();
+    }
+
+    private void ClearReloadState()
     {
         ReloadingWeapon = null;
         ReloadElapsed = 0f;
@@ -230,7 +238,8 @@ internal sealed class ChaosArmory
         if (ReloadElapsed < ReloadDuration) return;
 
         string finished = ReloadingWeapon;
-        CancelReload();
+        LastReloadCancelled = false;
+        ClearReloadState();
         switch (finished)
         {
             case WeaponIds.Carbine when ReserveCarbine > 0:

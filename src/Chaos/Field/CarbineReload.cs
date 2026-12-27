@@ -9,7 +9,9 @@ namespace Chaos.Field;
 /// The paper, rod and cap are joints of the same model as the barrel.</summary>
 internal sealed class CarbineReload
 {
+    internal const float Start = .28f;
     internal const float Ready = 7.26f;
+    internal const float Duration = Ready - Start;
     internal const int Parts = 3;
     private readonly MuzzleWork work;
     private readonly uint cap;
@@ -19,6 +21,8 @@ internal sealed class CarbineReload
         work = new(rig, Muzzle, new(0, -.021f, -.058f), .547f);
         cap = AnimationJoints.IndexOf(rig.Span, "Copper cap");
     }
+
+    internal JointOverride HideCap() => JointOverride.LocalScale(cap, 0);
 
     internal static Transform Hold(Transform carry, float t, bool bayonet)
     {
@@ -37,23 +41,34 @@ internal sealed class CarbineReload
 
     internal static float Release(float t) => Smooth(.34f, .82f, t) * (1 - Smooth(6.68f, 7.16f, t));
 
-    internal void Pose(Span<JointOverride> joints, SupportGlove glove, Transform hold, float t, bool bayonet)
+    internal void PoseRest(Span<JointOverride> joints, SupportGlove glove, Transform hold, bool capVisible)
+    {
+        work.PoseRest(joints);
+        joints[2] = JointOverride.LocalScale(cap, capVisible ? 1 : 0);
+        Span<JointOverride> fingers = joints[Parts..];
+        glove.Place(fingers, SupportGlove.Grip, Quaternion.Identity, hold, 0);
+        for (int i = 0; i < 4; i++) glove.Finger(fingers, i, 0, 0);
+        glove.ReloadThumb(fingers, 0, 0, 0);
+    }
+
+    internal void Pose(Span<JointOverride> joints, SupportGlove glove, Transform hold, float t, bool bayonet,
+        bool cancelling = false, float cancelBlend = 1f)
     {
         Quaternion inverse = Quaternion.Conjugate(hold.Rotation);
         Vector3 pocket = Vector3.Transform(MuzzleWork.Pocket - hold.Translation, inverse);
-        var (hand, turn, curl, open) = work.Pose(joints, hold, t, bayonet);
+        var (hand, turn, curl, open) = work.Pose(joints, hold, t, bayonet, cancelling, cancelBlend);
         float fetch = Smooth(5.99f, 6.4f, t);
         float place = Smooth(6.37f, 6.48f, t);
         Vector3 copper = Vector3.Lerp(pocket, PinTop, fetch);
         copper += Vector3.Transform(new Vector3(-.078f, .105f, .018f), inverse) * MathF.Sin(fetch * MathF.PI);
         copper += Vector3.UnitY * (.032f * (1 - place));
-        joints[2] = t < .18f ? JointOverride.LocalScale(cap, 1)
-            : t < 5.91f ? JointOverride.LocalScale(cap, 0)
+        joints[2] = cancelling || t < 5.91f
+            ? JointOverride.LocalScale(cap, 0)
             : JointOverride.Place(cap, PoseSpace.Model, copper, Quaternion.Identity);
 
         float stow = Smooth(5.53f, 5.94f, t);
-        float release = Release(t);
-        float pinch = Smooth(5.68f, 6.02f, t) - Smooth(6.59f, 6.96f, t);
+        float release = Release(t) * cancelBlend;
+        float pinch = (Smooth(5.68f, 6.02f, t) - Smooth(6.59f, 6.96f, t)) * cancelBlend;
         if (t >= 5.53f)
         {
             // The cap is held between the index and thumb. Leave it on the
@@ -70,10 +85,10 @@ internal sealed class CarbineReload
             turn = Quaternion.Slerp(inverse * MuzzleWork.Fetch, turn, Smooth(.32f, 1, release));
             turn = Quaternion.Slerp(Quaternion.Identity, turn, Smooth(0, .62f, release));
         }
-        else if (t < .82f) turn = Quaternion.Slerp(Quaternion.Identity, turn, release);
+        else if (cancelling || t < .82f) turn = Quaternion.Slerp(Quaternion.Identity, turn, release);
         hand = Vector3.Lerp(SupportGlove.Grip, hand, release);
         hand += Vector3.Transform(new Vector3(-.113f, -.034f, .052f), inverse) * MathF.Sin(release * MathF.PI);
-        open += Smooth(6.48f, 6.73f, t) - Smooth(7.04f, Ready, t);
+        open = (open + Smooth(6.48f, 6.73f, t) - Smooth(7.04f, Ready, t)) * cancelBlend;
         Span<JointOverride> fingers = joints[Parts..];
         glove.Place(fingers, hand, turn, hold, release);
         for (int i = 0; i < 4; i++)

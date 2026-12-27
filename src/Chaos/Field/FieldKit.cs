@@ -67,7 +67,8 @@ internal sealed class FieldKit(FieldItem initial = FieldItem.Carbine)
     internal float ThumbRoll => Ease(aim);
     internal float Guard => Ease(cover);
     internal bool Drawn => Selected == Showing && !Slung && down == 0;
-    internal bool CanReload => Drawn && Showing == FieldItem.Pistol;
+    internal bool CanFireRevolver => Drawn && Showing == FieldItem.Pistol;
+    internal bool CanReload => Drawn && Showing is FieldItem.Pistol or FieldItem.Carbine or FieldItem.FlintPistol or FieldItem.FlintRifle;
     internal bool CanFire => Drawn && Showing == FieldItem.Carbine;
     internal bool CanSwing => Drawn && Showing == FieldItem.Sword;
     internal bool CanPick => Drawn && Showing == FieldItem.Pickaxe;

@@ -72,7 +72,8 @@ internal sealed class MuzzleWork
         + .445f * Smooth(4.34f, 5.03f, t) - .547f * Smooth(5.23f, 5.59f, t));
 
     internal (Vector3 Hand, Quaternion Turn, float Curl, float Open) Pose(
-        Span<JointOverride> joints, Transform hold, float t, bool bayonet = false)
+        Span<JointOverride> joints, Transform hold, float t, bool bayonet = false,
+        bool cancelling = false, float cancelBlend = 1f)
     {
         Quaternion inverse = Quaternion.Conjugate(hold.Rotation);
         Vector3 pocket = Vector3.Transform(Pocket - hold.Translation, inverse);
@@ -88,14 +89,15 @@ internal sealed class MuzzleWork
         Quaternion paperTurn = Quaternion.Slerp(low, upright, Smooth(1.22f, 1.6f, t));
         Vector3 roll = Vector3.Lerp(pocket, muzzle + Vector3.UnitZ * (.089f * feed - .037f * (1 - feed)), bring);
         roll += Vector3.Transform(new Vector3(-.124f, .076f, .035f), inverse) * MathF.Sin(MathF.PI * bring);
-        joints[0] = t is >= .8f and < 2f
+        joints[0] = !cancelling && t is >= .8f and < 2f
             ? JointOverride.Place(paper, PoseSpace.Model, roll, paperTurn) : JointOverride.LocalScale(paper, 0);
 
         // Cross from the ferrules to the muzzle only once the rod is clear.
         float over = Smooth(3.06f, 3.26f, t) - Smooth(5.03f, 5.23f, t);
         Vector3 foot = stowed * new Vector3(1, 1 - over, 1) - Vector3.UnitZ * Lift(t);
         foot.X -= .023f * MathF.Sin(over * MathF.PI);
-        joints[1] = JointOverride.Place(rod, PoseSpace.Model, foot, Quaternion.Identity);
+        Vector3 rodAt = cancelling ? Vector3.Lerp(stowed, foot, Smooth(.18f, 1f, cancelBlend)) : foot;
+        joints[1] = JointOverride.Place(rod, PoseSpace.Model, rodAt, Quaternion.Identity);
 
         float takeRod = Smooth(1.78f, 2.15f, t);
         // Roll the forearm in toward the shaft and take it diagonally across
@@ -116,5 +118,11 @@ internal sealed class MuzzleWork
             + .7f * (Smooth(1.73f, 1.96f, t) - Smooth(1.96f, 2.15f, t))
             + .62f * (Smooth(5.41f, 5.68f, t) - Smooth(5.77f, 6.01f, t));
         return (hand, turn, 1.72f + .67f * takeRod - .86f * slide, open);
+    }
+
+    internal void PoseRest(Span<JointOverride> joints)
+    {
+        joints[0] = JointOverride.LocalScale(paper, 0);
+        joints[1] = JointOverride.Place(rod, PoseSpace.Model, stowed, Quaternion.Identity);
     }
 }

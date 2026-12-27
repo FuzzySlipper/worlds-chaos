@@ -36,6 +36,12 @@ internal sealed class RevolverCylinder
         HasCases = true;
         Rounds = Capacity;
     }
+
+    internal void Sync(int rounds, bool hasCases)
+    {
+        Rounds = Math.Clamp(rounds, 0, Capacity);
+        HasCases = hasCases || Rounds > 0;
+    }
 }
 
 /// <summary>One double-action pull. The cylinder locks before the spur

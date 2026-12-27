@@ -5,6 +5,7 @@ using Chaos.Range;
 using Chaos.Saving;
 using Chaos.Voxels;
 using Chaos.World;
+using Rusty.Engine;
 using Rusty.Engine.Debugging;
 using Rusty.Engine.Input;
 using Rusty.Engine.Testing;
@@ -463,7 +464,7 @@ public sealed class RangeTests
                 Assert.False(world.Armory.CarbineBayonet);
             }
 
-            // Carbine reload surfaces progress text while loading without inventing an animation.
+            // Carbine reload surfaces progress text while loading.
             Assert.True(game.RangeDebug.SelectWeapon("carbine").Succeeded);
             world.Armory.SetLoadedAndReserve(WeaponIds.Carbine, loaded: 0, reserve: 10);
             Assert.True(game.RangeDebug.Reload().Succeeded);
@@ -503,6 +504,117 @@ public sealed class RangeTests
 
             Assert.Equal([WeaponIds.FistJab, WeaponIds.FistCross, WeaponIds.FistHook], accepted);
             Assert.Equal(hitsBefore + 3, closeBoard.Hits);
+        });
+    }
+
+    [Fact]
+    public void Country_firearms_split_fire_and_reload_and_cancel_cleanly()
+    {
+        string contentRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "content"));
+        using EngineTestHost host = EngineTestHost.Create(new EngineTestHostOptions
+        {
+            Content = Directory.EnumerateFiles(contentRoot, "*", SearchOption.AllDirectories)
+                .ToDictionary(file => Path.GetRelativePath(contentRoot, file).Replace('\\', '/'), file => (ReadOnlyMemory<byte>)File.ReadAllBytes(file)),
+        });
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            game.Start();
+            ChaosWorld world = game.World;
+            ChaosCountryArms arms = game.CountryArms!;
+            Assert.True(arms.HasVisuals, arms.LoadWarning ?? "Expected real weapon models to load.");
+
+            ulong tick = 0;
+            void Press(KeyboardControl key)
+            {
+                ProductUpdateFacts facts = new(ProductLifecycleState.Running, 1, 1, 0, tick++, 60, 1, 0, 1.0 / 60);
+                game.Update(new ProductUpdate(facts, key == KeyboardControl.None ? [] : [
+                    new ProductInputEvent { Kind = InputEventKind.Key, Keyboard = key, Edge = InputEdge.Pressed },
+                    new ProductInputEvent { Kind = InputEventKind.Key, Keyboard = key, Edge = InputEdge.Released },
+                ]));
+            }
+            void Advance(float seconds)
+            {
+                int steps = (int)MathF.Ceiling(seconds * 60f);
+                for (int i = 0; i < steps; i++)
+                {
+                    ProductUpdateFacts facts = new(ProductLifecycleState.Running, 1, 1, 0, tick++, 60, 1, 0, 1.0 / 60);
+                    game.Update(new ProductUpdate(facts, []));
+                }
+            }
+
+            // Test carbine, flintlock pistol, and flintlock rifle: fire stops after recoil in spent state,
+            // never auto-reloads, R triggers the visual + armory reload in lockstep, and R cancels both cleanly.
+            var singleShots = new (string Select, string WeaponId, Func<bool> Firing, Func<bool> Reloading, Func<bool> Cancelling, Func<bool> Spent)[]
+            {
+                ("carbine", WeaponIds.Carbine, () => arms.CarbineFiring, () => arms.CarbineReloading, () => arms.CarbineCancellingReload, () => arms.CarbineSpent),
+                ("flint-pistol", WeaponIds.FlintPistol, () => arms.FlintPistolFiring, () => arms.FlintPistolReloading, () => arms.FlintPistolCancellingReload, () => arms.FlintPistolSpent),
+                ("flint-rifle", WeaponIds.FlintRifle, () => arms.FlintRifleFiring, () => arms.FlintRifleReloading, () => arms.FlintRifleCancellingReload, () => arms.FlintRifleSpent),
+            };
+
+            foreach (var gun in singleShots)
+            {
+                Assert.True(game.RangeDebug.SelectWeapon(gun.Select).Succeeded);
+                Advance(0.5f); // settle draw animation
+                Assert.False(gun.Spent());
+
+                // Fire with U -> short firing animation only, no auto-reload.
+                Press(KeyboardControl.KeyU);
+                Assert.True(gun.Firing(), $"{gun.WeaponId} should be firing.");
+                Assert.False(gun.Reloading(), $"{gun.WeaponId} must not auto-reload when firing.");
+                Assert.Equal(0, world.Armory.LoadedFor(gun.WeaponId));
+
+                Advance(1.0f);
+                Assert.False(gun.Firing(), $"{gun.WeaponId} shot should finish within 1 s.");
+                Assert.False(gun.Reloading(), $"{gun.WeaponId} must stay idle after firing until reload is pressed.");
+                Assert.True(gun.Spent(), $"{gun.WeaponId} should remain visually spent.");
+
+                // Start reload with R -> armory + visual reload run together, then cancel with R mid-reload.
+                Press(KeyboardControl.KeyR);
+                Assert.True(world.Armory.IsReloading, $"{gun.WeaponId} armory should start reloading on R.");
+                Assert.True(gun.Reloading(), $"{gun.WeaponId} visual reload should start on R.");
+                Advance(1.5f);
+                Press(KeyboardControl.KeyR);
+                Assert.False(world.Armory.IsReloading, $"{gun.WeaponId} armory reload should cancel on second R.");
+                Assert.True(gun.Cancelling(), $"{gun.WeaponId} visual reload should enter smooth cancel.");
+                Advance(0.45f);
+                Assert.False(gun.Reloading(), $"{gun.WeaponId} visual cancel should finish cleanly.");
+                Assert.True(gun.Spent(), $"{gun.WeaponId} must remain spent after cancelled reload.");
+                Assert.Equal(0, world.Armory.LoadedFor(gun.WeaponId));
+
+                // Start reload with R and run to completion -> armory and visual controller finish together.
+                float reloadSeconds = world.Weapons.Get(gun.WeaponId).ReloadSeconds;
+                Press(KeyboardControl.KeyR);
+                Assert.True(gun.Reloading());
+                Advance(reloadSeconds + 0.1f);
+                Assert.False(world.Armory.IsReloading);
+                Assert.False(gun.Reloading(), $"{gun.WeaponId} visual reload should finish with armory.");
+                Assert.False(gun.Spent(), $"{gun.WeaponId} should be ready/cocked after reload.");
+                Assert.Equal(1, world.Armory.LoadedFor(gun.WeaponId));
+            }
+
+            // Revolver: firing works all the way to empty, R starts visual + armory reload, R cancels both, and full reload finishes together.
+            Assert.True(game.RangeDebug.SelectWeapon("pistol").Succeeded);
+            Advance(0.5f);
+            Press(KeyboardControl.KeyU);
+            Advance(0.6f);
+            Assert.Equal(5, world.Armory.RevolverRounds);
+            Press(KeyboardControl.KeyR);
+            Assert.True(world.Armory.IsReloading);
+            Assert.True(arms.RevolverReloading);
+            Advance(0.4f);
+            Press(KeyboardControl.KeyR);
+            Assert.False(world.Armory.IsReloading);
+            Assert.True(arms.RevolverCancellingReload);
+            Advance(1.2f);
+            Assert.False(arms.RevolverReloading || arms.RevolverCancellingReload);
+
+            Press(KeyboardControl.KeyR);
+            Assert.True(arms.RevolverReloading);
+            Advance(world.Weapons.Get(WeaponIds.Revolver).ReloadSeconds + 0.1f);
+            Assert.False(world.Armory.IsReloading);
+            Assert.False(arms.RevolverReloading);
+            Assert.Equal(6, world.Armory.RevolverRounds);
         });
     }
 }

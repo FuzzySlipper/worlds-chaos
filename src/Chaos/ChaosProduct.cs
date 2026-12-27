@@ -165,6 +165,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     internal double Played => played;
     internal ChaosSaves Saves => saves;
     internal bool Flying => flying;
+    internal ChaosCountryArms? CountryArms => countryArms;
     internal CottageLatch? Latch => party?.Door;
     internal RevolverReload? Reload => party?.Reload;
     internal FlintlockShot? Flint => party?.Flint;
@@ -1018,7 +1019,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         }
         if (keys.Pressed(KeyboardControl.KeyL)) VisitStudy(shift ? FieldStudy.Fists : FieldStudy.Latch);
         if (keys.Pressed(KeyboardControl.KeyY)) VisitStudy(shift ? FieldStudy.FlintRifle : FieldStudy.Carbine);
-        if (keys.Pressed(KeyboardControl.KeyK) && (shift || party?.Selected != FieldItem.Pistol))
+        if (keys.Pressed(KeyboardControl.KeyK) && (shift || party?.SelectedFirearm != true))
             VisitStudy(shift ? FieldStudy.FlintPistol : FieldStudy.Reload);
         if (party is not null && (keys.Pressed(KeyboardControl.KeyH) || keys.Pressed(KeyboardControl.KeyX) || keys.Pressed(KeyboardControl.KeyZ)))
             hudDirty = true;
@@ -1087,15 +1088,16 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             player.Step(frame, seconds, world.Obstacles);
             if (player.Crouched != world.PlayerCrouches) world.ReshapePlayer(player.Size);
             world.AimPlayerAttack(player.Forward);
-            countryArms?.Step(seconds);
+            countryArms?.Step(seconds, world.Armory);
         }
         world.StepCubeGround(seconds, player.Feet, player.Looks.YawRadians, flying: false);
+        countryArms?.SyncFromArmory(world.Armory);
     }
 
     private void HandleCountryWeaponInput(PhysicalInputState keys)
     {
-        if (keys.Pressed(KeyboardControl.KeyX)) { world!.Armory.Cycle(1); hudDirty = true; }
-        if (keys.Pressed(KeyboardControl.KeyZ)) { world!.Armory.Cycle(-1); hudDirty = true; }
+        if (keys.Pressed(KeyboardControl.KeyX)) { world!.Armory.Cycle(1); countryArms?.SyncFromArmory(world.Armory); hudDirty = true; }
+        if (keys.Pressed(KeyboardControl.KeyZ)) { world!.Armory.Cycle(-1); countryArms?.SyncFromArmory(world.Armory); hudDirty = true; }
         if (keys.Pressed(KeyboardControl.KeyO))
         {
             (bool changed, _, string msg) = world!.Armory.ToggleBayonet();
@@ -1108,6 +1110,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             if (world!.Armory.IsReloading)
             {
                 world.Armory.CancelReload();
+                countryArms?.CancelReload();
                 notice = "Reload cancelled.";
             }
             else if (world.Armory.BeginReload(world.Weapons) is string err)
@@ -1171,7 +1174,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 : (party.Selected == FieldItem.Pistol || party.Reload.Active)
                 ? $"Revolver   {party.Reload.Drum.Rounds} / 6   ·   LMB / U fire   ·   RMB / Q aim   ·   G guard   ·   MMB / Enter whip   ·   K reload / cancel   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips"
                 : party.Selected is FieldItem.FlintPistol or FieldItem.FlintRifle
-                ? $"Flintlock {(party.Selected == FieldItem.FlintPistol ? "pistol" : "rifle")}   ·   LMB / U fire   ·   RMB / Q aim   ·   G guard   ·   {(party.Selected == FieldItem.FlintPistol ? "MMB / Enter whip" : blade)}   ·   Shift+K pistol   ·   Shift+Y rifle   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips"
+                ? $"Flintlock {(party.Selected == FieldItem.FlintPistol ? "pistol" : "rifle")}   ·   LMB / U fire   ·   RMB / Q aim   ·   G guard   ·   {(party.Selected == FieldItem.FlintPistol ? "MMB / Enter whip" : blade)}   ·   K reload / cancel   ·   Shift+K pistol   ·   Shift+Y rifle   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips"
                 : party.Selected == FieldItem.Pickaxe
                 ? $"Pickaxe   ·   LMB / U swing or hold to repeat   ·   RMB / Q brace   ·   G guard   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips"
                 : party.Selected == FieldItem.Sword
@@ -1179,7 +1182,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 : porch
                 ? $"{party.Selected}   ·   {(party.CarryingCarbine ? $"E latch / cancel   ·   {blade}   ·   L reset" : "L equip carbine and reset")}   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   H tips   ·   9 path"
                 : party.Selected == FieldItem.Carbine
-                ? $"Carbine   ·   LMB / U fire   ·   RMB / Q aim   ·   G guard   ·   {blade}   ·   Y reset   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   Shift+L fists   ·   L porch   ·   H tips"
+                ? $"Carbine   ·   LMB / U fire   ·   RMB / Q aim   ·   G guard   ·   {blade}   ·   K reload / cancel   ·   Y reset   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   Shift+L fists   ·   L porch   ·   H tips"
                 : $"{party.Selected}   ·   Z / X cycle   ·   I inspect   ·   RMB ready   ·   R stow   ·   0 portraits   ·   E greet   ·   K revolver   ·   L porch   ·   V weather   ·   H tips   ·   8 leave";
             if (lastHud.Header == "party" && lastHud.Notice == help && lastHud.Saving == saves.Sign) return;
             lastHud = ("party", "", "", help, "", saves.Sign);

@@ -22,7 +22,7 @@ internal sealed class RevolverReload
     private readonly JointOverride[] gun = new JointOverride[12];
     private readonly JointOverride[] left = new JointOverride[2 + SupportGlove.Count];
     private bool startedWithBrass;
-    private float withdrawal, startAngle;
+    private float withdrawal, startAngle, timeScale = 1f;
 
     internal RevolverReload(ReadOnlyMemory<AnimationJointInfo> pistol, ReadOnlyMemory<AnimationJointInfo> tool)
     {
@@ -48,17 +48,18 @@ internal sealed class RevolverReload
     internal ReadOnlyMemory<JointOverride> Left => left;
     internal bool ShowLoader => Active && Time >= .90f && Time < 3.04f;
 
-    internal void Begin()
+    internal void Begin(float? duration = null)
     {
         if (Active) return;
         startedWithBrass = Drum.HasCases;
         startAngle = Drum.Angle;
+        timeScale = duration is float d ? Duration / MathF.Max(.1f, d) : 1f;
         Active = true;
     }
 
-    internal void Cancel()
+    internal void Cancel(bool force = false)
     {
-        if (!Active || Time >= 2.62f) return;
+        if (!Active || Cancelling || (!force && Time >= 2.62f)) return;
         Cancelling = true;
     }
 
@@ -66,6 +67,7 @@ internal sealed class RevolverReload
     {
         Active = Cancelling = false;
         withdrawal = Time = 0;
+        timeScale = 1f;
     }
 
     internal void Step(float seconds)
@@ -79,7 +81,7 @@ internal sealed class RevolverReload
             return;
         }
         float previous = Time;
-        Time += seconds;
+        Time += seconds * timeScale;
         if (previous < Eject && Time >= Eject) Drum.Eject();
         if (previous < Seat && Time >= Seat) Drum.Seat();
         if (Time >= Duration) Reset();

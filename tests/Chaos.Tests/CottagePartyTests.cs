@@ -567,10 +567,11 @@ public sealed class CottagePartyTests
                 game.GoTo(pistol ? "flint-pistol" : "flint-rifle");
                 var shot = game.Flint!;
                 Assert.Equal(pistol, shot.Pistol);
-                Assert.True(shot.Duration > CarbineShot.Duration);
+                Assert.True(shot.ReloadDuration > CarbineShot.ReloadDuration);
+                Assert.True(FlintlockShot.Duration < 1f);
                 Press(KeyboardControl.KeyJ);
                 Press(KeyboardControl.KeyU);
-                Assert.True(shot.Active);
+                Assert.True(shot.Firing && !shot.Reloading);
                 game.Step(default, .25f);
                 Assert.Equal(0, shot.Time);
                 for (int i = 0; i < 5; i++) Press(KeyboardControl.KeyN);
@@ -581,9 +582,29 @@ public sealed class CottagePartyTests
                 Press(KeyboardControl.KeyU);
                 Assert.Equal(smoke, engine.PowderSmoke.Read().ToArray());
                 Press(KeyboardControl.KeyJ);
+                game.Step(default, 1);
+                Press(KeyboardControl.None);
+                Assert.False(shot.Active);
+                Assert.True(shot.Spent);
+
+                // Reload is triggered separately with K and cancelled smoothly with K.
+                Press(KeyboardControl.KeyK);
+                Assert.True(shot.Reloading && !shot.Firing);
+                game.Step(default, .75f);
+                game.Step(default, .75f);
+                Press(KeyboardControl.KeyK);
+                Assert.True(shot.CancellingReload);
+                game.Step(default, .4f);
+                Press(KeyboardControl.None);
+                Assert.False(shot.Active);
+                Assert.True(shot.Spent);
+
+                Press(KeyboardControl.KeyK);
+                Assert.True(shot.Reloading);
                 for (int i = 0; i < 12; i++) game.Step(default, 1);
                 Press(KeyboardControl.None);
                 Assert.False(shot.Active);
+                Assert.False(shot.Spent);
 
                 // One long step must deliver every effect, in order, once.
                 shot.Begin();
@@ -640,6 +661,24 @@ public sealed class CottagePartyTests
                             Assert.True((Quaternion.Conjugate(hold.Rotation) * joints[cock].World.Rotation).X < -.36f);
                             Assert.True((Quaternion.Conjugate(hold.Rotation) * joints[steel].World.Rotation).X < -.32f);
                         }
+                        Assert.Equal(0, joints[dust].World.Scale.X);
+                        Assert.Equal(0, joints[flask].World.Scale.X);
+                        shot.Step(1f / 60);
+                    }
+                    Assert.True(shot.Spent);
+                    Assert.Equal(ready, shot.Hold(ready, kit.ThumbRoll));
+                    var spentPose = shot.Pose(ready, kit.ThumbRoll);
+                    Assert.True(spentPose.Span[0].Rotation.X < -.18f);
+                    Assert.True(spentPose.Span[1].Rotation.X < -.6f);
+
+                    shot.BeginReload();
+                    for (int frame = 0; shot.Active; frame++)
+                    {
+                        Transform hold = shot.Hold(ready, kit.ThumbRoll);
+                        var pose = shot.Pose(hold, kit.ThumbRoll);
+                        engine.Animation.SetPose(new(instance, default, pose));
+                        var joints = engine.Animation.SampleJointPose(AnimationPoseSampleRequest.OfClip(instance, "", 0, hold)).Span;
+                        if (!pistol) Assert.Equal(mounted ? 1 : 0, joints[Joint("Sword bayonet")].World.Scale.X, .001f);
                         if (pose.Length > SupportGlove.Count)
                         {
                             CheckArm(pose.Span[^SupportGlove.Count..], hold, planted: false);
@@ -663,6 +702,7 @@ public sealed class CottagePartyTests
                         }
                         shot.Step(1f / 60);
                     }
+                    Assert.False(shot.Spent);
                     Assert.InRange(priming, 20, 26);
                     Assert.Equal(ready, shot.Hold(ready, kit.ThumbRoll));
                     var end = shot.Pose(ready, kit.ThumbRoll);
@@ -692,19 +732,19 @@ public sealed class CottagePartyTests
             using AnimationInstance instance = engine.Animation.CreateInstance(new(appearance, 1));
             var rig = engine.Animation.ReadJoints(model);
             int Joint(string name) => (int)AnimationJoints.IndexOf(rig.Span, name);
-            int pin = Joint("Firing pin"), hammer = Joint("Hammer"), trigger = Joint("Trigger"), finger = Joint("Shooting index");
+            int pin = Joint("Firing pin"), hammer = Joint("Hammer"), trigger = Joint("Trigger"), finger = Joint("Shooting index"), cap = Joint("Copper cap");
             SupportHand hand = new(rig);
             Transform aim = new FieldKit().Pose(1, 0, false, true);
             JointPose[] Sample()
             {
                 var pose = hand.Pose(aim, 1, game.Latch!, game.Player.Eyes, game.Player.Forward, 75, shot);
-                engine.Animation.SetPose(new(instance, default, pose));
+                if (!pose.IsEmpty) engine.Animation.SetPose(new(instance, default, pose));
                 return engine.Animation.SampleJointPose(AnimationPoseSampleRequest.OfClip(instance, "", 0, aim)).ToArray();
             }
             var ready = Sample();
             Update(KeyboardControl.KeyJ);
             Update(KeyboardControl.KeyU);
-            Assert.True(shot.Active);
+            Assert.True(shot.Firing && !shot.Reloading);
             Update(KeyboardControl.KeyN);
             Update(KeyboardControl.KeyN);
             Assert.True(engine.PowderSmoke.Read().IsEmpty);
@@ -734,6 +774,18 @@ public sealed class CottagePartyTests
             for (int i = 0; i < MathF.Ceiling(CarbineShot.Duration * 60); i++) game.Step(default, 1f / 60);
             Update();
             Assert.False(shot.Active);
+            Assert.True(shot.Spent);
+            var spent = Sample();
+            Assert.Equal(0, spent[cap].World.Scale.X);
+            Assert.True(spent[hammer].World.Rotation.X < -.03f);
+
+            // Triggering reload with K plays the full muzzle-loading sequence and restores ready pose.
+            Update(KeyboardControl.KeyK);
+            Assert.True(shot.Reloading && !shot.Firing);
+            for (int i = 0; i < MathF.Ceiling(CarbineShot.ReloadDuration * 60) + 1; i++) game.Step(default, 1f / 60);
+            Update();
+            Assert.False(shot.Active);
+            Assert.False(shot.Spent);
             Assert.Equal(ready, Sample());
             Vector3 shift = new(64, 0, -64);
             game.Effects!.Shift(shift);
@@ -1259,13 +1311,17 @@ public sealed class CottagePartyTests
             var hand = new SupportHand(rig);
             var shot = new CarbineShot(rig);
             Transform carry = new FieldKit().Pose(1, 0, false, false);
-            JointPose[] At(float time)
+            JointPose[] At(float time, bool reloadPhase = false)
             {
                 shot.Step(time - shot.Time);
                 Transform hold = shot.Active ? shot.Hold(carry, 0) : carry;
                 var pose = hand.Pose(hold, 0, door, Vector3.Zero, -Vector3.UnitZ, 75, shot);
-                if (shot.Active) CheckArm(pose.Span[^SupportGlove.Count..], hold, time is > .85f and < 6.65f);
-                engine.Animation.SetPose(new(instance, default, pose));
+                if (reloadPhase && shot.Active)
+                {
+                    float curve = CarbineReload.Start + time;
+                    CheckArm(pose.Span[^SupportGlove.Count..], hold, curve is > .85f and < 6.65f);
+                }
+                if (!pose.IsEmpty) engine.Animation.SetPose(new(instance, default, pose));
                 return engine.Animation.SampleJointPose(AnimationPoseSampleRequest.OfClip(instance, "", 0, hold)).ToArray();
             }
 
@@ -1273,26 +1329,35 @@ public sealed class CottagePartyTests
             var start = At(0);
             var strike = At(.1f);
             Assert.Equal(strike[pin].World.Translation, strike[cap].World.Translation);
-            var roll = At(1.65f);
+            Assert.Equal(0, At(CarbineShot.Duration - .02f)[paper].World.Scale.X);
+            var fired = At(CarbineShot.Duration);
+            Assert.False(shot.Active);
+            Assert.True(shot.Spent);
+            Assert.Equal(0, fired[cap].World.Scale.X);
+            Assert.True(Vector3.Distance(start[rod].World.Translation, fired[rod].World.Translation) < .0001f);
+
+            shot.BeginReload();
+            var roll = At(1.65f - CarbineReload.Start, reloadPhase: true);
             Assert.Equal(0, roll[cap].World.Scale.X);
             Assert.True(Vector3.Distance(roll[paper].World.Translation, roll[palm].World.Translation) < .08f);
-            Assert.Equal(0, At(2.2f)[paper].World.Scale.X);
-            var raised = At(3.26f);
-            var down = At(3.54f);
+            Assert.Equal(0, At(2.2f - CarbineReload.Start, reloadPhase: true)[paper].World.Scale.X);
+            var raised = At(3.26f - CarbineReload.Start, reloadPhase: true);
+            var down = At(3.54f - CarbineReload.Start, reloadPhase: true);
             Vector3 Stroke(JointPose[] pose) => pose[palm].World.Translation - pose[rod].World.Translation;
             Assert.True(Vector3.Distance(Stroke(raised), Stroke(down)) < .025f);
             Assert.True(raised[rod].World.Translation.Y > down[rod].World.Translation.Y + .18f);
-            Assert.True(At(3.76f)[palm].World.Translation.Y > down[palm].World.Translation.Y + .2f);
-            var fetched = At(6.31f);
+            Assert.True(At(3.76f - CarbineReload.Start, reloadPhase: true)[palm].World.Translation.Y > down[palm].World.Translation.Y + .2f);
+            var fetched = At(6.31f - CarbineReload.Start, reloadPhase: true);
             Assert.Equal(1, fetched[cap].World.Scale.X, .001f);
             Assert.True(Vector3.Distance(fetched[cap].World.Translation, fetched[palm].World.Translation) < .055f);
-            var seated = At(6.52f);
+            var seated = At(6.52f - CarbineReload.Start, reloadPhase: true);
             Assert.True(Vector3.Distance(seated[pin].World.Translation, seated[cap].World.Translation) < .0001f);
             Vector3 Rack(JointPose[] pose) => Vector3.Transform(pose[rod].World.Translation - pose[pin].World.Translation,
                 Quaternion.Conjugate(pose[pin].World.Rotation));
             Assert.True(Vector3.Distance(Rack(start), Rack(seated)) < .0001f);
-            var ready = At(CarbineShot.Duration);
+            var ready = At(CarbineShot.ReloadDuration, reloadPhase: true);
             Assert.False(shot.Active);
+            Assert.False(shot.Spent);
             Assert.True(Vector3.Distance(start[rod].World.Translation, ready[rod].World.Translation) < .0001f);
 
             // Follow the palm through the grip changes and back under the stock.
@@ -1309,7 +1374,7 @@ public sealed class CottagePartyTests
                 }
                 carry = kit.Pose(1, 0, false, aim, mounted);
                 Quaternion previous = carry.Rotation;
-                shot.Begin(mounted);
+                shot.BeginReload(mounted);
                 for (int frame = 0; shot.Active; frame++)
                 {
                     Transform hold = shot.Hold(carry, kit.ThumbRoll);
@@ -1589,7 +1654,7 @@ public sealed class CottagePartyTests
             Press(KeyboardControl.Enter);
             Press(KeyboardControl.KeyO);
             Assert.True(game.Flint!.Active && !stroke.Active && !blade.Active);
-            Run(game.Flint.Duration);
+            Run(FlintlockShot.Duration);
             Assert.True(blade.Mounted);
         });
     }
