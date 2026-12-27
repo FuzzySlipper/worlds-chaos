@@ -38,7 +38,6 @@ internal sealed class ChaosStrikeLog
     internal const int MaxEntries = 40;
 
     private readonly List<ChaosStrikeEntry> entries = [];
-    private readonly List<Shot> trackedShots = [];
     private string activeWeapon = "";
     private bool activeIsShot;
     private float activeReach;
@@ -65,12 +64,6 @@ internal sealed class ChaosStrikeLog
         activeHit = false;
     }
 
-    internal void CaptureShotsBeforeStep(ReadOnlySpan<Shot> shots)
-    {
-        trackedShots.Clear();
-        for (int i = 0; i < shots.Length; i++) trackedShots.Add(shots[i]);
-    }
-
     internal void RecordHitActor(double clockNow, string weapon, bool isShot, string targetName, double damage, Fate fateAfter)
     {
         activeHit = true;
@@ -85,7 +78,32 @@ internal sealed class ChaosStrikeLog
         Add(clockNow, weapon, isShot, ChaosStrikeOutcome.HitTarget, $"hit {targetName}");
     }
 
-    internal void RecordNews(double clockNow, in News news, Roster roster, Barriers barriers, Func<Spot, bool> isGroundReady, float stepSeconds)
+    internal void RecordShotEnd(double clockNow, in ShotEnd end)
+    {
+        if (!IsOn) return;
+        string weapon = end.Shot.Attack.Name;
+        switch (end.On)
+        {
+            case EndedOn.NoGround:
+                Add(clockNow, weapon, true, ChaosStrikeOutcome.BeyondReadyGround,
+                    string.Create(CultureInfo.InvariantCulture, $"beyond ready ground at {end.Shot.Gone:0.1} m (not a clean miss)"));
+                break;
+            case EndedOn.Wall:
+                string solid = end.Wall is { Kind: SpatialHitKind.Entity } ? "wall or gate" : "terrain or wall";
+                Add(clockNow, weapon, true, ChaosStrikeOutcome.Wall,
+                    string.Create(CultureInfo.InvariantCulture, $"stopped by {solid} at {end.Shot.Gone:0.1} m"));
+                break;
+            case EndedOn.Reach:
+                Add(clockNow, weapon, true, ChaosStrikeOutcome.OutOfReach,
+                    string.Create(CultureInfo.InvariantCulture, $"flew full reach ({end.Shot.Attack.Reach:0.#} m) without hitting"));
+                break;
+            case EndedOn.Somebody when !activeHit:
+                Add(clockNow, weapon, true, ChaosStrikeOutcome.OutOfReach, "met someone already down");
+                break;
+        }
+    }
+
+    internal void RecordNews(double clockNow, in News news)
     {
         if (!IsOn) return;
         if (news.Kind == NewsKind.Refused)
@@ -94,35 +112,14 @@ internal sealed class ChaosStrikeLog
             Add(clockNow, activeWeapon, activeIsShot, ChaosStrikeOutcome.Refused, $"refused: {why}");
             return;
         }
-        if (news.Kind != NewsKind.Missed || activeHit) return;
-
-        if (trackedShots.Count > 0)
+        if (news.Kind == NewsKind.Lost)
         {
-            // Diagnose why the shot ended: beyond ready ground, solid wall/gate, or clean full-reach miss.
-            Shot last = trackedShots[0];
-            if (!isGroundReady(new Spot(last.Place, last.At)))
-            {
-                Add(clockNow, last.Attack.Name, true, ChaosStrikeOutcome.BeyondReadyGround,
-                    string.Create(CultureInfo.InvariantCulture, $"beyond ready ground at {last.Gone:0.1} m (not a clean miss)"));
-                return;
-            }
-            float far = MathF.Min(last.Attack.Speed * MathF.Max(stepSeconds, 1f / 60f), last.Attack.Reach - last.Gone);
-            Vector3 from = roster.InScene(last.Place, last.At);
-            Vector3 to = from + last.Way * far;
-            float free = barriers.Clear(last.Attack.As, from, to, out SpatialHit wall);
-            if (wall.Present)
-            {
-                string solid = wall.Kind == SpatialHitKind.Entity ? "wall or gate" : "terrain or wall";
-                Add(clockNow, last.Attack.Name, true, ChaosStrikeOutcome.Wall,
-                    string.Create(CultureInfo.InvariantCulture, $"stopped by {solid} at {last.Gone + free:0.1} m"));
-                return;
-            }
-            Add(clockNow, last.Attack.Name, true, ChaosStrikeOutcome.OutOfReach,
-                string.Create(CultureInfo.InvariantCulture, $"flew full reach ({last.Attack.Reach:0.#} m) without hitting"));
+            // Shots reaching unready ground are logged authoritatively in RecordShotEnd(EndedOn.NoGround).
             return;
         }
+        if (news.Kind != NewsKind.Missed || activeHit || activeIsShot) return;
 
-        Add(clockNow, activeWeapon, activeIsShot, ChaosStrikeOutcome.OutOfReach,
+        Add(clockNow, activeWeapon, false, ChaosStrikeOutcome.OutOfReach,
             string.Create(CultureInfo.InvariantCulture, $"missed (nothing hit within {activeReach:0.#} m)"));
     }
 

@@ -89,7 +89,6 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     private readonly List<ActorId> leavingActors = [];
     private readonly List<InteractionCandidate> strikeReachBuffer = [];
     private readonly List<string> warned = [];
-    private float lastStrikeStepSeconds = 1f / 60f;
     private readonly BodySize crouchedSize;
     private readonly double pace;
     private Placing[]? redgateLivingCache;
@@ -571,8 +570,6 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         }
         Roster.Step(Clock.Now);
         Armory.Step(seconds);
-        lastStrikeStepSeconds = seconds;
-        Blows.CaptureShotsBeforeStep(Strikes.Shots);
         Strikes.Step(seconds);
         Convoy.StepAfterClock(seconds, step);
         People.Step(seconds, playerSceneFeet, step);
@@ -1046,11 +1043,22 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         }
     }
 
-    public Blow? BlowOf(ActorId who, Attack attack, ActorId met)
+    public Blow? BlowOf(ActorId who, Attack attack, ActorId met, out string? why)
     {
-        if (Ledger.FateOf(met) != Fate.Alive) return null;
+        if (Ledger.FateOf(met) != Fate.Alive)
+        {
+            why = "already down";
+            return null;
+        }
+        why = null;
         double dmg = Weapons.TryGet(attack.Name, out WeaponSpec spec) ? spec.Damage : 1.0;
         return new Blow(dmg, attack.Name, who);
+    }
+
+    public void Ended(in ShotEnd end)
+    {
+        if (end.Shot.By == Player)
+            Blows.RecordShotEnd(Clock.Now, end);
     }
 
     public bool Spares(ActorId who, ActorId met) =>
@@ -1126,7 +1134,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         public Wish Choose(Knowing knowing) => default;
 
         public void Told(in News news) =>
-            world.Blows.RecordNews(world.Clock.Now, news, world.Roster, world.Walk.Barriers, spot => world.GroundAt(spot) == Ground.Ready, world.lastStrikeStepSeconds);
+            world.Blows.RecordNews(world.Clock.Now, news);
 
         public Spot? WhereBy(in Spot at, double from, double to) => null;
     }
