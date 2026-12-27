@@ -10,7 +10,8 @@ The same path without the party is **8**. No Studio process is needed to play.
 | 0 | Frame Bruce, Jelena, Zuri, then the group. Walking also exits the portrait lens. |
 | E | Greet a person, or operate the latch while carrying the carbine. Press again to withdraw. |
 | L | Go straight to the porch and reset the latch. |
-| J / N | Pause or resume the latch action / step through it while paused. |
+| K | Equip the revolver by the well. With the revolver drawn, reload or interrupt the reload. |
+| J / N | Pause or resume the latch or reload. Advance the paused action by 1/30 second. |
 | X / Z | Cycle forward or back through the carbine, pistol, pickaxe and sword. |
 | I | Turn the item to inspect it. Cycle while inspecting to compare details. |
 | Hold right mouse or Q | Sight the carbine or pistol, brace the pick, or raise the sabre into guard. Release to carry. |
@@ -24,6 +25,34 @@ This is a visual study. The figures have collision, an idle pose, blinking and
 a greeting. They have no jobs or combat behaviour. The holds demonstrate
 equipment without firing, digging or attacking. The sleeves and skirt use bone weights fitted for
 these poses. Check new poses at the elbow, hem and shoulder before using them.
+
+## Try the revolver
+
+Press **K** in country mode or run `chaos.goto reload`. Press **K** again
+to start the reload. If you've already drawn the pistol with **X** or **Z**,
+you can reload where you stand. **R** still stows or draws the weapon.
+
+The right thumb works the catch and the top of the revolver tips down.
+The extractor lifts the cases and each one tumbles away. The left hand brings
+in a six-round speedloader, turns the release and withdraws. The right wrist
+snaps the frame closed. The full action takes 3.48 seconds.
+
+To test an interruption, press **K** while the hand is approaching. Aiming,
+inspecting or switching items also withdraws the tool before changing the
+hold. The action remembers what was in the cylinder.
+
+| When interrupted | What happens on the next reload |
+| --- | --- |
+| Before ejection at 0.70 s | The original cases still eject. |
+| After ejection, before seating at 1.93 s | The chambers are empty. The hand can bring in a new charge without throwing brass a second time. |
+| After seating | All six rounds stay in the cylinder. Once the hand is clear the closing motion finishes normally. |
+
+[RevolverReload](../src/Chaos/Field/RevolverReload.cs) drives the joints
+from elapsed time. The gun and loading hand share the same camera transform.
+Before seating, the rounds follow the tool. After seating they follow the
+face of the cylinder through closure. Ejected cases take independent paths
+in camera space. These are first-person effects. The study has no ammunition
+inventory, shooting simulation or persistent cases on the ground.
 
 ## Try the latch
 
@@ -90,20 +119,30 @@ around a knot at the wrist. The barrel bands, screws, wire and lock are mesh
 detail. The viewmodel uses its own vertical field of view.
 
 The [revolver](../scripts/atelier/pistol.mjs) has a raked walnut grip and a
-fluted cylinder. The [pickaxe](../scripts/atelier/pickaxe.mjs) has a wrapped,
+hinged barrel. The [cylinder and speedloader](../scripts/atelier/dispatch.mjs)
+share a six-hole pattern. The [pickaxe](../scripts/atelier/pickaxe.mjs) has a wrapped,
 pinned haft and a rougher finish on the forged head. The
 [sabre](../scripts/atelier/sword.mjs) has a recessed fuller, swept guard
 and a garnet in the centre of the sunburst. All three use the
-[same gauntlet](../scripts/atelier/glove.mjs), fitted around each grip.
+[right gauntlet](../scripts/atelier/glove.mjs), fitted around each grip.
 On brushed metal the two texture coordinates follow the workpiece and
 vertex colours carry the amount of polish. [FieldKit](../src/Chaos/Field/FieldKit.cs)
 places each hold relative to the eye and lowers it before swapping models.
+
+The carbine and loader use the same [left glove](../scripts/atelier/support-glove.mjs)
+and [wrist and finger controls](../src/Chaos/Field/SupportGlove.cs). On this
+glove and the revolver's right hand, the [leather surface](../scripts/atelier/leather.mjs)
+blends the finger roots into the palm before meshing. Leave space between the
+tips of adjacent digits so they can move independently. The distance field
+is only used during export. The game loads ordinary skinned meshes.
 
 ## Rebuild the art
 
 The game consumes the checked-in files in `content/atelier/`. Run these commands
 from the game root with Node 24 to replace them. The four held models build
 independently of Studio. Rebuild the carbine when changing the shared palette.
+The pistol command also writes `loader.glb`. After a change to the shared left
+glove, rebuild both the carbine and the pistol.
 
 ```sh
 npm ci --prefix scripts/atelier

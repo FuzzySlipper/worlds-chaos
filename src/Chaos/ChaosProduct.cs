@@ -93,6 +93,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     internal int Days => World.Days;
     internal bool Flying => flying;
     internal CottageLatch? Latch => party?.Door;
+    internal RevolverReload? Reload => party?.Reload;
 
     public void Start()
     {
@@ -215,11 +216,11 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         player.LookAt(party.Centre);
     }
 
-    private void VisitPorch()
+    private void VisitStudy(bool revolver = false)
     {
         if (party is null) VisitParty();
         flying = false;
-        party!.AtPorch(player);
+        party!.AtStudy(player, revolver);
         flyEyes = player.Eyes;
         countryHudDirty = true;
     }
@@ -377,13 +378,14 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return Inspect();
     }
 
-    [DebugCommand("chaos.goto", Description = "Jumps to a named country site (redgate, northbank, millford, stonebridge, ashvale, highwatch, coast, cottage, party, latch).")]
+    [DebugCommand("chaos.goto", Description = "Jumps to a named country site (redgate, northbank, millford, stonebridge, ashvale, highwatch, coast, cottage, party, latch, reload).")]
     public string GoTo(string siteName)
     {
         if (mode != ChaosMode.Country || country is null) return "Switch to 'country' mode first.";
-        if (siteName.Equals("latch", StringComparison.OrdinalIgnoreCase))
+        bool revolver = siteName.Equals("reload", StringComparison.OrdinalIgnoreCase);
+        if (revolver || siteName.Equals("latch", StringComparison.OrdinalIgnoreCase))
         {
-            VisitPorch();
+            VisitStudy(revolver);
             PublishUi();
             return Inspect();
         }
@@ -414,7 +416,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 return Inspect();
             }
         }
-        return $"Unknown site '{siteName}'. Sites: {string.Join(", ", country.Land.Sites.Select(s => s.Name))}, Coast, Cottage, Party, Latch.";
+        return $"Unknown site '{siteName}'. Sites: {string.Join(", ", country.Land.Sites.Select(s => s.Name))}, Coast, Cottage, Party, Latch, Reload.";
     }
 
     [DebugCommand("chaos.cottage", Description = "Reports the wilderness cottage world position, chunk count, voxels, and half-cube relief materials.")]
@@ -574,7 +576,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (keys.Pressed(KeyboardControl.Digit7)) { JumpToSite(country.CoastSite, country.CoastYawDegrees); countryHudDirty = true; }
         if (keys.Pressed(KeyboardControl.Digit8)) { JumpToSite(country.CottageSite, country.CottageYawDegrees); countryHudDirty = true; }
         if (keys.Pressed(KeyboardControl.Digit9)) { VisitParty(); countryHudDirty = true; }
-        if (keys.Pressed(KeyboardControl.KeyL)) VisitPorch();
+        if (keys.Pressed(KeyboardControl.KeyL)) VisitStudy();
+        if (keys.Pressed(KeyboardControl.KeyK) && party?.Selected != FieldItem.Pistol) VisitStudy(revolver: true);
         if (party is not null && (keys.Pressed(KeyboardControl.KeyH) || keys.Pressed(KeyboardControl.KeyX) || keys.Pressed(KeyboardControl.KeyZ)))
             countryHudDirty = true;
 
@@ -646,9 +649,11 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (party is not null)
         {
             bool porch = party.Door.Active || party.Paused || Vector3.Distance(player.Feet, party.Door.Approach) < 2;
-            string help = !party.Help ? "" : porch
+            string help = !party.Help ? "" : (party.Selected == FieldItem.Pistol || party.Reload.Active)
+                ? $"Revolver   ·   K reload / cancel   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips   ·   L porch"
+                : porch
                 ? $"{party.Selected}   ·   {(party.CarryingCarbine ? "E latch / cancel   ·   L reset" : "L equip carbine and reset")}   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   H tips   ·   9 path"
-                : $"{party.Selected}   ·   Z / X cycle   ·   I inspect   ·   RMB ready   ·   R stow   ·   0 portraits   ·   E greet   ·   L porch   ·   V weather   ·   H tips   ·   8 leave";
+                : $"{party.Selected}   ·   Z / X cycle   ·   I inspect   ·   RMB ready   ·   R stow   ·   0 portraits   ·   E greet   ·   K revolver   ·   L porch   ·   V weather   ·   H tips   ·   8 leave";
             if (lastCountryHud.Header == "party" && lastCountryHud.Notice == help) return;
             lastCountryHud = ("party", "", "", help);
             page.Publish(values, values.Object(("worlds", SampleNotice.Write(values)), ("mode", values.String("party")),
@@ -678,6 +683,6 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             ("convoy", values.String(worldLine)),
             ("notice", values.String(countryNotice)),
             ("prompt", values.String("")),
-            ("controls", values.String("WASD move · F fly · V weather · M max/classic gfx · P post-FX · G grass · T trees · B blast · 1-8 sites/coast/cottage · 9 party · L porch · ` console · F2 town"))));
+            ("controls", values.String("WASD move · F fly · V weather · M max/classic gfx · P post-FX · G grass · T trees · B blast · 1-8 sites/coast/cottage · 9 party · K revolver · L porch · ` console · F2 town"))));
     }
 }

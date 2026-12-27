@@ -18,8 +18,10 @@ internal sealed class CottageParty : IDisposable
     private FieldKit kit = new();
     private readonly Appearance[] equipment;
     private readonly SupportHand support;
-    private readonly Appearance latch;
-    private AnimationInstance? hands;
+    private readonly Appearance latch, loader;
+    private AnimationInstance? hands, pistolGrip, loadHand;
+    internal RevolverReload Reload { get; }
+    private bool restorePistol;
     private double heldAt;
     internal CottageLatch Door { get; }
     internal bool Paused { get; private set; }
@@ -57,8 +59,11 @@ internal sealed class CottageParty : IDisposable
         for (int i = 0; i < finishes.Length; i++) finishes[i] = FinishRow(i, 0, skinned: true);
         Appearance rifle = Load("carbine", finishes, out RenderResource carbine);
         // Only the first four rows change. The pick has a rougher forged finish.
+        for (int i = 0; i < 4; i++) finishes[i] = FinishRow(i, .74f, skinned: true);
+        Appearance pistol = Load("pistol", finishes, out RenderResource revolver);
+        loader = Load("loader", finishes, out RenderResource charge);
+        Reload = new(engine.Animation.ReadJoints(revolver), engine.Animation.ReadJoints(charge));
         for (int i = 0; i < 4; i++) finishes[i] = FinishRow(i, .74f, skinned: false);
-        Appearance pistol = Load("pistol", finishes, out _);
         Appearance sword = Load("sword", finishes, out _);
         for (int i = 0; i < 2; i++) finishes[i] = FinishRow(i, 1.43f, skinned: false);
         equipment = [rifle, pistol, Load("pickaxe", finishes, out _), sword];
@@ -72,7 +77,7 @@ internal sealed class CottageParty : IDisposable
             Dress("jelena", .28f, 1.90f, .12f, 1.559f),
             Dress("zuri", -.58f, 1.68f, -.15f, 1.491f)
         ];
-        facts = new AppearanceFact[cast.Length + equipment.Length + 2];
+        facts = new AppearanceFact[cast.Length + equipment.Length + 3];
         obstacles = new CharacterObstacle[cast.Length + CottageLatch.ObstacleCount];
         Place();
         country.Atmosphere.SetFieldStudy(true);
@@ -157,25 +162,36 @@ internal sealed class CottageParty : IDisposable
         Door.Place(obstacles.AsSpan(cast.Length));
     }
 
-    internal void AtPorch(PlayerBody player)
+    internal void AtStudy(PlayerBody player, bool revolver)
     {
-        kit = new();
+        kit = new(revolver ? FieldItem.Pistol : FieldItem.Carbine);
+        Reload.Reset();
         portrait = -1;
         Paused = false;
         player.PortraitFov = null;
         Door.Reset();
         Door.Place(obstacles.AsSpan(cast.Length));
-        player.Place(Door.Approach, 180, onFloor: true, crouched: false);
-        player.LookAt(Door.Handle + new Vector3(-.185f, .145f, 0));
+        if (revolver)
+        {
+            Vector3 at = country.SpawnFeetAt(country.CottageSite) + new Vector3(0, .45f, 4.45f);
+            player.Place(at, 180, crouched: false);
+            player.LookAt(Door.Handle + new Vector3(-3.65f, .15f, 0));
+        }
+        else
+        {
+            player.Place(Door.Approach, 180, onFloor: true, crouched: false);
+            player.LookAt(Door.Handle + new Vector3(-.185f, .145f, 0));
+        }
     }
 
     internal void Step(float delta, Vector3 feet)
     {
-        if (!Paused) AdvanceDoor(delta, feet);
+        if (!Paused) Advance(delta, feet);
     }
 
-    private void AdvanceDoor(float delta, Vector3 feet)
+    private void Advance(float delta, Vector3 feet)
     {
+        Reload.Step(delta);
         Door.Step(delta, feet);
         obstacles[cast.Length] = Door.DoorObstacle();
     }
@@ -200,7 +216,7 @@ internal sealed class CottageParty : IDisposable
         if (keys.Pressed(KeyboardControl.KeyI) || keys.Pressed(KeyboardControl.KeyR) || keys.Pressed(KeyboardControl.KeyX)
             || keys.Pressed(KeyboardControl.KeyZ) || aiming || player.Moving || keys.Pressed(KeyboardControl.KeyF))
             portrait = -1;
-        if (!Door.Active && keys.Pressed(KeyboardControl.Digit0))
+        if (!Door.Active && !Reload.Active && keys.Pressed(KeyboardControl.Digit0))
         {
             portrait = portrait == cast.Length - 1 ? -1 : portrait + 1;
             Vector3 target = portrait < 0 ? Centre : facts[portrait].Transform.Translation + Vector3.UnitY * (cast[portrait].EyeHeight - .07f);
@@ -229,9 +245,18 @@ internal sealed class CottageParty : IDisposable
         if (Paused && keys.Pressed(KeyboardControl.KeyN))
         {
             const float frame = 1f / 30;
-            AdvanceDoor(frame, player.Feet);
+            Advance(frame, player.Feet);
             heldAt += frame;
         }
+
+        bool reload = keys.Pressed(KeyboardControl.KeyK);
+        if (Reload.Active)
+        {
+            if (reload || !kit.CanReload || keys.Pressed(KeyboardControl.KeyI) || aiming)
+                Reload.Cancel();
+        }
+        else if (reload && kit.CanReload && !aiming && portrait < 0)
+            Reload.Begin();
 
         bool use = keys.Pressed(KeyboardControl.KeyE);
         bool ready = CarryingCarbine && !aiming;
@@ -244,8 +269,10 @@ internal sealed class CottageParty : IDisposable
             greet = Greet(eyes, player.Forward);
 
         // Finish withdrawing before switching equipment or taking aim.
-        Transform hold = kit.Pose(Door.Active ? 0 : delta, Paused ? heldAt : seconds, player.Moving, aiming && !Door.Active);
+        bool busy = Door.Active || Reload.Active;
+        Transform hold = kit.Pose(busy ? 0 : delta, Paused ? heldAt : seconds, player.Moving, aiming && !busy);
         if (Door.Active) hold = SupportHand.Lower(hold, Door);
+        if (Reload.Active) hold = Reload.Hold(hold);
 
         for (int i = 0; i < equipment.Length; i++)
         {
@@ -253,6 +280,7 @@ internal sealed class CottageParty : IDisposable
             int slot = cast.Length + i;
             facts[slot] = new(FirstId + (ulong)slot, false, 0, hold, equipment[i], visible, RenderLayer.Viewmodel, ShadowCasting.None);
         }
+        facts[^3] = new(FirstId + (ulong)(facts.Length - 3), false, 0, hold, loader, Reload.ShowLoader, RenderLayer.Viewmodel, ShadowCasting.None);
         facts[^2] = new(ChaosCottage.DoorId, false, 0, Door.Leaf, country.Cottage.FrontDoor, true, RenderLayer.Scene);
         facts[^1] = new(ChaosCottage.DoorId + 1, false, 0, Door.Lever, latch, true, RenderLayer.Scene);
         engine.Graphics.PublishSnapshot(facts);
@@ -261,6 +289,19 @@ internal sealed class CottageParty : IDisposable
         {
             var pose = support.Pose(hold, kit.ThumbRoll, Door, eyes, player.Forward, player.ViewFov);
             if (!pose.IsEmpty) engine.Animation.SetPose(new(hands, default, pose));
+        }
+        if (Reload.Active || restorePistol)
+        {
+            const int pistol = (int)FieldItem.Pistol;
+            pistolGrip ??= engine.Animation.CreateInstance(new(equipment[pistol], facts[cast.Length + pistol].ObjectId));
+            Reload.Pose(hold);
+            engine.Animation.SetPose(new(pistolGrip, default, Reload.Gun));
+            if (Reload.ShowLoader)
+            {
+                loadHand ??= engine.Animation.CreateInstance(new(loader, facts[^3].ObjectId));
+                engine.Animation.SetPose(new(loadHand, default, Reload.Left));
+            }
+            restorePistol = Reload.Active;
         }
         Animate(greet, seconds);
     }
@@ -293,6 +334,8 @@ internal sealed class CottageParty : IDisposable
     {
         foreach (Sitter person in cast) person.Pose?.Dispose();
         hands?.Dispose();
+        pistolGrip?.Dispose();
+        loadHand?.Dispose();
         engine.Graphics.PublishSnapshot([]);
         country.Atmosphere.SetFieldStudy(false);
         while (owned.TryPop(out IDisposable? resource)) resource.Dispose();

@@ -1,6 +1,7 @@
 using System.Numerics;
 using Chaos.Voxels;
 using Rusty.Engine;
+using static Chaos.Field.FieldKit;
 
 namespace Chaos.Field;
 
@@ -48,12 +49,6 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
             Transform lever = Lever;
             return lever.Translation + Vector3.Transform(new Vector3(0, -.123f, -.094f), lever.Rotation);
         }
-    }
-
-    internal static float Smooth(float start, float end, float t)
-    {
-        float u = Math.Clamp((t - start) / (end - start), 0, 1);
-        return u * u * (3 - 2 * u);
     }
 
     internal bool InReach(Vector3 eye, Vector3 forward, bool following = false)

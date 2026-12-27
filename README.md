@@ -35,7 +35,8 @@ Early playable slice on pinned Rusty Worlds (`0.1.44-dev`) and Rusty Engine rele
   three animated figures in painted uniforms. Use `X` and `Z` to cycle through
   the carbine, pistol, pickaxe and sword, `I` to inspect, `0` for portraits
   and `8` for the empty path. Press `L` for the porch and `E` to try the
-  carbine hand on the moving latch.
+  carbine hand on the moving latch. Press `K` to bring up the revolver, then
+  `K` again to reload or interrupt it.
 - **Redgate & Northbank town slice (`town` mode, toggle with `F2` or `chaos.mode town`):**
   **Redgate** (joined town, joined Granary with grain bin, controllable West Gate
   and lever, and apart Watchhouse behind a usable door), open valley outside the

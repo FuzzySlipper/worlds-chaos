@@ -1,0 +1,179 @@
+using System.Numerics;
+using Rusty.Engine;
+using static Chaos.Field.FieldKit;
+
+namespace Chaos.Field;
+
+/// <summary>A top-break reload for the dispatch revolver. The right glove owns
+/// the grip. The left one steers the loader, then leaves the rounds behind.</summary>
+internal sealed class RevolverReload
+{
+    // Hinge and cylinder face in pistol.glb, metres in the closed pose.
+    private static readonly Vector3 Pivot = new(0, .0497f, -.1002f);
+    private static readonly Vector3 Face = new(0, .0796f, -.0256f);
+    internal const float Eject = .70f;
+    internal const float Seat = 1.93f;
+    internal const float Duration = 3.48f;
+    private const float Open = -1.29f;
+    private static readonly Transform Launch = HoldAt(new(Vector3.Zero, Quaternion.Identity, Vector3.One), Eject, 0, 0);
+    private readonly uint hinge, cylinder, catchLever, extractor, thumb, index, loader, rounds;
+    private readonly uint[] cases = new uint[6];
+    private readonly SupportGlove glove;
+    private readonly JointOverride[] gun = new JointOverride[12];
+    private readonly JointOverride[] left = new JointOverride[2 + SupportGlove.Count];
+    private bool startedFull;
+    private float withdrawal;
+
+    internal RevolverReload(ReadOnlyMemory<AnimationJointInfo> pistol, ReadOnlyMemory<AnimationJointInfo> tool)
+    {
+        uint Joint(string name) => AnimationJoints.IndexOf(pistol.Span, name);
+        hinge = Joint("Hinge");
+        cylinder = Joint("Cylinder");
+        catchLever = Joint("Catch");
+        extractor = Joint("Extractor");
+        thumb = Joint("Dispatch thumb");
+        index = Joint("Dispatch index");
+        for (int i = 0; i < cases.Length; i++) cases[i] = Joint($"Case {i}");
+        loader = AnimationJoints.IndexOf(tool.Span, "Loader");
+        rounds = AnimationJoints.IndexOf(tool.Span, "Cartridges");
+        glove = new(tool);
+    }
+
+    internal bool Active { get; private set; }
+    internal bool Cancelling { get; private set; }
+    internal bool Loaded { get; private set; } = true;
+    internal float Time { get; private set; }
+    internal ReadOnlyMemory<JointOverride> Gun => gun;
+    internal ReadOnlyMemory<JointOverride> Left => left;
+    internal bool ShowLoader => Active && Time >= .90f && Time < 3.04f;
+
+    internal void Begin()
+    {
+        if (Active) return;
+        startedFull = Loaded;
+        Active = true;
+    }
+
+    internal void Cancel()
+    {
+        if (!Active || Time >= 2.62f) return;
+        Cancelling = true;
+    }
+
+    internal void Reset()
+    {
+        Active = Cancelling = false;
+        withdrawal = Time = 0;
+    }
+
+    internal void Step(float seconds)
+    {
+        if (!Active) return;
+        if (Cancelling)
+        {
+            // Keep the grip and action at the interruption until the tool clears.
+            withdrawal += seconds;
+            if (withdrawal >= CloseDelay + .55f) Reset();
+            return;
+        }
+        Time += seconds;
+        if (Time >= Eject) Loaded = Time >= Seat;
+        if (Time >= Duration) Reset();
+    }
+
+    private float CloseDelay => Time >= .96f ? .47f : 0;
+    private float Closing => Smooth(CloseDelay, CloseDelay + .31f, withdrawal);
+    private float HingeAngle => Open * Smooth(.31f, Eject, Time) * (1 - Smooth(2.64f, 2.90f, Time)) * (1 - Closing);
+
+    internal Transform Hold(Transform carry) => HoldAt(carry, Time, Closing,
+        Smooth(CloseDelay + .16f, CloseDelay + .55f, withdrawal));
+
+    private static Transform HoldAt(Transform carry, float t, float closing, float released)
+    {
+        float raise = Smooth(0, .39f, t) * (1 - Smooth(2.97f, Duration, t)) * (1 - released);
+        float roll = Smooth(.31f, .81f, t) * (1 - Smooth(2.53f, 2.97f, t)) * (1 - closing);
+        float present = Smooth(.83f, 1.61f, t) * roll;
+        float snap = Smooth(2.73f, 2.90f, t) * (1 - Smooth(2.90f, 3.09f, t));
+        // The heel yields slightly as the brass seats and springs back on release.
+        float seat = Smooth(1.75f, 1.95f, t) * (1 - Smooth(2.02f, 2.39f, t)) * roll;
+        Vector3 pos = new(.101f + .014f * roll + .022f * present + .008f * seat,
+            -.112f + .025f * roll - .011f * present + .022f * snap - .004f * seat, -.357f - .007f * present - .012f * seat);
+        Quaternion turn = Quaternion.CreateFromYawPitchRoll(.92f - .72f * roll - .16f * present,
+            .16f + .11f * roll - .072f * present + .23f * snap - .039f * seat,
+            .09f + .77f * roll + .036f * present + .07f * seat);
+        return new(Vector3.Lerp(carry.Translation, pos, raise), Quaternion.Slerp(carry.Rotation, turn, raise), Vector3.One);
+    }
+
+    private static Vector3 Chamber(int i) =>
+        new(.0143f * MathF.Sin(i * MathF.PI / 3), .0143f * MathF.Cos(i * MathF.PI / 3), 0);
+
+    // Resolve the moving contacts in the same model space as the frame.
+    // Both meshes are then drawn with exactly the same viewmodel transform.
+    internal void Pose(Transform hold)
+    {
+        float t = Time;
+        Quaternion tilt = Quaternion.CreateFromAxisAngle(Vector3.UnitX, HingeAngle);
+        Vector3 rear = Pivot + Vector3.Transform(Face - Pivot, tilt);
+        Vector3 axis = Vector3.Transform(Vector3.UnitZ, tilt);
+        float latch = Smooth(.06f, .32f, t) * (1 - Smooth(.38f, .74f, t)) * (1 - Closing);
+        float press = Smooth(.02f, .27f, t) * (1 - Smooth(.42f, .8f, t)) * (1 - Closing);
+        float spin = Smooth(.84f, 1.34f, t) * MathF.PI / 3;
+        gun[0] = JointOverride.AddLocalRotation(hinge, tilt);
+        gun[1] = JointOverride.AddLocalRotation(cylinder, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, spin));
+        gun[2] = JointOverride.AddLocalRotation(catchLever, Quaternion.CreateFromAxisAngle(Vector3.UnitX, -.32f * latch));
+        gun[3] = JointOverride.AddLocalRotation(thumb, Quaternion.CreateFromYawPitchRoll(.07f * press, .46f * press, -.083f * press));
+        gun[4] = JointOverride.AddLocalRotation(index, Quaternion.CreateFromAxisAngle(Vector3.UnitY, .032f * HingeAngle));
+        float lift = .029f * Smooth(.57f, Eject, t) * (1 - Smooth(Eject, .85f, t + withdrawal)) * (1 - Closing);
+        gun[5] = JointOverride.Place(extractor, PoseSpace.Model, rear + axis * lift, tilt * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, spin));
+        bool seated = Active ? startedFull && t < Eject : Loaded;
+        for (int i = 0; i < cases.Length; i++)
+        {
+            if (seated)
+                gun[6 + i] = JointOverride.Place(cases[i], PoseSpace.Model, rear + axis * lift + Vector3.Transform(Chamber(i), tilt), tilt);
+            else if (Active && startedFull && t >= Eject && t + withdrawal < Eject + .7f)
+                gun[6 + i] = Toss(i, hold, t + withdrawal - Eject);
+            else
+                gun[6 + i] = JointOverride.LocalScale(cases[i], 0);
+        }
+        if (ShowLoader) Load(hold, rear, axis, tilt);
+    }
+
+    // After launch the brass travels in camera space independently of the hinge.
+    private JointOverride Toss(int i, Transform hold, float elapsed)
+    {
+        Quaternion tilt = Quaternion.CreateFromAxisAngle(Vector3.UnitX, Open);
+        Vector3 local = Pivot + Vector3.Transform(Face - Pivot + Chamber(i) + .029f * Vector3.UnitZ, tilt);
+        Vector3 velocity = new(-.53f - .157f * (i * 5 % 6), .63f + .157f * i, .24f + .055f * (i % 4));
+        Vector3 at = Launch.Translation + Vector3.Transform(local, Launch.Rotation)
+            + velocity * elapsed - Vector3.UnitY * (4.905f * elapsed * elapsed);
+        Vector3 spin = Vector3.Normalize(new Vector3(1, .37f * (i - 3), i % 2 == 0 ? 1 : -1));
+        Quaternion turn = Quaternion.CreateFromAxisAngle(spin, (9 + i * 2) * elapsed) * Launch.Rotation * tilt;
+        Quaternion inverse = Quaternion.Conjugate(hold.Rotation);
+        return JointOverride.Place(cases[i], PoseSpace.Model, Vector3.Transform(at - hold.Translation, inverse), inverse * turn);
+    }
+
+    private void Load(Transform hold, Vector3 rear, Vector3 axis, Quaternion tilt)
+    {
+        float t = Time;
+        float approach = Smooth(.95f, 1.56f, t) * (1 - Smooth(2.39f, 2.94f, t)) * (1 - Smooth(.12f, .47f, withdrawal));
+        float push = Smooth(1.55f, Seat, t) * (1 - Smooth(2.12f, 2.43f, t)) * (1 - Smooth(0, .17f, withdrawal));
+        float twist = Smooth(Seat, 2.12f, t) * -.29f;
+        Quaternion inverse = Quaternion.Conjugate(hold.Rotation);
+        Vector3 Model(Vector3 p) => Vector3.Transform(p - hold.Translation, inverse);
+        Vector3 tool = Vector3.Lerp(Model(new(-.38f, -.328f, -.355f)), rear + axis * (.075f * (1 - push)), approach);
+        tool += Vector3.Transform(new Vector3(-.026f, .137f, -.023f), inverse) * MathF.Sin(approach * MathF.PI);
+        Quaternion leading = inverse * Quaternion.CreateFromYawPitchRoll(-.97f, -.22f, .31f);
+        Quaternion turn = Quaternion.Slerp(leading, tilt, approach);
+        Quaternion lockTurn = turn * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, twist);
+        left[0] = JointOverride.Place(loader, PoseSpace.Model, tool, lockTurn);
+        left[1] = JointOverride.Place(rounds, PoseSpace.Model, t < Seat ? tool : rear, t < Seat ? turn : tilt);
+
+        Span<JointOverride> fingers = left.AsSpan(2);
+        Quaternion hand = lockTurn * Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI)
+            * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 2.27f);
+        glove.Place(fingers, tool + Vector3.Transform(Vector3.UnitZ * .068f, turn), hand, Model(new(-.272f, -.368f, -.231f)), 1);
+        for (int i = 0; i < 4; i++)
+            glove.Finger(fingers, i, (.105f - i * .03f) * (1 - push), 1.1f + push * .24f);
+        glove.Thumb(fingers, .07f * (1 - push), .22f + .35f * push);
+    }
+}

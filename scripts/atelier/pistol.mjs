@@ -1,8 +1,15 @@
 // Redgate dispatch revolver. Distances are relative to the centre of the grip.
-import { workshop, X, Y, Z } from './workshop.mjs';
+import { supportGlove } from './support-glove.mjs';
+import { drum, speedloader } from './dispatch.mjs';
+import { workshop, skeleton, X, Y, Z } from './workshop.mjs';
 import { gauntlet } from './glove.mjs';
 const t = workshop();
 const { rod, lathe, slab, ribbon, badge, tube, plate, vert, save } = t;
+const rig = skeleton();
+const hinge = rig.pivot('Hinge', [0, 4.97, 10.02]);
+function bind(start, joint) {
+  for (let i = start; i < t.pts.length; i++) rig.weights[i] = [joint];
+}
 const axle = 7.96;
 const bore = 9.39;
 const turned = (y, profile, finish, n = 12, bias = 0) => lathe([0, y, 0], Z, X, profile, n, finish, bias);
@@ -58,7 +65,7 @@ for (const side of [-1, 1]) {
   badge(side * 2.08, -5.83, -4.13, 0.55, 'ivory', false);
   badge(side * 2.22, -5.83, -4.13, 0.24, 'iron');
 }
-// Closed frame and bridge. Deep reveals separate the drum from the frame.
+// The lower spine and recoil shield stay in the shooting hand.
 ribbon(
   -1.51,
   1.51,
@@ -78,10 +85,10 @@ ribbon(
   -1.76,
   1.76,
   [
-    [0.36, 6.01],
-    [9.92, 6.05],
-    [11.75, 5.6],
-    [11.69, 4.92],
+    [0.36, 5.47],
+    [9.92, 5.47],
+    [10.54, 5.18],
+    [10.57, 4.72],
     [6.68, 4.46],
     [1.86, 4.11],
     [0.93, 4.48],
@@ -99,8 +106,29 @@ turned(
   'gold',
   20,
 );
+slab(0, 10.48, 1.49, 1.06, 0.31, 1.61, 'iron');
 bezel(axle, 2.2, 0.19, 2.55, 'bronze', 20, -0.4);
-bezel(axle, 2.39, 0.2, 2.27, 'black', 20);
+// Hinge, and release lever just ahead of the right thumb.
+for (const side of [-1, 1]) {
+  badge(side * 1.71, 4.97, 10.02, 0.81, 'bronze', false);
+  badge(side * 1.76, 4.97, 10.02, 0.65, 'gold', false);
+  badge(side * 1.87, 4.97, 10.02, 0.43, 'iron');
+}
+let start = t.pts.length;
+tube(
+  [
+    [-1.76, 7.45, 1.13],
+    [-2.14, 6.72, 0.73],
+    [-2.24, 6.16, 0.12],
+  ],
+  0.235,
+  'bronze',
+);
+badge(-2.18, 6.03, 0.1, 0.72, 'steel', false);
+for (let j = -2; j <= 2; j++) rod([-2.53, 6.02 + j * 0.197, -0.34], [-2.54, 6.02 + j * 0.197, 0.6], 0.057, 'gold');
+bind(start, rig.pivot('Catch', [-1.76, 7.45, 1.13]));
+start = t.pts.length;
+rod([-1.71, 4.97, 10.02], [1.71, 4.97, 10.02], 0.78, 'iron', 16);
 ribbon(
   -1.3,
   1.3,
@@ -114,22 +142,11 @@ ribbon(
   ],
   'bronze',
 );
-slab(0, 10.41, 5.58, 1.05, 0.29, 9.67, 'steel', 0.54);
+slab(0, 10.56, 6.32, 1.05, 0.23, 8.19, 'steel', 0.54);
+bind(start, hinge);
 // Fluted cylinder, alternating steel flats and blackened scallops.
-turned(
-  axle,
-  [
-    [2.56, 2.16],
-    [2.74, 2.39],
-    [8.58, 2.39],
-    [8.71, 2.23],
-  ],
-  'iron',
-  30,
-);
-bezel(axle, 2.84, 0.18, 2.45, 'gold', 30);
-bezel(axle, 3.22, 0.085, 2.44, 'bronze', 30, 0.88);
-bezel(axle, 8.24, 0.13, 2.45, 'gold', 30);
+const cylinder = drum(t, rig, hinge, axle);
+start = t.pts.length;
 bezel(axle, 8.64, 0.32, 2.3, 'steel', 30);
 for (let i = 0; i < 6; i++) {
   const a = (i * Math.PI) / 3;
@@ -159,6 +176,8 @@ for (let i = 0; i < 6; i++) {
   rod(radial(2.28, 3.94), radial(2.48, 3.94), 0.19, 'gold', 8, 0.55);
   for (let j of [-1, 1]) rod(radial(2.36, 3.91, j * 0.14), radial(2.41, 3.91, j * 0.14), 0.099, 'bronze', 6);
 }
+bind(start, cylinder);
+start = t.pts.length;
 // A long octagonal rib above the blued barrel, with a smaller lever below.
 turned(
   bore,
@@ -221,8 +240,7 @@ for (let j of [-1, 1]) {
     6,
     1,
   );
-  badge(j * 1.75, 5.15, 3.63, 0.344, 'iron');
-  badge(j * 1.75, 5.29, 8.85, 0.29, 'steel');
+
   // The cross pin sits inside a bevelled brass rosette.
   badge(j * 1.305, 7.68, 10.86, 1.02, 'gold', false);
   badge(j * 1.46, 7.68, 10.86, 0.76, 'bronze', false);
@@ -245,6 +263,9 @@ for (let j of [-1, 1]) {
     6,
     0.87,
   );
+  bind(start, hinge);
+  badge(j * 1.75, 5.15, 3.63, 0.344, 'iron');
+  badge(j * 1.75, 5.21, 8.85, 0.26, 'steel');
   tube(
     [
       [j * 1.765, 4.48, 2.32],
@@ -268,6 +289,7 @@ for (let j of [-1, 1]) {
     }
     tube(p, 0.065, 'bronze', 6, -0.7);
   }
+  start = t.pts.length;
 }
 // Cocking spur and rear notch under a bright barleycorn foresight.
 ribbon(
@@ -303,8 +325,10 @@ for (let j of [-1, 1]) {
   slab(j * 0.562, 11.08, 1.26, 0.612, 0.063, 0.44, 'gold');
   rod([j * 0.56, 10.76, 1.02], [j * 0.56, 10.76, 0.944], 0.091, 'ivory', 7, 1);
 }
+start = t.pts.length;
 slab(0, 10.68, 25.18, 0.26, 0.63, 0.93, 'steel');
 slab(0, 10.995, 25.18, 0.253, 0.211, 0.5, 'red', 1.6);
+bind(start, hinge);
 tube(
   [
     [0, 4.61, 3.28],
@@ -329,5 +353,11 @@ tube(
   [0.31, 0.22, 0.16, 0.1],
   'iron',
 );
-gauntlet(t, 'pistol');
-await save('pistol', { woodAxis: Y, brushed: true });
+gauntlet(t, 'pistol', rig);
+await save('pistol', { rig, woodAxis: Y, brushed: true });
+
+const offhand = workshop(),
+  support = skeleton();
+supportGlove(offhand, support);
+speedloader(offhand, support);
+await offhand.save('loader', { rig: support, brushed: true });

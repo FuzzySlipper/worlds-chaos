@@ -242,4 +242,94 @@ public sealed class CottagePartyTests
             }
         });
     }
+
+    [Fact]
+    public void Revolver_hands_off_the_rounds_and_preserves_the_chambers_through_interruptions()
+    {
+        using EngineTestHost host = AtCottage();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            game.Start();
+            ulong tick = 0;
+            void Update(KeyboardControl key = KeyboardControl.None)
+            {
+                var facts = new ProductUpdateFacts(ProductLifecycleState.Running, 1, 1, 0, tick++, 60, 1, 0, 1.0 / 60);
+                game.Update(new ProductUpdate(facts, key == KeyboardControl.None ? [] : [
+                    new ProductInputEvent { Kind = InputEventKind.Key, Keyboard = key, Edge = InputEdge.Pressed },
+                    new ProductInputEvent { Kind = InputEventKind.Key, Keyboard = key, Edge = InputEdge.Released }
+                ]));
+            }
+            void Run(int steps)
+            {
+                for (int i = 1; i < steps; i++) game.Step(default, 1f / 60);
+                tick += (ulong)steps - 1;
+                Update();
+            }
+
+            const KeyboardControl reload = KeyboardControl.KeyK;
+            Update(reload);
+            RevolverReload action = game.Reload!;
+            Assert.False(action.Active);
+            Update(KeyboardControl.KeyJ);
+            Update(reload);
+            Run(5);
+            Assert.True(action.Active);
+            Assert.Equal(0, action.Time);
+            Update(KeyboardControl.KeyN);
+            Assert.Equal(1f / 30, action.Time);
+            Update(KeyboardControl.KeyJ);
+            Run(27);
+            Assert.True(action.Gun.Span[0].Rotation.X < -.1f);
+            Update(reload);
+            Run(60);
+            Assert.True(action.Loaded);
+            Assert.False(action.Active);
+
+            Update(reload);
+            Run(48);
+            Assert.False(action.Loaded);
+            Vector3[] airborne = action.Gun.Span[6..].ToArray().Select(j => j.Translation).ToArray();
+            Assert.Equal(6, airborne.Distinct().Count());
+            Run(48);
+            Assert.True(action.ShowLoader);
+            Update(reload);
+            Assert.True(action.Cancelling);
+            Run(68);
+            Assert.False(action.Active);
+            Assert.False(action.Loaded);
+            Assert.False(action.ShowLoader);
+
+            // Opening the empty gun again must not throw a second set of cases.
+            Update(reload);
+            Run(48);
+            Assert.All(action.Gun.Span[6..].ToArray(), j => Assert.Equal(JointOverride.LocalScale(j.Joint, 0), j));
+            Run(54);
+            Assert.True(action.ShowLoader);
+            Assert.Equal(action.Left.Span[0].Translation, action.Left.Span[1].Translation);
+            Assert.False(action.Loaded);
+            Run(15);
+            Assert.True(action.Loaded);
+            Run(27);
+            Assert.True(Vector3.Distance(action.Left.Span[0].Translation, action.Left.Span[1].Translation) > .06f);
+            Assert.Equal(action.Gun.Span[5].Translation, action.Left.Span[1].Translation);
+            Update(KeyboardControl.KeyX);
+            Assert.True(action.Cancelling);
+            Run(70);
+            Assert.False(action.Active);
+            Assert.True(action.Loaded);
+            Assert.Equal(Quaternion.Identity, action.Gun.Span[0].Rotation);
+            game.GoTo("reload");
+            Update(reload);
+            Run(122);
+            Assert.True(action.ShowLoader);
+            Run(90);
+            Assert.False(action.Active);
+            Assert.True(action.Loaded);
+            Assert.Equal(Quaternion.Identity, action.Gun.Span[0].Rotation);
+            Update(KeyboardControl.KeyL);
+            Assert.False(action.ShowLoader);
+            Assert.False(game.Latch!.Active);
+        });
+    }
 }

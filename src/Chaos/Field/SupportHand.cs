@@ -1,6 +1,7 @@
 using System.Numerics;
 using Rusty.Engine;
 using static Chaos.Field.CottageLatch;
+using static Chaos.Field.FieldKit;
 
 namespace Chaos.Field;
 
@@ -8,27 +9,16 @@ namespace Chaos.Field;
 /// support hand off the stock, keeping the firing hand and sights together.</summary>
 internal sealed class SupportHand
 {
-    // Pivot positions from the stock maker, in model metres.
-    private static readonly Vector3 Grip = new(0, -.02f, -.1818f);
-    private static readonly Vector3 Cuff = new(-.0455f, -.1447f, -.106f);
-    private static readonly Vector3 SleeveEnd = new(-.08f, -.27f, -.02f);
-    private readonly uint shootingThumb, palm, cuff, sleeve, thumb, thumbTip;
-    private readonly (uint Base, uint Middle, uint Tip)[] fingers = new (uint, uint, uint)[4];
-    private readonly JointOverride[] joints = new JointOverride[18];
+    private readonly SupportGlove glove;
+    private readonly uint shootingThumb;
+    private readonly JointOverride[] joints = new JointOverride[1 + SupportGlove.Count];
     private float lastRoll = -1;
     private Transform target;
 
     internal SupportHand(ReadOnlyMemory<AnimationJointInfo> rig)
     {
-        uint Joint(string name) => AnimationJoints.IndexOf(rig.Span, name);
-        shootingThumb = Joint("Shooting thumb");
-        palm = Joint("Support palm");
-        cuff = Joint("Support cuff");
-        sleeve = Joint("Sleeve end");
-        thumb = Joint("Support thumb");
-        thumbTip = Joint("Thumb tip");
-        for (int i = 0; i < fingers.Length; i++)
-            fingers[i] = (Joint($"Finger {i}"), Joint($"Knuckle {i}"), Joint($"Tip {i}"));
+        shootingThumb = AnimationJoints.IndexOf(rig.Span, "Shooting thumb");
+        glove = new(rig);
     }
 
     internal static Transform Lower(Transform hold, CottageLatch door)
@@ -75,26 +65,14 @@ internal sealed class SupportHand
         Vector3 arc = new Vector3(-.155f, -.025f, .052f) * MathF.Sin(MathF.PI * reach);
         // Clear the lower edge of the stock before turning over the hand.
         arc.Y -= .039f * Smooth(0, .13f, reach) * (1 - Smooth(.13f, .56f, reach));
-        Vector3 at = Vector3.Lerp(Grip, Model(target.Translation), reach) + Vector3.Transform(arc, inverse);
+        Vector3 at = Vector3.Lerp(SupportGlove.Grip, Model(target.Translation), reach) + Vector3.Transform(arc, inverse);
         // Roll the wrist through a consistent intermediate pose. An extreme
         // look angle can otherwise flip which way the hand turns.
         Quaternion midway = Quaternion.CreateFromYawPitchRoll(1.13f, .76f, -.24f);
         Quaternion turn = Quaternion.Slerp(Quaternion.Identity, inverse * midway, Smooth(0, .69f, reach));
         turn = Quaternion.Slerp(turn, inverse * target.Rotation, Smooth(.33f, 1, reach));
-        joints[1] = JointOverride.Place(palm, PoseSpace.Model, at, turn);
-
-        // Follow the wrist at the seam and let the cloth spread the bend
-        // down the sleeve. Its far end stays below the lower left of frame.
-        Vector3 wrist = at + Vector3.Transform(Cuff - Grip, turn);
-        Vector3 along = Vector3.Transform(SleeveEnd - Cuff, turn);
-        Vector3 end = Vector3.Lerp(wrist + along, Model(new(-.19f, -.26f, -.126f)), reach);
-        Vector3 a = Vector3.Normalize(along);
-        Vector3 b = end == wrist ? a : Vector3.Normalize(end - wrist);
-        float dot = Vector3.Dot(a, b);
-        Quaternion bend = dot < -.9999f ? Quaternion.Identity
-            : Quaternion.Normalize(new Quaternion(Vector3.Cross(a, b), 1 + dot));
-        joints[2] = JointOverride.Place(cuff, PoseSpace.Model, wrist, Quaternion.Slerp(Quaternion.Identity, bend, .42f) * turn);
-        joints[3] = JointOverride.Place(sleeve, PoseSpace.Model, end, bend * turn);
+        Span<JointOverride> support = joints.AsSpan(1);
+        glove.Place(support, at, turn, Model(new(-.19f, -.26f, -.126f)), reach);
 
         float Open(float u)
         {
@@ -106,22 +84,13 @@ internal sealed class SupportHand
 
         // Uncurl from the little finger to the index. The thumb peels
         // independently, on the opposite side of each grip.
-        for (int i = 0; i < fingers.Length; i++)
+        for (int i = 0; i < 4; i++)
         {
             float open = Open(t - i * .013f);
             float close = reach * (1 - open);
-            float curl = open * (.32f + .199f * i);
-            var finger = fingers[i];
-            joints[4 + 3 * i] = JointOverride.AddLocalRotation(finger.Base,
-                Quaternion.CreateFromYawPitchRoll(0, (.063f - .044f * i) * open, -(.39f + .064f * i) * open + .09f * close));
-            joints[5 + 3 * i] = JointOverride.AddLocalRotation(finger.Middle, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -.70f * curl + .32f * close));
-            joints[6 + 3 * i] = JointOverride.AddLocalRotation(finger.Tip, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -.35f * curl + .23f * close));
+            glove.Finger(support, i, open, close);
         }
-        float peel = Open(t);
-        joints[16] = JointOverride.AddLocalRotation(thumb,
-            Quaternion.CreateFromYawPitchRoll(.20f * peel, -.35f * reach, .63f * peel - .14f * reach));
-        joints[17] = JointOverride.AddLocalRotation(thumbTip,
-            Quaternion.CreateFromYawPitchRoll(.12f * peel, .41f * reach, 0));
+        glove.Thumb(support, Open(t), reach);
         return joints;
     }
 }

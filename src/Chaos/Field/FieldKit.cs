@@ -8,7 +8,7 @@ internal enum FieldItem { Carbine, Pistol, Pickaxe, Sword }
 
 /// <summary>Camera-space holds. Positions are in metres, turns in radians
 /// (pitch, yaw, roll). Each model carries its own fitted glove and cuff.</summary>
-internal sealed class FieldKit
+internal sealed class FieldKit(FieldItem initial = FieldItem.Carbine)
 {
     internal const float VerticalFieldOfView = 55.1f;
 
@@ -37,12 +37,13 @@ internal sealed class FieldKit
 
     private float inspect, aim, down, walk, stride;
 
-    internal FieldItem Selected { get; private set; }
-    internal FieldItem Showing { get; private set; }
+    internal FieldItem Selected { get; private set; } = initial;
+    internal FieldItem Showing { get; private set; } = initial;
     internal bool Slung { get; private set; }
     internal bool Inspecting { get; private set; }
     internal bool Visible => down < 1;
     internal float ThumbRoll => Ease(aim);
+    internal bool CanReload => Showing == FieldItem.Pistol && Selected == Showing && !Slung && down == 0;
     internal bool CanReach => Showing == FieldItem.Carbine && Selected == Showing && !Slung && !Inspecting && down == 0 && inspect == 0 && aim == 0;
 
     internal void Cycle(int step)
@@ -84,6 +85,12 @@ internal sealed class FieldKit
         pose.Y += sway * (.004f * walk * MathF.Cos(2 * stride) + .002f * (float)Math.Sin(seconds * 2.5)) - lower * item.Drop;
         angles.X -= .45f * lower;
         return new Transform(pose, Quaternion.CreateFromYawPitchRoll(angles.Y, angles.X, angles.Z), Vector3.One);
+    }
+
+    internal static float Smooth(float start, float end, float t)
+    {
+        float u = Math.Clamp((t - start) / (end - start), 0, 1);
+        return Ease(u);
     }
 
     private static float Ease(float t) => t * t * (3 - 2 * t);

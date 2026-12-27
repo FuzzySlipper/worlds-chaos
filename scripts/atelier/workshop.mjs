@@ -37,11 +37,27 @@ export async function writeRamps() {
     .toFile(output + 'carbine-ramps.png');
 }
 
+// Joint centres share the model's centimetre coordinates. Rigid parts
+// default to Hold. Connected surfaces can supply a blend at each vertex.
+export function skeleton() {
+  const bones = [{ name: 'Hold', centre: [0, 0, 0] }],
+    weights = [];
+  return {
+    bones,
+    weights,
+    pivot(name, centre, parent = 0) {
+      return bones.push({ name, centre, parent }) - 1;
+    },
+  };
+}
+
 // Local centimetres, X right, Y up, Z away. Each build owns a fresh mesh.
 export function workshop() {
   const pts = [],
     tris = [];
-  function vert(p) {
+  const skinNormals = [];
+  function vert(p, skinNormal) {
+    if (skinNormal) skinNormals[pts.length] = skinNormal;
     pts.push(p);
     return pts.length - 1;
   }
@@ -62,17 +78,17 @@ export function workshop() {
       face(b[i], b[j], a[j], k, s);
     }
   }
-  function rings(rs, m, s = 0) {
+  function rings(rs, m, s = 0, caps = true) {
     const center = (row) => mul(row.map((i) => pts[i]).reduce(add), 1 / row.length);
     const start = center(rs[0]),
       end = center(rs.at(-1));
     if (dot(cross(sub(pts[rs[0][0]], start), sub(pts[rs[0][1]], start)), sub(end, start)) > 0)
       for (const row of rs) row.reverse();
-    plate(rs[0], typeof m === 'function' ? m(0) : m, s);
+    if (caps) plate(rs[0], typeof m === 'function' ? m(0) : m, s);
     for (let j = 1; j < rs.length; j++) join(rs[j - 1], rs[j], m, s);
-    plate(rs.at(-1).slice().reverse(), typeof m === 'function' ? m(0) : m, s);
+    if (caps) plate(rs.at(-1).slice().reverse(), typeof m === 'function' ? m(0) : m, s);
   }
-  function lathe(o, d, U, profile, n, m, s = 0, angle = PI / n) {
+  function lathe(o, d, U, profile, n, m, s = 0, angle = PI / n, caps = true) {
     const V = unit(cross(d, U));
     rings(
       profile.map(([z, rx, ry = rx, x = 0, y = 0]) =>
@@ -83,6 +99,7 @@ export function workshop() {
       ),
       m,
       s,
+      caps,
     );
   }
   function rod(a, b, r, m, n = 10, s = 0, t = r) {
@@ -250,7 +267,7 @@ export function workshop() {
         for (const i of [a, c, b]) {
           const [x, y, z] = pts[i];
           positions.push(0.01 * x, 0.01 * y, -0.01 * z);
-          const norm = supple ? unit(add(mul(n, 0.28), mul(unit(sums[i]), 0.72))) : n;
+          const norm = skinNormals[i] ?? (supple ? unit(add(mul(n, 0.28), mul(unit(sums[i]), 0.72))) : n);
           normals.push(norm[0], norm[1], -norm[2]);
           // Two directions of local grain on cold-worked metal. Store the polish
           // of each facet in its colour instead of sacrificing a texture axis.

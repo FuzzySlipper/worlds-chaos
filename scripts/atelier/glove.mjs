@@ -1,30 +1,38 @@
 // The same right gauntlet in three holds. The thumb and trigger finger take
 // different paths round a raked pistol stock and a nearly vertical shaft.
+import { leather } from './leather.mjs';
 import { X, Y, add, mul, unit, cross } from './workshop.mjs';
 
-export function gauntlet(tools, hold) {
+export function gauntlet(tools, hold, rig) {
   const { finger, fold, rod, tube, lathe } = tools;
   const pistol = hold === 'pistol',
     sword = hold === 'sword';
   const size = hold === 'pickaxe' ? 1.06 : sword ? 0.94 : 1;
   const grip = ([x, y, z]) => [x * size, y, z * size + (pistol ? 0.35 * y : 0)];
-  const digit = (p, r) => finger(p.map(grip), r);
+  const digits = [];
+  const digit = (p, r, name) => {
+    const path = p.map(grip);
+    if (!pistol) return finger(path, r);
+    const joints = name ? [[rig.pivot(name, path[1]), 1]] : undefined;
+    digits.push({ path, radii: r, joints });
+  };
   const crease = (p, w = 0.063, dye = 'seam') => tube(p.map(grip), w, dye, 6);
   // Roll the palm over the back of the handle. Keep the knuckles to
   // the outside of the guard, with an overlapping pad at the thumb root.
-  fold(
-    [
-      [2.25, -1.7, -5.47, 2.92, 3.27],
-      [2.38, -0.62, -4.62, 3.26, 3.94],
-      [2.15, 0.1, -3.42, 3.17, 4.64],
-      [2.66, 0.06, -1.54, 2.45, 4.81],
-      [3.14, -0.21, 0.28, 1.92, 4.47],
-      [3.25, -0.35, 1.51, 1.14, 3.55],
-    ].map(([x, y, z, w, h]) => [...grip([x, y, z]), w, h]),
-    X,
-    Y,
-    'leather',
-  );
+  if (!pistol)
+    fold(
+      [
+        [2.25, -1.7, -5.47, 2.92, 3.27],
+        [2.38, -0.62, -4.62, 3.26, 3.94],
+        [2.15, 0.1, -3.42, 3.17, 4.64],
+        [2.66, 0.06, -1.54, 2.45, 4.81],
+        [3.14, -0.21, 0.28, 1.92, 4.47],
+        [3.25, -0.35, 1.51, 1.14, 3.55],
+      ].map(([x, y, z, w, h]) => [...grip([x, y, z]), w, h]),
+      X,
+      Y,
+      'leather',
+    );
   for (let i = pistol ? 1 : 0; i < 4; i++) {
     const y = 3.28 - 2.12 * i,
       slender = i === 3 ? 0.88 : 1;
@@ -35,12 +43,13 @@ export function gauntlet(tools, hold) {
       [1.21, y + 0.1, 3.31],
       [-0.67, y - 0.08, 3.17],
       [-2.14, y - 0.23, 2.19],
-      [-2.57, y - 0.27, 0.6],
+      [pistol ? -2.76 : -2.57, y - 0.27, pistol ? 0.69 : 0.6],
     ];
     digit(
       p,
-      [1.13, 1.19, 1.12, 1.1, 1.06, 1.01, 0.96].map((r) => r * slender),
+      [1.13, 1.19, 1.12, 1.1, 1.06, 1.01, 0.96].map((r) => r * slender * (pistol ? 0.928 : 1)),
     );
+    if (pistol) continue;
     crease(
       [
         [-3.48, y - 0.14, 0.77],
@@ -74,35 +83,38 @@ export function gauntlet(tools, hold) {
         [3.54, 3.12, 1.55],
         [3.18, 3.69, 3.31],
         [2.33, 4.01, 5.4],
-        [1.9, 4.29, 7.51],
+        [1.88, 4.31, 7.16],
       ],
-      [1.19, 1.13, 1.1, 1.02, 0.9],
+      [1.11, 1.05, 1.0, 0.95, 0.864],
+      'Dispatch index',
     );
     digit(
       [
         [1.64, 1.18, -4.85],
         [0.11, 1.31, -4.06],
         [-1.82, 1.6, -2.73],
-        [-2.78, 2.67, -1.53],
-        [-2.93, 3.71, -0.57],
+        [-2.78, 2.88, -1.64],
+        [-2.93, 3.79, -0.61],
         [-2.48, 4.39, 0.94],
       ],
-      [1.86, 2.04, 1.73, 1.41, 1.21, 1.09],
+      [1.58, 1.48, 1.249, 1.1, 0.983, 0.88],
+      'Dispatch thumb',
     );
-    crease(
+    leather(
+      tools,
+      rig,
+      [0.6, 0, 1],
+      0,
       [
-        [-3.1, 1.81, -3.46],
-        [-3.71, 2.85, -2.01],
-        [-3.83, 3.69, -0.91],
-        [-3.59, 4.32, -0.24],
-        [-3.12, 4.92, 0.92],
+        [2.29, -1.66, -4.9, 2.94, 3.5, 2.89],
+        [2.21, 0.12, -3.42, 2.99, 4.17, 2.43],
+        [3.09, 0.04, -1.51, 2.14, 4.43, 2.64],
+        [3.54, -0.18, 0.13, 1.49, 4.16, 2.11],
+        [0.11, 1.42, -3.68, 2.06, 1.78, 1.56],
       ],
-      0.082,
+      digits,
+      21,
     );
-    for (let j = 0; j < 5; j++) {
-      const start = grip([-3.85 + 0.11 * j, 3.66 + 0.17 * j, -1.45 + 0.33 * j]);
-      rod(start, add(start, [0.038, 0.092, 0.18]), 0.057, 'wood', 5);
-    }
   } else {
     digit(
       [
@@ -128,18 +140,19 @@ export function gauntlet(tools, hold) {
       0.085,
     );
   }
-  const back = pistol ? -1.15 : -1.73;
-  for (let i = 0; i < 3; i++) {
-    const x = back + 0.62 * i;
-    crease(
-      [
-        [x - 1.35, 1.0, -3.32],
-        [x - 1.0, 1.4, -3.96],
-        [x - 0.11, 1.7, -4.83],
-      ],
-      0.063,
-    );
-  }
+  const back = -1.73;
+  if (!pistol)
+    for (let i = 0; i < 3; i++) {
+      const x = back + 0.62 * i;
+      crease(
+        [
+          [x - 1.35, 1.0, -3.32],
+          [x - 1.0, 1.4, -3.96],
+          [x - 0.11, 1.7, -4.83],
+        ],
+        0.063,
+      );
+    }
   // Cuff falls toward the elbow. A separate roll of dark leather meets
   // the wool, with a brass stud and a double row of saddle stitching.
   const wrist = grip([2.14, -1.84, -4.1]);
