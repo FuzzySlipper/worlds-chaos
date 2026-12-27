@@ -25,7 +25,7 @@ internal sealed class ChaosGround(ChaosValleyLayout layout, BoxWorld boxes, Grou
     internal const double CubeCarryRadius = 16.0;
 
     /// <summary>How far around a signpost arrival point colliders must be installed before letting go of a crossing (covers the 28 m WalkGrid and waking townsfolk plus carry cushion).</summary>
-    internal const double ArrivalCarryRadius = 32.0;
+    internal const double ArrivalCarryRadius = 30.0;
 
     /// <summary>How far around the firing point colliders must be installed on the 32 m firing range (east &amp; diagonal lanes).</summary>
     internal const double RangeCarryRadius = 34.0;
@@ -156,7 +156,7 @@ internal sealed class ChaosGround(ChaosValleyLayout layout, BoxWorld boxes, Grou
     /// Prepares the live cube stretch for a Crossing arriving back on Valley (e.g. exiting Watchhouse or using a signpost):
     /// streams/fills chunks if the destination is outside the current ring and reports ready ONLY once colliders are installed.
     /// </summary>
-    internal bool PrepareCubeArrival(Vector3 valleyWorldFeet, bool fillNow = true)
+    internal bool PrepareCubeArrival(Vector3 valleyWorldFeet, bool fillNow = true, double? carryRadius = null)
     {
         if (cubeStretch is null || cubeCountry is null) return false;
         double wx = valleyWorldFeet.X, wy = valleyWorldFeet.Y, wz = valleyWorldFeet.Z;
@@ -164,7 +164,7 @@ internal sealed class ChaosGround(ChaosValleyLayout layout, BoxWorld boxes, Grou
         hasCubeStretchCentre = true;
         Spot centre = new(ChaosMap.Valley, cubeStretchCentre);
         cubeStretch.Around(centre, CubeStretchRadius);
-        bool ready = cubeCountry.PrepareArrival(wx, wz, ArrivalCarryRadius, fillNow, allowRebase: Here is null);
+        bool ready = cubeCountry.PrepareArrival(wx, wz, carryRadius ?? ArrivalCarryRadius, fillNow, allowRebase: Here is null);
         cubeStretch.Ready = ready;
         return ready;
     }

@@ -1179,8 +1179,9 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
     private sealed class CubeValleyMaking(ChaosWorld world, Spot to, double travelSeconds, int minUpdates) : IGetsReady
     {
-        private const double ArrivalTimeoutSeconds = 8.0;
+        private const double ArrivalTimeoutSeconds = 12.0;
         private readonly Vector3 valleyFeet = world.Atlas.In(ChaosMap.Valley, to).Feet;
+        private readonly double carryRadius = travelSeconds > 0 ? ChaosGround.ArrivalCarryRadius : ChaosGround.CubeCarryRadius;
         private int remaining = Math.Max(1, minUpdates);
         private long startedAt;
 
@@ -1188,11 +1189,11 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         {
             if (startedAt == 0) startedAt = System.Diagnostics.Stopwatch.GetTimestamp();
             if (remaining > 0) remaining--;
-            bool ready = world.ground.PrepareCubeArrival(valleyFeet, fillNow: false);
+            bool ready = world.ground.PrepareCubeArrival(valleyFeet, fillNow: false, carryRadius: carryRadius);
             if (!ready && remaining == 0 && System.Diagnostics.Stopwatch.GetElapsedTime(startedAt).TotalSeconds >= ArrivalTimeoutSeconds)
             {
                 world.Warn($"Crossing to {to.Place} waited over {ArrivalTimeoutSeconds:0} s for cube colliders; forcing immediate MakeNow.");
-                ready = world.ground.PrepareCubeArrival(valleyFeet, fillNow: true);
+                ready = world.ground.PrepareCubeArrival(valleyFeet, fillNow: true, carryRadius: carryRadius);
             }
             return ready && remaining == 0 ? Readiness.Ready : Readiness.NotYet;
         }
