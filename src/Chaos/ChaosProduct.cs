@@ -169,6 +169,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     internal bool Flying => flying;
     internal CottageLatch? Latch => party?.Door;
     internal RevolverReload? Reload => party?.Reload;
+    internal FlintlockShot? Flint => party?.Flint;
     internal RevolverShot? PistolShot => party?.PistolShot;
     internal ShotEffects? Effects => party?.Effects;
     internal CarbineShot? Shot => party?.Shot;
@@ -557,7 +558,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return Inspect();
     }
 
-    [DebugCommand("chaos.goto", Description = "Jumps to a named country site (redgate, northbank, millford, stonebridge, ashvale, highwatch, coast, cottage, party, latch, reload, carbine, sword, pickaxe).")]
+    [DebugCommand("chaos.goto", Description = "Jumps to a named country site (redgate, northbank, millford, stonebridge, ashvale, highwatch, coast, cottage, party, latch, reload, carbine, sword, pickaxe, flint-pistol, flint-rifle).")]
     public string GoTo(string siteName)
     {
         if (mode != ChaosMode.Country || country is null) return "Switch to 'country' mode first.";
@@ -568,6 +569,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             "carbine" => FieldStudy.Carbine,
             "sword" => FieldStudy.Sword,
             "pickaxe" => FieldStudy.Pickaxe,
+            "flint-pistol" => FieldStudy.FlintPistol,
+            "flint-rifle" => FieldStudy.FlintRifle,
             _ => null,
         };
         if (study is not null)
@@ -603,7 +606,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 return Inspect();
             }
         }
-        return $"Unknown site '{siteName}'. Sites: {string.Join(", ", country.Land.Sites.Select(s => s.Name))}, Coast, Cottage, Party, Latch, Reload, Carbine, Sword, Pickaxe.";
+        return $"Unknown site '{siteName}'. Sites: {string.Join(", ", country.Land.Sites.Select(s => s.Name))}, Coast, Cottage, Party, Latch, Reload, Carbine, Sword, Pickaxe, Flint-pistol, Flint-rifle.";
     }
 
     [DebugCommand("chaos.cottage", Description = "Reports the wilderness cottage world position, chunk count, voxels, and half-cube relief materials.")]
@@ -1065,8 +1068,10 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (keys.Pressed(KeyboardControl.Digit8)) { JumpToSite(country.CottageSite, country.CottageYawDegrees); countryHudDirty = true; }
         if (keys.Pressed(KeyboardControl.Digit9)) { VisitParty(); countryHudDirty = true; }
         if (keys.Pressed(KeyboardControl.KeyL)) VisitStudy(FieldStudy.Latch);
-        if (keys.Pressed(KeyboardControl.KeyY)) VisitStudy(FieldStudy.Carbine);
-        if (keys.Pressed(KeyboardControl.KeyK) && party?.Selected != FieldItem.Pistol) VisitStudy(FieldStudy.Reload);
+        bool shift = keys.Held(KeyboardControl.ShiftLeft) || keys.Held(KeyboardControl.ShiftRight);
+        if (keys.Pressed(KeyboardControl.KeyY)) VisitStudy(shift ? FieldStudy.FlintRifle : FieldStudy.Carbine);
+        if (keys.Pressed(KeyboardControl.KeyK) && (shift || party?.Selected != FieldItem.Pistol))
+            VisitStudy(shift ? FieldStudy.FlintPistol : FieldStudy.Reload);
         if (party is not null && (keys.Pressed(KeyboardControl.KeyH) || keys.Pressed(KeyboardControl.KeyX) || keys.Pressed(KeyboardControl.KeyZ)))
             countryHudDirty = true;
 
@@ -1176,6 +1181,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             string blade = party.Bayonet.Mounted ? "MMB / Enter thrust   ·   O remove bayonet" : "MMB / Enter bash   ·   O fix bayonet";
             string help = !party.Help ? "" : (party.Selected == FieldItem.Pistol || party.Reload.Active)
                 ? $"Revolver   {party.Reload.Drum.Rounds} / 6   ·   LMB / U fire   ·   RMB / Q aim   ·   K reload / cancel   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips"
+                : party.Selected is FieldItem.FlintPistol or FieldItem.FlintRifle
+                ? $"Flintlock {(party.Selected == FieldItem.FlintPistol ? "pistol" : "rifle")}   ·   LMB / U fire   ·   RMB / Q aim   ·   Shift+K pistol   ·   Shift+Y rifle   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips"
                 : party.Selected == FieldItem.Pickaxe
                 ? $"Pickaxe   ·   LMB / U swing or hold to repeat   ·   RMB / Q brace   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips"
                 : party.Selected == FieldItem.Sword

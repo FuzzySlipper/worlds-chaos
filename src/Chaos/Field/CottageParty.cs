@@ -6,7 +6,7 @@ using Rusty.Engine.Input;
 
 namespace Chaos.Field;
 
-internal enum FieldStudy { Latch, Reload, Carbine, Sword, Pickaxe }
+internal enum FieldStudy { Latch, Reload, Carbine, Sword, Pickaxe, FlintPistol, FlintRifle }
 
 /// <summary>Three local figures on the cottage path, independent of the town roster.</summary>
 internal sealed class CottageParty : IDisposable
@@ -22,6 +22,14 @@ internal sealed class CottageParty : IDisposable
     private readonly SupportHand support;
     private readonly Appearance latch, loader;
     private AnimationInstance? hands, pistolGrip, loadHand, swordArm, pickArms;
+    private AnimationInstance? flintGrip, flintStock;
+    private readonly FlintlockShot flintPistol, flintRifle;
+    internal FlintlockShot? Flint => kit.Showing switch
+    {
+        FieldItem.FlintPistol => flintPistol,
+        FieldItem.FlintRifle => flintRifle,
+        _ => null
+    };
     internal RevolverReload Reload { get; }
     internal RevolverShot PistolShot { get; }
     internal ShotEffects Effects { get; }
@@ -31,7 +39,7 @@ internal sealed class CottageParty : IDisposable
     internal Sabre Sabre { get; }
     internal PickaxeSwing Pick { get; }
     internal bool Busy => Door.Active || Reload.Active || PistolShot.Active || Shot.Active || Bayonet.Active ||
-        Melee.Active || Sabre.Active || Pick.Active;
+        Melee.Active || Sabre.Active || Pick.Active || Flint?.Active == true;
     private bool restorePistol, restoreSword, restorePick;
     private double heldAt;
     internal CottageLatch Door { get; }
@@ -78,10 +86,14 @@ internal sealed class CottageParty : IDisposable
         PistolShot = new(pistolRig, Reload.Drum);
         Appearance sword = Load("sword", finishes, out RenderResource sabre);
         Sabre = new(engine.Animation.ReadJoints(sabre));
+        Appearance shortArm = Load("flint-pistol", finishes, out RenderResource shortModel);
+        Appearance longArm = Load("flint-rifle", finishes, out RenderResource longModel);
+        flintPistol = new(engine.Animation.ReadJoints(shortModel), pistol: true);
+        flintRifle = new(engine.Animation.ReadJoints(longModel), pistol: false);
         for (int i = 0; i < 2; i++) finishes[i] = FinishRow(i, 1.43f, skinned: true);
         Appearance pick = Load("pickaxe", finishes, out RenderResource pickaxe);
         Pick = new(engine.Animation.ReadJoints(pickaxe));
-        equipment = [rifle, pistol, pick, sword];
+        equipment = [rifle, pistol, pick, shortArm, longArm, sword];
         var rifleRig = engine.Animation.ReadJoints(carbine);
         support = new(rifleRig);
         Shot = new(rifleRig);
@@ -187,10 +199,14 @@ internal sealed class CottageParty : IDisposable
             FieldStudy.Reload => FieldItem.Pistol,
             FieldStudy.Sword => FieldItem.Sword,
             FieldStudy.Pickaxe => FieldItem.Pickaxe,
+            FieldStudy.FlintPistol => FieldItem.FlintPistol,
+            FieldStudy.FlintRifle => FieldItem.FlintRifle,
             _ => FieldItem.Carbine
         });
         Reload.Reset();
         PistolShot.Reset();
+        flintPistol.Reset();
+        flintRifle.Reset();
         Shot.Reset();
         Effects.Reset();
         Bayonet.Reset();
@@ -206,7 +222,7 @@ internal sealed class CottageParty : IDisposable
         {
             Vector3 at = country.SpawnFeetAt(country.CottageSite) + new Vector3(0, .45f, 4.45f);
             player.Place(at, 180, crouched: false);
-            player.LookAt(Door.Handle + (study == FieldStudy.Reload
+            player.LookAt(Door.Handle + (study is FieldStudy.Reload or FieldStudy.FlintPistol
                 ? new Vector3(-3.65f, .15f, 0) : new Vector3(-11.75f, .52f, 0)));
         }
         else
@@ -225,6 +241,7 @@ internal sealed class CottageParty : IDisposable
     {
         Shot.Step(delta);
         PistolShot.Step(delta);
+        Flint?.Step(delta);
         Bayonet.Step(delta);
         Melee.Step(delta);
         Sabre.Step(delta);
@@ -309,6 +326,7 @@ internal sealed class CottageParty : IDisposable
         bool primary = keys.Pressed(PointerButton.Primary) || keys.Pressed(KeyboardControl.KeyU);
         bool melee = keys.Pressed(PointerButton.Middle) || keys.Pressed(KeyboardControl.Enter);
         if (primary && kit.CanReload && !Busy && portrait < 0) PistolShot.Begin();
+        if (primary && kit.CanFireFlintlock && !Busy && portrait < 0) Flint!.Begin();
         if (!kit.CanSwing) Sabre.ClearQueue();
         else if (portrait < 0 && (primary || melee)) Sabre.Begin(thrust: melee);
         if (kit.CanPick && portrait < 0)
@@ -325,6 +343,7 @@ internal sealed class CottageParty : IDisposable
         Transform carry = kit.Pose(Busy ? 0 : delta, Paused ? heldAt : seconds, player.Moving, aiming && !Busy, Bayonet.Mounted);
         Transform hold = Shot.Active ? Shot.Hold(carry, kit.ThumbRoll) : carry;
         if (PistolShot.Active) hold = PistolShot.Hold(carry, kit.ThumbRoll);
+        if (Flint is { Active: true } firing) hold = firing.Hold(carry, kit.ThumbRoll);
         if (Bayonet.Active) hold = Bayonet.Hold(carry);
         if (Melee.Active) hold = Melee.Hold(carry);
         if (Sabre.Active) hold = Sabre.Hold(carry);
@@ -345,13 +364,24 @@ internal sealed class CottageParty : IDisposable
         hands ??= engine.Animation.CreateInstance(new(equipment[0], facts[cast.Length].ObjectId));
         if (Shot.Discharge)
         {
-            Effects.Fire(hands, carry, eyes, player, seconds, pistol: false);
+            Effects.Fire(hands, carry, eyes, player, seconds, FieldItem.Carbine);
             Shot.Presented();
         }
         if (kit.Showing == FieldItem.Carbine)
         {
             var pose = support.Pose(hold, kit.ThumbRoll, Door, eyes, player.Forward, player.ViewFov, Shot);
             if (!pose.IsEmpty) engine.Animation.SetPose(new(hands, default, pose));
+        }
+        if (Flint is { } flint)
+        {
+            int slot = (int)kit.Showing;
+            ref var grip = ref (flint.Pistol ? ref flintGrip : ref flintStock);
+            grip ??= engine.Animation.CreateInstance(new(equipment[slot], facts[cast.Length + slot].ObjectId));
+            engine.Animation.SetPose(new(grip, default, flint.Pose(hold, kit.ThumbRoll)));
+            if (flint.Sparks || flint.PanFlash)
+                Effects.Pan(grip, carry, eyes, player, seconds, flint);
+            if (flint.Discharge) Effects.Fire(grip, carry, eyes, player, seconds, kit.Showing);
+            flint.Presented();
         }
         if (Sabre.Active || restoreSword)
         {
@@ -373,7 +403,7 @@ internal sealed class CottageParty : IDisposable
             pistolGrip ??= engine.Animation.CreateInstance(new(equipment[pistol], facts[cast.Length + pistol].ObjectId));
             if (PistolShot.Discharge)
             {
-                Effects.Fire(pistolGrip, carry, eyes, player, seconds, pistol: true);
+                Effects.Fire(pistolGrip, carry, eyes, player, seconds, FieldItem.Pistol);
                 PistolShot.Presented();
             }
             if (PistolShot.Active)
@@ -423,6 +453,8 @@ internal sealed class CottageParty : IDisposable
         foreach (Sitter person in cast) person.Pose?.Dispose();
         hands?.Dispose();
         pistolGrip?.Dispose();
+        flintGrip?.Dispose();
+        flintStock?.Dispose();
         loadHand?.Dispose();
         swordArm?.Dispose();
         pickArms?.Dispose();

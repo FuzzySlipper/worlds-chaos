@@ -3,8 +3,8 @@ using Rusty.Engine;
 
 namespace Chaos.Field;
 
-/// <summary>Matches the four first-person looks in CottageParty, in cycling order.</summary>
-internal enum FieldItem { Carbine, Pistol, Pickaxe, Sword }
+/// <summary>Matches the first-person looks in CottageParty, in cycling order.</summary>
+internal enum FieldItem { Carbine, Pistol, Pickaxe, FlintPistol, FlintRifle, Sword }
 
 /// <summary>Camera-space holds. Positions are in metres, turns in radians
 /// (pitch, yaw, roll). Each model carries its own fitted glove and cuff.</summary>
@@ -29,6 +29,13 @@ internal sealed class FieldKit(FieldItem initial = FieldItem.Carbine)
         new Poses(new(new(.194f, -.132f, -.447f), new(.104f, 1.37f, -.684f)),
             new(new(.055f, -.122f, -.332f), new(-.203f, 1.22f, -.64f)),
             new(new(.17f, -.12f, -.41f), new(-.49f, 1.01f, -.94f)), .77f),
+        // The flintlocks share a breech datum and a 25.5 mm sight line.
+        new Poses(new(new(.168f, -.081f, -.378f), new(.023f, .37f, -.105f)),
+            new(new(.092f, -.068f, -.363f), new(.133f, 1.18f, -.18f)),
+            new(new(0, -.0255f, -.465f), Vector3.Zero), .43f),
+        new Poses(new(new(.157f, -.107f, -.317f), new(.046f, .125f, -.10f)),
+            new(new(.117f, -.083f, -.374f), new(.101f, .93f, -.31f)),
+            new(new(0, -.0255f, -.362f), Vector3.Zero), .42f),
         // Carry the sabre upright, turn it broadside and raise it into a diagonal guard.
         new Poses(new(new(.207f, -.123f, -.356f), new(-.87f, .56f, -.726f)),
             new(new(.15f, -.098f, -.40f), new(-1.491f, 1.22f, -.14f)),
@@ -48,6 +55,7 @@ internal sealed class FieldKit(FieldItem initial = FieldItem.Carbine)
     internal bool CanFire => Drawn && Showing == FieldItem.Carbine;
     internal bool CanSwing => Drawn && Showing == FieldItem.Sword;
     internal bool CanPick => Drawn && Showing == FieldItem.Pickaxe;
+    internal bool CanFireFlintlock => Drawn && Showing is FieldItem.FlintPistol or FieldItem.FlintRifle;
     internal bool CanReach => CanFire && !Inspecting && inspect == 0 && aim == 0;
 
     internal void Cycle(int step)

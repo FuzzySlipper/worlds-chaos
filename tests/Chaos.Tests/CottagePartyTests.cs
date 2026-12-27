@@ -38,7 +38,7 @@ public sealed class CottagePartyTests
         FieldKit kit = new();
         kit.ToggleInspect();
         kit.Pose(1, 0, false, false);
-        foreach (FieldItem next in new[] { FieldItem.Pistol, FieldItem.Pickaxe, FieldItem.Sword, FieldItem.Carbine })
+        foreach (FieldItem next in new[] { FieldItem.Pistol, FieldItem.Pickaxe, FieldItem.FlintPistol, FieldItem.FlintRifle, FieldItem.Sword, FieldItem.Carbine })
         {
             FieldItem old = kit.Showing;
             kit.Cycle(1);
@@ -80,25 +80,26 @@ public sealed class CottagePartyTests
     }
 
     [Fact]
-    public void Carbine_and_revolver_flash_project_to_the_barrel_with_either_lens_and_hold()
+    public void Gun_flashes_project_to_the_barrel_with_either_lens_and_hold()
     {
         Vector3 eyes = new(5, 1.65f, -4);
         Vector3 forward = Vector3.Normalize(new Vector3(-.4f, .25f, .8f));
         Vector3 right = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitY));
         Vector3 up = Vector3.Cross(right, forward);
         foreach (float fov in new[] { 75f, 93f })
-        foreach (bool pistol in new[] { false, true })
+        foreach (var (item, barrelEnd) in new[] { (FieldItem.Carbine, new Vector3(0, 0, -.5642f)),
+            (FieldItem.Pistol, new Vector3(0, .0939f, -.26545f)), (FieldItem.FlintPistol, new Vector3(0, 0, -.32f)),
+            (FieldItem.FlintRifle, new Vector3(0, 0, -.79f)) })
         foreach (var (inspect, aim) in new[] { (false, false), (false, true), (true, false) })
         {
-            FieldKit kit = new(pistol ? FieldItem.Pistol : FieldItem.Carbine);
+            FieldKit kit = new(item);
             if (inspect) kit.ToggleInspect();
             Transform hold = kit.Pose(.6f, 0, false, aim);
-            var (muzzle, direction, _, _) = ShotEffects.Barrel(hold, eyes, forward, fov, pistol);
+            var (muzzle, direction, _, _) = ShotEffects.Barrel(hold, eyes, forward, fov, item);
             Assert.Equal(1, direction.Length(), .0001f);
             Vector3 offset = muzzle - eyes;
             Vector2 flash = new(Vector3.Dot(offset, right), Vector3.Dot(offset, up));
             flash /= Vector3.Dot(offset, forward) * MathF.Tan(fov * MathF.PI / 360);
-            Vector3 barrelEnd = pistol ? new(0, .0939f, -.26545f) : new(0, 0, -.5642f);
             Vector3 tip = hold.Translation + Vector3.Transform(barrelEnd, hold.Rotation);
             Vector2 barrel = new Vector2(tip.X, tip.Y) / (-tip.Z * MathF.Tan(FieldKit.VerticalFieldOfView * MathF.PI / 360));
             Assert.True(Vector2.Distance(flash, barrel) < .0001f);
@@ -113,6 +114,121 @@ public sealed class CottagePartyTests
             new ProductInputEvent { Kind = InputEventKind.Key, Keyboard = key, Edge = InputEdge.Pressed },
             new ProductInputEvent { Kind = InputEventKind.Key, Keyboard = key, Edge = InputEdge.Released }
         ]));
+    }
+
+    [Fact]
+    public void Flintlocks_scrape_then_light_the_pan_before_recoil_and_smoke()
+    {
+        using EngineTestHost host = AtCottage();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            game.Start();
+            ulong tick = 0;
+            void Press(KeyboardControl key) => UpdateStudy(game, ref tick, key);
+            foreach (bool pistol in new[] { true, false })
+            {
+                game.GoTo(pistol ? "flint-pistol" : "flint-rifle");
+                var shot = game.Flint!;
+                Assert.Equal(pistol, shot.Pistol);
+                Assert.True(shot.Duration > CarbineShot.Duration);
+                Press(KeyboardControl.KeyJ);
+                Press(KeyboardControl.KeyU);
+                Assert.True(shot.Active);
+                game.Step(default, .25f);
+                Assert.Equal(0, shot.Time);
+                for (int i = 0; i < 5; i++) Press(KeyboardControl.KeyN);
+                Assert.True(engine.PowderSmoke.Read().IsEmpty);
+                Press(KeyboardControl.KeyN);
+                var smoke = engine.PowderSmoke.Read().ToArray();
+                Assert.NotEmpty(smoke);
+                Press(KeyboardControl.KeyU);
+                Assert.Equal(smoke, engine.PowderSmoke.Read().ToArray());
+                Press(KeyboardControl.KeyJ);
+                for (int i = 0; i < 12; i++) game.Step(default, 1);
+                Press(KeyboardControl.None);
+                Assert.False(shot.Active);
+
+                // One long step must deliver every effect, in order, once.
+                shot.Begin();
+                shot.Step(.23f);
+                Assert.True(shot.Sparks && shot.PanFlash && shot.Discharge);
+                shot.Presented();
+                shot.Step(.01f);
+                Assert.False(shot.Sparks || shot.PanFlash || shot.Discharge);
+            }
+        });
+    }
+
+    [Fact]
+    public void Flintlocks_prime_with_the_flask_and_recover_the_original_grasp()
+    {
+        using EngineTestHost host = AtCottage();
+        host.Call(engine =>
+        {
+            foreach (bool pistol in new[] { true, false })
+            {
+                string path = pistol ? "atelier/flint-pistol.glb" : "atelier/flint-rifle.glb";
+                using ContentReference source = engine.Content.OpenReference(new(path));
+                using RenderResource model = engine.Animation.OpenAnimatedMeshFromContent(new(source));
+                using Appearance look = engine.Animation.CreateAnimatedMeshAppearance(new(model));
+                using AnimationInstance instance = engine.Animation.CreateInstance(new(look, 1));
+                var rig = engine.Animation.ReadJoints(model);
+                var shot = new FlintlockShot(rig, pistol);
+                int Joint(string name) => (int)AnimationJoints.IndexOf(rig.Span, name);
+                int cock = Joint("Cock"), steel = Joint("Frizzen"), flask = Joint("Priming flask");
+                int rod = Joint("Ramrod"), dust = Joint("Priming dust"), palm = Joint("Support palm");
+                foreach (var (inspect, aim) in new[] { (false, false), (true, false), (false, true) })
+                {
+                    var kit = new FieldKit(pistol ? FieldItem.FlintPistol : FieldItem.FlintRifle);
+                    if (inspect) kit.ToggleInspect();
+                    Transform ready = kit.Pose(1, 0, false, aim);
+                    Quaternion? previous = null;
+                    int priming = 0;
+                    shot.Begin();
+                    for (int frame = 0; shot.Active; frame++)
+                    {
+                        Transform hold = shot.Hold(ready, kit.ThumbRoll);
+                        var pose = shot.Pose(hold, kit.ThumbRoll);
+                        engine.Animation.SetPose(new(instance, default, pose));
+                        var joints = engine.Animation.SampleJointPose(AnimationPoseSampleRequest.OfClip(instance, "", 0, hold)).Span;
+                        if (frame == 8)
+                        {
+                            Assert.Equal(ready, hold);
+                            Assert.True((Quaternion.Conjugate(hold.Rotation) * joints[cock].World.Rotation).X < -.36f);
+                            Assert.True((Quaternion.Conjugate(hold.Rotation) * joints[steel].World.Rotation).X < -.32f);
+                        }
+                        if (pose.Length > SupportGlove.Count)
+                        {
+                            CheckArm(pose.Span[^SupportGlove.Count..], hold, planted: false);
+                            Quaternion now = joints[palm].World.Rotation;
+                            if (previous.HasValue)
+                                Assert.True(MathF.Abs(Quaternion.Dot(previous.Value, now)) > .97f,
+                                    $"Palm flipped on {path} frame {frame}, inspect={inspect}, aim={aim}");
+                            previous = now;
+                        }
+                        if (joints[dust].World.Scale.X > 0)
+                        {
+                            priming++;
+                            Assert.Equal(1, joints[flask].World.Scale.X, .001f);
+                            var lid = Quaternion.Conjugate(hold.Rotation) * joints[steel].World.Rotation;
+                            Assert.True(Vector3.Transform(Vector3.UnitY, lid).Z < -.99f, $"Lid angle {lid}, {path} {frame}");
+                            Vector3 rack = hold.Translation + Vector3.Transform(new Vector3(0, -.0218f, -.04f), hold.Rotation);
+                            Assert.True(Vector3.Distance(joints[rod].World.Translation, rack) < .0001f);
+                            var mouth = joints[flask].World.Translation;
+                            Vector3 pan = hold.Translation + Vector3.Transform(FlintlockShot.Pan, hold.Rotation);
+                            Assert.InRange(Vector3.Distance(pan, mouth), .022f, .029f);
+                        }
+                        shot.Step(1f / 60);
+                    }
+                    Assert.InRange(priming, 20, 26);
+                    Assert.Equal(ready, shot.Hold(ready, kit.ThumbRoll));
+                    var end = shot.Pose(ready, kit.ThumbRoll);
+                    Assert.Equal(Quaternion.Identity, end.Span[0].Rotation);
+                    Assert.Equal(Quaternion.Identity, end.Span[1].Rotation);
+                }
+            }
+        });
     }
 
     [Fact]

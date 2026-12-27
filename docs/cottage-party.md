@@ -11,14 +11,15 @@ The same path without the party is **8**. No Studio process is needed to play.
 | E | Greet a person, or operate the latch while carrying the carbine. Press again to withdraw. |
 | L | Go straight to the porch and reset the latch. |
 | Y | Equip the carbine by the well and clear the study's powder smoke. |
+| Shift+K / Shift+Y | Equip the flintlock pistol or rifle by the well. |
 | O | Fix or remove the sword bayonet with the carbine drawn. |
 | Middle click or Enter | Thrust with the sabre or fixed bayonet. Bash with the buttstock when the bayonet is off. |
-| Left click or U | Fire the carbine or revolver, cut with the sabre or swing the pickaxe. Hold to repeat pickaxe swings. |
+| Left click or U | Fire the drawn gun, cut with the sabre or swing the pickaxe. Hold to repeat pickaxe swings. |
 | K | Equip the revolver by the well. With the revolver drawn, reload or interrupt the reload. |
 | J / N | Pause or resume the hand and weapon animation. Advance the paused action by 1/30 second. |
-| X / Z | Cycle forward or back through the carbine, pistol, pickaxe and sword. |
+| X / Z | Cycle through the carbine, revolver, pickaxe, flintlock pistol, flintlock rifle and sabre. |
 | I | Turn the item to inspect it. Cycle while inspecting to compare details. |
-| Hold right mouse or Q | Sight the carbine or pistol, brace the pick, or raise the sabre into guard. Release to carry. |
+| Hold right mouse or Q | Sight a gun, brace the pick, or raise the sabre into guard. Release to carry. |
 | R | Stow or draw the selected item. |
 | V | Cycle golden hour, noon, mist and storm. |
 | P | Toggle the final pixel sampling and grade. The paint stays on the models. |
@@ -57,6 +58,35 @@ view. A point light catches the grass and smoke. The same pulse lights the
 carbine's painted surfaces. The denser plume belongs to `PowderSmoke` and
 drifts in the scene wind after you turn away. This open-air smoke can pass
 through walls. Resetting the study or leaving it clears the plume.
+
+## Try the flintlocks
+
+Use **Shift+K** for the pistol or **Shift+Y** for the rifle. The console
+commands are `chaos.goto flint-pistol` and `chaos.goto flint-rifle`.
+Press **I** to turn the lock into profile. Left-click or press **U** to
+fire. Hold **Q** or the right mouse button to fire through the sights.
+
+The [lock animation](../src/Chaos/Field/FlintlockShot.cs) has three cues.
+The flint scrapes the steel at 83 ms, the pan flares at 120 ms, and the
+barrel fires at 200 ms. The frizzen flips clear while the cock follows
+through. Only the last cue kicks the gun back. To study those poses,
+pause with **J**, press **U** and advance with **N**. The particles and
+lighting continue in world time.
+
+The [muzzle work](../src/Chaos/Field/MuzzleWork.cs) is shared with the
+percussion carbine. The pistol uses a single draw of its short rod and
+the rifle uses two grasps. Both turn the pan toward the player for the
+brass flask. The left hand closes the cover and draws the cock back,
+then leaves the pistol or returns to the rifle stock.
+
+| Weapon | Time from trigger pull to ready |
+| --- | ---: |
+| Percussion carbine | 7.26 s |
+| Flintlock pistol | 9.67 s |
+| Flintlock rifle | 11.30 s |
+
+These are visual studies with automatic reloads. Selecting the same
+shortcut again resets the pose and clears the smoke.
 
 ## Try the bayonet
 
@@ -254,7 +284,7 @@ On brushed metal the two texture coordinates follow the workpiece and
 vertex colours carry the amount of polish. [FieldKit](../src/Chaos/Field/FieldKit.cs)
 places each hold relative to the eye and lowers it before swapping models.
 
-The carbine, loader and pickaxe share a [left glove rig](../scripts/atelier/support-glove.mjs)
+The carbine, flintlocks, loader and pickaxe share a [left glove rig](../scripts/atelier/support-glove.mjs)
 and [wrist and finger controls](../src/Chaos/Field/SupportGlove.cs). The exporter
 builds one glove into each model. The latch uses the carbine's glove throughout
 the reach and return. Only the thumb's resting curl differs between models.
@@ -293,16 +323,19 @@ so the fingertips keep their contacts.
 ## Rebuild the art
 
 The game consumes the checked-in files in `content/atelier/`. Run these commands
-from the game root with Node 24 to replace them. The four held models build
+from the game root with Node 24 to replace them. The six held models build
 independently of Studio. Rebuild the carbine when changing the shared palette.
 The pistol command also writes `loader.glb`. After a change to the shared left
-glove, rebuild the carbine, pistol and pickaxe. A sleeve change needs all
-four held models rebuilt. The carbine, sabre and pickaxe share the articulated
-right sleeve. Rebuild all three after changing its elbow weights.
+glove, rebuild the carbine, pistol, pickaxe and flintlocks. A sleeve
+change needs all six held models rebuilt. The carbine and flintlock
+rifle share the [stock grip](../scripts/atelier/longarm.mjs).
+The [flintlock builder](../scripts/atelier/flintlocks.mjs) writes both
+`flint-pistol.glb` and `flint-rifle.glb`.
 
 ```sh
 npm ci --prefix scripts/atelier
 node scripts/atelier/carbine.mjs
+node scripts/atelier/flintlocks.mjs
 node scripts/atelier/latch.mjs
 node scripts/atelier/pistol.mjs
 node scripts/atelier/pickaxe.mjs

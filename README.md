@@ -33,7 +33,7 @@ Early playable slice on pinned Rusty Worlds (`0.1.44-dev`) and Rusty Engine rele
   crater blasting (`B`). See [docs/land-and-voxels.md](docs/land-and-voxels.md).
 - **[Cottage party](docs/cottage-party.md)** — press `9` in country mode for
   three animated figures in painted uniforms. Use `X` and `Z` to cycle through
-  the carbine, pistol, pickaxe and sword, `I` to inspect, `0` for portraits
+  the six held items, `I` to inspect, `0` for portraits
   and `8` for the empty path. Press `Y` for the carbine by the well and
   left-click or press `U` to fire. Press `O` to fix or remove the sword bayonet.
   Middle-click or press `Enter` for a bayonet thrust or a buttstock bash.
@@ -43,6 +43,8 @@ Early playable slice on pinned Rusty Worlds (`0.1.44-dev`) and Rusty Engine rele
   Press `L` for the porch and `E` to try the carbine hand on the moving latch.
   Press `K` for the revolver. Left-click or press `U` for one shot.
   Press `K` again to reload or interrupt the reload.
+  Use `Shift+K` for the flintlock pistol and `Shift+Y` for the flintlock rifle.
+  Fire in inspect view to see the sparks and pan flare before recoil.
   From the revolver, press `X` for the pickaxe. Left-click for a two-handed
   swing or hold to repeat.
 - **Redgate & Northbank town slice (`town` mode, toggle with `F2` or `chaos.mode town`):**

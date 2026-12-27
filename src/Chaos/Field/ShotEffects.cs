@@ -15,8 +15,9 @@ internal sealed class ShotEffects : IDisposable
     private Vector3 lamp;
     private double litUntil;
     private ulong seed;
-    private bool revolver;
-    private float FlashSeconds => revolver ? .073f : .105f;
+    private FieldItem weapon;
+    private bool panLight;
+    private float FlashSeconds => panLight ? .107f : weapon == FieldItem.Pistol ? .073f : .105f;
 
     internal ShotEffects(IEngineContext engine)
     {
@@ -28,32 +29,81 @@ internal sealed class ShotEffects : IDisposable
     // Fire from the unrecoiled pose. Convert the model lens to the world
     // lens before letting smoke and sparks travel independently of the gun.
     internal static (Vector3 At, Vector3 Direction, Vector3 Vent, Vector3 Across) Barrel(Transform hold, Vector3 eyes,
-        Vector3 forward, float fov, bool pistol)
+        Vector3 forward, float fov, FieldItem item)
     {
         Vector3 right = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitY));
         Vector3 up = Vector3.Cross(right, forward);
         float lens = MathF.Tan(fov * MathF.PI / 360) / MathF.Tan(VerticalFieldOfView * MathF.PI / 360);
         Vector3 World(Vector3 p) => (right * p.X + up * p.Y) * lens - forward * p.Z;
         Vector3 Point(Vector3 local) => eyes + World(hold.Translation + Vector3.Transform(local, hold.Rotation));
-        return (Point(pistol ? RevolverShot.Muzzle : CarbineShot.Muzzle),
+        var (muzzle, vent) = item switch
+        {
+            FieldItem.FlintPistol => (FlintlockShot.PistolMuzzle, FlintlockShot.Pan),
+            FieldItem.FlintRifle => (FlintlockShot.RifleMuzzle, FlintlockShot.Pan),
+            FieldItem.Pistol => (RevolverShot.Muzzle, RevolverShot.Gap),
+            _ => (CarbineShot.Muzzle, CarbineShot.PinTop)
+        };
+        return (Point(muzzle),
             Vector3.Normalize(World(Vector3.Transform(-Vector3.UnitZ, hold.Rotation))),
-            Point(pistol ? RevolverShot.Gap : CarbineShot.PinTop),
+            Point(vent),
             World(Vector3.Transform(Vector3.UnitX, hold.Rotation)));
     }
 
-    internal void Fire(AnimationInstance gun, Transform carry, Vector3 eyes, PlayerBody player, double seconds, bool pistol)
+    internal void Pan(AnimationInstance gun, Transform carry, Vector3 eyes, PlayerBody player, double seconds, FlintlockShot shot)
+    {
+        weapon = shot.Pistol ? FieldItem.FlintPistol : FieldItem.FlintRifle;
+        var (_, forward, vent, across) = Barrel(carry, eyes, player.Forward, player.ViewFov, weapon);
+        Vector3 up = Vector3.Normalize(Vector3.Cross(across, forward));
+        Vector3 fan = Vector3.Normalize(up - .94f * across - .35f * forward);
+        if (shot.Sparks)
+        {
+            var shower = ParticleEffects.MuzzleSparks(vent + .034f * up, fan, ++seed, .139f, 33);
+            engine.Presentation.EmitParticles(shower with
+            {
+                SignalId = "flintlock.shower", LifetimeMinSeconds = .055f, LifetimeMaxSeconds = .225f,
+                Motion = shower.Motion with { ConeDegrees = 43, ConeSpeedMin = .56f, ConeSpeedMax = 2.6f, StretchSeconds = .011f }
+            });
+        }
+        if (!shot.PanFlash) return;
+        var flare = ParticleEffects.MuzzleFlash(vent + .019f * fan, fan, ++seed, .116f);
+        engine.Presentation.EmitParticles(flare with
+        {
+            SignalId = "flintlock.pan", BurstCount = 9, MaxParticles = 9,
+            ColorCurve = new PresentationParticleColorKey[]
+            {
+                new(0, new(15, 6, .76f, 1)), new(.47f, new(9, 1.58f, .14f, .84f)), new(1, new(4, .28f, .02f, 0))
+            },
+            LifetimeMinSeconds = .044f, LifetimeMaxSeconds = .092f,
+            Motion = flare.Motion with { ConeDegrees = 38, ConeSpeedMin = .36f, ConeSpeedMax = 1.6f }
+        });
+        var curl = ParticleEffects.Impact(vent, fan, ++seed, .083f, new(.65f, .62f, .57f, .34f));
+        engine.Presentation.EmitParticles(curl with
+        {
+            SignalId = "flintlock.curl", BurstCount = 12, MaxParticles = 12,
+            LifetimeMinSeconds = .32f, LifetimeMaxSeconds = .78f, Acceleration = new(0, .8f, 0),
+            Motion = curl.Motion with { ConeDegrees = 42, ConeSpeedMin = .26f, ConeSpeedMax = 1.15f, Drag = 3, Wind = .24f }
+        });
+        litGun = gun;
+        panLight = true;
+        lamp = vent + fan * .054f;
+        litUntil = seconds + FlashSeconds;
+    }
+
+    internal void Fire(AnimationInstance gun, Transform carry, Vector3 eyes, PlayerBody player, double seconds, FieldItem item)
     {
         if (litGun is not null) Illuminate(litGun, 0);
         litGun = gun;
-        revolver = pistol;
-        var (muzzle, direction, vent, across) = Barrel(carry, eyes, player.Forward, player.ViewFov, pistol);
-        engine.PowderSmoke.Fire(muzzle, direction, pistol ? 1.15f : 6, MathF.Max(0, muzzle.Y - player.Feet.Y));
+        panLight = false;
+        weapon = item;
+        var (muzzle, direction, vent, across) = Barrel(carry, eyes, player.Forward, player.ViewFov, item);
+        float plume = item switch { FieldItem.Pistol => 1.15f, FieldItem.FlintPistol => 2.7f, FieldItem.FlintRifle => 7.2f, _ => 6 };
+        engine.PowderSmoke.Fire(muzzle, direction, plume, MathF.Max(0, muzzle.Y - player.Feet.Y));
         Burst(muzzle, direction);
-        if (pistol) CylinderGap(vent, across);
-        else CapFlash(vent, player.Forward);
+        if (item == FieldItem.Pistol) CylinderGap(vent, across);
+        else if (item == FieldItem.Carbine) CapFlash(vent, player.Forward);
         // Light the near lip of the revolver. A light inside the new
         // powder cloud washes out the sparks on closely spaced shots.
-        lamp = muzzle + direction * (pistol ? -.063f : .16f);
+        lamp = muzzle + direction * (item is FieldItem.Pistol or FieldItem.FlintPistol ? -.063f : .16f);
         litUntil = seconds + FlashSeconds;
     }
 
@@ -61,7 +111,12 @@ internal sealed class ShotEffects : IDisposable
     {
         if (litGun is null) return;
         float fade = Math.Clamp((float)(litUntil - seconds) / FlashSeconds, 0, 1);
-        Vector3 local = revolver ? RevolverShot.Gap : CarbineShot.PinTop - .004f * Vector3.UnitY;
+        Vector3 local = weapon switch
+        {
+            FieldItem.Pistol => RevolverShot.Gap,
+            FieldItem.FlintPistol or FieldItem.FlintRifle => FlintlockShot.Pan,
+            _ => CarbineShot.PinTop - .004f * Vector3.UnitY
+        };
         Illuminate(litGun, fade * fade, hold.Translation + Vector3.Transform(local, hold.Rotation));
         if (fade == 0) litGun = null;
     }
@@ -115,7 +170,9 @@ internal sealed class ShotEffects : IDisposable
     // the eye. Keep the hot core short so the grains show at its edges.
     private void Burst(Vector3 at, Vector3 direction)
     {
-        var fire = ParticleEffects.MuzzleFlash(at, direction, ++seed, revolver ? .133f : .28f);
+        bool revolver = weapon == FieldItem.Pistol;
+        float size = weapon switch { FieldItem.Pistol => .133f, FieldItem.FlintPistol => .2f, FieldItem.FlintRifle => .32f, _ => .28f };
+        var fire = ParticleEffects.MuzzleFlash(at, direction, ++seed, size);
         engine.Presentation.EmitParticles(fire with
         {
             ColorCurve = new PresentationParticleColorKey[]
@@ -142,9 +199,12 @@ internal sealed class ShotEffects : IDisposable
         });
     }
 
-    private LightRequest Flash(float brightness) =>
-        new(5003, false, 0, new LightDescriptor(LightKind.Point, new(1, .48f, .14f), (revolver ? .75f : 17) * brightness,
+    private LightRequest Flash(float brightness)
+    {
+        float power = panLight ? 2.5f : weapon switch { FieldItem.Pistol => .75f, FieldItem.FlintPistol => 3f, _ => 17 };
+        return new(5003, false, 0, new LightDescriptor(LightKind.Point, new(1, .48f, .14f), power * brightness,
             brightness > 0, lamp, Vector3.UnitY, true, 8, 2, 0, 0, LightShadowIntent.Disabled));
+    }
 
     internal void Shift(Vector3 delta)
     {
