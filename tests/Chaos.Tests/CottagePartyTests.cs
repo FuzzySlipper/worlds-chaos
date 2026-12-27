@@ -103,6 +103,15 @@ public sealed class CottagePartyTests
         }
     }
 
+    private static void UpdateStudy(ChaosProduct game, ref ulong tick, KeyboardControl key)
+    {
+        var facts = new ProductUpdateFacts(ProductLifecycleState.Running, 1, 1, 0, tick++, 60, 1, 1, 1.0 / 60);
+        game.Update(new ProductUpdate(facts, key == KeyboardControl.None ? [] : [
+            new ProductInputEvent { Kind = InputEventKind.Key, Keyboard = key, Edge = InputEdge.Pressed },
+            new ProductInputEvent { Kind = InputEventKind.Key, Keyboard = key, Edge = InputEdge.Released }
+        ]));
+    }
+
     [Fact]
     public void Carbine_strikes_the_pin_once_recoils_and_restores_the_aiming_hand()
     {
@@ -112,14 +121,7 @@ public sealed class CottagePartyTests
             using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
             game.Start();
             ulong tick = 0;
-            void Update(KeyboardControl key = KeyboardControl.None)
-            {
-                var facts = new ProductUpdateFacts(ProductLifecycleState.Running, 1, 1, 0, tick++, 60, 1, 1, 1.0 / 60);
-                game.Update(new ProductUpdate(facts, key == KeyboardControl.None ? [] : [
-                    new ProductInputEvent { Kind = InputEventKind.Key, Keyboard = key, Edge = InputEdge.Pressed },
-                    new ProductInputEvent { Kind = InputEventKind.Key, Keyboard = key, Edge = InputEdge.Released }
-                ]));
-            }
+            void Update(KeyboardControl key = KeyboardControl.None) => UpdateStudy(game, ref tick, key);
 
             Update(KeyboardControl.KeyY);
             CarbineShot shot = game.Shot!;
@@ -187,6 +189,125 @@ public sealed class CottagePartyTests
     }
 
     [Fact]
+    public void Carbine_bayonet_waits_for_free_hands_and_stays_fixed_through_swaps_and_firing()
+    {
+        using EngineTestHost host = AtCottage();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            game.Start();
+            ulong tick = 0;
+            void Update(KeyboardControl key = KeyboardControl.None) => UpdateStudy(game, ref tick, key);
+            void Run(int steps)
+            {
+                for (int i = 0; i < steps; i++) game.Step(default, 1f / 60);
+                tick += (ulong)steps;
+                Update();
+            }
+
+            Update(KeyboardControl.KeyL);
+            Update(KeyboardControl.KeyE);
+            Update(KeyboardControl.KeyO);
+            CarbineBayonet blade = game.Bayonet!;
+            Assert.True(game.Latch!.Active);
+            Assert.False(blade.Active);
+
+            Update(KeyboardControl.KeyY);
+            Update(KeyboardControl.KeyJ);
+            Update(KeyboardControl.KeyO);
+            Run(160);
+            Assert.True(blade.Active && !blade.Mounted);
+            Update(KeyboardControl.KeyU);
+            Assert.False(game.Shot!.Active);
+            Update(KeyboardControl.KeyJ);
+            Run(160);
+            Assert.True(blade.Mounted && !blade.Active);
+            Update(KeyboardControl.KeyX);
+            for (int i = 0; i < 40; i++) Update();
+            Update(KeyboardControl.KeyO);
+            Assert.False(blade.Active);
+            Update(KeyboardControl.KeyZ);
+            for (int i = 0; i < 40; i++) Update();
+            Update(KeyboardControl.KeyU);
+            Update(KeyboardControl.KeyO);
+            Assert.True(game.Shot.Active && !blade.Active);
+            Run(440);
+            Assert.True(blade.Mounted && !game.Shot.Active);
+            Update(KeyboardControl.KeyO);
+            Assert.True(blade.Active);
+            Run(140);
+            Assert.False(blade.Mounted || blade.Active);
+        });
+    }
+
+    [Fact]
+    public void Carbine_bayonet_follows_the_glove_then_the_barrel_in_both_directions()
+    {
+        using EngineTestHost host = AtCottage();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            using ContentReference source = engine.Content.OpenReference(new("atelier/carbine.glb"));
+            using RenderResource model = engine.Animation.OpenAnimatedMeshFromContent(new(source));
+            using Appearance appearance = engine.Animation.CreateAnimatedMeshAppearance(new(model));
+            using AnimationInstance instance = engine.Animation.CreateInstance(new(appearance, 1));
+            var rig = engine.Animation.ReadJoints(model);
+            int Joint(string name) => (int)AnimationJoints.IndexOf(rig.Span, name);
+            int blade = Joint("Sword bayonet"), catchStud = Joint("Bayonet catch"), palm = Joint("Support palm");
+            var hand = new SupportHand(rig);
+            var door = new CottageLatch(game.Country);
+            var bayonet = hand.Bayonet;
+            foreach (var (inspect, aim) in new[] { (false, false), (false, true), (true, false) })
+            {
+                var kit = new FieldKit();
+                if (inspect) kit.ToggleInspect();
+                Transform Carry() => kit.Pose(1, 0, false, aim, bayonet.Mounted);
+                Transform start = Carry();
+                foreach (bool fixing in new[] { true, false })
+                {
+                    Quaternion previous = Carry().Rotation;
+                    bool carried = false, pressed = false;
+                    bayonet.Begin();
+                    for (int frame = 0; bayonet.Active; frame++)
+                    {
+                        Transform hold = bayonet.Hold(Carry());
+                        var pose = hand.Pose(hold, kit.ThumbRoll, door, Vector3.Zero, -Vector3.UnitZ, 75);
+                        CheckArm(pose.Span[^SupportGlove.Count..], hold, bayonet.Reach == 1);
+                        engine.Animation.SetPose(new(instance, default, pose));
+                        var joints = engine.Animation.SampleJointPose(AnimationPoseSampleRequest.OfClip(instance, "", 0, hold)).Span;
+                        var glove = joints[palm].World;
+                        var hilt = joints[blade].World;
+                        Assert.True(MathF.Abs(Quaternion.Dot(previous, glove.Rotation)) > .98f,
+                            $"Palm snapped on frame {frame} (fixing={fixing}, inspect={inspect}, aim={aim})");
+                        previous = glove.Rotation;
+                        if (bayonet.Mounted)
+                        {
+                            // Ring centre, measured from the hilt in bayonet.mjs.
+                            Vector3 ring = hilt.Translation + Vector3.Transform(new Vector3(-.052f, 0, -.0724f), hilt.Rotation);
+                            Vector3 barrel = hold.Translation + Vector3.Transform(new Vector3(0, 0, -.5569f), hold.Rotation);
+                            Assert.True(Vector3.Distance(ring, barrel) < .0001f);
+                        }
+                        else if (hilt.Scale.X > 0 && bayonet.Reach == 1)
+                        {
+                            carried = true;
+                            Assert.True(Vector3.Distance(glove.Translation, hilt.Translation) < .0001f);
+                        }
+                        Vector3 stud = Vector3.Transform(joints[catchStud].World.Translation - hilt.Translation, Quaternion.Conjugate(hilt.Rotation));
+                        if (stud.Y < -.004f) pressed = true;
+                        bayonet.Step(1f / 60);
+                    }
+                    Assert.True(carried && pressed);
+                    Assert.Equal(fixing, bayonet.Mounted);
+                    if (aim) Assert.Equal(start, Carry());
+                    var rest = hand.Pose(Carry(), kit.ThumbRoll, door, Vector3.Zero, -Vector3.UnitZ, 75);
+                    Assert.Equal(JointOverride.LocalScale((uint)blade, fixing ? 1 : 0), rest.Span[1]);
+                }
+                Assert.Equal(start, Carry());
+            }
+        });
+    }
+
+    [Fact]
     public void Carbine_reload_moves_the_props_with_the_left_hand_and_returns_to_the_stock()
     {
         using EngineTestHost host = AtCottage();
@@ -243,13 +364,19 @@ public sealed class CottagePartyTests
 
             // Follow the palm through the grip changes and back under the stock.
             // In particular, a half turn can otherwise flip the interpolation arc.
+            foreach (bool mounted in new[] { false, true })
             foreach (var (inspect, aim) in new[] { (false, false), (false, true), (true, false) })
             {
                 var kit = new FieldKit();
                 if (inspect) kit.ToggleInspect();
-                carry = kit.Pose(1, 0, false, aim);
+                if (mounted && !hand.Bayonet.Mounted)
+                {
+                    hand.Bayonet.Begin();
+                    hand.Bayonet.Step(CarbineBayonet.Duration);
+                }
+                carry = kit.Pose(1, 0, false, aim, mounted);
                 Quaternion previous = carry.Rotation;
-                shot.Begin();
+                shot.Begin(mounted);
                 for (int frame = 0; shot.Active; frame++)
                 {
                     Transform hold = shot.Hold(carry, kit.ThumbRoll);
@@ -436,7 +563,7 @@ public sealed class CottagePartyTests
                     var pose = hand.Pose(hold, 0, door, eye, look, fov);
                     if (door.Active)
                     {
-                        CheckArm(pose.Span[1..], hold, frame is >= 53 and <= 92);
+                        CheckArm(pose.Span[^SupportGlove.Count..], hold, frame is >= 53 and <= 92);
                         CheckGrip(hold, pose, frame);
                     }
                     if (frame == 24)
@@ -454,7 +581,8 @@ public sealed class CottagePartyTests
                         Assert.True(Vector2.Distance(handle, glove) < .001f);
                     }
                     if (frame == (int)MathF.Ceiling(CottageLatch.Regrip * 60))
-                        Assert.Equal(shootingThumb, Assert.Single(pose.ToArray()).Joint);
+                        Assert.Equal(new[] { shootingThumb, AnimationJoints.IndexOf(rig.Span, "Sword bayonet") },
+                            pose.ToArray().Select(j => j.Joint));
                     door.Step(1f / 60, door.Approach);
                 }
                 Assert.False(door.Active);

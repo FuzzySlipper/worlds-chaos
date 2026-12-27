@@ -169,6 +169,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     internal CottageLatch? Latch => party?.Door;
     internal RevolverReload? Reload => party?.Reload;
     internal CarbineShot? Shot => party?.Shot;
+    internal CarbineBayonet? Bayonet => party?.Bayonet;
 
     public void Start()
     {
@@ -770,7 +771,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     {
         autosave.NotWhile("a jump or a fall", () => player is not null && player.InTheAir && !flying);
         autosave.NotWhile("ground that is loading", () => mode == ChaosMode.Town && world?.Crossings.HoldsWorld == true);
-        autosave.NotWhile("a cottage action", () => party is { } p && (p.Door.Active || p.Reload.Active || p.Shot.Active));
+        autosave.NotWhile("a cottage action", () => party?.Busy == true);
     }
 
     private void CaptureCurrentMode()
@@ -1058,12 +1059,13 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (party is not null)
         {
             bool porch = party.Door.Active || Vector3.Distance(player.Feet, party.Door.Approach) < 2;
+            string blade = party.Bayonet.Mounted ? "O remove bayonet" : "O fix bayonet";
             string help = !party.Help ? "" : (party.Selected == FieldItem.Pistol || party.Reload.Active)
                 ? $"Revolver   ·   K reload / cancel   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips   ·   L porch"
                 : porch
-                ? $"{party.Selected}   ·   {(party.CarryingCarbine ? "E latch / cancel   ·   L reset" : "L equip carbine and reset")}   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   H tips   ·   9 path"
+                ? $"{party.Selected}   ·   {(party.CarryingCarbine ? $"E latch / cancel   ·   {blade}   ·   L reset" : "L equip carbine and reset")}   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   H tips   ·   9 path"
                 : party.Selected == FieldItem.Carbine
-                ? $"Carbine   ·   LMB / U fire   ·   RMB / Q aim   ·   Y reset   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   0 portraits   ·   E greet   ·   L porch   ·   H tips"
+                ? $"Carbine   ·   LMB / U fire   ·   RMB / Q aim   ·   {blade}   ·   Y reset   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   0 portraits   ·   E greet   ·   L porch   ·   H tips"
                 : $"{party.Selected}   ·   Z / X cycle   ·   I inspect   ·   RMB ready   ·   R stow   ·   0 portraits   ·   E greet   ·   K revolver   ·   L porch   ·   V weather   ·   H tips   ·   8 leave";
             if (lastCountryHud.Header == "party" && lastCountryHud.Notice == help && lastCountryHud.Saving == saves.Sign) return;
             lastCountryHud = ("party", "", "", help, saves.Sign);

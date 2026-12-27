@@ -24,6 +24,8 @@ internal sealed class CottageParty : IDisposable
     private AnimationInstance? hands, pistolGrip, loadHand;
     internal RevolverReload Reload { get; }
     internal CarbineShot Shot { get; }
+    internal CarbineBayonet Bayonet => support.Bayonet;
+    internal bool Busy => Door.Active || Reload.Active || Shot.Active || Bayonet.Active;
     private bool restorePistol;
     private double heldAt;
     internal CottageLatch Door { get; }
@@ -172,6 +174,7 @@ internal sealed class CottageParty : IDisposable
         kit = new(study == FieldStudy.Reload ? FieldItem.Pistol : FieldItem.Carbine);
         Reload.Reset();
         Shot.Reset(hands);
+        Bayonet.Reset();
         portrait = -1;
         Paused = false;
         player.PortraitFov = null;
@@ -199,6 +202,7 @@ internal sealed class CottageParty : IDisposable
     private void Advance(float delta, Vector3 feet)
     {
         Shot.Step(delta);
+        Bayonet.Step(delta);
         Reload.Step(delta);
         Door.Step(delta, feet);
         obstacles[cast.Length] = Door.DoorObstacle();
@@ -224,7 +228,7 @@ internal sealed class CottageParty : IDisposable
         if (keys.Pressed(KeyboardControl.KeyI) || keys.Pressed(KeyboardControl.KeyR) || keys.Pressed(KeyboardControl.KeyX)
             || keys.Pressed(KeyboardControl.KeyZ) || aiming || player.Moving || keys.Pressed(KeyboardControl.KeyF))
             portrait = -1;
-        if (!Door.Active && !Reload.Active && !Shot.Active && keys.Pressed(KeyboardControl.Digit0))
+        if (!Busy && keys.Pressed(KeyboardControl.Digit0))
         {
             portrait = portrait == cast.Length - 1 ? -1 : portrait + 1;
             Vector3 target = portrait < 0 ? Centre : facts[portrait].Transform.Translation + Vector3.UnitY * (cast[portrait].EyeHeight - .07f);
@@ -263,7 +267,7 @@ internal sealed class CottageParty : IDisposable
             if (reload || !kit.CanReload || keys.Pressed(KeyboardControl.KeyI) || aiming)
                 Reload.Cancel();
         }
-        else if (reload && kit.CanReload && !aiming && portrait < 0)
+        else if (reload && !Busy && kit.CanReload && !aiming && portrait < 0)
             Reload.Begin();
 
         bool use = keys.Pressed(KeyboardControl.KeyE);
@@ -273,16 +277,19 @@ internal sealed class CottageParty : IDisposable
         {
             if (use || !ready || !Door.InReach(eyes, player.Forward, following: true)) Door.Cancel();
         }
-        else if (use && !Shot.Active && !(ready && Door.Begin(eyes, player.Forward)))
+        else if (use && !Busy && !(ready && Door.Begin(eyes, player.Forward)))
             greet = Greet(eyes, player.Forward);
 
-        bool fire = keys.Pressed(PointerButton.Primary) || keys.Pressed(KeyboardControl.KeyU);
-        if (fire && kit.CanFire && !Door.Active && !Reload.Active && portrait < 0) Shot.Begin();
+        if (kit.CanFire && !Busy && portrait < 0)
+        {
+            if (keys.Pressed(KeyboardControl.KeyO)) Bayonet.Begin();
+            else if (keys.Pressed(PointerButton.Primary) || keys.Pressed(KeyboardControl.KeyU)) Shot.Begin(Bayonet.Mounted);
+        }
 
         // Keep both hands on their current contacts until the action finishes.
-        bool busy = Door.Active || Reload.Active || Shot.Active;
-        Transform carry = kit.Pose(busy ? 0 : delta, Paused ? heldAt : seconds, player.Moving, aiming && !busy);
+        Transform carry = kit.Pose(Busy ? 0 : delta, Paused ? heldAt : seconds, player.Moving, aiming && !Busy, Bayonet.Mounted);
         Transform hold = Shot.Active ? Shot.Hold(carry, kit.ThumbRoll) : carry;
+        if (Bayonet.Active) hold = Bayonet.Hold(carry);
         if (Door.Active) hold = SupportHand.Lower(hold, Door);
         if (Reload.Active) hold = Reload.Hold(hold);
 

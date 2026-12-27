@@ -11,6 +11,7 @@ internal sealed class CarbineReload
 {
     internal const float Ready = 7.26f;
     internal const int Parts = 3;
+    private const float BayonetCant = 1.21f;
     private static readonly Vector3 Stowed = new(0, -.021f, -.058f);
     private static readonly Vector3 Pocket = new(-.068f, -.338f, -.333f);
     private static readonly Quaternion Fetch = Quaternion.CreateFromYawPitchRoll(.88f, .86f, .04f);
@@ -36,7 +37,7 @@ internal sealed class CarbineReload
         .459f - .245f * Smooth(2.51f, 2.76f, t) + .245f * Smooth(3.54f, 3.76f, t)
         - .245f * Smooth(4.61f, 4.79f, t) + .245f * Smooth(5.36f, 5.59f, t);
 
-    internal static Transform Hold(Transform carry, float t)
+    internal static Transform Hold(Transform carry, float t, bool bayonet)
     {
         // Let the butt drop out of frame. Compose this part around the
         // muzzle so that the small movements also travel through the stock.
@@ -47,8 +48,10 @@ internal sealed class CarbineReload
             - Smooth(4.91f, 5.11f, t) + Smooth(5.11f, 5.38f, t);
         float seat = Smooth(3.92f, 4.05f, t) - Smooth(4.05f, 4.19f, t)
             + Smooth(4.23f, 4.32f, t) - Smooth(4.32f, 4.46f, t);
+        // Roll the blade to the right of the ramrod while the muzzle is up.
+        float cant = bayonet ? BayonetCant : 0;
         Quaternion upright = Quaternion.CreateFromYawPitchRoll(1.1f + .09f * effort, 1.405f + .082f * work,
-            -.28f - .13f * effort + .042f * seat + .095f * switchGrip);
+            cant - .28f - .13f * effort + .042f * seat + .095f * switchGrip);
         Vector3 tip = new(.041f - .023f * work - .014f * effort + .015f * switchGrip,
             -.056f - .067f * work - .02f * effort - .014f * seat, -.41f + .02f * work + .008f * effort);
         Vector3 at = tip - Vector3.Transform(Muzzle, upright);
@@ -68,7 +71,7 @@ internal sealed class CarbineReload
 
     internal static float Release(float t) => Smooth(.34f, .82f, t) * (1 - Smooth(6.68f, 7.16f, t));
 
-    internal void Pose(Span<JointOverride> joints, SupportGlove glove, Transform hold, float t)
+    internal void Pose(Span<JointOverride> joints, SupportGlove glove, Transform hold, float t, bool bayonet)
     {
         Quaternion inverse = Quaternion.Conjugate(hold.Rotation);
         Vector3 Model(Vector3 p) => Vector3.Transform(p - hold.Translation, inverse);
@@ -79,7 +82,10 @@ internal sealed class CarbineReload
         // it into line. Let the roll slip out of the fingers as it seats.
         float bring = Smooth(.99f, 1.61f, t);
         float feed = Smooth(1.62f, 1.98f, t);
-        Quaternion paperTurn = Quaternion.Slerp(low, Quaternion.Identity, Smooth(1.22f, 1.6f, t));
+        // The round cartridge and rod can turn inside the hand. Keep the
+        // original wrist angle when the right hand cants the stock.
+        Quaternion upright = bayonet ? Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -BayonetCant) : Quaternion.Identity;
+        Quaternion paperTurn = Quaternion.Slerp(low, upright, Smooth(1.22f, 1.6f, t));
         Vector3 roll = Vector3.Lerp(pocket, Muzzle + Vector3.UnitZ * (.089f * feed - .037f * (1 - feed)), bring);
         roll += Vector3.Transform(new Vector3(-.124f, .076f, .035f), inverse) * MathF.Sin(MathF.PI * bring);
         joints[0] = t is >= .8f and < 2f

@@ -11,6 +11,7 @@ The same path without the party is **8**. No Studio process is needed to play.
 | E | Greet a person, or operate the latch while carrying the carbine. Press again to withdraw. |
 | L | Go straight to the porch and reset the latch. |
 | Y | Equip the carbine by the well and clear the study's powder smoke. |
+| O | Fix or remove the sword bayonet with the carbine drawn. |
 | Left click or U | Fire the drawn carbine once and start its automatic reload. |
 | K | Equip the revolver by the well. With the revolver drawn, reload or interrupt the reload. |
 | J / N | Pause or resume the hand and weapon animation. Advance the paused action by 1/30 second. |
@@ -55,6 +56,21 @@ view. A point light catches the grass and smoke. The same pulse lights the
 carbine's painted surfaces. The denser plume belongs to `PowderSmoke` and
 drifts in the scene wind after you turn away. This open-air smoke can pass
 through walls. Resetting the study or leaving it clears the plume.
+
+## Try the bayonet
+
+Press **Y**, then **O**. The left hand lets go of the stock and draws
+the bayonet from below the frame. The right hand rolls the carbine to
+bring the side bar within reach. The ring slips over the muzzle and the
+catch seats on the bar. Press **I** to see the curved blade in profile.
+Press **O** again to release the catch and return the blade to the belt.
+Use **J** to pause either action and **N** to step through it.
+
+The [bayonet](../src/Chaos/Field/CarbineBayonet.cs) stays on the carbine
+when you stow it or switch equipment during the visit. Try aiming with
+**Q** and firing with **U**. The sights stay aligned and the right hand
+turns the stock to keep the blade clear of the ramrod during the reload.
+This study covers handling only. There is no melee attack.
 
 ## Try the revolver
 
@@ -106,8 +122,8 @@ leave the stock, press **L**, **J**, **E**, then tap **N**.
 directly. The closed grasp is the model's rest pose. Each finger opens in
 three places as the wrist clears the stock. The palm follows the wooden
 [lever](../scripts/atelier/latch.mjs) through the turn, then the wrist rolls
-back under the stock. At rest only the shooting thumb needs an override
-for aiming.
+back under the stock. At rest the pose controls the shooting thumb for
+aiming and the visibility of the bayonet.
 
 [CottageLatch](../src/Chaos/Field/CottageLatch.cs) times the catch at 1.24 s,
 hand release at 1.57 s and return to carry at 2.52 s. The scene and equipment
@@ -147,7 +163,11 @@ own joint so it rolls clear as the sights line up. Each finish has an eleven-
 colour ramp. [The shader](../content/shaders/carbine.wgsl) draws the grain
 along the entire length of the walnut, with the figure of the wood bending
 around a knot at the wrist. The barrel bands, screws, wire and lock are mesh
-detail. The viewmodel uses its own vertical field of view.
+detail. The [sword bayonet](../scripts/atelier/bayonet.mjs) shares the
+carbine's rig. The hilt is the pivot for the curved blade and guard.
+The release button has its own joint. The red-tipped front sight sits
+above the barrel, separate from the bar on the right. The viewmodel
+uses its own vertical field of view.
 
 The [revolver](../scripts/atelier/pistol.mjs) has a raked walnut grip and a
 hinged barrel. The [cylinder and speedloader](../scripts/atelier/dispatch.mjs)

@@ -65,7 +65,7 @@ internal sealed class FieldKit(FieldItem initial = FieldItem.Carbine)
         Slung = false;
     }
 
-    internal Transform Pose(float delta, double seconds, bool walking, bool aiming)
+    internal Transform Pose(float delta, double seconds, bool walking, bool aiming, bool bayonet = false)
     {
         if (aiming && !Slung) Inspecting = false;
         inspect = Approach(inspect, Inspecting, delta / .52f);
@@ -78,6 +78,16 @@ internal sealed class FieldKit(FieldItem initial = FieldItem.Carbine)
         stride = (stride + delta * walk * 10) % MathF.Tau;
 
         Poses item = Holds[(int)Showing];
+        if (Showing == FieldItem.Carbine && bayonet)
+        {
+            // Turn the bar and the broad face of the blade into the light.
+            // The sight picture is the same with or without the blade.
+            item = item with
+            {
+                Carry = new(new(.199f, -.108f, -.27f), new(.046f, .245f, .19f)),
+                Inspect = new(new(.20f, -.091f, -.442f), new(.124f, 1.136f, .54f))
+            };
+        }
         float turn = Ease(inspect), raise = Ease(aim), lower = Ease(down);
         Vector3 pose = Vector3.Lerp(Vector3.Lerp(item.Carry.Position, item.Inspect.Position, turn), item.Raised.Position, raise);
         Vector3 angles = Vector3.Lerp(Vector3.Lerp(item.Carry.Turn, item.Inspect.Turn, turn), item.Raised.Turn, raise);

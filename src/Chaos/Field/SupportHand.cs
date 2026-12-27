@@ -11,14 +11,17 @@ internal sealed class SupportHand
 {
     private readonly SupportGlove glove;
     private readonly uint shootingThumb;
-    private readonly JointOverride[] joints = new JointOverride[1 + CarbineShot.JointCount];
+    private readonly JointOverride[] joints = new JointOverride[2 + CarbineShot.JointCount];
     private float lastRoll = -1;
+    private bool lastMounted;
     private Transform target;
+    internal CarbineBayonet Bayonet { get; }
 
     internal SupportHand(ReadOnlyMemory<AnimationJointInfo> rig)
     {
         shootingThumb = AnimationJoints.IndexOf(rig.Span, "Shooting thumb");
         glove = new(rig);
+        Bayonet = new(rig);
     }
 
     internal static Transform Lower(Transform hold, CottageLatch door)
@@ -50,22 +53,30 @@ internal sealed class SupportHand
     internal ReadOnlyMemory<JointOverride> Pose(Transform hold, float roll, CottageLatch door,
         Vector3 eye, Vector3 forward, float fieldOfView, CarbineShot? shot = null)
     {
-        if (!door.Active && shot?.Active != true && lastRoll == roll) return default;
+        if (!door.Active && !Bayonet.Active && shot?.Active != true && lastRoll == roll && lastMounted == Bayonet.Mounted)
+            return default;
         lastRoll = -1;
         float thumb = roll;
+        if (Bayonet.Active) thumb *= 1 - Bayonet.Reach;
+        else if (shot is { Active: true }) thumb *= 1 - CarbineReload.Release(shot.Time);
+        joints[0] = JointOverride.AddLocalRotation(shootingThumb, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -1.66f), thumb);
+        if (Bayonet.Active)
+        {
+            Bayonet.Pose(joints.AsSpan(1), glove, hold);
+            return joints.AsMemory(0, 3 + SupportGlove.Count);
+        }
+        joints[1] = Bayonet.Rest;
         if (shot is { Active: true })
         {
-            thumb *= 1 - CarbineReload.Release(shot.Time);
-            shot.Pose(joints.AsSpan(1), glove, hold);
+            shot.Pose(joints.AsSpan(2), glove, hold);
+            return joints;
         }
-        joints[0] = JointOverride.AddLocalRotation(shootingThumb, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -1.66f), thumb);
-        if (shot?.Active == true) return joints;
-        // Replacing the overrides with just the shooting thumb restores all
-        // the original contacts, even after a cancelled reach.
+        // At rest the support hand returns to its fitted stock grip.
         if (!door.Active)
         {
             lastRoll = roll;
-            return joints.AsMemory(0, 1);
+            lastMounted = Bayonet.Mounted;
+            return joints.AsMemory(0, 2);
         }
 
         float t = door.Time;
@@ -82,7 +93,7 @@ internal sealed class SupportHand
         Quaternion midway = Quaternion.CreateFromYawPitchRoll(.70f, .84f, .03f);
         Quaternion turn = Quaternion.Slerp(Quaternion.Identity, inverse * midway, Smooth(0, .69f, reach));
         turn = Quaternion.Slerp(turn, inverse * target.Rotation, Smooth(.33f, 1, reach));
-        Span<JointOverride> support = joints.AsSpan(1);
+        Span<JointOverride> support = joints.AsSpan(2);
         glove.Place(support, at, turn, hold, reach);
 
         float Open(float u)
@@ -103,6 +114,6 @@ internal sealed class SupportHand
             glove.Finger(support, i, open * (1 - (.32f - .07f * i) * loose), close);
         }
         glove.LatchThumb(support, Open(t), reach);
-        return joints.AsMemory(0, 1 + SupportGlove.Count);
+        return joints.AsMemory(0, 2 + SupportGlove.Count);
     }
 }

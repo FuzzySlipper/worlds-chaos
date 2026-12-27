@@ -23,6 +23,7 @@ internal sealed class CarbineShot : IDisposable
     private double litUntil;
     private ulong seed;
     private bool discharge;
+    private bool withBayonet;
 
     internal CarbineShot(IEngineContext engine, ReadOnlyMemory<AnimationJointInfo> rig)
     {
@@ -42,9 +43,10 @@ internal sealed class CarbineShot : IDisposable
     internal float Time { get; private set; }
     internal bool Active { get; private set; }
 
-    internal void Begin()
+    internal void Begin(bool bayonet = false)
     {
         if (Active) return;
+        withBayonet = bayonet;
         Active = true;
         Time = 0;
     }
@@ -72,7 +74,7 @@ internal sealed class CarbineShot : IDisposable
         joints[2] = JointOverride.AddLocalRotation(hammer, Quaternion.CreateFromAxisAngle(Vector3.UnitX,
             -.246f * fall - .129f * press - .076f * halfCock + .046f * catchBack));
         joints[3] = JointOverride.Place(pin, PoseSpace.Model, PinTop - Vector3.UnitY * (.005f * press), Quaternion.Identity);
-        reload.Pose(joints[4..], glove, hold, t);
+        reload.Pose(joints[4..], glove, hold, t, withBayonet);
     }
 
     internal Transform Recoil(Transform hold, float aim)
@@ -91,7 +93,7 @@ internal sealed class CarbineShot : IDisposable
         return new(hold.Translation + Vector3.Transform(shift, hold.Rotation), hold.Rotation * turn, Vector3.One);
     }
 
-    internal Transform Hold(Transform carry, float aim) => CarbineReload.Hold(Recoil(carry, aim), Time);
+    internal Transform Hold(Transform carry, float aim) => CarbineReload.Hold(Recoil(carry, aim), Time, withBayonet);
 
     // Inverse of the lens correction used to reach the latch. Convert the
     // barrel to the world lens before leaving particles at its tip.

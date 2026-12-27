@@ -1,6 +1,7 @@
 // Dimensions in centimetres from the breech. +Z points toward the muzzle.
 import { sleeve } from './sleeve.mjs';
 import { supportGlove } from './support-glove.mjs';
+import { swordBayonet } from './bayonet.mjs';
 import { workshop, skeleton, writeRamps, X, Y, Z } from './workshop.mjs';
 const tools = workshop();
 const { vert, plate, rings, lathe, rod, slab, ribbon, tube, badge, band, fold, finger, pts, save } = tools;
@@ -197,7 +198,7 @@ for (const [z, w, r, lo] of [
   );
   badge(-r * 1.026, -1, z + w / 2, 0.27, 'iron');
 }
-// Top rib, brass strip, leaf sight, raised ivory foresight.
+// Top rib, brass strip, leaf sight, raised red-tipped foresight.
 slab(0, 1.44, 36.5, 0.34, 0.13, 33, 'iron');
 slab(0, 1.5, 36.5, 0.1, 0.04, 33, 'bronze', 0.5);
 slab(0, 1.82, 5.3, 1.33, 0.21, 2.3, 'iron');
@@ -507,5 +508,6 @@ for (let j = 0; j < 2; j++) {
 for (let i = 0; i < 4; i++)
   rod([-0.78 + 0.39 * i, 0.34, -1.435], [-0.65 + 0.39 * i, 0.57, -1.435], 0.049, 'gold', 6, 0.7);
 
+swordBayonet(tools, rig);
 await writeRamps();
 await save('carbine', { rig });
