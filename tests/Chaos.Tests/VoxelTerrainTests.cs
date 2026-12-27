@@ -1119,4 +1119,102 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
             if (game is not null) host.Call(_ => game.Dispose());
         }
     }
+
+    [Fact]
+    public void Townsfolk_and_range_soldiers_stay_grounded_after_signpost_jump_and_fast_run()
+    {
+        using EngineTestHost host = CreateHostWithContent();
+        host.Call(engine =>
+        {
+            PreparationJobs realWorkers = new();
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, jobs: realWorkers, includeTrees: false, loadsIn: 2);
+            ChaosWorld w = game.World;
+            ChaosVoxelCountry country = game.Country;
+            ChaosLand land = country.Land;
+
+            void AssertAwakeNpcsOnSolidGround(string phase, bool requireColliders)
+            {
+                int checkedNpcs = 0;
+                foreach (ActorId who in w.Roster.Awake)
+                {
+                    if (who == w.Player) continue;
+                    Vector3 sceneFeet = w.Roster.StandingOf(who).Feet;
+                    (double nx, double ny, double nz) = country.WorldFromLocal(sceneFeet);
+                    double standY = land.StandHeightAt(nx, nz);
+                    if (requireColliders)
+                    {
+                        Assert.True(country.NearRing.CollidersReadyAround(nx, nz, 1.0),
+                            $"{phase}: awake NPC '{w.Ledger.OriginOf(who).Name}' at ({nx:F1},{nz:F1}) lacks solid colliders underneath.");
+                    }
+                    Assert.True(ny >= standY - 0.35 && ny <= standY + 1.25,
+                        $"{phase}: awake NPC '{w.Ledger.OriginOf(who).Name}' feet Y={ny:F2} drifted off ground {standY:F2} at ({nx:F1},{nz:F1}).");
+                    checkedNpcs++;
+                }
+                Assert.True(checkedNpcs > 0, $"{phase}: expected at least one awake non-player actor.");
+            }
+
+            // 1) Signpost crossing Redgate -> Northbank: waking townsfolk (8–20 m away) must already have solid colliders and stay grounded.
+            TestCrossings.CrossToNorthbank(game);
+            AssertAwakeNpcsOnSolidGround("after-signpost-immediate", requireColliders: true);
+            for (int i = 0; i < 60; i++)
+            {
+                game.Step(Still, 1f / 60f);
+                country.Step(game.Player.Feet, playSeconds: 1f / 60f);
+            }
+            AssertAwakeNpcsOnSolidGround("after-signpost-settled", requireColliders: true);
+
+            // 2) Jump to Firing Range: soldiers 12–32 m downrange must have solid colliders and stay grounded.
+            game.GoTo("range");
+            AssertAwakeNpcsOnSolidGround("after-range-jump-immediate", requireColliders: true);
+            for (int i = 0; i < 30; i++)
+            {
+                game.Step(Still, 1f / 60f);
+                country.Step(game.Player.Feet, playSeconds: 1f / 60f);
+            }
+            AssertAwakeNpcsOnSolidGround("after-range-jump-settled", requireColliders: true);
+
+            // 3) Fast sprint from 70 m outside Northbank right into Northbank: Bram wakes 8–36 m away and must never step on missing ground.
+            Road road = w.Convoy.OutboundRoad;
+            var approach = road.At(70.0);
+            Vector3 approachLocal = country.JumpToWorld(approach.Feet.X, approach.Feet.Z);
+            float yawToDepot = MathF.Atan2((float)(land.Northbank.X - approach.Feet.X), -(float)(land.Northbank.Z - approach.Feet.Z)) * (180f / MathF.PI);
+            game.Player.Place(approachLocal, yawToDepot, onFloor: true);
+            w.SyncCubeGroundAfterJump(country, approachLocal, yawToDepot * MathF.PI / 180f);
+            Assert.Equal(Presence.Away, w.Roster.PresenceOf(w.People.Bram));
+
+            FpsInputFrame sprint = new(new Vector2(0, 1), true, false, false, false, false, false, Vector2.Zero, Vector2.Zero);
+            double along = 70.0;
+            bool sawBramWake = false;
+            for (int step = 0; step < 1800 && along > 6.0; step++)
+            {
+                (double wx, _, double wz) = country.WorldFromLocal(game.Player.Feet);
+                while (along - 0.5 >= 0.0)
+                {
+                    var cur = road.At(along).Feet;
+                    var nxt = road.At(along - 0.5).Feet;
+                    if (Vector2.Distance(new((float)wx, (float)wz), new(nxt.X, nxt.Z)) <= Vector2.Distance(new((float)wx, (float)wz), new(cur.X, cur.Z)) + 0.05f)
+                        along -= 0.5;
+                    else break;
+                }
+                var look = road.At(Math.Max(0.0, along - 2.5)).Feet;
+                float wantYaw = MathF.Atan2(look.X - (float)wx, -(look.Z - (float)wz)) * (180f / MathF.PI);
+                float dy = wantYaw - game.Player.YawDegrees;
+                while (dy > 180f) dy -= 360f;
+                while (dy < -180f) dy += 360f;
+                if (MathF.Abs(dy) > 0.1f) game.Player.LookBy(dy, 0f);
+
+                if (!w.CubeGroundReady) Thread.Sleep(4);
+                game.Step(sprint, 1f / 60f);
+                country.Step(game.Player.Feet, playSeconds: 1f / 60f);
+
+                if (w.Roster.PresenceOf(w.People.Bram) == Presence.Awake)
+                {
+                    sawBramWake = true;
+                    AssertAwakeNpcsOnSolidGround($"fast-run-step-{step}", requireColliders: true);
+                }
+            }
+            Assert.True(sawBramWake, "Expected Bram to wake while running into Northbank.");
+            Assert.Empty(w.Warned);
+        });
+    }
 }

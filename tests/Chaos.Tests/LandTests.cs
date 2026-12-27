@@ -342,4 +342,102 @@ public sealed class LandTests
                 Assert.True(editProbe.IsBridgePassable(bridge.Index), $"Seed {seed} untouched bridge #{bridge.Index} falsely failed cube passability check!");
         }
     }
+
+    [Fact]
+    public void ColumnAt_and_SampleChunkColumns_agree_to_the_last_digit_across_pads_roads_bridges_and_hills()
+    {
+        ChaosLand land = ChaosLand.Generate(seed: 7);
+        ChaosBridgeCrossing bridge = land.Bridges[0];
+        (string Label, double OriginX, double OriginZ, double Step)[] patches =
+        [
+            ("redgate-pad-near", land.Redgate.X - 4.0, land.Redgate.Z - 4.0, 0.25),
+            ("bridge-river-near", bridge.X - 4.0, bridge.Z - 4.0, 0.25),
+            ("northbank-mid", land.Northbank.X - 8.0, land.Northbank.Z - 8.0, 0.5),
+            ("open-hills-far", 400.0, -300.0, 2.0),
+        ];
+
+        const int Size = 16;
+        ChaosColumn[] batch = new ChaosColumn[Size * Size];
+        foreach ((string label, double ox, double oz, double step) in patches)
+        {
+            land.SampleChunkColumns(ox, oz, step, Size, batch, out double minHaloY);
+            Assert.False(double.IsNaN(minHaloY));
+            for (int z = 0; z < Size; z++)
+            for (int x = 0; x < Size; x++)
+            {
+                double wx = ox + x * step;
+                double wz = oz + z * step;
+                ChaosColumn fromPatch = batch[z * Size + x];
+                ChaosColumn fromPoint = land.ColumnAt(wx, wz);
+
+                Assert.True(BitConverter.DoubleToInt64Bits(fromPatch.SurfaceY) == BitConverter.DoubleToInt64Bits(fromPoint.SurfaceY),
+                    $"{label} ({wx},{wz}): SurfaceY patch={fromPatch.SurfaceY:R} != point={fromPoint.SurfaceY:R}");
+                Assert.True(BitConverter.DoubleToInt64Bits(fromPatch.WaterY) == BitConverter.DoubleToInt64Bits(fromPoint.WaterY),
+                    $"{label} ({wx},{wz}): WaterY patch={fromPatch.WaterY:R} != point={fromPoint.WaterY:R}");
+                Assert.Equal(fromPoint.WaterKind, fromPatch.WaterKind);
+                Assert.Equal(fromPoint.TopMaterial, fromPatch.TopMaterial);
+                Assert.Equal(fromPoint.IsOnSitePad, fromPatch.IsOnSitePad);
+                Assert.Equal(fromPoint.IsOnRoad, fromPatch.IsOnRoad);
+                Assert.Equal(fromPoint.IsOnBridge, fromPatch.IsOnBridge);
+                Assert.Equal(fromPoint.BridgeDeckY, fromPatch.BridgeDeckY);
+            }
+        }
+    }
+
+    [Fact]
+    public void Real_voxel_floor_along_grain_road_has_no_drop_or_hole_in_25cm_steps_across_25_seeds()
+    {
+        for (ulong seed = 1; seed <= 25; seed++)
+        {
+            ChaosLand land = ChaosLand.Generate(seed);
+            Road road = land.BuildPrimaryRoad("check", "valley");
+            double? prevFloor = null;
+            double? prevStand = null;
+            double prevAlong = 0;
+
+            for (double along = 0; along <= road.Length; along += 0.25)
+            {
+                var spot = road.At(along);
+                double wx = spot.Feet.X, wz = spot.Feet.Z;
+                ChaosColumn col = land.ColumnAt(wx, wz);
+                // Real walkable voxel floor at (wx, wz): highest solid voxel at or below waist height (ignoring overhead gatehouse lintels).
+                double groundY = ChaosVoxelPitch.Snap(col.SurfaceY, ChaosVoxelPitch.Medium);
+                double floorY = groundY;
+                double scanTop = ChaosVoxelPitch.Snap(spot.Feet.Y + 1.0, ChaosVoxelPitch.Medium);
+                for (double y = scanTop; y > groundY; y -= ChaosVoxelPitch.Medium)
+                {
+                    if (land.Structures.SampleAt(wx, y - 0.5 * ChaosVoxelPitch.Medium, wz) != 0)
+                    {
+                        floorY = ChaosVoxelPitch.Snap(y, ChaosVoxelPitch.Medium);
+                        break;
+                    }
+                }
+
+                // Floor must stay dry everywhere along the road.
+                if (col.IsUnderWater)
+                {
+                    Assert.True(floorY >= col.WaterY,
+                        $"Seed {seed} at along={along:F2}m ({wx:F2},{wz:F2}): real floor {floorY:F2}m is under {col.WaterKind} water {col.WaterY:F2}m (ground={groundY:F2}, onBridge={col.IsOnBridge}, pad={col.IsOnSitePad}).");
+                }
+
+                if (prevFloor is double pf)
+                {
+                    double step = Math.Abs(floorY - pf);
+                    Assert.True(step <= 0.38,
+                        $"Seed {seed} at along={along:F2}m (prev={prevAlong:F2}m, {wx:F2},{wz:F2}): real voxel floor jumped {pf:F2}m -> {floorY:F2}m (delta={step:F2}m, ground={groundY:F2}, deck={col.BridgeDeckY}, onBridge={col.IsOnBridge}, pad={col.IsOnSitePad}).");
+                }
+                if (prevStand is double ps)
+                {
+                    double standStep = Math.Abs(col.StandY - ps);
+                    Assert.True(standStep <= 0.38,
+                        $"Seed {seed} at along={along:F2}m (prev={prevAlong:F2}m, {wx:F2},{wz:F2}): StandY jumped {ps:F2}m -> {col.StandY:F2}m (delta={standStep:F2}m, ground={groundY:F2}, deck={col.BridgeDeckY}, onBridge={col.IsOnBridge}, pad={col.IsOnSitePad}, floorY={floorY:F2}).");
+                }
+                Assert.True(Math.Abs(floorY - col.StandY) <= 0.26,
+                    $"Seed {seed} at along={along:F2}m ({wx:F2},{wz:F2}): stamped voxel floor {floorY:F2}m disagrees with StandY {col.StandY:F2}m (ground={groundY:F2}, deck={col.BridgeDeckY}, onBridge={col.IsOnBridge}, pad={col.IsOnSitePad}).");
+                prevFloor = floorY;
+                prevStand = col.StandY;
+                prevAlong = along;
+            }
+        }
+    }
 }
