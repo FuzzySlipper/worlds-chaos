@@ -1,5 +1,5 @@
-// Each material has a painted 11-colour scale. Retain highlights on the
-// fittings as the barrel rolls, and keep grain fixed to the stock in cm.
+// Shared by all four holds. Each material has an eleven-colour scale.
+// The grain follows the workpiece in local centimetres as it turns.
 #import rusty::types::Surface
 #import rusty::material::{material, product_map_a}
 #import rusty::shade::standard_shade
@@ -42,7 +42,16 @@ fn shade(s: Surface) -> vec4<f32> {
         value += fleck(grain)*.83 + fleck(form)*.57 + pow(gloss,5.)*.85;
         value -= select(.18,.62,row == 8);
     } else {
-        value += s.uv.y;
+        if metal && material.parameters[0].y > 0. {
+            let middle = textureLoad(product_map_a,vec2<i32>(5,row),0).r;
+            let polish = log2(max(.001,s.tint.r)/middle) / log2(1.18);
+            let stroke = floor(vec2<f32>(s.uv.x*1.45 + .42*s.uv.y,s.uv.y*8.));
+            let scar = fleck(floor(s.uv*vec2<f32>(1.6,3.7)));
+            let coarse = material.parameters[0].y;
+            value += polish + coarse * (.58*fleck(grain) + .82*fleck(stroke) + .76*scar);
+        } else {
+            value += s.uv.y;
+        }
         if metal {
             let glint = dot(reflected,vec3<f32>(-.31,.83,.16));
             value += 2.8 * pow(gloss,12.) + 1.45 * max(0.,glint)

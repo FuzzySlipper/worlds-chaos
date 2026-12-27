@@ -13,10 +13,10 @@ internal sealed class CottageParty : IDisposable
     private readonly IEngineContext engine;
     private readonly ChaosVoxelCountry country;
     private readonly Stack<IDisposable> owned = [];
-    private readonly AppearanceFact[] facts = new AppearanceFact[4];
-    private readonly CharacterObstacle[] obstacles = new CharacterObstacle[3];
-    private readonly Carbine rifle = new();
-    private readonly Appearance held;
+    private readonly AppearanceFact[] facts;
+    private readonly CharacterObstacle[] obstacles;
+    private readonly FieldKit kit = new();
+    private readonly Appearance[] equipment;
     private readonly uint thumb;
     private readonly JointOverride[] grip = new JointOverride[1];
     private AnimationInstance? hands;
@@ -45,24 +45,34 @@ internal sealed class CottageParty : IDisposable
         shader = Open("shaders/painted.wgsl");
         RenderResource steel = Open("shaders/carbine.wgsl");
         RenderResource ramps = Open("atelier/carbine-ramps.png");
-        Material[] finishes = new Material[12];
-        for (int i = 0; i < finishes.Length; i++)
-            finishes[i] = Own(engine.Graphics.CreateMaterial(new MaterialRequest(White, default, i < 4 ? .36f : .73f, White, Vector3.Zero, 0, true)
+        Material FinishRow(int i, float wear, bool skinned) =>
+            Own(engine.Graphics.CreateMaterial(new MaterialRequest(White, default, i < 4 ? .36f : .73f, White, Vector3.Zero, 0, true)
             {
-                Shader = new MaterialShader(steel, new Vector4(i, 0, 0, 0)) { TextureA = ramps, Skinned = true },
+                Shader = new MaterialShader(steel, new Vector4(i, wear, 0, 0)) { TextureA = ramps, Skinned = skinned },
             }));
-        held = Load("carbine", finishes, out RenderResource carbine);
+        Material[] finishes = new Material[12];
+        for (int i = 0; i < finishes.Length; i++) finishes[i] = FinishRow(i, 0, skinned: true);
+        Appearance rifle = Load("carbine", finishes, out RenderResource carbine);
+        // Only the first four rows change. The pick has a rougher forged finish.
+        for (int i = 0; i < 4; i++) finishes[i] = FinishRow(i, .74f, skinned: false);
+        Appearance pistol = Load("pistol", finishes, out _);
+        Appearance sword = Load("sword", finishes, out _);
+        for (int i = 0; i < 2; i++) finishes[i] = FinishRow(i, 1.43f, skinned: false);
+        equipment = [rifle, pistol, Load("pickaxe", finishes, out _), sword];
         thumb = AnimationJoints.IndexOf(engine.Animation.ReadJoints(carbine).Span, "Shooting thumb");
         cast = [
             Dress("bruce", 1.07f, 1.64f, .34f, 1.635f),
             Dress("jelena", .28f, 1.90f, .12f, 1.559f),
             Dress("zuri", -.58f, 1.68f, -.15f, 1.491f)
         ];
+        facts = new AppearanceFact[cast.Length + equipment.Length];
+        obstacles = new CharacterObstacle[cast.Length];
         Place();
         country.Atmosphere.SetFieldStudy(true);
     }
 
     internal bool Help { get; private set; } = true;
+    internal FieldItem Selected => kit.Selected;
     internal ReadOnlyMemory<CharacterObstacle> Obstacles => obstacles;
 
     private T Own<T>(T handle) where T : IDisposable
@@ -156,7 +166,8 @@ internal sealed class CottageParty : IDisposable
 
     private void FramePortrait(PhysicalInputState keys, PlayerBody player, Vector3 eyes, bool aiming)
     {
-        if (keys.Pressed(KeyboardControl.KeyI) || keys.Pressed(KeyboardControl.KeyR) || aiming || player.Moving || keys.Pressed(KeyboardControl.KeyF))
+        if (keys.Pressed(KeyboardControl.KeyI) || keys.Pressed(KeyboardControl.KeyR) || keys.Pressed(KeyboardControl.KeyX)
+            || keys.Pressed(KeyboardControl.KeyZ) || aiming || player.Moving || keys.Pressed(KeyboardControl.KeyF))
             portrait = -1;
         if (keys.Pressed(KeyboardControl.Digit0))
         {
@@ -174,17 +185,24 @@ internal sealed class CottageParty : IDisposable
     {
         bool aiming = keys.Held(PointerButton.Secondary) || keys.Held(KeyboardControl.KeyQ);
         FramePortrait(keys, player, eyes, aiming);
-        if (keys.Pressed(KeyboardControl.KeyI)) rifle.ToggleInspect();
-        if (keys.Pressed(KeyboardControl.KeyR)) rifle.ToggleSling();
+        if (keys.Pressed(KeyboardControl.KeyX)) kit.Cycle(1);
+        if (keys.Pressed(KeyboardControl.KeyZ)) kit.Cycle(-1);
+        if (keys.Pressed(KeyboardControl.KeyI)) kit.ToggleInspect();
+        if (keys.Pressed(KeyboardControl.KeyR)) kit.ToggleSling();
         if (keys.Pressed(KeyboardControl.KeyH)) Help = !Help;
-        Transform hold = rifle.Pose(delta, seconds, player.Moving, aiming);
+        Transform hold = kit.Pose(delta, seconds, player.Moving, aiming);
 
-        facts[^1] = new(FirstId + 3, false, 0, hold, held, rifle.Visible && portrait < 0, RenderLayer.Viewmodel, ShadowCasting.None);
-        engine.Graphics.PublishSnapshot(facts);
-        hands ??= engine.Animation.CreateInstance(new(held, facts[^1].ObjectId));
-        if (lastRoll != rifle.ThumbRoll)
+        for (int i = 0; i < equipment.Length; i++)
         {
-            lastRoll = rifle.ThumbRoll;
+            bool visible = (int)kit.Showing == i && kit.Visible && portrait < 0;
+            int slot = cast.Length + i;
+            facts[slot] = new(FirstId + (ulong)slot, false, 0, hold, equipment[i], visible, RenderLayer.Viewmodel, ShadowCasting.None);
+        }
+        engine.Graphics.PublishSnapshot(facts);
+        hands ??= engine.Animation.CreateInstance(new(equipment[0], facts[cast.Length].ObjectId));
+        if (kit.Showing == FieldItem.Carbine && lastRoll != kit.ThumbRoll)
+        {
+            lastRoll = kit.ThumbRoll;
             grip[0] = JointOverride.AddLocalRotation(thumb, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -1.66f), lastRoll);
             engine.Animation.SetPose(new(hands, default, grip));
         }

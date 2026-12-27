@@ -246,5 +246,5 @@ internal sealed class PlayerBody : IDisposable
         pose,
         CameraBasisMode.Derived, default,
         new CameraProjection(CameraProjectionKind.Perspective, PortraitFov ?? input.FieldOfView(tuning.FieldOfViewDegrees), 0, .05, drawnTo),
-        new CameraViewport(0, 0, 1, 1), Field.Carbine.VerticalFieldOfView);
+        new CameraViewport(0, 0, 1, 1), Field.FieldKit.VerticalFieldOfView);
 }

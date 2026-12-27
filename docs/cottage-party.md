@@ -9,17 +9,18 @@ The same path without the party is **8**. No Studio process is needed to play.
 | Mouse, WASD | Move around the figures. Walk up to see the paint on the coat and cuffs. |
 | 0 | Frame Bruce, Jelena, Zuri, then the group. Walking also exits the portrait lens. |
 | E | Greet the person in front of you. Watch the cuff and the shoulder as they wave. |
-| I | Turn the carbine to examine the lock and stock. Press again to return. |
-| Hold right mouse or Q | Raise the rifle to the sights. Release to carry. |
-| R | Sling or draw the rifle. |
+| X / Z | Cycle forward or back through the carbine, pistol, pickaxe and sword. |
+| I | Turn the item to inspect it. Cycle while inspecting to compare details. |
+| Hold right mouse or Q | Sight the carbine or pistol, brace the pick, or raise the sabre into guard. Release to carry. |
+| R | Stow or draw the selected item. |
 | V | Cycle golden hour, noon, mist and storm. |
 | P | Toggle the final pixel sampling and grade. The paint stays on the models. |
 | H | Hide or restore the control hints. |
 | 1–8, F2 | Leave the study for another destination or town mode. |
 
 This is a visual study. The figures have collision, an idle pose, blinking and
-a greeting. They have no jobs or combat behaviour. The rifle has no shot,
-ammunition or damage rules. The sleeves and skirt use bone weights fitted for
+a greeting. They have no jobs or combat behaviour. The holds demonstrate
+equipment without firing, digging or attacking. The sleeves and skirt use bone weights fitted for
 these poses. Check new poses at the elbow, hem and shoulder before using them.
 
 ## How the paint gets into the game
@@ -54,14 +55,28 @@ along the entire length of the walnut, with the figure of the wood bending
 around a knot at the wrist. The barrel bands, screws, wire and lock are mesh
 detail. The viewmodel uses its own vertical field of view.
 
+The [revolver](../scripts/atelier/pistol.mjs) has a raked walnut grip and a
+fluted cylinder. The [pickaxe](../scripts/atelier/pickaxe.mjs) has a wrapped,
+pinned haft and a rougher finish on the forged head. The
+[sabre](../scripts/atelier/sword.mjs) has a recessed fuller, swept guard
+and a garnet in the centre of the sunburst. All three use the
+[same gauntlet](../scripts/atelier/glove.mjs), fitted around each grip.
+On brushed metal the two texture coordinates follow the workpiece and
+vertex colours carry the amount of polish. [FieldKit](../src/Chaos/Field/FieldKit.cs)
+places each hold relative to the eye and lowers it before swapping models.
+
 ## Rebuild the art
 
 The game consumes the checked-in files in `content/atelier/`. Run these commands
-from the game root with Node 24 to replace them. The rifle can be built on its own.
+from the game root with Node 24 to replace them. The four held models build
+independently of Studio. Rebuild the carbine when changing the shared palette.
 
 ```sh
 npm ci --prefix scripts/atelier
 node scripts/atelier/carbine.mjs
+node scripts/atelier/pistol.mjs
+node scripts/atelier/pickaxe.mjs
+node scripts/atelier/sword.mjs
 node scripts/atelier/cast.mjs "$STUDIO"
 ```
 

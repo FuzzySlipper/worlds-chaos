@@ -555,7 +555,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (keys.Pressed(KeyboardControl.Digit7)) { JumpToSite(country.CoastSite, country.CoastYawDegrees); countryHudDirty = true; }
         if (keys.Pressed(KeyboardControl.Digit8)) { JumpToSite(country.CottageSite, country.CottageYawDegrees); countryHudDirty = true; }
         if (keys.Pressed(KeyboardControl.Digit9)) { VisitParty(); countryHudDirty = true; }
-        if (party is not null && keys.Pressed(KeyboardControl.KeyH)) countryHudDirty = true;
+        if (party is not null && (keys.Pressed(KeyboardControl.KeyH) || keys.Pressed(KeyboardControl.KeyX) || keys.Pressed(KeyboardControl.KeyZ)))
+            countryHudDirty = true;
 
         if (!flying)
         {
@@ -622,7 +623,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
         if (party is not null)
         {
-            string help = party.Help ? "0 portraits   ·   I inspect   ·   RMB aim   ·   R sling   ·   E greet   ·   V weather   ·   H hide tips   ·   8 leave" : "";
+            string help = party.Help ? $"{party.Selected}   ·   Z / X cycle   ·   I inspect   ·   RMB ready   ·   R stow   ·   0 portraits   ·   E greet   ·   V weather   ·   H tips   ·   8 leave" : "";
             if (lastCountryHud.Header == "party" && lastCountryHud.Notice == help) return;
             lastCountryHud = ("party", "", "", help);
             page.Publish(values, values.Object(("worlds", SampleNotice.Write(values)), ("mode", values.String("party")),
