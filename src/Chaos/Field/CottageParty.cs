@@ -6,7 +6,7 @@ using Rusty.Engine.Input;
 
 namespace Chaos.Field;
 
-internal enum FieldStudy { Latch, Reload, Carbine }
+internal enum FieldStudy { Latch, Reload, Carbine, Sword }
 
 /// <summary>Three local figures on the cottage path, independent of the town roster.</summary>
 internal sealed class CottageParty : IDisposable
@@ -21,13 +21,14 @@ internal sealed class CottageParty : IDisposable
     private readonly Appearance[] equipment;
     private readonly SupportHand support;
     private readonly Appearance latch, loader;
-    private AnimationInstance? hands, pistolGrip, loadHand;
+    private AnimationInstance? hands, pistolGrip, loadHand, swordArm;
     internal RevolverReload Reload { get; }
     internal CarbineShot Shot { get; }
     internal CarbineBayonet Bayonet => support.Bayonet;
     internal CarbineMelee Melee => support.Melee;
-    internal bool Busy => Door.Active || Reload.Active || Shot.Active || Bayonet.Active || Melee.Active;
-    private bool restorePistol;
+    internal Sabre Sabre { get; }
+    internal bool Busy => Door.Active || Reload.Active || Shot.Active || Bayonet.Active || Melee.Active || Sabre.Active;
+    private bool restorePistol, restoreSword;
     private double heldAt;
     internal CottageLatch Door { get; }
     internal bool Paused { get; private set; }
@@ -69,9 +70,9 @@ internal sealed class CottageParty : IDisposable
         Appearance pistol = Load("pistol", finishes, out RenderResource revolver);
         loader = Load("loader", finishes, out RenderResource charge);
         Reload = new(engine.Animation.ReadJoints(revolver), engine.Animation.ReadJoints(charge));
-        for (int i = 0; i < 4; i++) finishes[i] = FinishRow(i, .74f, skinned: false);
-        Appearance sword = Load("sword", finishes, out _);
-        for (int i = 0; i < 2; i++) finishes[i] = FinishRow(i, 1.43f, skinned: false);
+        Appearance sword = Load("sword", finishes, out RenderResource sabre);
+        Sabre = new(engine.Animation.ReadJoints(sabre));
+        for (int i = 0; i < 4; i++) finishes[i] = FinishRow(i, i < 2 ? 1.43f : .74f, skinned: false);
         equipment = [rifle, pistol, Load("pickaxe", finishes, out _), sword];
         var rifleRig = engine.Animation.ReadJoints(carbine);
         support = new(rifleRig);
@@ -172,11 +173,17 @@ internal sealed class CottageParty : IDisposable
 
     internal void AtStudy(PlayerBody player, FieldStudy study)
     {
-        kit = new(study == FieldStudy.Reload ? FieldItem.Pistol : FieldItem.Carbine);
+        kit = new(study switch
+        {
+            FieldStudy.Reload => FieldItem.Pistol,
+            FieldStudy.Sword => FieldItem.Sword,
+            _ => FieldItem.Carbine
+        });
         Reload.Reset();
         Shot.Reset(hands);
         Bayonet.Reset();
         Melee.Reset();
+        Sabre.Reset();
         portrait = -1;
         Paused = false;
         player.PortraitFov = null;
@@ -206,6 +213,7 @@ internal sealed class CottageParty : IDisposable
         Shot.Step(delta);
         Bayonet.Step(delta);
         Melee.Step(delta);
+        Sabre.Step(delta);
         Reload.Step(delta);
         Door.Step(delta, feet);
         obstacles[cast.Length] = Door.DoorObstacle();
@@ -283,11 +291,15 @@ internal sealed class CottageParty : IDisposable
         else if (use && !Busy && !(ready && Door.Begin(eyes, player.Forward)))
             greet = Greet(eyes, player.Forward);
 
+        bool primary = keys.Pressed(PointerButton.Primary) || keys.Pressed(KeyboardControl.KeyU);
+        bool melee = keys.Pressed(PointerButton.Middle) || keys.Pressed(KeyboardControl.Enter);
+        if (!kit.CanSwing) Sabre.ClearQueue();
+        else if (portrait < 0 && (primary || melee)) Sabre.Begin(thrust: melee);
         if (kit.CanFire && !Busy && portrait < 0)
         {
             if (keys.Pressed(KeyboardControl.KeyO)) Bayonet.Begin();
-            else if (keys.Pressed(PointerButton.Middle) || keys.Pressed(KeyboardControl.Enter)) Melee.Begin(Bayonet.Mounted);
-            else if (keys.Pressed(PointerButton.Primary) || keys.Pressed(KeyboardControl.KeyU)) Shot.Begin(Bayonet.Mounted);
+            else if (melee) Melee.Begin(Bayonet.Mounted);
+            else if (primary) Shot.Begin(Bayonet.Mounted);
         }
 
         // Keep both hands on their current contacts until the action finishes.
@@ -295,6 +307,7 @@ internal sealed class CottageParty : IDisposable
         Transform hold = Shot.Active ? Shot.Hold(carry, kit.ThumbRoll) : carry;
         if (Bayonet.Active) hold = Bayonet.Hold(carry);
         if (Melee.Active) hold = Melee.Hold(carry);
+        if (Sabre.Active) hold = Sabre.Hold(carry);
         if (Door.Active) hold = SupportHand.Lower(hold, Door);
         if (Reload.Active) hold = Reload.Hold(hold);
 
@@ -314,6 +327,13 @@ internal sealed class CottageParty : IDisposable
         {
             var pose = support.Pose(hold, kit.ThumbRoll, Door, eyes, player.Forward, player.ViewFov, Shot);
             if (!pose.IsEmpty) engine.Animation.SetPose(new(hands, default, pose));
+        }
+        if (Sabre.Active || restoreSword)
+        {
+            const int sword = (int)FieldItem.Sword;
+            swordArm ??= engine.Animation.CreateInstance(new(equipment[sword], facts[cast.Length + sword].ObjectId));
+            engine.Animation.SetPose(new(swordArm, default, Sabre.Pose(hold)));
+            restoreSword = Sabre.Active;
         }
         if (Reload.Active || restorePistol)
         {
@@ -361,6 +381,7 @@ internal sealed class CottageParty : IDisposable
         hands?.Dispose();
         pistolGrip?.Dispose();
         loadHand?.Dispose();
+        swordArm?.Dispose();
         engine.Graphics.PublishSnapshot([]);
         country.Atmosphere.SetFieldStudy(false);
         while (owned.TryPop(out IDisposable? resource)) resource.Dispose();

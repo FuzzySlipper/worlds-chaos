@@ -3,6 +3,18 @@
 // cuff edge, so turning the wrist cannot expose gaps between stacked bands.
 import { add, mul, unit, cross } from './workshop.mjs';
 
+// The right gauntlet stays fitted to the weapon while the sleeve bends.
+export function rightSleeve(tools, rig, wrist, axis, across, hem) {
+  const elbow = add(wrist, mul(axis, 23.6));
+  const forearm = rig.pivot('Shooting forearm', elbow);
+  const upper = rig.pivot('Shooting upper sleeve', elbow);
+  const crease = rig.pivot('Shooting elbow fold', elbow);
+  sleeve(tools, wrist, axis, across, hem, (i, d) => {
+    const u = Math.min(1, Math.abs(d - 23.6) / 8.5);
+    rig.weights[i] = [crease, d < 23.6 ? forearm : upper, u * (2 - u)];
+  });
+}
+
 export function sleeve(tools, wrist, direction, across, hem, skin) {
   const { vert, rings, plate, rod } = tools;
   const axis = unit(direction);

@@ -37,6 +37,8 @@ Early playable slice on pinned Rusty Worlds (`0.1.44-dev`) and Rusty Engine rele
   and `8` for the empty path. Press `Y` for the carbine by the well and
   left-click or press `U` to fire. Press `O` to fix or remove the sword bayonet.
   Middle-click or press `Enter` for a bayonet thrust or a buttstock bash.
+  From the carbine, press `Z` for the sabre. Left-click to alternate
+  forehand and backhand cuts, or middle-click to thrust.
   Use `I` to see the blade and lock in profile.
   Press `L` for the porch and `E` to try the carbine hand on the moving latch.
   Press `K` to bring up the revolver, then `K` again to reload or interrupt it.

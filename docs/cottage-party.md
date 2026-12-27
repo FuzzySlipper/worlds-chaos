@@ -12,8 +12,8 @@ The same path without the party is **8**. No Studio process is needed to play.
 | L | Go straight to the porch and reset the latch. |
 | Y | Equip the carbine by the well and clear the study's powder smoke. |
 | O | Fix or remove the sword bayonet with the carbine drawn. |
-| Middle click or Enter | Thrust with the fixed bayonet or bash with the buttstock when the blade is off. |
-| Left click or U | Fire the drawn carbine once and start its automatic reload. |
+| Middle click or Enter | Thrust with the sabre or fixed bayonet. Bash with the buttstock when the bayonet is off. |
+| Left click or U | Cut with the sabre. With the carbine, fire once and start its automatic reload. |
 | K | Equip the revolver by the well. With the revolver drawn, reload or interrupt the reload. |
 | J / N | Pause or resume the hand and weapon animation. Advance the paused action by 1/30 second. |
 | X / Z | Cycle forward or back through the carbine, pistol, pickaxe and sword. |
@@ -93,6 +93,25 @@ hand on the stock while the fore-end turns in the left palm. Both elbows
 move with the shoulders. **J** pauses and **N** steps through the stroke.
 Each press starts one stroke when the hands are free. These are handling
 animations only, with no hit detection or damage.
+
+## Try the sabre
+
+Run `chaos.goto sword`, or press **Y** and then **Z** once the carbine is
+drawn. Left-click or press **U** to cut. The first cut travels from right
+to left. The next turns the edge over for a backhand. Middle-click or
+press **Enter** to thrust. A thrust leaves the next cut direction unchanged.
+Hold **Q** or the right mouse button to start and finish in guard.
+
+Try a second cut as soon as the blade crosses the centre, then a thrust
+as the backhand goes through. [Sabre](../src/Chaos/Field/Sabre.cs) accepts
+one follow-up after contact. If the blade is still following through, the
+next wind-up starts as soon as that finishes. Otherwise it starts from
+the current recovery pose. Stowing or changing equipment clears the queue.
+
+The cuts sweep through centre in 80 ms, with the sharpened edge on the
+reticle at 300 ms. The thrust drives forward in 60 ms and places the
+curved point on the reticle at about 267 ms. Use **J** and **N** to
+pause and step through the three animations. These strokes do no damage.
 
 ## Try the revolver
 
@@ -245,7 +264,8 @@ from the game root with Node 24 to replace them. The four held models build
 independently of Studio. Rebuild the carbine when changing the shared palette.
 The pistol command also writes `loader.glb`. After a change to the shared left
 glove, rebuild both the carbine and the pistol. A sleeve change needs all
-four held models rebuilt.
+four held models rebuilt. The carbine and sabre share the articulated
+right sleeve. Rebuild both after changing its elbow weights.
 
 ```sh
 npm ci --prefix scripts/atelier

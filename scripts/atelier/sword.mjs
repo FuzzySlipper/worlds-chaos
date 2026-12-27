@@ -1,6 +1,6 @@
 // The survey guard's sabre. A cut fuller and changing sections, rather than
 // a flat painted streak, carry the highlight along the curve of the blade.
-import { workshop, X, Y } from './workshop.mjs';
+import { workshop, skeleton, X, Y } from './workshop.mjs';
 import { gauntlet } from './glove.mjs';
 const t = workshop();
 const { rod, lathe, tube, vert, plate, badge } = t;
@@ -299,5 +299,6 @@ for (let side of [-1, 1]) {
 }
 const spine = sections.map(([y, z, r, x, s]) => [vert([-0.2 * x, y, z - r, s]), vert([0.2 * x, y, z - r, s])]);
 for (let j = 1; j < spine.length; j++) plate([...spine[j - 1], spine[j][1], spine[j][0]], 'iron');
-gauntlet(t, 'sword');
-await t.save('sword', { woodAxis: Y, metalAxis: Y, brushed: true });
+const rig = skeleton();
+gauntlet(t, 'sword', rig);
+await t.save('sword', { rig, woodAxis: Y, metalAxis: Y, brushed: true });

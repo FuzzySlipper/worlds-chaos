@@ -1,8 +1,8 @@
 // Dimensions in centimetres from the breech. +Z points toward the muzzle.
-import { sleeve } from './sleeve.mjs';
+import { rightSleeve } from './sleeve.mjs';
 import { supportGlove } from './support-glove.mjs';
 import { swordBayonet } from './bayonet.mjs';
-import { workshop, skeleton, writeRamps, add, mul, unit, X, Y, Z } from './workshop.mjs';
+import { workshop, skeleton, writeRamps, unit, X, Y, Z } from './workshop.mjs';
 const tools = workshop();
 const { vert, plate, rings, lathe, rod, slab, ribbon, tube, badge, band, fold, finger, pts, save } = tools;
 const rig = skeleton();
@@ -385,14 +385,7 @@ supportGlove(tools, rig);
 // around that grasp as the right elbow comes across the body.
 const wrist = [6.74, -7.48, -9.7];
 const axis = unit([0.7, -0.34, -0.63]);
-const elbow = add(wrist, mul(axis, 23.6));
-const forearm = pivot('Shooting forearm', elbow);
-const upper = pivot('Shooting upper sleeve', elbow);
-const crease = pivot('Shooting elbow fold', elbow);
-sleeve(tools, wrist, axis, Y, 2.65, (i, d) => {
-  const u = Math.min(1, Math.abs(d - 23.6) / 8.5);
-  rig.weights[i] = [crease, d < 23.6 ? forearm : upper, u * (2 - u)];
-});
+rightSleeve(tools, rig, wrist, axis, Y, 2.65);
 fold(
   [
     [7.41, -7.81, -10.41, 3.78, 3.4],

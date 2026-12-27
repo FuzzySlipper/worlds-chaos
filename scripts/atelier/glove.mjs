@@ -2,7 +2,7 @@
 // different paths round a raked pistol stock and a nearly vertical shaft.
 import { leather } from './leather.mjs';
 import { X, Y, cross, add, mul, unit } from './workshop.mjs';
-import { sleeve } from './sleeve.mjs';
+import { rightSleeve, sleeve } from './sleeve.mjs';
 
 export function gauntlet(tools, hold, rig) {
   const { finger, fold, tube } = tools;
@@ -160,5 +160,8 @@ export function gauntlet(tools, hold, rig) {
     }
   // Roll the cuff with the wrist. On the upright haft and hilt the
   // broad plane of the forearm runs up the grip.
-  sleeve(tools, wrist, axis, pistol ? cross(axis, Y) : Y, 4.9);
+  // Match the articulated left cuff. Its last forearm ring must clear
+  // the elbow folds that start 18.8 cm from the wrist.
+  if (sword) rightSleeve(tools, rig, wrist, axis, Y, 2.35);
+  else sleeve(tools, wrist, axis, pistol ? cross(axis, Y) : Y, 4.9);
 }

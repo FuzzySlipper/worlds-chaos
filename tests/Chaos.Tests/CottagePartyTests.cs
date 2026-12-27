@@ -241,6 +241,128 @@ public sealed class CottagePartyTests
     }
 
     [Fact]
+    public void Sabre_alternates_cuts_and_accepts_one_deliberate_follow_up_after_contact()
+    {
+        using EngineTestHost host = AtCottage();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            game.Start();
+            ulong tick = 0;
+            void Press(KeyboardControl key) => UpdateStudy(game, ref tick, key);
+            void Run(int frames)
+            {
+                for (int i = 0; i < frames; i++) game.Step(default, 1f / 60);
+                tick += (ulong)frames;
+                Press(KeyboardControl.None);
+            }
+
+            game.GoTo("sword");
+            Sabre sabre = game.Sabre!;
+            Press(KeyboardControl.KeyJ);
+            Press(KeyboardControl.KeyU);
+            Run(30);
+            Assert.True(sabre.Active && sabre.Stroke == SwordStroke.Forehand);
+            Assert.Equal(0, sabre.Time);
+            Press(KeyboardControl.KeyN);
+            Assert.Equal(1f / 30, sabre.Time);
+            Press(KeyboardControl.KeyJ);
+            Run(19);
+            Press(KeyboardControl.KeyU);
+            Press(KeyboardControl.Enter);
+            Assert.Equal(SwordStroke.Forehand, sabre.Stroke);
+            Run(12);
+            Assert.Equal(SwordStroke.Backhand, sabre.Stroke);
+            Run(16);
+            Press(KeyboardControl.Enter);
+            Run(10);
+            Assert.True(sabre.Active && sabre.Stroke == SwordStroke.Thrust);
+            Assert.False(game.Melee!.Active || game.Shot!.Active);
+            Run(50);
+            Assert.False(sabre.Active);
+            Press(KeyboardControl.KeyU);
+            Assert.Equal(SwordStroke.Forehand, sabre.Stroke);
+            Run(20);
+            Press(KeyboardControl.KeyU);
+            Press(KeyboardControl.KeyR);
+            Run(35);
+            Press(KeyboardControl.Enter);
+            Assert.False(sabre.Active);
+        });
+    }
+
+    [Fact]
+    public void Sabre_passes_the_edge_through_centre_and_extends_the_point_without_losing_the_grip()
+    {
+        using EngineTestHost host = AtCottage();
+        host.Call(engine =>
+        {
+            using ContentReference source = engine.Content.OpenReference(new("atelier/sword.glb"));
+            using RenderResource model = engine.Animation.OpenAnimatedMeshFromContent(new(source));
+            using Appearance look = engine.Animation.CreateAnimatedMeshAppearance(new(model));
+            using AnimationInstance instance = engine.Animation.CreateInstance(new(look, 1));
+            var rig = engine.Animation.ReadJoints(model);
+            int elbow = (int)AnimationJoints.IndexOf(rig.Span, "Shooting forearm");
+            var sword = new Sabre(rig);
+            foreach (var (inspect, guard) in new[] { (false, false), (true, false), (false, true) })
+            {
+                FieldKit kit = new(FieldItem.Sword);
+                if (inspect) kit.ToggleInspect();
+                Transform ready = kit.Pose(1, 0, false, guard);
+                foreach (var stroke in new[] { SwordStroke.Forehand, SwordStroke.Backhand, SwordStroke.Thrust })
+                {
+                    bool thrust = stroke == SwordStroke.Thrust;
+                    sword.Begin(thrust);
+                    Assert.Equal(stroke, sword.Stroke);
+                    int contact = (int)MathF.Round(60 * sword.Contact);
+                    Quaternion previous = ready.Rotation;
+                    for (int frame = 0; sword.Active; frame++)
+                    {
+                        Transform hold = sword.Hold(ready);
+                        engine.Animation.SetPose(new(instance, default, sword.Pose(hold)));
+                        var joints = engine.Animation.SampleJointPose(AnimationPoseSampleRequest.OfClip(instance, "", 0, hold)).Span;
+                        Vector3 World(Vector3 local) => hold.Translation + Vector3.Transform(local, hold.Rotation);
+                        Assert.Equal(.236f, Vector3.Distance(World(new(.020116f, -.0184f, .03854f)), joints[elbow].World.Translation), .0001f);
+                        float dot = MathF.Abs(Quaternion.Dot(previous, joints[elbow].World.Rotation));
+                        Assert.True(dot > .95f, $"Elbow snapped at {stroke} frame {frame} ({dot}, inspect={inspect}, guard={guard})");
+                        previous = joints[elbow].World.Rotation;
+                        Vector3 end = World(thrust ? Sabre.Point : Sabre.Edge);
+                        if (frame == contact)
+                        {
+                            Assert.True(end.Z < (thrust ? -1.4f : -1f));
+                            Assert.True(new Vector2(end.X, end.Y).Length() < .001f);
+                        }
+                        if (thrust && frame == contact - 4) Assert.True(end.Z > -1.2f);
+                        if (!thrust && Math.Abs(frame - contact) == 1)
+                        {
+                            float direction = stroke == SwordStroke.Forehand ? -1 : 1;
+                            Assert.True(end.X * direction * (frame - contact) > .17f);
+                        }
+                        sword.Step(1f / 60);
+                    }
+                    Assert.Equal(ready, sword.Hold(ready));
+                }
+
+                // A late press should continue from this exact recovery pose,
+                // including the elbow, rather than jumping back to guard.
+                foreach (bool thrust in new[] { false, false, true })
+                {
+                    Transform before = sword.Hold(ready);
+                    var arm = sword.Pose(before).Span[0];
+                    sword.Begin(thrust);
+                    Transform after = sword.Hold(ready);
+                    Assert.True(Vector3.Distance(before.Translation, after.Translation) < .0001f);
+                    Assert.Equal(1, MathF.Abs(Quaternion.Dot(before.Rotation, after.Rotation)), .0001f);
+                    var continued = sword.Pose(after).Span[0];
+                    Assert.True(Vector3.Distance(arm.Translation, continued.Translation) < .0001f);
+                    sword.Step(.64f);
+                }
+                sword.Reset();
+            }
+        });
+    }
+
+    [Fact]
     public void Carbine_melee_uses_the_fitted_end_and_reserves_both_hands_until_recovery()
     {
         using EngineTestHost host = AtCottage();
