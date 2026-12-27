@@ -172,6 +172,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     internal CarbineBayonet? Bayonet => party?.Bayonet;
     internal CarbineMelee? Melee => party?.Melee;
     internal Sabre? Sabre => party?.Sabre;
+    internal PickaxeSwing? Pick => party?.Pick;
 
     public void Start()
     {
@@ -551,7 +552,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return Inspect();
     }
 
-    [DebugCommand("chaos.goto", Description = "Jumps to a named country site (redgate, northbank, millford, stonebridge, ashvale, highwatch, coast, cottage, party, latch, reload, carbine, sword).")]
+    [DebugCommand("chaos.goto", Description = "Jumps to a named country site (redgate, northbank, millford, stonebridge, ashvale, highwatch, coast, cottage, party, latch, reload, carbine, sword, pickaxe).")]
     public string GoTo(string siteName)
     {
         if (mode != ChaosMode.Country || country is null) return "Switch to 'country' mode first.";
@@ -561,6 +562,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             "latch" => FieldStudy.Latch,
             "carbine" => FieldStudy.Carbine,
             "sword" => FieldStudy.Sword,
+            "pickaxe" => FieldStudy.Pickaxe,
             _ => null,
         };
         if (study is not null)
@@ -596,7 +598,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 return Inspect();
             }
         }
-        return $"Unknown site '{siteName}'. Sites: {string.Join(", ", country.Land.Sites.Select(s => s.Name))}, Coast, Cottage, Party, Latch, Reload, Carbine, Sword.";
+        return $"Unknown site '{siteName}'. Sites: {string.Join(", ", country.Land.Sites.Select(s => s.Name))}, Coast, Cottage, Party, Latch, Reload, Carbine, Sword, Pickaxe.";
     }
 
     [DebugCommand("chaos.cottage", Description = "Reports the wilderness cottage world position, chunk count, voxels, and half-cube relief materials.")]
@@ -1106,6 +1108,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             string blade = party.Bayonet.Mounted ? "MMB / Enter thrust   ·   O remove bayonet" : "MMB / Enter bash   ·   O fix bayonet";
             string help = !party.Help ? "" : (party.Selected == FieldItem.Pistol || party.Reload.Active)
                 ? $"Revolver   ·   K reload / cancel   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips   ·   L porch"
+                : party.Selected == FieldItem.Pickaxe
+                ? $"Pickaxe   ·   LMB / U swing or hold to repeat   ·   RMB / Q brace   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips"
                 : party.Selected == FieldItem.Sword
                 ? $"Sabre   ·   LMB / U cut   ·   MMB / Enter thrust   ·   RMB / Q guard   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips"
                 : porch

@@ -13,7 +13,7 @@ The same path without the party is **8**. No Studio process is needed to play.
 | Y | Equip the carbine by the well and clear the study's powder smoke. |
 | O | Fix or remove the sword bayonet with the carbine drawn. |
 | Middle click or Enter | Thrust with the sabre or fixed bayonet. Bash with the buttstock when the bayonet is off. |
-| Left click or U | Cut with the sabre. With the carbine, fire once and start its automatic reload. |
+| Left click or U | Cut with the sabre, swing the pickaxe or fire and reload the carbine. Hold to repeat pickaxe swings. |
 | K | Equip the revolver by the well. With the revolver drawn, reload or interrupt the reload. |
 | J / N | Pause or resume the hand and weapon animation. Advance the paused action by 1/30 second. |
 | X / Z | Cycle forward or back through the carbine, pistol, pickaxe and sword. |
@@ -112,6 +112,24 @@ The cuts sweep through centre in 80 ms, with the sharpened edge on the
 reticle at 300 ms. The thrust drives forward in 60 ms and places the
 curved point on the reticle at about 267 ms. Use **J** and **N** to
 pause and step through the three animations. These strokes do no damage.
+
+## Try the pickaxe
+
+Run `chaos.goto pickaxe`, or press **K** and then **X** once the revolver
+is drawn. Left-click or press **U** for one blow. The left hand takes the
+lower grip as the right lifts the head. The right hand slides down the
+haft during the downswing and climbs back up as the pick comes free.
+
+[PickaxeSwing](../src/Chaos/Field/PickaxeSwing.cs) spends 520 ms getting
+the head up, then drives the point to centre in 80 ms. The point stays
+put for 240 ms while the handle rocks. The full motion takes 1.56 seconds.
+Hold the attack button to keep both hands on the haft and repeat every
+1.04 seconds. A second click during the pull-out queues one more blow.
+Stowing or switching tools clears it.
+
+Hold **Q** to brace. Use **J** to pause and **N** to step through the
+grip change. This is a handling study. The point follows the reticle
+and the swing does not change the terrain.
 
 ## Try the revolver
 
@@ -221,7 +239,7 @@ On brushed metal the two texture coordinates follow the workpiece and
 vertex colours carry the amount of polish. [FieldKit](../src/Chaos/Field/FieldKit.cs)
 places each hold relative to the eye and lowers it before swapping models.
 
-The carbine and loader share a [left glove rig](../scripts/atelier/support-glove.mjs)
+The carbine, loader and pickaxe share a [left glove rig](../scripts/atelier/support-glove.mjs)
 and [wrist and finger controls](../src/Chaos/Field/SupportGlove.cs). The exporter
 builds one glove into each model. The latch uses the carbine's glove throughout
 the reach and return. Only the thumb's resting curl differs between models.
@@ -263,9 +281,9 @@ The game consumes the checked-in files in `content/atelier/`. Run these commands
 from the game root with Node 24 to replace them. The four held models build
 independently of Studio. Rebuild the carbine when changing the shared palette.
 The pistol command also writes `loader.glb`. After a change to the shared left
-glove, rebuild both the carbine and the pistol. A sleeve change needs all
-four held models rebuilt. The carbine and sabre share the articulated
-right sleeve. Rebuild both after changing its elbow weights.
+glove, rebuild the carbine, pistol and pickaxe. A sleeve change needs all
+four held models rebuilt. The carbine, sabre and pickaxe share the articulated
+right sleeve. Rebuild all three after changing its elbow weights.
 
 ```sh
 npm ci --prefix scripts/atelier

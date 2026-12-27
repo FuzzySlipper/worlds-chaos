@@ -1,7 +1,8 @@
 // A survey crew's pick. The crooked haft is oval where the hand slides and
 // swells into a wedged eye. Wear is concentrated at the two working edges.
-import { workshop, X, Y } from './workshop.mjs';
+import { workshop, skeleton, X, Y } from './workshop.mjs';
 import { gauntlet } from './glove.mjs';
+import { supportGlove } from './support-glove.mjs';
 const t = workshop();
 const { lathe, rings, rod, slab, vert, tube, plate, ribbon, badge } = t;
 const haft = (profile, material = 'walnut', s = 0) => lathe([0, 0, 0], Y, X, profile, 14, material, s);
@@ -245,5 +246,7 @@ for (const side of [-1, 1]) {
   for (let j = 0; j < 3; j++)
     rod([x(1.67), 10.61 + j * 0.58, -0.43], [x(1.63), 10.35 + j * 0.58, 0.36], 0.059, 'wood', 6);
 }
-gauntlet(t, 'pickaxe');
-await t.save('pickaxe', { woodAxis: Y, brushed: true });
+const rig = skeleton();
+gauntlet(t, 'pickaxe', rig);
+supportGlove(t, rig, 'loader', rig.pivot('Lower hand', [0, 0, 0]));
+await t.save('pickaxe', { rig, woodAxis: Y, brushed: true });

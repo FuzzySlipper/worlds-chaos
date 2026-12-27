@@ -47,6 +47,7 @@ internal sealed class FieldKit(FieldItem initial = FieldItem.Carbine)
     internal bool CanReload => Drawn && Showing == FieldItem.Pistol;
     internal bool CanFire => Drawn && Showing == FieldItem.Carbine;
     internal bool CanSwing => Drawn && Showing == FieldItem.Sword;
+    internal bool CanPick => Drawn && Showing == FieldItem.Pickaxe;
     internal bool CanReach => CanFire && !Inspecting && inspect == 0 && aim == 0;
 
     internal void Cycle(int step)

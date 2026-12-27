@@ -42,6 +42,8 @@ Early playable slice on pinned Rusty Worlds (`0.1.44-dev`) and Rusty Engine rele
   Use `I` to see the blade and lock in profile.
   Press `L` for the porch and `E` to try the carbine hand on the moving latch.
   Press `K` to bring up the revolver, then `K` again to reload or interrupt it.
+  From the revolver, press `X` for the pickaxe. Left-click for a two-handed
+  swing or hold to repeat.
 - **Redgate & Northbank town slice (`town` mode, toggle with `F2` or `chaos.mode town`):**
   **Redgate** (joined town, joined Granary with grain bin, controllable West Gate
   and lever, and apart Watchhouse behind a usable door), open valley outside the

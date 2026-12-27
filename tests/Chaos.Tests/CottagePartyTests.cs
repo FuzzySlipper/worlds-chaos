@@ -241,6 +241,116 @@ public sealed class CottagePartyTests
     }
 
     [Fact]
+    public void Pickaxe_grips_the_haft_drives_the_point_and_levers_it_out_before_recovery()
+    {
+        using EngineTestHost host = AtCottage();
+        host.Call(engine =>
+        {
+            using ContentReference source = engine.Content.OpenReference(new("atelier/pickaxe.glb"));
+            using RenderResource model = engine.Animation.OpenAnimatedMeshFromContent(new(source));
+            using Appearance look = engine.Animation.CreateAnimatedMeshAppearance(new(model));
+            using AnimationInstance instance = engine.Animation.CreateInstance(new(look, 1));
+            var rig = engine.Animation.ReadJoints(model);
+            int Joint(string name) => (int)AnimationJoints.IndexOf(rig.Span, name);
+            int palm = Joint("Support palm"), grip = Joint("Sliding grip"), elbow = Joint("Shooting forearm");
+            var pick = new PickaxeSwing(rig);
+            foreach (var (inspect, brace) in new[] { (false, false), (true, false), (false, true) })
+            {
+                FieldKit kit = new(FieldItem.Pickaxe);
+                if (inspect) kit.ToggleInspect();
+                Transform ready = kit.Pose(1, 0, false, brace);
+                pick.Input(press: true, hold: false);
+                for (int frame = 0; pick.Active; frame++)
+                {
+                    Transform hold = pick.Hold(ready);
+                    var pose = pick.Pose(hold);
+                    CheckArm(pose.Span[^SupportGlove.Count..], hold, planted: false);
+                    engine.Animation.SetPose(new(instance, default, pose));
+                    var joints = engine.Animation.SampleJointPose(AnimationPoseSampleRequest.OfClip(instance, "", 0, hold)).Span;
+                    Vector3 World(Vector3 local) => hold.Translation + Vector3.Transform(local, hold.Rotation);
+                    Vector3 hand = joints[grip].World.Translation;
+                    Vector3 wrist = hand + Vector3.Transform(new Vector3(.022684f, -.0184f, .04346f), hold.Rotation);
+                    Assert.Equal(.236f, Vector3.Distance(wrist, joints[elbow].World.Translation), .0001f);
+                    if (pick.Time is >= PickaxeSwing.Catch and <= PickaxeSwing.Gather)
+                    {
+                        Vector3 support = joints[palm].World.Translation;
+                        Assert.True(Vector3.Distance(support, World(PickaxeSwing.Anchor)) < .0001f);
+                        Assert.InRange(Vector3.Distance(hand, support), .12f, .28f);
+                    }
+                    Vector3 point = World(PickaxeSwing.Point);
+                    if (frame == 31) Assert.True(point.Y > .35f);
+                    if (frame is >= 36 and <= 50)
+                    {
+                        Assert.True(Vector3.Distance(point, new(0, 0, -1.022f)) < .001f);
+                        Assert.True(Vector3.Distance(hand, hold.Translation) > .145f);
+                    }
+                    if (frame == 61) Assert.True(point.Z > -.85f);
+                    pick.Step(1f / 60);
+                }
+                Assert.Equal(ready, pick.Hold(ready));
+                Assert.Equal(JointOverride.LocalScale((uint)Joint("Lower hand"), 0), Assert.Single(pick.Pose(ready).ToArray()));
+            }
+        });
+    }
+
+    [Fact]
+    public void Pickaxe_holds_the_lower_grip_between_blows_and_releases_on_stow()
+    {
+        using EngineTestHost host = AtCottage();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            game.Start();
+            game.GoTo("pickaxe");
+            PickaxeSwing pick = game.Pick!;
+            ulong tick = 0;
+            void Press(KeyboardControl key) => UpdateStudy(game, ref tick, key);
+            void Button(InputEdge edge)
+            {
+                var facts = new ProductUpdateFacts(ProductLifecycleState.Running, 1, 1, 0, tick++, 60, 1, 1, 1.0 / 60);
+                game.Update(new ProductUpdate(facts, [
+                    new ProductInputEvent { Kind = InputEventKind.Key, Keyboard = KeyboardControl.KeyU, Edge = edge }
+                ]));
+            }
+            void Run(int frames)
+            {
+                for (int i = 0; i < frames; i++) game.Step(default, 1f / 60);
+                tick += (ulong)frames;
+                Press(KeyboardControl.None);
+            }
+
+            Press(KeyboardControl.KeyJ);
+            Button(InputEdge.Pressed);
+            Run(20);
+            Assert.True(pick.Active);
+            Assert.Equal(0, pick.Time);
+            Press(KeyboardControl.KeyN);
+            Assert.Equal(1f / 30, pick.Time);
+            Press(KeyboardControl.KeyJ);
+            Run(80);
+            Assert.InRange(pick.Time, PickaxeSwing.Catch, PickaxeSwing.Release);
+            Button(InputEdge.Released);
+            Run(80);
+            Assert.False(pick.Active);
+
+            Press(KeyboardControl.KeyU);
+            Run(44);
+            Press(KeyboardControl.KeyU);
+            Press(KeyboardControl.KeyU);
+            Run(39);
+            Assert.InRange(pick.Time, PickaxeSwing.Catch, PickaxeSwing.Release);
+            Run(80);
+            Assert.False(pick.Active);
+            Press(KeyboardControl.KeyU);
+            Run(45);
+            Press(KeyboardControl.KeyU);
+            Press(KeyboardControl.KeyR);
+            Run(52);
+            Assert.False(pick.Active || game.Shot!.Active || game.Sabre!.Active);
+        });
+    }
+
+    [Fact]
     public void Sabre_alternates_cuts_and_accepts_one_deliberate_follow_up_after_contact()
     {
         using EngineTestHost host = AtCottage();

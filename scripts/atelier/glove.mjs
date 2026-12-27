@@ -6,6 +6,7 @@ import { rightSleeve, sleeve } from './sleeve.mjs';
 
 export function gauntlet(tools, hold, rig) {
   const { finger, fold, tube } = tools;
+  const start = tools.pts.length;
   const pistol = hold === 'pistol',
     sword = hold === 'sword';
   const size = hold === 'pickaxe' ? 1.06 : sword ? 0.94 : 1;
@@ -162,6 +163,12 @@ export function gauntlet(tools, hold, rig) {
   // broad plane of the forearm runs up the grip.
   // Match the articulated left cuff. Its last forearm ring must clear
   // the elbow folds that start 18.8 cm from the wrist.
-  if (sword) rightSleeve(tools, rig, wrist, axis, Y, 2.35);
-  else sleeve(tools, wrist, axis, pistol ? cross(axis, Y) : Y, 4.9);
+  if (hold === 'pickaxe') {
+    // The closed glove slides down the handle. Leave the haft and its
+    // fittings on the root and the sleeve on its own elbow joints.
+    const grip = rig.pivot('Sliding grip', [0, 0, 0]);
+    for (let i = start; i < tools.pts.length; i++) rig.weights[i] = [grip];
+  }
+  if (pistol) sleeve(tools, wrist, axis, cross(axis, Y), 4.9);
+  else rightSleeve(tools, rig, wrist, axis, Y, 2.35);
 }

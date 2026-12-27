@@ -4,16 +4,16 @@ import { X } from './workshop.mjs';
 import { sleeve } from './sleeve.mjs';
 import { leather } from './leather.mjs';
 
-export function supportGlove(tools, rig, grip = 'stock') {
+export function supportGlove(tools, rig, grip = 'stock', parent = 0) {
   const loading = grip === 'loader';
   const { pts } = tools;
   const { pivot } = rig;
-  const palm = pivot('Support palm', [0, -2, 18.18]);
-  const cuff = pivot('Support cuff', [-4.55, -14.47, 10.6]);
-  const elbow = pivot('Elbow', [-8, -27, 2]);
+  const palm = pivot('Support palm', [0, -2, 18.18], parent);
+  const cuff = pivot('Support cuff', [-4.55, -14.47, 10.6], parent);
+  const elbow = pivot('Elbow', [-8, -27, 2], parent);
   // The hinge and the two sleeve sections share the same centre.
-  const upper = pivot('Upper sleeve', rig.bones[elbow].centre);
-  const fold = pivot('Elbow fold', rig.bones[elbow].centre);
+  const upper = pivot('Upper sleeve', rig.bones[elbow].centre, parent);
+  const fold = pivot('Elbow fold', rig.bones[elbow].centre, parent);
   const wrist = [-2.1, -8.5, 15.2];
   const along = (joint) => rig.bones[joint].centre.map((n, i) => n - wrist[i]);
   const length = Math.hypot(...along(elbow));
