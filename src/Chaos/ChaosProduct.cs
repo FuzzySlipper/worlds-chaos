@@ -55,6 +55,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private int townLoadsIn = 1;
     private double townPace = ChaosWorld.ClockPace;
     private BramSchedule townBramSchedule;
+    private ChaosGrainTuning? townGrainTuning;
     private string countryNotice = "Redgate plateau — 12.5 cm / 50 cm / 2 m concentric small cubes.";
     private double countryHudElapsed;
     private bool countryHudDirty = true;
@@ -92,18 +93,20 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         GateTimes gateTimes = default,
         IChaosSaveStore? saveStore = null,
         ChaosSaveTuning? saveTuning = null,
-        BramSchedule bramSchedule = default)
+        BramSchedule bramSchedule = default,
+        ChaosGrainTuning? grainTuning = null)
     {
         this.engine = engine;
         countryIncludeTrees = false;
         townLoadsIn = loadsIn;
         townPace = pace;
         townBramSchedule = bramSchedule;
+        townGrainTuning = grainTuning;
         input = new FpsInput(engine, PlayerBody.Reads(tuning, []));
         stream = engine.Ui.OpenStream(new UiStreamRequest("chaos", "chaos.page.v1"));
         page = new UiProjectionPublisher(engine.Ui, stream);
         saves = new ChaosSaves(saveStore ?? new InMemorySaveStore(), saveTuning ?? new ChaosSaveTuning(), TakeSnapshot, ConfigureBadMoments);
-        EnterTown(saved, loadsIn, pace, gateTimes, bramSchedule);
+        EnterTown(saved, loadsIn, pace, gateTimes, bramSchedule, grainTuning);
         saves.Begin(warmSerializer: false);
     }
 
@@ -292,7 +295,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (next == mode) return;
         CaptureCurrentMode();
         if (next == ChaosMode.Country) EnterCountry(cachedCountry?.Seed ?? ChaosVoxelCountry.DefaultSeed, countryIncludeTrees, cachedCountry);
-        else EnterTown(cachedTown, townLoadsIn, townPace, bramSchedule: townBramSchedule);
+        else EnterTown(cachedTown, townLoadsIn, townPace, bramSchedule: townBramSchedule, grainTuning: townGrainTuning);
         saves.Autosave.Ask(ChaosSaves.Arriving);
         if (running) engine.GameplayTime.SetRate(mode == ChaosMode.Town ? world!.Play.Rate : 1.0);
     }
@@ -699,7 +702,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         cachedCountry = null;
         played = 0;
         if (next == ChaosMode.Country) EnterCountry(ChaosVoxelCountry.DefaultSeed, countryIncludeTrees);
-        else EnterTown(null, townLoadsIn, townPace, bramSchedule: townBramSchedule);
+        else EnterTown(null, townLoadsIn, townPace, bramSchedule: townBramSchedule, grainTuning: townGrainTuning);
         saves.Begin(warmSerializer: false);
         if (running) engine.GameplayTime.SetRate(mode == ChaosMode.Town ? world!.Play.Rate : 1.0);
         PublishUi();
@@ -738,6 +741,13 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     {
         if (mode != ChaosMode.Town || world is null) return "Switch to 'town' mode first.";
         return world.Reports.DescribeTrace(world.Clock.Now);
+    }
+
+    [DebugCommand("chaos.grain", Description = "Reports Northbank depot stock, Redgate Granary stock, ration status, shortages, and convoy counts.")]
+    public string InspectGrain()
+    {
+        if (mode != ChaosMode.Town || world is null) return "Switch to 'town' mode first.";
+        return world.Grain.Summary(world.Convoy.InGranary);
     }
 
     public void Shutdown()
@@ -804,7 +814,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             cachedCountry = game.Country;
             played = game.Played;
             if (game.Mode == ChaosMode.Town)
-                EnterTown(game.Town, townLoadsIn, townPace, bramSchedule: townBramSchedule);
+                EnterTown(game.Town, townLoadsIn, townPace, bramSchedule: townBramSchedule, grainTuning: townGrainTuning);
             else
                 EnterCountry(game.Country?.Seed ?? ChaosVoxelCountry.DefaultSeed, countryIncludeTrees, game.Country);
             saves.Begin(warmSerializer);
@@ -863,12 +873,12 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         }
     }
 
-    private void EnterTown(ChaosSave? saved = null, int loadsIn = 1, double pace = ChaosWorld.ClockPace, GateTimes gateTimes = default, BramSchedule bramSchedule = default)
+    private void EnterTown(ChaosSave? saved = null, int loadsIn = 1, double pace = ChaosWorld.ClockPace, GateTimes gateTimes = default, BramSchedule bramSchedule = default, ChaosGrainTuning? grainTuning = null)
     {
         DisposeActiveScene();
         mode = ChaosMode.Town;
         flying = false;
-        world = new ChaosWorld(engine, tuning, saved, loadsIn, pace, gateTimes, bramSchedule)
+        world = new ChaosWorld(engine, tuning, saved, loadsIn, pace, gateTimes, bramSchedule, grainTuning)
         {
             OnAutosaveReason = reason => saves.Autosave.Ask(reason),
             OnBeforeTimePass = reason => saves.Before(reason),

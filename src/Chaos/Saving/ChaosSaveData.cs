@@ -60,7 +60,7 @@ internal sealed record ChaosSavedGame(
     ChaosSave? Town,
     CountrySave? Country)
 {
-    internal const int CurrentVersion = 4;
+    internal const int CurrentVersion = 5;
 
     internal static readonly JsonSerializerOptions JsonOptions = new()
     {

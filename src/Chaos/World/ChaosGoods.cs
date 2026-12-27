@@ -13,7 +13,7 @@ internal sealed class ChaosGoods(Action<string> warn) : IContentRules
     internal static readonly ItemDefinition Grain = new(ItemDefinitionId.Parse("grain"), ItemKind.Fungible, 60, capacityCosts: [new(Weight, 1)]);
 
     /// <summary>Starting grain load on the Northbank convoy, granary bin room, and player pack capacity.</summary>
-    internal const ulong WagonLoad = 14, GranaryRoom = 40, PlayerCapacity = 24;
+    internal const ulong WagonLoad = 14, GranaryRoom = 120, PlayerCapacity = 24;
 
     internal ItemContainers Containers { get; } = new(
         new InventoryStore(),

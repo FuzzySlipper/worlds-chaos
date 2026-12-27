@@ -127,13 +127,58 @@ internal sealed class ChaosConvoy : IJourneyRules
     }
 
     /// <summary>Starts a fresh grain convoy leaving Northbank for Redgate.</summary>
-    internal void StartFresh()
+    internal void StartFresh(ulong load = ChaosGoods.WagonLoad)
     {
         AddWagon(Behind(ChaosMap.GrainRoad.At(0), ChaosMap.GrainRoad.At(0), Trace));
-        contents.Change(ChaosMap.GrainWagonId, (edit, its) => carried = edit.Add(its, ChaosGoods.Grain.Id, ChaosGoods.WagonLoad, WhenFull.RefuseAll).Added);
+        contents.Change(ChaosMap.GrainWagonId, (edit, its) => carried = edit.Add(its, ChaosGoods.Grain.Id, load, WhenFull.RefuseAll).Added);
         Journeys.SetOut(ChaosMap.GrainWagonId, ChaosMap.GrainRoad, Speed / pace, [Carter, Escort]);
         Journeys.Step(0, pace);
         SeeToTheWagon(Way?.InPlay != false);
+    }
+
+    /// <summary>
+    /// Dispatches a new convoy (daily scheduled load or Bram's replacement wagon) from Northbank if crew survive
+    /// and no journey is currently active on the road.
+    /// </summary>
+    internal bool DispatchNext(ulong load)
+    {
+        if (load == 0 || Way is not null) return false;
+
+        List<ActorId> crew = [];
+        if (ledger.FateOf(Carter) == Fate.Alive) crew.Add(Carter);
+        if (ledger.FateOf(Escort) == Fate.Alive) crew.Add(Escort);
+        if (crew.Count == 0) return false;
+
+        delivered = false;
+        lastHeldBy = null;
+
+        Spot depotSpot = Behind(ChaosMap.GrainRoad.At(0), ChaosMap.GrainRoad.At(0), Trace);
+        things.Move(ChaosMap.GrainWagonId, OnFloorSpot(depotSpot));
+        contents.Change(ChaosMap.GrainWagonId, (edit, its) =>
+        {
+            ulong before = goods.Count(its, ChaosGoods.Grain);
+            ulong added = edit.Add(its, ChaosGoods.Grain.Id, load, WhenFull.MoveWhatFits).Added;
+            carried = before + added;
+        });
+        Journeys.SetOut(ChaosMap.GrainWagonId, ChaosMap.GrainRoad, Speed / pace, crew);
+        Journeys.Step(0, pace);
+        SeeToTheWagon(Way?.InPlay != false);
+        return true;
+    }
+
+    /// <summary>Consumes up to <paramref name="want"/> grain sacks from Redgate Granary for daily rations.</summary>
+    internal ulong ConsumeFromGranary(ulong want)
+    {
+        if (want == 0) return 0;
+        ulong eaten = 0;
+        contents.Change(ChaosMap.GranaryBinId, (edit, its) =>
+        {
+            ulong have = goods.Count(its, ChaosGoods.Grain);
+            eaten = Math.Min(want, have);
+            if (eaten > 0) edit.Use(its, ChaosGoods.Grain.Id, eaten);
+            inGranary = have - eaten;
+        });
+        return eaten;
     }
 
     /// <summary>Restores convoy journeys and cached counts from a saved game.</summary>
@@ -436,7 +481,11 @@ internal sealed class ChaosConvoy : IJourneyRules
         bool here = things.TryGet(ChaosMap.GrainWagonId, out Usable _);
         Spot? where = things.WhereIs(ChaosMap.GrainWagonId);
         bool ready = stands && where is Spot at && isGroundReady(at);
-        if (ready && !here) AddWagon(where!.Value);
+        if (ready && !here)
+        {
+            AddWagon(where!.Value);
+            things.ComeAll();
+        }
         else if (here && !ready) things.Leave(ChaosMap.GrainWagonId);
     }
 
