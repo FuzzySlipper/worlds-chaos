@@ -107,20 +107,17 @@ destructible resolution, `ChaosVoxelCountry` runs three concentric
 
 ## Controls & Debug Commands
 
-Launching via `rusty dev --live-debug` opens directly in **country mode** on
-Redgate's 12.5 cm cobblestone plateau:
+Launching via `rusty dev --live-debug` opens directly on Redgate's 12.5 cm cobblestone plateau in the single unified world:
 
 - `WASD` / `Space` / `C`: walk, jump, crouch on 12.5 cm small cubes
+- `E`: use doors, road signposts, levers, grain wagons, and speak to residents
 - `F`: toggle free flight (`32 m/s`, hold `Shift` for `96 m/s`)
-- `V`: cycle weather (`Golden` → `Noon` → `Misty` → `Storm`)
+- `V`: cycle weather (`Fine` → `Mist` → `Rain` → `Storm`)
 - `M`: toggle graphics preset (`MAX 11/11` ↔ `Classic crisp`)
 - `P`: toggle custom filmic post-process image effect
 - `G`: cycle grass mode (`None` → `Voxels` → `CubeFlora` → `DaggerFlora`)
 - `T`: toggle tree mode (`Cubes` ↔ `HybridSprites`)
 - `B`: blast a stratified crater at the crosshair
-- `1`–`6`: jump between the 6 named settlements (`7`: scenic coastal headland, `8`: exploratory 6.25 cm wilderness cottage)
-- `` ` `` (backquote): toggle the in-game live-debug developer shell (Console, Renderer metrics, Scene tree) when running `rusty dev --live-debug`
-- `1`–`6`: jump between Redgate, Northbank, Millford, Stonebridge, Ashvale, and Highwatch
-- `7`: jump to the scenic **Coast Headland** overlooking the 3D ocean
-- `F2`: toggle between **country mode** (small-cube terrain) and **town mode** (Redgate interiors + Northbank grain convoy)
-- Live debug commands: `chaos.inspect`, `chaos.mode country|town`, `chaos.weather golden|noon|misty|storm`, `chaos.graphics max|classic`, `chaos.post true|false`, `chaos.grass none|voxels|cube-flora|dagger-flora`, `chaos.trees cubes|hybrid`, `chaos.goto <site|coast>`, `chaos.fly true|false`, `chaos.blast [radius]`, `chaos.view <x> <z> <height> <yaw> <pitch>`
+- `1`–`6`: jump between Redgate, Northbank, Millford, Stonebridge, Ashvale, and Highwatch (`7`: scenic coastal headland, `8`: 6.25 cm wilderness cottage, `9`: cottage party)
+- `` ` `` (backquote): toggle the in-game live-debug developer shell (Developer menu, Console, Renderer metrics, Scene tree) when running `rusty dev --live-debug`
+- Live debug commands: `chaos.inspect`, `chaos.weather fine|mist|rain|storm`, `chaos.forecast`, `chaos.storm`, `chaos.push`, `chaos.tracks`, `chaos.graphics max|classic`, `chaos.post true|false`, `chaos.grass none|voxels|cube-flora|dagger-flora`, `chaos.trees cubes|hybrid`, `chaos.goto <site|coast|cottage|range>`, `chaos.fly true|false`, `chaos.blast [radius]`, `chaos.view <x> <z> <height> <yaw> <pitch>`

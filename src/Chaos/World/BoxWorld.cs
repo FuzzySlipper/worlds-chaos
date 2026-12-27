@@ -146,6 +146,14 @@ internal sealed class BoxWorld : IDisposable
         drawn.RemoveRange(solid.Count, drawn.Count - solid.Count);
     }
 
+    internal void Publish(AppearanceFact? extra, ReadOnlySpan<AppearanceFact> more)
+    {
+        if (extra is AppearanceFact extraFact) drawn.Add(extraFact);
+        for (int i = 0; i < more.Length; i++) drawn.Add(more[i]);
+        engine.Graphics.PublishSnapshot(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(drawn));
+        drawn.RemoveRange(solid.Count, drawn.Count - solid.Count);
+    }
+
     public void Dispose()
     {
         engine.Graphics.PublishSnapshot([]);

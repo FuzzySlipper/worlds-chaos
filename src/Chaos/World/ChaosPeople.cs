@@ -316,6 +316,9 @@ internal sealed class ChaosPeople : IPostRules
         "osric" => "Osric",
         "carter" => "Tomas the Carter",
         "escort-1" => "Guild Escort",
+        "range-soldier-east" => "East 32m Soldier",
+        "range-soldier-diag" => "Diagonal 32m Soldier",
+        "range-soldier-close" => "Close Range Soldier",
         _ => originName,
     };
 
@@ -323,6 +326,7 @@ internal sealed class ChaosPeople : IPostRules
     {
         "player" => "traveller",
         "bram" or "osric" or "carter" or "escort-1" => "guild",
+        _ when originName.StartsWith("range-soldier-", StringComparison.Ordinal) => "target",
         _ => "crown",
     };
 

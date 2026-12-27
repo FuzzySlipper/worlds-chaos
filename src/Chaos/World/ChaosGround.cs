@@ -18,11 +18,14 @@ internal sealed class ChaosGround(ChaosValleyLayout layout, BoxWorld boxes, Grou
     private const ulong CubeGridId = 100;
     private static readonly ulong[] CubeGrids = [CubeGridId];
 
-    /// <summary>How far around the player the cube Stretch covers (wakes nearby residents/things/wagon inside NearRing's 40 m radius).</summary>
-    internal const float CubeStretchRadius = 34f;
+    /// <summary>How far around the player the cube Stretch covers (circular 36 m ready reach inside NearRing's 40 m radius, covering 32 m east &amp; diagonal lanes identically).</summary>
+    internal const float CubeStretchRadius = 36f;
 
     /// <summary>How far around the player colliders must be installed before stepping (matches Crossroads SolidFor &lt; SolidTo cushion).</summary>
     internal const double CubeCarryRadius = 16.0;
+
+    /// <summary>How far around the firing point colliders must be installed on the 32 m firing range (east &amp; diagonal lanes).</summary>
+    internal const double RangeCarryRadius = 34.0;
 
     /// <summary>Following WalkGrid box around the player on 12.5 cm cube ground (matches Crossroads IslandScene).</summary>
     internal static readonly GridReach CubeGridReach = new(Across: 28, Below: 16, Above: 16, Slack: 12, MoveDistance: 8);
@@ -32,10 +35,12 @@ internal sealed class ChaosGround(ChaosValleyLayout layout, BoxWorld boxes, Grou
     private WalkGrid? cubeGrid;
     private Wayfinder? cubeWays;
     private ChaosVoxelCountry? cubeCountry;
+    private Vector3 cubeStretchCentre;
+    private bool hasCubeStretchCentre;
     private bool cubeGridDirty;
     private bool cubeGridSyncDerive;
 
-    /// <summary>The flat town piece the player is currently standing on (null while on live cube ground).</summary>
+    /// <summary>The active <c>Apart</c> interior piece (e.g. Watchhouse) when indoors, or null while on live cube ground.</summary>
     internal Piece? Here { get; private set; }
 
     /// <summary>Whether the valley is currently backed by live 12.5 cm cube ground.</summary>
@@ -91,14 +96,26 @@ internal sealed class ChaosGround(ChaosValleyLayout layout, BoxWorld boxes, Grou
         cubeGridSyncDerive = true;
     }
 
+    /// <summary>Whether a Valley world position lies within the circular ready reach of the active cube stretch (equal due east and diagonally).</summary>
+    internal bool IsWithinCubeReadyCircle(Vector3 valleyWorldFeet)
+    {
+        if (!hasCubeStretchCentre) return true;
+        float dx = valleyWorldFeet.X - cubeStretchCentre.X;
+        float dz = valleyWorldFeet.Z - cubeStretchCentre.Z;
+        return dx * dx + dz * dz <= CubeStretchRadius * CubeStretchRadius;
+    }
+
     /// <summary>Updates the live cube stretch centre, readiness (from Voxel CollisionRevision), and following WalkGrid.</summary>
-    internal bool UpdateCubeGround(Vector3 playerSceneFeet, bool allowDeferredGrid = true)
+    internal bool UpdateCubeGround(Vector3 playerSceneFeet, bool allowDeferredGrid = true, bool requireRangeColliders = false)
     {
         if (cubeStretch is null || cubeCountry is null || cubeGrid is null) return false;
         (double wx, double wy, double wz) = cubeCountry.WorldFromLocal(playerSceneFeet);
-        Spot centre = new(ChaosMap.Valley, new Vector3((float)wx, (float)wy, (float)wz));
+        cubeStretchCentre = new Vector3((float)wx, (float)wy, (float)wz);
+        hasCubeStretchCentre = true;
+        Spot centre = new(ChaosMap.Valley, cubeStretchCentre);
         cubeStretch.Around(centre, CubeStretchRadius);
-        bool ready = cubeCountry.NearRing.CollidersReadyAround(wx, wz, CubeCarryRadius);
+        double carryRadius = requireRangeColliders ? RangeCarryRadius : CubeCarryRadius;
+        bool ready = cubeCountry.NearRing.CollidersReadyAround(wx, wz, carryRadius);
         cubeStretch.Ready = ready;
 
         if (ready)
@@ -140,7 +157,9 @@ internal sealed class ChaosGround(ChaosValleyLayout layout, BoxWorld boxes, Grou
     {
         if (cubeStretch is null || cubeCountry is null) return false;
         double wx = valleyWorldFeet.X, wy = valleyWorldFeet.Y, wz = valleyWorldFeet.Z;
-        Spot centre = new(ChaosMap.Valley, new Vector3((float)wx, (float)wy, (float)wz));
+        cubeStretchCentre = new Vector3((float)wx, (float)wy, (float)wz);
+        hasCubeStretchCentre = true;
+        Spot centre = new(ChaosMap.Valley, cubeStretchCentre);
         cubeStretch.Around(centre, CubeStretchRadius);
         bool ready = cubeCountry.PrepareArrival(wx, wz, CubeCarryRadius, fillNow, allowRebase: Here is null);
         cubeStretch.Ready = ready;

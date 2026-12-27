@@ -1,0 +1,329 @@
+using System.Globalization;
+using System.Numerics;
+using Chaos.World;
+using Rusty.Engine;
+using Rusty.Engine.Debugging;
+using RustyWorlds.Actors;
+using RustyWorlds.Between;
+using RustyWorlds.Developing;
+using RustyWorlds.Places;
+
+namespace Chaos.Range;
+
+/// <summary>Structured classification of why a shot or melee blow missed or did not fire.</summary>
+internal enum ChaosStrikeOutcome
+{
+    HitActor,
+    HitTarget,
+    Wall,
+    BeyondReadyGround,
+    OutOfReach,
+    Refused,
+}
+
+/// <summary>One recorded shot or melee blow for the Range developer page and diagnostics.</summary>
+internal sealed record ChaosStrikeEntry(
+    int Number,
+    double AtSeconds,
+    string Weapon,
+    bool IsShot,
+    ChaosStrikeOutcome Outcome,
+    string Summary);
+
+/// <summary>
+/// Keeps the last 40 shots and melee blows with why each one hit, missed, hit a wall, went beyond ready ground, or was refused.
+/// </summary>
+internal sealed class ChaosStrikeLog
+{
+    internal const int MaxEntries = 40;
+
+    private readonly List<ChaosStrikeEntry> entries = [];
+    private readonly List<Shot> trackedShots = [];
+    private string activeWeapon = "";
+    private bool activeIsShot;
+    private float activeReach;
+    private bool activeHit;
+    private int nextNumber;
+
+    internal bool IsOn { get; private set; } = true;
+    internal IReadOnlyList<ChaosStrikeEntry> Entries => entries;
+    internal ChaosStrikeEntry? Last => entries.Count > 0 ? entries[^1] : null;
+
+    internal void Switch(bool on)
+    {
+        IsOn = on;
+        if (!on) entries.Clear();
+    }
+
+    internal void Clear() => entries.Clear();
+
+    internal void NoteAttempt(string weapon, bool isShot, float reach)
+    {
+        activeWeapon = weapon;
+        activeIsShot = isShot;
+        activeReach = reach;
+        activeHit = false;
+    }
+
+    internal void CaptureShotsBeforeStep(ReadOnlySpan<Shot> shots)
+    {
+        trackedShots.Clear();
+        for (int i = 0; i < shots.Length; i++) trackedShots.Add(shots[i]);
+    }
+
+    internal void RecordHitActor(double clockNow, string weapon, bool isShot, string targetName, double damage, Fate fateAfter)
+    {
+        activeHit = true;
+        string down = fateAfter != Fate.Alive ? $" ({fateAfter.ToString().ToLowerInvariant()})" : "";
+        Add(clockNow, weapon, isShot, ChaosStrikeOutcome.HitActor,
+            string.Create(CultureInfo.InvariantCulture, $"hit {targetName} for {damage:0.#} hp{down}"));
+    }
+
+    internal void RecordHitTarget(double clockNow, string weapon, bool isShot, string targetName)
+    {
+        activeHit = true;
+        Add(clockNow, weapon, isShot, ChaosStrikeOutcome.HitTarget, $"hit {targetName}");
+    }
+
+    internal void RecordNews(double clockNow, in News news, Roster roster, Barriers barriers, Func<Spot, bool> isGroundReady, float stepSeconds)
+    {
+        if (!IsOn) return;
+        if (news.Kind == NewsKind.Refused)
+        {
+            string why = string.IsNullOrWhiteSpace(news.Why) ? "refused" : news.Why;
+            Add(clockNow, activeWeapon, activeIsShot, ChaosStrikeOutcome.Refused, $"refused: {why}");
+            return;
+        }
+        if (news.Kind != NewsKind.Missed || activeHit) return;
+
+        if (trackedShots.Count > 0)
+        {
+            // Diagnose why the shot ended: beyond ready ground, solid wall/gate, or clean full-reach miss.
+            Shot last = trackedShots[0];
+            if (!isGroundReady(new Spot(last.Place, last.At)))
+            {
+                Add(clockNow, last.Attack.Name, true, ChaosStrikeOutcome.BeyondReadyGround,
+                    string.Create(CultureInfo.InvariantCulture, $"beyond ready ground at {last.Gone:0.1} m (not a clean miss)"));
+                return;
+            }
+            float far = MathF.Min(last.Attack.Speed * MathF.Max(stepSeconds, 1f / 60f), last.Attack.Reach - last.Gone);
+            Vector3 from = roster.InScene(last.Place, last.At);
+            Vector3 to = from + last.Way * far;
+            float free = barriers.Clear(last.Attack.As, from, to, out SpatialHit wall);
+            if (wall.Present)
+            {
+                string solid = wall.Kind == SpatialHitKind.Entity ? "wall or gate" : "terrain or wall";
+                Add(clockNow, last.Attack.Name, true, ChaosStrikeOutcome.Wall,
+                    string.Create(CultureInfo.InvariantCulture, $"stopped by {solid} at {last.Gone + free:0.1} m"));
+                return;
+            }
+            Add(clockNow, last.Attack.Name, true, ChaosStrikeOutcome.OutOfReach,
+                string.Create(CultureInfo.InvariantCulture, $"flew full reach ({last.Attack.Reach:0.#} m) without hitting"));
+            return;
+        }
+
+        Add(clockNow, activeWeapon, activeIsShot, ChaosStrikeOutcome.OutOfReach,
+            string.Create(CultureInfo.InvariantCulture, $"missed (nothing hit within {activeReach:0.#} m)"));
+    }
+
+    private void Add(double clockNow, string weapon, bool isShot, ChaosStrikeOutcome outcome, string summary)
+    {
+        if (!IsOn) return;
+        if (entries.Count >= MaxEntries) entries.RemoveAt(0);
+        entries.Add(new ChaosStrikeEntry(++nextNumber, clockNow, weapon, isShot, outcome, summary));
+    }
+}
+
+/// <summary>
+/// Developer commands and <see cref="DeveloperPage"/> for the firing range, weapon tuning sliders,
+/// ammo/reloads, and shot/blow miss readouts (no new hotkeys — mounted inside the existing developer shell).
+/// </summary>
+internal sealed class ChaosRangeDebugModule(
+    Func<ChaosWorld> getWorld,
+    Action jumpToRange,
+    Action<string>? notify = null) : IDebugCommandModule
+{
+    private string selectedWeapon = WeaponIds.Carbine;
+
+    internal DeveloperPage BuildRangePage() => new("range", "Range", page =>
+    {
+        ChaosWorld world = getWorld();
+        ChaosArmory armory = world.Armory;
+        ChaosWeaponTable weapons = world.Weapons;
+        ChaosRange range = world.Range;
+        ChaosStrikeLog log = world.Blows;
+
+        page.Says(armory.Summary());
+        page.Button("Jump to firing range", "range.goto", "Moves to the 32 m east & diagonal firing point.");
+        page.Button("Reset targets & soldiers", "range.reset", "Restores range soldiers to full health and zeroes board hit counts.");
+        page.Button("Restock ammo", "range.restock", "Tops up every weapon and reserve pool.");
+        page.Button("Reload held weapon", "range.reload", "Starts a real-time reload for the currently held firearm.");
+
+        page.Under("Firing lanes (32 m)");
+        page.Switch("East 32 m wall (at 16 m)", range.EastWallUp, "range.wall east true", "range.wall east false", "Blocks the due-east 32 m lane with a stone wall at 16 m.");
+        page.Switch("Diagonal 32 m wall (at 16 m)", range.DiagonalWallUp, "range.wall diagonal true", "range.wall diagonal false", "Blocks the SE diagonal 32 m lane with a stone wall at 16 m.");
+
+        string SoldierText(ActorId id)
+        {
+            Fate fate = world.Ledger.FateOf(id);
+            string presence = world.Roster.PresenceOf(id).ToString();
+            return $"{fate} ({presence})";
+        }
+        page.Says(string.Create(CultureInfo.InvariantCulture,
+            $"Soldiers: East={SoldierText(range.EastSoldier)} · Diag={SoldierText(range.DiagonalSoldier)} · Close={SoldierText(range.CloseSoldier)}"));
+        page.Says(string.Join(" · ", range.Targets.Select(t => $"{t.Name}: {t.Hits} hit(s){(t.LastWeapon.Length > 0 ? $" [{t.LastWeapon}]" : "")}")));
+
+        page.Under("Weapon data");
+        page.Choice("Tuning weapon", selectedWeapon,
+            weapons.All.Select(w => (w.Id, PageLines.Command("range.inspect", w.Id))));
+
+        WeaponSpec spec = weapons.Get(selectedWeapon);
+        page.Says($"{spec.Label} ({(spec.IsShot ? "shot" : "melee")})");
+        page.Slider("Damage", $"range.set {spec.Id} damage {PageLines.Value}", spec.Damage, 0.1, 5.0, 0.1, "hp");
+        page.Slider("Reach", $"range.set {spec.Id} reach {PageLines.Value}", spec.Reach, 1.0, 60.0, 0.5, "m");
+        if (spec.IsShot)
+            page.Slider("Speed", $"range.set {spec.Id} speed {PageLines.Value}", spec.Speed, 20.0, 600.0, 10.0, "m/s");
+        else
+            page.Slider("Half arc", $"range.set {spec.Id} halfarc {PageLines.Value}", spec.HalfArcDegrees, 4.0, 75.0, 2.0, "deg");
+        page.Slider("Wind-up", $"range.set {spec.Id} windup {PageLines.Value}", spec.WindUp, 0.0, 1.0, 0.01, "s");
+        if (spec.Capacity > 0)
+            page.Slider("Reload", $"range.set {spec.Id} reload {PageLines.Value}", spec.ReloadSeconds, 0.5, 15.0, 0.1, "s");
+
+        page.Button("Write weapons.json", "range.write", "Writes the current weapon data table to content/tuning/weapons.json.");
+        page.Button("Reset weapon defaults", "range.defaults", "Restores built-in default weapon numbers.");
+
+        page.Under("Shots & misses");
+        page.Switch("Record why shots & blows miss", log.IsOn, "range.blows true", "range.blows false", "Logs every shot and melee blow with exact miss reasons (wall, beyond ready ground, out of reach, refused).");
+        if (log.IsOn)
+        {
+            if (log.Entries.Count == 0) page.Says("No shots or blows recorded yet.");
+            foreach (ChaosStrikeEntry entry in log.Entries.Reverse().Take(12))
+                page.Row($"{entry.Number}. {entry.Weapon}", entry.Summary, false);
+        }
+    });
+
+    [DebugCommand("range.goto", Description = "Jumps to the Redgate 32 m firing range.")]
+    public DebugCommandResult GoToRange()
+    {
+        jumpToRange();
+        notify?.Invoke("At Redgate Firing Range (32 m east & diagonal lanes).");
+        return DebugCommandResult.Success("At Redgate Firing Range.");
+    }
+
+    [DebugCommand("range.reset", Description = "Resets all firing range target hit counts and revives range soldiers.")]
+    public DebugCommandResult ResetRange()
+    {
+        ChaosWorld world = getWorld();
+        world.Range.ResetTargetsAndSoldiers(world.Harm);
+        world.Roster.Step(world.Clock.Now);
+        return DebugCommandResult.Success("Range targets and soldiers reset.");
+    }
+
+    [DebugCommand("range.wall", Description = "Toggles a 16 m stone wall on a firing lane (east or diagonal, true/false).")]
+    public DebugCommandResult SetWall(string lane, bool up)
+    {
+        ChaosWorld world = getWorld();
+        RangeLane? parsed = lane.Trim().ToLowerInvariant() switch
+        {
+            "east" => RangeLane.East,
+            "diagonal" or "diag" => RangeLane.Diagonal,
+            _ => null,
+        };
+        if (parsed is null)
+            return DebugCommandResult.Failure(DebugCommandStatus.InvalidArguments, $"Unknown lane '{lane}'. Use 'east' or 'diagonal'.");
+        (long ox, long oz) = world.CurrentOrigin;
+        world.Range.SetLaneWall(parsed.Value, up, ox, oz);
+        return DebugCommandResult.Success($"{parsed.Value} wall={(up ? "UP" : "CLEAR")}");
+    }
+
+    [DebugCommand("range.inspect", Description = "Selects a weapon on the Range developer page and prints its numbers.")]
+    public DebugCommandResult InspectWeapon(string weaponId)
+    {
+        ChaosWorld world = getWorld();
+        if (!world.Weapons.TryGet(weaponId, out WeaponSpec spec))
+            return DebugCommandResult.Failure(DebugCommandStatus.InvalidArguments, $"Unknown weapon '{weaponId}'.");
+        selectedWeapon = spec.Id;
+        return DebugCommandResult.Success(string.Create(CultureInfo.InvariantCulture,
+            $"{spec.Id}: dmg={spec.Damage:0.##}, reach={spec.Reach:0.##}m, speed={spec.Speed:0.#}m/s, windUp={spec.WindUp:0.###}s, arc={spec.HalfArcDegrees:0.#}deg, reload={spec.ReloadSeconds:0.##}s"));
+    }
+
+    [DebugCommand("range.set", Description = "Changes one weapon number live: range.set <weapon> <damage|reach|speed|windup|halfarc|reload> <value>.")]
+    public DebugCommandResult SetWeaponField(string weaponId, string field, double value)
+    {
+        ChaosWorld world = getWorld();
+        string reply = world.Weapons.SetField(weaponId, field, value);
+        if (reply.StartsWith("Unknown", StringComparison.Ordinal))
+            return DebugCommandResult.Failure(DebugCommandStatus.InvalidArguments, reply);
+        selectedWeapon = world.Weapons.Get(weaponId).Id;
+        return DebugCommandResult.Success(reply);
+    }
+
+    [DebugCommand("range.write", Description = "Writes the current weapon data table to content/tuning/weapons.json.")]
+    public DebugCommandResult WriteWeapons()
+    {
+        string written = getWorld().Weapons.WriteToFile();
+        return DebugCommandResult.Success($"Wrote weapon data to {written}.");
+    }
+
+    [DebugCommand("range.defaults", Description = "Restores built-in default weapon numbers.")]
+    public DebugCommandResult ResetDefaults()
+    {
+        getWorld().Weapons.Reset();
+        return DebugCommandResult.Success("Restored default weapon numbers.");
+    }
+
+    [DebugCommand("range.restock", Description = "Restocks all firearm chambers and reserve ammo.")]
+    public DebugCommandResult Restock()
+    {
+        ChaosWorld world = getWorld();
+        world.Armory.Restock();
+        return DebugCommandResult.Success(world.Armory.Summary());
+    }
+
+    [DebugCommand("range.reload", Description = "Starts reloading the currently held firearm.")]
+    public DebugCommandResult Reload()
+    {
+        ChaosWorld world = getWorld();
+        string? err = world.Armory.BeginReload(world.Weapons);
+        return err is null
+            ? DebugCommandResult.Success($"Reloading {world.Armory.ReloadingWeapon}...")
+            : DebugCommandResult.Failure(DebugCommandStatus.InvalidArguments, err);
+    }
+
+    [DebugCommand("range.select", Description = "Selects a weapon (carbine, pistol, pickaxe, flint-pistol, flint-rifle, sword).")]
+    public DebugCommandResult SelectWeapon(string item)
+    {
+        ChaosWorld world = getWorld();
+        world.Armory.Select(item);
+        return DebugCommandResult.Success(world.Armory.Summary());
+    }
+
+    [DebugCommand("range.bayonet", Description = "Toggles the sword bayonet on the carbine or flintlock rifle.")]
+    public DebugCommandResult ToggleBayonet()
+    {
+        ChaosWorld world = getWorld();
+        bool on = world.Armory.ToggleBayonet();
+        return DebugCommandResult.Success($"Bayonet {(on ? "mounted" : "removed")}.");
+    }
+
+    [DebugCommand("range.blows", Description = "Turns the strike/miss log on or off (true/false), or prints the last entries.")]
+    public DebugCommandResult SetBlowsLog(string action = "list")
+    {
+        ChaosStrikeLog log = getWorld().Blows;
+        switch (action.Trim().ToLowerInvariant())
+        {
+            case "true" or "on":
+                log.Switch(true);
+                return DebugCommandResult.Success("Blows log ON.");
+            case "false" or "off":
+                log.Switch(false);
+                return DebugCommandResult.Success("Blows log OFF.");
+            case "clear":
+                log.Clear();
+                return DebugCommandResult.Success("Blows log cleared.");
+            default:
+                if (log.Entries.Count == 0) return DebugCommandResult.Success("No shots or blows recorded.");
+                return DebugCommandResult.Success(string.Join('\n', log.Entries.Reverse().Select(e => $"{e.Number}. {e.Weapon}: {e.Summary}")));
+        }
+    }
+}

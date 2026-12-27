@@ -1,0 +1,211 @@
+using System.Globalization;
+using System.Text.Json;
+using Rusty.Engine;
+using RustyWorlds.Actors;
+using RustyWorlds.Between;
+
+namespace Chaos.Range;
+
+/// <summary>Canonical attack/deed identifiers shared by <see cref="ChaosWeaponTable"/>, <see cref="ChaosArmory"/>, and <see cref="Strikes"/>.</summary>
+internal static class WeaponIds
+{
+    internal const string Carbine = "carbine";
+    internal const string CarbineBayonet = "carbine-bayonet";
+    internal const string CarbineStock = "carbine-stock";
+    internal const string Revolver = "revolver";
+    internal const string RevolverWhip = "revolver-whip";
+    internal const string FlintPistol = "flint-pistol";
+    internal const string FlintPistolWhip = "flint-pistol-whip";
+    internal const string FlintRifle = "flint-rifle";
+    internal const string FlintRifleBayonet = "flint-rifle-bayonet";
+    internal const string FlintRifleStock = "flint-rifle-stock";
+    internal const string SabreForehand = "sabre-forehand";
+    internal const string SabreBackhand = "sabre-backhand";
+    internal const string SabreThrust = "sabre-thrust";
+    internal const string Pickaxe = "pickaxe";
+}
+
+/// <summary>Data-driven weapon and stroke numbers (in metres, seconds, degrees, and health points).</summary>
+internal sealed record WeaponSpec(
+    string Id,
+    string Label,
+    bool IsShot,
+    double Damage,
+    float Reach,
+    float Speed,
+    float Girth,
+    float WindUp,
+    float Lasts,
+    float Recovery,
+    float HalfArcDegrees,
+    float StartsHeight,
+    int Capacity,
+    float ReloadSeconds,
+    string? AmmoKind)
+{
+    internal Attack ToAttack() => new(Id, Reach, WindUp, Recovery)
+    {
+        Starts = StartsHeight,
+        Lasts = Lasts,
+        HalfArc = HalfArcDegrees * MathF.PI / 180f,
+        Most = 1,
+        Speed = IsShot ? Speed : 0f,
+        Girth = Girth,
+        As = Reaching.Blow,
+    };
+}
+
+/// <summary>
+/// Holds every weapon's tunable numbers in one data table, loads optional JSON overrides from
+/// <c>content/tuning/weapons.json</c>, supports live slider edits, and writes updated tuning back to disk.
+/// </summary>
+internal sealed class ChaosWeaponTable
+{
+    internal const string ContentPath = "tuning/weapons.json";
+
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true,
+        PropertyNameCaseInsensitive = true,
+    };
+
+    private static readonly WeaponSpec[] Defaults =
+    [
+        // Percussion carbine (CarbineShot.Strike = 0.095 s)
+        new(WeaponIds.Carbine, "Redgate Carbine", IsShot: true, Damage: 1.5, Reach: 36f, Speed: 320f, Girth: 0.04f,
+            WindUp: 0.095f, Lasts: 0f, Recovery: 0.40f, HalfArcDegrees: 0f, StartsHeight: 0.92f, Capacity: 1, ReloadSeconds: 6.95f, AmmoKind: "carbine"),
+        new(WeaponIds.CarbineBayonet, "Carbine Bayonet Thrust", IsShot: false, Damage: 1.1, Reach: 2.6f, Speed: 0f, Girth: 0.05f,
+            WindUp: 0.30f, Lasts: 0.04f, Recovery: 0.56f, HalfArcDegrees: 14f, StartsHeight: 0.78f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: null),
+        new(WeaponIds.CarbineStock, "Carbine Buttstock Bash", IsShot: false, Damage: 0.7, Reach: 1.7f, Speed: 0f, Girth: 0.05f,
+            WindUp: 0.40f, Lasts: 0.04f, Recovery: 0.66f, HalfArcDegrees: 22f, StartsHeight: 0.78f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: null),
+
+        // Dispatch six-shot revolver (RevolverShot.Strike = 4/30 s)
+        new(WeaponIds.Revolver, "Dispatch Revolver", IsShot: true, Damage: 1.1, Reach: 34f, Speed: 240f, Girth: 0.04f,
+            WindUp: 4f / 30f, Lasts: 0f, Recovery: 0.35f, HalfArcDegrees: 0f, StartsHeight: 0.92f, Capacity: 6, ReloadSeconds: 2.60f, AmmoKind: "revolver"),
+        new(WeaponIds.RevolverWhip, "Revolver Pistol Whip", IsShot: false, Damage: 0.6, Reach: 1.5f, Speed: 0f, Girth: 0.05f,
+            WindUp: 8f / 30f, Lasts: 0.04f, Recovery: 0.45f, HalfArcDegrees: 24f, StartsHeight: 0.78f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: null),
+
+        // Flintlock pistol & rifle (FlintlockShot.Strike = 0.20 s — real scrape/pan delay before ball leaves bore)
+        new(WeaponIds.FlintPistol, "Flintlock Pistol", IsShot: true, Damage: 1.3, Reach: 34f, Speed: 220f, Girth: 0.04f,
+            WindUp: 0.20f, Lasts: 0f, Recovery: 0.40f, HalfArcDegrees: 0f, StartsHeight: 0.92f, Capacity: 1, ReloadSeconds: 9.47f, AmmoKind: "flintlock"),
+        new(WeaponIds.FlintPistolWhip, "Flintlock Pistol Whip", IsShot: false, Damage: 0.65, Reach: 1.6f, Speed: 0f, Girth: 0.05f,
+            WindUp: 10f / 30f, Lasts: 0.04f, Recovery: 0.50f, HalfArcDegrees: 24f, StartsHeight: 0.78f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: null),
+        new(WeaponIds.FlintRifle, "Flintlock Rifle", IsShot: true, Damage: 1.8, Reach: 36f, Speed: 340f, Girth: 0.04f,
+            WindUp: 0.20f, Lasts: 0f, Recovery: 0.40f, HalfArcDegrees: 0f, StartsHeight: 0.92f, Capacity: 1, ReloadSeconds: 11.10f, AmmoKind: "flintlock"),
+        new(WeaponIds.FlintRifleBayonet, "Flintlock Bayonet Thrust", IsShot: false, Damage: 1.15, Reach: 2.8f, Speed: 0f, Girth: 0.05f,
+            WindUp: 0.30f, Lasts: 0.04f, Recovery: 0.56f, HalfArcDegrees: 14f, StartsHeight: 0.78f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: null),
+        new(WeaponIds.FlintRifleStock, "Flintlock Buttstock Bash", IsShot: false, Damage: 0.75, Reach: 1.75f, Speed: 0f, Girth: 0.05f,
+            WindUp: 0.40f, Lasts: 0.04f, Recovery: 0.66f, HalfArcDegrees: 22f, StartsHeight: 0.78f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: null),
+
+        // Survey guard sabre (Sabre.Contact = 0.30 s cut, 8/30 s thrust)
+        new(WeaponIds.SabreForehand, "Sabre Forehand Cut", IsShot: false, Damage: 1.0, Reach: 2.0f, Speed: 0f, Girth: 0.05f,
+            WindUp: 0.30f, Lasts: 0.06f, Recovery: 0.16f, HalfArcDegrees: 32f, StartsHeight: 0.78f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: null),
+        new(WeaponIds.SabreBackhand, "Sabre Backhand Cut", IsShot: false, Damage: 1.0, Reach: 2.0f, Speed: 0f, Girth: 0.05f,
+            WindUp: 0.30f, Lasts: 0.06f, Recovery: 0.16f, HalfArcDegrees: 32f, StartsHeight: 0.78f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: null),
+        new(WeaponIds.SabreThrust, "Sabre Thrust", IsShot: false, Damage: 1.1, Reach: 2.25f, Speed: 0f, Girth: 0.05f,
+            WindUp: 8f / 30f, Lasts: 0.04f, Recovery: 0.18f, HalfArcDegrees: 14f, StartsHeight: 0.78f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: null),
+
+        // Mining pickaxe (PickaxeSwing.Contact = 0.60 s)
+        new(WeaponIds.Pickaxe, "Pickaxe Swing", IsShot: false, Damage: 0.9, Reach: 1.9f, Speed: 0f, Girth: 0.05f,
+            WindUp: 0.60f, Lasts: 0.05f, Recovery: 0.39f, HalfArcDegrees: 18f, StartsHeight: 0.75f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: null),
+    ];
+
+    private readonly Dictionary<string, WeaponSpec> specs = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<string> order = [];
+
+    internal ChaosWeaponTable(IEngineContext? engine = null)
+    {
+        Reset();
+        if (engine is not null) TryLoadFromContent(engine);
+    }
+
+    internal IReadOnlyList<WeaponSpec> All => order.Select(id => specs[id]).ToList();
+
+    internal bool TryGet(string id, out WeaponSpec spec) => specs.TryGetValue(id, out spec!);
+
+    internal WeaponSpec Get(string id) => specs.TryGetValue(id, out WeaponSpec? spec)
+        ? spec
+        : throw new KeyNotFoundException($"Unknown weapon '{id}'.");
+
+    internal void Reset()
+    {
+        specs.Clear();
+        order.Clear();
+        foreach (WeaponSpec def in Defaults)
+        {
+            specs[def.Id] = def;
+            order.Add(def.Id);
+        }
+    }
+
+    internal string SetField(string id, string field, double value)
+    {
+        if (!specs.TryGetValue(id, out WeaponSpec? cur))
+            return $"Unknown weapon '{id}'.";
+        if (!double.IsFinite(value))
+            return "Value must be a finite number.";
+
+        WeaponSpec? updated = field.Trim().ToLowerInvariant() switch
+        {
+            "damage" => cur with { Damage = Math.Clamp(value, 0.1, 10.0) },
+            "reach" => cur with { Reach = (float)Math.Clamp(value, 0.5, 120.0) },
+            "speed" => cur.IsShot ? cur with { Speed = (float)Math.Clamp(value, 10.0, 900.0) } : cur,
+            "windup" => cur with { WindUp = (float)Math.Clamp(value, 0.0, 2.0) },
+            "halfarc" => cur with { HalfArcDegrees = (float)Math.Clamp(value, 2.0, 90.0) },
+            "reload" => cur with { ReloadSeconds = (float)Math.Clamp(value, 0.2, 20.0) },
+            _ => null,
+        };
+        if (updated is null)
+            return $"Unknown weapon field '{field}'. Use: damage, reach, speed, windup, halfarc, reload.";
+
+        specs[cur.Id] = updated;
+        return string.Create(CultureInfo.InvariantCulture,
+            $"{updated.Id}: {field}={value:0.###} (dmg={updated.Damage:0.##}, reach={updated.Reach:0.##}m, speed={updated.Speed:0.#}m/s, windUp={updated.WindUp:0.###}s, reload={updated.ReloadSeconds:0.##}s)");
+    }
+
+    internal string ToJson() => JsonSerializer.Serialize(All, JsonOptions);
+
+    internal void LoadJson(string json)
+    {
+        WeaponSpec[]? loaded = JsonSerializer.Deserialize<WeaponSpec[]>(json, JsonOptions);
+        if (loaded is null) return;
+        foreach (WeaponSpec item in loaded)
+        {
+            if (string.IsNullOrWhiteSpace(item.Id)) continue;
+            if (!specs.ContainsKey(item.Id)) order.Add(item.Id);
+            specs[item.Id] = item;
+        }
+    }
+
+    internal string WriteToFile(string? path = null)
+    {
+        string target = path ?? ResolveRepoTuningPath();
+        string? dir = Path.GetDirectoryName(target);
+        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+        File.WriteAllText(target, ToJson() + Environment.NewLine);
+        return target;
+    }
+
+    private void TryLoadFromContent(IEngineContext engine)
+    {
+        try
+        {
+            using ContentReference source = engine.Content.OpenReference(new(ContentPath));
+            uint len = (uint)engine.Content.ReadReferenceInfo(source).Span[0].ByteLength;
+            ReadOnlySpan<byte> bytes = engine.Content.ReadBytes(new(source, 0, len)).Span;
+            LoadJson(System.Text.Encoding.UTF8.GetString(bytes));
+        }
+        catch (Exception)
+        {
+            // Headless tests without content/tuning/weapons.json fall back cleanly to built-in defaults.
+        }
+    }
+
+    private static string ResolveRepoTuningPath()
+    {
+        string cwd = Path.Combine(Environment.CurrentDirectory, "content", "tuning", "weapons.json");
+        if (Directory.Exists(Path.Combine(Environment.CurrentDirectory, "content")))
+            return cwd;
+        return Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "content", "tuning", "weapons.json"));
+    }
+}

@@ -275,7 +275,7 @@ internal sealed class ChaosConvoy : IJourneyRules
     internal void OnPartLoaded(Part part) =>
         SeeToTheWagon(Way?.InPlay != false);
 
-    /// <summary>Registers Redgate's West Gate leaf, lever, and Granary bin on Valley (used by both flat Town and live cube ground).</summary>
+    /// <summary>Registers Redgate's West Gate leaf, lever, and Granary bin on live Valley cube ground.</summary>
     internal void RegisterRedgateThings()
     {
         Shape leafShape = layout.WestGateLeaf.Shape();

@@ -2,6 +2,7 @@ using System.Numerics;
 using Chaos.Field;
 using Chaos.Land;
 using Chaos.Player;
+using Chaos.Range;
 using Chaos.Saving;
 using Chaos.Voxels;
 using Chaos.World;
@@ -9,6 +10,7 @@ using Rusty.Engine;
 using Rusty.Engine.Debugging;
 using Rusty.Engine.Input;
 using RustyWorlds.Actors;
+using RustyWorlds.Developing;
 using RustyWorlds.Places;
 using RustyWorlds.Presentation;
 using RustyWorlds.Saving;
@@ -39,6 +41,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
     private ChaosWorld? world;
     private ChaosVoxelCountry? country;
+    private ChaosCountryArms? countryArms;
+    private ChaosRangeDebugModule? rangeDebug;
     private CottageParty? party;
     private PlayerBody player = null!;
     private bool flying;
@@ -296,19 +300,23 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         notice = $"Jumped to {site.Name} ({site.X:0} m, {site.Z:0} m, elev {site.Elevation:0.0} m).";
     }
 
-    private void LeaveParty()
+    private void LeaveParty(bool restoreArms = true)
     {
         if (party is null) return;
         player.PortraitFov = null;
         party.Dispose();
         party = null;
         country!.Cottage.ShowClosedDoor(country.OriginX, country.OriginZ);
+        if (restoreArms && !disposed && country is not null)
+            countryArms ??= new ChaosCountryArms(engine, country);
         lastHud = default;
     }
 
     private void VisitParty()
     {
         JumpToSite(country!.CottageSite, country.CottageYawDegrees);
+        countryArms?.Dispose();
+        countryArms = null;
         party = new CottageParty(engine, country);
         player.LookAt(party.Centre);
         saves.Autosave.Ask(ChaosSaves.InOrOut);
@@ -343,7 +351,17 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         }
     }
 
-    public void RegisterDebugCommands(IDebugCommandModuleRegistrar registrar) => registrar.Register(this);
+    internal ChaosRangeDebugModule RangeDebug => rangeDebug ??= new ChaosRangeDebugModule(
+        () => World,
+        () => JumpToSite(World.Range.FiringPoint, yawDegrees: -90f),
+        msg => { notice = msg; hudDirty = true; PublishUi(); });
+
+    public void RegisterDebugCommands(IDebugCommandModuleRegistrar registrar)
+    {
+        registrar.Register(this);
+        registrar.Register(RangeDebug);
+        registrar.Register(new MenuDebugModule(() => [RangeDebug.BuildRangePage()]));
+    }
 
     [DebugCommand("chaos.inspect", Description = "Read-only snapshot of place, convoy, position, rings, origin, and streaming.")]
     public string Inspect()
@@ -497,9 +515,15 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return Inspect();
     }
 
-    [DebugCommand("chaos.goto", Description = "Jumps to a named country site (redgate, northbank, millford, stonebridge, ashvale, highwatch, coast, cottage, party, latch, reload, carbine, sword, pickaxe, flint-pistol, flint-rifle).")]
+    [DebugCommand("chaos.goto", Description = "Jumps to a named country site (redgate, northbank, millford, stonebridge, ashvale, highwatch, range, coast, cottage, party, latch, reload, carbine, sword, pickaxe, flint-pistol, flint-rifle).")]
     public string GoTo(string siteName)
     {
+        if (siteName.Equals("range", StringComparison.OrdinalIgnoreCase))
+        {
+            JumpToSite(world!.Range.FiringPoint, yawDegrees: -90f);
+            PublishUi();
+            return Inspect();
+        }
         FieldStudy? study = siteName.ToLowerInvariant() switch
         {
             "reload" => FieldStudy.Reload,
@@ -544,7 +568,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 return Inspect();
             }
         }
-        return $"Unknown site '{siteName}'. Sites: {string.Join(", ", country.Land.Sites.Select(s => s.Name))}, Coast, Cottage, Party, Latch, Reload, Carbine, Sword, Pickaxe, Flint-pistol, Flint-rifle.";
+        return $"Unknown site '{siteName}'. Sites: {string.Join(", ", country.Land.Sites.Select(s => s.Name))}, Range, Coast, Cottage, Party, Latch, Reload, Carbine, Sword, Pickaxe, Flint-pistol, Flint-rifle.";
     }
 
     [DebugCommand("chaos.cottage", Description = "Reports the wilderness cottage world position, chunk count, voxels, and half-cube relief materials.")]
@@ -861,6 +885,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 country.Atmosphere.SyncWeather(country.WeatherSystem, player.Feet, country.OriginX, country.OriginZ, world.Clock.Now, world.Clock.Pace, 0, forceRefresh: true, underRoofNow: true);
         }
 
+        if (party is null)
+            countryArms = new ChaosCountryArms(engine, country);
+
         world.BindPlayer(ShiftLocalViewer, (feet, yawRadians) =>
         {
             flying = false;
@@ -873,7 +900,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     {
         world?.SetBridgeCubeListeners(null, null);
         world?.SetWheelTrackListener(null);
-        LeaveParty();
+        LeaveParty(restoreArms: false);
+        countryArms?.Dispose();
+        countryArms = null;
         player?.Dispose();
         player = null!;
         if (country is not null) engine.Graphics.PublishSnapshot([]);
@@ -964,6 +993,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             if (frame.JumpPressed) player.Jump();
             player.Crouch(frame.CrouchHeld);
             if (frame.UsePressed && party is null) world.UsePointed();
+            if (party is null) HandleCountryWeaponInput(keys);
         }
 
         for (uint i = 0; i < facts.AdmittedStepCount; i++) Step(frame, (float)facts.FixedDeltaSeconds);
@@ -983,7 +1013,10 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         else
         {
             world.Look(player.Gaze);
-            world.Publish(world.IsOnValley ? country.Cottage.ClosedDoorFact(country.OriginX, country.OriginZ) : null);
+            ReadOnlySpan<AppearanceFact> armFacts = countryArms is not null
+                ? countryArms.BuildFacts(world.Armory, keys, player, flying ? flyEyes : player.Eyes, sampleTime, (float)facts.HostElapsedSeconds, flying)
+                : [];
+            world.Publish(world.IsOnValley ? country.Cottage.ClosedDoorFact(country.OriginX, country.OriginZ) : null, armFacts);
         }
         if (flying)
             player.PublishAt(flyEyes, sampleTime);
@@ -1017,8 +1050,49 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         {
             player.Step(frame, seconds, world.Obstacles);
             if (player.Crouched != world.PlayerCrouches) world.ReshapePlayer(player.Size);
+            world.AimPlayerAttack(player.Forward);
+            countryArms?.Step(seconds);
         }
         world.StepCubeGround(seconds, player.Feet, player.Looks.YawRadians, flying: false);
+    }
+
+    private void HandleCountryWeaponInput(PhysicalInputState keys)
+    {
+        if (keys.Pressed(KeyboardControl.KeyX)) { world!.Armory.Cycle(1); hudDirty = true; }
+        if (keys.Pressed(KeyboardControl.KeyZ)) { world!.Armory.Cycle(-1); hudDirty = true; }
+        if (keys.Pressed(KeyboardControl.KeyO))
+        {
+            world!.Armory.ToggleBayonet();
+            countryArms?.TriggerBayonet(world.Armory);
+            hudDirty = true;
+        }
+        if (keys.Pressed(KeyboardControl.KeyR))
+        {
+            if (world!.Armory.IsReloading) world.Armory.CancelReload();
+            else if (world.Armory.BeginReload(world.Weapons) is null) countryArms?.TriggerReload(world.Armory);
+            hudDirty = true;
+        }
+
+        bool primary = keys.Pressed(PointerButton.Primary) || keys.Pressed(KeyboardControl.KeyU);
+        bool melee = keys.Pressed(PointerButton.Middle) || keys.Pressed(KeyboardControl.Enter);
+        if (primary)
+        {
+            string deed = world!.Armory.PrimaryDeed();
+            if (world.BeginPlayerAttack(deed, player.Forward, player.Eyes))
+            {
+                countryArms?.TriggerAttack(deed, world.Armory);
+                hudDirty = true;
+            }
+        }
+        else if (melee)
+        {
+            string deed = world!.Armory.MeleeDeed();
+            if (world.BeginPlayerAttack(deed, player.Forward, player.Eyes))
+            {
+                countryArms?.TriggerAttack(deed, world.Armory);
+                hudDirty = true;
+            }
+        }
     }
 
     private void StepFlyCamera(FpsInputFrame frame, float seconds)
@@ -1038,6 +1112,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     {
         player.MoveOrigin(delta);
         party?.Effects.Shift(delta);
+        countryArms?.ShiftOrigin(delta);
         if (party is null) country!.Cottage.ShowClosedDoor(country.OriginX, country.OriginZ);
         else party.Place();
         flyEyes += delta;
