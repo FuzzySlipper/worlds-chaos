@@ -1,4 +1,5 @@
 using System.Numerics;
+using Chaos.Saving;
 using Rusty.Engine;
 using RustyWorlds.Actors;
 using RustyWorlds.Handling;
@@ -184,6 +185,38 @@ internal sealed class ChaosPeople : IPostRules
 
     public ActorOrigin? StandIn(string post, ActorId missing) => post == RedgateWatchPost ? HaleOrigin : null;
 
+    internal IReadOnlyList<PatrolState> ReadPatrols(Ledger ledger) =>
+        [.. patrols.Select(p => new PatrolState(ledger.OriginOf(p.Who).Name, p.Index, p.Wait, roster.Where(p.Who)))];
+
+    internal void RestorePatrols(Ledger ledger, IReadOnlyList<PatrolState>? saved)
+    {
+        if (saved is null) return;
+        foreach (PatrolState entry in saved)
+        {
+            foreach (Patrol patrol in patrols)
+            {
+                if (ledger.OriginOf(patrol.Who).Name != entry.OriginName) continue;
+                patrol.Index = Math.Clamp(entry.Index, 0, patrol.Waypoints.Length - 1);
+                patrol.Wait = Math.Max(0, entry.Wait);
+                patrol.RestoredAt = entry.At;
+                break;
+            }
+        }
+    }
+
+    /// <summary>Places alive, awake patrolling residents back onto their saved spot after the initial roster step.</summary>
+    internal void ApplyRestoredPatrolSpots()
+    {
+        foreach (Patrol patrol in patrols)
+        {
+            if (patrol.RestoredAt is not Spot at) continue;
+            patrol.RestoredAt = null;
+            if (roster.PresenceOf(patrol.Who) != Presence.Awake) continue;
+            if (roster.StandingOf(patrol.Who).Fate != Fate.Alive) continue;
+            roster.Walk(patrol.Who, roster.InScene(at.Place, at.Feet), at.Yaw);
+        }
+    }
+
     private sealed class Patrol(ActorId who, Spot[] waypoints, float speed)
     {
         internal ActorId Who => who;
@@ -191,5 +224,6 @@ internal sealed class ChaosPeople : IPostRules
         internal float Speed => speed;
         internal int Index { get; set; }
         internal float Wait { get; set; }
+        internal Spot? RestoredAt { get; set; }
     }
 }

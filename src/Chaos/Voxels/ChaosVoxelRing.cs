@@ -285,6 +285,54 @@ internal sealed class ChaosVoxelRing : IDisposable
         }
     }
 
+    /// <summary>Exports all recorded voxel edits as a deterministic flat array of [vx, vy, vz, slot] quads.</summary>
+    internal int[] ExportEdits()
+    {
+        List<(int X, int Y, int Z, ushort Slot)> list = [];
+        lock (editLock)
+        {
+            foreach (((int cx, int cy, int cz), Dictionary<(int X, int Y, int Z), ushort> cells) in chunkEdits)
+            {
+                int baseX = cx * ChunkEdge;
+                int baseY = cy * ChunkEdge;
+                int baseZ = cz * ChunkEdge;
+                foreach (((int lx, int ly, int lz), ushort slot) in cells)
+                    list.Add((baseX + lx, baseY + ly, baseZ + lz, slot));
+            }
+        }
+        list.Sort(static (a, b) =>
+        {
+            int c = a.X.CompareTo(b.X);
+            if (c != 0) return c;
+            c = a.Y.CompareTo(b.Y);
+            return c != 0 ? c : a.Z.CompareTo(b.Z);
+        });
+        int[] packed = new int[list.Count * 4];
+        for (int i = 0; i < list.Count; i++)
+        {
+            int o = i * 4;
+            packed[o] = list[i].X;
+            packed[o + 1] = list[i].Y;
+            packed[o + 2] = list[i].Z;
+            packed[o + 3] = list[i].Slot;
+        }
+        return packed;
+    }
+
+    /// <summary>Restores packed [vx, vy, vz, slot] voxel edits before chunks are generated so craters survive reloads.</summary>
+    internal void ImportEdits(ReadOnlySpan<int> packed)
+    {
+        int count = packed.Length / 4;
+        if (count == 0) return;
+        (int X, int Y, int Z, ushort Slot)[] edits = new (int, int, int, ushort)[count];
+        for (int i = 0; i < count; i++)
+        {
+            int o = i * 4;
+            edits[i] = (packed[o], packed[o + 1], packed[o + 2], (ushort)packed[o + 3]);
+        }
+        RecordEdits(edits);
+    }
+
     internal ChaosVoxelRingStats ReadStats()
     {
         VoxelSceneReadout scene = engine.Voxel.ReadScene(new VoxelSceneReadRequest(session));

@@ -1,8 +1,10 @@
 using System.Diagnostics;
 using System.Numerics;
 using Chaos.Land;
+using Chaos.Saving;
 using Chaos.World;
 using Rusty.Engine;
+using RustyWorlds.Time;
 
 namespace Chaos.Voxels;
 
@@ -46,7 +48,7 @@ internal readonly record struct ChaosCountryReadout(
 /// (12.5 cm playable / 50 cm mid / 2 m horizon), deterministic small-cube forests via <see cref="ChaosCubeTrees"/>,
 /// 64 m-quantized <c>WorldOrigin</c> rebasing, sunlit valley atmosphere, and persistent crater destruction.
 /// </summary>
-internal sealed class ChaosVoxelCountry : IDisposable
+internal sealed class ChaosVoxelCountry : ITimeRules, IDisposable
 {
     internal const ulong DefaultSeed = 7;
     internal const float DrawDistanceMetres = 1400f;
@@ -106,6 +108,8 @@ internal sealed class ChaosVoxelCountry : IDisposable
     private readonly ChaosSite coastSite;
     private readonly float coastYawDegrees;
     private readonly bool includeTrees;
+    private readonly Clock clock;
+    private int days;
 
     private ChaosCubeTrees? trees;
     private ChaosGrassMode grassMode = ChaosGrassMode.None;
@@ -116,12 +120,19 @@ internal sealed class ChaosVoxelCountry : IDisposable
     private double lastStreamMs;
     private bool disposed;
 
-    internal ChaosVoxelCountry(IEngineContext engine, PreparationJobs? jobs, ulong seed = DefaultSeed, bool includeTrees = true)
+    internal ChaosVoxelCountry(IEngineContext engine, PreparationJobs? jobs, ulong seed = DefaultSeed, bool includeTrees = true, CountrySave? saved = null)
     {
         this.engine = engine;
         this.includeTrees = includeTrees;
 
-        land = ChaosLand.Generate(seed);
+        ulong activeSeed = saved?.Seed ?? seed;
+        days = saved?.Days ?? 0;
+        clock = new Clock(this, [new Every("noon", 24 * 3600, _ => days++, 12 * 3600)], saved?.Clock ?? new ClockState(12 * 3600))
+        {
+            Pace = ChaosWorld.ClockPace,
+        };
+
+        land = ChaosLand.Generate(activeSeed);
         (coastSite, coastYawDegrees) = FindScenicCoast(land);
         palette = new ChaosVoxelPalette(engine);
 
@@ -129,19 +140,72 @@ internal sealed class ChaosVoxelCountry : IDisposable
         mid = new ChaosVoxelRing(engine, jobs, land, palette, MidSpec);
         far = new ChaosVoxelRing(engine, jobs, land, palette, FarSpec);
         grass = new ChaosGrassSystem(engine, near.Presentation, mid.Presentation);
-        atmosphere = new ChaosAtmosphere(engine, near.Session, seed, land.SeaLevel);
+        atmosphere = new ChaosAtmosphere(engine, near.Session, activeSeed, land.SeaLevel);
+
+        if (saved?.Craters is { Length: >= 4 } craters)
+            near.ImportEdits(craters);
 
         long started = Stopwatch.GetTimestamp();
-        ChaosSite start = land.Redgate;
-        long startOriginX = QuantizeOrigin(start.X);
-        long startOriginZ = QuantizeOrigin(start.Z);
+        double startX = saved?.WorldX ?? land.Redgate.X;
+        double startZ = saved?.WorldZ ?? land.Redgate.Z;
+        double startY = saved?.WorldY ?? land.Redgate.Elevation;
+        long startOriginX = QuantizeOrigin(startX);
+        long startOriginZ = QuantizeOrigin(startZ);
         cottage = new ChaosCottage(engine, land, startOriginX, startOriginZ);
         ApplyOrigin(startOriginX, startOriginZ, countAsRebase: false);
-        FillAll(start.X, start.Z);
-        Vector3 startLocal = LocalFromWorld(start.X, start.Elevation, start.Z);
-        SetGrassMode(ChaosGrassMode.DaggerFlora, startLocal);
+        FillAll(startX, startZ);
+
+        Vector3 startLocal = LocalFromWorld(startX, startY, startZ);
+        if (saved is not null)
+        {
+            treeMode = saved.TreeMode;
+            atmosphere.SetPreset(saved.Weather);
+            atmosphere.SetMaxGraphics(saved.MaxGraphics);
+            atmosphere.SetPostEnabled(saved.PostEnabled);
+            atmosphere.SetProbesEnabled(saved.ProbesEnabled);
+            SetGrassMode(saved.GrassMode, startLocal);
+        }
+        else
+        {
+            SetGrassMode(ChaosGrassMode.DaggerFlora, startLocal);
+        }
         atmosphere.FollowViewer(startLocal, originX, originZ, forceRebake: true);
         InitialFillMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+    }
+
+    internal Clock Clock => clock;
+    internal int Days => days;
+
+    internal void StepClock(float seconds) => clock.Step(seconds);
+
+    internal void Rest(double worldSeconds)
+    {
+        clock.Begin("resting", worldSeconds);
+        clock.Pass();
+    }
+
+    internal CountrySave Save(Vector3 localViewer, float yawDegrees, float pitchDegrees, bool crouched, bool flying, bool inParty)
+    {
+        (double wx, double wy, double wz) = WorldFromLocal(localViewer);
+        return new CountrySave(
+            Seed: land.Seed,
+            WorldX: wx,
+            WorldY: wy,
+            WorldZ: wz,
+            YawDegrees: yawDegrees,
+            PitchDegrees: pitchDegrees,
+            Crouched: crouched,
+            Flying: flying,
+            Clock: clock.Read(),
+            Days: days,
+            GrassMode: grassMode,
+            TreeMode: treeMode,
+            Weather: atmosphere.Preset,
+            MaxGraphics: atmosphere.MaxGraphics,
+            PostEnabled: atmosphere.PostEnabled,
+            ProbesEnabled: atmosphere.ProbesEnabled,
+            InParty: inParty,
+            Craters: near.ExportEdits());
     }
 
     internal ChaosLand Land => land;
@@ -216,11 +280,13 @@ internal sealed class ChaosVoxelCountry : IDisposable
     }
 
     /// <summary>Binds small-cube forests to the active camera so 64 m tiles stream around the viewer across rebases.</summary>
-    internal void AttachCamera(Camera? camera)
+    internal void AttachCamera(Camera? camera, double viewerX, double viewerZ)
     {
         if (!includeTrees || trees is not null || disposed) return;
-        trees = new ChaosCubeTrees(engine, near.Session, land, palette, camera, land.Redgate.X, land.Redgate.Z, treeMode, cottage.ExcludesTree);
+        trees = new ChaosCubeTrees(engine, near.Session, land, palette, camera, viewerX, viewerZ, treeMode, cottage.ExcludesTree);
     }
+
+    internal void AttachCamera(Camera? camera) => AttachCamera(camera, land.Redgate.X, land.Redgate.Z);
 
     internal Vector3 LocalFromWorld(double worldX, double worldY, double worldZ) =>
         new((float)(worldX - originX), (float)worldY, (float)(worldZ - originZ));
@@ -258,7 +324,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
             far.MarkPresented();
         }
 
-        if (includeTrees && trees is null) AttachCamera(null);
+        if (includeTrees && trees is null) AttachCamera(null, worldX, worldZ);
         trees?.Step();
         atmosphere.FollowViewer(localViewer, originX, originZ, forceRebake: rebased);
 

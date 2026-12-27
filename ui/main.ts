@@ -17,6 +17,7 @@ interface Facts {
   readonly convoy: string;
   readonly notice: string;
   readonly prompt: string;
+  readonly saving?: string;
   readonly controls?: string;
 }
 
@@ -45,6 +46,11 @@ export const mountProductUi: RustyApplicationUiMount = (root, context) => {
   const prompt = document.createElement('div');
   prompt.style.cssText = 'position:fixed;top:calc(50% + 18px);left:50%;transform:translateX(-50%);pointer-events:none;color:#fff8e7;font:15px system-ui;text-shadow:0 1px 4px #000;white-space:nowrap';
 
+  const saveSign = document.createElement('div');
+  saveSign.setAttribute('role', 'status');
+  saveSign.hidden = true;
+  saveSign.style.cssText = 'position:fixed;top:24px;right:28px;max-width:440px;padding:6px 12px;border-radius:4px;background:rgba(16,22,28,0.82);border:1px solid rgba(216,166,87,0.65);color:#f5d996;font:13px/1.35 system-ui;pointer-events:none;text-shadow:0 1px 2px #000;z-index:10';
+
   const devHost = document.createElement('div');
   devHost.dataset.rustyUiInteractive = '';
   const devNote = document.createElement('p');
@@ -53,7 +59,7 @@ export const mountProductUi: RustyApplicationUiMount = (root, context) => {
   devNote.style.cssText = 'position:fixed;top:24px;right:28px;max-width:420px;margin:0;padding:8px 12px;border-radius:4px;background:rgba(16,22,28,0.92);border:1px solid #d8a657;color:#f5d996;font:13px/1.4 system-ui;z-index:20';
   devHost.append(devNote);
 
-  root.append(panel, controls, reticle, prompt, devHost);
+  root.append(panel, controls, reticle, prompt, saveSign, devHost);
   const menu = addOptionsMenu(root, { context });
 
   const transport = createLiveDebugHttpTransport();
@@ -142,6 +148,9 @@ export const mountProductUi: RustyApplicationUiMount = (root, context) => {
     convoy.textContent = facts.convoy;
     last.textContent = facts.notice;
     prompt.textContent = facts.prompt;
+    const savingText = facts.saving ?? '';
+    saveSign.textContent = savingText;
+    saveSign.hidden = savingText.length === 0;
     controls.textContent = facts.controls ?? '';
   });
 
@@ -158,6 +167,7 @@ export const mountProductUi: RustyApplicationUiMount = (root, context) => {
       controls.remove();
       reticle.remove();
       prompt.remove();
+      saveSign.remove();
     },
   };
 };

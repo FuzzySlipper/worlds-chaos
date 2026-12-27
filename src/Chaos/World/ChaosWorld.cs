@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Text.Json;
 using Chaos.Player;
+using Chaos.Saving;
 using Rusty.Engine;
 using Rusty.Engine.Entities;
 using Rusty.Engine.Mechanics;
@@ -30,7 +31,10 @@ internal sealed record ChaosSave(
     bool ConvoyDelivered,
     double? ConvoyArrivedAt,
     int Days,
-    bool Crouched);
+    bool Crouched,
+    IReadOnlyList<PatrolState>? Patrols = null,
+    float PlayerPitchDegrees = 0,
+    ulong Step = 0);
 
 /// <summary>
 /// Owns the Chaos world simulation: single world clock, places, loaded ground pieces, residents,
@@ -91,7 +95,9 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         if (saved is not null) Ledger.Restore(saved.People);
 
         PlayerCrouches = saved?.Crouched ?? false;
+        PlayerPitchDegrees = saved?.PlayerPitchDegrees ?? 0;
         Days = saved?.Days ?? 0;
+        step = saved?.Step ?? 0;
         double startClock = saved?.Clock.Now ?? 12 * 3600;
         Roster = new Roster(store, Ledger, this, startClock);
         Harm = new Harm(Ledger, Roster, this);
@@ -114,7 +120,11 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         });
 
         People = new ChaosPeople(Ledger, Roster, ground, Player);
-        if (saved is not null) People.Posts.Restore(saved.Posts);
+        if (saved is not null)
+        {
+            People.Posts.Restore(saved.Posts);
+            People.RestorePatrols(Ledger, saved.Patrols);
+        }
 
         usablePeople = new People(Roster, new BodySize(.3f, .3f), who => Ledger.OriginOf(who).Name);
         doorways = new Doorways(closedWays, Things, usablePeople, Walk.Barriers, ChaosMap.Valley);
@@ -129,14 +139,26 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
                 if (edge.Who != Player || edge.From is null) return;
                 string called = Atlas.Ask(ChaosMap.Called, new Spot(edge.Place.Name, default));
                 string around = edge.Place.Around is Place outer ? Atlas.Ask(ChaosMap.Called, new Spot(outer.Name, default)) : "";
-                if (called != around) LastNotice = $"You enter {called}.";
+                if (called != around)
+                {
+                    LastNotice = $"You enter {called}.";
+                    bool fromRoof = Atlas.Ask(ChaosMap.Roof, new Spot(edge.From.Name, default));
+                    bool toRoof = Atlas.Ask(ChaosMap.Roof, new Spot(edge.Place.Name, default));
+                    OnAutosaveReason?.Invoke(fromRoof != toRoof ? ChaosSaves.InOrOut : ChaosSaves.Arriving);
+                }
             }),
             new AsTheyLeave("announce departure", edge =>
             {
                 if (edge.Who != Player || edge.From is null) return;
                 string called = Atlas.Ask(ChaosMap.Called, new Spot(edge.Place.Name, default));
                 string around = edge.Place.Around is Place outer ? Atlas.Ask(ChaosMap.Called, new Spot(outer.Name, default)) : "";
-                if (called != around && edge.To == edge.Place.Around) LastNotice = $"You leave {called}.";
+                if (called != around && edge.To == edge.Place.Around)
+                {
+                    LastNotice = $"You leave {called}.";
+                    bool fromRoof = Atlas.Ask(ChaosMap.Roof, new Spot(edge.Place.Name, default));
+                    bool toRoof = Atlas.Ask(ChaosMap.Roof, new Spot(edge.To.Name, default));
+                    if (fromRoof != toRoof) OnAutosaveReason?.Invoke(ChaosSaves.InOrOut);
+                }
             }));
 
         origin = new SceneOrigin(grounds, Session, Roster,
@@ -184,6 +206,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             Crossings.Ask(new Trip("saved", target) { HoldsWorld = true });
             while (Crossings.HoldsWorld) StepCrossings();
             Roster.Step(Clock.Now);
+            People.ApplyRestoredPatrolSpots();
             Convoy.OnClockStop();
         }
         else
@@ -221,8 +244,11 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal ActorId Player { get; }
     internal int Days { get; private set; }
     internal bool PlayerCrouches { get; private set; }
+    internal float PlayerPitchDegrees { get; private set; }
     internal string LastNotice { get; private set; } = "";
     internal IReadOnlyList<string> Warned => warned;
+    internal Action<string>? OnAutosaveReason { get; set; }
+    internal Action<string>? OnBeforeTimePass { get; set; }
 
     internal Vector3 PlayerSceneFeet => Roster.StandingOf(Player).Feet;
     internal float PlayerYawDegrees => Roster.StandingOf(Player).Yaw * 180 / MathF.PI;
@@ -313,9 +339,20 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         return refusal;
     }
 
+    /// <summary>Synchronizes the player's latest pose into the roster before taking a save snapshot.</summary>
+    internal void SyncPlayer(Vector3 playerFeet, float playerYawRadians, float playerPitchDegrees, bool crouched)
+    {
+        PlayerPitchDegrees = playerPitchDegrees;
+        if (crouched != PlayerCrouches)
+            ReshapePlayer(crouched ? crouchedSize : ChaosPeople.PersonSize);
+        if (!Crossings.HoldsWorld && Roster.PresenceOf(Player) == Presence.Awake)
+            Roster.Walk(Player, playerFeet, playerYawRadians);
+    }
+
     /// <summary>Passes <paramref name="worldSeconds"/> on the single world clock in due order.</summary>
     internal void Rest(double worldSeconds)
     {
+        if (worldSeconds > 0) OnBeforeTimePass?.Invoke(ChaosSaves.Resting);
         Convoy.Journeys.BackToTheRoad();
         Clock.Begin("resting", worldSeconds);
         Clock.Pass();
@@ -380,7 +417,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     }
 
     internal ChaosSave Save() =>
-        new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches);
+        new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step);
 
     internal string SaveJson() => JsonSerializer.Serialize(Save(), JsonOptions);
 
