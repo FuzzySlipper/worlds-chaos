@@ -907,7 +907,7 @@ public sealed class CottagePartyTests
             Press(KeyboardControl.Digit0);
             Press(KeyboardControl.Digit8);
             Assert.Null(game.Player.PortraitFov);
-            Assert.Equal(ChaosMode.Country, game.Mode);
+            Assert.True(game.World.IsOnValley);
         });
     }
 

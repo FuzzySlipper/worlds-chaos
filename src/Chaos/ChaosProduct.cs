@@ -9,29 +9,23 @@ using Rusty.Engine;
 using Rusty.Engine.Debugging;
 using Rusty.Engine.Input;
 using RustyWorlds.Actors;
+using RustyWorlds.Places;
 using RustyWorlds.Presentation;
 using RustyWorlds.Saving;
 using RustyWorlds.Time;
 
 namespace Chaos;
 
-/// <summary>Active play mode for <see cref="ChaosProduct"/>.</summary>
-internal enum ChaosMode
-{
-    Town,
-    Country,
-}
-
 /// <summary>
-/// Chaos and Opportunity game product: supports both the 8.192 km streaming small-cube voxel country
-/// (default when launched via <c>rusty dev</c>) and the Redgate/Northbank town + grain convoy simulation
-/// (toggleable with F2 or <c>chaos.mode</c>).
+/// Chaos and Opportunity game product: one unified 8.192 km streaming small-cube voxel world
+/// containing Redgate, Northbank, the Granary, the grain convoy road, the Watchhouse interior,
+/// the wilderness cottage, and shared weather and saving.
 /// </summary>
 public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, IDebugCommandModule
 {
     private const float FlySpeed = 32f;
     private const float FlyFastSpeed = 96f;
-    private const double CountryHudIntervalSeconds = 0.25;
+    private const double HudIntervalSeconds = 0.25;
 
     private readonly IEngineContext engine;
     private readonly PreparationJobs? jobs;
@@ -43,27 +37,24 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private readonly ChaosSaves saves;
     private readonly bool countryIncludeTrees;
 
-    private ChaosMode mode;
     private ChaosWorld? world;
     private ChaosVoxelCountry? country;
-    private ChaosSave? cachedTown;
-    private CountrySave? cachedCountry;
     private CottageParty? party;
     private PlayerBody player = null!;
     private bool flying;
     private Vector3 flyEyes;
     private double played;
-    private int townLoadsIn = 1;
-    private double townPace = ChaosWorld.ClockPace;
-    private BramSchedule townBramSchedule;
-    private ChaosGrainTuning? townGrainTuning;
-    private string countryNotice = "Redgate plateau — 12.5 cm / 50 cm / 2 m concentric small cubes.";
-    private double countryHudElapsed;
-    private bool countryHudDirty = true;
-    private (string Header, string Rings, string WorldLine, string Notice, string Saving) lastCountryHud;
+    private int defaultLoadsIn = 1;
+    private double defaultPace = ChaosWorld.ClockPace;
+    private BramSchedule defaultBramSchedule;
+    private ChaosGrainTuning? defaultGrainTuning;
+    private string notice = "Redgate plateau — 12.5 cm / 50 cm / 2 m concentric small cubes.";
+    private double hudElapsed;
+    private bool hudDirty = true;
+    private (string Header, string Rings, string WorldLine, string Notice, string Prompt, string Saving) lastHud;
     private bool running, broken, disposed;
 
-    /// <summary>Entry point used by Rusty Engine host (<c>rusty dev</c>): resumes the newest persisted save if present, otherwise starts in the small-cube voxel country.</summary>
+    /// <summary>Entry point used by Rusty Engine host (<c>rusty dev</c>): resumes the newest persisted save if present, otherwise starts fresh at Redgate.</summary>
     public ChaosProduct(ProductCreateContext context)
     {
         engine = context.Engine;
@@ -80,12 +71,12 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         }
         else
         {
-            EnterCountry(ChaosVoxelCountry.DefaultSeed, includeTrees: true);
+            EnterWorld(ChaosVoxelCountry.DefaultSeed, includeTrees: true);
             saves.Begin(warmSerializer: true);
         }
     }
 
-    /// <summary>Headless / test constructor for the town + grain convoy simulation (preserves existing test defaults).</summary>
+    /// <summary>Headless / test constructor for the unified world simulation (trees off by default for fast tests).</summary>
     internal ChaosProduct(
         IEngineContext engine,
         ChaosSave? saved = null,
@@ -99,15 +90,15 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     {
         this.engine = engine;
         countryIncludeTrees = false;
-        townLoadsIn = loadsIn;
-        townPace = pace;
-        townBramSchedule = bramSchedule;
-        townGrainTuning = grainTuning;
+        defaultLoadsIn = loadsIn;
+        defaultPace = pace;
+        defaultBramSchedule = bramSchedule;
+        defaultGrainTuning = grainTuning;
         input = new FpsInput(engine, PlayerBody.Reads(tuning, []));
         stream = engine.Ui.OpenStream(new UiStreamRequest("chaos", "chaos.page.v1"));
         page = new UiProjectionPublisher(engine.Ui, stream);
         saves = new ChaosSaves(saveStore ?? new InMemorySaveStore(), saveTuning ?? new ChaosSaveTuning(), TakeSnapshot, ConfigureBadMoments);
-        EnterTown(saved, loadsIn, pace, gateTimes, bramSchedule, grainTuning);
+        EnterWorld(saved?.Seed ?? ChaosVoxelCountry.DefaultSeed, includeTrees: false, savedWorld: saved, loadsIn: loadsIn, pace: pace, gateTimes: gateTimes, bramSchedule: bramSchedule, grainTuning: grainTuning);
         saves.Begin(warmSerializer: false);
     }
 
@@ -116,14 +107,17 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         PreparationJobs? jobs,
         ulong seed,
         bool includeTrees,
-        CountrySave? saved,
+        ChaosViewSave? savedView,
+        ChaosSave? savedWorld,
         IChaosSaveStore? saveStore,
         ChaosSaveTuning? saveTuning,
+        int loadsIn,
         bool resumeLatest)
     {
         this.engine = engine;
         this.jobs = jobs;
         countryIncludeTrees = includeTrees;
+        defaultLoadsIn = loadsIn;
         input = new FpsInput(engine, PlayerBody.Reads(tuning, []));
         stream = engine.Ui.OpenStream(new UiStreamRequest("chaos", "chaos.page.v1"));
         page = new UiProjectionPublisher(engine.Ui, stream);
@@ -134,7 +128,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         }
         else
         {
-            EnterCountry(seed, includeTrees, saved);
+            EnterWorld(seed, includeTrees, savedView, savedWorld, loadsIn);
             saves.Begin(warmSerializer: false);
         }
     }
@@ -144,10 +138,11 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         PreparationJobs? jobs = null,
         ulong seed = ChaosVoxelCountry.DefaultSeed,
         bool includeTrees = true,
-        CountrySave? saved = null,
+        ChaosViewSave? savedView = null,
         IChaosSaveStore? saveStore = null,
-        ChaosSaveTuning? saveTuning = null) =>
-        new(engine, jobs, seed, includeTrees, saved, saveStore, saveTuning, resumeLatest: false);
+        ChaosSaveTuning? saveTuning = null,
+        int loadsIn = 1) =>
+        new(engine, jobs, seed, includeTrees, savedView, savedWorld: null, saveStore, saveTuning, loadsIn, resumeLatest: false);
 
     /// <summary>Creates a fresh <see cref="ChaosProduct"/> that resumes the newest save from <paramref name="saveStore"/> (for headless leave-and-return tests).</summary>
     internal static ChaosProduct ResumeFromStore(
@@ -156,11 +151,10 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         PreparationJobs? jobs = null,
         ChaosSaveTuning? saveTuning = null,
         bool includeTrees = false) =>
-        new(engine, jobs, ChaosVoxelCountry.DefaultSeed, includeTrees, saved: null, saveStore, saveTuning, resumeLatest: true);
+        new(engine, jobs, ChaosVoxelCountry.DefaultSeed, includeTrees, savedView: null, savedWorld: null, saveStore, saveTuning, loadsIn: 1, resumeLatest: true);
 
-    internal ChaosMode Mode => mode;
     internal ChaosWorld World => world ?? throw new InvalidOperationException("World not initialized.");
-    internal ChaosVoxelCountry Country => country ?? throw new InvalidOperationException("Not in country mode.");
+    internal ChaosVoxelCountry Country => country ?? throw new InvalidOperationException("World not initialized.");
     internal Clock Clock => World.Clock;
     internal PlayerBody Player => player;
     internal int Days => World.Days;
@@ -181,9 +175,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     public void Start()
     {
         running = true;
-        countryHudDirty = true;
-        lastCountryHud = default;
-        engine.GameplayTime.SetRate(mode == ChaosMode.Town ? world!.Play.Rate : 1.0);
+        hudDirty = true;
+        lastHud = default;
+        engine.GameplayTime.SetRate(world!.Play.Rate);
         PublishUi();
     }
 
@@ -192,10 +186,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
     public void Restart()
     {
-        if (mode == ChaosMode.Town)
-            player.Place(world!.PlayerSceneFeet, world.PlayerYawDegrees, onFloor: true);
-        else
-            JumpToSite(country!.Land.Redgate);
+        JumpToSite(country!.Land.Redgate);
         Start();
     }
 
@@ -218,18 +209,10 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             FpsInputFrame frame = player.ReadInput(update.Input, (float)facts.HostElapsedSeconds);
             PhysicalInputState keys = input.Physical;
 
-            if (keys.Pressed(KeyboardControl.F2))
-            {
-                SwitchMode(mode == ChaosMode.Country ? ChaosMode.Town : ChaosMode.Country);
-                saves.Look();
-                PublishUi();
-                return ProductUpdateResult.None;
-            }
-
             if (keys.Pressed(KeyboardControl.F5))
             {
                 saves.SaveManual(ChaosSaves.Quick, "quicksave");
-                countryHudDirty = true;
+                hudDirty = true;
                 PublishUi();
                 return ProductUpdateResult.None;
             }
@@ -242,23 +225,14 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 return ProductUpdateResult.None;
             }
 
-            if (mode == ChaosMode.Country)
+            UpdateWorld(frame, keys, facts);
+            saves.Look();
+            if (saves.Sign != priorSign) hudDirty = true;
+            hudElapsed += facts.HostElapsedSeconds;
+            if (hudDirty || hudElapsed >= HudIntervalSeconds)
             {
-                UpdateCountry(frame, keys, facts);
-                saves.Look();
-                if (saves.Sign != priorSign) countryHudDirty = true;
-                countryHudElapsed += facts.HostElapsedSeconds;
-                if (countryHudDirty || countryHudElapsed >= CountryHudIntervalSeconds)
-                {
-                    countryHudElapsed = 0;
-                    countryHudDirty = false;
-                    PublishUi();
-                }
-            }
-            else
-            {
-                UpdateTown(frame, facts);
-                saves.Look();
+                hudElapsed = 0;
+                hudDirty = false;
                 PublishUi();
             }
 
@@ -276,21 +250,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
     internal void Step(FpsInputFrame frame, float seconds)
     {
-        if (mode == ChaosMode.Country)
-        {
-            StepCountry(frame, seconds);
-            played += seconds;
-            saves.Autosave.Passed(seconds);
-            return;
-        }
-
         bool held = world!.Play.HeldBy is not null;
-        if (!held)
-        {
-            player.Step(frame, seconds, world.Obstacles);
-            if (player.Crouched != world.PlayerCrouches) world.ReshapePlayer(player.Size);
-        }
-        world.Step(seconds, player.Feet, player.Looks.YawRadians);
+        StepWorld(frame, seconds);
         if (!held && world.Play.HeldBy is null)
         {
             played += seconds;
@@ -298,19 +259,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         }
     }
 
-    internal void SwitchMode(ChaosMode next)
-    {
-        if (next == mode) return;
-        CaptureCurrentMode();
-        if (next == ChaosMode.Country) EnterCountry(world?.Land.Seed ?? cachedTown?.Seed ?? ChaosVoxelCountry.DefaultSeed, countryIncludeTrees, cachedCountry);
-        else EnterTown(cachedTown, townLoadsIn, townPace, bramSchedule: townBramSchedule, grainTuning: townGrainTuning);
-        saves.Autosave.Ask(ChaosSaves.Arriving);
-        if (running) engine.GameplayTime.SetRate(mode == ChaosMode.Town ? world!.Play.Rate : 1.0);
-    }
-
     internal ChaosBlastResult BlastAhead(float radiusMetres = 1.6f)
     {
-        if (mode != ChaosMode.Country || country is null) return default;
+        if (country is null || world is null || !world.IsOnValley) return default;
         Vector3 eye = flying ? flyEyes : player.Eyes;
         ChaosBlastResult result = country.BlastCrater(eye, player.Forward, radiusMetres);
         if (result.RemovedVoxels > 0)
@@ -318,7 +269,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             party?.Place();
             saves.Autosave.Ask(ChaosSaves.Crater);
         }
-        countryNotice = result.Hit
+        notice = result.Hit
             ? (result.RemovedVoxels > 0
                 ? $"Blasted {result.RemovedVoxels} cubes (exposed {result.DeepestExposed})."
                 : "Hit hard bedrock — blast had no effect.")
@@ -328,15 +279,20 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
     internal void JumpToSite(ChaosSite site, float yawDegrees = 0f)
     {
-        if (mode != ChaosMode.Country || country is null) return;
+        if (country is null || world is null) return;
         LeaveParty();
+        if (!world.IsOnValley)
+        {
+            world.LoadedGround.LeaveApart(world.Roster);
+            world.LoadedGround.SetIndoors(false);
+        }
         Vector3 feet = country.JumpTo(site, ShiftLocalViewer);
         flying = false;
         player.Place(feet, yawDegrees, onFloor: true);
         flyEyes = player.Eyes;
-        world!.SyncCubeGroundAfterJump(country, feet, player.Looks.YawRadians);
+        world.SyncCubeGroundAfterJump(country, feet, player.Looks.YawRadians);
         saves.Autosave.Ask(ChaosSaves.Arriving);
-        countryNotice = $"Jumped to {site.Name} ({site.X:0} m, {site.Z:0} m, elev {site.Elevation:0.0} m).";
+        notice = $"Jumped to {site.Name} ({site.X:0} m, {site.Z:0} m, elev {site.Elevation:0.0} m).";
     }
 
     private void LeaveParty()
@@ -346,7 +302,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         party.Dispose();
         party = null;
         country!.Cottage.ShowClosedDoor(country.OriginX, country.OriginZ);
-        lastCountryHud = default;
+        lastHud = default;
     }
 
     private void VisitParty()
@@ -363,17 +319,17 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         flying = false;
         party!.AtStudy(player, study);
         flyEyes = player.Eyes;
-        countryHudDirty = true;
+        hudDirty = true;
     }
 
     internal void SetFlying(bool enabled)
     {
-        if (mode != ChaosMode.Country || country is null || flying == enabled) return;
+        if (country is null || world is null || !world.IsOnValley || flying == enabled) return;
         if (enabled)
         {
             flying = true;
             flyEyes = player.Eyes;
-            countryNotice = "Flight enabled (WASD + look, Space up, C down, Shift fast).";
+            notice = "Flight enabled (WASD + look, Space up, C down, Shift fast).";
         }
         else
         {
@@ -382,21 +338,18 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             double groundY = ChaosVoxelPitch.Snap(country.Land.HeightAt(wx, wz), ChaosVoxelPitch.Medium);
             float feetY = MathF.Max((float)groundY, flyEyes.Y - (tuning.Height - tuning.EyeBelowTop));
             player.Place(new Vector3(flyEyes.X, feetY, flyEyes.Z), player.YawDegrees, onFloor: feetY <= groundY + 0.05f);
-            countryNotice = "Flight disabled — walking on 12.5 cm cubes.";
+            notice = "Flight disabled — walking on 12.5 cm cubes.";
         }
     }
 
     public void RegisterDebugCommands(IDebugCommandModuleRegistrar registrar) => registrar.Register(this);
 
-    [DebugCommand("chaos.inspect", Description = "Read-only snapshot of active mode, position, rings, origin, and streaming.")]
+    [DebugCommand("chaos.inspect", Description = "Read-only snapshot of place, convoy, position, rings, origin, and streaming.")]
     public string Inspect()
     {
-        if (mode == ChaosMode.Town && world is not null)
-            return FormattableString.Invariant($"mode=town place=\"{world.CurrentPlaceSummary}\" convoy=\"{world.ConvoyLine}\"");
-
         ChaosCountryReadout r = country!.Readout(flying ? flyEyes : player.Feet);
         return FormattableString.Invariant(
-            $"mode=country seed={r.Seed} pos=({r.WorldX:0.0},{r.WorldY:0.0},{r.WorldZ:0.0}) origin=({r.OriginX},{r.OriginZ}) rebases={r.OriginRebases} ")
+            $"place=\"{world!.CurrentPlaceSummary}\" convoy=\"{world.ConvoyLine}\" seed={r.Seed} pos=({r.WorldX:0.0},{r.WorldY:0.0},{r.WorldZ:0.0}) origin=({r.OriginX},{r.OriginZ}) rebases={r.OriginRebases} ")
             + FormattableString.Invariant(
             $"near={r.Near.EngineChunks}ch/{r.Near.SolidVoxels}v mid={r.Mid.EngineChunks}ch/{r.Mid.SolidVoxels}v far={r.Far.EngineChunks}ch/{r.Far.SolidVoxels}v ")
             + FormattableString.Invariant(
@@ -406,12 +359,11 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     [DebugCommand("chaos.weather", Description = "Sets land weather at once: fine, mist, rain, or storm (aliases: golden, noon, misty, clear).")]
     public string SetWeather(string name)
     {
-        if (mode != ChaosMode.Country || country is null) return "Switch to 'country' mode first.";
         RustyWorlds.Weather.WeatherKind? parsed = ChaosWeather.ParseKind(name);
         if (parsed is null) return $"Unknown weather '{name}'. Use: fine, mist, rain, storm.";
-        country.SetWeather(parsed, flying ? flyEyes : player.Feet);
-        countryNotice = $"Weather: {parsed.Name}";
-        countryHudDirty = true;
+        country!.SetWeather(parsed, flying ? flyEyes : player.Feet);
+        notice = $"Weather: {parsed.Name}";
+        hudDirty = true;
         PublishUi();
         return Inspect();
     }
@@ -419,20 +371,18 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     [DebugCommand("chaos.forecast", Description = "Reports current land weather and upcoming weather fronts over your position.")]
     public string ForecastWeather()
     {
-        if (mode != ChaosMode.Country || country is null) return "Switch to 'country' mode first.";
-        (double wx, _, double wz) = country.WorldFromLocal(flying ? flyEyes : player.Feet);
+        (double wx, _, double wz) = country!.WorldFromLocal(flying ? flyEyes : player.Feet);
         return country.WeatherSystem.DescribeForecast(wx, wz, country.Clock.Now);
     }
 
     [DebugCommand("chaos.storm", Description = "Calls a storm front upwind over the horizon aimed at your position (arrives in arrivesInSeconds).")]
     public string CallStorm(double arrivesInSeconds = 1800)
     {
-        if (mode != ChaosMode.Country || country is null) return "Switch to 'country' mode first.";
-        (double wx, _, double wz) = country.WorldFromLocal(flying ? flyEyes : player.Feet);
+        (double wx, _, double wz) = country!.WorldFromLocal(flying ? flyEyes : player.Feet);
         RustyWorlds.Weather.Front front = country.WeatherSystem.CallApproachingStorm(wx, wz, country.Clock.Now, arrivesInSeconds);
-        country.Atmosphere.SyncWeather(country.WeatherSystem, flying ? flyEyes : player.Feet, country.OriginX, country.OriginZ, country.Clock.Now, country.Clock.Pace, 0, forceRefresh: true);
-        countryNotice = $"Storm {front.Id} building on the horizon (arrives in ~{arrivesInSeconds / 60:0} min).";
-        countryHudDirty = true;
+        country.Atmosphere.SyncWeather(country.WeatherSystem, flying ? flyEyes : player.Feet, country.OriginX, country.OriginZ, country.Clock.Now, country.Clock.Pace, 0, forceRefresh: true, underRoofNow: world!.IsUnderRoof);
+        notice = $"Storm {front.Id} building on the horizon (arrives in ~{arrivesInSeconds / 60:0} min).";
+        hudDirty = true;
         PublishUi();
         return country.WeatherSystem.DescribeForecast(wx, wz, country.Clock.Now);
     }
@@ -440,12 +390,11 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     [DebugCommand("chaos.push", Description = "Starts or stops pushing the nearest incoming rain/storm front north away from the valley.")]
     public string PushStorm()
     {
-        if (mode != ChaosMode.Country || country is null) return "Switch to 'country' mode first.";
-        (double wx, _, double wz) = country.WorldFromLocal(flying ? flyEyes : player.Feet);
+        (double wx, _, double wz) = country!.WorldFromLocal(flying ? flyEyes : player.Feet);
         string msg = country.WeatherSystem.TogglePush(wx, wz, country.Clock.Now, new Vector2(0, -14_000));
-        country.Atmosphere.SyncWeather(country.WeatherSystem, flying ? flyEyes : player.Feet, country.OriginX, country.OriginZ, country.Clock.Now, country.Clock.Pace, 0, forceRefresh: true);
-        countryNotice = msg;
-        countryHudDirty = true;
+        country.Atmosphere.SyncWeather(country.WeatherSystem, flying ? flyEyes : player.Feet, country.OriginX, country.OriginZ, country.Clock.Now, country.Clock.Pace, 0, forceRefresh: true, underRoofNow: world!.IsUnderRoof);
+        notice = msg;
+        hudDirty = true;
         PublishUi();
         return msg;
     }
@@ -453,8 +402,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     [DebugCommand("chaos.tracks", Description = "Inspects surviving wheel tracks on the ground (showing rain-washed visibility).")]
     public string InspectTracks()
     {
-        if (mode != ChaosMode.Country || country is null) return "Switch to 'country' mode first.";
-        IReadOnlyList<TrackReading> tracks = country.WeatherSystem.InspectTracks(country.Clock.Now);
+        IReadOnlyList<TrackReading> tracks = country!.WeatherSystem.InspectTracks(country.Clock.Now);
         if (tracks.Count == 0) return "No wheel tracks remain.";
         return string.Join("; ", tracks.Select(t => FormattableString.Invariant(
             $"{t.Trace.What} ({t.Remaining * 100:0}% visible, rain since {(t.RainSinceMm ?? 0):0.1} mm)")));
@@ -463,13 +411,12 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     [DebugCommand("chaos.graphics", Description = "Toggles graphics preset: max (RT, volumetrics, GI, ocean, reflections) or classic.")]
     public string SetGraphics(string preset)
     {
-        if (mode != ChaosMode.Country || country is null) return "Switch to 'country' mode first.";
         bool max;
         if (preset.Equals("max", StringComparison.OrdinalIgnoreCase) || preset.Equals("11", StringComparison.OrdinalIgnoreCase)) max = true;
         else if (preset.Equals("classic", StringComparison.OrdinalIgnoreCase) || preset.Equals("crisp", StringComparison.OrdinalIgnoreCase)) max = false;
         else return $"Unknown graphics preset '{preset}'. Use: max or classic.";
-        country.SetMaxGraphics(max, flying ? flyEyes : player.Feet);
-        countryNotice = max ? "Graphics: MAX (RT, Volumetrics, GI, Ocean, Reflections)" : "Graphics: Classic crisp";
+        country!.SetMaxGraphics(max, flying ? flyEyes : player.Feet);
+        notice = max ? "Graphics: MAX (RT, Volumetrics, GI, Ocean, Reflections)" : "Graphics: Classic crisp";
         PublishUi();
         return Inspect();
     }
@@ -477,10 +424,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     [DebugCommand("chaos.post", Description = "Toggles custom filmic atmosphere post-process image effect (true/false).")]
     public string SetPost(bool on)
     {
-        if (mode != ChaosMode.Country || country is null) return "Switch to 'country' mode first.";
-        country.SetPostEnabled(on);
-        countryNotice = $"Post-process grade: {(on ? "ON" : "OFF")}";
-        countryHudDirty = true;
+        country!.SetPostEnabled(on);
+        notice = $"Post-process grade: {(on ? "ON" : "OFF")}";
+        hudDirty = true;
         PublishUi();
         return Inspect();
     }
@@ -488,10 +434,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     [DebugCommand("chaos.probes", Description = "Toggles CPU-baked indirect light probe volume (off by default to avoid draw hitches over dense small-cube geometry; prefer RT GI under DLSS).")]
     public string SetProbes(bool on)
     {
-        if (mode != ChaosMode.Country || country is null) return "Switch to 'country' mode first.";
-        country.SetProbesEnabled(on, flying ? flyEyes : player.Feet);
-        countryNotice = $"Baked indirect light probes: {(on ? "ON" : "OFF")}";
-        countryHudDirty = true;
+        country!.SetProbesEnabled(on, flying ? flyEyes : player.Feet);
+        notice = $"Baked indirect light probes: {(on ? "ON" : "OFF")}";
+        hudDirty = true;
         PublishUi();
         return $"probes={country.ProbesEnabled}";
     }
@@ -499,7 +444,6 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     [DebugCommand("chaos.grass", Description = "Switches grass mode: none, voxels (real 12.5 cm cubes), cube-flora (6.25 cm fake cube scatter), or dagger-flora (perturbed voxel blades + dagger tufts).")]
     public string SetGrass(string name)
     {
-        if (mode != ChaosMode.Country || country is null) return "Switch to 'country' mode first.";
         ChaosGrassMode? parsed = name.ToLowerInvariant() switch
         {
             "none" or "off" => ChaosGrassMode.None,
@@ -509,8 +453,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             _ => null,
         };
         if (parsed is null) return $"Unknown grass mode '{name}'. Use: none, voxels, cube-flora, dagger-flora.";
-        country.SetGrassMode(parsed.Value, flying ? flyEyes : player.Feet);
-        countryNotice = $"Grass mode: {parsed.Value}";
+        country!.SetGrassMode(parsed.Value, flying ? flyEyes : player.Feet);
+        notice = $"Grass mode: {parsed.Value}";
         PublishUi();
         return Inspect();
     }
@@ -518,7 +462,6 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     [DebugCommand("chaos.trees", Description = "Switches tree mode: cubes (full tiny-cube trees) or hybrid (cube trunks & branches + VGA pixel-art sprite leaves).")]
     public string SetTrees(string name)
     {
-        if (mode != ChaosMode.Country || country is null) return "Switch to 'country' mode first.";
         ChaosTreeMode? parsed = name.ToLowerInvariant() switch
         {
             "cubes" or "cube" or "voxels" => ChaosTreeMode.Cubes,
@@ -526,8 +469,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             _ => null,
         };
         if (parsed is null) return $"Unknown tree mode '{name}'. Use: cubes or hybrid.";
-        country.SetTreeMode(parsed.Value);
-        countryNotice = $"Tree mode: {parsed.Value} (cube mesh {country.TreeCubeMeshMs:0} ms, hybrid mesh {country.TreeHybridMeshMs:0} ms, avg {country.TreeHybridAvgTris} tris)";
+        country!.SetTreeMode(parsed.Value);
+        notice = $"Tree mode: {parsed.Value} (cube mesh {country.TreeCubeMeshMs:0} ms, hybrid mesh {country.TreeHybridMeshMs:0} ms, avg {country.TreeHybridAvgTris} tris)";
         PublishUi();
         return Inspect();
     }
@@ -535,25 +478,20 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     [DebugCommand("chaos.view", Description = "Places the viewer at world (x, z), heightAboveGround metres up, looking at (yaw, pitch) degrees.")]
     public string SetView(double worldX, double worldZ, float heightAboveGround, float yawDegrees, float pitchDegrees)
     {
-        if (mode != ChaosMode.Country || country is null) return "Switch to 'country' mode first.";
-        Vector3 feet = country.JumpToWorld(worldX, worldZ, ShiftLocalViewer);
+        LeaveParty();
+        if (!world!.IsOnValley)
+        {
+            world.LoadedGround.LeaveApart(world.Roster);
+            world.LoadedGround.SetIndoors(false);
+        }
+        Vector3 feet = country!.JumpToWorld(worldX, worldZ, ShiftLocalViewer);
         flying = heightAboveGround > 2.0f;
         player.Place(feet, yawDegrees, onFloor: !flying);
         if (MathF.Abs(pitchDegrees) > 0.01f) player.LookBy(0, pitchDegrees);
         flyEyes = new Vector3(feet.X, feet.Y + heightAboveGround, feet.Z);
-        world!.SyncCubeGroundAfterJump(country, flying ? flyEyes : feet, player.Looks.YawRadians);
+        world.SyncCubeGroundAfterJump(country, flying ? flyEyes : feet, player.Looks.YawRadians);
         if (flying) player.PublishAt(flyEyes, 0);
         else player.Publish(0);
-        PublishUi();
-        return Inspect();
-    }
-
-    [DebugCommand("chaos.mode", Description = "Switches between 'country' (small-cube voxel terrain) and 'town' (Redgate & grain convoy).")]
-    public string SetMode(string name)
-    {
-        if (name.Equals("country", StringComparison.OrdinalIgnoreCase)) SwitchMode(ChaosMode.Country);
-        else if (name.Equals("town", StringComparison.OrdinalIgnoreCase)) SwitchMode(ChaosMode.Town);
-        else return $"Unknown mode '{name}'. Use 'country' or 'town'.";
         PublishUi();
         return Inspect();
     }
@@ -561,7 +499,6 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     [DebugCommand("chaos.goto", Description = "Jumps to a named country site (redgate, northbank, millford, stonebridge, ashvale, highwatch, coast, cottage, party, latch, reload, carbine, sword, pickaxe, flint-pistol, flint-rifle).")]
     public string GoTo(string siteName)
     {
-        if (mode != ChaosMode.Country || country is null) return "Switch to 'country' mode first.";
         FieldStudy? study = siteName.ToLowerInvariant() switch
         {
             "reload" => FieldStudy.Reload,
@@ -587,17 +524,17 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         }
         if (siteName.Equals("coast", StringComparison.OrdinalIgnoreCase))
         {
-            JumpToSite(country.CoastSite, country.CoastYawDegrees);
+            JumpToSite(country!.CoastSite, country.CoastYawDegrees);
             PublishUi();
             return Inspect();
         }
         if (siteName.Equals("cottage", StringComparison.OrdinalIgnoreCase))
         {
-            JumpToSite(country.CottageSite, country.CottageYawDegrees);
+            JumpToSite(country!.CottageSite, country.CottageYawDegrees);
             PublishUi();
             return Inspect();
         }
-        foreach (ChaosSite site in country.Land.Sites)
+        foreach (ChaosSite site in country!.Land.Sites)
         {
             if (site.Id.Equals(siteName, StringComparison.OrdinalIgnoreCase) || site.Name.Equals(siteName, StringComparison.OrdinalIgnoreCase))
             {
@@ -612,16 +549,14 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     [DebugCommand("chaos.cottage", Description = "Reports the wilderness cottage world position, chunk count, voxels, and half-cube relief materials.")]
     public string InspectCottage()
     {
-        if (mode != ChaosMode.Country || country is null) return "Switch to 'country' mode first.";
-        ChaosCottageReadout c = country.Cottage.Readout();
+        ChaosCottageReadout c = country!.Cottage.Readout();
         return FormattableString.Invariant(
             $"cottage=({c.WorldX:0.0},{c.FloorY:0.00},{c.WorldZ:0.0}) approach=({country.CottageSite.X:0.0},{country.CottageSite.Z:0.0}) yaw={country.CottageYawDegrees:0} chunks={c.Chunks} voxels={c.SolidVoxels} reliefs={c.ReliefMaterials} buildMs={c.BuildMs:0.0}");
     }
 
-    [DebugCommand("chaos.fly", Description = "Toggles flight in country mode (true/false).")]
+    [DebugCommand("chaos.fly", Description = "Toggles flight (true/false).")]
     public string ToggleFly(bool on)
     {
-        if (mode != ChaosMode.Country) return "Switch to 'country' mode first.";
         SetFlying(on);
         PublishUi();
         return Inspect();
@@ -630,7 +565,6 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     [DebugCommand("chaos.blast", Description = "Blasts a stratified crater into 12.5 cm terrain cubes ahead of the crosshair.")]
     public string Blast(float radiusMetres = 1.6f)
     {
-        if (mode != ChaosMode.Country) return "Switch to 'country' mode first.";
         ChaosBlastResult result = BlastAhead(Math.Clamp(radiusMetres, 0.4f, 6.0f));
         PublishUi();
         return FormattableString.Invariant($"hit={result.Hit} removed={result.RemovedVoxels} exposed={result.DeepestExposed}");
@@ -640,7 +574,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     public string SaveByHand()
     {
         bool ok = saves.SaveManual(ChaosSaves.ByHand, "by hand");
-        countryHudDirty = true;
+        hudDirty = true;
         PublishUi();
         return ok
             ? $"Saved: {saves.In(ChaosSaves.ByHand)!.InWords}."
@@ -670,8 +604,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 : $"No save in slot '{slot}'. Available: {string.Join(", ", saves.Kept.Reverse().Select(g => g.Slot))}.";
 
         LoadSavedGame(target, warmSerializer: false);
-        countryNotice = $"Loaded {target.InWords}.";
-        countryHudDirty = true;
+        notice = $"Loaded {target.InWords}.";
+        hudDirty = true;
         PublishUi();
         return $"Loaded {target.InWords}.";
     }
@@ -683,8 +617,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         ChaosSavedGame roundTripped = ChaosSavedGame.FromBytes(snapshot.ToBytes())
             ?? throw new InvalidOperationException("Failed to deserialize reload snapshot.");
         LoadSavedGame(roundTripped, warmSerializer: false);
-        countryNotice = "Reloaded from snapshot.";
-        countryHudDirty = true;
+        notice = "Reloaded from snapshot.";
+        hudDirty = true;
         PublishUi();
         return Inspect();
     }
@@ -704,22 +638,14 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return $"Autosave is {(saves.IsOn ? "on" : "off")}{(saves.Fails ? " (writing forced to fail)" : "")}; slots={saves.Tuning.AutosaveSlotCount}, every={saves.Tuning.AutosaveEverySeconds:0}s, leastApart={saves.Tuning.LeastApartSeconds:0}s, quitSaves={saves.Tuning.SaveOnQuitWithoutAsking}.";
     }
 
-    [DebugCommand("chaos.new", Description = "Starts a fresh game in 'country' or 'town' without deleting existing saves.")]
-    public string StartNew(string modeName = "country")
+    [DebugCommand("chaos.new", Description = "Starts a fresh game without deleting existing saves.")]
+    public string StartNew()
     {
-        ChaosMode next;
-        if (modeName.Equals("country", StringComparison.OrdinalIgnoreCase)) next = ChaosMode.Country;
-        else if (modeName.Equals("town", StringComparison.OrdinalIgnoreCase)) next = ChaosMode.Town;
-        else return $"Unknown mode '{modeName}'. Use 'country' or 'town'.";
-
-        cachedTown = null;
-        cachedCountry = null;
         played = 0;
         DisposeAll();
-        if (next == ChaosMode.Country) EnterCountry(ChaosVoxelCountry.DefaultSeed, countryIncludeTrees);
-        else EnterTown(null, townLoadsIn, townPace, bramSchedule: townBramSchedule, grainTuning: townGrainTuning);
+        EnterWorld(ChaosVoxelCountry.DefaultSeed, countryIncludeTrees, loadsIn: defaultLoadsIn, pace: defaultPace, bramSchedule: defaultBramSchedule, grainTuning: defaultGrainTuning);
         saves.Begin(warmSerializer: false);
-        if (running) engine.GameplayTime.SetRate(mode == ChaosMode.Town ? world!.Play.Rate : 1.0);
+        if (running) engine.GameplayTime.SetRate(world!.Play.Rate);
         PublishUi();
         return Inspect();
     }
@@ -729,10 +655,10 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     {
         if (!(worldSeconds > 0) || double.IsInfinity(worldSeconds)) return "Specify positive world seconds to rest.";
         world!.Rest(worldSeconds);
-        if (mode == ChaosMode.Country && country is not null)
-            country.Atmosphere.SyncWeather(country.WeatherSystem, flying ? flyEyes : player.Feet, country.OriginX, country.OriginZ, world.Clock.Now, world.Clock.Pace, 0, forceRefresh: true);
+        if (world.IsOnValley && country is not null)
+            country.Atmosphere.SyncWeather(country.WeatherSystem, flying ? flyEyes : player.Feet, country.OriginX, country.OriginZ, world.Clock.Now, world.Clock.Pace, 0, forceRefresh: true, underRoofNow: world.IsUnderRoof);
         saves.Look();
-        countryHudDirty = true;
+        hudDirty = true;
         PublishUi();
         return Inspect();
     }
@@ -768,47 +694,31 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private void ConfigureBadMoments(Autosave autosave)
     {
         autosave.NotWhile("a jump or a fall", () => player is not null && player.InTheAir && !flying);
-        autosave.NotWhile("ground that is loading", () => mode == ChaosMode.Town && world?.Crossings.HoldsWorld == true);
+        autosave.NotWhile("ground that is loading", () => world?.Crossings.HoldsWorld == true || (world?.IsOnValley == true && !world.CubeGroundReady));
         autosave.NotWhile("a cottage action", () => party?.Busy == true);
-    }
-
-    private void CaptureCurrentMode()
-    {
-        if (world is not null)
-        {
-            if (player is not null && (mode == ChaosMode.Town || !world.IsOnValley))
-                world.SyncPlayer(player.Feet, player.Looks.YawRadians, player.PitchDegrees, player.Crouched);
-            cachedTown = world.Save();
-        }
-        if (mode == ChaosMode.Country && country is not null && player is not null)
-        {
-            if (world!.IsOnValley)
-                cachedCountry = country.Save(flying ? flyEyes : player.Feet, player.YawDegrees, player.PitchDegrees, player.Crouched, flying, party is not null);
-            else
-            {
-                Spot apartSpot = world.PlayerSpot;
-                cachedCountry = country.SaveInPlace(apartSpot.Place, apartSpot.Feet, player.YawDegrees, player.PitchDegrees, player.Crouched);
-            }
-        }
     }
 
     private ChaosSavedGame TakeSnapshot(string slot, IReadOnlyList<string> reasons, long saveNumber)
     {
-        CaptureCurrentMode();
-        string where = (mode == ChaosMode.Town || (world is not null && !world.IsOnValley)) && world is not null
-            ? world.CurrentPlaceName
-            : country!.Readout(flying ? flyEyes : player.Feet).NearestSiteName;
+        if (world is not null && player is not null)
+            world.SyncPlayer(player.Feet, player.Looks.YawRadians, player.PitchDegrees, player.Crouched);
+
+        ChaosSave savedWorld = world!.Save();
+        ChaosViewSave savedView = country!.SaveView(flying, flyEyes, party is not null);
+        string where = world.IsOnValley
+            ? country.Readout(flying ? flyEyes : player!.Feet).NearestSiteName
+            : world.CurrentPlaceName;
+
         return new ChaosSavedGame(
             Version: ChaosSavedGame.CurrentVersion,
             Slot: slot,
-            Mode: mode,
             Where: where,
             Reasons: reasons,
             Played: played,
             Number: saveNumber,
             At: saves.Lasts ? DateTime.UtcNow : null,
-            Town: cachedTown,
-            Country: cachedCountry);
+            World: savedWorld,
+            View: savedView);
     }
 
     private void LoadSavedGame(ChaosSavedGame game, bool warmSerializer)
@@ -817,15 +727,18 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         try
         {
             DisposeAll();
-            cachedTown = game.Town;
-            cachedCountry = game.Country;
             played = game.Played;
-            if (game.Mode == ChaosMode.Town)
-                EnterTown(game.Town, townLoadsIn, townPace, bramSchedule: townBramSchedule, grainTuning: townGrainTuning);
-            else
-                EnterCountry(game.Town?.Seed ?? ChaosVoxelCountry.DefaultSeed, countryIncludeTrees, game.Country, game.Town);
+            EnterWorld(
+                game.World.Seed,
+                countryIncludeTrees,
+                savedView: game.View,
+                savedWorld: game.World,
+                loadsIn: defaultLoadsIn,
+                pace: defaultPace,
+                bramSchedule: defaultBramSchedule,
+                grainTuning: defaultGrainTuning);
             saves.Begin(warmSerializer);
-            if (running) engine.GameplayTime.SetRate(mode == ChaosMode.Town ? world!.Play.Rate : 1.0);
+            if (running) engine.GameplayTime.SetRate(world!.Play.Rate);
         }
         catch
         {
@@ -834,31 +747,40 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         }
     }
 
-    private void EnterCountry(ulong seed, bool includeTrees, CountrySave? saved = null, ChaosSave? savedTown = null)
+    private void EnterWorld(
+        ulong seed,
+        bool includeTrees,
+        ChaosViewSave? savedView = null,
+        ChaosSave? savedWorld = null,
+        int loadsIn = 1,
+        double pace = ChaosWorld.ClockPace,
+        GateTimes gateTimes = default,
+        BramSchedule bramSchedule = default,
+        ChaosGrainTuning? grainTuning = null)
     {
-        DisposeCountryView();
-        mode = ChaosMode.Country;
+        DisposeWorldView();
         flying = false;
-        countryHudDirty = true;
-        lastCountryHud = default;
+        hudDirty = true;
+        lastHud = default;
 
-        if (world is null)
+        world = new ChaosWorld(engine, tuning, savedWorld, loadsIn, pace, gateTimes, bramSchedule, grainTuning, seed: seed)
         {
-            world = new ChaosWorld(engine, tuning, savedTown, townLoadsIn, townPace, bramSchedule: townBramSchedule, grainTuning: townGrainTuning, seed: seed, drawTownVisuals: false)
-            {
-                OnAutosaveReason = reason => saves.Autosave.Ask(reason),
-                OnBeforeTimePass = reason => saves.Before(reason),
-            };
-        }
-        else
-        {
-            world.SetTownVisuals(false);
-            engine.Graphics.PublishSnapshot([]);
-        }
+            OnAutosaveReason = reason => saves.Autosave.Ask(reason),
+            OnBeforeTimePass = reason => saves.Before(reason),
+        };
         world.SetOriginMovedListener(null);
         world.SetBridgeCubeListeners(null, null);
+        world.SetWheelTrackListener(null);
         world.BindPlayer(null, null);
-        world.BeginCubeStretch();
+
+        Spot initialSpot = world.PlayerSpot;
+        float initialYawDegrees = initialSpot.Yaw * 180f / MathF.PI;
+        bool onValley = world.Atlas.Together(initialSpot.Place, ChaosMap.Valley);
+        Vector3 initialValleyWorld = !onValley
+            ? new Vector3((float)world.Land.Redgate.X, (float)world.Land.Redgate.Elevation, (float)world.Land.Redgate.Z)
+            : (savedView is { Flying: true }
+                ? new Vector3((float)savedView.FlyWorldX, (float)savedView.FlyWorldY, (float)savedView.FlyWorldZ)
+                : world.Atlas.In(ChaosMap.Valley, initialSpot).Feet);
 
         country = new ChaosVoxelCountry(
             engine,
@@ -869,67 +791,73 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             world.FollowOriginWorld,
             (x, z) => world.PrepareOriginWorld(x, z, countAsRebase: country is not null),
             () => world.CurrentOrigin,
+            initialValleyWorld,
             includeTrees,
-            saved,
+            savedView,
             onVoxelsEdited: world.NotifyVoxelsEdited,
             sharedSession: world.Session);
+
         world.SetBridgeCubeListeners(
             edits => country?.ApplyExternalEdits(edits),
             coords => country?.ClearExternalEdits(coords));
+        world.SetWheelTrackListener((what, wx, wz, at) => country?.WeatherSystem.LeaveWheelTrack(what, wx, wz, at));
+
         player = new PlayerBody(engine, country.CollisionSession, tuning, input, ChaosVoxelCountry.DrawDistanceMetres);
         world.SetOriginMovedListener(r => country.OnOriginMoved(r));
 
-        Spot? savedLedgerSpot = savedTown is not null ? world.Ledger.WhereaboutsOf(world.Player)?.Spot : null;
-        bool savedInApart = (saved?.Place is string savedPlace && !world.Atlas.Together(savedPlace, ChaosMap.Valley))
-            || (savedLedgerSpot is Spot ls && !world.Atlas.Together(ls.Place, ChaosMap.Valley));
-
-        if (savedInApart)
+        if (!onValley)
         {
-            Spot apartSpot = savedLedgerSpot is Spot ledgerSpot && !world.Atlas.Together(ledgerSpot.Place, ChaosMap.Valley)
-                ? ledgerSpot
-                : new Spot(saved!.Place!, new Vector3((float)saved.WorldX, (float)saved.WorldY, (float)saved.WorldZ), saved.YawDegrees * MathF.PI / 180f);
-            world.EnterCubeGroundInApart(country, apartSpot);
-            player.Place(world.PlayerSceneFeet, saved?.YawDegrees ?? world.PlayerYawDegrees, onFloor: true, crouched: saved?.Crouched ?? world.PlayerCrouches);
-            if (saved is not null && MathF.Abs(saved.PitchDegrees) > 0.001f) player.LookBy(0, saved.PitchDegrees);
+            world.EnterCubeGroundInApart(country, initialSpot);
+            player.Place(world.PlayerSceneFeet, initialYawDegrees, onFloor: true, crouched: world.PlayerCrouches);
+            if (MathF.Abs(world.PlayerPitchDegrees) > 0.001f) player.LookBy(0, world.PlayerPitchDegrees);
             flyEyes = player.Eyes;
-            country.AttachCamera(player.Camera, country.Land.Redgate.X, country.Land.Redgate.Z);
-            countryNotice = $"Resumed in {world.CurrentPlaceName}.";
+            country.AttachCamera(player.Camera, initialValleyWorld.X, initialValleyWorld.Z);
+            notice = $"Resumed in {world.CurrentPlaceName}.";
         }
-        else if (saved is not null)
+        else if (savedView is { Flying: true })
         {
-            Vector3 localPos = country.LocalFromWorld(saved.WorldX, saved.WorldY, saved.WorldZ);
-            if (saved.Flying)
-            {
-                double groundY = ChaosVoxelPitch.Snap(country.Land.HeightAt(saved.WorldX, saved.WorldZ), ChaosVoxelPitch.Medium);
-                float feetY = MathF.Max((float)groundY, localPos.Y - (tuning.Height - tuning.EyeBelowTop));
-                player.Place(new Vector3(localPos.X, feetY, localPos.Z), saved.YawDegrees, onFloor: feetY <= groundY + 0.05f, crouched: saved.Crouched);
-                if (MathF.Abs(saved.PitchDegrees) > 0.001f) player.LookBy(0, saved.PitchDegrees);
-                flying = true;
-                flyEyes = localPos;
-            }
-            else
-            {
-                player.Place(localPos, saved.YawDegrees, onFloor: true, crouched: saved.Crouched);
-                if (MathF.Abs(saved.PitchDegrees) > 0.001f) player.LookBy(0, saved.PitchDegrees);
-                flyEyes = player.Eyes;
-            }
-            country.AttachCamera(player.Camera, saved.WorldX, saved.WorldZ);
-            if (saved.InParty)
+            Vector3 localFly = country.LocalFromWorld(savedView.FlyWorldX, savedView.FlyWorldY, savedView.FlyWorldZ);
+            double groundY = ChaosVoxelPitch.Snap(country.Land.HeightAt(savedView.FlyWorldX, savedView.FlyWorldZ), ChaosVoxelPitch.Medium);
+            float feetY = MathF.Max((float)groundY, localFly.Y - (tuning.Height - tuning.EyeBelowTop));
+            player.Place(new Vector3(localFly.X, feetY, localFly.Z), initialYawDegrees, onFloor: feetY <= groundY + 0.05f, crouched: world.PlayerCrouches);
+            if (MathF.Abs(world.PlayerPitchDegrees) > 0.001f) player.LookBy(0, world.PlayerPitchDegrees);
+            flying = true;
+            flyEyes = localFly;
+            country.AttachCamera(player.Camera, savedView.FlyWorldX, savedView.FlyWorldZ);
+            if (savedView.InParty)
                 party = new CottageParty(engine, country);
             else
                 country.Cottage.ShowClosedDoor(country.OriginX, country.OriginZ);
-            ChaosCountryReadout r = country.Readout(flying ? flyEyes : player.Feet);
-            countryNotice = $"Resumed near {r.NearestSiteName} ({r.WorldX:0} m, {r.WorldZ:0} m) — {r.RecordedEdits} crater cubes.";
-            world.EnterCubeGround(country, flying ? flyEyes : player.Feet, player.Looks.YawRadians);
+            ChaosCountryReadout r = country.Readout(flyEyes);
+            notice = $"Resumed near {r.NearestSiteName} ({r.WorldX:0} m, {r.WorldZ:0} m) — {r.RecordedEdits} crater cubes.";
+            world.EnterCubeGround(country, flyEyes, player.Looks.YawRadians);
         }
         else
         {
-            player.Place(country.SpawnFeetAt(country.Land.Redgate), yawDegrees: 0, onFloor: true);
+            Vector3 valleyFeet = world.Atlas.In(ChaosMap.Valley, initialSpot).Feet;
+            if (savedWorld is null)
+                valleyFeet.Y = (float)ChaosVoxelPitch.Snap(country.Land.HeightAt(valleyFeet.X, valleyFeet.Z), ChaosVoxelPitch.Medium);
+            Vector3 localFeet = country.LocalFromWorld(valleyFeet.X, valleyFeet.Y, valleyFeet.Z);
+            player.Place(localFeet, initialYawDegrees, onFloor: true, crouched: world.PlayerCrouches);
+            if (MathF.Abs(world.PlayerPitchDegrees) > 0.001f) player.LookBy(0, world.PlayerPitchDegrees);
             flyEyes = player.Eyes;
-            country.AttachCamera(player.Camera, country.Land.Redgate.X, country.Land.Redgate.Z);
-            country.Cottage.ShowClosedDoor(country.OriginX, country.OriginZ);
-            countryNotice = $"Redgate ({country.Land.Redgate.X:0} m, {country.Land.Redgate.Z:0} m) — filled in {country.InitialFillMs:0} ms.";
-            world.EnterCubeGround(country, flying ? flyEyes : player.Feet, player.Looks.YawRadians);
+            country.AttachCamera(player.Camera, valleyFeet.X, valleyFeet.Z);
+            if (savedView is { InParty: true })
+                party = new CottageParty(engine, country);
+            else
+                country.Cottage.ShowClosedDoor(country.OriginX, country.OriginZ);
+            if (savedWorld is not null)
+            {
+                ChaosCountryReadout r = country.Readout(player.Feet);
+                notice = $"Resumed near {r.NearestSiteName} ({r.WorldX:0} m, {r.WorldZ:0} m) — {r.RecordedEdits} crater cubes.";
+            }
+            else
+            {
+                notice = $"Redgate ({country.Land.Redgate.X:0} m, {country.Land.Redgate.Z:0} m) — filled in {country.InitialFillMs:0} ms.";
+            }
+            world.EnterCubeGround(country, player.Feet, player.Looks.YawRadians);
+            if (world.IsUnderRoof)
+                country.Atmosphere.SyncWeather(country.WeatherSystem, player.Feet, country.OriginX, country.OriginZ, world.Clock.Now, world.Clock.Pace, 0, forceRefresh: true, underRoofNow: true);
         }
 
         world.BindPlayer(ShiftLocalViewer, (feet, yawRadians) =>
@@ -940,38 +868,10 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         });
     }
 
-    private void EnterTown(ChaosSave? saved = null, int loadsIn = 1, double pace = ChaosWorld.ClockPace, GateTimes gateTimes = default, BramSchedule bramSchedule = default, ChaosGrainTuning? grainTuning = null)
-    {
-        DisposeCountryView();
-        mode = ChaosMode.Town;
-        flying = false;
-
-        if (world is null)
-        {
-            world = new ChaosWorld(engine, tuning, saved, loadsIn, pace, gateTimes, bramSchedule, grainTuning, drawTownVisuals: true)
-            {
-                OnAutosaveReason = reason => saves.Autosave.Ask(reason),
-                OnBeforeTimePass = reason => saves.Before(reason),
-            };
-        }
-        else
-        {
-            world.SetOriginMovedListener(null);
-            world.BindPlayer(null, null);
-            world.LeaveCubeGround();
-            world.SetTownVisuals(true);
-            world.PrepareOrigin(world.PlayerSpot, countAsRebase: false);
-        }
-
-        player = new PlayerBody(engine, world.Session, tuning, input);
-        player.Place(world.PlayerSceneFeet, world.PlayerYawDegrees, onFloor: true, crouched: world.PlayerCrouches);
-        if (MathF.Abs(world.PlayerPitchDegrees) > 0.001f) player.LookBy(0, world.PlayerPitchDegrees);
-        world.BindPlayer(player.MoveOrigin, (feet, yawRadians) => player.Place(feet, yawRadians * 180 / MathF.PI, onFloor: true));
-    }
-
-    private void DisposeCountryView()
+    private void DisposeWorldView()
     {
         world?.SetBridgeCubeListeners(null, null);
+        world?.SetWheelTrackListener(null);
         LeaveParty();
         player?.Dispose();
         player = null!;
@@ -982,33 +882,15 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
     private void DisposeAll()
     {
-        DisposeCountryView();
+        DisposeWorldView();
         world?.Dispose();
         world = null;
     }
 
-    private void UpdateTown(FpsInputFrame frame, ProductUpdateFacts facts)
+    private void UpdateWorld(FpsInputFrame frame, PhysicalInputState keys, ProductUpdateFacts facts)
     {
-        bool held = world!.Play.HeldBy is not null;
-        if (!held)
-        {
-            if (frame.JumpPressed) player.Jump();
-            player.Crouch(frame.CrouchHeld);
-            if (frame.UsePressed) world.UsePointed();
-        }
-        for (uint i = 0; i < facts.AdmittedStepCount; i++) Step(frame, (float)facts.FixedDeltaSeconds);
-        if (facts.AdmittedStepCount == 0) world.StepCrossings();
-        double rate = world.Play.Rate;
-        if (rate != facts.GameplayRate) engine.GameplayTime.SetRate(rate);
-        world.Look(player.Gaze);
-        player.Publish((facts.SimulationStep + facts.AdmittedStepCount) * facts.FixedDeltaSeconds);
-        world.Publish();
-    }
-
-    private void UpdateCountry(FpsInputFrame frame, PhysicalInputState keys, ProductUpdateFacts facts)
-    {
-        if (keys.Pressed(KeyboardControl.KeyF)) { SetFlying(!flying); countryHudDirty = true; }
-        if (keys.Pressed(KeyboardControl.KeyB)) { BlastAhead(); countryHudDirty = true; }
+        if (keys.Pressed(KeyboardControl.KeyF)) { SetFlying(!flying); hudDirty = true; }
+        if (keys.Pressed(KeyboardControl.KeyB)) { BlastAhead(); hudDirty = true; }
         if (keys.Pressed(KeyboardControl.KeyG))
         {
             ChaosGrassMode next = country!.GrassMode switch
@@ -1019,15 +901,15 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 _ => ChaosGrassMode.None,
             };
             country.SetGrassMode(next, flying ? flyEyes : player.Feet);
-            countryNotice = $"Grass mode: {next}";
-            countryHudDirty = true;
+            notice = $"Grass mode: {next}";
+            hudDirty = true;
         }
         if (keys.Pressed(KeyboardControl.KeyT))
         {
             ChaosTreeMode next = country!.TreeMode == ChaosTreeMode.Cubes ? ChaosTreeMode.HybridSprites : ChaosTreeMode.Cubes;
             country.SetTreeMode(next);
-            countryNotice = $"Tree mode: {next}";
-            countryHudDirty = true;
+            notice = $"Tree mode: {next}";
+            hudDirty = true;
         }
         if (keys.Pressed(KeyboardControl.KeyV))
         {
@@ -1039,54 +921,58 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 _ => ChaosWeather.Fine,
             };
             country.SetWeather(next, flying ? flyEyes : player.Feet);
-            countryNotice = $"Weather: {next.Name}";
-            countryHudDirty = true;
+            notice = $"Weather: {next.Name}";
+            hudDirty = true;
         }
         if (keys.Pressed(KeyboardControl.KeyP))
         {
             bool next = !country!.PostEnabled;
             country.SetPostEnabled(next);
-            countryNotice = $"Post-process grade: {(next ? "ON" : "OFF")}";
-            countryHudDirty = true;
+            notice = $"Post-process grade: {(next ? "ON" : "OFF")}";
+            hudDirty = true;
         }
         if (keys.Pressed(KeyboardControl.KeyM))
         {
             bool next = !country!.MaxGraphics;
             country.SetMaxGraphics(next, flying ? flyEyes : player.Feet);
-            countryNotice = next ? "Graphics: MAX (11/11)" : "Graphics: Classic crisp";
-            countryHudDirty = true;
+            notice = next ? "Graphics: MAX (11/11)" : "Graphics: Classic crisp";
+            hudDirty = true;
         }
 
         IReadOnlyList<ChaosSite> sites = country!.Land.Sites;
-        if (keys.Pressed(KeyboardControl.Digit1) && sites.Count > 0) { JumpToSite(sites[0]); countryHudDirty = true; }
-        if (keys.Pressed(KeyboardControl.Digit2) && sites.Count > 1) { JumpToSite(sites[1]); countryHudDirty = true; }
-        if (keys.Pressed(KeyboardControl.Digit3) && sites.Count > 2) { JumpToSite(sites[2]); countryHudDirty = true; }
-        if (keys.Pressed(KeyboardControl.Digit4) && sites.Count > 3) { JumpToSite(sites[3]); countryHudDirty = true; }
-        if (keys.Pressed(KeyboardControl.Digit5) && sites.Count > 4) { JumpToSite(sites[4]); countryHudDirty = true; }
-        if (keys.Pressed(KeyboardControl.Digit6) && sites.Count > 5) { JumpToSite(sites[5]); countryHudDirty = true; }
-        if (keys.Pressed(KeyboardControl.Digit7)) { JumpToSite(country.CoastSite, country.CoastYawDegrees); countryHudDirty = true; }
-        if (keys.Pressed(KeyboardControl.Digit8)) { JumpToSite(country.CottageSite, country.CottageYawDegrees); countryHudDirty = true; }
-        if (keys.Pressed(KeyboardControl.Digit9)) { VisitParty(); countryHudDirty = true; }
+        if (keys.Pressed(KeyboardControl.Digit1) && sites.Count > 0) { JumpToSite(sites[0]); hudDirty = true; }
+        if (keys.Pressed(KeyboardControl.Digit2) && sites.Count > 1) { JumpToSite(sites[1]); hudDirty = true; }
+        if (keys.Pressed(KeyboardControl.Digit3) && sites.Count > 2) { JumpToSite(sites[2]); hudDirty = true; }
+        if (keys.Pressed(KeyboardControl.Digit4) && sites.Count > 3) { JumpToSite(sites[3]); hudDirty = true; }
+        if (keys.Pressed(KeyboardControl.Digit5) && sites.Count > 4) { JumpToSite(sites[4]); hudDirty = true; }
+        if (keys.Pressed(KeyboardControl.Digit6) && sites.Count > 5) { JumpToSite(sites[5]); hudDirty = true; }
+        if (keys.Pressed(KeyboardControl.Digit7)) { JumpToSite(country.CoastSite, country.CoastYawDegrees); hudDirty = true; }
+        if (keys.Pressed(KeyboardControl.Digit8)) { JumpToSite(country.CottageSite, country.CottageYawDegrees); hudDirty = true; }
+        if (keys.Pressed(KeyboardControl.Digit9)) { VisitParty(); hudDirty = true; }
         if (keys.Pressed(KeyboardControl.KeyL)) VisitStudy(FieldStudy.Latch);
         bool shift = keys.Held(KeyboardControl.ShiftLeft) || keys.Held(KeyboardControl.ShiftRight);
         if (keys.Pressed(KeyboardControl.KeyY)) VisitStudy(shift ? FieldStudy.FlintRifle : FieldStudy.Carbine);
         if (keys.Pressed(KeyboardControl.KeyK) && (shift || party?.Selected != FieldItem.Pistol))
             VisitStudy(shift ? FieldStudy.FlintPistol : FieldStudy.Reload);
         if (party is not null && (keys.Pressed(KeyboardControl.KeyH) || keys.Pressed(KeyboardControl.KeyX) || keys.Pressed(KeyboardControl.KeyZ)))
-            countryHudDirty = true;
+            hudDirty = true;
 
-        if (!flying)
+        bool held = world!.Play.HeldBy is not null;
+        if (!held && !flying)
         {
             if (frame.JumpPressed) player.Jump();
             player.Crouch(frame.CrouchHeld);
-            if (frame.UsePressed && party is null) world!.UsePointed();
+            if (frame.UsePressed && party is null) world.UsePointed();
         }
 
         for (uint i = 0; i < facts.AdmittedStepCount; i++) Step(frame, (float)facts.FixedDeltaSeconds);
+        if (facts.AdmittedStepCount == 0) world.StepCrossings();
+        double rate = world.Play.Rate;
+        if (rate != facts.GameplayRate) engine.GameplayTime.SetRate(rate);
 
         Vector3 viewer = flying ? flyEyes : player.Feet;
-        if (world!.IsOnValley)
-            country.Step(viewer, ShiftLocalViewer, (float)(facts.AdmittedStepCount * facts.FixedDeltaSeconds));
+        if (world.IsOnValley && !world.Crossings.HoldsWorld)
+            country.Step(viewer, ShiftLocalViewer, (float)(facts.AdmittedStepCount * facts.FixedDeltaSeconds), underRoof: world.IsUnderRoof);
 
         double sampleTime = (facts.SimulationStep + facts.AdmittedStepCount) * facts.FixedDeltaSeconds;
         if (party is not null)
@@ -1104,7 +990,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             player.Publish(sampleTime);
     }
 
-    private void StepCountry(FpsInputFrame frame, float seconds)
+    private void StepWorld(FpsInputFrame frame, float seconds)
     {
         if (party is not null)
         {
@@ -1159,21 +1045,6 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private void PublishUi()
     {
         values.Clear();
-        if (mode == ChaosMode.Town && world is not null)
-        {
-            TimeSpan now = TimeSpan.FromSeconds(world.Clock.Now);
-            page.Publish(values, values.Object(
-                ("worlds", SampleNotice.Write(values)),
-                ("mode", values.String("town")),
-                ("time", values.String($"Day {now.Days}, {now:hh\\:mm\\:ss}")),
-                ("place", values.String(world.CurrentPlaceSummary)),
-                ("convoy", values.String(world.PlayConvoyLine)),
-                ("notice", values.String(world.LastNotice)),
-                ("prompt", values.String(world.Prompt)),
-                ("saving", values.String(saves.Sign)),
-                ("controls", values.String("WASD walk · E use · C crouch · F5 quicksave · F9 quickload · ` console · F2 small-cube country"))));
-            return;
-        }
 
         if (party is not null)
         {
@@ -1192,37 +1063,51 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 : party.Selected == FieldItem.Carbine
                 ? $"Carbine   ·   LMB / U fire   ·   RMB / Q aim   ·   {blade}   ·   Y reset   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   0 portraits   ·   E greet   ·   L porch   ·   H tips"
                 : $"{party.Selected}   ·   Z / X cycle   ·   I inspect   ·   RMB ready   ·   R stow   ·   0 portraits   ·   E greet   ·   K revolver   ·   L porch   ·   V weather   ·   H tips   ·   8 leave";
-            if (lastCountryHud.Header == "party" && lastCountryHud.Notice == help && lastCountryHud.Saving == saves.Sign) return;
-            lastCountryHud = ("party", "", "", help, saves.Sign);
+            if (lastHud.Header == "party" && lastHud.Notice == help && lastHud.Saving == saves.Sign) return;
+            lastHud = ("party", "", "", help, "", saves.Sign);
             page.Publish(values, values.Object(("worlds", SampleNotice.Write(values)), ("mode", values.String("party")),
                 ("time", values.String("")), ("place", values.String("")), ("convoy", values.String("")),
                 ("notice", values.String("")), ("prompt", values.String("")), ("saving", values.String(saves.Sign)), ("controls", values.String(help))));
             return;
         }
 
-        ChaosCountryReadout r = country!.Readout(flying ? flyEyes : player.Feet);
-        TimeSpan countryNow = TimeSpan.FromSeconds(country.Clock.Now);
+        TimeSpan now = TimeSpan.FromSeconds(world!.Clock.Now);
         string travel = flying ? "FLYING" : (player.Grounded ? "Walking" : "Airborne");
-        string header = FormattableString.Invariant(
-            $"Day {countryNow.Days}, {countryNow:hh\\:mm\\:ss} · {r.NearestSiteName} ({r.NearestSiteDistance:0} m) · {r.CountryDescription} · {r.Column.Biome} / {r.Column.RockKind} · elev {r.WorldY:0.1} m · {travel}");
-        string rings = FormattableString.Invariant(
-            $"Cubes: 12.5cm {r.Near.EngineChunks}ch ({r.Near.SolidVoxels:N0}) · 50cm {r.Mid.EngineChunks}ch ({r.Mid.SolidVoxels:N0}) · 2m {r.Far.EngineChunks}ch ({r.Far.SolidVoxels:N0})");
-        string worldLine = FormattableString.Invariant(
-            $"World ({r.WorldX:0}, {r.WorldZ:0}) m · Weather: {r.Weather} · Gfx: {(r.MaxGraphics ? "MAX" : "Classic")} · Grass: {r.GrassMode} · Trees: {r.TreeMode} ({r.TreesCommitted})");
+        string header;
+        string placeLine;
+        string convoyLine;
+        if (!world.IsOnValley)
+        {
+            header = FormattableString.Invariant($"Day {now.Days}, {now:hh\\:mm\\:ss} · {world.CurrentPlaceName} · {travel}");
+            placeLine = world.CurrentPlaceSummary;
+            convoyLine = world.PlayConvoyLine;
+        }
+        else
+        {
+            ChaosCountryReadout r = country!.Readout(flying ? flyEyes : player.Feet);
+            header = FormattableString.Invariant(
+                $"Day {now.Days}, {now:hh\\:mm\\:ss} · {world.CurrentPlaceName} ({r.NearestSiteName} {r.NearestSiteDistance:0} m) · {r.Column.Biome} / {r.Column.RockKind} · elev {r.WorldY:0.1} m · {travel}");
+            placeLine = FormattableString.Invariant(
+                $"{world.CurrentPlaceSummary} · 12.5cm {r.Near.EngineChunks}ch · 50cm {r.Mid.EngineChunks}ch · 2m {r.Far.EngineChunks}ch");
+            convoyLine = FormattableString.Invariant(
+                $"{world.PlayConvoyLine} · Weather: {r.Weather} · Gfx: {(r.MaxGraphics ? "MAX" : "Classic")} · Grass: {r.GrassMode} · Trees: {r.TreeMode}");
+        }
 
-        (string, string, string, string, string) nextHud = (header, rings, worldLine, countryNotice, saves.Sign);
-        if (nextHud == lastCountryHud) return;
-        lastCountryHud = nextHud;
+        string activeNotice = string.IsNullOrEmpty(world.LastNotice) ? notice : world.LastNotice;
+        string prompt = world.Prompt;
+        (string, string, string, string, string, string) nextHud = (header, placeLine, convoyLine, activeNotice, prompt, saves.Sign);
+        if (nextHud == lastHud) return;
+        lastHud = nextHud;
 
         page.Publish(values, values.Object(
             ("worlds", SampleNotice.Write(values)),
-            ("mode", values.String("country")),
+            ("mode", values.String("world")),
             ("time", values.String(header)),
-            ("place", values.String(rings)),
-            ("convoy", values.String(worldLine)),
-            ("notice", values.String(string.IsNullOrEmpty(world?.LastNotice) ? countryNotice : world.LastNotice)),
-            ("prompt", values.String(world?.Prompt ?? "")),
+            ("place", values.String(placeLine)),
+            ("convoy", values.String(convoyLine)),
+            ("notice", values.String(activeNotice)),
+            ("prompt", values.String(prompt)),
             ("saving", values.String(saves.Sign)),
-            ("controls", values.String("WASD move · E use · F fly · V weather · M max/classic gfx · P post-FX · G grass · T trees · B blast · 1-8 sites/coast/cottage · 9 party · F5 save · F9 load · ` console · F2 town"))));
+            ("controls", values.String("WASD move · E use · C crouch · F fly · V weather · M max/classic gfx · P post-FX · G grass · T trees · B blast · 1-8 sites/coast/cottage · 9 party · F5 save · F9 load · ` console"))));
     }
 }

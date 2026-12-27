@@ -100,12 +100,8 @@ public sealed class WagonRoadTests
             {
                 ChaosWorld world = game.World;
 
-                // Travel immediately to Northbank while the convoy is still rolling out of the yard.
-                Vector3 nbPostInFront = world.Layout.NorthbankPost.At.Feet + Facing.Forward(world.Layout.NorthbankPost.At.Yaw) * 1.3f;
-                game.Player.Place(world.Roster.InScene(ChaosMap.Redgate, nbPostInFront), yawDegrees: 0, onFloor: true);
-                game.Step(Still, 1f / 60);
-                Assert.Null(world.UseThing(world.Layout.NorthbankPost.Id));
-                for (int i = 0; i < 10 && world.Crossings.HoldsWorld; i++) game.Step(Still, 1f / 60);
+                // Jump immediately to Northbank at 12:00 while the opening convoy is rolling out of the yard.
+                game.JumpToSite(world.Land.Northbank);
                 game.Step(Still, 1f / 60);
 
                 Assert.Equal(ChaosMap.Northbank, world.PlayerSpot.Place);

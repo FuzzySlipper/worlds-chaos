@@ -57,13 +57,15 @@ public sealed class SavingTests
             using ChaosProduct game = new(engine);
             ChaosWorld world = game.World;
 
-            // Travel to Northbank, steal 4 sacks from the rolling convoy, then return to Redgate.
-            CrossToNorthbank(game);
+            // Jump to Northbank at 12:00, steal 4 sacks from the opening convoy, then return to Redgate.
+            game.JumpToSite(world.Land.Northbank);
+            game.Step(Still, 1f / 60);
             Assert.True(world.Things.TryGet(ChaosMap.GrainWagonId, out Usable wagon));
             game.Player.Place(wagon.Placed.At + new Vector3(1.6f, 0, 0), yawDegrees: -90, onFloor: true);
             game.Step(Still, 1f / 60);
             Assert.Equal(4ul, world.Convoy.TakeFromWagon(world.Player, 4));
-            CrossToRedgate(game);
+            game.JumpToSite(world.Land.Redgate);
+            game.Step(Still, 1f / 60);
 
             // Shut Redgate's West Gate and advance past the normal arrival time so the convoy halts.
             Vector3 leverFeet = world.Roster.InScene(ChaosMap.Redgate, world.Layout.RotateRedgateLocal((ChaosMap.WestGateLeverBox.Centre with { Y = 0 }) + new Vector3(1.2f, 0, 0)));
@@ -96,12 +98,14 @@ public sealed class SavingTests
             using (ChaosProduct game = new(engine, saveStore: sharedStore))
             {
                 ChaosWorld world = game.World;
-                CrossToNorthbank(game);
+                game.JumpToSite(world.Land.Northbank);
+                game.Step(Still, 1f / 60);
                 Assert.True(world.Things.TryGet(ChaosMap.GrainWagonId, out Usable wagon));
                 game.Player.Place(wagon.Placed.At + new Vector3(1.6f, 0, 0), yawDegrees: -90, onFloor: true);
                 game.Step(Still, 1f / 60);
                 Assert.Equal(4ul, world.Convoy.TakeFromWagon(world.Player, 4));
-                CrossToRedgate(game);
+                game.JumpToSite(world.Land.Redgate);
+                game.Step(Still, 1f / 60);
 
                 Vector3 leverFeet = world.Roster.InScene(ChaosMap.Redgate, world.Layout.RotateRedgateLocal((ChaosMap.WestGateLeverBox.Centre with { Y = 0 }) + new Vector3(1.2f, 0, 0)));
                 game.Player.Place(leverFeet, yawDegrees: 0, onFloor: true);
@@ -119,7 +123,6 @@ public sealed class SavingTests
 
             // Reopen from the shared store as if the player left and came back.
             using ChaosProduct resumed = ChaosProduct.ResumeFromStore(engine, sharedStore);
-            Assert.Equal(ChaosMode.Town, resumed.Mode);
             Assert.Null(resumed.Saves.Lost);
             Assert.Equal(savedClock, resumed.World.Clock.Now, 1e-6);
             Assert.Equal(savedPitch, resumed.Player.PitchDegrees, 0.01f);
@@ -212,7 +215,6 @@ public sealed class SavingTests
             }
 
             using ChaosProduct resumed = ChaosProduct.ResumeFromStore(engine, sharedStore, includeTrees: false);
-            Assert.Equal(ChaosMode.Country, resumed.Mode);
             Assert.Null(resumed.Saves.Lost);
             Assert.Equal(expectedClock, resumed.Clock.Now, 1e-6);
             Assert.Equal(expectedDays, resumed.Days);
@@ -330,14 +332,15 @@ public sealed class SavingTests
     }
 
     [Fact]
-    public void Switching_modes_and_saving_preserves_both_town_and_country()
+    public void Unified_save_preserves_craters_gate_weather_and_single_player_spot()
     {
         using EngineTestHost host = CreateHostWithContent();
         host.Call(engine =>
         {
             using InMemorySaveStore sharedStore = new();
             int expectedEdits;
-            double expectedCountryClock;
+            double expectedClock;
+            Spot expectedSpot;
 
             using (ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false, saveStore: sharedStore))
             {
@@ -346,29 +349,28 @@ public sealed class SavingTests
                 ChaosBlastResult blast = game.BlastAhead(radiusMetres: 1.4f);
                 Assert.True(blast.RemovedVoxels > 20);
                 expectedEdits = game.Country.NearRing.RecordedEditCount;
-                expectedCountryClock = game.Clock.Now;
+                game.SetWeather("storm");
 
-                // Switch to town mode, shut West Gate, then quit.
-                game.SetMode("town");
-                Assert.Equal(ChaosMode.Town, game.Mode);
+                // Shut West Gate right in the same unified world, then quit.
                 Vector3 leverFeet = game.World.Roster.InScene(ChaosMap.Redgate, game.World.Layout.RotateRedgateLocal((ChaosMap.WestGateLeverBox.Centre with { Y = 0 }) + new Vector3(1.2f, 0, 0)));
-                game.Player.Place(leverFeet, yawDegrees: 0, onFloor: true);
+                game.Player.Place(leverFeet, yawDegrees: 42f, onFloor: true);
                 game.Step(Still, 1f / 60);
                 Assert.Null(game.World.UseThing(ChaosMap.WestGateLeverId));
                 Assert.True(game.World.Convoy.GateShut);
 
+                expectedClock = game.Clock.Now;
+                expectedSpot = game.World.PlayerSpot;
                 game.Shutdown();
             }
 
             using ChaosProduct resumed = ChaosProduct.ResumeFromStore(engine, sharedStore, includeTrees: false);
-            Assert.Equal(ChaosMode.Town, resumed.Mode);
             Assert.True(resumed.World.Convoy.GateShut);
-
-            // Switch back to country: craters and the single shared clock must still be preserved.
-            resumed.SetMode("country");
-            Assert.Equal(ChaosMode.Country, resumed.Mode);
+            Assert.Equal("Storm", resumed.Country.Weather);
             Assert.Equal(expectedEdits, resumed.Country.NearRing.RecordedEditCount);
-            Assert.Equal(expectedCountryClock, resumed.Clock.Now, 0.1);
+            Assert.Equal(expectedClock, resumed.Clock.Now, 0.1);
+            Assert.Equal(expectedSpot.Place, resumed.World.PlayerSpot.Place);
+            Assert.True(Vector3.Distance(expectedSpot.Feet, resumed.World.PlayerSpot.Feet) < 0.05f);
+            Assert.Equal(42f, resumed.Player.YawDegrees, 0.25f);
         });
     }
 
@@ -408,7 +410,6 @@ public sealed class SavingTests
                     EngineSaveStore? disk = EngineSaveStore.Open(engine);
                     Assert.NotNull(disk);
                     using ChaosProduct resumed = ChaosProduct.ResumeFromStore(engine, disk!, includeTrees: false);
-                    Assert.Equal(ChaosMode.Country, resumed.Mode);
                     Assert.Null(resumed.Saves.Lost);
                     Assert.Equal(savedClock, resumed.Clock.Now, 1e-6);
                     Assert.Equal(savedEdits, resumed.Country.NearRing.RecordedEditCount);
@@ -460,16 +461,16 @@ public sealed class SavingTests
 
                     long t0 = Stopwatch.GetTimestamp();
                     byte[] saveBytes = new ChaosSavedGame(
-                        ChaosSavedGame.CurrentVersion, "bench", ChaosMode.Country, "Redgate", ["bench"], 0, 1, null,
+                        ChaosSavedGame.CurrentVersion, "bench", "Redgate", ["bench"], 0, 1, null,
                         game.World.Save(),
-                        game.Country.Save(game.Player.Feet, 0, 0, false, false, false)).ToBytes();
+                        game.Country.SaveView(false, default, false)).ToBytes();
                     double dirtyMs = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
 
                     long t1 = Stopwatch.GetTimestamp();
                     byte[] cachedBytes = new ChaosSavedGame(
-                        ChaosSavedGame.CurrentVersion, "bench", ChaosMode.Country, "Redgate", ["bench"], 0, 2, null,
+                        ChaosSavedGame.CurrentVersion, "bench", "Redgate", ["bench"], 0, 2, null,
                         game.World.Save(),
-                        game.Country.Save(game.Player.Feet, 0, 0, false, false, false)).ToBytes();
+                        game.Country.SaveView(false, default, false)).ToBytes();
                     double cachedMs = Stopwatch.GetElapsedTime(t1).TotalMilliseconds;
 
                     Assert.Equal(saveBytes.Length, cachedBytes.Length);
@@ -492,9 +493,9 @@ public sealed class SavingTests
 
                     long tOne = Stopwatch.GetTimestamp();
                     fullSave = new ChaosSavedGame(
-                        ChaosSavedGame.CurrentVersion, "bench", ChaosMode.Country, "Redgate", ["bench"], 0, 3, null,
+                        ChaosSavedGame.CurrentVersion, "bench", "Redgate", ["bench"], 0, 3, null,
                         game.World.Save(),
-                        game.Country.Save(game.Player.Feet, 0, 0, false, false, false)).ToBytes();
+                        game.Country.SaveView(false, default, false)).ToBytes();
                     double oneMoreMs = Stopwatch.GetElapsedTime(tOne).TotalMilliseconds;
                     Console.WriteLine(FormattableString.Invariant(
                         $"CRATER_BENCH craters=101(+1) cubes={near.RecordedEditCount} oneMoreMs={oneMoreMs:F2} bytes={fullSave.Length}"));
@@ -551,7 +552,7 @@ public sealed class SavingTests
     }
 
     [Fact]
-    public void Switching_from_watchhouse_to_country_returns_to_valley_and_rebases_cleanly()
+    public void Jumping_from_watchhouse_to_site_returns_to_valley_and_rebases_cleanly()
     {
         using EngineTestHost host = CreateHostWithContent();
         host.Call(engine =>
@@ -571,9 +572,9 @@ public sealed class SavingTests
             // Calling PrepareOrigin directly for Valley while loaded ground is apart Watchhouse must throw (never silently ignore).
             Assert.Throws<InvalidOperationException>(() => world.PrepareOriginWorld(world.Land.Redgate.X, world.Land.Redgate.Z));
 
-            // Switching to Country mode returns loaded ground to Valley and rebases cleanly near Redgate (NOT stuck at Watchhouse's 0, -448).
-            game.SetMode("country");
-            Assert.Equal(ChaosMode.Country, game.Mode);
+            // Jumping to Redgate returns loaded ground to Valley and rebases cleanly near Redgate (NOT stuck at Watchhouse's 0, -448).
+            game.JumpToSite(game.Country.Land.Redgate);
+            Assert.True(world.IsOnValley);
             Assert.Equal(0, game.Country.OriginX % ChaosWorld.OriginQuantum);
             Assert.Equal(0, game.Country.OriginZ % ChaosWorld.OriginQuantum);
             Assert.True(Math.Abs(game.Country.OriginX - game.Country.Land.Redgate.X) <= 64);

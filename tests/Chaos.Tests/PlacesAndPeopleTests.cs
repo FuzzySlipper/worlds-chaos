@@ -132,6 +132,7 @@ public sealed class PlacesAndPeopleTests
             world.Look(game.Player.Gaze);
             Assert.StartsWith("[E] Travel to Northbank (", world.Prompt);
 
+            double clockBeforeNorthbank = game.Clock.Now;
             Assert.Null(world.UsePointed());
             for (int i = 0; i < 10 && world.Crossings.HoldsWorld; i++) game.Step(Still, 1f / 60);
             game.Step(Still, 1f / 60);
@@ -139,6 +140,10 @@ public sealed class PlacesAndPeopleTests
             Assert.Equal(ChaosMap.Northbank, world.PlayerSpot.Place);
             Assert.Equal("Northbank", world.CurrentPlaceName);
             Assert.Equal("the Guild", world.Atlas.Ask(ChaosMap.Law, world.PlayerSpot));
+            Assert.True(world.CubeGroundReady);
+            // Signpost travel takes real walking time along the grain road on the single world clock.
+            Assert.True(game.Clock.Now - clockBeforeNorthbank >= world.Layout.SignpostTravelSeconds - 1.0,
+                $"Expected signpost travel to advance clock by ~{world.Layout.SignpostTravelSeconds:0}s, advanced {game.Clock.Now - clockBeforeNorthbank:0.0}s");
             // Scene origin rebased to a 64 m multiple near Northbank so horizontal scene coordinates stay small.
             (long ox, long oz) = world.CurrentOrigin;
             Assert.Equal(0, ox % ChaosWorld.OriginQuantum);
@@ -163,6 +168,7 @@ public sealed class PlacesAndPeopleTests
             Assert.Contains("Factor Bram", world.LastNotice);
 
             // Return to Redgate via Northbank's signpost.
+            double clockBeforeRedgate = game.Clock.Now;
             Vector3 postInFront = world.Layout.RedgatePost.At.Feet + Facing.Forward(world.Layout.RedgatePost.At.Yaw) * 1.2f;
             float lookRgPostYaw = Facing.Yaw(-Facing.Forward(world.Layout.RedgatePost.At.Yaw)) * (180f / MathF.PI);
             game.Player.Place(world.Roster.InScene(ChaosMap.Northbank, postInFront), yawDegrees: lookRgPostYaw, onFloor: true);
@@ -172,6 +178,8 @@ public sealed class PlacesAndPeopleTests
             game.Step(Still, 1f / 60);
 
             Assert.Equal(ChaosMap.Redgate, world.PlayerSpot.Place);
+            Assert.True(world.CubeGroundReady);
+            Assert.True(game.Clock.Now - clockBeforeRedgate >= world.Layout.SignpostTravelSeconds - 1.0);
             Assert.Equal(Presence.Awake, world.Roster.PresenceOf(world.People.Mercer));
             Assert.Equal(Presence.Away, world.Roster.PresenceOf(world.People.Bram));
             Assert.Empty(world.Warned);

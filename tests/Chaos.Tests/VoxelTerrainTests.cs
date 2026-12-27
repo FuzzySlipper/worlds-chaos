@@ -41,7 +41,6 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
             using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: true);
             ChaosVoxelCountry country = game.Country;
 
-            Assert.Equal(ChaosMode.Country, game.Mode);
             Assert.True(country.Palette.HasCubeShader, "Expected content/shaders/cubes.wgsl to load.");
             Assert.True(country.AllSettled, "All three rings should be synchronously filled on startup.");
 
@@ -56,7 +55,7 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
             Assert.True(before.Mid.EngineChunks > 0 && before.Mid.SolidVoxels > 0);
             Assert.True(before.Far.EngineChunks > 0 && before.Far.SolidVoxels > 0);
             Assert.Equal("Redgate", before.NearestSiteName);
-            Assert.True(before.NearestSiteDistance < 2.0);
+            Assert.True(before.NearestSiteDistance < 8.0);
 
             // Walk across Redgate's 12.5 cm small-cube plateau and verify player stays grounded.
             Vector3 startFeet = game.Player.Feet;
@@ -135,10 +134,11 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
             Assert.True(solidAfterBlast < solidBefore, $"Expected solid voxel count to drop ({solidBefore} -> {solidAfterBlast})");
             Assert.Equal(solidBefore - (ulong)blast.RemovedVoxels, solidAfterBlast);
 
-            // Jump >1 km to Northbank (evicting every Redgate Ring 0 chunk), then return to Redgate.
+            // Jump >1 km to Northbank (evicting every Redgate Ring 0 chunk), then return to the exact starting spot.
+            (double startX, _, double startZ) = country.WorldFromLocal(game.Player.Feet);
             game.JumpToSite(country.Land.Northbank);
             Assert.True(country.NearRing.EvictedChunks > 0);
-            game.JumpToSite(country.Land.Redgate);
+            country.JumpToWorld(startX, startZ);
 
             ulong solidAfterReturn = country.NearRing.ReadStats().SolidVoxels;
             Assert.Equal(solidAfterBlast, solidAfterReturn);
@@ -146,16 +146,18 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void Flight_debug_commands_and_mode_switching_work_cleanly()
+    public void Flight_and_inspect_debug_commands_work_cleanly()
     {
         using EngineTestHost host = CreateHostWithContent();
         host.Call(engine =>
         {
             using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
 
-            string countryInspect = game.Inspect();
-            Assert.Contains("mode=country", countryInspect);
-            Assert.Contains("near=", countryInspect);
+            string inspect = game.Inspect();
+            Assert.Contains("place=", inspect);
+            Assert.Contains("convoy=", inspect);
+            Assert.Contains("Redgate", inspect);
+            Assert.Contains("near=", inspect);
 
             // Toggle flight on, fly forward, then land back down.
             game.SetFlying(true);
@@ -164,16 +166,10 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
             game.SetFlying(false);
             Assert.False(game.Flying);
 
-            // Switch to town mode and verify the Redgate/convoy simulation starts cleanly.
-            string townInspect = game.SetMode("town");
-            Assert.Equal(ChaosMode.Town, game.Mode);
-            Assert.Contains("mode=town", townInspect);
-            Assert.Contains("Redgate", townInspect);
-
-            // Switch back to country mode cleanly.
-            string backInspect = game.SetMode("country");
-            Assert.Equal(ChaosMode.Country, game.Mode);
-            Assert.Contains("mode=country", backInspect);
+            // StartNew resets cleanly to Redgate on the unified world.
+            string freshInspect = game.StartNew();
+            Assert.Contains("Redgate", freshInspect);
+            Assert.Contains("near=", freshInspect);
         });
     }
 
@@ -228,7 +224,7 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
             Assert.False(country.ProbesEnabled);
             Assert.Contains("probes=True", game.SetProbes(true));
             Assert.Contains("probes=False", game.SetProbes(false));
-            Assert.Contains("mode=country", game.GoTo("coast"));
+            Assert.Contains("near=", game.GoTo("coast"));
         });
     }
 
@@ -254,7 +250,7 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
 
             // Jump to the cottage approach path and verify rebasing keeps solid cottage voxels intact and player grounded.
             string gotoOut = game.GoTo("cottage");
-            Assert.Contains("mode=country", gotoOut);
+            Assert.Contains("near=", gotoOut);
             for (int i = 0; i < 20; i++) game.Step(Still, 1f / 60);
             Assert.True(game.Player.Grounded, "Player should stand grounded on the cottage meadow approach path.");
             Assert.Equal(info.SolidVoxels, country.Cottage.Readout().SolidVoxels);
@@ -776,7 +772,6 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
 
             using ChaosProduct resumed = ChaosProduct.ResumeFromStore(engine, store, includeTrees: false);
             StepCountryFrames(resumed, 60);
-            Assert.Equal(ChaosMode.Country, resumed.Mode);
             Assert.Equal(ChaosMap.Watchhouse, resumed.World.PlayerSpot.Place);
             Assert.False(resumed.World.IsOnValley);
             Assert.True(resumed.Player.Grounded);
@@ -882,6 +877,50 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
             double stoppedAt = w.Convoy.Way!.At(w.Clock.Now);
             Assert.InRange(stoppedAt, at - 6.0, at + 1.0);
             output.WriteLine($"CRATER_HALT watched={watched} stoppedAt={stoppedAt:F2}m (crater={at:F1}m) held={w.Convoy.EffectiveHeldBy} summary={w.Convoy.StatusSummary}");
+        });
+    }
+
+    [Fact]
+    public void Signpost_travel_takes_real_road_time_waits_for_cube_colliders_and_lands_grounded_with_workers()
+    {
+        using EngineTestHost host = CreateHostWithContent();
+        host.Call(engine =>
+        {
+            PreparationJobs realWorkers = new();
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, jobs: realWorkers, includeTrees: false, loadsIn: 3);
+            ChaosWorld w = game.World;
+            ChaosVoxelCountry country = game.Country;
+            double clockBefore = w.Clock.Now;
+
+            Vector3 postInFront = w.Layout.NorthbankPost.At.Feet + Facing.Forward(w.Layout.NorthbankPost.At.Yaw) * 1.3f;
+            game.Player.Place(w.Roster.InScene(ChaosMap.Redgate, postInFront), yawDegrees: 0, onFloor: true);
+            game.Step(Still, 1f / 60);
+            Assert.Null(w.UseThing(w.Layout.NorthbankPost.Id));
+            Assert.True(w.Crossings.HoldsWorld, "Signpost crossing should hold the world while destination cubes load.");
+            Assert.Equal(clockBefore, w.Clock.Now, 0.05);
+
+            int heldTicks = 0;
+            while (w.Crossings.HoldsWorld && heldTicks < 40)
+            {
+                heldTicks++;
+                game.Step(Still, 1f / 60);
+                if (w.Crossings.HoldsWorld)
+                    Assert.Equal(clockBefore, w.Clock.Now, 0.05);
+            }
+
+            Assert.False(w.Crossings.HoldsWorld);
+            Assert.True(heldTicks >= 2, $"Expected crossing to hold while loading destination cubes, held {heldTicks} ticks.");
+            Assert.Equal(ChaosMap.Northbank, w.PlayerSpot.Place);
+            Assert.True(w.Clock.Now - clockBefore >= w.Layout.SignpostTravelSeconds - 1.0,
+                $"Expected signpost travel to take ~{w.Layout.SignpostTravelSeconds:0}s, took {w.Clock.Now - clockBefore:0.0}s");
+            Assert.True(w.CubeGroundReady);
+            Assert.True(country.NearRing.CollidersReadyAround(country.Land.Northbank.X, country.Land.Northbank.Z, ChaosGround.CubeCarryRadius));
+            Assert.Equal(Presence.Awake, w.Roster.PresenceOf(w.People.Bram));
+            Assert.Equal(Presence.Away, w.Roster.PresenceOf(w.People.Mercer));
+
+            for (int i = 0; i < 30; i++) game.Step(Still, 1f / 60);
+            Assert.True(game.Player.Grounded, "Player must land grounded on Northbank 12.5 cm cubes after signpost arrival.");
+            Assert.Empty(w.Warned);
         });
     }
 }

@@ -64,6 +64,8 @@ internal sealed class ChaosAtmosphere : IDisposable
     private bool postEnabled = true;
     private bool fieldStudy;
     private bool probesEnabled;
+    private bool indoors;
+    private bool underRoof;
     private int activeCloudLights;
     private (long X, long Y, long Z) lastIndirectCell = (long.MinValue, 0, 0);
     private (double At, double Rate) syncedClock = (double.NaN, 0);
@@ -101,6 +103,8 @@ internal sealed class ChaosAtmosphere : IDisposable
     internal bool ProbesEnabled => probesEnabled;
     internal bool HasOcean => ocean is not null;
     internal bool HasThunderAudio => thunderClips.Length == ThunderClipNames.Length;
+    internal bool IsIndoors => indoors;
+    internal bool IsUnderRoof => underRoof;
     internal int LastThunderClaps { get; private set; }
     internal int TotalThunderPlayed { get; private set; }
     internal int ActiveThunderCount => playingThunder.Count;
@@ -136,6 +140,24 @@ internal sealed class ChaosAtmosphere : IDisposable
         ApplyPostProcess(postEnabled);
     }
 
+    internal void SetIndoors(bool inside)
+    {
+        if (disposed || indoors == inside) return;
+        indoors = inside;
+        if (inside)
+        {
+            HushThunder();
+            ClearCloudLights();
+            engine.CameraView.SetPrecipitation(default);
+            engine.CameraView.SetWetness(default);
+            engine.CameraView.SetWind(default);
+        }
+        else
+        {
+            lastShown = (double.NaN, -1, maxGraphics);
+        }
+    }
+
     /// <summary>Synchronizes the Engine weather, sky, clouds, rain, ocean, lightning cloud lights, and optional probe volume.</summary>
     internal void SyncWeather(
         ChaosWeather weather,
@@ -145,10 +167,13 @@ internal sealed class ChaosAtmosphere : IDisposable
         double clockNow,
         double clockRate,
         float playSeconds,
-        bool forceRefresh = false)
+        bool forceRefresh = false,
+        bool underRoofNow = false)
     {
-        if (disposed) return;
+        if (disposed || indoors) return;
 
+        bool roofChanged = underRoof != underRoofNow;
+        underRoof = underRoofNow;
         double wx = localViewer.X + originX;
         double wz = localViewer.Z + originZ;
 
@@ -169,6 +194,7 @@ internal sealed class ChaosAtmosphere : IDisposable
         UpdateCloudFlashes(originX, originZ, playSeconds);
 
         bool needsSkyUpdate = forceRefresh
+            || roofChanged
             || double.IsNaN(lastShown.At)
             || Math.Abs(clockNow - lastShown.At) >= SkyRefreshInterval
             || lastShown.Revision != weather.Revision
@@ -288,7 +314,7 @@ internal sealed class ChaosAtmosphere : IDisposable
         engine.CameraView.SetBloom(new BloomRequest(1.08f, float.Lerp(0.24f, 0.18f, dull)));
         engine.CameraView.SetWind(new WindRequest(windDir, windStrength, Math.Clamp(0.45f + dull * 0.40f, 0.35f, 0.90f)));
         engine.CameraView.SetWetness(new WetnessRequest(Math.Clamp(air.Wet, 0f, 1f), air.Wet > 0.15f ? 0.45f : 0f, 0f));
-        engine.CameraView.SetPrecipitation(air.Rain > 0.05f ? RainfallHelper.Of(air) : default);
+        engine.CameraView.SetPrecipitation(!underRoof && air.Rain > 0.05f ? RainfallHelper.Of(air) : default);
 
         if (ocean is not null)
         {

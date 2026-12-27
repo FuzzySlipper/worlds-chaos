@@ -9,8 +9,9 @@ using RustyWorlds.Walking;
 namespace Chaos.World;
 
 /// <summary>
-/// Tracks loaded ground: either flat town <see cref="Piece"/>s (Town mode) or one live streaming
-/// 12.5 cm cube <see cref="Stretch"/> + moving <see cref="WalkGrid"/> following the player across the whole valley.
+/// Tracks loaded ground in the single world: one live streaming 12.5 cm cube <see cref="Stretch"/> + moving
+/// <see cref="WalkGrid"/> following the player across the whole valley, plus on-demand <see cref="Piece"/>s
+/// for <c>Apart</c> interiors behind doors (the Watchhouse).
 /// </summary>
 internal sealed class ChaosGround(ChaosValleyLayout layout, BoxWorld boxes, Grounds grounds, Atlas atlas, WalkGround walk, ShutDoors shutDoors, Action<Part> onLoaded, Func<Things> things)
 {
@@ -18,7 +19,7 @@ internal sealed class ChaosGround(ChaosValleyLayout layout, BoxWorld boxes, Grou
     private static readonly ulong[] CubeGrids = [CubeGridId];
 
     /// <summary>How far around the player the cube Stretch covers (wakes nearby residents/things/wagon inside NearRing's 40 m radius).</summary>
-    internal const float CubeStretchRadius = 28f;
+    internal const float CubeStretchRadius = 34f;
 
     /// <summary>How far around the player colliders must be installed before stepping (matches Crossroads SolidFor &lt; SolidTo cushion).</summary>
     internal const double CubeCarryRadius = 16.0;
@@ -52,29 +53,26 @@ internal sealed class ChaosGround(ChaosValleyLayout layout, BoxWorld boxes, Grou
     /// <summary>Active cube grid IDs.</summary>
     internal ulong[] CubeGridIds => CubeGrids;
 
-    /// <summary>Whether Redgate's ground is currently loaded and ready (either flat Town piece or live cube stretch).</summary>
+    /// <summary>Whether Redgate's 12.5 cm cube ground is currently loaded and ready.</summary>
     internal bool IsRedgateLoaded =>
-        Here?.Part == layout.RedgatePart || (cubeStretch is { Ready: true } && grounds.GroundAt(layout.PlayerStart) == Ground.Ready);
+        cubeStretch is { Ready: true } && grounds.GroundAt(layout.PlayerStart) == Ground.Ready;
 
-    /// <summary>How many updates a piece takes to load. Tests can raise this to exercise held-world loading.</summary>
+    /// <summary>How many updates an <c>Apart</c> room or signpost crossing waits while loading (tests can raise this to exercise held-world loading).</summary>
     internal int LoadsIn { get; set; } = 1;
 
-    /// <summary>
-    /// Releases any flat Town box pieces on Valley and creates the moving <see cref="Stretch"/> before
-    /// 12.5 cm voxel chunks are admitted into the shared session.
-    /// </summary>
+    /// <summary>Opens the moving cube <see cref="Stretch"/> on Valley before 12.5 cm voxel chunks are admitted into the shared session.</summary>
     internal void BeginCubeStretch(Roster roster)
     {
-        EndCubeGround(roster);
-        for (int i = pieces.Count - 1; i >= 0; i--)
+        if (cubeStretch is not null)
         {
-            Piece p = pieces[i];
-            if (!atlas.Together(p.Part.Zero.Place, ChaosMap.Valley)) continue;
-            if (Here == p) Here = null;
-            pieces.RemoveAt(i);
-            p.Stretch.LetGo(roster, things());
-            p.Solid?.Dispose();
-            p.Grid.Clear();
+            cubeStretch.LetGo(roster, things());
+            cubeGrid?.Clear();
+            cubeStretch = null;
+            cubeGrid = null;
+            cubeWays = null;
+            cubeCountry = null;
+            cubeGridDirty = false;
+            cubeGridSyncDerive = false;
         }
         cubeStretch = grounds.Load(atlas[ChaosMap.Valley], boxes.Session);
         cubeStretch.Ready = false;
@@ -136,25 +134,34 @@ internal sealed class ChaosGround(ChaosValleyLayout layout, BoxWorld boxes, Grou
 
     /// <summary>
     /// Prepares the live cube stretch for a Crossing arriving back on Valley (e.g. exiting Watchhouse or using a signpost):
-    /// streams/fills chunks if the destination is outside the current ring and reports ready once colliders are installed.
+    /// streams/fills chunks if the destination is outside the current ring and reports ready ONLY once colliders are installed.
     /// </summary>
-    internal bool PrepareCubeArrival(Vector3 valleyWorldFeet)
+    internal bool PrepareCubeArrival(Vector3 valleyWorldFeet, bool fillNow = true)
     {
         if (cubeStretch is null || cubeCountry is null) return false;
         double wx = valleyWorldFeet.X, wy = valleyWorldFeet.Y, wz = valleyWorldFeet.Z;
         Spot centre = new(ChaosMap.Valley, new Vector3((float)wx, (float)wy, (float)wz));
         cubeStretch.Around(centre, CubeStretchRadius);
-        if (!cubeCountry.NearRing.CollidersReadyAround(wx, wz, CubeCarryRadius))
-        {
-            // Stream or fill cubes around the destination when arriving across the valley without loading any flat box piece.
-            cubeCountry.NearRing.Follow(wx, wz, allowApply: true);
-            if (!cubeCountry.NearRing.CollidersReadyAround(wx, wz, CubeCarryRadius))
-                cubeCountry.JumpToWorld(wx, wz);
-        }
-        bool ready = cubeCountry.NearRing.CollidersReadyAround(wx, wz, CubeCarryRadius);
+        bool ready = cubeCountry.PrepareArrival(wx, wz, CubeCarryRadius, fillNow, allowRebase: Here is null);
         cubeStretch.Ready = ready;
         return ready;
     }
+
+    /// <summary>Notifies <see cref="ChaosAtmosphere"/> whether the player is inside an <c>Apart</c> interior (such as the Watchhouse).</summary>
+    internal void SetIndoors(bool indoors) => cubeCountry?.Atmosphere.SetIndoors(indoors);
+
+    /// <summary>Refreshes <see cref="ChaosAtmosphere"/> immediately after an arrival, rest, or roof transition.</summary>
+    internal void SyncAtmosphere(Vector3 localViewer, bool forceRefresh = true, bool underRoof = false) =>
+        cubeCountry?.Atmosphere.SyncWeather(
+            cubeCountry.WeatherSystem,
+            localViewer,
+            cubeCountry.OriginX,
+            cubeCountry.OriginZ,
+            cubeCountry.Clock.Now,
+            cubeCountry.Clock.Pace,
+            0,
+            forceRefresh: forceRefresh,
+            underRoofNow: underRoof);
 
     /// <summary>Releases any active <c>Apart</c> interior piece (e.g. Watchhouse) when returning to live cube ground.</summary>
     internal void LeaveApart(Roster roster)
@@ -163,20 +170,6 @@ internal sealed class ChaosGround(ChaosValleyLayout layout, BoxWorld boxes, Grou
         Piece apart = Here;
         Here = null;
         LetGo(apart, roster);
-    }
-
-    /// <summary>Tears down live cube ground (e.g. when switching back to flat Town mode before Step 5 removes it).</summary>
-    internal void EndCubeGround(Roster roster)
-    {
-        if (cubeStretch is null) return;
-        cubeStretch.LetGo(roster, things());
-        cubeGrid?.Clear();
-        cubeStretch = null;
-        cubeGrid = null;
-        cubeWays = null;
-        cubeCountry = null;
-        cubeGridDirty = false;
-        cubeGridSyncDerive = false;
     }
 
     /// <summary>Requests a piece to load if not already loaded or loading.</summary>
@@ -227,15 +220,16 @@ internal sealed class ChaosGround(ChaosValleyLayout layout, BoxWorld boxes, Grou
         if (cubeStretch is { Ready: true }) cubeGrid?.Update();
     }
 
-    /// <summary>Returns the loaded piece containing <paramref name="spot"/>, or null if not ready.</summary>
+    /// <summary>Returns the loaded <c>Apart</c> interior piece containing <paramref name="spot"/>, or null if not ready.</summary>
     internal Piece? Under(in Spot spot)
     {
-        Part part = layout.PartOf(atlas, spot);
+        if (atlas.Together(spot.Place, ChaosMap.Valley)) return null;
+        Part part = layout.ApartPartOf(atlas, spot);
         foreach (Piece piece in pieces) if (piece.Part == part && piece.Stretch.Ready) return piece;
         return null;
     }
 
-    /// <summary>Returns the active Wayfinder and navigation grid IDs covering <paramref name="spot"/> (works for both cube ground and flat town pieces).</summary>
+    /// <summary>Returns the active Wayfinder and navigation grid IDs covering <paramref name="spot"/> (live cube ground on Valley, or Watchhouse interior).</summary>
     internal (Wayfinder Ways, ulong[] Grids)? GetWalkFor(in Spot spot)
     {
         if (cubeStretch is { Ready: true } && cubeWays is not null && atlas.Together(spot.Place, ChaosMap.Valley))
@@ -259,7 +253,7 @@ internal sealed class ChaosGround(ChaosValleyLayout layout, BoxWorld boxes, Grou
     /// <summary>Whether a spot's waist lies inside a solid wall or structure box.</summary>
     internal bool InABox(in Spot at)
     {
-        if (cubeStretch is not null && atlas.Together(at.Place, ChaosMap.Valley))
+        if (atlas.Together(at.Place, ChaosMap.Valley))
         {
             Vector3 v = atlas.In(ChaosMap.Valley, at).Feet;
             double wy = v.Y + 0.5;
@@ -269,7 +263,7 @@ internal sealed class ChaosGround(ChaosValleyLayout layout, BoxWorld boxes, Grou
             int vz = (int)Math.Floor(v.Z / ChaosVoxelPitch.Medium);
             return !layout.Land.IsVoxelCleared(vx, vy, vz);
         }
-        Part part = layout.PartOf(atlas, at);
+        Part part = layout.ApartPartOf(atlas, at);
         return part.InABox(atlas.In(part.Zero.Place, at).Feet - part.Zero.Feet + Vector3.UnitY * .5f);
     }
 

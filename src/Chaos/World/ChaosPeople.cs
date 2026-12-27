@@ -293,23 +293,19 @@ internal sealed class ChaosPeople : IPostRules
         }
     }
 
-    internal static Placing[] LivingFor(ChaosValleyLayout layout, Part part)
-    {
-        if (part == layout.WatchhousePart) return WatchhouseLiving;
-        if (part == layout.RedgatePart)
-        {
-            return
-            [
-                new(MercerOrigin, new(ChaosMap.Redgate, layout.RotateRedgateLocal(new(-12, 0, 5.5f)), layout.RotateRedgateYaw(MathF.PI / 2)), ChaosMap.Redgate),
-                new(MarenOrigin, new(ChaosMap.Granary, layout.RotateRedgateLocal(new(10.5f, 0, -4)), layout.RotateRedgateYaw(-MathF.PI / 2)), ChaosMap.Granary),
-            ];
-        }
-        return
-        [
-            new(BramOrigin, new(ChaosMap.Northbank, layout.RotateNorthbankLocal(new(-3, 0, 2)), layout.RotateNorthbankYaw(MathF.PI)), ChaosMap.Northbank),
-            new(OsricOrigin, new(ChaosMap.Northbank, layout.RotateNorthbankLocal(new(2.5f, 0, -4)), layout.RotateNorthbankYaw(MathF.PI / 2)), ChaosMap.Northbank),
-        ];
-    }
+    internal static Placing[] RedgateLivingFor(ChaosValleyLayout layout) =>
+    [
+        new(MercerOrigin, new(ChaosMap.Redgate, layout.RotateRedgateLocal(new(-12, 0, 5.5f)), layout.RotateRedgateYaw(MathF.PI / 2)), ChaosMap.Redgate),
+        new(MarenOrigin, new(ChaosMap.Granary, layout.RotateRedgateLocal(new(10.5f, 0, -4)), layout.RotateRedgateYaw(-MathF.PI / 2)), ChaosMap.Granary),
+    ];
+
+    internal static Placing[] NorthbankLivingFor(ChaosValleyLayout layout) =>
+    [
+        new(BramOrigin, new(ChaosMap.Northbank, layout.RotateNorthbankLocal(new(-3, 0, 2)), layout.RotateNorthbankYaw(MathF.PI)), ChaosMap.Northbank),
+        new(OsricOrigin, new(ChaosMap.Northbank, layout.RotateNorthbankLocal(new(2.5f, 0, -4)), layout.RotateNorthbankYaw(MathF.PI / 2)), ChaosMap.Northbank),
+    ];
+
+    internal static Placing[] LivingForApart(Part apartPart) => WatchhouseLiving;
 
     internal static string DisplayName(string originName) => originName switch
     {

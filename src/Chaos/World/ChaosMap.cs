@@ -39,9 +39,6 @@ internal sealed class ChaosValleyLayout
         WestGateHinge = RotateRedgateLocal(ChaosMap.WestGateHinge);
         WestGateLeverBox = RotateRedgateBox(ChaosMap.WestGateLeverBox);
         GranaryBinBox = RotateRedgateBox(ChaosMap.GranaryBinBox);
-
-        RedgatePart = ChaosMap.CreateRedgatePart(RedgateOrigin, RedgateQuarterTurns);
-        NorthbankPart = ChaosMap.CreateNorthbankPart(NorthbankOrigin, NorthbankQuarterTurns);
         WatchhousePart = ChaosMap.WatchhousePart;
 
         Road raw = land.BuildPrimaryRoad(ChaosMap.GrainRoadName, ChaosMap.Valley);
@@ -59,6 +56,41 @@ internal sealed class ChaosValleyLayout
             double dBack = Math.Clamp(totalLength - bridge.EndAlongRoad - 2.0, 1.0, totalLength - 1.0);
             outGates.Add(new Gate(gateName, dOut));
             backGates.Add(new Gate(gateName, dBack));
+        }
+
+        // Add pass-through fork landmarks where the grain road passes nearest intermediate outposts (or mid-valley),
+        // so wagons leave wheel tracks at forks, gates, and bridges — never every metre.
+        int forksAdded = 0;
+        foreach (ChaosSite site in land.Sites)
+        {
+            if (site.Kind != ChaosSiteKind.Outpost) continue;
+            double bestD = -1, bestDistSq = double.PositiveInfinity;
+            for (double d = 80.0; d <= totalLength - 80.0; d += 8.0)
+            {
+                Vector3 p = raw.At(d).Feet;
+                double dx = p.X - site.X, dz = p.Z - site.Z;
+                double dSq = dx * dx + dz * dz;
+                if (dSq < bestDistSq) { bestDistSq = dSq; bestD = d; }
+            }
+            if (bestD > 0 && bestDistSq <= 350.0 * 350.0 && FarFromExistingGates(outGates, bestD, 24.0))
+            {
+                string forkName = ForkGateName(site.Id);
+                outGates.Add(new Gate(forkName, bestD));
+                backGates.Add(new Gate(forkName, Math.Clamp(totalLength - bestD, 1.0, totalLength - 1.0)));
+                forksAdded++;
+            }
+        }
+        if (forksAdded == 0 && totalLength > 200.0)
+        {
+            double mid = totalLength * 0.5;
+            for (double shift = 0; shift <= 120.0; shift += 24.0)
+            {
+                double cand = Math.Clamp(mid + shift, 80.0, totalLength - 80.0);
+                if (!FarFromExistingGates(outGates, cand, 24.0)) continue;
+                outGates.Add(new Gate(ForkGateName("valley"), cand));
+                backGates.Add(new Gate(ForkGateName("valley"), Math.Clamp(totalLength - cand, 1.0, totalLength - 1.0)));
+                break;
+            }
         }
         outGates.Sort((a, b) => a.Metres.CompareTo(b.Metres));
         backGates.Sort((a, b) => a.Metres.CompareTo(b.Metres));
@@ -90,6 +122,8 @@ internal sealed class ChaosValleyLayout
         ];
     }
 
+    internal const double SignpostWalkSpeed = 1.4;
+
     internal ChaosLand Land { get; }
     internal Vector3 RedgateOrigin { get; }
     internal Vector3 NorthbankOrigin { get; }
@@ -100,11 +134,10 @@ internal sealed class ChaosValleyLayout
     internal Vector3 WestGateHinge { get; }
     internal Box WestGateLeverBox { get; }
     internal Box GranaryBinBox { get; }
-    internal Part RedgatePart { get; }
-    internal Part NorthbankPart { get; }
     internal Part WatchhousePart { get; }
     internal Road GrainRoad { get; }
     internal Road GrainRoadReturn { get; }
+    internal double SignpostTravelSeconds => Math.Round(GrainRoad.Length / SignpostWalkSpeed, 3);
     internal DoorSide WatchhouseDoor { get; }
     internal DoorSide NorthbankPost { get; }
     internal DoorSide RedgatePost { get; }
@@ -132,6 +165,8 @@ internal sealed class ChaosValleyLayout
         Facing.Yaw(ChaosStructures.RotateQuarter(Facing.Forward(yaw), quarterTurns));
 
     internal static string BridgeGateName(int bridgeIndex) => $"bridge-{bridgeIndex}";
+    internal static string ForkGateName(string id) => $"fork-{id}";
+    internal static bool IsForkGate(string gateName) => gateName.StartsWith("fork-", StringComparison.Ordinal);
 
     internal static bool TryParseBridgeGate(string gateName, out int bridgeIndex)
     {
@@ -143,14 +178,19 @@ internal sealed class ChaosValleyLayout
         return false;
     }
 
-    /// <summary>Which loadable ground piece holds a given spot.</summary>
-    internal Part PartOf(Atlas atlas, in Spot spot)
+    private static bool FarFromExistingGates(List<Gate> gates, double metres, double minGap)
     {
-        if (!atlas.Together(spot.Place, ChaosMap.Valley)) return WatchhousePart;
-        Vector3 inValley = atlas.In(ChaosMap.Valley, spot).Feet;
-        float distNorth = Vector2.Distance(new(inValley.X, inValley.Z), new(NorthbankOrigin.X, NorthbankOrigin.Z));
-        float distRed = Vector2.Distance(new(inValley.X, inValley.Z), new(RedgateOrigin.X, RedgateOrigin.Z));
-        return distNorth < distRed ? NorthbankPart : RedgatePart;
+        foreach (Gate g in gates)
+            if (Math.Abs(g.Metres - metres) < minGap) return false;
+        return true;
+    }
+
+    /// <summary>Returns the interior box <see cref="Part"/> for an <c>Apart</c> room (Watchhouse).</summary>
+    internal Part ApartPartOf(Atlas atlas, in Spot spot)
+    {
+        if (atlas.Together(spot.Place, ChaosMap.Valley))
+            throw new InvalidOperationException($"Place '{spot.Place}' lies on the cube valley and has no flat box Part.");
+        return WatchhousePart;
     }
 
     /// <summary>Builds the Atlas with quarter-turn-aligned Redgate and Northbank joined at their real <see cref="ChaosLand"/> coordinates.</summary>
@@ -227,51 +267,6 @@ internal static class ChaosMap
     internal static Box WestGateHandleAt(bool shut) =>
         Solid(new(-19.40f + (shut ? .12f : -.12f), 1.35f, 3.22f), new(-19.30f + (shut ? .12f : -.12f), 1.75f, 3.38f), PaleTimber);
 
-    private static readonly Box[] RedgateBoxes =
-    [
-        // Valley approach west of Redgate (out to -42 m matching the 42 m levelled pad) and cobblestone market square.
-        Solid(new(-42, -1, -22), new(-20, 0, 22), Grass),
-        Solid(new(-20, -1, -20), new(20, 0, 20), Cobble),
-
-        // Dirt road strips marking the convoy's straight approach through the West Gate to the Granary.
-        Solid(new(-42, -.2f, -2.5f), new(3.5f, .02f, 2.5f), RoadDirt),
-        Solid(new(1.0f, -.2f, -5.0f), new(5.5f, .02f, 1.5f), RoadDirt),
-
-        // Redgate west curtain wall with a 6 m wide West Gate at z in [-3, 3].
-        Solid(new(-20.3f, 0, -20), new(-19.7f, TownWall, -3), Stone),
-        Solid(new(-20.3f, 0, 3), new(-19.7f, TownWall, 20), Stone),
-        Solid(new(-20.3f, 2.8f, -3), new(-19.7f, TownWall + .4f, 3), Stone),
-
-        // Redgate north curtain wall with the North Road arch at x in [-3, 3] and a backstop behind the signpost.
-        Solid(new(-20, 0, -20.3f), new(-3, TownWall, -19.7f), Stone),
-        Solid(new(3, 0, -20.3f), new(20, TownWall, -19.7f), Stone),
-        Solid(new(-3, 2.8f, -20.3f), new(3, TownWall + .4f, -19.7f), Stone),
-        Solid(new(-3.2f, 0, -20.5f), new(3.2f, 2.8f, -20.2f), Timber),
-
-        // East and south town walls.
-        Solid(new(19.7f, 0, -20), new(20.3f, TownWall, 20), Stone),
-        Solid(new(-20, 0, 19.7f), new(20, TownWall, 20.3f), Stone),
-
-        // Joined Redgate Granary at x in [6, 15], z in [-9, 1], open west doorway z in [-5.5, -2.5].
-        Solid(new(6, 0, -9), new(6 + Wall, GranaryHigh, -5.5f), Plaster),
-        Solid(new(6, 0, -2.5f), new(6 + Wall, GranaryHigh, 1), Plaster),
-        Solid(new(6, 2.4f, -5.5f), new(6 + Wall, GranaryHigh, -2.5f), Plaster),
-        Solid(new(6 + Wall, 0, -9), new(15, GranaryHigh, -9 + Wall), Plaster),
-        Solid(new(6 + Wall, 0, 1 - Wall), new(15, GranaryHigh, 1), Plaster),
-        Solid(new(15 - Wall, 0, -9 + Wall), new(15, GranaryHigh, 1 - Wall), Plaster),
-        Solid(new(6, GranaryHigh, -9), new(15, GranaryHigh + .25f, 1), Timber),
-        // Granary grain bin and side crates.
-        GranaryBinBox,
-        Solid(new(13.0f, 0, -2.2f), new(14.3f, 1.1f, -.4f), Crate),
-
-        // Watchhouse exterior block on the south side of the square; its north wall at z = 10 holds watchhouse-door.
-        Solid(new(-14, 0, 10), new(-6, 3.6f, 17), Brick),
-        Solid(new(-14.2f, 3.6f, 9.8f), new(-5.8f, 3.9f, 17.2f), Slate),
-
-        // Market well / stone plinth in the middle of the square.
-        Solid(new(-4.8f, 0, -4.8f), new(-3.2f, .95f, -3.2f), Stone),
-    ];
-
     private static readonly Box[] WatchhouseBoxes =
     [
         Solid(new(-.4f, -1, -.4f), new(8.4f, 0, 7.4f), Stone),
@@ -284,57 +279,12 @@ internal static class ChaosMap
         Solid(new(.6f, 0, 5.2f), new(1.8f, .7f, 6.4f), Crate),
     ];
 
-    private static readonly Box[] NorthbankBoxes =
-    [
-        // River port cobble yard plus south road apron to z = 30 (matching the 30 m levelled pad) for departing wagons.
-        Solid(new(-16, -1, -14), new(16, 0, 14), Cobble),
-        Solid(new(-6, -1, 14), new(6, 0, 30), Grass),
-        Solid(new(-2.5f, -.2f, -7), new(2.5f, .02f, 30), RoadDirt),
-
-        // River strip visible beyond the north quay wall.
-        Solid(new(-20, -1.2f, -22), new(20, -.4f, -14), Water),
-        // Low stone quay parapet along the north riverfront.
-        Solid(new(-16, 0, -14.4f), new(16, 1.0f, -14), Stone),
-        // West, east, and south yard walls with an open 6 m road arch at x in [-3, 3].
-        Solid(new(-16.4f, 0, -14), new(-16, 2.8f, 14), Stone),
-        Solid(new(16, 0, -14), new(16.4f, 2.8f, 14), Stone),
-        Solid(new(-16, 0, 14), new(-3, 2.8f, 14.4f), Stone),
-        Solid(new(3, 0, 14), new(16, 2.8f, 14.4f), Stone),
-        Solid(new(-3, 2.8f, 14), new(3, 3.2f, 14.4f), Timber),
-
-        // Guild depot warehouse on the east side (open doorway facing west at z in [-3, 1]).
-        Solid(new(6, 0, -8), new(6 + Wall, 3.2f, -3), Timber),
-        Solid(new(6, 0, 1), new(6 + Wall, 3.2f, 6), Timber),
-        Solid(new(6, 2.4f, -3), new(6 + Wall, 3.2f, 1), Timber),
-        Solid(new(6 + Wall, 0, -8), new(14, 3.2f, -8 + Wall), Timber),
-        Solid(new(6 + Wall, 0, 6 - Wall), new(14, 3.2f, 6), Timber),
-        Solid(new(14 - Wall, 0, -8 + Wall), new(14, 3.2f, 6 - Wall), Timber),
-        Solid(new(6, 3.2f, -8), new(14, 3.45f, 6), Slate),
-        // Stacked trade crates by the wharf.
-        Solid(new(-11, 0, -11), new(-8.5f, 1.2f, -9.2f), Crate),
-        Solid(new(-7.8f, 0, -11.4f), new(-6.2f, .9f, -9.8f), Crate),
-    ];
-
     internal static Box RotateBox(Box box, int quarterTurns)
     {
         if (((quarterTurns % 4) + 4) % 4 == 0) return box;
         Vector3 half = box.Size / 2;
         (Vector3 min, Vector3 max) = ChaosStructures.TransformBox(box.Centre - half, box.Centre + half, Vector3.Zero, quarterTurns);
         return new Box((min + max) / 2, max - min, box.Color);
-    }
-
-    internal static Part CreateRedgatePart(Vector3 redgateOrigin, int quarterTurns)
-    {
-        (Vector3 least, Vector3 most) = ChaosStructures.TransformBox(new(-42, -1, -22), new(22, 4, 22), Vector3.Zero, quarterTurns);
-        return new Part(
-            Id: 1,
-            Name: Redgate,
-            Zero: new(Valley, redgateOrigin),
-            Middle: ChaosStructures.RotateQuarter(new(-10, 0, 0), quarterTurns),
-            Reach: 44,
-            Boxes: Array.ConvertAll(RedgateBoxes, b => RotateBox(b, quarterTurns)),
-            Least: least,
-            Most: most);
     }
 
     internal static readonly Part WatchhousePart = new(
@@ -346,20 +296,6 @@ internal static class ChaosMap
         Boxes: WatchhouseBoxes,
         Least: new(0, -1, 0),
         Most: new(8, 3.5f, 7));
-
-    internal static Part CreateNorthbankPart(Vector3 northbankOrigin, int quarterTurns)
-    {
-        (Vector3 least, Vector3 most) = ChaosStructures.TransformBox(new(-16, -1, -14), new(16, 4, 30), Vector3.Zero, quarterTurns);
-        return new Part(
-            Id: 3,
-            Name: Northbank,
-            Zero: new(Valley, northbankOrigin),
-            Middle: ChaosStructures.RotateQuarter(new(0, 0, 6), quarterTurns),
-            Reach: 34,
-            Boxes: Array.ConvertAll(NorthbankBoxes, b => RotateBox(b, quarterTurns)),
-            Least: least,
-            Most: most);
-    }
 
     /// <summary>Door leading between Redgate's square and the apart Watchhouse interior.</summary>
     internal static readonly DoorSide WatchhouseDoor = new(

@@ -2,7 +2,10 @@ using System.Numerics;
 using Chaos.Land;
 using Chaos.Saving;
 using Chaos.Voxels;
+using Chaos.World;
+using Rusty.Engine.Input;
 using Rusty.Engine.Testing;
+using RustyWorlds.Walking;
 using RustyWorlds.Weather;
 
 namespace Chaos.Tests;
@@ -107,7 +110,8 @@ public sealed class WeatherTests
             Assert.Equal(0f, weather.At(forkX, forkZ, country.Clock.Now).Air.Rain, 0.01f);
             Assert.True(weather.At(forkX, forkZ, country.Clock.Now).Air.Wet > 0.05f);
 
-            baselineTracks = weather.InspectTracks(country.Clock.Now);
+            baselineTracks = weather.InspectTracks(country.Clock.Now)
+                .Where(t => t.Trace.What is "left-road-cart" or "right-road-cart").ToList();
             TrackReading survivor = Assert.Single(baselineTracks);
             Assert.Equal("right-road-cart", survivor.Trace.What);
             Assert.True(survivor.Remaining > 0.9f);
@@ -149,7 +153,8 @@ public sealed class WeatherTests
             resumedWeather.LeaveWheelTrack("right-road-cart", forkX, forkZ, resumed.Clock.Now);
             resumed.RestFor(600);
 
-            IReadOnlyList<TrackReading> resumedTracks = resumedWeather.InspectTracks(resumed.Clock.Now);
+            IReadOnlyList<TrackReading> resumedTracks = resumedWeather.InspectTracks(resumed.Clock.Now)
+                .Where(t => t.Trace.What is "left-road-cart" or "right-road-cart").ToList();
             TrackReading survivor = Assert.Single(resumedTracks);
             Assert.Equal(baselineTracks[0].Trace.What, survivor.Trace.What);
             Assert.Equal(baselineTracks[0].Remaining, survivor.Remaining, 0.001f);
@@ -187,7 +192,8 @@ public sealed class WeatherTests
             weather.LeaveWheelTrack("right-road-cart", forkX, forkZ, country.Clock.Now);
             game.RestFor(600);
 
-            IReadOnlyList<TrackReading> tracks = weather.InspectTracks(country.Clock.Now);
+            IReadOnlyList<TrackReading> tracks = weather.InspectTracks(country.Clock.Now)
+                .Where(t => t.Trace.What is "left-road-cart" or "right-road-cart").ToList();
             Assert.Equal(2, tracks.Count);
             Assert.Contains(tracks, t => t.Trace.What == "left-road-cart");
             Assert.Contains(tracks, t => t.Trace.What == "right-road-cart");
@@ -259,6 +265,162 @@ public sealed class WeatherTests
 
             country.Atmosphere.HushThunder();
             Assert.Equal(0, country.Atmosphere.ActiveThunderCount);
+        });
+    }
+
+    [Fact]
+    public void Weather_holds_in_redgate_and_northbank_with_granary_roof_and_watchhouse_shelter()
+    {
+        using EngineTestHost host = CreateHostWithContent();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            ChaosWorld world = game.World;
+            ChaosVoxelCountry country = game.Country;
+            FpsInputFrame still = default;
+            FpsInputFrame ahead = new(new Vector2(0, 1), false, false, false, false, false, false, Vector2.Zero, Vector2.Zero);
+
+            // Storm holds directly in Redgate town square (open sky).
+            game.SetWeather("storm");
+            country.Step(game.Player.Feet, playSeconds: 1f / 60f, underRoof: world.IsUnderRoof);
+            Assert.Equal(ChaosMap.Redgate, world.PlayerSpot.Place);
+            Assert.False(world.IsUnderRoof);
+            Assert.Equal("Storm", country.Atmosphere.WeatherName);
+            Assert.True(country.Atmosphere.LastAir.Rain >= 8f);
+            Assert.False(country.Atmosphere.IsIndoors);
+            Assert.False(country.Atmosphere.IsUnderRoof);
+
+            // Walk into Redgate Granary: roof shelters from falling rain particles while storm stays active outside.
+            Vector3 granaryApproach = world.Layout.RotateRedgateLocal(new Vector3(4.5f, 0, -4));
+            float intoGranaryYaw = world.Layout.RotateRedgateYaw(MathF.PI / 2) * (180f / MathF.PI);
+            game.Player.Place(world.Roster.InScene(ChaosMap.Redgate, granaryApproach), yawDegrees: intoGranaryYaw, onFloor: true);
+            for (int i = 0; i < 60; i++)
+            {
+                game.Step(ahead, 1f / 60f);
+                country.Step(game.Player.Feet, playSeconds: 1f / 60f, underRoof: world.IsUnderRoof);
+            }
+            Assert.Equal(ChaosMap.Granary, world.PlayerSpot.Place);
+            Assert.True(world.IsUnderRoof);
+            Assert.True(country.Atmosphere.IsUnderRoof);
+            Assert.Equal("Storm", country.Atmosphere.WeatherName);
+
+            // Enter the Watchhouse interior: weather is hushed indoors, then immediately restored on exit.
+            Vector3 doorInFront = world.Layout.WatchhouseDoor.At.Feet + Facing.Forward(world.Layout.WatchhouseDoor.At.Yaw) * 1.2f;
+            game.Player.Place(world.Roster.InScene(ChaosMap.Redgate, doorInFront), yawDegrees: 0, onFloor: true);
+            game.Step(still, 1f / 60f);
+            Assert.Null(world.UseThing(world.Layout.WatchhouseDoor.Id));
+            for (int i = 0; i < 10 && world.Crossings.HoldsWorld; i++) game.Step(still, 1f / 60f);
+            game.Step(still, 1f / 60f);
+            Assert.Equal(ChaosMap.Watchhouse, world.PlayerSpot.Place);
+            Assert.True(country.Atmosphere.IsIndoors);
+
+            Vector3 exitFeet = world.Roster.InScene(ChaosMap.Watchhouse, ChaosMap.WatchhouseExit.At.Feet);
+            game.Player.Place(exitFeet + new Vector3(0, 0, 1.0f), yawDegrees: 0, onFloor: true);
+            game.Step(still, 1f / 60f);
+            Assert.Null(world.UseThing(ChaosMap.WatchhouseExit.Id));
+            for (int i = 0; i < 10 && world.Crossings.HoldsWorld; i++) game.Step(still, 1f / 60f);
+            game.Step(still, 1f / 60f);
+            country.Step(game.Player.Feet, playSeconds: 1f / 60f, underRoof: world.IsUnderRoof);
+            Assert.Equal(ChaosMap.Redgate, world.PlayerSpot.Place);
+            Assert.False(country.Atmosphere.IsIndoors);
+            Assert.Equal("Storm", country.Atmosphere.WeatherName);
+            Assert.True(country.Atmosphere.LastAir.Rain >= 8f);
+
+            // Weather holds in Northbank too.
+            game.JumpToSite(country.Land.Northbank);
+            game.SetWeather("rain");
+            country.Step(game.Player.Feet, playSeconds: 1f / 60f, underRoof: world.IsUnderRoof);
+            Assert.Equal(ChaosMap.Northbank, world.PlayerSpot.Place);
+            Assert.Equal("Rain", country.Atmosphere.WeatherName);
+            Assert.True(country.Atmosphere.LastAir.Rain > 0.5f);
+            Assert.Empty(world.Warned);
+        });
+    }
+
+    [Fact]
+    public void Wagon_leaves_wheel_tracks_at_forks_gates_and_bridges_not_every_metre_watched_or_unwatched()
+    {
+        using EngineTestHost host = CreateHostWithContent();
+        List<(string What, double At, float X, float Z)> unwatchedTracks = null!;
+
+        // Run A (unwatched): full outbound + return trip in dry weather.
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            ChaosWorld world = game.World;
+            game.SetWeather("fine");
+
+            double tripSeconds = world.Convoy.OutboundTravelSeconds * 2.0 + 120.0;
+            game.RestFor(tripSeconds);
+            Assert.True(world.Convoy.Delivered);
+            Assert.True(world.Convoy.IsWagonHome);
+
+            IReadOnlyList<TrackReading> tracks = game.Country.WeatherSystem.InspectTracks(world.Clock.Now);
+            // Only landmark crossings (forks, West Gate, bridges) leave tracks — never every metre!
+            Assert.InRange(tracks.Count, 4, 24);
+            Assert.Contains(tracks, t => t.Trace.What.Contains(ChaosMap.WestGateId));
+            Assert.Contains(tracks, t => t.Trace.What.Contains("bridge-"));
+            Assert.Contains(tracks, t => t.Trace.What.Contains("fork-"));
+            Assert.All(tracks, t => Assert.Equal(ChaosMap.Valley, t.Trace.Where.Place));
+
+            unwatchedTracks = tracks
+                .Select(t => (t.Trace.What, t.Trace.At, t.Trace.Where.Feet.X, t.Trace.Where.Feet.Z))
+                .ToList();
+        });
+
+        // Run B (watched through West Gate + saved/reloaded mid-return): exact same landmark tracks, then rain washes West Gate track!
+        host.Call(engine =>
+        {
+            using InMemorySaveStore store = new();
+            double endAt;
+
+            using (ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false, saveStore: store))
+            {
+                ChaosWorld world = game.World;
+                game.SetWeather("fine");
+                double oneWay = world.Convoy.OutboundTravelSeconds;
+                endAt = world.Clock.Now + oneWay * 2.0 + 120.0;
+
+                // Watch the outbound wagon physically drive through West Gate into Redgate.
+                game.RestFor(oneWay - 18.0);
+                bool sawInPlay = false;
+                for (int i = 0; i < 60 * 35 && !world.Convoy.Delivered; i++)
+                {
+                    game.Step(default, 1f / 60f);
+                    if (world.Convoy.Way is { InPlay: true }) sawInPlay = true;
+                }
+                Assert.True(sawInPlay);
+                Assert.True(world.Convoy.Delivered);
+
+                // Quit/save partway through the return journey.
+                game.RestFor(oneWay * 0.5);
+                game.Shutdown();
+            }
+
+            using ChaosProduct resumed = ChaosProduct.ResumeFromStore(engine, store, includeTrees: false);
+            resumed.RestFor(endAt - resumed.Clock.Now);
+            Assert.True(resumed.World.Convoy.IsWagonHome);
+
+            IReadOnlyList<TrackReading> watchedTracks = resumed.Country.WeatherSystem.InspectTracks(resumed.Clock.Now);
+            Assert.Equal(unwatchedTracks.Count, watchedTracks.Count);
+            for (int i = 0; i < unwatchedTracks.Count; i++)
+            {
+                Assert.Equal(unwatchedTracks[i].What, watchedTracks[i].Trace.What);
+                Assert.Equal(unwatchedTracks[i].At, watchedTracks[i].Trace.At, 2.0);
+                Assert.Equal(unwatchedTracks[i].X, watchedTracks[i].Trace.Where.Feet.X, 0.5f);
+                Assert.Equal(unwatchedTracks[i].Z, watchedTracks[i].Trace.Where.Feet.Z, 0.5f);
+            }
+
+            // A heavy rainstorm over West Gate washes the wagon's earlier West Gate tracks away while distant fork tracks remain.
+            TrackReading gateTrack = watchedTracks.First(t => t.Trace.What.Contains(ChaosMap.WestGateId));
+            double gx = gateTrack.Trace.Where.Feet.X, gz = gateTrack.Trace.Where.Feet.Z;
+            ChaosWeather weather = resumed.Country.WeatherSystem;
+            Front storm = weather.CallApproachingStorm(gx, gz, resumed.Clock.Now, arrivesInSeconds: 600, radiusMetres: 2200, speedMetresPerHour: 6000, lastsHours: 2.5);
+            Stay stay = Assert.Single(weather.Forecast(gx, gz, resumed.Clock.Now, 4 * ChaosWeather.HourSeconds, covers: 0.2), s => s.Front.Id == storm.Id);
+            resumed.RestFor((stay.Until + 300) - resumed.Clock.Now);
+
+            IReadOnlyList<TrackReading> afterStorm = weather.InspectTracks(resumed.Clock.Now);
+            Assert.DoesNotContain(afterStorm, t => t.Trace.Number == gateTrack.Trace.Number);
         });
     }
 }

@@ -181,7 +181,7 @@ internal sealed class ChaosWeather
 
     /// <summary>Leaves a wheel track at global (worldX, worldZ) stamped with the exact clock moment.</summary>
     internal Trace LeaveWheelTrack(string label, double worldX, double worldZ, double at) =>
-        Traces.Leaves(label, at, new Spot("country", new((float)worldX, 0, (float)worldZ)));
+        Traces.Leaves(label, at, new Spot(Chaos.World.ChaosMap.Valley, new((float)worldX, 0, (float)worldZ)));
 
     /// <summary>Evaluates all surviving wheel tracks at <paramref name="at"/>, returning those still visible above threshold.</summary>
     internal IReadOnlyList<TrackReading> InspectTracks(double at)

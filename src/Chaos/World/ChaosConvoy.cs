@@ -75,6 +75,7 @@ internal sealed class ChaosConvoy : IJourneyRules
     private bool returning;
     private bool wagonAtNorthbank;
     private bool bringReturnInPlay;
+    private Action<string, double, double, double>? onLandmarkPassed;
     private double? arrivedAt;
     private string? lastHeldBy;
     private long craterCacheVersion = -1;
@@ -266,12 +267,13 @@ internal sealed class ChaosConvoy : IJourneyRules
         SeeToTheWagon(Way?.InPlay != false);
     }
 
-    /// <summary>Registers Redgate's West Gate, lever, and Granary bin when Redgate loads, and refreshes wagon visibility.</summary>
-    internal void OnPartLoaded(Part part)
-    {
-        if (part == layout.RedgatePart) RegisterRedgateThings();
+    /// <summary>Wires the callback that stamps wheel tracks into <see cref="Chaos.Voxels.ChaosWeather.Traces"/> at forks, gates, and bridges.</summary>
+    internal void SetLandmarkTrackListener(Action<string, double, double, double>? listener) =>
+        onLandmarkPassed = listener;
+
+    /// <summary>Refreshes wagon visibility after an interior part loads.</summary>
+    internal void OnPartLoaded(Part part) =>
         SeeToTheWagon(Way?.InPlay != false);
-    }
 
     /// <summary>Registers Redgate's West Gate leaf, lever, and Granary bin on Valley (used by both flat Town and live cube ground).</summary>
     internal void RegisterRedgateThings()
@@ -528,10 +530,20 @@ internal sealed class ChaosConvoy : IJourneyRules
 
     public bool MayPass(Journey journey, Gate roadGate, double moment)
     {
-        if (roadGate.Name == ChaosMap.WestGateId) return !gate.Shut;
-        if (ChaosValleyLayout.TryParseBridgeGate(roadGate.Name, out int bridgeIndex))
-            return !layout.Land.IsBridgeDestroyed(bridgeIndex);
-        return true;
+        bool may;
+        if (roadGate.Name == ChaosMap.WestGateId) may = !gate.Shut;
+        else if (ChaosValleyLayout.TryParseBridgeGate(roadGate.Name, out int bridgeIndex))
+            may = !layout.Land.IsBridgeDestroyed(bridgeIndex);
+        else
+            may = true; // pass-through road fork landmark
+
+        if (may && onLandmarkPassed is not null)
+        {
+            Spot at = journey.Road.At(roadGate.Metres);
+            string dir = journey.Road.Name == ChaosMap.GrainRoadReturnName ? "return" : "outbound";
+            onLandmarkPassed($"{journey.Name} ({dir}) at {roadGate.Name}", at.Feet.X, at.Feet.Z, moment);
+        }
+        return may;
     }
 
     public Rolled Roll(Journey journey, double from, double to)

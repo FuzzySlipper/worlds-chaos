@@ -139,8 +139,9 @@ internal sealed class ChaosVoxelCountry : IDisposable
         Func<double, double, bool> followOrigin,
         Action<double, double> prepareOrigin,
         Func<(long X, long Z)> readOrigin,
+        Vector3 initialValleyWorld,
         bool includeTrees = true,
-        CountrySave? saved = null,
+        ChaosViewSave? savedView = null,
         Action? onVoxelsEdited = null,
         SpatialSession? sharedSession = null)
     {
@@ -160,14 +161,13 @@ internal sealed class ChaosVoxelCountry : IDisposable
         mid = new ChaosVoxelRing(engine, jobs, land, palette, MidSpec);
         far = new ChaosVoxelRing(engine, jobs, land, palette, FarSpec);
         grass = new ChaosGrassSystem(engine, near.Presentation, mid.Presentation);
-        weather = new ChaosWeather(engine, land, land.Seed, saved?.Weather);
+        weather = new ChaosWeather(engine, land, land.Seed, savedView?.Weather);
         atmosphere = new ChaosAtmosphere(engine, near.Session, land.Seed, land.SeaLevel);
 
         long started = Stopwatch.GetTimestamp();
-        bool savedInApart = saved?.Place is string savedPlace && !savedPlace.Equals(ChaosMap.Valley, StringComparison.OrdinalIgnoreCase);
-        double startX = !savedInApart && saved is not null ? saved.WorldX : land.Redgate.X;
-        double startZ = !savedInApart && saved is not null ? saved.WorldZ : land.Redgate.Z;
-        double startY = !savedInApart && saved is not null ? saved.WorldY : land.Redgate.Elevation;
+        double startX = initialValleyWorld.X;
+        double startZ = initialValleyWorld.Z;
+        double startY = initialValleyWorld.Y;
         prepareOrigin(startX, startZ);
         (long startOriginX, long startOriginZ) = readOrigin();
         cottage = new ChaosCottage(engine, land, startOriginX, startOriginZ);
@@ -175,13 +175,13 @@ internal sealed class ChaosVoxelCountry : IDisposable
         FillAll(startX, startZ);
 
         Vector3 startLocal = LocalFromWorld(startX, startY, startZ);
-        if (saved is not null)
+        if (savedView is not null)
         {
-            treeMode = saved.TreeMode;
-            atmosphere.SetMaxGraphics(saved.MaxGraphics);
-            atmosphere.SetPostEnabled(saved.PostEnabled);
-            atmosphere.SetProbesEnabled(saved.ProbesEnabled);
-            SetGrassMode(saved.GrassMode, startLocal);
+            treeMode = savedView.TreeMode;
+            atmosphere.SetMaxGraphics(savedView.MaxGraphics);
+            atmosphere.SetPostEnabled(savedView.PostEnabled);
+            atmosphere.SetProbesEnabled(savedView.ProbesEnabled);
+            SetGrassMode(savedView.GrassMode, startLocal);
         }
         else
         {
@@ -204,45 +204,22 @@ internal sealed class ChaosVoxelCountry : IDisposable
         ApplyOrigin(targetX, targetZ, countAsRebase: true);
     }
 
-    internal CountrySave Save(Vector3 localViewer, float yawDegrees, float pitchDegrees, bool crouched, bool flying, bool inParty)
+    internal ChaosViewSave SaveView(bool flying, Vector3 flyLocalEyes, bool inParty)
     {
-        (double wx, double wy, double wz) = WorldFromLocal(localViewer);
-        return new CountrySave(
-            WorldX: wx,
-            WorldY: wy,
-            WorldZ: wz,
-            YawDegrees: yawDegrees,
-            PitchDegrees: pitchDegrees,
-            Crouched: crouched,
+        (double fx, double fy, double fz) = flying ? WorldFromLocal(flyLocalEyes) : (0, 0, 0);
+        return new ChaosViewSave(
             Flying: flying,
+            FlyWorldX: fx,
+            FlyWorldY: fy,
+            FlyWorldZ: fz,
             GrassMode: grassMode,
             TreeMode: treeMode,
             Weather: weather.Save(clock.Now),
             MaxGraphics: atmosphere.MaxGraphics,
             PostEnabled: atmosphere.PostEnabled,
             ProbesEnabled: atmosphere.ProbesEnabled,
-            InParty: inParty,
-            Place: ChaosMap.Valley);
+            InParty: inParty);
     }
-
-    /// <summary>Saves country overlay settings together with an interior/apart place's own coordinates (not valley world coords).</summary>
-    internal CountrySave SaveInPlace(string place, Vector3 placeFeet, float yawDegrees, float pitchDegrees, bool crouched) =>
-        new(
-            WorldX: placeFeet.X,
-            WorldY: placeFeet.Y,
-            WorldZ: placeFeet.Z,
-            YawDegrees: yawDegrees,
-            PitchDegrees: pitchDegrees,
-            Crouched: crouched,
-            Flying: false,
-            GrassMode: grassMode,
-            TreeMode: treeMode,
-            Weather: weather.Save(clock.Now),
-            MaxGraphics: atmosphere.MaxGraphics,
-            PostEnabled: atmosphere.PostEnabled,
-            ProbesEnabled: atmosphere.ProbesEnabled,
-            InParty: false,
-            Place: place);
 
     internal ChaosLand Land => land;
     internal ChaosSite CoastSite => coastSite;
@@ -346,7 +323,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
     /// Advances streaming around <paramref name="localViewer"/>, asking the single <see cref="RustyWorlds.Places.SceneOrigin"/>
     /// to rebase by 64 m multiples when the viewer walks beyond 192 m from the current origin.
     /// </summary>
-    internal bool Step(Vector3 localViewer, Action<Vector3>? onRebase = null, float playSeconds = 0f)
+    internal bool Step(Vector3 localViewer, Action<Vector3>? onRebase = null, float playSeconds = 0f, bool underRoof = false)
     {
         if (disposed) return false;
         long started = Stopwatch.GetTimestamp();
@@ -379,7 +356,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
 
         if (includeTrees && trees is null) AttachCamera(null, worldX, worldZ);
         trees?.Step();
-        atmosphere.SyncWeather(weather, shiftedViewer, originX, originZ, clock.Now, clock.Pace, playSeconds, forceRefresh: rebased);
+        atmosphere.SyncWeather(weather, shiftedViewer, originX, originZ, clock.Now, clock.Pace, playSeconds, forceRefresh: rebased, underRoofNow: underRoof);
         long tEnd = Stopwatch.GetTimestamp();
 
         peakNearMs = Math.Max(peakNearMs, Stopwatch.GetElapsedTime(tNear, tMid).TotalMilliseconds);
@@ -405,6 +382,43 @@ internal sealed class ChaosVoxelCountry : IDisposable
         Vector3 local = LocalFromWorld(worldX, surface, worldZ);
         atmosphere.SyncWeather(weather, local, originX, originZ, clock.Now, clock.Pace, 0, forceRefresh: true);
         return local;
+    }
+
+    /// <summary>
+    /// Prepares 12.5 cm cube ground (and mid/far rings) for a crossing arriving at (<paramref name="worldX"/>, <paramref name="worldZ"/>).
+    /// Rebases the shared origin once if needed, streams progressively while <paramref name="fillNow"/> is false
+    /// (or fills synchronously when <paramref name="fillNow"/> is true), and reports ready only once colliders are installed.
+    /// </summary>
+    internal bool PrepareArrival(double worldX, double worldZ, double carryRadius, bool fillNow, bool allowRebase = true)
+    {
+        if (disposed) return false;
+        if (allowRebase && (Math.Abs(worldX - originX) > RebaseThresholdMetres || Math.Abs(worldZ - originZ) > RebaseThresholdMetres))
+            prepareOrigin(worldX, worldZ);
+
+        if (!near.CollidersReadyAround(worldX, worldZ, carryRadius))
+        {
+            if (fillNow)
+            {
+                FillAll(worldX, worldZ);
+            }
+            else
+            {
+                bool changed = near.Follow(worldX, worldZ, allowApply: true);
+                changed |= mid.Follow(worldX, worldZ, allowApply: true);
+                changed |= far.Follow(worldX, worldZ, allowApply: true);
+                if (changed)
+                {
+                    engine.VoxelScenePresentation.RefreshScene(far.Presentation);
+                    engine.VoxelScenePresentation.RefreshScene(mid.Presentation);
+                    engine.VoxelScenePresentation.RefreshScene(near.Presentation);
+                    near.MarkPresented();
+                    mid.MarkPresented();
+                    far.MarkPresented();
+                }
+            }
+        }
+        trees?.Step();
+        return near.CollidersReadyAround(worldX, worldZ, carryRadius);
     }
 
     /// <summary>Applies external 12.5 cm cube clears (e.g. from <see cref="ChaosWorld.DestroyBridge"/>) across all loaded rings.</summary>

@@ -26,8 +26,9 @@ public sealed class BramKnowledgeTests
             using ChaosProduct game = new(engine);
             ChaosWorld world = game.World;
 
-            // Player travels to Northbank while the convoy is leaving, steals 6 sacks (leaving 8).
-            CrossToNorthbank(game);
+            // Jump to Northbank at 12:00 while the convoy is leaving, steal 6 sacks (leaving 8).
+            game.JumpToSite(world.Land.Northbank);
+            game.Step(Still, 1f / 60);
             Assert.True(world.Things.TryGet(ChaosMap.GrainWagonId, out Usable wagon));
             game.Player.Place(wagon.Placed.At + new Vector3(1.6f, 0, 0), yawDegrees: -90, onFloor: true);
             game.Step(Still, 1f / 60);
@@ -107,7 +108,8 @@ public sealed class BramKnowledgeTests
             using ChaosProduct game = new(engine, bramSchedule: delayed);
             ChaosWorld world = game.World;
 
-            CrossToNorthbank(game);
+            game.JumpToSite(world.Land.Northbank);
+            game.Step(Still, 1f / 60);
             Assert.True(world.Things.TryGet(ChaosMap.GrainWagonId, out Usable wagon));
             game.Player.Place(wagon.Placed.At + new Vector3(1.6f, 0, 0), yawDegrees: -90, onFloor: true);
             game.Step(Still, 1f / 60);
@@ -158,12 +160,14 @@ public sealed class BramKnowledgeTests
         {
             using ChaosProduct game = new(engine);
             ChaosWorld world = game.World;
-            CrossToNorthbank(game);
+            game.JumpToSite(world.Land.Northbank);
+            game.Step(Still, 1f / 60);
             Assert.True(world.Things.TryGet(ChaosMap.GrainWagonId, out Usable wagon));
             game.Player.Place(wagon.Placed.At + new Vector3(1.6f, 0, 0), yawDegrees: -90, onFloor: true);
             game.Step(Still, 1f / 60);
             Assert.Equal(6ul, world.Convoy.TakeFromWagon(world.Player, 6));
-            CrossToRedgate(game);
+            game.JumpToSite(world.Land.Redgate);
+            game.Step(Still, 1f / 60);
 
             Assert.Equal(Presence.Away, world.Roster.PresenceOf(world.People.Bram));
             world.Rest(world.Reports.DecidesAt!.Value - world.Clock.Now + 60);
@@ -181,12 +185,14 @@ public sealed class BramKnowledgeTests
             using (ChaosProduct game = new(engine, saveStore: store))
             {
                 ChaosWorld world = game.World;
-                CrossToNorthbank(game);
+                game.JumpToSite(world.Land.Northbank);
+                game.Step(Still, 1f / 60);
                 Assert.True(world.Things.TryGet(ChaosMap.GrainWagonId, out Usable wagon));
                 game.Player.Place(wagon.Placed.At + new Vector3(1.6f, 0, 0), yawDegrees: -90, onFloor: true);
                 game.Step(Still, 1f / 60);
                 Assert.Equal(6ul, world.Convoy.TakeFromWagon(world.Player, 6));
-                CrossToRedgate(game);
+                game.JumpToSite(world.Land.Redgate);
+                game.Step(Still, 1f / 60);
 
                 // Advance to just after Redgate unloading while the receipt is in transit and Bram is Away.
                 world.Rest(world.Convoy.OutboundTravelSeconds + 45);

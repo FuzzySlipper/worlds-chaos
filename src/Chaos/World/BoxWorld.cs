@@ -16,8 +16,8 @@ internal readonly record struct Box(Vector3 Centre, Vector3 Size, Color Color)
 }
 
 /// <summary>
-/// What scenes are built from: still boxes, solid and drawn, under a lamp and a faint sky, under the sun or under a whole
-/// <see cref="DaySky"/>, and boxes that are only drawn, which a scene gives again each time it publishes (a door, a walker).
+/// Dynamic scene boxes (residents, wagon, gate, doors, signposts) and apart-interior rooms (such as the Watchhouse)
+/// sharing the Engine spatial session with live 12.5 cm voxel cubes.
 /// </summary>
 internal sealed class BoxWorld : IDisposable
 {
@@ -33,16 +33,11 @@ internal sealed class BoxWorld : IDisposable
     private MeshResource? shape;
     private ulong lastId;
 
-    internal BoxWorld(IEngineContext engine, ReadOnlySpan<Box> boxes, Vector3? lamp = null, DaySky? sky = null, bool createDefaultLights = true)
+    internal BoxWorld(IEngineContext engine, ReadOnlySpan<Box> boxes, Vector3? lamp = null, bool createDefaultLights = true)
     {
         this.engine = engine;
         Session = Own(engine.Spatial.CreateSession(new SpatialSessionConfig(ChaosVoxelPitch.Medium, ChaosVoxelRing.ChunkEdge, VoxelSurfaceMode.GreedyCubes)));
         Add(boxes);
-        if (sky is not null)
-        {
-            Own(sky);
-            return;
-        }
         if (!createDefaultLights) return;
         Own(engine.Graphics.CreateLight(new LightRequest(LampId, false, 0, lamp is Vector3 at
             ? new LightDescriptor(LightKind.Point, new Vector3(1, .84f, .62f), 14, true, at, Vector3.Zero, true, 14, 2, 0, 0, LightShadowIntent.Disabled)

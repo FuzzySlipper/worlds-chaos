@@ -62,10 +62,15 @@ public sealed class GrainEconomyTests
         {
             using ChaosProduct game = new(engine);
             CrossToNorthbank(game);
+            double targetEnd = 12 * 3600 + OneWeek;
             double start = game.Clock.Now;
             double[] chunks = [6 * 3600, 18 * 3600, 11 * 3600, 13 * 3600, 36 * 3600, 24 * 3600, 60 * 3600];
-            foreach (double chunk in chunks) game.World.Rest(chunk);
-            double remaining = (12 * 3600 + OneWeek) - game.Clock.Now;
+            foreach (double chunk in chunks)
+            {
+                double step = Math.Min(chunk, targetEnd - game.Clock.Now);
+                if (step > 0) game.World.Rest(step);
+            }
+            double remaining = targetEnd - game.Clock.Now;
             if (remaining > 0) game.World.Rest(remaining);
             awayChunked = ReadWeek(game);
             Assert.Equal(slept, awayChunked);
@@ -119,7 +124,8 @@ public sealed class GrainEconomyTests
             ChaosWorld world = game.World;
             Assert.Equal(28ul, world.Grain.NorthbankStock); // 42 start - 14 on Day 0 convoy
 
-            CrossToNorthbank(game);
+            game.JumpToSite(world.Land.Northbank);
+            game.Step(Still, 1f / 60);
             Assert.True(world.Things.TryGet(ChaosMap.GrainWagonId, out Usable wagon));
             game.Player.Place(wagon.Placed.At + new Vector3(1.6f, 0, 0), yawDegrees: -90, onFloor: true);
             game.Step(Still, 1f / 60);
@@ -164,7 +170,8 @@ public sealed class GrainEconomyTests
             ChaosWorld world = game.World;
             Assert.Equal(4ul, world.Grain.NorthbankStock);
 
-            CrossToNorthbank(game);
+            game.JumpToSite(world.Land.Northbank);
+            game.Step(Still, 1f / 60);
             Assert.True(world.Things.TryGet(ChaosMap.GrainWagonId, out Usable wagon1));
             Vector3 ahead1 = Facing.Forward(wagon1.Placed.Turn);
             Vector3 beside1 = new(-ahead1.Z, 0, ahead1.X);

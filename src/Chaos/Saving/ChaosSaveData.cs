@@ -26,38 +26,36 @@ internal sealed record PatrolState(string OriginName, int Index, float Wait, Spo
 /// <summary>Packed per-chunk voxel edits: 4 bytes per cell (little-endian ushort local index + ushort material slot).</summary>
 internal sealed record ChunkEditsSave(int X, int Y, int Z, byte[] Packed);
 
-/// <summary>Serializable snapshot of the small-cube voxel country overlay (viewer pose, visual settings, weather pushes/tracks). Seed, clock, days, and cube edits live once in <see cref="ChaosSave"/>.</summary>
-internal sealed record CountrySave(
-    double WorldX,
-    double WorldY,
-    double WorldZ,
-    float YawDegrees,
-    float PitchDegrees,
-    bool Crouched,
+/// <summary>
+/// Serializable view &amp; environment overlay state (flight camera, visual settings, weather pushes/tracks).
+/// Player place, feet, yaw, pitch, crouch, seed, clock, days, and cube edits live ONCE in <see cref="ChaosSave"/>.
+/// </summary>
+internal sealed record ChaosViewSave(
     bool Flying,
+    double FlyWorldX,
+    double FlyWorldY,
+    double FlyWorldZ,
     ChaosGrassMode GrassMode,
     ChaosTreeMode TreeMode,
     WeatherSave? Weather,
     bool MaxGraphics,
     bool PostEnabled,
     bool ProbesEnabled,
-    bool InParty,
-    string? Place = null);
+    bool InParty);
 
-/// <summary>One persisted save slot envelope covering whichever Chaos mode(s) the player has visited.</summary>
+/// <summary>One persisted save slot envelope for the unified one-world game.</summary>
 internal sealed record ChaosSavedGame(
     int Version,
     string Slot,
-    ChaosMode Mode,
     string Where,
     IReadOnlyList<string> Reasons,
     double Played,
     long Number,
     DateTime? At,
-    ChaosSave? Town,
-    CountrySave? Country)
+    ChaosSave World,
+    ChaosViewSave View)
 {
-    internal const int CurrentVersion = 9;
+    internal const int CurrentVersion = 10;
 
     internal static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -97,6 +95,6 @@ internal sealed record ChaosSavedGame(
     }
 
     internal string InWords =>
-        $"{Slot}: {Mode.ToString().ToLowerInvariant()}, {Where}, {string.Join(", ", Reasons)}, after {(int)Played / 60}:{(int)Played % 60:00} of play"
+        $"{Slot}: {Where}, {string.Join(", ", Reasons)}, after {(int)Played / 60}:{(int)Played % 60:00} of play"
         + (At is DateTime at ? $", {at.ToLocalTime():d MMM HH:mm}" : "");
 }
