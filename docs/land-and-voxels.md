@@ -49,12 +49,12 @@ destructible resolution, `ChaosVoxelCountry` runs three concentric
   and odd-cube accents while respecting `surface.cube_width` for Engine cube
   levels (`SmallestCube = 2`).
 - **Planted forests (`ChaosCubeTrees`, cycle with `T` or `chaos.trees cubes|hybrid|painted`)**:
-  4 oak + 4 pine templates sharing the exact same 12.5 cm gnarled small-cube
-  root/trunk/limb skeleton, streamed lazily in 64 m tiles through
+  4 oak + 4 pine templates sharing their placement and crown anchors,
+  streamed lazily in 64 m tiles through
   `engine.Vegetation` bound to Ring 0's `SpatialSession` (reaching `480 m`):
   - **`cubes`**: full tiny-cube trunks, limbs, and multi-lobe leaf clusters (4 cube-mesh LOD steps `1, 2, 4, 8`).
   - **`hybrid`**: identical small-cube trunks & branches paired with VGA pixel-art alpha-cutout sprite leaf cards (`content/textures/foliage/oak-leaves.png` & `pine-bough.png`, `NearestMipmapped`, wind flutter).
-  - **`painted`** uses the same limbs with tiered oak sprays, drooping pine forks, quieter bark and less flutter.
+  - **`painted`** uses tapered, forked oak limbs, straight pine trunks, [painted bark](../content/shaders/bark.wgsl) and tiered sprays with less flutter. See the [environment guide](environment-art.md).
 - **Grass methods (`ChaosGrassSystem` + Ring 0 voxel grass, cycle with `G` or `chaos.grass none|voxels|cube-flora|dagger-flora|painted`)**:
   - **`voxels`**: actual non-collidable 12.5 cm grass & wildflower cubes baked directly into Ring 0's `SpatialSession` (no wind sway, 40 m Ring 0 reach).
   - **`cube-flora`**: fake 6.25 cm square cube-stalk clumps & cube wildflower buds scattered via `VoxelScenePresentation.SetScatter` across Ring 0 & Ring 1 (78 m reach, swaying in wind, zero alpha overdraw).

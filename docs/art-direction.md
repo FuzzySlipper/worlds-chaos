@@ -80,10 +80,10 @@ follow a dark fork out to the sky. Look for small sprays of leaves breaking
 the edge of the heavier masses. Walk under a branch and turn slowly to
 check the [cutouts](../content/shaders/foliage-cards.wgsl) edge-on.
 
-The choice is still open. Press **T** to compare all three crowns on the
-same wood. Outside the party, **G** also lets you compare just the grass.
-Rebuild both painted atlases with `npm ci --prefix scripts/atelier` and
-`node scripts/atelier/foliage.mjs`.
+The [environment guide](environment-art.md) follows this study into the
+woods, including the new forked oak trunks and the atlas rebuild. Press
+**T** to compare all three treatments at the same tree positions. Outside
+the party, **G** lets you compare just the grass.
 
 ## Keep the person under the paint
 

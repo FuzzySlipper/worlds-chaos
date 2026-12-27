@@ -443,11 +443,13 @@ internal sealed class ChaosVoxelPalette : IDisposable
 
     private readonly List<IDisposable> owned = [];
     private readonly Dictionary<uint, MaterialRequest> requests = [];
+    private readonly RenderResource? bark;
 
     internal ChaosVoxelPalette(IEngineContext engine)
     {
         RenderResource? shader = TryOpenShader(engine, "shaders/cubes.wgsl");
         RenderResource? meadow = TryOpenShader(engine, "shaders/meadow.wgsl");
+        bark = TryOpenShader(engine, "shaders/bark.wgsl");
         RenderResource? waterFoam = TryOpenDataTexture(engine, "textures/water/foam.png");
         RenderResource? waterRipples = TryOpenDataTexture(engine, "textures/water/ripples.png");
 
@@ -575,15 +577,12 @@ internal sealed class ChaosVoxelPalette : IDisposable
     internal Material CreateSwayingWoodMaterial(IEngineContext engine, uint slot, List<IDisposable> keeper, bool painted = false)
     {
         MaterialRequest wood = requests[slot];
-        if (painted)
+        if (painted && bark is not null)
         {
-            // Quiet the isolated patches of lichen. The branch catches light along the grain.
-            wood = wood with
+            uint colour = slot == ChaosTreeSlot.OakBark ? 0x514740u : 0x513A30u;
+            wood = new MaterialRequest(Opaque(colour), default, .95f, White, Vector3.Zero, 0, false)
             {
-                Shader = wood.Shader with
-                {
-                    Parameter4 = new Vector4(Linear(0x333C25), .018f),
-                },
+                Shader = new MaterialShader(bark, new Vector4(slot, 0, 0, 0)),
             };
         }
         Material material = engine.Graphics.CreateMaterial(wood with

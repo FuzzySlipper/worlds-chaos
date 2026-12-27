@@ -25,7 +25,7 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
         List<string> files = ["shaders/cubes.wgsl"];
         if (withFoliage)
         {
-            files.AddRange(["shaders/meadow.wgsl", "shaders/foliage-cards.wgsl",
+            files.AddRange(["shaders/meadow.wgsl", "shaders/foliage-cards.wgsl", "shaders/bark.wgsl",
                 "textures/foliage/verge.png", "textures/foliage/oak-sprays.png", "textures/foliage/pine-bough.png",
                 "textures/foliage/oak-leaves.png", "textures/foliage/dagger-tuft.png"]);
         }
