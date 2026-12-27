@@ -310,9 +310,12 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         party = null;
         country!.Cottage.ShowClosedDoor(country.OriginX, country.OriginZ);
         if (restoreArms && !disposed && country is not null)
-            countryArms ??= new ChaosCountryArms(engine, country);
+            countryArms ??= CreateCountryArms(country);
         lastHud = default;
     }
+
+    private ChaosCountryArms CreateCountryArms(ChaosVoxelCountry activeCountry) =>
+        new(engine, activeCountry, warnWhenMissing: countryIncludeTrees, onWarning: msg => { notice = msg; hudDirty = true; });
 
     private void VisitParty()
     {
@@ -703,6 +706,16 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     public string InspectGrain() =>
         world!.Grain.Summary(world.Convoy.InGranary);
 
+    [DebugCommand("chaos.revive", Description = "Helps any downed named townsfolk and convoy crew back onto their feet.")]
+    public string ReviveTownsfolk()
+    {
+        int count = world!.ReviveDownedTownsfolk();
+        notice = count > 0 ? $"Helped {count} downed townsfolk back up." : "No townsfolk are down.";
+        hudDirty = true;
+        PublishUi();
+        return notice;
+    }
+
     public void Shutdown()
     {
         if (!disposed && !broken) saves.Quit();
@@ -795,6 +808,11 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         {
             OnAutosaveReason = reason => saves.Autosave.Ask(reason),
             OnBeforeTimePass = reason => saves.Before(reason),
+            OnPlayerAttackBegan = deed =>
+            {
+                if (world is not null) countryArms?.TriggerAttack(deed, world.Armory);
+                hudDirty = true;
+            },
         };
         world.SetOriginMovedListener(null);
         world.SetBridgeCubeListeners(null, null);
@@ -889,7 +907,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         }
 
         if (party is null)
-            countryArms = new ChaosCountryArms(engine, country);
+            countryArms = CreateCountryArms(country);
 
         world.BindPlayer(ShiftLocalViewer, (feet, yawRadians) =>
         {
@@ -1065,37 +1083,36 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (keys.Pressed(KeyboardControl.KeyZ)) { world!.Armory.Cycle(-1); hudDirty = true; }
         if (keys.Pressed(KeyboardControl.KeyO))
         {
-            world!.Armory.ToggleBayonet();
-            countryArms?.TriggerBayonet(world.Armory);
+            (bool changed, _, string msg) = world!.Armory.ToggleBayonet();
+            if (changed) countryArms?.TriggerBayonet(world.Armory);
+            notice = msg;
             hudDirty = true;
         }
         if (keys.Pressed(KeyboardControl.KeyR))
         {
-            if (world!.Armory.IsReloading) world.Armory.CancelReload();
-            else if (world.Armory.BeginReload(world.Weapons) is null) countryArms?.TriggerReload(world.Armory);
+            if (world!.Armory.IsReloading)
+            {
+                world.Armory.CancelReload();
+                notice = "Reload cancelled.";
+            }
+            else if (world.Armory.BeginReload(world.Weapons) is string err)
+            {
+                notice = err;
+            }
+            else
+            {
+                countryArms?.TriggerReload(world.Armory);
+                notice = world.Armory.ReloadStatus(world.Weapons);
+            }
             hudDirty = true;
         }
 
         bool primary = keys.Pressed(PointerButton.Primary) || keys.Pressed(KeyboardControl.KeyU);
         bool melee = keys.Pressed(PointerButton.Middle) || keys.Pressed(KeyboardControl.Enter);
         if (primary)
-        {
-            string deed = world!.Armory.PrimaryDeed();
-            if (world.BeginPlayerAttack(deed, player.Forward, player.Eyes))
-            {
-                countryArms?.TriggerAttack(deed, world.Armory);
-                hudDirty = true;
-            }
-        }
+            world!.BeginPlayerAttack(world.Armory.PrimaryDeed(), player.Forward, player.Eyes);
         else if (melee)
-        {
-            string deed = world!.Armory.MeleeDeed();
-            if (world.BeginPlayerAttack(deed, player.Forward, player.Eyes))
-            {
-                countryArms?.TriggerAttack(deed, world.Armory);
-                hudDirty = true;
-            }
-        }
+            world!.BeginPlayerAttack(world.Armory.MeleeDeed(), player.Forward, player.Eyes);
     }
 
     private void StepFlyCamera(FpsInputFrame frame, float seconds)
@@ -1174,8 +1191,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 $"{world.PlayConvoyLine} · Weather: {r.Weather} · Gfx: {(r.MaxGraphics ? "MAX" : "Classic")} · Grass: {r.GrassMode} · Trees: {r.TreeMode}");
         }
 
+        string reloadStatus = world.Armory.ReloadStatus(world.Weapons);
         string activeNotice = string.IsNullOrEmpty(world.LastNotice) ? notice : world.LastNotice;
-        string prompt = world.Prompt;
+        string prompt = reloadStatus.Length > 0 ? reloadStatus : world.Prompt;
         (string, string, string, string, string, string) nextHud = (header, placeLine, convoyLine, activeNotice, prompt, saves.Sign);
         if (nextHud == lastHud) return;
         lastHud = nextHud;

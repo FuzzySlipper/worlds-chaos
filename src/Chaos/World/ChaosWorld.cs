@@ -386,6 +386,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal IReadOnlyList<string> Warned => warned;
     internal Action<string>? OnAutosaveReason { get; set; }
     internal Action<string>? OnBeforeTimePass { get; set; }
+    internal Action<string>? OnPlayerAttackBegan { get; set; }
 
     internal Vector3 PlayerSceneFeet => Roster.StandingOf(Player).Feet;
     internal float PlayerYawDegrees => (Roster.PresenceOf(Player) == Presence.Awake ? Roster.StandingOf(Player).Yaw : PlayerSpot.Yaw) * 180 / MathF.PI;
@@ -875,24 +876,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         if (origin.Name.StartsWith("range-soldier-", StringComparison.Ordinal))
             return;
 
-        actor.Give(new OneUse(new(ChaosPeople.SpeakVerb, $"Speak with {ChaosPeople.DisplayName(origin.Name)}"), _ =>
-        {
-            if (People.HolderOriginName(ChaosPeople.NorthbankFactorPost) == origin.Name)
-            {
-                LastNotice = Reports.SpeakAsFactor(origin.Name, Clock.Now);
-                return null;
-            }
-            if (People.HolderOriginName(ChaosPeople.RedgateStorekeeperPost) == origin.Name)
-            {
-                LastNotice = Reports.SpeakAsStorekeeper(origin.Name, Clock.Now, Grain.Status, Convoy.InGranary);
-                return null;
-            }
-            if (Convoy.ActiveDriverOrigin == origin.Name)
-                Reports.PlayerObservedWagon(Convoy.OnWagon, Clock.Now);
-
-            LastNotice = People.SpeakLine(origin.Name, Days, Clock.Now % (24 * 3600), Convoy.OnWagon);
-            return null;
-        }));
+        actor.Give(new TownsfolkUse(this, who, origin.Name));
     }
 
     public ActorKept? Read(ActorId who, Actor actor, ActorOrigin origin)
@@ -980,15 +964,41 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
     public TrackId Health { get; } = TrackId.Parse("health");
     public bool Protects(ActorId who, ActorOrigin origin) =>
-        origin.Name == "player" || origin.Name.StartsWith("range-soldier-", StringComparison.Ordinal);
-    public Fate WithoutHealth(ActorId who, Actor actor, Fate was, in Blow blow) =>
-        Ledger.OriginOf(who).Name.StartsWith("range-soldier-", StringComparison.Ordinal) ? Fate.Down : Fate.Dead;
+        origin.Name == "player"
+        || origin.Name.StartsWith("range-soldier-", StringComparison.Ordinal)
+        || ChaosPeople.IsNamedTownsfolk(origin.Name);
+    public Fate WithoutHealth(ActorId who, Actor actor, Fate was, in Blow blow)
+    {
+        string name = Ledger.OriginOf(who).Name;
+        return name.StartsWith("range-soldier-", StringComparison.Ordinal) || ChaosPeople.IsNamedTownsfolk(name)
+            ? Fate.Down
+            : Fate.Dead;
+    }
+
+    /// <summary>Helps all downed townsfolk and convoy crew back onto their feet and reviews posts.</summary>
+    internal int ReviveDownedTownsfolk()
+    {
+        int revived = 0;
+        ActorId[] townsfolk = [People.Mercer, People.Maren, People.Hale, People.Bram, People.Osric, People.Carter, People.Escort];
+        foreach (ActorId who in townsfolk)
+        {
+            if (Ledger.FateOf(who) != Fate.Down) continue;
+            Harm.Heal(who, 100, "revived");
+            revived++;
+        }
+        if (revived > 0) People.ReviewAt(Clock.Now);
+        return revived;
+    }
     public void Hurt(ActorId who, Actor actor, in Blow blow, double lost)
     {
         if (blow.By == Player && Weapons.TryGet(blow.Cause, out WeaponSpec spec))
             Blows.RecordHitActor(Clock.Now, spec.Id, spec.IsShot, ChaosPeople.DisplayName(Ledger.OriginOf(who).Name), lost, Ledger.FateOf(who));
     }
-    public void FateChanged(in FateChange change, Actor actor) => People.OnActorFateChanged(change.Who, Clock.Now);
+    public void FateChanged(in FateChange change, Actor actor)
+    {
+        if (Ledger.FateOf(change.Who) == Fate.Down) Convoy?.OnActorDowned(change.Who, Clock.Now);
+        People.OnActorFateChanged(change.Who, Clock.Now);
+    }
 
     // IStrikeRules
 
@@ -1030,7 +1040,10 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     public void Began(ActorId who, Actor actor, Attack attack)
     {
         if (who == Player && Weapons.TryGet(attack.Name, out WeaponSpec spec))
+        {
             Armory.OnAttackBegan(attack.Name, spec);
+            OnPlayerAttackBegan?.Invoke(attack.Name);
+        }
     }
 
     public Blow? BlowOf(ActorId who, Attack attack, ActorId met)
@@ -1057,6 +1070,54 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             if (who == Player)
                 Blows.RecordHitTarget(Clock.Now, attack.Name, attack.Speed > 0f, name);
             LastNotice = $"Hit {name} with {attack.Name}.";
+        }
+    }
+
+    private sealed class TownsfolkUse(ChaosWorld world, ActorId who, string originName) : IOffersUses
+    {
+        private static readonly Verb[] OfferedVerbs = [ChaosPeople.SpeakVerb, ChaosPeople.HelpUpVerb];
+        private readonly string displayName = ChaosPeople.DisplayName(originName);
+
+        public IReadOnlyList<Verb> Verbs => OfferedVerbs;
+
+        public void Offer(in Asking asking, List<Use> uses)
+        {
+            Fate fate = world.Ledger.FateOf(who);
+            if (fate == Fate.Down)
+                uses.Add(new Use(ChaosPeople.HelpUpVerb, $"Help {displayName} up"));
+            else if (fate == Fate.Alive)
+                uses.Add(new Use(ChaosPeople.SpeakVerb, $"Speak with {displayName}"));
+        }
+
+        public string? Do(in Asking asking, Verb verb)
+        {
+            if (verb == ChaosPeople.HelpUpVerb)
+            {
+                if (world.Ledger.FateOf(who) != Fate.Down) return $"{displayName} is already up.";
+                world.Harm.Heal(who, 100, "helped-up");
+                world.People.ReviewAt(world.Clock.Now);
+                world.LastNotice = $"Helped {displayName} back up.";
+                return null;
+            }
+            if (verb == ChaosPeople.SpeakVerb)
+            {
+                if (world.People.HolderOriginName(ChaosPeople.NorthbankFactorPost) == originName)
+                {
+                    world.LastNotice = world.Reports.SpeakAsFactor(originName, world.Clock.Now);
+                    return null;
+                }
+                if (world.People.HolderOriginName(ChaosPeople.RedgateStorekeeperPost) == originName)
+                {
+                    world.LastNotice = world.Reports.SpeakAsStorekeeper(originName, world.Clock.Now, world.Grain.Status, world.Convoy.InGranary);
+                    return null;
+                }
+                if (world.Convoy.ActiveDriverOrigin == originName)
+                    world.Reports.PlayerObservedWagon(world.Convoy.OnWagon, world.Clock.Now);
+
+                world.LastNotice = world.People.SpeakLine(originName, world.Days, world.Clock.Now % (24 * 3600), world.Convoy.OnWagon);
+                return null;
+            }
+            return "Nothing to do.";
         }
     }
 

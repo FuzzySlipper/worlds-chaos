@@ -46,6 +46,7 @@ internal sealed class ChaosPeople : IPostRules
 
     internal static readonly BodySize PersonSize = new(.3f, 1.8f);
     internal static readonly Verb SpeakVerb = new("speak", "Speaks with them.");
+    internal static readonly Verb HelpUpVerb = new("help-up", "Helps them back up.");
 
     internal static readonly ActorOrigin
         MercerOrigin = ActorOrigin.Seeded(ChaosMap.Redgate, "mercer"),
@@ -306,6 +307,9 @@ internal sealed class ChaosPeople : IPostRules
     ];
 
     internal static Placing[] LivingForApart(Part apartPart) => WatchhouseLiving;
+
+    internal static bool IsNamedTownsfolk(string originName) => originName is
+        "mercer" or "maren" or "hale" or "bram" or "osric" or "carter" or "escort-1";
 
     internal static string DisplayName(string originName) => originName switch
     {

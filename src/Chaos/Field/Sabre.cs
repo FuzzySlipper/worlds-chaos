@@ -35,6 +35,11 @@ internal sealed class Sabre(ReadOnlyMemory<AnimationJointInfo> rig)
     internal void Begin(bool thrust)
     {
         var next = thrust ? SwordStroke.Thrust : backhand ? SwordStroke.Backhand : SwordStroke.Forehand;
+        Begin(next);
+    }
+
+    internal void Begin(SwordStroke next)
+    {
         if (!Active || Time >= Link) Start(next);
         else if (Time >= Contact) queued ??= next;
     }

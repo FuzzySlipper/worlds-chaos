@@ -33,21 +33,24 @@ internal sealed class ChaosCountryArms : IDisposable
     private readonly FlintlockShot? flintRifle;
     private readonly Sabre? sabre;
     private readonly PickaxeSwing? pick;
+    private readonly Fists? fists;
     private readonly ShotEffects? effects;
     private readonly AppearanceFact[] factBuffer = new AppearanceFact[2];
 
     private readonly FieldKit kit = new();
-    private AnimationInstance? hands, pistolGrip, loadHand, swordArm, pickArms, flintGrip, flintStock;
+    private AnimationInstance? hands, pistolGrip, loadHand, swordArm, pickArms, flintGrip, flintStock, boxing;
     private bool restorePistol, restoreSword, restorePick;
     private bool disposed;
 
-    internal ChaosCountryArms(IEngineContext engine, ChaosVoxelCountry country)
+    internal ChaosCountryArms(IEngineContext engine, ChaosVoxelCountry country, bool warnWhenMissing = false, Action<string>? onWarning = null)
     {
         this.engine = engine;
+        bool loadedAny = false;
         try
         {
             inertDoor = new CottageLatch(country);
             RenderResource steel = Open("shaders/carbine.wgsl");
+            loadedAny = true;
             RenderResource ramps = Open("atelier/carbine-ramps.png");
             Material FinishRow(int i, float wear, bool skinned) =>
                 Own(engine.Graphics.CreateMaterial(new MaterialRequest(White, default, i < 4 ? .36f : .73f, White, Vector3.Zero, 0, true)
@@ -78,21 +81,31 @@ internal sealed class ChaosCountryArms : IDisposable
             Appearance pickLook = Load("pickaxe", finishes, out RenderResource pickaxe);
             pick = new(engine.Animation.ReadJoints(pickaxe));
 
-            equipment = [rifle, pistol, pickLook, shortArm, longArm, sword];
+            Appearance gloves = Load("fists", [finishes[2], finishes[3], .. finishes[5..11]], out RenderResource fistsModel);
+            fists = new(engine.Animation.ReadJoints(fistsModel));
+
+            equipment = [rifle, pistol, pickLook, shortArm, longArm, sword, gloves];
             var rifleRig = engine.Animation.ReadJoints(carbine);
             support = new(rifleRig);
             carbineShot = new(rifleRig);
             effects = Own(new ShotEffects(engine));
             HasVisuals = true;
         }
-        catch (Exception)
+        catch (Exception ex)
         {
             DisposeOwned();
             HasVisuals = false;
+            LoadWarning = $"First-person weapon models unavailable: {ex.Message}";
+            if (loadedAny || warnWhenMissing)
+            {
+                Console.Error.WriteLine($"[ChaosCountryArms] {LoadWarning}");
+                onWarning?.Invoke(LoadWarning);
+            }
         }
     }
 
     internal bool HasVisuals { get; }
+    internal string? LoadWarning { get; }
 
     private FlintlockShot? ActiveFlint => kit.Showing switch
     {
@@ -108,7 +121,7 @@ internal sealed class ChaosCountryArms : IDisposable
     internal bool Busy => HasVisuals && (
         revolverReload!.Active || revolverShot!.Active || carbineShot!.Active ||
         ActiveBayonet!.Active || ActiveMelee!.Active || ActiveWhip!.Active ||
-        sabre!.Active || pick!.Active || ActiveFlint?.Active == true);
+        fists!.Active || sabre!.Active || pick!.Active || ActiveFlint?.Active == true);
 
     internal void ShiftOrigin(Vector3 delta) => effects?.Shift(delta);
 
@@ -155,14 +168,26 @@ internal sealed class ChaosCountryArms : IDisposable
             case WeaponIds.FlintRifleStock:
                 flintRifle!.Rifle!.Melee.Begin(mounted: false);
                 break;
-            case WeaponIds.SabreForehand or WeaponIds.SabreBackhand:
-                sabre!.Begin(thrust: false);
+            case WeaponIds.SabreForehand:
+                sabre!.Begin(SwordStroke.Forehand);
+                break;
+            case WeaponIds.SabreBackhand:
+                sabre!.Begin(SwordStroke.Backhand);
                 break;
             case WeaponIds.SabreThrust:
-                sabre!.Begin(thrust: true);
+                sabre!.Begin(SwordStroke.Thrust);
                 break;
             case WeaponIds.Pickaxe:
                 pick!.Input(press: true, hold: false);
+                break;
+            case WeaponIds.FistJab:
+                fists!.Begin(Punch.Jab);
+                break;
+            case WeaponIds.FistCross:
+                fists!.Begin(Punch.Cross);
+                break;
+            case WeaponIds.FistHook:
+                fists!.Begin(Punch.Hook);
                 break;
         }
     }
@@ -197,6 +222,7 @@ internal sealed class ChaosCountryArms : IDisposable
         flintPistol.Whip!.Step(seconds);
         sabre!.Step(seconds);
         pick!.Step(seconds);
+        fists!.Step(seconds);
         revolverReload!.Step(seconds);
     }
 
@@ -228,6 +254,7 @@ internal sealed class ChaosCountryArms : IDisposable
         if (!kit.Visible) return [];
 
         int slot = (int)kit.Showing;
+        if (slot < 0 || slot >= equipment.Length) return [];
         ulong weaponObjectId = FirstId + (ulong)slot;
         factBuffer[0] = new(weaponObjectId, false, 0, hold, equipment[slot], true, RenderLayer.Viewmodel, ShadowCasting.None);
         int count = 1;
@@ -281,6 +308,12 @@ internal sealed class ChaosCountryArms : IDisposable
             engine.Animation.SetPose(new(pickArms, default, pick!.Pose(hold)));
             restorePick = pick.Active;
         }
+        else if (kit.Showing == FieldItem.Fists)
+        {
+            const int f = (int)FieldItem.Fists;
+            boxing ??= engine.Animation.CreateInstance(new(equipment[f], FirstId + (ulong)f));
+            engine.Animation.SetPose(new(boxing, default, fists!.Pose(hold, guard: 0f)));
+        }
         else if (kit.Showing == FieldItem.Pistol && (revolverReload!.Active || revolverShot!.Active || revolverShot.Whip.Active || revolverShot.Discharge || restorePistol))
         {
             const int p = (int)FieldItem.Pistol;
@@ -314,6 +347,7 @@ internal sealed class ChaosCountryArms : IDisposable
         "pickaxe" => FieldItem.Pickaxe,
         "flint-pistol" => FieldItem.FlintPistol,
         "flint-rifle" => FieldItem.FlintRifle,
+        "fists" => FieldItem.Fists,
         "sword" => FieldItem.Sword,
         _ => FieldItem.Carbine,
     };
@@ -347,6 +381,7 @@ internal sealed class ChaosCountryArms : IDisposable
         pickArms?.Dispose(); pickArms = null;
         flintGrip?.Dispose(); flintGrip = null;
         flintStock?.Dispose(); flintStock = null;
+        boxing?.Dispose(); boxing = null;
         while (owned.TryPop(out IDisposable? resource)) resource.Dispose();
     }
 

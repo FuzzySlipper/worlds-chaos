@@ -26,6 +26,11 @@ internal sealed class Fists(ReadOnlyMemory<AnimationJointInfo> rig)
     internal void Begin(bool hook)
     {
         Punch next = hook ? Punch.Hook : cross ? Punch.Cross : Punch.Jab;
+        Begin(next);
+    }
+
+    internal void Begin(Punch next)
+    {
         if (!Active) Start(next);
         else if (Time >= Contact) queued ??= next;
     }

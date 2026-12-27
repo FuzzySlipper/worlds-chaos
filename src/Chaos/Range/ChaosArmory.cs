@@ -23,9 +23,10 @@ internal sealed record ArmorySave(
 internal sealed class ChaosArmory
 {
     internal const int RevolverCapacity = 6;
-    private static readonly string[] ItemOrder = ["carbine", "pistol", "pickaxe", "flint-pistol", "flint-rifle", "sword"];
+    private static readonly string[] ItemOrder = ["carbine", "pistol", "pickaxe", "flint-pistol", "flint-rifle", "fists", "sword"];
 
     private bool sabreBackhand;
+    private bool fistCross;
 
     internal ChaosArmory(ArmorySave? saved = null) => Restore(saved);
 
@@ -48,13 +49,21 @@ internal sealed class ChaosArmory
     internal bool IsReloading => ReloadingWeapon is not null;
     internal float ReloadProgress => ReloadDuration > 0f ? Math.Clamp(ReloadElapsed / ReloadDuration, 0f, 1f) : 0f;
 
-    internal void Select(string item)
+    internal bool TrySelect(string item, out string? error)
     {
-        string norm = NormalizeItem(item);
-        if (norm == Selected) return;
+        if (TryNormalizeItem(item) is not string norm)
+        {
+            error = $"Unknown item '{item}'. Use: {string.Join(", ", ItemOrder)}.";
+            return false;
+        }
+        error = null;
+        if (norm == Selected) return true;
         CancelReload();
         Selected = norm;
+        return true;
     }
+
+    internal void Select(string item) => TrySelect(item, out _);
 
     internal void Cycle(int delta)
     {
@@ -71,6 +80,7 @@ internal sealed class ChaosArmory
         "pickaxe" => WeaponIds.Pickaxe,
         "flint-pistol" => WeaponIds.FlintPistol,
         "flint-rifle" => WeaponIds.FlintRifle,
+        "fists" => fistCross ? WeaponIds.FistCross : WeaponIds.FistJab,
         "sword" => sabreBackhand ? WeaponIds.SabreBackhand : WeaponIds.SabreForehand,
         _ => WeaponIds.Carbine,
     };
@@ -81,6 +91,7 @@ internal sealed class ChaosArmory
         "pistol" => WeaponIds.RevolverWhip,
         "flint-pistol" => WeaponIds.FlintPistolWhip,
         "flint-rifle" => FlintRifleBayonet ? WeaponIds.FlintRifleBayonet : WeaponIds.FlintRifleStock,
+        "fists" => WeaponIds.FistHook,
         "sword" => WeaponIds.SabreThrust,
         "pickaxe" => WeaponIds.Pickaxe,
         _ => WeaponIds.CarbineStock,
@@ -158,6 +169,12 @@ internal sealed class ChaosArmory
                 break;
             case WeaponIds.SabreBackhand:
                 sabreBackhand = false;
+                break;
+            case WeaponIds.FistJab:
+                fistCross = true;
+                break;
+            case WeaponIds.FistCross:
+                fistCross = false;
                 break;
         }
     }
@@ -237,17 +254,42 @@ internal sealed class ChaosArmory
         }
     }
 
-    internal bool ToggleBayonet(string? weaponId = null)
+    internal (bool Changed, bool Mounted, string Message) ToggleBayonet(string? weaponId = null)
     {
         string target = weaponId ?? Selected;
+        if (target is "carbine" or WeaponIds.Carbine)
+        {
+            CarbineBayonet = !CarbineBayonet;
+            return (true, CarbineBayonet, $"Carbine bayonet {(CarbineBayonet ? "mounted" : "removed")}.");
+        }
         if (target is "flint-rifle" or WeaponIds.FlintRifle)
         {
             FlintRifleBayonet = !FlintRifleBayonet;
-            return FlintRifleBayonet;
+            return (true, FlintRifleBayonet, $"Flintlock rifle bayonet {(FlintRifleBayonet ? "mounted" : "removed")}.");
         }
-        CarbineBayonet = !CarbineBayonet;
-        return CarbineBayonet;
+        return (false, false, $"{DisplayItemName(target)} has no bayonet lug.");
     }
+
+    internal string ReloadStatus(ChaosWeaponTable table)
+    {
+        if (ReloadingWeapon is null) return "";
+        string label = table.TryGet(ReloadingWeapon, out WeaponSpec spec) ? spec.Label : ReloadingWeapon;
+        float left = MathF.Max(0f, ReloadDuration - ReloadElapsed);
+        return string.Create(CultureInfo.InvariantCulture,
+            $"Reloading {label} — {ReloadProgress * 100:0}% ({left:0.0} s left) · R cancel");
+    }
+
+    private static string DisplayItemName(string item) => item switch
+    {
+        "carbine" or WeaponIds.Carbine => "Redgate Carbine",
+        "pistol" or WeaponIds.Revolver => "Dispatch Revolver",
+        "pickaxe" or WeaponIds.Pickaxe => "Pickaxe",
+        "flint-pistol" or WeaponIds.FlintPistol => "Flintlock Pistol",
+        "flint-rifle" or WeaponIds.FlintRifle => "Flintlock Rifle",
+        "fists" => "Fists",
+        "sword" => "Sabre",
+        _ => item,
+    };
 
     internal void Restock(int carbine = 24, int revolver = 36, int flint = 24)
     {
@@ -339,14 +381,17 @@ internal sealed class ChaosArmory
         ReserveFlint = Math.Max(0, saved.ReserveFlint);
     }
 
-    private static string NormalizeItem(string raw) => raw.Trim().ToLowerInvariant() switch
+    private static string? TryNormalizeItem(string raw) => raw.Trim().ToLowerInvariant() switch
     {
         "carbine" => "carbine",
         "pistol" or "revolver" => "pistol",
         "pickaxe" or "pick" => "pickaxe",
         "flint-pistol" or "flintpistol" => "flint-pistol",
         "flint-rifle" or "flintrifle" => "flint-rifle",
+        "fists" or "fist" or "unarmed" => "fists",
         "sword" or "sabre" => "sword",
-        _ => "carbine",
+        _ => null,
     };
+
+    private static string NormalizeItem(string raw) => TryNormalizeItem(raw) ?? "carbine";
 }

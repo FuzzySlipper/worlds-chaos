@@ -23,6 +23,9 @@ internal static class WeaponIds
     internal const string SabreBackhand = "sabre-backhand";
     internal const string SabreThrust = "sabre-thrust";
     internal const string Pickaxe = "pickaxe";
+    internal const string FistJab = "fist-jab";
+    internal const string FistCross = "fist-cross";
+    internal const string FistHook = "fist-hook";
 }
 
 /// <summary>Data-driven weapon and stroke numbers (in metres, seconds, degrees, and health points).</summary>
@@ -108,6 +111,14 @@ internal sealed class ChaosWeaponTable
         // Mining pickaxe (PickaxeSwing.Contact = 0.60 s)
         new(WeaponIds.Pickaxe, "Pickaxe Swing", IsShot: false, Damage: 0.9, Reach: 1.9f, Speed: 0f, Girth: 0.05f,
             WindUp: 0.60f, Lasts: 0.05f, Recovery: 0.39f, HalfArcDegrees: 18f, StartsHeight: 0.75f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: null),
+
+        // Bare-knuckle / gloved fists (Fists.Contact = 5/30 jab, 0.20 cross, 0.30 hook)
+        new(WeaponIds.FistJab, "Left Jab", IsShot: false, Damage: 0.45, Reach: 1.45f, Speed: 0f, Girth: 0.05f,
+            WindUp: 5f / 30f, Lasts: 0.05f, Recovery: 0.24f, HalfArcDegrees: 24f, StartsHeight: 0.80f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: null),
+        new(WeaponIds.FistCross, "Right Cross", IsShot: false, Damage: 0.55, Reach: 1.55f, Speed: 0f, Girth: 0.05f,
+            WindUp: 0.20f, Lasts: 0.05f, Recovery: 0.30f, HalfArcDegrees: 24f, StartsHeight: 0.80f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: null),
+        new(WeaponIds.FistHook, "Right Hook", IsShot: false, Damage: 0.70, Reach: 1.45f, Speed: 0f, Girth: 0.05f,
+            WindUp: 0.30f, Lasts: 0.06f, Recovery: 0.42f, HalfArcDegrees: 32f, StartsHeight: 0.80f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: null),
     ];
 
     private readonly Dictionary<string, WeaponSpec> specs = new(StringComparer.OrdinalIgnoreCase);

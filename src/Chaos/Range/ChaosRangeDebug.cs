@@ -178,16 +178,16 @@ internal sealed class ChaosRangeDebugModule(
             weapons.All.Select(w => (w.Id, PageLines.Command("range.inspect", w.Id))));
 
         WeaponSpec spec = weapons.Get(selectedWeapon);
-        page.Says($"{spec.Label} ({(spec.IsShot ? "shot" : "melee")})");
+        string timingLine = spec.Capacity > 0
+            ? string.Create(CultureInfo.InvariantCulture, $"Wind-up: {spec.WindUp:0.###} s · Reload: {spec.ReloadSeconds:0.##} s (matched to pose)")
+            : string.Create(CultureInfo.InvariantCulture, $"Wind-up: {spec.WindUp:0.###} s (matched to pose)");
+        page.Says($"{spec.Label} ({(spec.IsShot ? "shot" : "melee")}) · {timingLine}");
         page.Slider("Damage", $"range.set {spec.Id} damage {PageLines.Value}", spec.Damage, 0.1, 5.0, 0.1, "hp");
         page.Slider("Reach", $"range.set {spec.Id} reach {PageLines.Value}", spec.Reach, 1.0, 60.0, 0.5, "m");
         if (spec.IsShot)
             page.Slider("Speed", $"range.set {spec.Id} speed {PageLines.Value}", spec.Speed, 20.0, 600.0, 10.0, "m/s");
         else
             page.Slider("Half arc", $"range.set {spec.Id} halfarc {PageLines.Value}", spec.HalfArcDegrees, 4.0, 75.0, 2.0, "deg");
-        page.Slider("Wind-up", $"range.set {spec.Id} windup {PageLines.Value}", spec.WindUp, 0.0, 1.0, 0.01, "s");
-        if (spec.Capacity > 0)
-            page.Slider("Reload", $"range.set {spec.Id} reload {PageLines.Value}", spec.ReloadSeconds, 0.5, 15.0, 0.1, "s");
 
         page.Button("Write weapons.json", "range.write", "Writes the current weapon data table to content/tuning/weapons.json.");
         page.Button("Reset weapon defaults", "range.defaults", "Restores built-in default weapon numbers.");
@@ -290,20 +290,23 @@ internal sealed class ChaosRangeDebugModule(
             : DebugCommandResult.Failure(DebugCommandStatus.InvalidArguments, err);
     }
 
-    [DebugCommand("range.select", Description = "Selects a weapon (carbine, pistol, pickaxe, flint-pistol, flint-rifle, sword).")]
+    [DebugCommand("range.select", Description = "Selects a weapon (carbine, pistol, pickaxe, flint-pistol, flint-rifle, fists, sword).")]
     public DebugCommandResult SelectWeapon(string item)
     {
         ChaosWorld world = getWorld();
-        world.Armory.Select(item);
+        if (!world.Armory.TrySelect(item, out string? error))
+            return DebugCommandResult.Failure(DebugCommandStatus.InvalidArguments, error!);
         return DebugCommandResult.Success(world.Armory.Summary());
     }
 
-    [DebugCommand("range.bayonet", Description = "Toggles the sword bayonet on the carbine or flintlock rifle.")]
+    [DebugCommand("range.bayonet", Description = "Toggles the sword bayonet on the held rifle (refused on other weapons).")]
     public DebugCommandResult ToggleBayonet()
     {
         ChaosWorld world = getWorld();
-        bool on = world.Armory.ToggleBayonet();
-        return DebugCommandResult.Success($"Bayonet {(on ? "mounted" : "removed")}.");
+        (bool changed, _, string msg) = world.Armory.ToggleBayonet();
+        return changed
+            ? DebugCommandResult.Success(msg)
+            : DebugCommandResult.Failure(DebugCommandStatus.InvalidArguments, msg);
     }
 
     [DebugCommand("range.blows", Description = "Turns the strike/miss log on or off (true/false), or prints the last entries.")]

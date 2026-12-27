@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Text.Json;
+using Chaos.Land;
 using Chaos.Range;
 using Chaos.Saving;
 using Chaos.Voxels;
@@ -338,6 +339,8 @@ public sealed class RangeTests
             string pageJson = data.Message;
             Assert.Contains("\"kind\":\"slider\"", pageJson);
             Assert.Contains("range.set carbine damage {value}", pageJson);
+            Assert.DoesNotContain("range.set carbine windup", pageJson);
+            Assert.DoesNotContain("range.set carbine reload", pageJson);
             Assert.Contains("range.wall east true", pageJson);
             Assert.Contains("beyond ready ground", pageJson);
 
@@ -386,6 +389,120 @@ public sealed class RangeTests
 
             Assert.False(world.IsUnderRoof, "After shooting away the Granary roof cubes overhead, rain must no longer be sheltered.");
             Assert.False(country.Atmosphere.IsUnderRoof);
+        });
+    }
+
+    [Fact]
+    public void Named_townsfolk_go_down_never_dead_and_can_be_helped_back_up()
+    {
+        using EngineTestHost host = CreateHostWithContent();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            ChaosWorld world = game.World;
+            StepSeconds(game, 0.1f);
+
+            // Walk close to Captain Mercer in Redgate and shoot him twice with the carbine.
+            Vector3 mercerFeet = world.Roster.StandingOf(world.People.Mercer).Feet;
+            Vector3 stand = mercerFeet + new Vector3(1.5f, 0f, 0f);
+            (double swx, _, double swz) = game.Country.WorldFromLocal(stand);
+            stand.Y = (float)ChaosVoxelPitch.Snap(world.Land.HeightAt(swx, swz), ChaosVoxelPitch.Medium);
+            game.Player.Place(stand, yawDegrees: 90f, onFloor: true);
+            game.Player.LookAt(mercerFeet + Vector3.UnitY * 1.1f);
+            game.Step(Still, 1f / 60f);
+
+            for (int shot = 0; shot < 2; shot++)
+            {
+                world.Armory.Restock();
+                Assert.True(world.BeginPlayerAttack(WeaponIds.Carbine, game.Player.Forward, game.Player.Eyes));
+                StepSeconds(game, 0.55f);
+            }
+
+            // Townsfolk must be Down (never Dead) after accidental/combat harm.
+            Assert.Equal(Fate.Down, world.Ledger.FateOf(world.People.Mercer));
+
+            // Maren and Bram likewise go Down on lethal harm, never Dead.
+            world.Harm.Hurt(world.People.Maren, Blow.Everything("stray-shot"));
+            Assert.Equal(Fate.Down, world.Ledger.FateOf(world.People.Maren));
+
+            // Helping Mercer back up via normal Use ("Help Captain Mercer up") restores him to Alive.
+            Assert.Null(world.UseThing("mercer"));
+            Assert.Equal(Fate.Alive, world.Ledger.FateOf(world.People.Mercer));
+            Assert.Contains("Helped Captain Mercer", world.LastNotice);
+
+            // Speaking with him works normally again once back on his feet.
+            Assert.Null(world.UseThing("mercer"));
+            Assert.Contains("Captain Mercer:", world.LastNotice);
+
+            // Reviving remaining downed townsfolk via chaos.revive brings Maren back up too.
+            string reviveReply = game.ReviveTownsfolk();
+            Assert.Contains("1", reviveReply);
+            Assert.Equal(Fate.Alive, world.Ledger.FateOf(world.People.Maren));
+        });
+    }
+
+    [Fact]
+    public void Bayonet_refuses_non_rifles_reloads_report_progress_and_fists_strike_only_when_accepted()
+    {
+        using EngineTestHost host = CreateHostWithContent();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            ChaosWorld world = game.World;
+            game.GoTo("range");
+            StepSeconds(game, 0.1f);
+
+            // Refusing ToggleBayonet on revolver, sabre, pickaxe, and fists must not touch CarbineBayonet.
+            Assert.False(world.Armory.CarbineBayonet);
+            foreach (string nonRifle in new[] { "pistol", "flint-pistol", "sword", "pickaxe", "fists" })
+            {
+                Assert.True(game.RangeDebug.SelectWeapon(nonRifle).Succeeded);
+                DebugCommandResult bayo = game.RangeDebug.ToggleBayonet();
+                Assert.False(bayo.Succeeded, $"Expected bayonet toggle refused on {nonRifle}.");
+                Assert.Contains("no bayonet", bayo.Message, StringComparison.OrdinalIgnoreCase);
+                Assert.False(world.Armory.CarbineBayonet);
+            }
+
+            // Carbine reload surfaces progress text while loading without inventing an animation.
+            Assert.True(game.RangeDebug.SelectWeapon("carbine").Succeeded);
+            world.Armory.SetLoadedAndReserve(WeaponIds.Carbine, loaded: 0, reserve: 10);
+            Assert.True(game.RangeDebug.Reload().Succeeded);
+            StepSeconds(game, 2.0f);
+            string progress = world.Armory.ReloadStatus(world.Weapons);
+            Assert.Contains("Reloading Redgate Carbine", progress);
+            Assert.Contains("%", progress);
+            world.Armory.CancelReload();
+
+            // Accepted-only visual callback: refused attack (unloaded carbine) must NOT fire OnPlayerAttackBegan!
+            List<string> accepted = [];
+            world.OnPlayerAttackBegan = deed => accepted.Add(deed);
+            Assert.True(world.BeginPlayerAttack(WeaponIds.Carbine, game.Player.Forward, game.Player.Eyes));
+            Assert.Empty(accepted);
+            Assert.Equal(ChaosStrikeOutcome.Refused, world.Blows.Last?.Outcome);
+
+            // Fists (jab, cross, hook) alternate and hit the close melee board, firing OnPlayerAttackBegan once per accepted punch.
+            Assert.True(game.RangeDebug.SelectWeapon("fists").Succeeded);
+            RangeTargetState closeBoard = world.Range.Targets.Single(t => t.Lane == RangeLane.Close);
+            Vector3 boardScene = closeBoard.WorldCentre + world.Roster.InScene(ChaosMap.Valley, Vector3.Zero);
+            Vector3 stand = boardScene + new Vector3(0f, 0f, 1.0f);
+            (double swx, _, double swz) = game.Country.WorldFromLocal(stand);
+            stand.Y = (float)ChaosVoxelPitch.Snap(world.Land.HeightAt(swx, swz), ChaosVoxelPitch.Medium);
+            game.Player.Place(stand, yawDegrees: 0f, onFloor: true);
+            game.Player.LookAt(boardScene);
+            game.Step(Still, 1f / 60f);
+
+            int hitsBefore = closeBoard.Hits;
+            Assert.Equal(WeaponIds.FistJab, world.Armory.PrimaryDeed());
+            Assert.True(world.BeginPlayerAttack(world.Armory.PrimaryDeed(), game.Player.Forward, game.Player.Eyes));
+            StepSeconds(game, 0.50f);
+            Assert.Equal(WeaponIds.FistCross, world.Armory.PrimaryDeed());
+            Assert.True(world.BeginPlayerAttack(world.Armory.PrimaryDeed(), game.Player.Forward, game.Player.Eyes));
+            StepSeconds(game, 0.60f);
+            Assert.True(world.BeginPlayerAttack(world.Armory.MeleeDeed(), game.Player.Forward, game.Player.Eyes));
+            StepSeconds(game, 0.85f);
+
+            Assert.Equal([WeaponIds.FistJab, WeaponIds.FistCross, WeaponIds.FistHook], accepted);
+            Assert.Equal(hitsBefore + 3, closeBoard.Hits);
         });
     }
 }

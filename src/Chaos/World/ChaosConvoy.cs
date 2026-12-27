@@ -118,6 +118,25 @@ internal sealed class ChaosConvoy : IJourneyRules
     internal ActorId Escort { get; }
     internal Journey? Way => Journeys.TryGet(ChaosMap.GrainWagonId, out Journey? one) ? one : null;
     internal bool IsOnConvoy(ActorId who) => Way is Journey one && IndexOf(one, who) >= 0;
+
+    /// <summary>Releases a downed driver or escort from the active wagon journey so an escort takes over or the wagon strands.</summary>
+    internal void OnActorDowned(ActorId who, double now)
+    {
+        if (Way is not Journey one || IndexOf(one, who) < 0) return;
+        Spot fallen = roster.Where(who) is Spot at ? at : one.SpotAt(one.At(now));
+        bool drove = one.People.Count > 0 && one.People[0] == who;
+        if (drove && one.InPlay)
+        {
+            roster.Send(who, Whereabouts.DirectedBy("down"));
+            Journeys.Look(one);
+            roster.Send(who, Whereabouts.At(fallen));
+        }
+        else
+        {
+            roster.Send(who, Whereabouts.At(fallen));
+            Journeys.Look(one);
+        }
+    }
     internal string? ActiveDriverOrigin => Way is { People.Count: > 0 } one ? ledger.OriginOf(one.People[0]).Name : null;
     internal GateTimes Gate => gate;
     internal bool GateShut => gate.Shut;
