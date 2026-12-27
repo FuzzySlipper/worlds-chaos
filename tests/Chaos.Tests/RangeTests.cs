@@ -315,11 +315,11 @@ public sealed class RangeTests
             game.GoTo("range");
             StepSeconds(game, 0.1f);
 
-            // Set reach to 60 m and moderate speed (80 m/s), aim north-west over open valley away from any targets/walls
+            // Set reach to 60 m and moderate speed (80 m/s), aim south-west over open valley away from any targets/walls
             // so the shot leaves the 36 m ready circle before hitting full reach.
             Assert.True(game.RangeDebug.SetWeaponField(WeaponIds.Carbine, "reach", 60.0).Succeeded);
             Assert.True(game.RangeDebug.SetWeaponField(WeaponIds.Carbine, "speed", 80.0).Succeeded);
-            game.Player.LookAt(game.Player.Eyes + Vector3.Normalize(new Vector3(-1f, 0.08f, -1f)) * 40f);
+            game.Player.LookAt(game.Player.Eyes + Vector3.Normalize(new Vector3(-1f, 0.08f, 1f)) * 40f);
             game.Step(Still, 1f / 60f);
 
             world.Blows.Clear();

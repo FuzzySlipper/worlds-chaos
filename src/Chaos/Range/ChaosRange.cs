@@ -189,10 +189,15 @@ internal sealed class ChaosRange : IDisposable
         foreach (RangeTargetState t in targets)
         {
             Vector3 c = t.WorldCentre + valleyOffset;
-            // Post + white board + red bullseye centre.
+            float yaw = t.Lane == RangeLane.Diagonal ? MathF.PI / 4f : 0f;
+            Vector3 boardSize = t.Lane == RangeLane.Diagonal ? new Vector3(0.36f, t.HalfSize.Y * 2f, 1.10f) : t.HalfSize * 2f;
+            Vector3 bullSize = t.Lane == RangeLane.Close
+                ? new Vector3(0.38f, 0.36f, boardSize.Z + 0.04f)
+                : new Vector3(boardSize.X + 0.04f, 0.36f, 0.38f);
+            // Post + white board + red bullseye centre facing the firing line.
             drawBoxes.Draw(id++, new Box(c - Vector3.UnitY * 0.55f, new Vector3(0.14f, 1.1f, 0.14f), Timber));
-            drawBoxes.Draw(id++, new Box(c, t.HalfSize * 2f, BoardWhite));
-            drawBoxes.Draw(id++, new Box(c, new Vector3(MathF.Min(t.HalfSize.X * 2.1f, 0.42f), 0.36f, MathF.Min(t.HalfSize.Z * 2.1f, 0.42f)), BullseyeRed));
+            drawBoxes.Draw(id++, new Box(c, boardSize, BoardWhite), yaw);
+            drawBoxes.Draw(id++, new Box(c, bullSize, BullseyeRed), yaw);
         }
 
         DrawSoldier(drawBoxes, ref id, EastSoldier);
@@ -268,21 +273,40 @@ internal sealed class ChaosRange : IDisposable
             double maxDiff = 0;
             bool ok = true;
 
-            // Sample along the 32 m east lane, 32 m SE diagonal lane, and close bay.
+            // Keep a dry, road-free buffer around the firing line and close melee bay so no river laps the stand.
+            for (int bz = -6; bz <= 6 && ok; bz += 3)
+            for (int bx = -6; bx <= 6 && ok; bx += 3)
+            {
+                ChaosColumn cb = land.ColumnAt(x + bx, z + bz);
+                if (!cb.IsDryLand || cb.IsOnRoad)
+                {
+                    ok = false;
+                    break;
+                }
+                maxDiff = Math.Max(maxDiff, Math.Abs(cb.SurfaceY - h0));
+            }
+            if (!ok) continue;
+
+            // Sample along the 32 m east lane and 32 m SE diagonal lane (with a 4 m dry lateral margin on each side).
             for (int step = 1; step <= 8 && ok; step++)
             {
                 double t = step / 8.0;
                 double ex = x + LaneDistanceMetres * t, ez = z;
                 double gx = x + DiagStep * t, gz = z + DiagStep * t;
-                ChaosColumn ce = land.ColumnAt(ex, ez);
-                ChaosColumn cg = land.ColumnAt(gx, gz);
-                if (!ce.IsDryLand || !cg.IsDryLand || ce.IsOnRoad || cg.IsOnRoad)
+                foreach ((double sx, double sz) in new (double, double)[]
                 {
-                    ok = false;
-                    break;
+                    (ex, ez), (ex, ez - 4), (ex, ez + 4),
+                    (gx, gz), (gx + 2.8, gz - 2.8), (gx - 2.8, gz + 2.8),
+                })
+                {
+                    ChaosColumn col = land.ColumnAt(sx, sz);
+                    if (!col.IsDryLand || col.IsOnRoad)
+                    {
+                        ok = false;
+                        break;
+                    }
+                    maxDiff = Math.Max(maxDiff, Math.Abs(col.SurfaceY - h0));
                 }
-                maxDiff = Math.Max(maxDiff, Math.Abs(ce.SurfaceY - h0));
-                maxDiff = Math.Max(maxDiff, Math.Abs(cg.SurfaceY - h0));
             }
             if (!ok) continue;
 

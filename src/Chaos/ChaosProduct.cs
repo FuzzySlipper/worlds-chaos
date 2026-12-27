@@ -175,6 +175,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     internal RifleMelee? Melee => party?.Melee;
     internal PistolWhip? Whip => party?.Whip;
     internal Fists? Fists => party?.Fists;
+    internal SpellCast? Spell => party?.Spell;
     internal float Guard => party?.Guard ?? 0;
     internal Sabre? Sabre => party?.Sabre;
     internal PickaxeSwing? Pick => party?.Pick;
@@ -358,7 +359,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
     internal ChaosRangeDebugModule RangeDebug => rangeDebug ??= new ChaosRangeDebugModule(
         () => World,
-        () => JumpToSite(World.Range.FiringPoint, yawDegrees: -90f),
+        () => JumpToSite(World.Range.FiringPoint, yawDegrees: 90f),
         msg => { notice = msg; hudDirty = true; PublishUi(); });
 
     public void RegisterDebugCommands(IDebugCommandModuleRegistrar registrar)
@@ -520,12 +521,12 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return Inspect();
     }
 
-    [DebugCommand("chaos.goto", Description = "Jumps to a named country site (redgate, northbank, millford, stonebridge, ashvale, highwatch, range, coast, cottage, party, latch, reload, carbine, sword, pickaxe, flint-pistol, flint-rifle, fists).")]
+    [DebugCommand("chaos.goto", Description = "Jumps to a named country site (redgate, northbank, millford, stonebridge, ashvale, highwatch, range, coast, cottage, party, latch, reload, carbine, sword, pickaxe, flint-pistol, flint-rifle, fists, spell).")]
     public string GoTo(string siteName)
     {
         if (siteName.Equals("range", StringComparison.OrdinalIgnoreCase))
         {
-            JumpToSite(world!.Range.FiringPoint, yawDegrees: -90f);
+            JumpToSite(world!.Range.FiringPoint, yawDegrees: 90f);
             PublishUi();
             return Inspect();
         }
@@ -536,6 +537,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             "carbine" => FieldStudy.Carbine,
             "sword" => FieldStudy.Sword,
             "fists" or "unarmed" => FieldStudy.Fists,
+            "spell" => FieldStudy.Spell,
             "pickaxe" => FieldStudy.Pickaxe,
             "flint-pistol" => FieldStudy.FlintPistol,
             "flint-rifle" => FieldStudy.FlintRifle,
@@ -574,7 +576,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 return Inspect();
             }
         }
-        return $"Unknown site '{siteName}'. Sites: {string.Join(", ", country.Land.Sites.Select(s => s.Name))}, Range, Coast, Cottage, Party, Latch, Reload, Carbine, Sword, Pickaxe, Flint-pistol, Flint-rifle, Fists.";
+        return $"Unknown site '{siteName}'. Sites: {string.Join(", ", country.Land.Sites.Select(s => s.Name))}, Range, Coast, Cottage, Party, Latch, Reload, Carbine, Sword, Pickaxe, Flint-pistol, Flint-rifle, Fists, Spell.";
     }
 
     [DebugCommand("chaos.cottage", Description = "Reports the wilderness cottage world position, chunk count, voxels, and half-cube relief materials.")]
@@ -999,8 +1001,13 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (keys.Pressed(KeyboardControl.Digit6) && sites.Count > 5) { JumpToSite(sites[5]); hudDirty = true; }
         if (keys.Pressed(KeyboardControl.Digit7)) { JumpToSite(country.CoastSite, country.CoastYawDegrees); hudDirty = true; }
         if (keys.Pressed(KeyboardControl.Digit8)) { JumpToSite(country.CottageSite, country.CottageYawDegrees); hudDirty = true; }
-        if (keys.Pressed(KeyboardControl.Digit9)) { VisitParty(); hudDirty = true; }
         bool shift = keys.Held(KeyboardControl.ShiftLeft) || keys.Held(KeyboardControl.ShiftRight);
+        if (keys.Pressed(KeyboardControl.Digit9))
+        {
+            if (shift) VisitStudy(FieldStudy.Spell);
+            else VisitParty();
+            hudDirty = true;
+        }
         if (keys.Pressed(KeyboardControl.KeyL)) VisitStudy(shift ? FieldStudy.Fists : FieldStudy.Latch);
         if (keys.Pressed(KeyboardControl.KeyY)) VisitStudy(shift ? FieldStudy.FlintRifle : FieldStudy.Carbine);
         if (keys.Pressed(KeyboardControl.KeyK) && (shift || party?.Selected != FieldItem.Pistol))
@@ -1146,7 +1153,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         {
             bool porch = party.Door.Active || Vector3.Distance(player.Feet, party.Door.Approach) < 2;
             string blade = party.Bayonet.Mounted ? "MMB / Enter thrust   ·   O remove bayonet" : "MMB / Enter bash   ·   O fix bayonet";
-            string help = !party.Help ? "" : party.Selected == FieldItem.Fists
+            string help = !party.Help ? "" : party.Selected == FieldItem.Spell
+                ? $"Spell · {party.Spell.Hands}   ·   O change hands   ·   LMB / U quick   ·   MMB / Enter long   ·   Hold RMB / Q channel   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   Z / X cycle   ·   H tips"
+                : party.Selected == FieldItem.Fists
                 ? $"Fists   ·   LMB / U jab and cross   ·   MMB / Enter hook   ·   RMB / Q / G guard   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips"
                 : (party.Selected == FieldItem.Pistol || party.Reload.Active)
                 ? $"Revolver   {party.Reload.Drum.Rounds} / 6   ·   LMB / U fire   ·   RMB / Q aim   ·   G guard   ·   MMB / Enter whip   ·   K reload / cancel   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips"
