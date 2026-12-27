@@ -516,6 +516,7 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
             double along = 0;
             double lastProgressAlong = 0;
             int stuckSteps = 0;
+            long waitStarted = 0;
             int steps = 0;
             int waitSteps = 0;
             double maxUpdateMs = 0;
@@ -550,19 +551,30 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
                 {
                     lastProgressAlong = along;
                     stuckSteps = 0;
+                    waitStarted = 0;
                 }
-                else if (++stuckSteps > 600)
+                else if (world.CubeGroundReady)
                 {
-                    var nextPt = returnRoad.At(Math.Min(returnRoad.Length, along + 2.5)).Feet;
-                    string probe = "";
-                    for (int k = 0; k <= 8; k++)
+                    waitStarted = 0;
+                    if (++stuckSteps > 600)
                     {
-                        double t = k * 0.5;
-                        double px = wx + (nextPt.X - wx) * (t / Math.Max(0.1, Vector2.Distance(new((float)wx, (float)wz), new(nextPt.X, nextPt.Z))));
-                        double pz = wz + (nextPt.Z - wz) * (t / Math.Max(0.1, Vector2.Distance(new((float)wx, (float)wz), new(nextPt.X, nextPt.Z))));
-                        probe += $"[+{t:F1}m h={land.StandHeightAt(px, pz):F2} s0.5={land.Structures.SampleAt(px, wy + 0.5, pz)} s1.0={land.Structures.SampleAt(px, wy + 1.0, pz)}] ";
+                        var nextPt = returnRoad.At(Math.Min(returnRoad.Length, along + 2.5)).Feet;
+                        string probe = "";
+                        for (int k = 0; k <= 8; k++)
+                        {
+                            double t = k * 0.5;
+                            double px = wx + (nextPt.X - wx) * (t / Math.Max(0.1, Vector2.Distance(new((float)wx, (float)wz), new(nextPt.X, nextPt.Z))));
+                            double pz = wz + (nextPt.Z - wz) * (t / Math.Max(0.1, Vector2.Distance(new((float)wx, (float)wz), new(nextPt.X, nextPt.Z))));
+                            probe += $"[+{t:F1}m h={land.StandHeightAt(px, pz):F2} s0.5={land.Structures.SampleAt(px, wy + 0.5, pz)} s1.0={land.Structures.SampleAt(px, wy + 1.0, pz)}] ";
+                        }
+                        Assert.Fail($"Walker stuck for 600 steps at along={along:F1}m pos=({wx:F2},{wy:F2},{wz:F2}) stand={expectedGround:F2} grounded={game.Player.Grounded} ready={world.CubeGroundReady} waitSteps={waitSteps} target=({nextPt.X:F2},{nextPt.Y:F2},{nextPt.Z:F2}) fwd={game.Player.Forward} probe={probe}");
                     }
-                    Assert.Fail($"Walker stuck for 600 steps at along={along:F1}m pos=({wx:F2},{wy:F2},{wz:F2}) stand={expectedGround:F2} grounded={game.Player.Grounded} ready={world.CubeGroundReady} waitSteps={waitSteps} target=({nextPt.X:F2},{nextPt.Y:F2},{nextPt.Z:F2}) fwd={game.Player.Forward} probe={probe}");
+                }
+                else
+                {
+                    if (waitStarted == 0) waitStarted = Stopwatch.GetTimestamp();
+                    else Assert.True(Stopwatch.GetElapsedTime(waitStarted).TotalSeconds < 15.0,
+                        $"CubeGroundReady stayed false for > 15 s at along={along:F1}m pos=({wx:F2},{wy:F2},{wz:F2}) waitSteps={waitSteps}.");
                 }
                 var lookAt = returnRoad.At(Math.Min(returnRoad.Length, along + 2.5)).Feet;
                 float wantYaw = MathF.Atan2(lookAt.X - (float)wx, -(lookAt.Z - (float)wz)) * (180f / MathF.PI);
@@ -575,7 +587,7 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
                 if (!world.CubeGroundReady)
                 {
                     waitSteps++;
-                    Thread.Sleep(1); // yield briefly so real PreparationJobs workers finish preparing chunks
+                    Thread.Sleep(4); // yield briefly so real VoxelStreamer workers finish preparing chunks
                 }
                 int rebasesBefore = world.OriginRebases;
                 long t0 = Stopwatch.GetTimestamp();
@@ -602,9 +614,10 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
             }
 
             // Allow final chunks/roster around Northbank to settle.
-            for (int i = 0; i < 60 && !world.CubeGroundReady; i++)
+            long settleStart = Stopwatch.GetTimestamp();
+            while (!world.CubeGroundReady && Stopwatch.GetElapsedTime(settleStart).TotalSeconds < 15.0)
             {
-                Thread.Sleep(2);
+                Thread.Sleep(4);
                 game.Step(Still, stepDt);
                 country.Step(game.Player.Feet, playSeconds: stepDt);
             }

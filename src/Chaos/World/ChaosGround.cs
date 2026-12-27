@@ -25,7 +25,7 @@ internal sealed class ChaosGround(ChaosValleyLayout layout, BoxWorld boxes, Grou
     internal const double CubeCarryRadius = 16.0;
 
     /// <summary>How far around a signpost arrival point colliders must be installed before letting go of a crossing (covers the 28 m WalkGrid and waking townsfolk plus carry cushion).</summary>
-    internal const double ArrivalCarryRadius = 30.0;
+    internal const double ArrivalCarryRadius = 32.0;
 
     /// <summary>How far around the firing point colliders must be installed on the 32 m firing range (east &amp; diagonal lanes).</summary>
     internal const double RangeCarryRadius = 34.0;
