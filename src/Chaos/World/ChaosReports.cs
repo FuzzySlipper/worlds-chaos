@@ -153,7 +153,7 @@ internal sealed class ChaosReports
         double travel = schedule.ReceiptTravelSeconds > 0 ? schedule.ReceiptTravelSeconds : DefaultReceiptTravelSeconds;
         double deadlineOffset = schedule.DecisionDeadlineOffsetSeconds > 0
             ? schedule.DecisionDeadlineOffsetSeconds
-            : DefaultDeadlineOffsetFor(roadLengthMetres, DefaultReceiptTravelSeconds);
+            : DefaultDeadlineOffsetFor(roadLengthMetres, travel);
         receiptTravelSeconds = saved?.ReceiptTravelSeconds ?? (travel * pace);
         decisionDeadlineOffsetSeconds = saved?.DecisionDeadlineOffsetSeconds > 0 ? saved.DecisionDeadlineOffsetSeconds : (deadlineOffset * pace);
 

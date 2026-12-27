@@ -114,6 +114,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
     private readonly Func<int> getDays;
     private readonly Func<double, double, bool> followOrigin;
     private readonly Action<double, double> prepareOrigin;
+    private readonly Action? onVoxelsEdited;
 
     private ChaosCubeTrees? trees;
     private ChaosGrassMode grassMode = ChaosGrassMode.None;
@@ -134,7 +135,8 @@ internal sealed class ChaosVoxelCountry : IDisposable
         Action<double, double> prepareOrigin,
         Func<(long X, long Z)> readOrigin,
         bool includeTrees = true,
-        CountrySave? saved = null)
+        CountrySave? saved = null,
+        Action? onVoxelsEdited = null)
     {
         this.engine = engine;
         this.land = land;
@@ -143,6 +145,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         this.getDays = getDays;
         this.followOrigin = followOrigin;
         this.prepareOrigin = prepareOrigin;
+        this.onVoxelsEdited = onVoxelsEdited;
 
         (coastSite, coastYawDegrees) = FindScenicCoast(land);
         palette = new ChaosVoxelPalette(engine);
@@ -156,6 +159,8 @@ internal sealed class ChaosVoxelCountry : IDisposable
 
         if (saved?.Craters is { Count: > 0 } craters)
             near.ImportChunkEdits(craters);
+        if (land.HasVoxelEdits)
+            near.RecordEdits(land.SnapshotEdits());
 
         long started = Stopwatch.GetTimestamp();
         double startX = saved?.WorldX ?? land.Redgate.X;
@@ -365,9 +370,29 @@ internal sealed class ChaosVoxelCountry : IDisposable
         return local;
     }
 
+    /// <summary>Applies external 12.5 cm cube clears (e.g. from <see cref="ChaosWorld.DestroyBridge"/>) across all loaded rings.</summary>
+    internal void ApplyExternalEdits(ReadOnlySpan<(int X, int Y, int Z, ushort Slot)> edits)
+    {
+        if (disposed || edits.IsEmpty) return;
+        near.ApplyLiveEdits(edits);
+        ComputeBounds(edits, out double minX, out double maxX, out double minZ, out double maxZ);
+        mid.RebuildResidentInArea(minX, maxX, minZ, maxZ);
+        far.RebuildResidentInArea(minX, maxX, minZ, maxZ);
+    }
+
+    /// <summary>Removes external 12.5 cm cube edits (e.g. from <see cref="ChaosWorld.RestoreBridge"/>) across all loaded rings.</summary>
+    internal void ClearExternalEdits(ReadOnlySpan<(int X, int Y, int Z)> coords)
+    {
+        if (disposed || coords.IsEmpty) return;
+        near.ClearRecordedEdits(coords);
+        ComputeBounds(coords, out double minX, out double maxX, out double minZ, out double maxZ);
+        mid.RebuildResidentInArea(minX, maxX, minZ, maxZ);
+        far.RebuildResidentInArea(minX, maxX, minZ, maxZ);
+    }
+
     /// <summary>
-    /// Casts a ray into Ring 0's 12.5 cm cubes and carves a ragged, strength-weighted crater that exposes
-    /// subsurface soil and bedrock strata. Cleared cubes are recorded persistently across chunk evictions.
+    /// Casts a ray into Ring 0's 12.5 cm cubes and carves a ragged, strength-weighted crater or breach
+    /// through terrain, town walls, buildings, and river bridge decks. Cleared cubes persist across chunk evictions.
     /// </summary>
     internal ChaosBlastResult BlastCrater(Vector3 localEye, Vector3 forward, float radiusMetres = 1.6f, float power = 3.2f)
     {
@@ -403,7 +428,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
             int topY = ChaosVoxelRing.TopVoxelIndex(col.SurfaceY, pitch);
             int minSafeY = topY - (int)Math.Ceiling((NearSpec.PadUnderMetres - 0.5f) / pitch);
             int yStart = Math.Max(cy - reach, minSafeY);
-            int yEnd = Math.Min(cy + reach, topY + 2);
+            int yEnd = cy + reach;
             if (yStart > yEnd) continue;
 
             for (int vy = yStart; vy <= yEnd; vy++)
@@ -412,7 +437,25 @@ internal sealed class ChaosVoxelCountry : IDisposable
                 float jitter = 0.28f * CellNoise(vx, vy, vz);
                 if (dist + jitter > 1.0f) continue;
 
-                ChaosTerrainMaterial mat = col.MaterialAtY((vy + 0.5) * pitch, pitch);
+                if (land.IsVoxelCleared(vx, vy, vz)) continue;
+
+                double wy = (vy + 0.5) * pitch;
+                uint structSlot = land.Structures.SampleAt(wx, wy, wz);
+                if (structSlot != 0)
+                {
+                    if (ChaosVoxelPalette.Strength(structSlot) > power * (1.28f - dist)) continue;
+                    edits.Add(new VoxelEdit(VoxelEditKind.Clear, new VoxelAddress(vx, vy, vz), 0));
+                    recorded.Add((vx, vy, vz, 0));
+                    if (vy < lowestClearedY)
+                    {
+                        lowestClearedY = vy;
+                        deepest = ChaosTerrainMaterial.RoadCobble;
+                    }
+                    continue;
+                }
+
+                if (vy > topY) continue;
+                ChaosTerrainMaterial mat = col.MaterialAtY(wy, pitch);
                 if (mat == ChaosTerrainMaterial.Air || mat == ChaosTerrainMaterial.Water) continue;
                 if (ChaosVoxelPalette.Strength(mat) > power * (1.28f - dist)) continue;
 
@@ -429,10 +472,50 @@ internal sealed class ChaosVoxelCountry : IDisposable
         if (edits.Count == 0) return new ChaosBlastResult(true, 0, new Vector3((float)gx, (float)gy, (float)gz), ChaosTerrainMaterial.Air);
 
         engine.Voxel.ApplyEdits(new VoxelEditTransaction(near.Session, edits.ToArray()));
-        near.RecordEdits(recorded.ToArray());
+        var recordedArray = recorded.ToArray();
+        near.RecordEdits(recordedArray);
         engine.VoxelScenePresentation.RefreshScene(near.Presentation);
+        near.MarkPresented();
+        ComputeBounds(recordedArray, out double minX, out double maxX, out double minZ, out double maxZ);
+        mid.RebuildResidentInArea(minX, maxX, minZ, maxZ);
+        far.RebuildResidentInArea(minX, maxX, minZ, maxZ);
+        onVoxelsEdited?.Invoke();
 
         return new ChaosBlastResult(true, edits.Count, new Vector3((float)gx, (float)gy, (float)gz), deepest);
+    }
+
+    private static void ComputeBounds(ReadOnlySpan<(int X, int Y, int Z, ushort Slot)> edits, out double minX, out double maxX, out double minZ, out double maxZ)
+    {
+        int x0 = int.MaxValue, x1 = int.MinValue, z0 = int.MaxValue, z1 = int.MinValue;
+        foreach ((int x, _, int z, _) in edits)
+        {
+            if (x < x0) x0 = x;
+            if (x > x1) x1 = x;
+            if (z < z0) z0 = z;
+            if (z > z1) z1 = z;
+        }
+        double p = ChaosVoxelPitch.Medium;
+        minX = x0 * p;
+        maxX = (x1 + 1) * p;
+        minZ = z0 * p;
+        maxZ = (z1 + 1) * p;
+    }
+
+    private static void ComputeBounds(ReadOnlySpan<(int X, int Y, int Z)> coords, out double minX, out double maxX, out double minZ, out double maxZ)
+    {
+        int x0 = int.MaxValue, x1 = int.MinValue, z0 = int.MaxValue, z1 = int.MinValue;
+        foreach ((int x, _, int z) in coords)
+        {
+            if (x < x0) x0 = x;
+            if (x > x1) x1 = x;
+            if (z < z0) z0 = z;
+            if (z > z1) z1 = z;
+        }
+        double p = ChaosVoxelPitch.Medium;
+        minX = x0 * p;
+        maxX = (x1 + 1) * p;
+        minZ = z0 * p;
+        maxZ = (z1 + 1) * p;
     }
 
     internal ChaosCountryReadout Readout(Vector3 localViewer)

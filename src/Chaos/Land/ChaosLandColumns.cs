@@ -91,8 +91,8 @@ internal sealed record ChaosRoadSegment(
     bool IsBridge = false,
     int BridgeIndex = 0)
 {
-    /// <summary>Returns blend weight in [0, 1] and interpolated road deck elevation at (x, z).</summary>
-    internal (double Weight, double Elevation) Sample(double x, double z)
+    /// <summary>Returns blend weight in [0, 1], interpolated road deck elevation, and horizontal distance to centerline at (x, z).</summary>
+    internal (double Weight, double Elevation, double Distance) SampleWithDist(double x, double z)
     {
         double vx = X1 - X0, vz = Z1 - Z0;
         double lenSq = vx * vx + vz * vz;
@@ -100,10 +100,29 @@ internal sealed record ChaosRoadSegment(
         double px = X0 + vx * t, pz = Z0 + vz * t;
         double dist = Math.Sqrt((x - px) * (x - px) + (z - pz) * (z - pz));
         double y = Y0 + (Y1 - Y0) * t;
-        if (dist <= HalfWidth) return (1, y);
-        if (dist >= HalfWidth + BlendWidth || BlendWidth <= 0) return (0, y);
-        return (1 - LandNoise.Ease(HalfWidth, HalfWidth + BlendWidth, dist), y);
+        if (dist <= HalfWidth) return (1, y, dist);
+        if (dist >= HalfWidth + BlendWidth || BlendWidth <= 0) return (0, y, dist);
+        return (1 - LandNoise.Ease(HalfWidth, HalfWidth + BlendWidth, dist), y, dist);
     }
+
+    /// <summary>Returns blend weight in [0, 1] and interpolated road deck elevation at (x, z).</summary>
+    internal (double Weight, double Elevation) Sample(double x, double z)
+    {
+        (double w, double y, _) = SampleWithDist(x, z);
+        return (w, y);
+    }
+}
+
+/// <summary>Voxel material slots for town buildings and river bridges (30..36, above terrain 0..17 and trees/grass 18..29).</summary>
+internal static class ChaosStructureSlot
+{
+    internal const uint StoneMasonry = 30;
+    internal const uint PlasterWall = 31;
+    internal const uint TimberBeam = 32;
+    internal const uint BrickWall = 33;
+    internal const uint SlateRoof = 34;
+    internal const uint WoodCrate = 35;
+    internal const uint BridgeStone = 36;
 }
 
 /// <summary>One river bridge along the primary routed road.</summary>
@@ -114,7 +133,9 @@ internal sealed record ChaosBridgeCrossing(
     double DeckY,
     double RiverSurfaceY,
     double WidthMetres,
-    double DistanceAlongRoad);
+    double DistanceAlongRoad,
+    double StartAlongRoad,
+    double EndAlongRoad);
 
 /// <summary>
 /// Stratified vertical column sampled from <see cref="ChaosLand"/> at one (x, z) point.

@@ -4,6 +4,7 @@ using Rusty.Engine.Input;
 using Rusty.Engine.Testing;
 using RustyWorlds.Actors;
 using RustyWorlds.Places;
+using RustyWorlds.Walking;
 
 namespace Chaos.Tests;
 
@@ -25,8 +26,10 @@ public sealed class PlacesAndPeopleTests
             Assert.False(world.Atlas.Ask(ChaosMap.Roof, world.PlayerSpot));
             Assert.False(world.Atlas.Ask(ChaosMap.Camp, world.PlayerSpot));
 
-            // Walk into the joined Granary through its west doorway (x > 6, z = -4).
-            game.Player.Place(world.Roster.InScene(ChaosMap.Redgate, new Vector3(4.5f, 0, -4)), yawDegrees: 90, onFloor: true);
+            // Walk into the joined Granary through its doorway (local x > 6, z = -4, rotated by RedgateQuarterTurns).
+            Vector3 granaryApproach = world.Layout.RotateRedgateLocal(new Vector3(4.5f, 0, -4));
+            float intoGranaryYaw = world.Layout.RotateRedgateYaw(MathF.PI / 2) * (180f / MathF.PI);
+            game.Player.Place(world.Roster.InScene(ChaosMap.Redgate, granaryApproach), yawDegrees: intoGranaryYaw, onFloor: true);
             FpsInputFrame ahead = new(new Vector2(0, 1), false, false, false, false, false, false, Vector2.Zero, Vector2.Zero);
             for (int i = 0; i < 60; i++) game.Step(ahead, 1f / 60);
 
@@ -37,8 +40,10 @@ public sealed class PlacesAndPeopleTests
             Assert.True(world.Atlas.Ask(ChaosMap.Dark, world.PlayerSpot) >= .25f);
             Assert.Contains("Redgate Granary", world.LastNotice);
 
-            // Walk out Redgate's west gate (x < -20, z = 0) onto the open valley.
-            game.Player.Place(world.Roster.InScene(ChaosMap.Redgate, new Vector3(-18.5f, 0, 0)), yawDegrees: -90, onFloor: true);
+            // Walk out Redgate's west gate (local x < -20, z = 0, rotated) onto the open valley.
+            Vector3 gateApproach = world.Layout.RotateRedgateLocal(new Vector3(-18.5f, 0, 0));
+            float outGateYaw = world.Layout.RotateRedgateYaw(-MathF.PI / 2) * (180f / MathF.PI);
+            game.Player.Place(world.Roster.InScene(ChaosMap.Redgate, gateApproach), yawDegrees: outGateYaw, onFloor: true);
             for (int i = 0; i < 60; i++) game.Step(ahead, 1f / 60);
 
             Assert.True(world.Atlas.Within(world.PlayerSpot.Place, ChaosMap.Valley), $"Expected valley square, got {world.PlayerSpot.Place}");
@@ -62,8 +67,10 @@ public sealed class PlacesAndPeopleTests
             Assert.Equal(Presence.Away, world.Roster.PresenceOf(world.People.Hale));
             Assert.Equal(Presence.Away, world.Roster.PresenceOf(world.People.Bram));
 
-            // Stand in front of the Watchhouse door on Redgate's south square and look south at it.
-            game.Player.Place(world.Roster.InScene(ChaosMap.Redgate, new Vector3(-10, 0, 8.8f)), yawDegrees: 180, onFloor: true);
+            // Stand in front of the Watchhouse door on Redgate's square and look at it.
+            Vector3 doorInFront = world.Layout.WatchhouseDoor.At.Feet + Facing.Forward(world.Layout.WatchhouseDoor.At.Yaw) * 1.2f;
+            float lookAtDoorYaw = Facing.Yaw(-Facing.Forward(world.Layout.WatchhouseDoor.At.Yaw)) * (180f / MathF.PI);
+            game.Player.Place(world.Roster.InScene(ChaosMap.Redgate, doorInFront), yawDegrees: lookAtDoorYaw, onFloor: true);
             game.Step(Still, 1f / 60);
             world.Look(game.Player.Gaze);
             Assert.Equal("[E] Enter the Watchhouse", world.Prompt);
@@ -117,8 +124,10 @@ public sealed class PlacesAndPeopleTests
             using ChaosProduct game = new(engine);
             ChaosWorld world = game.World;
 
-            // Stand before Redgate's north road signpost and travel to Northbank.
-            game.Player.Place(world.Roster.InScene(ChaosMap.Redgate, new Vector3(0, 0, -18.5f)), yawDegrees: 0, onFloor: true);
+            // Stand before Redgate's road signpost and travel to Northbank.
+            Vector3 nbPostInFront = world.Layout.NorthbankPost.At.Feet + Facing.Forward(world.Layout.NorthbankPost.At.Yaw) * 1.3f;
+            float lookNbPostYaw = Facing.Yaw(-Facing.Forward(world.Layout.NorthbankPost.At.Yaw)) * (180f / MathF.PI);
+            game.Player.Place(world.Roster.InScene(ChaosMap.Redgate, nbPostInFront), yawDegrees: lookNbPostYaw, onFloor: true);
             game.Step(Still, 1f / 60);
             world.Look(game.Player.Gaze);
             Assert.StartsWith("[E] Travel to Northbank (", world.Prompt);
@@ -140,10 +149,11 @@ public sealed class PlacesAndPeopleTests
 
             // Walk a little inside Northbank to confirm ground collision works after rebasing.
             FpsInputFrame ahead = new(new Vector2(0, 1), false, false, false, false, false, false, Vector2.Zero, Vector2.Zero);
-            float startZ = game.Player.Feet.Z;
+            Vector3 startFeet = game.Player.Feet;
             for (int i = 0; i < 30; i++) game.Step(ahead, 1f / 60);
             Assert.True(game.Player.Grounded);
-            Assert.True(game.Player.Feet.Z < startZ - 1f, $"Expected walking north in Northbank from {startZ}, ended at {game.Player.Feet.Z}");
+            float walked = Vector2.Distance(new(startFeet.X, startFeet.Z), new(game.Player.Feet.X, game.Player.Feet.Z));
+            Assert.True(walked > 1f, $"Expected walking in Northbank > 1 m, walked {walked:F2} m");
 
             // Speak with Factor Bram.
             Vector3 bramFeet = world.Roster.StandingOf(world.People.Bram).Feet;
@@ -152,11 +162,12 @@ public sealed class PlacesAndPeopleTests
             Assert.Null(world.UseThing("bram"));
             Assert.Contains("Factor Bram", world.LastNotice);
 
-            // Return to Redgate via Northbank's south signpost.
-            Vector3 postFeet = world.Roster.InScene(ChaosMap.Northbank, ChaosMap.RedgatePost.At.Feet);
-            game.Player.Place(postFeet + new Vector3(0, 0, -1.2f), yawDegrees: 180, onFloor: true);
+            // Return to Redgate via Northbank's signpost.
+            Vector3 postInFront = world.Layout.RedgatePost.At.Feet + Facing.Forward(world.Layout.RedgatePost.At.Yaw) * 1.2f;
+            float lookRgPostYaw = Facing.Yaw(-Facing.Forward(world.Layout.RedgatePost.At.Yaw)) * (180f / MathF.PI);
+            game.Player.Place(world.Roster.InScene(ChaosMap.Northbank, postInFront), yawDegrees: lookRgPostYaw, onFloor: true);
             game.Step(Still, 1f / 60);
-            Assert.Null(world.UseThing(ChaosMap.RedgatePost.Id));
+            Assert.Null(world.UseThing(world.Layout.RedgatePost.Id));
             for (int i = 0; i < 10 && world.Crossings.HoldsWorld; i++) game.Step(Still, 1f / 60);
             game.Step(Still, 1f / 60);
 
@@ -186,9 +197,11 @@ public sealed class PlacesAndPeopleTests
                 Assert.True(Vector3.Distance(mercerStart, mercerAfter) > 2f, $"Expected Mercer to patrol, moved from {mercerStart} to {mercerAfter}");
 
                 // Travel to Northbank, rest one full day, and save through JSON.
-                game.Player.Place(world.Roster.InScene(ChaosMap.Redgate, new Vector3(0, 0, -18.5f)), yawDegrees: 0, onFloor: true);
+                Vector3 nbPostInFront = world.Layout.NorthbankPost.At.Feet + Facing.Forward(world.Layout.NorthbankPost.At.Yaw) * 1.3f;
+                float lookNbPostYaw = Facing.Yaw(-Facing.Forward(world.Layout.NorthbankPost.At.Yaw)) * (180f / MathF.PI);
+                game.Player.Place(world.Roster.InScene(ChaosMap.Redgate, nbPostInFront), yawDegrees: lookNbPostYaw, onFloor: true);
                 game.Step(Still, 1f / 60);
-                Assert.Null(world.UseThing(ChaosMap.NorthbankPost.Id));
+                Assert.Null(world.UseThing(world.Layout.NorthbankPost.Id));
                 for (int i = 0; i < 10 && world.Crossings.HoldsWorld; i++) game.Step(Still, 1f / 60);
                 world.Rest(24 * 3600);
                 Assert.Equal(1, game.Days);

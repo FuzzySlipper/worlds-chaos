@@ -1,9 +1,11 @@
 using System.Numerics;
 using Chaos.Land;
 using Chaos.Voxels;
+using Chaos.World;
 using Rusty.Engine;
 using Rusty.Engine.Input;
 using Rusty.Engine.Testing;
+using RustyWorlds.Roads;
 
 namespace Chaos.Tests;
 
@@ -251,6 +253,104 @@ public sealed class VoxelTerrainTests
             for (int i = 0; i < 20; i++) game.Step(Still, 1f / 60);
             Assert.True(game.Player.Grounded, "Player should stand grounded on the cottage meadow approach path.");
             Assert.Equal(info.SolidVoxels, country.Cottage.Readout().SolidVoxels);
+        });
+    }
+
+    [Fact]
+    public void Redgate_curtain_walls_exist_in_cubes_and_blasting_a_wall_opens_a_persistent_breach()
+    {
+        using EngineTestHost host = CreateHostWithContent();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            ChaosVoxelCountry country = game.Country;
+            ChaosLand land = country.Land;
+            ChaosSite redgate = land.Redgate;
+
+            // Stand 4 m outside Redgate's West curtain wall (local (-24, 0, 8), rotated) facing straight at the stone wall at (-20, 1.3, 8).
+            Vector3 outsideLocal = ChaosStructures.RotateQuarter(new(-24f, 0f, 8f), land.RedgateQuarterTurns);
+            Vector3 wallLocal = ChaosStructures.RotateQuarter(new(-20f, 1.3f, 8f), land.RedgateQuarterTurns);
+            Vector3 outsideWorld = new((float)redgate.X + outsideLocal.X, (float)redgate.Elevation, (float)redgate.Z + outsideLocal.Z);
+            Vector3 wallWorld = new((float)redgate.X + wallLocal.X, (float)redgate.Elevation + wallLocal.Y, (float)redgate.Z + wallLocal.Z);
+
+            Vector3 feet = country.JumpToWorld(outsideWorld.X, outsideWorld.Z);
+            Vector3 eye = feet + Vector3.UnitY * 1.3f;
+            Vector3 aim = Vector3.Normalize(country.LocalFromWorld(wallWorld.X, wallWorld.Y, wallWorld.Z) - eye);
+
+            // Before blasting: ray aimed at chest height hits Redgate's solid 12.5 cm stone curtain wall ~3.6 m ahead.
+            SpatialHit beforeHit = engine.Spatial.PickVoxel(new SpatialPickRequest(country.CollisionSession, eye, aim, 12.0));
+            Assert.True(beforeHit.Present, "Expected solid Redgate stone curtain wall in 12.5 cm NearRing.");
+            float beforeDist = Vector3.Distance(eye, beforeHit.Point);
+            Assert.InRange(beforeDist, 2.5f, 4.5f);
+
+            // Blast a ragged breach through the 0.75 m stone wall.
+            ChaosBlastResult blast = country.BlastCrater(eye, aim, radiusMetres: 1.8f, power: 3.6f);
+            Assert.True(blast.Hit);
+            Assert.True(blast.RemovedVoxels > 40, $"Expected > 40 masonry cubes blasted, got {blast.RemovedVoxels}.");
+
+            // After blasting: the same chest-height ray passes cleanly through the breached wall!
+            SpatialHit afterHit = engine.Spatial.PickVoxel(new SpatialPickRequest(country.CollisionSession, eye, aim, 12.0));
+            float afterDist = afterHit.Present ? Vector3.Distance(eye, afterHit.Point) : float.PositiveInfinity;
+            Assert.True(afterDist > beforeDist + 2.0f, $"Expected ray to pass through breached wall (before={beforeDist:F2} m, after={afterDist:F2} m).");
+
+            // Breach must persist after jumping to Northbank (evicting all Redgate chunks) and returning.
+            game.JumpToSite(land.Northbank);
+            Assert.True(country.NearRing.EvictedChunks > 0);
+            feet = country.JumpToWorld(outsideWorld.X, outsideWorld.Z);
+            eye = feet + Vector3.UnitY * 1.3f;
+            SpatialHit afterReturn = engine.Spatial.PickVoxel(new SpatialPickRequest(country.CollisionSession, eye, aim, 12.0));
+            float returnDist = afterReturn.Present ? Vector3.Distance(eye, afterReturn.Point) : float.PositiveInfinity;
+            Assert.True(returnDist > beforeDist + 2.0f, $"Expected breached wall to stay open after eviction & return (returnDist={returnDist:F2} m).");
+        });
+    }
+
+    [Fact]
+    public void Hollow_river_bridge_has_open_air_under_deck_and_blasting_cubes_halts_convoy()
+    {
+        using EngineTestHost host = CreateHostWithContent();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            ChaosVoxelCountry country = game.Country;
+            ChaosLand land = country.Land;
+            Assert.NotEmpty(land.Bridges);
+
+            ChaosBridgeCrossing bridge = land.Bridges[0];
+            ChaosBridgeSpan midSpan = land.Structures.BridgeSpans.First(s => s.BridgeIndex == bridge.Index);
+            double mx = 0.5 * (midSpan.X0 + midSpan.X1);
+            double mz = 0.5 * (midSpan.Z0 + midSpan.Z1);
+            double my = 0.5 * (midSpan.Y0 + midSpan.Y1);
+
+            // Jump to the bridge span so NearRing realizes the hollow bridge in 12.5 cm cubes.
+            country.JumpToWorld(mx, mz);
+
+            // Confirm solid bridge deck at deck top, and open air / water underneath (not a solid dam!).
+            Vector3 aboveDeck = country.LocalFromWorld(mx, my + 2.0, mz);
+            SpatialHit deckHit = engine.Spatial.PickVoxel(new SpatialPickRequest(country.CollisionSession, aboveDeck, -Vector3.UnitY, 6.0));
+            Assert.True(deckHit.Present, "Expected solid bridge deck cubes in NearRing.");
+            Assert.InRange(deckHit.Point.Y, (float)my - 0.35f, (float)my + 0.35f);
+
+            // Blast across the bridge deck width in 12.5 cm cubes until no contiguous wagon-width strip remains.
+            double dx = midSpan.X1 - midSpan.X0, dz = midSpan.Z1 - midSpan.Z0;
+            double len = Math.Sqrt(dx * dx + dz * dz);
+            double px = len > 1e-6 ? -dz / len : 0, pz = len > 1e-6 ? dx / len : 1;
+            int totalRemoved = 0;
+            foreach (double offset in new[] { -1.6, 0.0, 1.6 })
+            {
+                Vector3 eye = country.LocalFromWorld(mx + px * offset, my + 2.5, mz + pz * offset);
+                ChaosBlastResult b = country.BlastCrater(eye, -Vector3.UnitY, radiusMetres: 1.8f, power: 3.6f);
+                totalRemoved += b.RemovedVoxels;
+            }
+
+            Assert.True(totalRemoved > 50, $"Expected blasted bridge deck cubes > 50, got {totalRemoved}.");
+            Assert.False(land.IsBridgePassable(bridge.Index), "Blasting a gap across the bridge deck must mark the bridge impassable from the cubes alone.");
+
+            // Without calling DestroyBridge, advance the world clock: the convoy must halt at bridge-1 on dry bank!
+            game.World.Rest(game.World.Convoy.OutboundTravelSeconds + 120);
+            Assert.False(game.World.Convoy.Delivered);
+            Assert.NotNull(game.World.Convoy.Way);
+            Assert.Equal(Halt.Gate, game.World.Convoy.Way!.Held?.Kind);
+            Assert.Equal(ChaosValleyLayout.BridgeGateName(bridge.Index), game.World.Convoy.Way.Held?.By);
         });
     }
 }

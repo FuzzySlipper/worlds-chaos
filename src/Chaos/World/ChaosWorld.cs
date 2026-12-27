@@ -90,6 +90,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     private DaySky? townSky;
     private bool townVisualsActive;
     private Action<WorldOriginCommitReceipt>? onOriginMoved;
+    private Action<(int X, int Y, int Z, ushort Slot)[]>? onBridgeCubesCleared;
+    private Action<(int X, int Y, int Z)[]>? onBridgeCubesRestored;
     private Action<Vector3>? movePlayerOrigin;
     private Action<Vector3, float>? placePlayer;
     private bool crossing;
@@ -310,7 +312,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         if (saved is not null)
         {
             Convoy.Restore(saved.Journeys, saved.ConvoyDelivered, saved.ConvoyArrivedAt, saved.ConvoyReturning, saved.WagonAtNorthbank);
-            Spot target = Ledger.WhereaboutsOf(Player)?.Spot ?? ChaosMap.PlayerStart;
+            Spot target = Ledger.WhereaboutsOf(Player)?.Spot ?? Layout.PlayerStart;
             Crossings.Ask(new Trip("saved", target) { HoldsWorld = true });
             while (Crossings.HoldsWorld) StepCrossings();
             PrepareOrigin(target, countAsRebase: false);
@@ -323,8 +325,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             ChaosGround.Piece redgate = ground.Need(Layout.RedgatePart);
             while (!ground.GoOn(redgate)) { }
             ground.Stand(redgate, Roster);
-            PrepareOrigin(ChaosMap.PlayerStart, countAsRebase: false);
-            Roster.Send(Player, Whereabouts.At(ChaosMap.PlayerStart));
+            PrepareOrigin(Layout.PlayerStart, countAsRebase: false);
+            Roster.Send(Player, Whereabouts.At(Layout.PlayerStart));
             Roster.Belong(Layout.RedgatePart.Zero.Place, ChaosPeople.LivingFor(Layout, Layout.RedgatePart));
             Roster.Step(Clock.Now);
             ulong openingLoad = Grain.Tuning.ScheduledWagonLoad;
@@ -439,6 +441,22 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal void SetOriginMovedListener(Action<WorldOriginCommitReceipt>? listener) =>
         onOriginMoved = listener;
 
+    internal void SetBridgeCubeListeners(
+        Action<(int X, int Y, int Z, ushort Slot)[]>? onCleared,
+        Action<(int X, int Y, int Z)[]>? onRestored) =>
+        (onBridgeCubesCleared, onBridgeCubesRestored) = (onCleared, onRestored);
+
+    /// <summary>Ensures loaded ground is on Valley (leaving any Apart place like Watchhouse) before entering Country mode.</summary>
+    internal void EnsureOnValley()
+    {
+        if (ground.Here is not null && Atlas.Together(ground.Here.Part.Zero.Place, ChaosMap.Valley)) return;
+        Crossings.Ask(new Trip("return-to-valley", Layout.PlayerStart) { HoldsWorld = true });
+        while (Crossings.HoldsWorld) StepCrossings();
+        PrepareOrigin(Layout.PlayerStart, countAsRebase: false);
+        Roster.Step(Clock.Now);
+        Convoy.OnClockStop();
+    }
+
     internal void SetTownVisuals(bool active)
     {
         if (townVisualsActive == active) return;
@@ -482,7 +500,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal void PrepareOrigin(in Spot spot, bool countAsRebase = true)
     {
         Spot target = QuantizeSpot64(Atlas, spot);
-        if (ground.Here is null || !Atlas.Together(target.Place, ground.Here.Part.Zero.Place)) return;
+        if (ground.Here is null || !Atlas.Together(target.Place, ground.Here.Part.Zero.Place))
+            throw new InvalidOperationException($"Cannot rebase SceneOrigin to '{target.Place}' while loaded ground is in '{ground.Here?.Part.Zero.Place ?? "<none>"}'.");
         WorldOriginGlobalPosition want = grounds.InWorld(target);
         (long curX, long curZ) = CurrentOrigin;
         if (want.CellX == curX && want.CellZ == curZ) return;
@@ -495,14 +514,28 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal void PrepareOriginWorld(double worldX, double worldZ, bool countAsRebase = true) =>
         PrepareOrigin(new Spot(ChaosMap.Valley, new Vector3((float)worldX, 0f, (float)worldZ)), countAsRebase);
 
-    /// <summary>Collapses a river bridge so open water is exposed beneath it and wagons stop before the gap.</summary>
-    internal void DestroyBridge(int bridgeIndex) => Land.DestroyBridge(bridgeIndex);
+    /// <summary>Clears actual 12.5 cm deck cubes on a river bridge, refreshes loaded voxel rings, and drops any wagon currently on the span.</summary>
+    internal void DestroyBridge(int bridgeIndex)
+    {
+        (int X, int Y, int Z, ushort Slot)[] cleared = Land.DestroyBridge(bridgeIndex);
+        if (cleared.Length > 0) onBridgeCubesCleared?.Invoke(cleared);
+        Convoy.HandleBridgeBroken(bridgeIndex, Clock.Now);
+    }
 
-    /// <summary>Restores a collapsed river bridge and resumes any convoy halted before it.</summary>
+    /// <summary>Restores cleared deck cubes on a river bridge, refreshes loaded voxel rings, and resumes any halted convoy.</summary>
     internal void RestoreBridge(int bridgeIndex)
     {
-        Land.RestoreBridge(bridgeIndex);
+        (int X, int Y, int Z)[] restored = Land.RestoreBridge(bridgeIndex);
+        if (restored.Length > 0) onBridgeCubesRestored?.Invoke(restored);
         Convoy.NotifyBridgeRestored(bridgeIndex);
+    }
+
+    /// <summary>Called after player blasts edit 12.5 cm cubes so any bridge cut below wagon width drops an active wagon on it.</summary>
+    internal void NotifyVoxelsEdited()
+    {
+        foreach (ChaosBridgeCrossing b in Land.Bridges)
+            if (Land.IsBridgeDestroyed(b.Index))
+                Convoy.HandleBridgeBroken(b.Index, Clock.Now);
     }
 
     /// <summary>Advances the single world clock and off-screen simulation while the player is exploring the voxel country.</summary>

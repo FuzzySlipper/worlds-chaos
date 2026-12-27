@@ -5,6 +5,7 @@ using Rusty.Engine.Input;
 using Rusty.Engine.Testing;
 using RustyWorlds.Actors;
 using RustyWorlds.Handling;
+using RustyWorlds.Walking;
 
 namespace Chaos.Tests;
 
@@ -165,7 +166,9 @@ public sealed class GrainEconomyTests
 
             CrossToNorthbank(game);
             Assert.True(world.Things.TryGet(ChaosMap.GrainWagonId, out Usable wagon1));
-            game.Player.Place(wagon1.Placed.At + new Vector3(1.6f, 0, 0), yawDegrees: -90, onFloor: true);
+            Vector3 ahead1 = Facing.Forward(wagon1.Placed.Turn);
+            Vector3 beside1 = new(-ahead1.Z, 0, ahead1.X);
+            game.Player.Place(wagon1.Placed.At + beside1 * 1.8f, yawDegrees: 0, onFloor: true);
             game.Step(Still, 1f / 60);
             Assert.Equal(6ul, world.Convoy.TakeFromWagon(world.Player, 6));
 
@@ -202,8 +205,8 @@ public sealed class GrainEconomyTests
             ChaosWorld world = game.World;
 
             // Shut Redgate's West Gate before Day 0's convoy arrives.
-            Vector3 leverFeet = world.Roster.InScene(ChaosMap.Redgate, ChaosMap.WestGateLeverBox.Centre with { Y = 0 });
-            game.Player.Place(leverFeet + new Vector3(1.2f, 0, 0), yawDegrees: -90, onFloor: true);
+            Vector3 leverFeet = world.Roster.InScene(ChaosMap.Redgate, world.Layout.RotateRedgateLocal((ChaosMap.WestGateLeverBox.Centre with { Y = 0 }) + new Vector3(1.2f, 0, 0)));
+            game.Player.Place(leverFeet, yawDegrees: 0, onFloor: true);
             game.Step(Still, 1f / 60);
             Assert.Null(world.UseThing(ChaosMap.WestGateLeverId));
             Assert.True(world.Convoy.GateShut);
@@ -231,7 +234,7 @@ public sealed class GrainEconomyTests
             Assert.Contains("starving", world.LastNotice);
 
             // Open the West Gate -> stalled convoy delivers 14 sacks -> next evening rations eat 12 -> recovers to Fed!
-            game.Player.Place(leverFeet + new Vector3(1.2f, 0, 0), yawDegrees: -90, onFloor: true);
+            game.Player.Place(leverFeet, yawDegrees: 0, onFloor: true);
             game.Step(Still, 1f / 60);
             Assert.Null(world.UseThing(ChaosMap.WestGateLeverId));
             world.Rest(ChaosGrainEconomy.DaySeconds);
@@ -319,15 +322,25 @@ public sealed class GrainEconomyTests
         {
             using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
             int rebasesBefore = game.World.OriginRebases;
-            // Aim along the routed road leaving Redgate toward Northbank and walk on foot until SceneOrigin rebases.
             var road = game.World.Convoy.ReturnRoad;
-            var heading = road.At(80).Feet - road.At(0).Feet;
+            double along = 32;
+            var startSpot = road.At(along);
+            var heading = road.At(along + 16).Feet - startSpot.Feet;
             float yawDeg = MathF.Atan2(heading.X, -heading.Z) * (180f / MathF.PI);
-            game.Player.Place(game.Player.Feet, yawDeg, onFloor: true);
+            game.Player.Place(game.Country.LocalFromWorld(startSpot.Feet.X, startSpot.Feet.Y, startSpot.Feet.Z), yawDeg, onFloor: true);
 
             FpsInputFrame sprint = new(new Vector2(0, 1), true, false, false, false, false, false, Vector2.Zero, Vector2.Zero);
             for (int i = 0; i < 3600 && game.World.OriginRebases == rebasesBefore; i++)
             {
+                if (i % 15 == 0)
+                {
+                    (double wx, _, double wz) = game.Country.WorldFromLocal(game.Player.Feet);
+                    while (along + 8 < road.Length && Vector2.Distance(new((float)wx, (float)wz), new(road.At(along).Feet.X, road.At(along).Feet.Z)) < 12f)
+                        along += 8;
+                    var target = road.At(Math.Min(road.Length, along + 16)).Feet;
+                    float wantYaw = MathF.Atan2(target.X - (float)wx, -(target.Z - (float)wz)) * (180f / MathF.PI);
+                    game.Player.Place(game.Player.Feet, wantYaw, onFloor: game.Player.Grounded);
+                }
                 game.Step(sprint, 1f / 60f);
                 game.Country.Step(game.Player.Feet, playSeconds: 1f / 60f);
             }
@@ -364,17 +377,28 @@ public sealed class GrainEconomyTests
                 game.RestFor(oneWay + 60);
                 Assert.True(game.World.Convoy.Returning);
 
-                // Walk on foot along the routed road until the exact step that triggers a 64 m SceneOrigin rebase while returning.
+                // Walk on foot along the routed road outside Redgate until the exact step that triggers a 64 m SceneOrigin rebase while returning.
                 int rebasesBefore = game.World.OriginRebases;
                 var road = game.World.Convoy.ReturnRoad;
-                var heading = road.At(80).Feet - road.At(0).Feet;
+                double along = 32;
+                var startSpot = road.At(along);
+                var heading = road.At(along + 16).Feet - startSpot.Feet;
                 float yawDeg = MathF.Atan2(heading.X, -heading.Z) * (180f / MathF.PI);
-                game.Player.Place(game.Player.Feet, yawDeg, onFloor: true);
+                game.Player.Place(game.Country.LocalFromWorld(startSpot.Feet.X, startSpot.Feet.Y, startSpot.Feet.Z), yawDeg, onFloor: true);
 
                 FpsInputFrame sprint = new(new Vector2(0, 1), true, false, false, false, false, false, Vector2.Zero, Vector2.Zero);
                 bool rebasedThisStep = false;
                 for (int i = 0; i < 3600; i++)
                 {
+                    if (i % 15 == 0)
+                    {
+                        (double wx, _, double wz) = game.Country.WorldFromLocal(game.Player.Feet);
+                        while (along + 8 < road.Length && Vector2.Distance(new((float)wx, (float)wz), new(road.At(along).Feet.X, road.At(along).Feet.Z)) < 12f)
+                            along += 8;
+                        var target = road.At(Math.Min(road.Length, along + 16)).Feet;
+                        float wantYaw = MathF.Atan2(target.X - (float)wx, -(target.Z - (float)wz)) * (180f / MathF.PI);
+                        game.Player.Place(game.Player.Feet, wantYaw, onFloor: game.Player.Grounded);
+                    }
                     game.Step(sprint, 1f / 60f);
                     if (game.Country.Step(game.Player.Feet, playSeconds: 1f / 60f))
                     {
@@ -415,10 +439,10 @@ public sealed class GrainEconomyTests
     private static void CrossToNorthbank(ChaosProduct game)
     {
         ChaosWorld world = game.World;
-        Vector3 postFeet = world.Roster.InScene(ChaosMap.Redgate, ChaosMap.NorthbankPost.At.Feet);
-        game.Player.Place(postFeet + new Vector3(0, 0, 1.2f), yawDegrees: 0, onFloor: true);
+        Vector3 postFeet = world.Roster.InScene(ChaosMap.Redgate, world.Layout.NorthbankPost.At.Feet + Facing.Forward(world.Layout.NorthbankPost.At.Yaw) * 1.2f);
+        game.Player.Place(postFeet, yawDegrees: 0, onFloor: true);
         game.Step(Still, 1f / 60);
-        Assert.Null(world.UseThing(ChaosMap.NorthbankPost.Id));
+        Assert.Null(world.UseThing(world.Layout.NorthbankPost.Id));
         for (int i = 0; i < 10 && world.Crossings.HoldsWorld; i++) game.Step(Still, 1f / 60);
         game.Step(Still, 1f / 60);
         Assert.Equal(ChaosMap.Northbank, world.PlayerSpot.Place);

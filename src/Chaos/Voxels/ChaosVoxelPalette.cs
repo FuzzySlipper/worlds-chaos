@@ -360,6 +360,79 @@ internal sealed class ChaosVoxelPalette : IDisposable
             Strength = 0.15f,
             NonCollidable = true,
         },
+        [ChaosStructureSlot.StoneMasonry] = new(0x7C7972)
+        {
+            Roughness = 0.92f,
+            Tones = (0.20f, 0.16f, 0.18f),
+            Patch = new(3, 1),
+            Stretch = 32,
+            Lean = (0x969CA8, 0xEAE4D6),
+            Grime = (0x22201C, 0.68f),
+            Odd = (0x626A4A, 0.04f, 0.85f),
+            Strength = 2.0f,
+        },
+        [ChaosStructureSlot.PlasterWall] = new(0xB8A98E)
+        {
+            Roughness = 0.90f,
+            Tones = (0.14f, 0.12f, 0.16f),
+            Patch = new(4, 3),
+            Stretch = 38,
+            Lean = (0xC0B4A4, 0xFFF4DC),
+            Grime = (0x463B2C, 0.52f),
+            Strength = 1.4f,
+        },
+        [ChaosStructureSlot.TimberBeam] = new(0x5E4229)
+        {
+            Roughness = 0.92f,
+            Tones = (0.24f, 0.16f, 0.18f),
+            Patch = new(1, 5),
+            Stretch = 28,
+            Lean = (0x7A6252, 0xC6A27C),
+            Grime = (0x1B120A, 0.74f),
+            Strength = 1.2f,
+        },
+        [ChaosStructureSlot.BrickWall] = new(0x8E4E3D)
+        {
+            Roughness = 0.91f,
+            Tones = (0.22f, 0.16f, 0.18f),
+            Patch = new(3, 1),
+            Stretch = 30,
+            Lean = (0xA46864, 0xE6A488),
+            Grime = (0x2D1610, 0.66f),
+            Odd = (0x6B3C30, 0.08f, 0.6f),
+            Strength = 1.8f,
+        },
+        [ChaosStructureSlot.SlateRoof] = new(0x464F5C)
+        {
+            Roughness = 0.86f,
+            Tones = (0.18f, 0.14f, 0.18f),
+            Patch = new(2, 2),
+            Stretch = 36,
+            Lean = (0x667892, 0xB8C6D6),
+            Grime = (0x181C24, 0.64f),
+            Strength = 1.5f,
+        },
+        [ChaosStructureSlot.WoodCrate] = new(0x9C7E4C)
+        {
+            Roughness = 0.90f,
+            Tones = (0.22f, 0.14f, 0.16f),
+            Patch = new(2, 2),
+            Stretch = 24,
+            Lean = (0xB0946E, 0xF2D8A2),
+            Grime = (0x362816, 0.58f),
+            Strength = 0.9f,
+        },
+        [ChaosStructureSlot.BridgeStone] = new(0x6E6C66)
+        {
+            Roughness = 0.91f,
+            Tones = (0.22f, 0.16f, 0.20f),
+            Patch = new(3, 1),
+            Stretch = 30,
+            Lean = (0x8A92A0, 0xDED8CA),
+            Grime = (0x1E2220, 0.72f),
+            Odd = (0x4D6440, 0.06f, 0.85f),
+            Strength = 1.8f,
+        },
     };
 
     private static readonly VoxelMaterialCollision[] PlayableCollision =
@@ -447,8 +520,10 @@ internal sealed class ChaosVoxelPalette : IDisposable
         if (policies.Length > 0) engine.Voxel.ConfigureMaterialCollision(new VoxelMaterialCollisionRequest(session, policies));
     }
 
-    internal static float Strength(ChaosTerrainMaterial material) =>
-        Looks.TryGetValue((uint)material, out Look? look) ? look.Strength : 1.0f;
+    internal static float Strength(uint slot) =>
+        Looks.TryGetValue(slot, out Look? look) ? look.Strength : 1.0f;
+
+    internal static float Strength(ChaosTerrainMaterial material) => Strength((uint)material);
 
     internal VoxelSceneMaterialBinding[] CreateSwayingTreeBindings(IEngineContext engine, List<IDisposable> keeper)
     {

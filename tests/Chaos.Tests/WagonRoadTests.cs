@@ -1,10 +1,12 @@
 using System.Numerics;
+using Chaos.Land;
 using Chaos.World;
 using Rusty.Engine.Input;
 using Rusty.Engine.Testing;
 using RustyWorlds.Actors;
 using RustyWorlds.Handling;
 using RustyWorlds.Roads;
+using RustyWorlds.Walking;
 
 namespace Chaos.Tests;
 
@@ -99,9 +101,10 @@ public sealed class WagonRoadTests
                 ChaosWorld world = game.World;
 
                 // Travel immediately to Northbank while the convoy is still rolling out of the yard.
-                game.Player.Place(world.Roster.InScene(ChaosMap.Redgate, new Vector3(0, 0, -18.5f)), yawDegrees: 0, onFloor: true);
+                Vector3 nbPostInFront = world.Layout.NorthbankPost.At.Feet + Facing.Forward(world.Layout.NorthbankPost.At.Yaw) * 1.3f;
+                game.Player.Place(world.Roster.InScene(ChaosMap.Redgate, nbPostInFront), yawDegrees: 0, onFloor: true);
                 game.Step(Still, 1f / 60);
-                Assert.Null(world.UseThing(ChaosMap.NorthbankPost.Id));
+                Assert.Null(world.UseThing(world.Layout.NorthbankPost.Id));
                 for (int i = 0; i < 10 && world.Crossings.HoldsWorld; i++) game.Step(Still, 1f / 60);
                 game.Step(Still, 1f / 60);
 
@@ -139,10 +142,10 @@ public sealed class WagonRoadTests
                 Assert.Equal(6ul, world.PlayerGrain);
 
                 // Travel back to Redgate and confirm Maren's granary count matches.
-                Vector3 postFeet = world.Roster.InScene(ChaosMap.Northbank, ChaosMap.RedgatePost.At.Feet);
-                reloaded.Player.Place(postFeet + new Vector3(0, 0, -1.2f), yawDegrees: 180, onFloor: true);
+                Vector3 postFeet = world.Roster.InScene(ChaosMap.Northbank, world.Layout.RedgatePost.At.Feet + Facing.Forward(world.Layout.RedgatePost.At.Yaw) * 1.2f);
+                reloaded.Player.Place(postFeet, yawDegrees: 0, onFloor: true);
                 reloaded.Step(Still, 1f / 60);
-                Assert.Null(world.UseThing(ChaosMap.RedgatePost.Id));
+                Assert.Null(world.UseThing(world.Layout.RedgatePost.Id));
                 for (int i = 0; i < 10 && world.Crossings.HoldsWorld; i++) reloaded.Step(Still, 1f / 60);
                 reloaded.Step(Still, 1f / 60);
 
@@ -163,8 +166,8 @@ public sealed class WagonRoadTests
             ChaosWorld world = game.World;
 
             // Stand beside Redgate's West Gate lever and shut the gate.
-            Vector3 leverFeet = world.Roster.InScene(ChaosMap.Redgate, ChaosMap.WestGateLeverBox.Centre with { Y = 0 });
-            game.Player.Place(leverFeet + new Vector3(1.2f, 0, 0), yawDegrees: -90, onFloor: true);
+            Vector3 leverStand = world.Layout.RotateRedgateLocal((ChaosMap.WestGateLeverBox.Centre with { Y = 0 }) + new Vector3(1.2f, 0, 0));
+            game.Player.Place(world.Roster.InScene(ChaosMap.Redgate, leverStand), yawDegrees: 0, onFloor: true);
             game.Step(Still, 1f / 60);
             Assert.Null(world.UseThing(ChaosMap.WestGateLeverId));
             Assert.True(world.Convoy.GateShut);
@@ -301,8 +304,8 @@ public sealed class WagonRoadTests
                 Assert.Equal(1, world.Grain.ConvoysDispatched);
 
                 // Shut the West Gate via the lever.
-                Vector3 leverFeet = world.Roster.InScene(ChaosMap.Redgate, ChaosMap.WestGateLeverBox.Centre with { Y = 0 });
-                game.Player.Place(leverFeet + new Vector3(1.2f, 0, 0), yawDegrees: -90, onFloor: true);
+                Vector3 leverStand = world.Layout.RotateRedgateLocal((ChaosMap.WestGateLeverBox.Centre with { Y = 0 }) + new Vector3(1.2f, 0, 0));
+                game.Player.Place(world.Roster.InScene(ChaosMap.Redgate, leverStand), yawDegrees: 0, onFloor: true);
                 game.Step(Still, 1f / 60);
                 Assert.Null(world.UseThing(ChaosMap.WestGateLeverId));
                 Assert.True(world.Convoy.GateShut);
@@ -365,7 +368,7 @@ public sealed class WagonRoadTests
             string expectedGate = ChaosValleyLayout.BridgeGateName(firstBridge);
             world.DestroyBridge(firstBridge);
 
-            // Advance past normal arrival: wagon must stop right before the collapsed bridge gap!
+            // Advance past normal arrival: wagon must stop on the approaching DRY BANK before the collapsed bridge gap!
             world.Rest(world.Convoy.OutboundTravelSeconds + 120);
             Assert.False(world.Convoy.Delivered);
             Assert.Equal(0ul, world.Convoy.InGranary);
@@ -373,11 +376,53 @@ public sealed class WagonRoadTests
             Assert.Equal(Halt.Gate, world.Convoy.Way!.Held?.Kind);
             Assert.Equal(expectedGate, world.Convoy.Way.Held?.By);
 
-            // Restore the bridge -> convoy crosses and delivers all 14 sacks.
+            double haltAlong = world.Convoy.Way.At(world.Clock.Now);
+            var haltSpot = world.Convoy.Way.SpotAt(haltAlong);
+            ChaosColumn haltCol = world.Land.ColumnAt(haltSpot.Feet.X, haltSpot.Feet.Z);
+            Assert.True(haltCol.IsDryLand, $"Expected halted wagon leader on dry bank before bridge, got {haltCol.WaterKind} (surf={haltCol.SurfaceY:F2}, water={haltCol.WaterY:F2}).");
+            Assert.False(haltCol.IsOnBridge, "Halted wagon leader must stand on the approaching dry bank, not on the bridge span.");
+            Assert.True(world.Land.HasVoxelEdits, "DestroyBridge must clear actual 12.5 cm deck cubes rather than flipping a separate flag.");
+
+            // Restore the bridge -> cubes restored, convoy crosses and delivers all 14 sacks.
             world.RestoreBridge(firstBridge);
+            Assert.True(world.Land.IsBridgePassable(firstBridge));
             world.Rest(world.Convoy.OutboundTravelSeconds + 120);
             Assert.True(world.Convoy.Delivered);
             Assert.Equal(ChaosGoods.WagonLoad, world.Convoy.InGranary);
+            Assert.Empty(world.Warned);
+        });
+    }
+
+    [Fact]
+    public void Bridge_breaking_while_wagon_is_between_banks_drops_wagon_and_cargo_into_river()
+    {
+        using EngineTestHost host = EngineTestHost.Create();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = new(engine);
+            ChaosWorld world = game.World;
+            Assert.NotEmpty(world.Land.Bridges);
+
+            ChaosBridgeCrossing bridge = world.Land.Bridges[0];
+            // Advance until the wagon is right between the two banks of bridge #1.
+            double midTime = bridge.DistanceAlongRoad / ChaosConvoy.Speed;
+            world.Rest(midTime);
+            Assert.NotNull(world.Convoy.Way);
+            double along = world.Convoy.Way!.At(world.Clock.Now);
+            Assert.InRange(along, bridge.StartAlongRoad, bridge.EndAlongRoad);
+
+            // Collapse the bridge underneath the wagon!
+            world.DestroyBridge(bridge.Index);
+
+            Assert.Null(world.Convoy.Way);
+            Assert.False(world.Convoy.Delivered);
+            Assert.False(world.Convoy.WagonAtNorthbank);
+            Assert.Equal(0ul, world.Convoy.InGranary);
+            Assert.Equal(0ul, world.Convoy.OnWagon);
+            Assert.Contains("fell into the river", world.LastNotice);
+            var where = world.Things.WhereIs(ChaosMap.GrainWagonId);
+            Assert.NotNull(where);
+            Assert.True(where!.Value.Feet.Y <= bridge.RiverSurfaceY + 0.1f, $"Expected fallen wagon in riverbed (<= {bridge.RiverSurfaceY:F2}), got Y={where.Value.Feet.Y:F2}.");
             Assert.Empty(world.Warned);
         });
     }

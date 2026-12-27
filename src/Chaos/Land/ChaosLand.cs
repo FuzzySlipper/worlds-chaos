@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Numerics;
 using RustyWorlds.Land;
 using RustyWorlds.Roads;
@@ -33,6 +32,9 @@ internal sealed class ChaosLand
     private const double BridgeClearanceMetres = 1.0;
     internal const double BridgeDeckThicknessMetres = 0.5;
 
+    private const int MaxCachedSeeds = 4;
+    private const double WagonMinPassableStripMetres = 1.25; // 10 × 12.5 cm cubes (wagon width is 1.2 m)
+
     private sealed record CachedSeedData(
         LandFields Fields,
         LandMap Map,
@@ -43,9 +45,16 @@ internal sealed class ChaosLand
         ChaosBridgeCrossing[] Bridges,
         Dictionary<(int X, int Z), int[]> RoadGrid,
         double PrimaryRoadLength,
-        double PrimaryRoadMaxGrade);
+        double PrimaryRoadMaxGrade,
+        int RedgateQuarterTurns,
+        int NorthbankQuarterTurns,
+        double WestGateOutboundMetres,
+        double WestGateReturnMetres,
+        ChaosStructures Structures);
 
-    private static readonly ConcurrentDictionary<ulong, CachedSeedData> SeedCache = new();
+    private static readonly object SeedCacheLock = new();
+    private static readonly Dictionary<ulong, CachedSeedData> SeedCache = [];
+    private static readonly Queue<ulong> SeedCacheOrder = [];
 
     private readonly ChaosSite[] sites;
     private readonly ChaosSitePad[] pads;
@@ -53,7 +62,14 @@ internal sealed class ChaosLand
     private readonly ChaosRoadSegment[] roads;
     private readonly ChaosBridgeCrossing[] bridges;
     private readonly Dictionary<(int X, int Z), int[]> roadGrid;
-    private readonly HashSet<int> destroyedBridges = [];
+    private readonly ChaosStructures structures;
+
+    // Single source of truth for 12.5 cm voxel edits (craters, wall breaches, blasted/destroyed bridge decks).
+    private readonly object editLock = new();
+    private readonly Dictionary<(int X, int Y, int Z), ushort> voxelEdits = [];
+    private readonly Dictionary<(int Cx, int Cz), int> editColumnCounts = [];
+    private readonly Dictionary<int, bool> bridgePassableCache = [];
+    private volatile bool hasVoxelEdits;
 
     private ChaosLand(ulong seed, LandFields fields)
     {
@@ -62,8 +78,10 @@ internal sealed class ChaosLand
         Map = ChaosLandRecipe.MakeMap(fields, seed);
         sites = ChooseSites(Map, seed);
         pads = BuildSitePads(sites);
-        (primaryRoadPoints, roads, bridges, PrimaryRoadLength, PrimaryRoadMaxGrade) = BuildRoutedPrimaryRoad(Map, sites, pads, seed);
+        (primaryRoadPoints, roads, bridges, PrimaryRoadLength, PrimaryRoadMaxGrade, RedgateQuarterTurns, NorthbankQuarterTurns, WestGateOutboundMetres, WestGateReturnMetres) =
+            BuildRoutedPrimaryRoad(Map, sites, pads, seed);
         roadGrid = IndexRoadSegments(roads);
+        structures = BuildStructures(Map, sites, RedgateQuarterTurns, NorthbankQuarterTurns, roads);
     }
 
     private ChaosLand(ulong seed, CachedSeedData cached)
@@ -79,21 +97,41 @@ internal sealed class ChaosLand
         roadGrid = cached.RoadGrid;
         PrimaryRoadLength = cached.PrimaryRoadLength;
         PrimaryRoadMaxGrade = cached.PrimaryRoadMaxGrade;
+        RedgateQuarterTurns = cached.RedgateQuarterTurns;
+        NorthbankQuarterTurns = cached.NorthbankQuarterTurns;
+        WestGateOutboundMetres = cached.WestGateOutboundMetres;
+        WestGateReturnMetres = cached.WestGateReturnMetres;
+        structures = cached.Structures;
     }
 
-    /// <summary>Generates a fresh country from <paramref name="seed"/> (reusing immutable cached fields/routing per seed; mutable bridge state is per instance).</summary>
+    /// <summary>Generates a fresh country from <paramref name="seed"/> (reusing bounded cached fields/routing/structures per seed; mutable cube edits are per instance).</summary>
     internal static ChaosLand Generate(ulong seed)
     {
-        CachedSeedData cached = SeedCache.GetOrAdd(seed, s =>
+        lock (SeedCacheLock)
         {
-            LandFields f = ChaosLandRecipe.MakeFields(s);
-            LandMap m = ChaosLandRecipe.MakeMap(f, s);
-            ChaosSite[] st = ChooseSites(m, s);
-            ChaosSitePad[] pd = BuildSitePads(st);
-            (Vector3[] pts, ChaosRoadSegment[] rds, ChaosBridgeCrossing[] br, double len, double grade) = BuildRoutedPrimaryRoad(m, st, pd, s);
-            return new CachedSeedData(f, m, st, pd, pts, rds, br, IndexRoadSegments(rds), len, grade);
-        });
-        return new ChaosLand(seed, cached);
+            if (SeedCache.TryGetValue(seed, out CachedSeedData? hit))
+                return new ChaosLand(seed, hit);
+        }
+
+        LandFields f = ChaosLandRecipe.MakeFields(seed);
+        LandMap m = ChaosLandRecipe.MakeMap(f, seed);
+        ChaosSite[] st = ChooseSites(m, seed);
+        ChaosSitePad[] pd = BuildSitePads(st);
+        (Vector3[] pts, ChaosRoadSegment[] rds, ChaosBridgeCrossing[] br, double len, double grade, int redQ, int northQ, double wgOut, double wgBack) =
+            BuildRoutedPrimaryRoad(m, st, pd, seed);
+        ChaosStructures str = BuildStructures(m, st, redQ, northQ, rds);
+        CachedSeedData built = new(f, m, st, pd, pts, rds, br, IndexRoadSegments(rds), len, grade, redQ, northQ, wgOut, wgBack, str);
+
+        lock (SeedCacheLock)
+        {
+            if (SeedCache.TryGetValue(seed, out CachedSeedData? existing))
+                return new ChaosLand(seed, existing);
+            while (SeedCache.Count >= MaxCachedSeeds && SeedCacheOrder.TryDequeue(out ulong oldest))
+                SeedCache.Remove(oldest);
+            SeedCache[seed] = built;
+            SeedCacheOrder.Enqueue(seed);
+        }
+        return new ChaosLand(seed, built);
     }
 
     /// <summary>Restores the exact same country from saved <see cref="LandFields"/>.</summary>
@@ -110,21 +148,321 @@ internal sealed class ChaosLand
     internal IReadOnlyList<Vector3> PrimaryRoadPoints => primaryRoadPoints;
     internal IReadOnlyList<ChaosRoadSegment> RoadSegments => roads;
     internal IReadOnlyList<ChaosBridgeCrossing> Bridges => bridges;
+    internal ChaosStructures Structures => structures;
     internal double PrimaryRoadLength { get; }
     internal double PrimaryRoadMaxGrade { get; }
+    internal int RedgateQuarterTurns { get; }
+    internal int NorthbankQuarterTurns { get; }
+    internal double WestGateOutboundMetres { get; }
+    internal double WestGateReturnMetres { get; }
 
     internal ChaosSite Redgate => sites[0];
     internal ChaosSite Northbank => sites[1];
-    internal IReadOnlyCollection<int> DestroyedBridges => destroyedBridges;
+    internal bool HasVoxelEdits => hasVoxelEdits;
 
-    /// <summary>Marks a bridge deck collapsed so water is exposed beneath it and wagons stop before the gap.</summary>
-    internal void DestroyBridge(int bridgeIndex) => destroyedBridges.Add(bridgeIndex);
+    internal IReadOnlyList<int> DestroyedBridges
+    {
+        get
+        {
+            List<int> broken = [];
+            foreach (ChaosBridgeCrossing b in bridges)
+                if (!IsBridgePassable(b.Index)) broken.Add(b.Index);
+            return broken;
+        }
+    }
 
-    /// <summary>Restores a collapsed bridge deck.</summary>
-    internal void RestoreBridge(int bridgeIndex) => destroyedBridges.Remove(bridgeIndex);
+    /// <summary>Records 12.5 cm voxel edits (from blasts or bridge destruction) and invalidates bridge passability cache.</summary>
+    internal void SetVoxelEdits(ReadOnlySpan<(int X, int Y, int Z, ushort Slot)> edits)
+    {
+        if (edits.IsEmpty) return;
+        lock (editLock)
+        {
+            foreach ((int vx, int vy, int vz, ushort slot) in edits)
+            {
+                if (!voxelEdits.ContainsKey((vx, vy, vz)))
+                {
+                    (int cx, int cz) = (FloorDiv(vx, 32), FloorDiv(vz, 32));
+                    editColumnCounts[(cx, cz)] = editColumnCounts.TryGetValue((cx, cz), out int c) ? c + 1 : 1;
+                }
+                voxelEdits[(vx, vy, vz)] = slot;
+            }
+            hasVoxelEdits = voxelEdits.Count > 0;
+            bridgePassableCache.Clear();
+        }
+    }
 
-    /// <summary>Whether bridge <paramref name="bridgeIndex"/> has been destroyed.</summary>
-    internal bool IsBridgeDestroyed(int bridgeIndex) => bridgeIndex > 0 && destroyedBridges.Contains(bridgeIndex);
+    /// <summary>Removes 12.5 cm voxel edits (restoring original authored ground/structure cubes) and invalidates bridge passability cache.</summary>
+    internal void ClearVoxelEdits(ReadOnlySpan<(int X, int Y, int Z)> coords)
+    {
+        if (coords.IsEmpty) return;
+        lock (editLock)
+        {
+            foreach ((int vx, int vy, int vz) in coords)
+            {
+                if (!voxelEdits.Remove((vx, vy, vz))) continue;
+                (int cx, int cz) = (FloorDiv(vx, 32), FloorDiv(vz, 32));
+                if (editColumnCounts.TryGetValue((cx, cz), out int c))
+                {
+                    if (c <= 1) editColumnCounts.Remove((cx, cz));
+                    else editColumnCounts[(cx, cz)] = c - 1;
+                }
+            }
+            hasVoxelEdits = voxelEdits.Count > 0;
+            bridgePassableCache.Clear();
+        }
+    }
+
+    /// <summary>Whether 12.5 cm world voxel (vx, vy, vz) has been cleared to air by a blast or bridge collapse.</summary>
+    internal bool IsVoxelCleared(int vx, int vy, int vz)
+    {
+        if (!hasVoxelEdits) return false;
+        lock (editLock)
+            return voxelEdits.TryGetValue((vx, vy, vz), out ushort slot) && slot == 0;
+    }
+
+    /// <summary>Whether any recorded 12.5 cm voxel edits overlap the horizontal world box [minX..maxX] × [minZ..maxZ].</summary>
+    internal bool HasEditsInArea(double minX, double maxX, double minZ, double maxZ)
+    {
+        if (!hasVoxelEdits) return false;
+        int cMinX = FloorDiv((int)Math.Floor(minX / ChaosVoxelPitch.Medium), 32);
+        int cMaxX = FloorDiv((int)Math.Floor(maxX / ChaosVoxelPitch.Medium), 32);
+        int cMinZ = FloorDiv((int)Math.Floor(minZ / ChaosVoxelPitch.Medium), 32);
+        int cMaxZ = FloorDiv((int)Math.Floor(maxZ / ChaosVoxelPitch.Medium), 32);
+        lock (editLock)
+        {
+            for (int cz = cMinZ; cz <= cMaxZ; cz++)
+            for (int cx = cMinX; cx <= cMaxX; cx++)
+                if (editColumnCounts.ContainsKey((cx, cz))) return true;
+            return false;
+        }
+    }
+
+    /// <summary>Whether a coarser mid/far voxel cell centred at (wx, wy, wz) has been carved open in 12.5 cm edits.</summary>
+    internal bool IsCoarseCellCleared(double wx, double wy, double wz)
+    {
+        if (!hasVoxelEdits) return false;
+        int vx = (int)Math.Floor(wx / ChaosVoxelPitch.Medium);
+        int vy = (int)Math.Floor(wy / ChaosVoxelPitch.Medium);
+        int vz = (int)Math.Floor(wz / ChaosVoxelPitch.Medium);
+        lock (editLock)
+            return voxelEdits.TryGetValue((vx, vy, vz), out ushort slot) && slot == 0;
+    }
+
+    /// <summary>Returns a snapshot of all recorded 12.5 cm voxel edits (used to sync NearRing on country startup).</summary>
+    internal (int X, int Y, int Z, ushort Slot)[] SnapshotEdits()
+    {
+        if (!hasVoxelEdits) return [];
+        lock (editLock)
+        {
+            var result = new (int X, int Y, int Z, ushort Slot)[voxelEdits.Count];
+            int i = 0;
+            foreach (((int vx, int vy, int vz), ushort slot) in voxelEdits)
+                result[i++] = (vx, vy, vz, slot);
+            return result;
+        }
+    }
+
+    /// <summary>
+    /// One truth for bridge integrity: a bridge is passable while a contiguous intact deck strip at least
+    /// <see cref="WagonMinPassableStripMetres"/> (1.25 m = 10 small cubes) wide runs across the entire river span.
+    /// </summary>
+    internal bool IsBridgePassable(int bridgeIndex)
+    {
+        if (bridgeIndex <= 0) return true;
+        if (!hasVoxelEdits) return true;
+        lock (editLock)
+        {
+            if (bridgePassableCache.TryGetValue(bridgeIndex, out bool cached))
+                return cached;
+            bool passable = ComputeBridgePassableLocked(bridgeIndex);
+            bridgePassableCache[bridgeIndex] = passable;
+            return passable;
+        }
+    }
+
+    /// <summary>Clears actual 12.5 cm bridge deck &amp; parapet cubes across the middle of bridge <paramref name="bridgeIndex"/> and returns the cleared edits.</summary>
+    internal (int X, int Y, int Z, ushort Slot)[] DestroyBridge(int bridgeIndex)
+    {
+        List<ChaosBridgeSpan> spans = [.. structures.BridgeSpans.Where(s => s.BridgeIndex == bridgeIndex)];
+        if (spans.Count == 0) return [];
+
+        // Target a 4 m cut around the span midpoint over the deepest river water (or middle span).
+        ChaosBridgeSpan target = spans[spans.Count / 2];
+        double bestDepth = double.NegativeInfinity;
+        foreach (ChaosBridgeSpan sp in spans)
+        {
+            double mx = 0.5 * (sp.X0 + sp.X1), mz = 0.5 * (sp.Z0 + sp.Z1);
+            Ground g = Map.At(mx, mz);
+            double depth = g.InRiver ? g.RiverSurface - g.Elevation : double.NegativeInfinity;
+            if (depth > bestDepth)
+            {
+                bestDepth = depth;
+                target = sp;
+            }
+        }
+
+        double cx = 0.5 * (target.X0 + target.X1);
+        double cz = 0.5 * (target.Z0 + target.Z1);
+        double cy = 0.5 * (target.Y0 + target.Y1);
+        double pitch = ChaosVoxelPitch.Medium;
+        double cutHalfAlong = 2.0;
+        double cutReach = Math.Max(cutHalfAlong, target.HalfWidth) + 0.5;
+
+        int vx0 = (int)Math.Floor((cx - cutReach) / pitch);
+        int vx1 = (int)Math.Ceiling((cx + cutReach) / pitch);
+        int vz0 = (int)Math.Floor((cz - cutReach) / pitch);
+        int vz1 = (int)Math.Ceiling((cz + cutReach) / pitch);
+        int vy0 = (int)Math.Floor((cy - target.DeckThickness - 0.25) / pitch);
+        int vy1 = (int)Math.Ceiling((cy + target.ParapetHeight + 0.25) / pitch);
+
+        double dx = target.X1 - target.X0, dz = target.Z1 - target.Z0;
+        double len = Math.Sqrt(dx * dx + dz * dz);
+        double ux = len > 1e-6 ? dx / len : 1, uz = len > 1e-6 ? dz / len : 0;
+
+        List<(int X, int Y, int Z, ushort Slot)> cleared = [];
+        for (int vz = vz0; vz <= vz1; vz++)
+        {
+            double wz = (vz + 0.5) * pitch;
+            for (int vx = vx0; vx <= vx1; vx++)
+            {
+                double wx = (vx + 0.5) * pitch;
+                double along = Math.Abs((wx - cx) * ux + (wz - cz) * uz);
+                double across = Math.Abs(-(wx - cx) * uz + (wz - cz) * ux);
+                if (along > cutHalfAlong || across > target.HalfWidth + 0.25) continue;
+                for (int vy = vy0; vy <= vy1; vy++)
+                {
+                    double wy = (vy + 0.5) * pitch;
+                    if (structures.SampleAt(wx, wy, wz) != 0)
+                        cleared.Add((vx, vy, vz, 0));
+                }
+            }
+        }
+
+        var array = cleared.ToArray();
+        SetVoxelEdits(array);
+        return array;
+    }
+
+    /// <summary>Restores any cleared 12.5 cm deck cubes along bridge <paramref name="bridgeIndex"/> and returns the restored voxel coordinates.</summary>
+    internal (int X, int Y, int Z)[] RestoreBridge(int bridgeIndex)
+    {
+        List<ChaosBridgeSpan> spans = [.. structures.BridgeSpans.Where(s => s.BridgeIndex == bridgeIndex)];
+        if (spans.Count == 0 || !hasVoxelEdits) return [];
+
+        double minX = double.PositiveInfinity, maxX = double.NegativeInfinity;
+        double minZ = double.PositiveInfinity, maxZ = double.NegativeInfinity;
+        double minY = double.PositiveInfinity, maxY = double.NegativeInfinity;
+        foreach (ChaosBridgeSpan sp in spans)
+        {
+            double r = sp.HalfWidth + 0.5;
+            minX = Math.Min(minX, Math.Min(sp.X0, sp.X1) - r);
+            maxX = Math.Max(maxX, Math.Max(sp.X0, sp.X1) + r);
+            minZ = Math.Min(minZ, Math.Min(sp.Z0, sp.Z1) - r);
+            maxZ = Math.Max(maxZ, Math.Max(sp.Z0, sp.Z1) + r);
+            minY = Math.Min(minY, Math.Min(sp.Y0, sp.Y1) - sp.DeckThickness - 0.5);
+            maxY = Math.Max(maxY, Math.Max(sp.Y0, sp.Y1) + sp.ParapetHeight + 0.5);
+        }
+
+        double pitch = ChaosVoxelPitch.Medium;
+        int vx0 = (int)Math.Floor(minX / pitch), vx1 = (int)Math.Ceiling(maxX / pitch);
+        int vy0 = (int)Math.Floor(minY / pitch), vy1 = (int)Math.Ceiling(maxY / pitch);
+        int vz0 = (int)Math.Floor(minZ / pitch), vz1 = (int)Math.Ceiling(maxZ / pitch);
+
+        List<(int X, int Y, int Z)> toRestore = [];
+        lock (editLock)
+        {
+            foreach ((int vx, int vy, int vz) coord in voxelEdits.Keys)
+            {
+                if (coord.vx >= vx0 && coord.vx <= vx1 && coord.vy >= vy0 && coord.vy <= vy1 && coord.vz >= vz0 && coord.vz <= vz1)
+                    toRestore.Add(coord);
+            }
+        }
+        var array = toRestore.ToArray();
+        ClearVoxelEdits(array);
+        return array;
+    }
+
+    /// <summary>Whether bridge <paramref name="bridgeIndex"/> has no intact wagon-width deck strip across its span.</summary>
+    internal bool IsBridgeDestroyed(int bridgeIndex) => bridgeIndex > 0 && !IsBridgePassable(bridgeIndex);
+
+    private bool ComputeBridgePassableLocked(int bridgeIndex)
+    {
+        const double pitch = ChaosVoxelPitch.Medium;
+        const int requiredContiguous = 10; // 10 × 0.125 m = 1.25 m (>= 1.2 m wagon width)
+
+        foreach (ChaosBridgeSpan span in structures.BridgeSpans)
+        {
+            if (span.BridgeIndex != bridgeIndex) continue;
+            double dx = span.X1 - span.X0, dz = span.Z1 - span.Z0;
+            double len = Math.Sqrt(dx * dx + dz * dz);
+            if (len < 1e-3) continue;
+            double ux = dx / len, uz = dz / len;
+            double px = -uz, pz = ux;
+
+            double halfUsable = Math.Max(0.75, span.HalfWidth - span.ParapetWidth - 0.125);
+            int halfSteps = (int)Math.Floor(halfUsable / pitch);
+            int slices = Math.Max(1, (int)Math.Ceiling(len / 0.25));
+
+            for (int s = 0; s <= slices; s++)
+            {
+                double t = (double)s / slices;
+                double sx = span.X0 + dx * t;
+                double sz = span.Z0 + dz * t;
+                double deckY = span.Y0 + (span.Y1 - span.Y0) * t;
+                int vyTop = (int)Math.Floor((deckY - 0.01) / pitch);
+                int vyBot = (int)Math.Floor((deckY - span.DeckThickness + 0.01) / pitch);
+
+                int bestRun = 0, run = 0;
+                for (int u = -halfSteps; u <= halfSteps; u++)
+                {
+                    double wx = sx + px * (u * pitch);
+                    double wz = sz + pz * (u * pitch);
+                    int vx = (int)Math.Floor(wx / pitch);
+                    int vz = (int)Math.Floor(wz / pitch);
+
+                    bool cellSolid = false;
+                    for (int vy = vyBot; vy <= vyTop; vy++)
+                    {
+                        if (voxelEdits.TryGetValue((vx, vy, vz), out ushort edited))
+                        {
+                            if (edited != 0) { cellSolid = true; break; }
+                        }
+                        else if (structures.SampleAt((vx + 0.5) * pitch, (vy + 0.5) * pitch, (vz + 0.5) * pitch) != 0)
+                        {
+                            cellSolid = true;
+                            break;
+                        }
+                    }
+
+                    if (cellSolid)
+                    {
+                        run++;
+                        if (run > bestRun) bestRun = run;
+                    }
+                    else
+                    {
+                        run = 0;
+                    }
+                }
+
+                if (bestRun < requiredContiguous)
+                    return false;
+            }
+        }
+        return true;
+    }
+
+    private static ChaosStructures BuildStructures(LandMap map, ChaosSite[] sites, int redgateQ, int northbankQ, ChaosRoadSegment[] roads)
+    {
+        if (sites.Length < 2)
+            return new ChaosStructures(Vector3.Zero, 0, Vector3.Zero, 0, roads, (x, z) => map.At(x, z).Elevation);
+        Vector3 redOrigin = new((float)sites[0].X, (float)sites[0].Elevation, (float)sites[0].Z);
+        Vector3 northOrigin = new((float)sites[1].X, (float)sites[1].Elevation, (float)sites[1].Z);
+        return new ChaosStructures(redOrigin, redgateQ, northOrigin, northbankQ, roads, (x, z) => map.At(x, z).Elevation);
+    }
+
+    private static int FloorDiv(int value, int divisor) =>
+        value >= 0 ? value / divisor : (value - divisor + 1) / divisor;
 
     /// <summary>Returns the elevation somebody stands on at (x, z): intact bridge deck if present, otherwise ground surface.</summary>
     internal double StandHeightAt(double x, double z) => ColumnAt(x, z).StandY;
@@ -606,7 +944,7 @@ internal sealed class ChaosLand
             return exact.Elevation > sea + 1.5 && !exact.InLake && !exact.InRiver;
         }
 
-        // 1. Redgate: central/southern stronghold.
+        // 1. Redgate: central/southern stronghold (snapped to exact whole metres so 12.5 cm walls align with Atlas).
         finder.Choose(new PlaceRules<ChaosSite>
         {
             Most = 1,
@@ -615,7 +953,12 @@ internal sealed class ChaosLand
             Fits = IsDryAtPoint,
             Chance = .08,
             Draw = 1,
-        }, candidates, found => new ChaosSite("redgate", "Redgate", ChaosSiteKind.Stronghold, found.Node, found.X, found.Z, SnapHeight(map, found.X, found.Z), found.Good));
+        }, candidates, found =>
+        {
+            double sx = Math.Round(found.X, MidpointRounding.AwayFromZero);
+            double sz = Math.Round(found.Z, MidpointRounding.AwayFromZero);
+            return new ChaosSite("redgate", "Redgate", ChaosSiteKind.Stronghold, found.Node, sx, sz, SnapHeight(map, sx, sz), found.Good);
+        });
 
         // 2. Northbank: major trade town separated by at least 1,000 m from Redgate.
         finder.Choose(new PlaceRules<ChaosSite>
@@ -627,7 +970,12 @@ internal sealed class ChaosLand
             Apart = _ => 1000,
             Chance = .08,
             Draw = 2,
-        }, candidates, found => new ChaosSite("northbank", "Northbank", ChaosSiteKind.TradeTown, found.Node, found.X, found.Z, SnapHeight(map, found.X, found.Z), found.Good));
+        }, candidates, found =>
+        {
+            double sx = Math.Round(found.X, MidpointRounding.AwayFromZero);
+            double sz = Math.Round(found.Z, MidpointRounding.AwayFromZero);
+            return new ChaosSite("northbank", "Northbank", ChaosSiteKind.TradeTown, found.Node, sx, sz, SnapHeight(map, sx, sz), found.Good);
+        });
 
         // 3. Outposts / villages spaced at least 750 m from existing settlements.
         string[] outpostNames = ["Millford", "Stonebridge", "Ashvale", "Highwatch"];
@@ -644,7 +992,9 @@ internal sealed class ChaosLand
         }, candidates, found =>
         {
             string name = outpostNames[outpostIndex++];
-            return new ChaosSite(name.ToLowerInvariant(), name, ChaosSiteKind.Outpost, found.Node, found.X, found.Z, SnapHeight(map, found.X, found.Z), found.Good);
+            double sx = Math.Round(found.X, MidpointRounding.AwayFromZero);
+            double sz = Math.Round(found.Z, MidpointRounding.AwayFromZero);
+            return new ChaosSite(name.ToLowerInvariant(), name, ChaosSiteKind.Outpost, found.Node, sx, sz, SnapHeight(map, sx, sz), found.Good);
         });
 
         return [.. finder.Places];
@@ -661,18 +1011,27 @@ internal sealed class ChaosLand
             ChaosSite site = sites[i];
             double radius = site.Kind switch
             {
-                ChaosSiteKind.Stronghold => 28,
-                ChaosSiteKind.TradeTown => 24,
-                _ => 14,
+                ChaosSiteKind.Stronghold => 42,
+                ChaosSiteKind.TradeTown => 30,
+                _ => 16,
             };
             result[i] = new ChaosSitePad(site.Id, site.X, site.Z, radius, BlendWidth: 16, site.Elevation);
         }
         return result;
     }
 
-    private static (Vector3[] Points, ChaosRoadSegment[] Segments, ChaosBridgeCrossing[] Bridges, double Length, double MaxGrade) BuildRoutedPrimaryRoad(LandMap map, ChaosSite[] sites, ChaosSitePad[] pads, ulong seed)
+    private static (
+        Vector3[] Points,
+        ChaosRoadSegment[] Segments,
+        ChaosBridgeCrossing[] Bridges,
+        double Length,
+        double MaxGrade,
+        int RedgateQuarterTurns,
+        int NorthbankQuarterTurns,
+        double WestGateOutboundMetres,
+        double WestGateReturnMetres) BuildRoutedPrimaryRoad(LandMap map, ChaosSite[] sites, ChaosSitePad[] pads, ulong seed)
     {
-        if (sites.Length < 2) return ([], [], [], 0, 0);
+        if (sites.Length < 2) return ([], [], [], 0, 0, 0, 0, 0, 0);
         ChaosSite redgate = sites[0], northbank = sites[1];
         double sea = map.Heights.WaterLevel;
 
@@ -704,42 +1063,77 @@ internal sealed class ChaosLand
         TrailRouter router = new(ground, new TrailSettings { Trodden = 1 });
         TrailRoute? route = router.Link(from, to);
 
+        int northQ = 0, redQ = 0;
         List<(double X, double Z)> plan = [];
         if (route is not null)
         {
             (double X, double Z)[] smoothed = new TrailPaths(router.Network, seed, new TrailPathSettings { Strays = 3 }).Along(route.Nodes);
             ChaosSitePad redgatePad = pads[0], northbankPad = pads[1];
-            double northSkip = northbankPad.Radius + 2.0, redSkip = redgatePad.Radius + 2.0;
 
-            // Leave out interior pad points so the road never doubles back inside either town.
+            // Find the initial corridor direction leaving Northbank and arriving at Redgate to pick quarter-turn orientations.
             int firstOut = 0;
-            while (firstOut < smoothed.Length && Dist(smoothed[firstOut].X, smoothed[firstOut].Z, northbank.X, northbank.Z) <= northSkip)
+            while (firstOut < smoothed.Length && Dist(smoothed[firstOut].X, smoothed[firstOut].Z, northbank.X, northbank.Z) <= northbankPad.Radius + 16.0)
                 firstOut++;
             int lastOut = smoothed.Length - 1;
-            while (lastOut >= firstOut && Dist(smoothed[lastOut].X, smoothed[lastOut].Z, redgate.X, redgate.Z) <= redSkip)
+            while (lastOut >= firstOut && Dist(smoothed[lastOut].X, smoothed[lastOut].Z, redgate.X, redgate.Z) <= redgatePad.Radius + 16.0)
                 lastOut--;
 
-            AppendDistinct(plan, northbank.X, northbank.Z);
-            if (firstOut <= lastOut)
+            (double nDirX, double nDirZ) = firstOut <= lastOut
+                ? (smoothed[firstOut].X - northbank.X, smoothed[firstOut].Z - northbank.Z)
+                : (redgate.X - northbank.X, redgate.Z - northbank.Z);
+            (double rDirX, double rDirZ) = firstOut <= lastOut
+                ? (smoothed[lastOut].X - redgate.X, smoothed[lastOut].Z - redgate.Z)
+                : (northbank.X - redgate.X, northbank.Z - redgate.Z);
+
+            // Northbank's South Arch opens along local +Z (0, 0, 1); Redgate's West Gate opens along local -X (-1, 0, 0).
+            northQ = BestQuarterTurn(new(0, 0, 1), nDirX, nDirZ);
+            redQ = BestQuarterTurn(new(-1, 0, 0), rDirX, rDirZ);
+
+            (double nxExit, double nzExit) = TransformLocal(northbank, northQ, 0, 29);
+            Vector3 nFwd = ChaosStructures.RotateQuarter(new(0, 0, 1), northQ);
+            while (firstOut <= lastOut)
             {
-                // Straight exit across Northbank's pad edge toward the first outside road point.
-                (double nx, double nz) = PadEdgePoint(northbank.X, northbank.Z, smoothed[firstOut].X, smoothed[firstOut].Z, northbankPad.Radius);
-                AppendDistinct(plan, nx, nz);
-                for (int i = firstOut; i <= lastOut; i++)
-                    AppendDistinct(plan, smoothed[i].X, smoothed[i].Z);
-                // Straight approach across Redgate's pad edge from the last outside road point.
-                (double rx, double rz) = PadEdgePoint(redgate.X, redgate.Z, smoothed[lastOut].X, smoothed[lastOut].Z, redgatePad.Radius);
-                AppendDistinct(plan, rx, rz);
+                double vx = smoothed[firstOut].X - nxExit, vz = smoothed[firstOut].Z - nzExit;
+                double d = Math.Sqrt(vx * vx + vz * vz);
+                if (d < 8.0 || (vx * nFwd.X + vz * nFwd.Z) < 0.35 * d) firstOut++;
+                else break;
             }
-            AppendDistinct(plan, redgate.X, redgate.Z);
+
+            (double rxApp, double rzApp) = TransformLocal(redgate, redQ, -40, 0);
+            Vector3 rOut = ChaosStructures.RotateQuarter(new(-1, 0, 0), redQ);
+            while (lastOut >= firstOut)
+            {
+                double vx = smoothed[lastOut].X - rxApp, vz = smoothed[lastOut].Z - rzApp;
+                double d = Math.Sqrt(vx * vx + vz * vz);
+                if (d < 8.0 || (vx * rOut.X + vz * rOut.Z) < 0.35 * d) lastOut--;
+                else break;
+            }
+
+            // Leave Northbank from its depot loading yard cleanly through its 6 m South Arch to the pad edge.
+            AppendPoint(plan, TransformLocal(northbank, northQ, 0, -6));
+            AppendPoint(plan, TransformLocal(northbank, northQ, 0, 14));
+            AppendPoint(plan, (nxExit, nzExit));
+            for (int i = firstOut; i <= lastOut; i++)
+                AppendDistinct(plan, smoothed[i].X, smoothed[i].Z);
+            // Approach Redgate straight through its 6 m West Gate at local (-20, 0) to Redgate Granary's doorway at (4.5, -4).
+            AppendPoint(plan, (rxApp, rzApp));
+            AppendPoint(plan, TransformLocal(redgate, redQ, 1.5f, 0));
+            AppendPoint(plan, TransformLocal(redgate, redQ, 4.5f, -4));
         }
         else
         {
-            // Defensive fallback if an extreme seed ever fails to route on default slope limits.
-            double dx = redgate.X - northbank.X, dz = redgate.Z - northbank.Z;
+            northQ = BestQuarterTurn(new(0, 0, 1), redgate.X - northbank.X, redgate.Z - northbank.Z);
+            redQ = BestQuarterTurn(new(-1, 0, 0), northbank.X - redgate.X, northbank.Z - redgate.Z);
+            AppendPoint(plan, TransformLocal(northbank, northQ, 0, -6));
+            AppendPoint(plan, TransformLocal(northbank, northQ, 0, 14));
+            (double nxExit, double nzExit) = TransformLocal(northbank, northQ, 0, 29);
+            (double rxApp, double rzApp) = TransformLocal(redgate, redQ, -40, 0);
+            double dx = rxApp - nxExit, dz = rzApp - nzExit;
             int steps = Math.Max(4, (int)Math.Ceiling(Math.Sqrt(dx * dx + dz * dz) / 32.0));
             for (int i = 0; i <= steps; i++)
-                plan.Add((northbank.X + dx * i / steps, northbank.Z + dz * i / steps));
+                plan.Add((nxExit + dx * i / steps, nzExit + dz * i / steps));
+            AppendPoint(plan, TransformLocal(redgate, redQ, 1.5f, 0));
+            AppendPoint(plan, TransformLocal(redgate, redQ, 4.5f, -4));
         }
 
         // 2. Assign smooth, voxel-snapped deck heights and detect river bridge spans along the single polyline.
@@ -753,7 +1147,17 @@ internal sealed class ChaosLand
         {
             double px = plan[i].X, pz = plan[i].Z;
             Ground g = map.At(px, pz);
-            if (i == 0)
+            ChaosSitePad? insidePad = null;
+            foreach (ChaosSitePad pad in pads)
+                if (pad.WeightAt(px, pz) >= 0.999) { insidePad = pad; break; }
+
+            if (insidePad is not null)
+            {
+                rawY[i] = insidePad.Elevation;
+                minY[i] = insidePad.Elevation;
+                pinnedPad[i] = true;
+            }
+            else if (i == 0)
             {
                 rawY[i] = northbank.Elevation;
                 minY[i] = northbank.Elevation;
@@ -781,7 +1185,6 @@ internal sealed class ChaosLand
                     double w = pad.WeightAt(px, pz);
                     if (w <= 0) continue;
                     h += (pad.Elevation - h) * w;
-                    if (w >= 0.999) pinnedPad[i] = true;
                 }
                 rawY[i] = h;
                 minY[i] = sea + 0.5;
@@ -921,7 +1324,12 @@ internal sealed class ChaosLand
         }
         if (bridgeStart >= 0) CloseBridge(n - 1);
 
-        return (points, segments, [.. bridgeList], totalLength, maxGrade);
+        // Redgate's local (-40, 0) -> (1.5, 0) -> (4.5, -4) places West Gate leaf (-20, 0) at 26.5 m from Granary doorway:
+        // outbound halt 1 m outside leaf at (-21, 0) = totalLength - 27.5 m; return halt 1 m inside leaf at (-19, 0) = 25.5 m.
+        double westGateOut = Math.Clamp(totalLength - 27.5, 1.0, Math.Max(1.0, totalLength - 1.0));
+        double westGateBack = Math.Clamp(25.5, 1.0, Math.Max(1.0, totalLength - 1.0));
+
+        return (points, segments, [.. bridgeList], totalLength, maxGrade, redQ, northQ, westGateOut, westGateBack);
 
         void CloseBridge(int endVertex)
         {
@@ -934,24 +1342,53 @@ internal sealed class ChaosLand
                 DeckY: bridgeDeckMax,
                 RiverSurfaceY: bridgeRiverMax,
                 WidthMetres: span,
-                DistanceAlongRoad: bridgeStartDist + span * 0.5));
+                DistanceAlongRoad: bridgeStartDist + span * 0.5,
+                StartAlongRoad: bridgeStartDist,
+                EndAlongRoad: totalLength));
             bridgeStart = -1;
+        }
+
+        static int BestQuarterTurn(Vector3 localOutward, double targetDx, double targetDz)
+        {
+            int bestQ = 0;
+            double bestDot = double.NegativeInfinity;
+            for (int q = 0; q < 4; q++)
+            {
+                Vector3 dir = ChaosStructures.RotateQuarter(localOutward, q);
+                double dot = dir.X * targetDx + dir.Z * targetDz;
+                if (dot > bestDot)
+                {
+                    bestDot = dot;
+                    bestQ = q;
+                }
+            }
+            return bestQ;
+        }
+
+        static (double X, double Z) TransformLocal(ChaosSite site, int q, float lx, float lz)
+        {
+            Vector3 w = ChaosStructures.RotateQuarter(new(lx, 0, lz), q);
+            return (site.X + w.X, site.Z + w.Z);
         }
 
         static double Dist(double ax, double az, double bx, double bz) =>
             Math.Sqrt((ax - bx) * (ax - bx) + (az - bz) * (az - bz));
-
-        static (double X, double Z) PadEdgePoint(double cx, double cz, double tx, double tz, double radius)
-        {
-            double dx = tx - cx, dz = tz - cz, len = Math.Sqrt(dx * dx + dz * dz);
-            return len < 1e-6 ? (cx, cz) : (cx + dx / len * radius, cz + dz / len * radius);
-        }
 
         static bool IsInsideAnyPad(ChaosSitePad[] sitePads, double x, double z)
         {
             foreach (ChaosSitePad p in sitePads)
                 if (p.WeightAt(x, z) >= 0.999) return true;
             return false;
+        }
+
+        static void AppendPoint(List<(double X, double Z)> list, (double X, double Z) pt)
+        {
+            if (list.Count > 0)
+            {
+                (double px, double pz) = list[^1];
+                if ((pt.X - px) * (pt.X - px) + (pt.Z - pz) * (pt.Z - pz) < 0.25) return;
+            }
+            list.Add(pt);
         }
 
         static void AppendDistinct(List<(double X, double Z)> list, double x, double z)
@@ -1016,16 +1453,21 @@ internal sealed class ChaosLand
         bestWeight = 0;
         bestElevation = 0;
         bestSegment = null;
+        double bestDist = double.PositiveInfinity;
         foreach (int idx in indices)
         {
             ChaosRoadSegment seg = roads[idx];
-            (double w, double y) = seg.Sample(x, z);
+            (double w, double y, double d) = seg.SampleWithDist(x, z);
             if (w <= 0) continue;
-            if (w > bestWeight || (w == bestWeight && seg.IsBridge && bestSegment is { IsBridge: false }))
+            bool better = w > bestWeight
+                || (w == bestWeight && seg.IsBridge && bestSegment is { IsBridge: false })
+                || (w == bestWeight && (seg.IsBridge == (bestSegment?.IsBridge ?? false)) && d < bestDist);
+            if (better)
             {
                 bestWeight = w;
                 bestElevation = y;
                 bestSegment = seg;
+                bestDist = d;
             }
         }
         return bestSegment is not null;
@@ -1036,15 +1478,20 @@ internal sealed class ChaosLand
         bestWeight = 0;
         bestElevation = 0;
         bestSegment = null;
+        double bestDist = double.PositiveInfinity;
         foreach (ChaosRoadSegment seg in segments)
         {
-            (double w, double y) = seg.Sample(x, z);
+            (double w, double y, double d) = seg.SampleWithDist(x, z);
             if (w <= 0) continue;
-            if (w > bestWeight || (w == bestWeight && seg.IsBridge && bestSegment is { IsBridge: false }))
+            bool better = w > bestWeight
+                || (w == bestWeight && seg.IsBridge && bestSegment is { IsBridge: false })
+                || (w == bestWeight && (seg.IsBridge == (bestSegment?.IsBridge ?? false)) && d < bestDist);
+            if (better)
             {
                 bestWeight = w;
                 bestElevation = y;
                 bestSegment = seg;
+                bestDist = d;
             }
         }
         return bestSegment is not null;

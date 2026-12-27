@@ -161,10 +161,18 @@ internal sealed class ChaosPeople : IPostRules
         patrols =
         [
             new(Mercer,
-                [new(ChaosMap.Redgate, new(2.5f, 0, 5.5f)), new(ChaosMap.Redgate, new(-2, 0, 7.5f)), new(ChaosMap.Redgate, new(-13, 0, 5.5f))],
+                [
+                    new(ChaosMap.Redgate, layout.RotateRedgateLocal(new(2.5f, 0, 5.5f))),
+                    new(ChaosMap.Redgate, layout.RotateRedgateLocal(new(-2, 0, 7.5f))),
+                    new(ChaosMap.Redgate, layout.RotateRedgateLocal(new(-13, 0, 5.5f))),
+                ],
                 speed: 2.1f),
             new(Bram,
-                [new(ChaosMap.Northbank, new(3.5f, 0, -2)), new(ChaosMap.Northbank, new(-5, 0, -8)), new(ChaosMap.Northbank, new(-4, 0, 3))],
+                [
+                    new(ChaosMap.Northbank, layout.RotateNorthbankLocal(new(3.5f, 0, -2))),
+                    new(ChaosMap.Northbank, layout.RotateNorthbankLocal(new(-5, 0, -8))),
+                    new(ChaosMap.Northbank, layout.RotateNorthbankLocal(new(-4, 0, 3))),
+                ],
                 speed: 1.9f),
         ];
     }
@@ -285,10 +293,23 @@ internal sealed class ChaosPeople : IPostRules
         }
     }
 
-    internal static Placing[] LivingFor(ChaosValleyLayout layout, Part part) =>
-        part == layout.RedgatePart ? RedgateLiving
-        : part == layout.WatchhousePart ? WatchhouseLiving
-        : NorthbankLiving;
+    internal static Placing[] LivingFor(ChaosValleyLayout layout, Part part)
+    {
+        if (part == layout.WatchhousePart) return WatchhouseLiving;
+        if (part == layout.RedgatePart)
+        {
+            return
+            [
+                new(MercerOrigin, new(ChaosMap.Redgate, layout.RotateRedgateLocal(new(-12, 0, 5.5f)), layout.RotateRedgateYaw(MathF.PI / 2)), ChaosMap.Redgate),
+                new(MarenOrigin, new(ChaosMap.Granary, layout.RotateRedgateLocal(new(10.5f, 0, -4)), layout.RotateRedgateYaw(-MathF.PI / 2)), ChaosMap.Granary),
+            ];
+        }
+        return
+        [
+            new(BramOrigin, new(ChaosMap.Northbank, layout.RotateNorthbankLocal(new(-3, 0, 2)), layout.RotateNorthbankYaw(MathF.PI)), ChaosMap.Northbank),
+            new(OsricOrigin, new(ChaosMap.Northbank, layout.RotateNorthbankLocal(new(2.5f, 0, -4)), layout.RotateNorthbankYaw(MathF.PI / 2)), ChaosMap.Northbank),
+        ];
+    }
 
     internal static string DisplayName(string originName) => originName switch
     {
@@ -548,16 +569,18 @@ internal sealed class ChaosPeople : IPostRules
     };
 
     private Vector3 WorkplaceValley(PostSpec spec) =>
-        (spec.Settlement == ChaosMap.Northbank ? layout.NorthbankOrigin : layout.RedgateOrigin) + spec.WorkplaceValley;
+        spec.Settlement == ChaosMap.Northbank
+            ? layout.NorthbankOrigin + layout.RotateNorthbankLocal(spec.WorkplaceValley)
+            : layout.RedgateOrigin + layout.RotateRedgateLocal(spec.WorkplaceValley);
 
     private Vector3 HomeValleyPosition(ActorOrigin origin) => origin.Name switch
     {
-        "bram" => layout.NorthbankOrigin + new Vector3(-3, 0, 2),
-        "osric" => layout.NorthbankOrigin + new Vector3(2.5f, 0, -4),
-        "carter" or "escort-1" => layout.NorthbankOrigin + new Vector3(0, 0, -6),
-        "maren" => layout.RedgateOrigin + new Vector3(10.5f, 0, -4),
-        "mercer" => layout.RedgateOrigin + new Vector3(-12, 0, 5.5f),
-        "hale" => layout.RedgateOrigin + new Vector3(-10, 0, 10),
+        "bram" => layout.NorthbankOrigin + layout.RotateNorthbankLocal(new Vector3(-3, 0, 2)),
+        "osric" => layout.NorthbankOrigin + layout.RotateNorthbankLocal(new Vector3(2.5f, 0, -4)),
+        "carter" or "escort-1" => layout.NorthbankOrigin + layout.RotateNorthbankLocal(new Vector3(0, 0, -6)),
+        "maren" => layout.RedgateOrigin + layout.RotateRedgateLocal(new Vector3(10.5f, 0, -4)),
+        "mercer" => layout.RedgateOrigin + layout.RotateRedgateLocal(new Vector3(-12, 0, 5.5f)),
+        "hale" => layout.RedgateOrigin + layout.RotateRedgateLocal(new Vector3(-10, 0, 10)),
         _ => layout.RedgateOrigin,
     };
 

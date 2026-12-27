@@ -6,6 +6,7 @@ using Rusty.Engine.Testing;
 using RustyWorlds.Actors;
 using RustyWorlds.Handling;
 using RustyWorlds.Noticing;
+using RustyWorlds.Walking;
 
 namespace Chaos.Tests;
 
@@ -209,10 +210,10 @@ public sealed class PostsSuccessionTests
             ChaosWorld world = game.World;
             world.Harm.Hurt(world.People.Maren, Blow.Everything("raid"));
             // Hale lives in the Watchhouse; visit Watchhouse to kill him too.
-            Vector3 doorFeet = world.Roster.InScene(ChaosMap.Redgate, ChaosMap.WatchhouseDoor.At.Feet);
-            game.Player.Place(doorFeet + new Vector3(0, 0, -1.2f), yawDegrees: 180, onFloor: true);
+            Vector3 doorFeet = world.Roster.InScene(ChaosMap.Redgate, world.Layout.WatchhouseDoor.At.Feet + Facing.Forward(world.Layout.WatchhouseDoor.At.Yaw) * 1.2f);
+            game.Player.Place(doorFeet, yawDegrees: 0, onFloor: true);
             game.Step(Still, 1f / 60);
-            Assert.Null(world.UseThing(ChaosMap.WatchhouseDoor.Id));
+            Assert.Null(world.UseThing(world.Layout.WatchhouseDoor.Id));
             for (int i = 0; i < 10 && world.Crossings.HoldsWorld; i++) game.Step(Still, 1f / 60);
             game.Step(Still, 1f / 60);
             world.Harm.Hurt(world.People.Hale, Blow.Everything("raid"));
@@ -281,10 +282,10 @@ public sealed class PostsSuccessionTests
     private static void CrossToNorthbank(ChaosProduct game)
     {
         ChaosWorld world = game.World;
-        Vector3 postFeet = world.Roster.InScene(ChaosMap.Redgate, ChaosMap.NorthbankPost.At.Feet);
-        game.Player.Place(postFeet + new Vector3(0, 0, 1.2f), yawDegrees: 0, onFloor: true);
+        Vector3 postFeet = world.Roster.InScene(ChaosMap.Redgate, world.Layout.NorthbankPost.At.Feet + Facing.Forward(world.Layout.NorthbankPost.At.Yaw) * 1.2f);
+        game.Player.Place(postFeet, yawDegrees: 0, onFloor: true);
         game.Step(Still, 1f / 60);
-        Assert.Null(world.UseThing(ChaosMap.NorthbankPost.Id));
+        Assert.Null(world.UseThing(world.Layout.NorthbankPost.Id));
         for (int i = 0; i < 10 && world.Crossings.HoldsWorld; i++) game.Step(Still, 1f / 60);
         game.Step(Still, 1f / 60);
         Assert.Equal(ChaosMap.Northbank, world.PlayerSpot.Place);
@@ -293,10 +294,10 @@ public sealed class PostsSuccessionTests
     private static void CrossToRedgate(ChaosProduct game)
     {
         ChaosWorld world = game.World;
-        Vector3 postFeet = world.Roster.InScene(ChaosMap.Northbank, ChaosMap.RedgatePost.At.Feet);
-        game.Player.Place(postFeet + new Vector3(0, 0, -1.2f), yawDegrees: 180, onFloor: true);
+        Vector3 postFeet = world.Roster.InScene(ChaosMap.Northbank, world.Layout.RedgatePost.At.Feet + Facing.Forward(world.Layout.RedgatePost.At.Yaw) * 1.2f);
+        game.Player.Place(postFeet, yawDegrees: 0, onFloor: true);
         game.Step(Still, 1f / 60);
-        Assert.Null(world.UseThing(ChaosMap.RedgatePost.Id));
+        Assert.Null(world.UseThing(world.Layout.RedgatePost.Id));
         for (int i = 0; i < 10 && world.Crossings.HoldsWorld; i++) game.Step(Still, 1f / 60);
         game.Step(Still, 1f / 60);
         Assert.Equal(ChaosMap.Redgate, world.PlayerSpot.Place);

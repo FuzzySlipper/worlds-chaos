@@ -249,5 +249,26 @@ public sealed class LandTests
         Assert.Null(afterDestroy.BridgeDeckY);
         Assert.False(afterDestroy.CanStandDry);
         Assert.Equal(ChaosWaterKind.River, afterDestroy.WaterKind);
+        Assert.False(fresh.IsBridgePassable(firstBridge.Index));
+
+        // Road enters Redgate cleanly through its rotated West Gate archway and ends at Granary doorway without passing through any wall box.
+        foreach (ulong seed in new ulong[] { 7, 11, 23 })
+        {
+            ChaosLand land = ChaosLand.Generate(seed);
+            Road road = land.BuildPrimaryRoad("check", "valley");
+            for (double along = 0; along <= road.Length; along += 1.0)
+            {
+                var p = road.At(along).Feet;
+                // Chest height (1.2 m above road Y) must never intersect a town wall/building box!
+                uint wallSlot = land.Structures.SampleAt(p.X, p.Y + 1.2, p.Z);
+                Assert.True(wallSlot == 0 || wallSlot == ChaosStructureSlot.BridgeStone,
+                    $"Seed {seed} road at {along:F1} m ({p.X:F1},{p.Y:F1},{p.Z:F1}) hit solid structure slot {wallSlot}!");
+            }
+            // Outbound West Gate stop sits 1 m outside rotated Redgate local (-21, 0).
+            var wgSpot = road.At(land.WestGateOutboundMetres);
+            var expectedWg = ChaosStructures.RotateQuarter(new(-21, 0, 0), land.RedgateQuarterTurns);
+            Assert.Equal(land.Redgate.X + expectedWg.X, wgSpot.Feet.X, 0.35);
+            Assert.Equal(land.Redgate.Z + expectedWg.Z, wgSpot.Feet.Z, 0.35);
+        }
     }
 }

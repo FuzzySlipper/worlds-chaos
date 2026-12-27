@@ -10,6 +10,7 @@ using Rusty.Engine.Testing;
 using RustyWorlds.Actors;
 using RustyWorlds.Handling;
 using RustyWorlds.Roads;
+using RustyWorlds.Walking;
 
 namespace Chaos.Tests;
 
@@ -65,8 +66,8 @@ public sealed class SavingTests
             CrossToRedgate(game);
 
             // Shut Redgate's West Gate and advance past the normal arrival time so the convoy halts.
-            Vector3 leverFeet = world.Roster.InScene(ChaosMap.Redgate, ChaosMap.WestGateLeverBox.Centre with { Y = 0 });
-            game.Player.Place(leverFeet + new Vector3(1.2f, 0, 0), yawDegrees: -90, onFloor: true);
+            Vector3 leverFeet = world.Roster.InScene(ChaosMap.Redgate, world.Layout.RotateRedgateLocal((ChaosMap.WestGateLeverBox.Centre with { Y = 0 }) + new Vector3(1.2f, 0, 0)));
+            game.Player.Place(leverFeet, yawDegrees: 0, onFloor: true);
             game.Player.LookBy(0, -12);
             game.Step(Still, 1f / 60);
             Assert.Null(world.UseThing(ChaosMap.WestGateLeverId));
@@ -102,8 +103,8 @@ public sealed class SavingTests
                 Assert.Equal(4ul, world.Convoy.TakeFromWagon(world.Player, 4));
                 CrossToRedgate(game);
 
-                Vector3 leverFeet = world.Roster.InScene(ChaosMap.Redgate, ChaosMap.WestGateLeverBox.Centre with { Y = 0 });
-                game.Player.Place(leverFeet + new Vector3(1.2f, 0, 0), yawDegrees: -90, onFloor: true);
+                Vector3 leverFeet = world.Roster.InScene(ChaosMap.Redgate, world.Layout.RotateRedgateLocal((ChaosMap.WestGateLeverBox.Centre with { Y = 0 }) + new Vector3(1.2f, 0, 0)));
+                game.Player.Place(leverFeet, yawDegrees: 0, onFloor: true);
                 game.Player.LookBy(0, -12);
                 game.Step(Still, 1f / 60);
                 Assert.Null(world.UseThing(ChaosMap.WestGateLeverId));
@@ -350,8 +351,8 @@ public sealed class SavingTests
                 // Switch to town mode, shut West Gate, then quit.
                 game.SetMode("town");
                 Assert.Equal(ChaosMode.Town, game.Mode);
-                Vector3 leverFeet = game.World.Roster.InScene(ChaosMap.Redgate, ChaosMap.WestGateLeverBox.Centre with { Y = 0 });
-                game.Player.Place(leverFeet + new Vector3(1.2f, 0, 0), yawDegrees: -90, onFloor: true);
+                Vector3 leverFeet = game.World.Roster.InScene(ChaosMap.Redgate, game.World.Layout.RotateRedgateLocal((ChaosMap.WestGateLeverBox.Centre with { Y = 0 }) + new Vector3(1.2f, 0, 0)));
+                game.Player.Place(leverFeet, yawDegrees: 0, onFloor: true);
                 game.Step(Still, 1f / 60);
                 Assert.Null(game.World.UseThing(ChaosMap.WestGateLeverId));
                 Assert.True(game.World.Convoy.GateShut);
@@ -507,6 +508,44 @@ public sealed class SavingTests
         });
     }
 
+    [Fact]
+    public void Switching_from_watchhouse_to_country_returns_to_valley_and_rebases_cleanly()
+    {
+        using EngineTestHost host = CreateHostWithContent();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = new(engine);
+            ChaosWorld world = game.World;
+
+            // Enter the apart Watchhouse interior.
+            Vector3 doorInFront = world.Layout.WatchhouseDoor.At.Feet + Facing.Forward(world.Layout.WatchhouseDoor.At.Yaw) * 1.2f;
+            game.Player.Place(world.Roster.InScene(ChaosMap.Redgate, doorInFront), yawDegrees: 0, onFloor: true);
+            game.Step(Still, 1f / 60);
+            Assert.Null(world.UseThing(world.Layout.WatchhouseDoor.Id));
+            for (int i = 0; i < 10 && world.Crossings.HoldsWorld; i++) game.Step(Still, 1f / 60);
+            game.Step(Still, 1f / 60);
+            Assert.Equal(ChaosMap.Watchhouse, world.PlayerSpot.Place);
+
+            // Calling PrepareOrigin directly for Valley while loaded ground is apart Watchhouse must throw (never silently ignore).
+            Assert.Throws<InvalidOperationException>(() => world.PrepareOriginWorld(world.Land.Redgate.X, world.Land.Redgate.Z));
+
+            // Switching to Country mode returns loaded ground to Valley and rebases cleanly near Redgate (NOT stuck at Watchhouse's 0, -448).
+            game.SetMode("country");
+            Assert.Equal(ChaosMode.Country, game.Mode);
+            Assert.Equal(0, game.Country.OriginX % ChaosWorld.OriginQuantum);
+            Assert.Equal(0, game.Country.OriginZ % ChaosWorld.OriginQuantum);
+            Assert.True(Math.Abs(game.Country.OriginX - game.Country.Land.Redgate.X) <= 64);
+            Assert.True(Math.Abs(game.Country.OriginZ - game.Country.Land.Redgate.Z) <= 64);
+
+            // Jumping to Northbank rebases cleanly and lands grounded.
+            game.JumpToSite(game.Country.Land.Northbank);
+            Assert.True(Math.Abs(game.Country.OriginX - game.Country.Land.Northbank.X) <= 64);
+            Assert.True(Math.Abs(game.Country.OriginZ - game.Country.Land.Northbank.Z) <= 64);
+            for (int i = 0; i < 20; i++) game.Step(Still, 1f / 60);
+            Assert.True(game.Player.Grounded);
+        });
+    }
+
     private static void AdvancePlay(ChaosProduct game, double seconds)
     {
         int steps = (int)Math.Ceiling(seconds * 60);
@@ -516,9 +555,10 @@ public sealed class SavingTests
     private static void CrossToNorthbank(ChaosProduct game)
     {
         ChaosWorld world = game.World;
-        game.Player.Place(world.Roster.InScene(ChaosMap.Redgate, new Vector3(0, 0, -18.5f)), yawDegrees: 0, onFloor: true);
+        Vector3 postFeet = world.Roster.InScene(ChaosMap.Redgate, world.Layout.NorthbankPost.At.Feet + Facing.Forward(world.Layout.NorthbankPost.At.Yaw) * 1.2f);
+        game.Player.Place(postFeet, yawDegrees: 0, onFloor: true);
         game.Step(Still, 1f / 60);
-        Assert.Null(world.UseThing(ChaosMap.NorthbankPost.Id));
+        Assert.Null(world.UseThing(world.Layout.NorthbankPost.Id));
         for (int i = 0; i < 10 && world.Crossings.HoldsWorld; i++) game.Step(Still, 1f / 60);
         game.Step(Still, 1f / 60);
         Assert.Equal(ChaosMap.Northbank, world.PlayerSpot.Place);
@@ -527,10 +567,10 @@ public sealed class SavingTests
     private static void CrossToRedgate(ChaosProduct game)
     {
         ChaosWorld world = game.World;
-        Vector3 postFeet = world.Roster.InScene(ChaosMap.Northbank, ChaosMap.RedgatePost.At.Feet);
-        game.Player.Place(postFeet + new Vector3(0, 0, -1.2f), yawDegrees: 180, onFloor: true);
+        Vector3 postFeet = world.Roster.InScene(ChaosMap.Northbank, world.Layout.RedgatePost.At.Feet + Facing.Forward(world.Layout.RedgatePost.At.Yaw) * 1.2f);
+        game.Player.Place(postFeet, yawDegrees: 0, onFloor: true);
         game.Step(Still, 1f / 60);
-        Assert.Null(world.UseThing(ChaosMap.RedgatePost.Id));
+        Assert.Null(world.UseThing(world.Layout.RedgatePost.Id));
         for (int i = 0; i < 10 && world.Crossings.HoldsWorld; i++) game.Step(Still, 1f / 60);
         game.Step(Still, 1f / 60);
         Assert.Equal(ChaosMap.Redgate, world.PlayerSpot.Place);

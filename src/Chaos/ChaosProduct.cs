@@ -838,7 +838,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             engine.Graphics.PublishSnapshot([]);
         }
         world.SetOriginMovedListener(null);
+        world.SetBridgeCubeListeners(null, null);
         world.BindPlayer(null, null);
+        world.EnsureOnValley();
 
         country = new ChaosVoxelCountry(
             engine,
@@ -850,7 +852,11 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             (x, z) => world.PrepareOriginWorld(x, z, countAsRebase: country is not null),
             () => world.CurrentOrigin,
             includeTrees,
-            saved);
+            saved,
+            onVoxelsEdited: world.NotifyVoxelsEdited);
+        world.SetBridgeCubeListeners(
+            edits => country?.ApplyExternalEdits(edits),
+            coords => country?.ClearExternalEdits(coords));
         player = new PlayerBody(engine, country.CollisionSession, tuning, input, ChaosVoxelCountry.DrawDistanceMetres);
 
         if (saved is not null)
@@ -922,6 +928,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
     private void DisposeCountryView()
     {
+        world?.SetBridgeCubeListeners(null, null);
         LeaveParty();
         player?.Dispose();
         player = null!;

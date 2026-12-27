@@ -254,6 +254,7 @@ internal sealed class ChaosVoxelRing : IDisposable
     internal void RecordEdits(ReadOnlySpan<(int X, int Y, int Z, ushort Slot)> edits)
     {
         if (edits.IsEmpty) return;
+        if (spec.VoxelSize <= 0.13f) land.SetVoxelEdits(edits);
         lock (editLock)
         {
             foreach ((int vx, int vy, int vz, ushort slot) in edits)
@@ -274,6 +275,87 @@ internal sealed class ChaosVoxelRing : IDisposable
                     columnEditYBounds[col] = (cy, cy);
             }
         }
+    }
+
+    /// <summary>Records external 12.5 cm edits (e.g. bridge destruction) and immediately updates any resident chunks.</summary>
+    internal void ApplyLiveEdits(ReadOnlySpan<(int X, int Y, int Z, ushort Slot)> edits)
+    {
+        if (edits.IsEmpty) return;
+        RecordEdits(edits);
+        List<VoxelEdit> live = [];
+        foreach ((int vx, int vy, int vz, ushort slot) in edits)
+        {
+            ColumnKey col = new(FloorDiv(vx, ChunkEdge), FloorDiv(vz, ChunkEdge));
+            int cy = FloorDiv(vy, ChunkEdge);
+            if (!resident.TryGetValue(col, out (int low, int high) range) || cy < range.low || cy > range.high) continue;
+            live.Add(slot == 0
+                ? new VoxelEdit(VoxelEditKind.Clear, new VoxelAddress(vx, vy, vz), 0)
+                : new VoxelEdit(VoxelEditKind.Set, new VoxelAddress(vx, vy, vz), slot));
+        }
+        if (live.Count > 0)
+        {
+            engine.Voxel.ApplyEdits(new VoxelEditTransaction(session, live.ToArray()));
+            engine.VoxelScenePresentation.RefreshScene(presentation);
+            MarkPresented();
+        }
+    }
+
+    /// <summary>Removes recorded edits (e.g. restoring a bridge) and synchronously rebuilds any resident affected columns.</summary>
+    internal void ClearRecordedEdits(ReadOnlySpan<(int X, int Y, int Z)> coords)
+    {
+        if (coords.IsEmpty) return;
+        if (spec.VoxelSize <= 0.13f) land.ClearVoxelEdits(coords);
+        HashSet<ColumnKey> dirtyCols = [];
+        lock (editLock)
+        {
+            foreach ((int vx, int vy, int vz) in coords)
+            {
+                int cx = FloorDiv(vx, ChunkEdge);
+                int cy = FloorDiv(vy, ChunkEdge);
+                int cz = FloorDiv(vz, ChunkEdge);
+                (int X, int Y, int Z) chunkKey = (cx, cy, cz);
+                if (chunkEdits.TryGetValue(chunkKey, out Dictionary<(int, int, int), ushort>? cells))
+                {
+                    cells.Remove((vx - cx * ChunkEdge, vy - cy * ChunkEdge, vz - cz * ChunkEdge));
+                    packedChunkCache.Remove(chunkKey);
+                    if (cells.Count == 0) chunkEdits.Remove(chunkKey);
+                }
+                dirtyCols.Add(new ColumnKey(cx, cz));
+            }
+        }
+        RebuildResidentColumns(dirtyCols);
+    }
+
+    /// <summary>Rebuilds any currently resident columns overlapping the world area [minX..maxX] × [minZ..maxZ] (used for mid/far sync after bridge changes).</summary>
+    internal void RebuildResidentInArea(double minX, double maxX, double minZ, double maxZ)
+    {
+        int cMinX = (int)Math.Floor(minX / chunkMetres);
+        int cMaxX = (int)Math.Floor(maxX / chunkMetres);
+        int cMinZ = (int)Math.Floor(minZ / chunkMetres);
+        int cMaxZ = (int)Math.Floor(maxZ / chunkMetres);
+        HashSet<ColumnKey> dirty = [];
+        for (int cz = cMinZ; cz <= cMaxZ; cz++)
+        for (int cx = cMinX; cx <= cMaxX; cx++)
+        {
+            ColumnKey k = new(cx, cz);
+            if (resident.ContainsKey(k)) dirty.Add(k);
+        }
+        RebuildResidentColumns(dirty);
+    }
+
+    private void RebuildResidentColumns(HashSet<ColumnKey> cols)
+    {
+        List<ColumnKey> toRebuild = [];
+        foreach (ColumnKey col in cols)
+            if (resident.ContainsKey(col)) toRebuild.Add(col);
+        if (toRebuild.Count == 0) return;
+
+        PreparedColumn[] prepared = new PreparedColumn[toRebuild.Count];
+        Parallel.For(0, toRebuild.Count, i => prepared[i] = PrepareColumn(toRebuild[i]));
+        Apply([], toRebuild, deferred: false);
+        ApplyBatched(prepared, [], deferred: false);
+        engine.VoxelScenePresentation.RefreshScene(presentation);
+        MarkPresented();
     }
 
     internal int RecordedEditCount
@@ -324,6 +406,7 @@ internal sealed class ChaosVoxelRing : IDisposable
     internal void ImportChunkEdits(IReadOnlyList<ChunkEditsSave>? chunks)
     {
         if (chunks is null || chunks.Count == 0) return;
+        List<(int X, int Y, int Z, ushort Slot)>? landSync = spec.VoxelSize <= 0.13f ? [] : null;
         lock (editLock)
         {
             foreach (ChunkEditsSave chunk in chunks)
@@ -345,6 +428,7 @@ internal sealed class ChaosVoxelRing : IDisposable
                     int ly = (local >> 5) & 31;
                     int lz = (local >> 10) & 31;
                     cells[(lx, ly, lz)] = slot;
+                    landSync?.Add((chunk.X * ChunkEdge + lx, chunk.Y * ChunkEdge + ly, chunk.Z * ChunkEdge + lz, slot));
                 }
 
                 packedChunkCache[key] = [.. packed];
@@ -355,6 +439,7 @@ internal sealed class ChaosVoxelRing : IDisposable
                     columnEditYBounds[col] = (chunk.Y, chunk.Y);
             }
         }
+        if (landSync is { Count: > 0 }) land.SetVoxelEdits(landSync.ToArray());
     }
 
     internal ChaosVoxelRingStats ReadStats()
@@ -539,31 +624,31 @@ internal sealed class ChaosVoxelRing : IDisposable
 
                 ref readonly ChaosColumn c00 = ref sampled[sz * sampleCount + sx];
                 double surfaceY;
-                if (stride == 1 || (c00.IsOnSitePad && !c00.IsOnRoad) || c00.BridgeDeckY is not null)
+                if (stride == 1 || (c00.IsOnSitePad && !c00.IsOnRoad))
                 {
-                    surfaceY = c00.StandY;
+                    surfaceY = c00.SurfaceY;
                 }
                 else
                 {
-                    double h00 = c00.StandY;
-                    double h10 = sampled[sz * sampleCount + sx1].StandY;
-                    double h01 = sampled[sz1 * sampleCount + sx].StandY;
-                    double h11 = sampled[sz1 * sampleCount + sx1].StandY;
+                    double h00 = c00.SurfaceY;
+                    double h10 = sampled[sz * sampleCount + sx1].SurfaceY;
+                    double h01 = sampled[sz1 * sampleCount + sx].SurfaceY;
+                    double h11 = sampled[sz1 * sampleCount + sx1].SurfaceY;
                     double hx0 = h00 + (h10 - h00) * fx;
                     double hx1 = h01 + (h11 - h01) * fx;
                     surfaceY = hx0 + (hx1 - hx0) * fz;
                 }
 
                 int topY = TopVoxelIndex(surfaceY + spec.YBiasMetres, voxelSize);
-                // Real 3D engine.Ocean renders open sea waves at SeaLevel; keep voxel water only for inland rivers & lakes.
-                int waterY = (c00.IsUnderWater && c00.BridgeDeckY is null && c00.WaterKind != ChaosWaterKind.Sea)
+                // Real 3D engine.Ocean renders open sea waves at SeaLevel; keep voxel water for all inland rivers & lakes (including underneath hollow bridges).
+                int waterY = (c00.IsUnderWater && c00.WaterKind != ChaosWaterKind.Sea)
                     ? TopVoxelIndex(c00.WaterY + spec.YBiasMetres, voxelSize)
                     : int.MinValue;
 
                 int idx = row + lx;
                 topVoxels[idx] = topY;
                 waterVoxels[idx] = waterY;
-                topMat[idx] = (byte)(c00.BridgeDeckY is not null ? ChaosTerrainMaterial.RoadCobble : c00.TopMaterial);
+                topMat[idx] = (byte)c00.TopMaterial;
                 subMat[idx] = (byte)c00.SubsurfaceMaterial;
                 bedMat[idx] = (byte)c00.BedrockMaterial;
                 crustVoxels[idx] = Math.Max(1, (int)Math.Ceiling(Math.Max(voxelSize, 0.25) / voxelSize));
@@ -591,6 +676,25 @@ internal sealed class ChaosVoxelRing : IDisposable
         int floorVoxel = Math.Min(minSurfaceVoxel - padUnder, minHaloVoxel - 2);
         int lowChunkY = FloorDiv(floorVoxel, ChunkEdge);
         int highChunkY = FloorDiv(maxTopVoxel, ChunkEdge);
+
+        // Collect overlapping town buildings and hollow bridges for ALL THREE rings (12.5 cm, 50 cm, 2 m).
+        double chunkMinX = col.X * chunkMetres;
+        double chunkMaxX = chunkMinX + chunkMetres;
+        double chunkMinZ = col.Z * chunkMetres;
+        double chunkMaxZ = chunkMinZ + chunkMetres;
+        bool hasStructures = land.Structures.CollectForColumn(
+            chunkMinX, chunkMaxX, chunkMinZ, chunkMaxZ,
+            out List<ChaosStructureBox>? colBoxes,
+            out List<ChaosBridgeSpan>? colSpans,
+            out double structMinY,
+            out double structMaxY);
+        if (hasStructures)
+        {
+            int sMinVy = ChaosVoxelPitch.ToVoxelY(structMinY + spec.YBiasMetres, voxelSize) - 1;
+            int sMaxVy = ChaosVoxelPitch.ToVoxelY(structMaxY + spec.YBiasMetres, voxelSize) + 1;
+            lowChunkY = Math.Min(lowChunkY, FloorDiv(sMinVy, ChunkEdge));
+            highChunkY = Math.Max(highChunkY, FloorDiv(sMaxVy, ChunkEdge));
+        }
 
         // Expand vertical range if any persistent edits exist in this column.
         lock (editLock)
@@ -664,14 +768,54 @@ internal sealed class ChaosVoxelRing : IDisposable
                     }
                 }
             }
+        }
 
-            // Replay any persistent player edits in this chunk.
+        // Stamp town walls, buildings, and hollow bridges AFTER ground/water and BEFORE blasted craters/breaches.
+        if (hasStructures)
+        {
+            ChaosStructures.StampColumn(
+                colBoxes, colSpans,
+                col.X, col.Z, lowChunkY, highChunkY,
+                ChunkEdge, voxelSize, spec.YBiasMetres, materials);
+        }
+
+        // Replay persistent craters, wall breaches, and bridge cuts.
+        if (spec.VoxelSize <= 0.13f)
+        {
             lock (editLock)
             {
-                if (chunkEdits.TryGetValue((col.X, cy, col.Z), out Dictionary<(int X, int Y, int Z), ushort>? edits))
+                for (int cy = lowChunkY; cy <= highChunkY; cy++)
                 {
+                    if (!chunkEdits.TryGetValue((col.X, cy, col.Z), out Dictionary<(int X, int Y, int Z), ushort>? edits)) continue;
+                    int chunkOffset = (cy - lowChunkY) * ChunkVolume;
                     foreach (((int ex, int ey, int ez), ushort slot) in edits)
                         materials[chunkOffset + (ez * ChunkEdge + ey) * ChunkEdge + ex] = slot;
+                }
+            }
+        }
+        else if (hasStructures && land.HasEditsInArea(chunkMinX, chunkMaxX, chunkMinZ, chunkMaxZ))
+        {
+            // Keep coarser mid/far rings in sync with breached walls and collapsed bridge spans.
+            for (int cy = lowChunkY; cy <= highChunkY; cy++)
+            {
+                int chunkOffset = (cy - lowChunkY) * ChunkVolume;
+                int chunkBaseY = cy * ChunkEdge;
+                for (int lz = 0; lz < ChunkEdge; lz++)
+                {
+                    double wz = chunkMinZ + (lz + 0.5) * voxelSize;
+                    int zBase = chunkOffset + lz * ChunkEdge * ChunkEdge;
+                    for (int ly = 0; ly < ChunkEdge; ly++)
+                    {
+                        double wy = (chunkBaseY + ly + 0.5) * voxelSize - spec.YBiasMetres;
+                        int yBase = zBase + ly * ChunkEdge;
+                        for (int lx = 0; lx < ChunkEdge; lx++)
+                        {
+                            if (materials[yBase + lx] == 0) continue;
+                            double wx = chunkMinX + (lx + 0.5) * voxelSize;
+                            if (land.IsCoarseCellCleared(wx, wy, wz))
+                                materials[yBase + lx] = 0;
+                        }
+                    }
                 }
             }
         }

@@ -1,12 +1,15 @@
 using System.Numerics;
 using System.Text;
+using Chaos.Land;
 using Chaos.Saving;
+using Chaos.Voxels;
 using Chaos.World;
 using Rusty.Engine.Input;
 using Rusty.Engine.Testing;
 using RustyWorlds.Actors;
 using RustyWorlds.Handling;
 using RustyWorlds.Noticing;
+using RustyWorlds.Walking;
 
 namespace Chaos.Tests;
 
@@ -93,8 +96,14 @@ public sealed class BramKnowledgeTests
         using EngineTestHost host = EngineTestHost.Create();
         host.Call(engine =>
         {
-            // Delay receipt travel to 600 s so it reaches Northbank AFTER Bram's road-derived deadline.
-            BramSchedule delayed = new(ReceiptTravelSeconds: 600);
+            // First verify that leaving DecisionDeadlineOffsetSeconds=0 incorporates custom ReceiptTravelSeconds (Step 2 mend).
+            double seed7RoadLen = ChaosLand.Generate(ChaosVoxelCountry.DefaultSeed).PrimaryRoadLength;
+            double normalDeadline = ChaosReports.DefaultDeadlineOffsetFor(seed7RoadLen, ChaosReports.DefaultReceiptTravelSeconds);
+            double slowDeadline = ChaosReports.DefaultDeadlineOffsetFor(seed7RoadLen, 600);
+            Assert.True(slowDeadline >= normalDeadline + 299);
+
+            // Delay receipt travel to 600 s while keeping Bram's normal decision deadline so the receipt arrives AFTER deadline.
+            BramSchedule delayed = new(ReceiptTravelSeconds: 600, DecisionDeadlineOffsetSeconds: normalDeadline);
             using ChaosProduct game = new(engine, bramSchedule: delayed);
             ChaosWorld world = game.World;
 
@@ -275,10 +284,10 @@ public sealed class BramKnowledgeTests
     private static void CrossToNorthbank(ChaosProduct game)
     {
         ChaosWorld world = game.World;
-        Vector3 postFeet = world.Roster.InScene(ChaosMap.Redgate, ChaosMap.NorthbankPost.At.Feet);
-        game.Player.Place(postFeet + new Vector3(0, 0, 1.2f), yawDegrees: 0, onFloor: true);
+        Vector3 postFeet = world.Roster.InScene(ChaosMap.Redgate, world.Layout.NorthbankPost.At.Feet + Facing.Forward(world.Layout.NorthbankPost.At.Yaw) * 1.2f);
+        game.Player.Place(postFeet, yawDegrees: 0, onFloor: true);
         game.Step(Still, 1f / 60);
-        Assert.Null(world.UseThing(ChaosMap.NorthbankPost.Id));
+        Assert.Null(world.UseThing(world.Layout.NorthbankPost.Id));
         for (int i = 0; i < 10 && world.Crossings.HoldsWorld; i++) game.Step(Still, 1f / 60);
         game.Step(Still, 1f / 60);
         Assert.Equal(ChaosMap.Northbank, world.PlayerSpot.Place);
@@ -287,10 +296,10 @@ public sealed class BramKnowledgeTests
     private static void CrossToRedgate(ChaosProduct game)
     {
         ChaosWorld world = game.World;
-        Vector3 postFeet = world.Roster.InScene(ChaosMap.Northbank, ChaosMap.RedgatePost.At.Feet);
-        game.Player.Place(postFeet + new Vector3(0, 0, -1.2f), yawDegrees: 180, onFloor: true);
+        Vector3 postFeet = world.Roster.InScene(ChaosMap.Northbank, world.Layout.RedgatePost.At.Feet + Facing.Forward(world.Layout.RedgatePost.At.Yaw) * 1.2f);
+        game.Player.Place(postFeet, yawDegrees: 0, onFloor: true);
         game.Step(Still, 1f / 60);
-        Assert.Null(world.UseThing(ChaosMap.RedgatePost.Id));
+        Assert.Null(world.UseThing(world.Layout.RedgatePost.Id));
         for (int i = 0; i < 10 && world.Crossings.HoldsWorld; i++) game.Step(Still, 1f / 60);
         game.Step(Still, 1f / 60);
         Assert.Equal(ChaosMap.Redgate, world.PlayerSpot.Place);

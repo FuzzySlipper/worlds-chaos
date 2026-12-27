@@ -106,7 +106,7 @@ internal sealed class ChaosConvoy : IJourneyRules
         Journeys = new Journeys(ledger, roster, this);
     }
 
-    internal Journeys Journeys { get; }
+    internal Journeys Journeys { get; private set; }
     internal Road OutboundRoad => layout.GrainRoad;
     internal Road ReturnRoad => layout.GrainRoadReturn;
     internal double OutboundTravelSeconds => layout.GrainRoad.Length / (Speed / pace);
@@ -229,17 +229,17 @@ internal sealed class ChaosConvoy : IJourneyRules
     {
         if (part == layout.RedgatePart)
         {
-            Shape leafShape = ChaosMap.WestGateLeaf.Shape();
-            Shape openShape = leafShape.Swung(ChaosMap.WestGateHinge - ChaosMap.WestGateLeaf.Centre, right: false);
-            things.Add(ChaosMap.WestGateId, new Spot(ChaosMap.Valley, layout.RedgateOrigin + ChaosMap.WestGateLeaf.Centre), leafShape, leaf => leaf
+            Shape leafShape = layout.WestGateLeaf.Shape();
+            Shape openShape = leafShape.Swung(layout.WestGateHinge - layout.WestGateLeaf.Centre, right: false);
+            things.Add(ChaosMap.WestGateId, new Spot(ChaosMap.Valley, layout.RedgateOrigin + layout.WestGateLeaf.Centre), leafShape, leaf => leaf
                 .Give(new Openable(doorways, new(OpenGateVerb, "Open")) { Takes = .5f, Begins = true, NoHand = "Use the lever beside the gate.", WhenOpen = openShape })
                 .Give(new ClosesWay(doorways))
                 .Give(new Called(ChaosMap.WestGateId, Kind: ThingKind.Place)));
 
-            things.Add(ChaosMap.WestGateLeverId, new Spot(ChaosMap.Valley, layout.RedgateOrigin + ChaosMap.WestGateLeverBox.Centre), ChaosMap.WestGateLeverBox.Shape(), lever => lever
+            things.Add(ChaosMap.WestGateLeverId, new Spot(ChaosMap.Valley, layout.RedgateOrigin + layout.WestGateLeverBox.Centre), layout.WestGateLeverBox.Shape(), lever => lever
                 .Give(new GateLever(() => gate.Shut, shut => SetGate(shut, byHand: true), new(ShutGateVerb, "Shut the West Gate"), new(OpenGateVerb, "Open the West Gate"))));
 
-            things.Add(ChaosMap.GranaryBinId, new Spot(ChaosMap.Valley, layout.RedgateOrigin + ChaosMap.GranaryBinBox.Centre), ChaosMap.GranaryBinBox.Shape(), bin => bin
+            things.Add(ChaosMap.GranaryBinId, new Spot(ChaosMap.Valley, layout.RedgateOrigin + layout.GranaryBinBox.Centre), layout.GranaryBinBox.Shape(), bin => bin
                 .Give(new HoldsThings(contents))
                 .Give(new OneUse(new(CheckBinVerb, "Check Redgate Granary stores"), _ =>
                 {
@@ -252,6 +252,64 @@ internal sealed class ChaosConvoy : IJourneyRules
         }
         SeeToTheWagon(Way?.InPlay != false);
     }
+
+    /// <summary>
+    /// Called when bridge <paramref name="bridgeIndex"/> loses its intact wagon-width deck strip.
+    /// If the wagon is currently between the two banks of that bridge, it and its cargo fall into the river.
+    /// </summary>
+    internal void HandleBridgeBroken(int bridgeIndex, double moment)
+    {
+        if (Way is not Journey one) return;
+        Land.ChaosBridgeCrossing? crossing = null;
+        foreach (Land.ChaosBridgeCrossing b in layout.Land.Bridges)
+            if (b.Index == bridgeIndex) { crossing = b; break; }
+        if (crossing is null) return;
+
+        double along = one.At(moment);
+        double alongOut = one.Road.Name == ChaosMap.GrainRoadName ? along : one.Road.Length - along;
+        if (alongOut < crossing.StartAlongRoad || alongOut > crossing.EndAlongRoad) return;
+
+        Spot at = one.SpotAt(along);
+        Land.ChaosColumn col = layout.Land.ColumnAt(at.Feet.X, at.Feet.Z);
+        double bankAlong = one.Road.Name == ChaosMap.GrainRoadName
+            ? Math.Max(0, crossing.StartAlongRoad - 2.0)
+            : Math.Max(0, one.Road.Length - crossing.EndAlongRoad - 2.0);
+        Spot bankSpot = OnFloorSpot(one.Road.At(bankAlong));
+        ActorId[] crew = [.. one.People];
+
+        if (one.InPlay) Journeys.BackToTheRoad();
+        List<JourneyState> remaining = [.. Journeys.Read().Where(s => s.Name != ChaosMap.GrainWagonId)];
+        Journeys = new Journeys(ledger, roster, this);
+        if (remaining.Count > 0) Journeys.Restore(remaining, ResolveRoad);
+        foreach (ActorId who in crew)
+            if (ledger.FateOf(who) == Fate.Alive)
+                roster.Send(who, Whereabouts.At(bankSpot));
+
+        ulong lost = 0;
+        contents.Change(ChaosMap.GrainWagonId, (edit, wagon) =>
+        {
+            lost = goods.Count(wagon, ChaosGoods.Grain);
+            if (lost > 0) edit.Use(wagon, ChaosGoods.Grain.Id, lost);
+            carried = 0;
+        });
+
+        Spot riverBedSpot = new(ChaosMap.Valley, new(at.Feet.X, (float)col.SurfaceY, at.Feet.Z), at.Yaw);
+        things.Move(ChaosMap.GrainWagonId, riverBedSpot);
+        returning = false;
+        wagonAtNorthbank = false;
+        lastHeldBy = null;
+        SeeToTheWagon(stands: true);
+        notify(lost > 0
+            ? $"Bridge #{bridgeIndex} collapsed under the grain wagon — the wagon and {lost} sacks fell into the river!"
+            : $"Bridge #{bridgeIndex} collapsed under the empty wagon — it fell into the river!");
+    }
+
+    private Road ResolveRoad(string name) => name switch
+    {
+        ChaosMap.GrainRoadName => layout.GrainRoad,
+        ChaosMap.GrainRoadReturnName => layout.GrainRoadReturn,
+        _ => throw new InvalidOperationException($"Unknown road '{name}'."),
+    };
 
     /// <summary>Notifies halted journeys that a collapsed river bridge has been repaired.</summary>
     internal void NotifyBridgeRestored(int bridgeIndex) => Journeys.TryAgain(ChaosValleyLayout.BridgeGateName(bridgeIndex));
@@ -364,11 +422,12 @@ internal sealed class ChaosConvoy : IJourneyRules
         if (ground.Here?.Part == layout.RedgatePart)
         {
             Vector3 redgateOffset = roster.InScene(ChaosMap.Redgate, Vector3.Zero);
-            (Box leaf, float swung) = ChaosMap.WestGateLeafAt(GateOpenFraction);
+            (Box leaf, float swung) = layout.WestGateLeafAt(GateOpenFraction);
             boxes.Draw(next++, leaf with { Centre = leaf.Centre + redgateOffset }, swung);
-            boxes.Draw(next++, ChaosMap.WestGateLeverBox with { Centre = ChaosMap.WestGateLeverBox.Centre + redgateOffset });
-            boxes.Draw(next++, ChaosMap.WestGateHandleAt(gate.Shut) with { Centre = ChaosMap.WestGateHandleAt(gate.Shut).Centre + redgateOffset });
-            DrawGrainStack(ChaosMap.GranaryBinBox.Centre + redgateOffset + Vector3.UnitY * (ChaosMap.GranaryBinBox.Size.Y / 2), 0, ChaosMap.GranaryBinBox.Size, InGranary);
+            boxes.Draw(next++, layout.WestGateLeverBox with { Centre = layout.WestGateLeverBox.Centre + redgateOffset });
+            Box handle = layout.WestGateHandleAt(gate.Shut);
+            boxes.Draw(next++, handle with { Centre = handle.Centre + redgateOffset });
+            DrawGrainStack(layout.GranaryBinBox.Centre + redgateOffset + Vector3.UnitY * (layout.GranaryBinBox.Size.Y / 2), 0, layout.GranaryBinBox.Size, InGranary);
         }
 
         if (things.TryGet(ChaosMap.GrainWagonId, out Usable wagon))

@@ -5,6 +5,7 @@ using Rusty.Engine;
 using RustyWorlds.Actors;
 using RustyWorlds.Places;
 using RustyWorlds.Roads;
+using RustyWorlds.Walking;
 
 namespace Chaos.World;
 
@@ -20,53 +21,70 @@ internal sealed record Part(ulong Id, string Name, Spot Zero, Vector3 Middle, fl
 internal sealed record DoorSide(string Id, Spot At, string Verb, string Words, bool IsSignpost = false);
 
 /// <summary>
-/// Land-backed valley layout placing Redgate, Northbank, and the routed grain road (with river bridge gates
-/// and Redgate's West Gate) onto the generated <see cref="ChaosLand"/> coordinate system.
+/// Land-backed valley layout placing quarter-turn-aligned Redgate, Northbank, and the routed grain road
+/// (with dry-bank river bridge gates and Redgate's West Gate) onto the generated <see cref="ChaosLand"/> coordinate system.
 /// </summary>
 internal sealed class ChaosValleyLayout
 {
-    /// <summary>Distance from Redgate's centre along the road where the West Gate stands.</summary>
-    internal const double WestGateFromRedgateMetres = 21.0;
-
-    /// <summary>Distance from Redgate's centre along the return road where the West Gate halts outbound-from-Redgate wagons.</summary>
-    internal const double WestGateReturnMetres = 19.0;
-
     internal ChaosValleyLayout(ChaosLand land)
     {
         Land = land;
         RedgateOrigin = WholeMetres(land.Redgate);
         NorthbankOrigin = WholeMetres(land.Northbank);
+        RedgateQuarterTurns = land.RedgateQuarterTurns;
+        NorthbankQuarterTurns = land.NorthbankQuarterTurns;
 
-        RedgatePart = ChaosMap.CreateRedgatePart(RedgateOrigin);
-        NorthbankPart = ChaosMap.CreateNorthbankPart(NorthbankOrigin);
+        PlayerStart = new(ChaosMap.Redgate, RotateRedgateLocal(ChaosMap.PlayerStart.Feet), RotateRedgateYaw(ChaosMap.PlayerStart.Yaw));
+        WestGateLeaf = RotateRedgateBox(ChaosMap.WestGateLeaf);
+        WestGateHinge = RotateRedgateLocal(ChaosMap.WestGateHinge);
+        WestGateLeverBox = RotateRedgateBox(ChaosMap.WestGateLeverBox);
+        GranaryBinBox = RotateRedgateBox(ChaosMap.GranaryBinBox);
+
+        RedgatePart = ChaosMap.CreateRedgatePart(RedgateOrigin, RedgateQuarterTurns);
+        NorthbankPart = ChaosMap.CreateNorthbankPart(NorthbankOrigin, NorthbankQuarterTurns);
         WatchhousePart = ChaosMap.WatchhousePart;
 
         Road raw = land.BuildPrimaryRoad(ChaosMap.GrainRoadName, ChaosMap.Valley);
         double totalLength = raw.Length;
-        double westGateOut = Math.Clamp(totalLength - WestGateFromRedgateMetres, 1.0, totalLength - 1.0);
-        double westGateBack = Math.Clamp(WestGateReturnMetres, 1.0, totalLength - 1.0);
+        double westGateOut = Math.Clamp(land.WestGateOutboundMetres, 1.0, totalLength - 1.0);
+        double westGateBack = Math.Clamp(land.WestGateReturnMetres, 1.0, totalLength - 1.0);
 
         List<Gate> outGates = [new Gate(ChaosMap.WestGateId, westGateOut)];
         List<Gate> backGates = [new Gate(ChaosMap.WestGateId, westGateBack)];
         foreach (ChaosBridgeCrossing bridge in land.Bridges)
         {
             string gateName = BridgeGateName(bridge.Index);
-            double dOut = Math.Clamp(bridge.DistanceAlongRoad, 1.0, totalLength - 1.0);
-            double dBack = Math.Clamp(totalLength - bridge.DistanceAlongRoad, 1.0, totalLength - 1.0);
+            // Place each bridge gate 2 m before the bridge deck starts on the approaching dry bank (never in the river).
+            double dOut = Math.Clamp(bridge.StartAlongRoad - 2.0, 1.0, totalLength - 1.0);
+            double dBack = Math.Clamp(totalLength - bridge.EndAlongRoad - 2.0, 1.0, totalLength - 1.0);
             outGates.Add(new Gate(gateName, dOut));
             backGates.Add(new Gate(gateName, dBack));
         }
+        outGates.Sort((a, b) => a.Metres.CompareTo(b.Metres));
+        backGates.Sort((a, b) => a.Metres.CompareTo(b.Metres));
 
         GrainRoad = land.BuildPrimaryRoad(ChaosMap.GrainRoadName, ChaosMap.Valley, reverse: false, outGates);
         GrainRoadReturn = land.BuildPrimaryRoad(ChaosMap.GrainRoadReturnName, ChaosMap.Valley, reverse: true, backGates);
 
         string kmLabel = string.Format(CultureInfo.InvariantCulture, "{0:0.0} km", GrainRoad.Length / 1000.0);
-        NorthbankPost = ChaosMap.NorthbankPost with { Words = $"Travel to Northbank ({kmLabel})" };
-        RedgatePost = ChaosMap.RedgatePost with { Words = $"Travel to Redgate ({kmLabel})" };
+        WatchhouseDoor = ChaosMap.WatchhouseDoor with
+        {
+            At = new(ChaosMap.Redgate, RotateRedgateLocal(ChaosMap.WatchhouseDoor.At.Feet), RotateRedgateYaw(ChaosMap.WatchhouseDoor.At.Yaw)),
+        };
+        NorthbankPost = ChaosMap.NorthbankPost with
+        {
+            At = new(ChaosMap.Redgate, RotateRedgateLocal(ChaosMap.NorthbankPost.At.Feet), RotateRedgateYaw(ChaosMap.NorthbankPost.At.Yaw)),
+            Words = $"Travel to Northbank ({kmLabel})",
+        };
+        RedgatePost = ChaosMap.RedgatePost with
+        {
+            At = new(ChaosMap.Northbank, RotateNorthbankLocal(ChaosMap.RedgatePost.At.Feet), RotateNorthbankYaw(ChaosMap.RedgatePost.At.Yaw)),
+            Words = $"Travel to Redgate ({kmLabel})",
+        };
         Links =
         [
-            (ChaosMap.WatchhouseDoor, ChaosMap.WatchhouseExit),
-            (ChaosMap.WatchhouseExit, ChaosMap.WatchhouseDoor),
+            (WatchhouseDoor, ChaosMap.WatchhouseExit),
+            (ChaosMap.WatchhouseExit, WatchhouseDoor),
             (NorthbankPost, RedgatePost),
             (RedgatePost, NorthbankPost),
         ];
@@ -75,14 +93,43 @@ internal sealed class ChaosValleyLayout
     internal ChaosLand Land { get; }
     internal Vector3 RedgateOrigin { get; }
     internal Vector3 NorthbankOrigin { get; }
+    internal int RedgateQuarterTurns { get; }
+    internal int NorthbankQuarterTurns { get; }
+    internal Spot PlayerStart { get; }
+    internal Box WestGateLeaf { get; }
+    internal Vector3 WestGateHinge { get; }
+    internal Box WestGateLeverBox { get; }
+    internal Box GranaryBinBox { get; }
     internal Part RedgatePart { get; }
     internal Part NorthbankPart { get; }
     internal Part WatchhousePart { get; }
     internal Road GrainRoad { get; }
     internal Road GrainRoadReturn { get; }
+    internal DoorSide WatchhouseDoor { get; }
     internal DoorSide NorthbankPost { get; }
     internal DoorSide RedgatePost { get; }
     internal (DoorSide Side, DoorSide Other)[] Links { get; }
+
+    internal Vector3 RotateRedgateLocal(Vector3 local) => ChaosStructures.RotateQuarter(local, RedgateQuarterTurns);
+    internal float RotateRedgateYaw(float localYaw) => RotateYaw(localYaw, RedgateQuarterTurns);
+    internal Box RotateRedgateBox(Box local) => ChaosMap.RotateBox(local, RedgateQuarterTurns);
+
+    internal Vector3 RotateNorthbankLocal(Vector3 local) => ChaosStructures.RotateQuarter(local, NorthbankQuarterTurns);
+    internal float RotateNorthbankYaw(float localYaw) => RotateYaw(localYaw, NorthbankQuarterTurns);
+    internal Box RotateNorthbankBox(Box local) => ChaosMap.RotateBox(local, NorthbankQuarterTurns);
+
+    internal (Box Box, float Yaw) WestGateLeafAt(float openFraction)
+    {
+        (Box localLeaf, float localYaw) = ChaosMap.WestGateLeafAt(openFraction);
+        Vector3 centre = RotateRedgateLocal(localLeaf.Centre);
+        float yaw = localYaw + RedgateQuarterTurns * (MathF.PI / 2f);
+        return (new Box(centre, ChaosMap.WestGateLeaf.Size, localLeaf.Color), yaw);
+    }
+
+    internal Box WestGateHandleAt(bool shut) => RotateRedgateBox(ChaosMap.WestGateHandleAt(shut));
+
+    internal static float RotateYaw(float yaw, int quarterTurns) =>
+        Facing.Yaw(ChaosStructures.RotateQuarter(Facing.Forward(yaw), quarterTurns));
 
     internal static string BridgeGateName(int bridgeIndex) => $"bridge-{bridgeIndex}";
 
@@ -106,8 +153,8 @@ internal sealed class ChaosValleyLayout
         return distNorth < distRed ? NorthbankPart : RedgatePart;
     }
 
-    /// <summary>Builds the Atlas with Redgate and Northbank joined at their real <see cref="ChaosLand"/> coordinates.</summary>
-    internal Atlas BuildAtlas() => ChaosMap.BuildAtlas(RedgateOrigin, NorthbankOrigin);
+    /// <summary>Builds the Atlas with quarter-turn-aligned Redgate and Northbank joined at their real <see cref="ChaosLand"/> coordinates.</summary>
+    internal Atlas BuildAtlas() => ChaosMap.BuildAtlas(RedgateOrigin, RedgateQuarterTurns, NorthbankOrigin, NorthbankQuarterTurns, WatchhouseDoor.At.Feet);
 
     private static Vector3 WholeMetres(ChaosSite site) =>
         new((float)Math.Round(site.X, MidpointRounding.AwayFromZero),
@@ -182,21 +229,13 @@ internal static class ChaosMap
 
     private static readonly Box[] RedgateBoxes =
     [
-        // Valley approach west of Redgate (including NW road apron to z = -26) and cobblestone market square.
-        Solid(new(-34, -1, -20), new(-20, 0, 20), Grass),
-        Solid(new(-30, -1, -26), new(-22, 0, -20), Grass),
+        // Valley approach west of Redgate (out to -42 m matching the 42 m levelled pad) and cobblestone market square.
+        Solid(new(-42, -1, -22), new(-20, 0, 22), Grass),
         Solid(new(-20, -1, -20), new(20, 0, 20), Cobble),
 
-        // Dirt road strips marking the convoy's approach through the West Gate to the Granary.
-        Solid(new(-27.4f, -.2f, -26), new(-24.6f, .02f, 1.4f), RoadDirt),
-        Solid(new(-24.6f, -.2f, -1.4f), new(5.4f, .02f, 1.4f), RoadDirt),
-        Solid(new(3.1f, -.2f, -4.8f), new(5.4f, .02f, -1.4f), RoadDirt),
-
-        // Outer valley edge parapet west of the gate (open road gap at x in [-29, -23] on z = -20).
-        Solid(new(-34.6f, -1, -20.6f), new(-34, 2.2f, 20.6f), Stone),
-        Solid(new(-34, -1, -20.6f), new(-29, 2.2f, -20), Stone),
-        Solid(new(-23, -1, -20.6f), new(-20, 2.2f, -20), Stone),
-        Solid(new(-34, -1, 20), new(-20, 2.2f, 20.6f), Stone),
+        // Dirt road strips marking the convoy's straight approach through the West Gate to the Granary.
+        Solid(new(-42, -.2f, -2.5f), new(3.5f, .02f, 2.5f), RoadDirt),
+        Solid(new(1.0f, -.2f, -5.0f), new(5.5f, .02f, 1.5f), RoadDirt),
 
         // Redgate west curtain wall with a 6 m wide West Gate at z in [-3, 3].
         Solid(new(-20.3f, 0, -20), new(-19.7f, TownWall, -3), Stone),
@@ -247,10 +286,10 @@ internal static class ChaosMap
 
     private static readonly Box[] NorthbankBoxes =
     [
-        // River port cobble yard plus south road apron to z = 22 for departing wagons.
+        // River port cobble yard plus south road apron to z = 30 (matching the 30 m levelled pad) for departing wagons.
         Solid(new(-16, -1, -14), new(16, 0, 14), Cobble),
-        Solid(new(-4, -1, 14), new(4, 0, 22), Grass),
-        Solid(new(-1.5f, -.2f, -7), new(1.5f, .02f, 22), RoadDirt),
+        Solid(new(-6, -1, 14), new(6, 0, 30), Grass),
+        Solid(new(-2.5f, -.2f, -7), new(2.5f, .02f, 30), RoadDirt),
 
         // River strip visible beyond the north quay wall.
         Solid(new(-20, -1.2f, -22), new(20, -.4f, -14), Water),
@@ -276,15 +315,27 @@ internal static class ChaosMap
         Solid(new(-7.8f, 0, -11.4f), new(-6.2f, .9f, -9.8f), Crate),
     ];
 
-    internal static Part CreateRedgatePart(Vector3 redgateOrigin) => new(
-        Id: 1,
-        Name: Redgate,
-        Zero: new(Valley, redgateOrigin),
-        Middle: new(-7, 0, -2),
-        Reach: 36,
-        Boxes: RedgateBoxes,
-        Least: new(-34, -1, -26),
-        Most: new(20, 4, 20));
+    internal static Box RotateBox(Box box, int quarterTurns)
+    {
+        if (((quarterTurns % 4) + 4) % 4 == 0) return box;
+        Vector3 half = box.Size / 2;
+        (Vector3 min, Vector3 max) = ChaosStructures.TransformBox(box.Centre - half, box.Centre + half, Vector3.Zero, quarterTurns);
+        return new Box((min + max) / 2, max - min, box.Color);
+    }
+
+    internal static Part CreateRedgatePart(Vector3 redgateOrigin, int quarterTurns)
+    {
+        (Vector3 least, Vector3 most) = ChaosStructures.TransformBox(new(-42, -1, -22), new(22, 4, 22), Vector3.Zero, quarterTurns);
+        return new Part(
+            Id: 1,
+            Name: Redgate,
+            Zero: new(Valley, redgateOrigin),
+            Middle: ChaosStructures.RotateQuarter(new(-10, 0, 0), quarterTurns),
+            Reach: 44,
+            Boxes: Array.ConvertAll(RedgateBoxes, b => RotateBox(b, quarterTurns)),
+            Least: least,
+            Most: most);
+    }
 
     internal static readonly Part WatchhousePart = new(
         Id: 2,
@@ -296,15 +347,19 @@ internal static class ChaosMap
         Least: new(0, -1, 0),
         Most: new(8, 3.5f, 7));
 
-    internal static Part CreateNorthbankPart(Vector3 northbankOrigin) => new(
-        Id: 3,
-        Name: Northbank,
-        Zero: new(Valley, northbankOrigin),
-        Middle: new(0, 0, 4),
-        Reach: 28,
-        Boxes: NorthbankBoxes,
-        Least: new(-16, -1, -14),
-        Most: new(16, 4, 22));
+    internal static Part CreateNorthbankPart(Vector3 northbankOrigin, int quarterTurns)
+    {
+        (Vector3 least, Vector3 most) = ChaosStructures.TransformBox(new(-16, -1, -14), new(16, 4, 30), Vector3.Zero, quarterTurns);
+        return new Part(
+            Id: 3,
+            Name: Northbank,
+            Zero: new(Valley, northbankOrigin),
+            Middle: ChaosStructures.RotateQuarter(new(0, 0, 6), quarterTurns),
+            Reach: 34,
+            Boxes: Array.ConvertAll(NorthbankBoxes, b => RotateBox(b, quarterTurns)),
+            Least: least,
+            Most: most);
+    }
 
     /// <summary>Door leading between Redgate's square and the apart Watchhouse interior.</summary>
     internal static readonly DoorSide WatchhouseDoor = new(
@@ -334,8 +389,8 @@ internal static class ChaosMap
         "Travel to Redgate",
         IsSignpost: true);
 
-    /// <summary>Builds the Atlas with joined and apart places positioned on the generated valley land.</summary>
-    internal static Atlas BuildAtlas(Vector3 redgateOrigin, Vector3 northbankOrigin)
+    /// <summary>Builds the Atlas with quarter-turn-aligned joined and apart places positioned on the generated valley land.</summary>
+    internal static Atlas BuildAtlas(Vector3 redgateOrigin, int redgateQuarterTurns, Vector3 northbankOrigin, int northbankQuarterTurns, Vector3 watchhouseDoorFeet)
     {
         Atlas atlas = new();
         Place valley = atlas.Outermost(Valley, SquareSide)
@@ -344,24 +399,27 @@ internal static class ChaosMap
             .Says(Open, true)
             .Says(Camp, true);
 
-        Place redgate = atlas.Joined(Redgate, valley, new Bounds(new(-20, -1, -20), new(20, 12, 20)), redgateOrigin)
+        (Vector3 redMin, Vector3 redMax) = ChaosStructures.TransformBox(new(-20, -1, -20), new(20, 12, 20), Vector3.Zero, redgateQuarterTurns);
+        Place redgate = atlas.Joined(Redgate, valley, new Bounds(redMin, redMax), redgateOrigin)
             .Says(Called, "Redgate")
             .Says(Law, "the Crown")
             .Says(Camp, false);
 
-        atlas.Joined(Granary, redgate, new Bounds(new(6 + Wall / 2, -1, -9), new(15, GranaryHigh + .3f, 1)))
+        (Vector3 granMin, Vector3 granMax) = ChaosStructures.TransformBox(new(6 + Wall / 2, -1, -9), new(15, GranaryHigh + .3f, 1), Vector3.Zero, redgateQuarterTurns);
+        atlas.Joined(Granary, redgate, new Bounds(granMin, granMax))
             .Says(Called, "Redgate Granary")
             .Says(Open, false)
             .Says(Roof, true)
             .Varies(Dark, (_, outside) => MathF.Max(outside, .25f));
 
-        atlas.Apart(Watchhouse, redgate, WatchhouseDoor.At.Feet)
+        atlas.Apart(Watchhouse, redgate, watchhouseDoorFeet)
             .Says(Called, "Redgate Watchhouse")
             .Says(Open, false)
             .Says(Roof, true)
             .Says(Dark, .55f);
 
-        atlas.Joined(Northbank, valley, new Bounds(new(-16, -1, -14), new(16, 12, 14)), northbankOrigin)
+        (Vector3 northMin, Vector3 northMax) = ChaosStructures.TransformBox(new(-16, -1, -14), new(16, 12, 14), Vector3.Zero, northbankQuarterTurns);
+        atlas.Joined(Northbank, valley, new Bounds(northMin, northMax), northbankOrigin)
             .Says(Called, "Northbank")
             .Says(Law, "the Guild")
             .Says(Camp, false);
