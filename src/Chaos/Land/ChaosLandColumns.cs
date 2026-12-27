@@ -87,7 +87,8 @@ internal sealed record ChaosRoadSegment(
     double Y1,
     double HalfWidth,
     double BlendWidth,
-    ChaosTerrainMaterial Surface = ChaosTerrainMaterial.RoadDirt)
+    ChaosTerrainMaterial Surface = ChaosTerrainMaterial.RoadDirt,
+    bool IsBridge = false)
 {
     /// <summary>Returns blend weight in [0, 1] and interpolated road deck elevation at (x, z).</summary>
     internal (double Weight, double Elevation) Sample(double x, double z)
@@ -103,6 +104,16 @@ internal sealed record ChaosRoadSegment(
         return (1 - LandNoise.Ease(HalfWidth, HalfWidth + BlendWidth, dist), y);
     }
 }
+
+/// <summary>One river bridge along the primary routed road.</summary>
+internal sealed record ChaosBridgeCrossing(
+    int Index,
+    double X,
+    double Z,
+    double DeckY,
+    double RiverSurfaceY,
+    double WidthMetres,
+    double DistanceAlongRoad);
 
 /// <summary>
 /// Stratified vertical column sampled from <see cref="ChaosLand"/> at one (x, z) point.
@@ -120,7 +131,8 @@ internal readonly record struct ChaosColumn(
     ChaosTerrainMaterial BedrockMaterial,
     double SoilDepth,
     bool IsOnSitePad,
-    bool IsOnRoad)
+    bool IsOnRoad,
+    bool IsOnBridge = false)
 {
     internal bool IsUnderWater => WaterKind != ChaosWaterKind.None && WaterY > SurfaceY;
     internal bool IsDryLand => !IsUnderWater;

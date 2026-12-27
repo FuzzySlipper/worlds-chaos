@@ -134,14 +134,56 @@ public sealed class LandTests
         ChaosLand land = Seed7.Value;
         Road road = land.BuildRoad("country-grain-road", "valley", land.Northbank, land.Redgate, stepMetres: 64);
 
-        Assert.True(road.Length >= 1000, $"Expected country road >= 1000 m, got {road.Length:0.0} m.");
-        Assert.True(road.Points.Count >= 16);
+        Assert.True(road.Length >= 2000, $"Expected routed seed-7 road >= 2000 m, got {road.Length:0.0} m.");
+        Assert.Equal(land.PrimaryRoadPoints.Count, road.Points.Count);
 
         // Spot-check that endpoints and midpoint sit right on ChaosLand.HeightAt.
         foreach (int idx in new[] { 0, road.Points.Count / 2, road.Points.Count - 1 })
         {
             var p = road.Points[idx];
-            Assert.Equal(land.HeightAt(p.X, p.Z), p.Y, .05);
+            Assert.Equal(land.HeightAt(p.X, p.Z), p.Y, .20);
+        }
+    }
+
+    [Fact]
+    public void Routed_primary_road_keeps_gentle_grades_bridges_rivers_and_shares_one_line_with_levelled_terrain()
+    {
+        foreach (ulong seed in new ulong[] { 7, 11, 23 })
+        {
+            ChaosLand land = seed == 7 ? Seed7.Value : ChaosLand.Generate(seed);
+            Road outbound = land.BuildPrimaryRoad("northbank-to-redgate", "valley");
+            Road back = land.BuildPrimaryRoad("redgate-to-northbank", "valley", reverse: true);
+
+            Assert.True(land.PrimaryRoadLength > 1000, $"Seed {seed}: expected routed road > 1000 m, got {land.PrimaryRoadLength:0.0} m.");
+            Assert.Equal(outbound.Length, back.Length, 1e-3);
+            Assert.Equal(outbound.Points[0], back.Points[^1]);
+            Assert.Equal(outbound.Points[^1], back.Points[0]);
+            Assert.True(land.PrimaryRoadMaxGrade <= 0.25, $"Seed {seed}: expected gentle routed grade <= 25%, got {land.PrimaryRoadMaxGrade:P1}.");
+            Assert.True(land.Bridges.Count >= 1, $"Seed {seed}: expected at least one river bridge crossing.");
+
+            // Walk every 4 m along the Roads.Road polyline: every point must sit on the levelled road strip (or site pad),
+            // stay completely dry, and match ChaosLand.HeightAt so the wagon never drives beside its road.
+            for (double along = 0; along <= outbound.Length; along += 4.0)
+            {
+                var spot = outbound.At(along);
+                ChaosColumn col = land.ColumnAt(spot.Feet.X, spot.Feet.Z);
+                Assert.True(col.IsDryLand, $"Seed {seed} at {along:F1} m ({spot.Feet.X:F1}, {spot.Feet.Z:F1}): road dipped under {col.WaterKind} (surface={col.SurfaceY:F2}, water={col.WaterY:F2}).");
+                Assert.True(col.IsOnRoad || col.IsOnSitePad, $"Seed {seed} at {along:F1} m: journey line strayed off levelled road strip.");
+                double heightDiff = Math.Abs(col.SurfaceY - spot.Feet.Y);
+                Assert.True(heightDiff <= 0.35, $"Seed {seed} at {along:F1} m: road Y {spot.Feet.Y:F2} differs from terrain {col.SurfaceY:F2} by {heightDiff:F2} m.");
+            }
+
+            // Every bridge crossing is elevated cleanly above river water with dry cobble decking.
+            foreach (ChaosBridgeCrossing bridge in land.Bridges)
+            {
+                Assert.True(bridge.DeckY >= bridge.RiverSurfaceY + 0.85,
+                    $"Seed {seed} bridge #{bridge.Index}: deck {bridge.DeckY:F2} too close to river {bridge.RiverSurfaceY:F2}.");
+                ChaosColumn bCol = land.ColumnAt(bridge.X, bridge.Z);
+                Assert.True(bCol.IsDryLand);
+                Assert.True(bCol.IsOnBridge || bCol.IsOnSitePad);
+                Assert.Equal(ChaosTerrainMaterial.RoadCobble, bCol.TopMaterial);
+                if (!bCol.IsOnSitePad) Assert.Equal("on a bridge", land.CountryAt(bridge.X, bridge.Z));
+            }
         }
     }
 }
