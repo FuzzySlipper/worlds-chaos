@@ -1191,6 +1191,31 @@ public sealed class CottagePartyTests
     }
 
     [Fact]
+    public void Cottage_table_stops_a_walker_and_leaves_an_aisle_to_the_window_seat()
+    {
+        using EngineTestHost host = AtCottage();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            game.Start();
+            ulong tick = 0;
+            UpdateStudy(game, ref tick, KeyboardControl.KeyL);
+            var country = game.Country;
+            var house = country.Cottage;
+            Vector3 floor = country.LocalFromWorld(house.WorldX, house.FloorY + .125, house.WorldZ);
+            float Walk(float x)
+            {
+                game.Player.Place(floor + new Vector3(x, 0, -.85f), 180, onFloor: true);
+                var forward = new FpsInputFrame { Movement = Vector2.UnitY };
+                for (int step = 0; step < 80; step++) game.Step(forward, 1f / 60);
+                return game.Player.Feet.Z - floor.Z;
+            }
+            Assert.InRange(Walk(0), -.15f, .25f);
+            Assert.InRange(Walk(-1.2f), 1.2f, 1.6f);
+        });
+    }
+
+    [Fact]
     public void Door_click_commits_once_and_the_player_can_walk_through_the_opening()
     {
         using EngineTestHost host = AtCottage();

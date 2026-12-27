@@ -5,41 +5,12 @@ namespace Chaos.Voxels;
 
 internal sealed partial class ChaosCottage
 {
-    private VegetationField? ivyField;
-    internal bool IvyPlanted { get; private set; }
-
     private void BuildClimbingIvy(CubeCanvas walls)
     {
         Material? material = GardenCutout("ivy", 32, bend: 0, glareReduction: .64f);
         if (material is null) return;
         var mesh = Keep(engine.Graphics.CreateMeshResource(IvyMesh(walls, material)));
-        Appearance look = Keep(engine.Graphics.CreateMeshAppearance(mesh));
-        // One fixed planting in the cottage session. The field follows the
-        // house through origin shifts and both the country and party views.
-        ivyField = Keep(engine.Vegetation.Create(new(session, 128, 1, VegetationFocus.At(WorldX, FloorY, WorldZ))));
-        engine.Vegetation.SetLayer(new VegetationLayerRequest(ivyField, 0, look, default(OptionalMaterial), 0, 72)
-        {
-            CastsShadows = true, Fade = 0,
-        });
-    }
-
-    // The Engine requests the fixed focus's tiles on the next update.
-    internal void PlantIvy()
-    {
-        if (IvyPlanted || ivyField is not { } field) return;
-        var tiles = engine.Vegetation.ReadRequests(new(field, 16)).Span;
-        if (tiles.Length == 0) return;
-        int side = tiles[0].HeightSide;
-        float[] heights = new float[side * side];
-        foreach (var tile in tiles)
-        {
-            double x = WorldX - tile.OriginX, z = WorldZ - tile.OriginZ;
-            double size = tile.TileCells * tile.CellSize;
-            VegetationRecord[] records = x >= 0 && x < size && z >= 0 && z < size
-                ? [new(0, new((float)x, (float)FloorY, (float)z), 0, 1)] : [];
-            var receipt = engine.Vegetation.CommitTile(new(field, tile.X, tile.Z, tile.Revision, heights, default, default, records));
-            if (records.Length > 0) IvyPlanted = receipt.Accepted;
-        }
+        AddDetail(mesh);
     }
 
     private enum Wall { Front, Tower, Rear, Gable }

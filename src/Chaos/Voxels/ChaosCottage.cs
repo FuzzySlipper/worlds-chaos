@@ -79,7 +79,7 @@ internal sealed partial class ChaosCottage : IDisposable
         Site = new ChaosSite("cottage", "Wilderness Cottage", ChaosSiteKind.Outpost, 0, cx - 0.5, cz - 14.5, land.HeightAt(cx - 0.5, cz - 14.5), 1.0);
         ApproachYawDegrees = 178f;
 
-        palette = Keep(new ChaosCottagePalette(engine, originVx, originVz));
+        palette = Keep(new ChaosCottagePalette(engine, originVx, floorVy, originVz));
         session = Keep(engine.Spatial.CreateSession(new SpatialSessionConfig(VoxelSize, ChunkEdge, VoxelSurfaceMode.GreedyCubes)));
         engine.Voxel.ConfigureVertexOcclusion(new VoxelVertexOcclusionRequest(session, ChaosCottagePalette.CornerShade));
         presentation = Keep(engine.VoxelScenePresentation.ProjectScene(new(session, palette.Bindings)));
@@ -201,6 +201,7 @@ internal sealed partial class ChaosCottage : IDisposable
             new(5203, WorldFromLocalCube(58f, 24f, -64f), new Vector3(1.00f, 0.66f, 0.26f), 0.75f, 4.2f, CastsShadows: false),
             // Soft upper dormer candle spill.
             new(5204, WorldFromLocalCube(-26f, 68f, -44f), new Vector3(1.00f, 0.66f, 0.26f), 0.55f, 4.0f, CastsShadows: false),
+            new(5205, WorldFromLocalCube(-39, 10, 8), new(1f, .36f, .095f), 3.6f, 3.2f, CastsShadows: true),
         ];
 
         foreach (PointLightSpec spec in specs)
@@ -315,8 +316,8 @@ internal sealed partial class ChaosCottage : IDisposable
         // 8. Tall stepped stone & Flemish-brick chimney on the right gable (-X).
         BuildSteppedChimney(c, wallX: x0, centerZ: 8, topY: 132);
 
-        // 9. Cozy interior floor & glowing hearth (visible if looking into crevices or exploring).
-        BuildInteriorFloorAndHearth(c, x0 + wallThick, x1 - wallThick, z0 + wallThick, z1 - wallThick);
+        // 9. Furnish the ground floor inside the existing shell.
+        BuildRoom(c);
 
         // 10. Living wilderness yard: winding flagstones, roofed stone well, fenced kitchen garden, firewood shelter, barrel, bench & climbing ivy!
         BuildFlagstonePath(c);
@@ -325,6 +326,8 @@ internal sealed partial class ChaosCottage : IDisposable
         BuildFirewoodAndBarrel(c, wallX: x0, wallZ: z0);
         BuildGardenBench(c, cx: -42, cz: -96);
         BuildClimbingIvy(c);
+        BuildRoomDetails();
+        RegisterDetails();
     }
 
     private void BuildFoundationAndGroundWalls(CubeCanvas c, int x0, int x1, int z0, int z1, int thick, int topY)
@@ -801,7 +804,7 @@ internal sealed partial class ChaosCottage : IDisposable
             bool isSpyCross = isSpyGlass && (dx == 0 || y == 26);
             uint face = isSpyGlass ? ChaosCottageSlot.WindowGlow : ChaosCottageSlot.DoorWood;
             Leaf(x, y, 1, isSpyCross ? ChaosCottageSlot.WindowLead : face);
-            Leaf(x, y, 2, face);
+            Leaf(x, y, 2, isSpyGlass ? face : ChaosRoomSlot.Walnut);
         }
 
         // Forged straps and latch backplate.
@@ -1092,14 +1095,6 @@ internal sealed partial class ChaosCottage : IDisposable
         int tieZ = centerZ - 11;
         c.Box(wallX - 8, 56, tieZ, wallX - 2, 57, tieZ + 1, ChaosCottageSlot.Iron);
         c.Box(wallX - 6, 52, tieZ, wallX - 4, 61, tieZ + 1, ChaosCottageSlot.Iron);
-    }
-
-    private static void BuildInteriorFloorAndHearth(CubeCanvas c, int x0, int x1, int z0, int z1)
-    {
-        // Planked cottage floor at ly = 0..2 + warm glowing stone hearth against the chimney wall (-X).
-        c.Box(x0, 0, z0, x1 + 1, 2, z1 + 1, ChaosCottageSlot.Planks);
-        c.Box(x0, 2, -2, x0 + 10, 4, 18, ChaosCottageSlot.Flagstone);
-        c.Box(x0 + 1, 4, 4, x0 + 6, 8, 12, ChaosCottageSlot.HearthFire);
     }
 
     private void BuildFlagstonePath(CubeCanvas c)

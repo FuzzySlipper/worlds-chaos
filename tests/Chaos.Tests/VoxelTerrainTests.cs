@@ -22,8 +22,8 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
     private static EngineTestHost CreateHostWithContent(bool withFoliage = false)
     {
         string content = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "content"));
-        List<string> files = ["shaders/cubes.wgsl", "shaders/foliage-cards.wgsl",
-            "textures/foliage/garden.png", "textures/foliage/ivy.png"];
+        List<string> files = ["shaders/cubes.wgsl", "shaders/foliage-cards.wgsl", "shaders/cottage-room.wgsl",
+            "textures/foliage/garden.png", "textures/foliage/ivy.png", "shaders/hearth.wgsl", "textures/cottage-room.png"];
         if (withFoliage)
         {
             files.AddRange(["shaders/meadow.wgsl", "shaders/bark.wgsl",
@@ -295,10 +295,10 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
             // The primary camera takes effect between host calls.
             ulong near = host.Call(engine =>
             {
-                // The house straddles a vegetation tile boundary in this clearing.
-                // Plant its wall mesh once, independently of the forest setting.
+                // The clearing straddles a tile boundary. The ivy, the painted
+                // room and all eight turned pieces must land once, even without trees.
                 game.Country.Step(game.Player.Feet);
-                Assert.True(game.Country.Cottage.IvyPlanted);
+                Assert.Equal(10, game.Country.Cottage.PlacedDetails);
                 var garden = engine.VoxelScenePresentation.RefreshScene(game.Country.Cottage.Presentation);
                 Assert.True(garden.ScatterInstanceCount > 0);
                 Assert.Equal(0u, garden.ScatterOverBudgetCount);
@@ -314,6 +314,8 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
             });
             host.Call(engine =>
             {
+                game.Country.Step(game.Player.Feet);
+                Assert.Equal(10, game.Country.Cottage.PlacedDetails);
                 var garden = engine.VoxelScenePresentation.RefreshScene(game.Country.Cottage.Presentation);
                 Assert.Equal(near, garden.ScatterInstanceCount);
             });

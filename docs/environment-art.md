@@ -189,6 +189,55 @@ voxel walls when the cottage is built. The plant is scenery fixed to that
 shape. A wall that can lose stones during play will also need to shed
 unsupported growth.
 
+## Inside the mapmaker’s cottage
+
+| Bare boards | Rug and curtains |
+| --- | --- |
+| [![Firelight and two patches of sun on the boards beside a writing table](art/mapmakers-plain.webp)](art/mapmakers-plain.webp) | [![An indigo rug and gathered rust curtains pick up the colours of the books](art/mapmakers-room.webp)](art/mapmakers-room.webp) |
+
+Start with [the empty room](art/cottage-shell.webp). From the open door
+you should see what someone was doing when they stepped outside. Here a
+pen stands in an ink bottle beside a river chart. Let the window light
+find the work surface. Give the eye a second place to rest by the fire.
+Leave a clear walk between them.
+
+**Decide by the view from the side.** Keep the book thick enough to
+cast a shadow over the one below. Paint the page edges and the gold on
+its spine. Walk round the desk and look down into the mouth of the
+bottle. That little ellipse earns its depth. The feather can turn almost
+edge on while the nib stays in the ink.
+
+[![A turned ink bottle, quill, stitched books, folded river chart and candlestick seen from the chair](art/mapmakers-desk.webp)](art/mapmakers-desk.webp)
+
+| What the player sees | What carries it in this study |
+| --- | --- |
+| Beams, hearth, table, chair, settle and cabinets | [6.25 cm cubes](../src/Chaos/Voxels/ChaosCottageRoom.cs). The big pieces also stop a walker. Keep the swing of the door and a route to the window clear. |
+| Candle, brass holder, ink bottle and pottery on the counter | [1.56 cm cubes](../src/Chaos/Voxels/ChaosCottageDetails.cs) for small volumes seen from above and from both sides. Reserve that pitch for objects that benefit from it. |
+| Map, rug, painting, book covers and page edges | Painted surfaces. Lay them against solid support. Lift the near edge of the paper just enough to catch the light. |
+| Quill, drying herbs, pans, plates and high shelf jars | Cutouts attached to the worktop or wall. Recess a flat profile on a shelf. Angle a second spray out from a bunch of herbs to break the silhouette. |
+| Fire | Keep the hearth, grate, coals and logs solid. Overlap two [animated flame cutouts](../content/shaders/hearth.wgsl) down among the logs. |
+
+**Spend the pattern once.** A rug can carry the colour for the room,
+with the curtains taking up a quieter stripe. Keep the plaster plain.
+The bare boards give the grid of sun through the back windows more room.
+These are alternatives for different households. The furnished cottage
+uses the rug and curtains. This study tests shape and light. The chart
+is decorative and the small props have no inventory or use actions.
+
+[Move from the threshold to the map and turn towards the fire](art/mapmakers-room.mp4).
+For the [view with the carbine](art/mapmakers-player.webp), press **L**
+to stand at the latch, **E** to work it and **W** once the opening is
+clear. Back out with **S**. Check that the room still reads with a hand
+and weapon in the foreground.
+
+The [room shader](../content/shaders/cottage-room.wgsl) shares the window
+light and warm reflections across the cubes and the printed surfaces.
+Edit the [atlas source](../scripts/atelier/room.mjs) and run
+`node scripts/atelier/room.mjs` with the same dependencies as the
+foliage study. Revisit the whole room with
+`chaos.view -1918.61 78.61 2.32 -132 -10` and the chart with
+`chaos.view -1920.15 79.7 2.18 157 -38`.
+
 ## Review at walking height
 
 [![Rain softens the woodland behind the cottage while the window and path remain visible](art/cottage-rain.webp)](art/cottage-rain.webp)

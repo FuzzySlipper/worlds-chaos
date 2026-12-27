@@ -34,7 +34,6 @@ internal static class ChaosCottageSlot
     internal const uint CalendulaSoil = 26;
     internal const uint LavenderSoil = 27;
     internal const uint Pumpkin = 28;
-    internal const uint HearthFire = 29;
     internal const uint Firewood = 30;
     internal const uint UpperGlass = 31;
     internal const uint SlateFlag = 32;
@@ -47,7 +46,7 @@ internal static class ChaosCottageSlot
 /// surface reliefs (<see cref="IGraphicsService.SetCubeRelief"/>): inset plaster bays, coursed fieldstone
 /// ashlar, overlapping roof shingles, louvered shutters, paneled oak doors, Flemish brick, and chamfered quoins.
 /// </summary>
-internal sealed class ChaosCottagePalette : IDisposable
+internal sealed partial class ChaosCottagePalette : IDisposable
 {
     internal const float CornerShade = 0.54f;
     private static readonly Color White = new(1, 1, 1, 1);
@@ -551,17 +550,6 @@ internal sealed class ChaosCottagePalette : IDisposable
             Lean = (0x983C16, 0xF4A848),
             Grime = (0x421E08, 0.52f),
         },
-        [ChaosCottageSlot.HearthFire] = new(0xFF9628)
-        {
-            Roughness = 0.25f,
-            Emission = new Vector3(4.0f, 1.45f, 0.24f),
-            Flicker = (0.28f, 8.5f),
-            Tones = (0.24f, 0.10f, 0.10f),
-            Patch = new(2, 2),
-            Stretch = 10,
-            Lean = (0xC83412, 0xFFE680),
-            Grime = (0x401208, 0.30f),
-        },
         [ChaosCottageSlot.Firewood] = new(0xA6845C)
         {
             Roughness = 0.92f,
@@ -579,7 +567,7 @@ internal sealed class ChaosCottagePalette : IDisposable
     // Matches the finish numbers in the COTTAGE variant of cubes.wgsl.
     private enum Finish { Plain, Stone, Tile, Flagstone, Joinery }
 
-    internal ChaosCottagePalette(IEngineContext engine, int originVx, int originVz)
+    internal ChaosCottagePalette(IEngineContext engine, int originVx, int floorVy, int originVz)
     {
         RenderResource? plain = TryOpenCubeShader(engine);
         RenderResource? cottage = plain is null ? null : TryOpenCubeShader(engine, "COTTAGE");
@@ -657,6 +645,7 @@ internal sealed class ChaosCottagePalette : IDisposable
             }
         }
 
+        AddRoomMaterials(engine, bindings, new Vector3(originVx, floorVy, originVz) * ChaosCottage.VoxelSize);
         Bindings = [.. bindings];
         ReliefMaterialCount = reliefCount;
     }

@@ -1,0 +1,122 @@
+// The same palette and pools of light run across the small cubes and the
+// painted details. Work in 6.25 cm cottage cells so a world rebase is invisible.
+#import rusty::types::Surface
+#import rusty::material::material
+#import rusty::view::frame
+#import rusty::shade::standard_shade
+#import rusty::finish::light_nearest
+
+fn fleck(p: vec2<f32>) -> f32 {
+    var a = fract(p.xyx * vec3<f32>(.1031, .1030, .0973));
+    a += dot(a, a.yzx + 33.33);
+    return fract((a.x + a.y) * a.z) - .5;
+}
+
+fn room_position(world: vec3<f32>) -> vec3<f32> {
+    let anchor = material.parameters[0];
+    let p = world - anchor.xyz;
+    let shift = round(p.xz / anchor.w) * anchor.w;
+    return (p - vec3<f32>(shift.x, 0., shift.y)) * 16.;
+}
+
+fn wear(p: vec3<f32>, normal: vec3<f32>, kind: u32) -> f32 {
+    let n = abs(normal);
+    let flat = n.y > .5;
+    let face = select(select(p.zy, p.xy, n.z > .5), p.xz, flat);
+    let ink = floor(face * 6.) / 6.;
+    let grain = fleck(floor(face * 6.));
+    if kind == 1u {
+        // Broader bands in the boards, narrower scratches in the varnish.
+        let stiles = !flat && (p.y > 30. || abs(p.x) > 42.);
+        let st = select(ink, ink.yx, stiles);
+        let bend = .23 * sin(st.x * .47 + floor(st.y * .5));
+        return 1. + .24 * fleck(floor(vec2<f32>(st.x * .15, (st.y + bend) * 4.)))
+                  + .19 * fleck(floor(st * vec2<f32>(.075,.65))) + .095 * grain;
+    }
+    if kind == 2u {
+        let row = floor(p.x * .25);
+        let along = p.z + 30. * fleck(vec2<f32>(row, 1.));
+        let edge = fract(vec2<f32>(p.x / 4., along / 38.));
+        let plank = fleck(vec2<f32>(row, floor(along / 38.)));
+        let joint = min(min(edge.x, 1.-edge.x) * 4., min(edge.y, 1.-edge.y) * 38.);
+        let wave = ink.x + .16 * sin(ink.y * .23 + row);
+        let streak = fleck(floor(vec2<f32>(wave * 4., ink.y * .16)));
+        return (.50 + .50 * smoothstep(.01,.10,joint)) * (1. + .4 * plank + .22 * streak + .1 * grain);
+    }
+    if kind == 3u {
+        return .91 + .1 * fleck(floor(face * .23)) + .086 * grain + .052 * fleck(floor(face * .76));
+    }
+    if kind == 4u {
+        let row = floor(face.y / 2.);
+        let brick = vec2<f32>(face.x + 2.5 * row, face.y) / vec2<f32>(5.,2.);
+        let mortar = min(fract(brick.x)*5., fract(brick.y)*2.);
+        return (1. + .38 * fleck(floor(brick)) + .14 * grain) * (.71 + .29 * smoothstep(.0,.15,mortar));
+    }
+    if kind == 6u { return 1. + .12 * grain; }
+    return 1.;
+}
+
+fn bounce(p: vec3<f32>, n: vec3<f32>, source: vec3<f32>, radius: f32) -> f32 {
+    let d = (source - p) / radius;
+    let dist = dot(d,d);
+    let side = dot(n, d) * inverseSqrt(dist + .01);
+    return (.28 + .72 * max(0., side)) / (1. + dist * 3.);
+}
+
+// Project the bars of the back windows onto the work near them. Break
+// the edges in the same small steps as the marks in the grain.
+fn window_light(p: vec3<f32>) -> f32 {
+    let q = floor(p * 6.) / 6.;
+    let pane = q.xy + (40. - q.z) * frame.sun.xy / max(frame.sun.z,.01);
+    let x = min(abs(pane.x + 23.5), abs(pane.x - 18.5));
+    let y = pane.y;
+    let outer = min(8.4 - x, min(y - 15., 29. - y));
+    let cross = min(min(x, abs(x - 4.)), min(abs(y - 20.5),abs(y - 25.5))) - .38;
+    // The writing table interrupts the beam before it reaches the rug.
+    let top = p.xz + (14. - p.y) * frame.sun.xz / max(frame.sun.y,.01);
+    let edge = abs(top - vec2<f32>(7.,14.)) - vec2<f32>(15.,9.);
+    let open = select(smoothstep(-.5,.5,max(edge.x,edge.y)),1.,p.y >= 14.);
+    return smoothstep(-.5,.71,min(outer,cross)) * open * smoothstep(1.5,4.2,frame.sun_color.w);
+}
+
+fn shade_under_table(p: vec2<f32>) -> f32 {
+    let desk = abs(p - vec2<f32>(7., 14.));
+    let chair = abs(p - vec2<f32>(15.5,-.5));
+    let foot = min(length(desk - vec2<f32>(12.,6.)),length(chair - vec2<f32>(4.,4.)));
+    let under = max(desk.x - 15.,desk.y - 9.);
+    return (.63 + .37 * smoothstep(.4,3.,foot)) * (.73 + .27 * smoothstep(-5.,5.,under));
+}
+
+fn shade(surface: Surface) -> vec4<f32> {
+    var s = surface;
+    let p = room_position(s.world_position);
+    let n = s.normal;
+    let kind = u32(material.parameters[1].x);
+    s.base = vec4<f32>(s.base.rgb * wear(p, n, kind), s.base.a);
+
+    // Cool light at the two north windows. A smaller, warmer reflection
+    // from below the mantel keeps colour on the underside of the table.
+    let day = bounce(p, n, vec3<f32>(-24., 25., 35.), 33.)
+            + bounce(p, n, vec3<f32>(18., 25., 35.), 33.);
+    let flicker = 1. + .058 * sin(frame.time.x * 5.) + .035 * sin(frame.time.x * 13.4);
+    let warmth = bounce(p, n, vec3<f32>(-40., 10., 8.), 23.) * flicker;
+    let lamplight = bounce(p, n, vec3<f32>(-33., 22., -35.), 28.);
+    let lit = standard_shade(s);
+    let dye = pow(max(s.base.rgb, vec3<f32>(0.)),vec3<f32>(1./2.2));
+    let wall = min(50. - abs(p.x), 37. - abs(p.z));
+    let edges = (.8 + .2 * smoothstep(0.,12.,wall)) * (1. - .28 * smoothstep(30.,42.,p.y));
+    let light = vec3<f32>(.39, .42, .55) + .13 * n.y + day * vec3<f32>(.43, .55, .63)
+              + warmth * vec3<f32>(1.03,.49,.12) + lamplight * vec3<f32>(.53,.29,.13);
+    var colour = dye * light + vec3<f32>(.038,.027,.052);
+    let key = window_light(p) * max(0.,dot(n, frame.sun.xyz));
+    colour += key * (dye + vec3<f32>(.19,.16,.08)) * vec3<f32>(.93,.79,.45);
+    let candle = bounce(p, n, vec3<f32>(-2.5,21.,20.), 10.);
+    colour += (dye + .06) * candle * flicker * vec3<f32>(.87,.42,.10);
+    if p.y < 2.2 { colour *= shade_under_table(p.xz); }
+    colour *= edges * mix(.37,1.,s.occlusion);
+    let lum = dot(colour,vec3<f32>(.28,.55,.17));
+    colour += (floor(lum*28.+.5)/28.-lum)*.57;
+    let paint = light_nearest(pow(clamp(colour,vec3<f32>(.015),vec3<f32>(.97)),vec3<f32>(2.2)));
+    let reflected = min(lit.rgb, paint * 2.5 + .003);
+    return vec4<f32>(mix(paint, reflected, .22) + s.emission * flicker, lit.a);
+}
