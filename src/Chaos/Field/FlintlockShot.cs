@@ -123,7 +123,7 @@ internal sealed class FlintlockShot
 
     private float LidAngle => -1.54f * (Smooth(.097f, .161f, Time) - Smooth(PrimeAt + 2.34f, PrimeAt + 2.54f, Time));
 
-    internal ReadOnlyMemory<JointOverride> Pose(Transform hold, float aim)
+    internal ReadOnlyMemory<JointOverride> Pose(Transform hold, float aim, float guard = 0)
     {
         float t = Time - PrimeAt;
         float stage = WorkTime;
@@ -189,8 +189,8 @@ internal sealed class FlintlockShot
         }
         else
         {
-            int count = Rifle!.Pose(joints.AsSpan(9), glove, hold);
-            if (Rifle.Melee.Active || Rifle.Bayonet.Active) return joints.AsMemory(0, 9 + count);
+            int count = Rifle!.Pose(joints.AsSpan(9), glove, hold, guard);
+            if (Rifle.Melee.Active || Rifle.Bayonet.Active || guard > 0) return joints.AsMemory(0, 9 + count);
             if (t > 3.18f)
             {
                 turn = Quaternion.Slerp(inverse * MuzzleWork.Fetch, turn, Smooth(.32f, 1, release));

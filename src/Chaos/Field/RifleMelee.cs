@@ -94,8 +94,15 @@ internal sealed class RifleMelee(ReadOnlyMemory<AnimationJointInfo> rig, Vector3
         return Mix(swing, ready, Smooth(.782f, Duration, t));
     }
 
-    internal void Pose(Span<JointOverride> joints, SupportGlove glove, Transform hold)
+    internal void Pose(Span<JointOverride> joints, SupportGlove glove, Transform hold, float guard)
     {
+        if (guard > 0)
+        {
+            // Keep the stock between both hands as the elbows rise behind it.
+            glove.Place(joints, SupportGlove.Grip, Quaternion.Identity, hold, guard, new(-.028f, .054f, -.06f));
+            sleeve.Place(joints[5..], hold, new(.294f, -.121f, -.099f), Wrist, Quaternion.Identity, guard);
+            return;
+        }
         float swing = Thrust ? 0 : Smooth(.155f, Contact, Time) * (1 - Smooth(.56f, .94f, Time));
         float lunge = Thrust ? Smooth(Release - .018f, Contact, Time) * (1 - Smooth(.405f, .69f, Time)) : 0;
         // Let the fore-end roll in the left palm while the right shoulder

@@ -12,16 +12,18 @@ material and motion choices.
 | 0 | Frame Bruce, Jelena, Zuri, then the group. Walking also exits the portrait lens. |
 | E | Greet a person, or operate the latch while carrying the carbine. Press again to withdraw. |
 | L | Go straight to the porch and reset the latch. |
+| Shift+L | Raise both fists by the well. |
+| Hold G | Guard with the current equipment or both fists. Outside the study G cycles grass. |
 | Y | Equip the carbine by the well and clear the study's powder smoke. |
 | Shift+K / Shift+Y | Equip the flintlock pistol or rifle by the well. |
 | O | Fix or remove the sword bayonet on the carbine or flintlock rifle. |
-| Middle click or Enter | Thrust with the sabre or fixed bayonet, bash with a bare rifle or strike with either pistol grip. |
-| Left click or U | Fire the drawn gun, cut with the sabre or swing the pickaxe. Hold to repeat pickaxe swings. |
+| Middle click or Enter | Throw a hook, thrust with the sabre or fixed bayonet, bash with a bare rifle or strike with either pistol grip. |
+| Left click or U | Jab or cross, fire the drawn gun, cut with the sabre or swing the pickaxe. Hold to repeat pickaxe swings. |
 | K | Equip the revolver by the well. With the revolver drawn, reload or interrupt the reload. |
 | J / N | Pause or resume the hand and weapon animation. Advance the paused action by 1/30 second. |
-| X / Z | Cycle through the carbine, revolver, pickaxe, flintlock pistol, flintlock rifle and sabre. |
+| X / Z | Cycle through the carbine, revolver, pickaxe, flintlock pistol, flintlock rifle, fists and sabre. |
 | I | Turn the item to inspect it. Cycle while inspecting to compare details. |
-| Hold right mouse or Q | Sight a gun, brace the pick, or raise the sabre into guard. Release to carry. |
+| Hold right mouse or Q | Sight a gun, brace the pick, or guard with the sabre or both fists. |
 | R | Stow or draw the selected item. |
 | V | Cycle fine weather, mist, rain and storm. |
 | T | Compare cube and hybrid sprite trees. |
@@ -33,6 +35,36 @@ This is a visual study. The figures have collision, an idle pose, blinking and
 a greeting. They have no jobs or combat behaviour. The sleeves and skirt use
 bone weights fitted for these poses. Check new poses at the elbow, hem and
 shoulder before using them.
+
+## Try the punches and guards
+
+Press **Shift+L** or run `chaos.goto fists`. Left-click for a left jab,
+then again for a right cross. Middle-click for a heavier right hook.
+Press after contact to queue one follow-up. A hook preserves the next
+straight punch. Hold right mouse or **Q** through the exchange to have
+each punch return to high guard.
+
+| Punch | Drive to contact | Contact from start | Ready again |
+| --- | ---: | ---: | ---: |
+| Jab | 58 ms | 167 ms | 400 ms |
+| Cross | 58 ms | 200 ms | 500 ms |
+| Hook | 73 ms | 300 ms | 720 ms |
+
+Hold **G** to compare all seven guards. Both rifle hands lift the stock
+across the view, including with a bayonet fitted. Either pistol drops
+outboard while the left forearm covers the face. The pick uses a
+two-handed brace across the haft. The sabre uses its diagonal guard.
+Lower a gun or pick out of guard before using it. To examine the lift
+frame by frame, press **J**, hold **G** and tap **N**. Release **G**
+and continue stepping for the return.
+
+The [boxing gloves](../scripts/atelier/fists.mjs) have closed fingers and
+an outside thumb. Three raised seams follow the leather over the back of
+each hand. The [punches](../src/Chaos/Field/Fists.cs) place the knuckles
+first, solve the elbow with the fist and forearm in line and turn the
+glove about that line. For a pistol block only the left arm is visible.
+These poses belong to the cottage study. Hit and damage rules at the
+firing range are separate.
 
 ## Try the carbine
 
@@ -337,11 +369,11 @@ so the fingertips keep their contacts.
 ## Rebuild the art
 
 The game consumes the checked-in files in `content/atelier/`. Run these commands
-from the game root with Node 24 to replace them. The six held models build
+from the game root with Node 24 to replace them. The equipment and fists build
 independently of Studio. Rebuild the carbine when changing the shared palette.
 The pistol command also writes `loader.glb`. After a change to the shared left
 glove, rebuild the carbine, pistol, pickaxe and flintlocks. A sleeve
-change needs all six held models rebuilt. The carbine and flintlock
+change needs all six held models and the fists rebuilt. The carbine and flintlock
 rifle share the [stock grip](../scripts/atelier/longarm.mjs).
 The [flintlock builder](../scripts/atelier/flintlocks.mjs) writes both
 `flint-pistol.glb` and `flint-rifle.glb`.
@@ -354,6 +386,7 @@ node scripts/atelier/latch.mjs
 node scripts/atelier/pistol.mjs
 node scripts/atelier/pickaxe.mjs
 node scripts/atelier/sword.mjs
+node scripts/atelier/fists.mjs
 node scripts/atelier/cast.mjs "$STUDIO"
 ```
 

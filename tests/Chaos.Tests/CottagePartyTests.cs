@@ -38,7 +38,7 @@ public sealed class CottagePartyTests
         FieldKit kit = new();
         kit.ToggleInspect();
         kit.Pose(1, 0, false, false);
-        foreach (FieldItem next in new[] { FieldItem.Pistol, FieldItem.Pickaxe, FieldItem.FlintPistol, FieldItem.FlintRifle, FieldItem.Sword, FieldItem.Carbine })
+        foreach (FieldItem next in new[] { FieldItem.Pistol, FieldItem.Pickaxe, FieldItem.FlintPistol, FieldItem.FlintRifle, FieldItem.Fists, FieldItem.Sword, FieldItem.Carbine })
         {
             FieldItem old = kit.Showing;
             kit.Cycle(1);
@@ -76,6 +76,151 @@ public sealed class CottagePartyTests
         {
             Content = Directory.EnumerateFiles(content, "*", SearchOption.AllDirectories)
                 .ToDictionary(file => Path.GetRelativePath(content, file).Replace('\\', '/'), file => (ReadOnlyMemory<byte>)File.ReadAllBytes(file)),
+        });
+    }
+
+    [Fact]
+    public void Guard_covers_each_grip_pauses_and_leaves_guns_ready_on_release()
+    {
+        using EngineTestHost host = AtCottage();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            game.Start();
+            ulong tick = 0;
+            void Press(KeyboardControl key) => UpdateStudy(game, ref tick, key);
+            void Guard(InputEdge edge, KeyboardControl key = KeyboardControl.KeyG)
+            {
+                var facts = new ProductUpdateFacts(ProductLifecycleState.Running, 1, 1, 0, tick++, 60, 1, 0, 1.0 / 60);
+                game.Update(new ProductUpdate(facts, [
+                    new ProductInputEvent { Kind = InputEventKind.Key, Keyboard = key, Edge = edge }
+                ]));
+            }
+            void Run(int frames)
+            {
+                for (int i = 0; i < frames; i++) game.Step(default, 1f / 60);
+                tick += (ulong)frames;
+                Press(KeyboardControl.None);
+            }
+
+            foreach (string site in new[] { "carbine", "flint-rifle", "reload", "flint-pistol", "pickaxe", "sword", "fists" })
+            {
+                game.GoTo(site);
+                Guard(InputEdge.Pressed);
+                Run(4);
+                float lifting = game.Guard;
+                Assert.InRange(lifting, .01f, .98f);
+                Press(KeyboardControl.KeyJ);
+                lifting = game.Guard;
+                Run(25);
+                Assert.Equal(lifting, game.Guard);
+                Press(KeyboardControl.KeyN);
+                Assert.True(game.Guard > lifting);
+                Press(KeyboardControl.KeyJ);
+                Run(20);
+                Assert.Equal(1, game.Guard);
+                if (site != "sword" && site != "fists")
+                {
+                    Press(KeyboardControl.KeyU);
+                    Press(KeyboardControl.Enter);
+                    Press(KeyboardControl.KeyO);
+                    Assert.False(game.Shot!.Active || game.Flint?.Active == true || game.PistolShot!.Active);
+                    Assert.False(game.Melee!.Active || game.Bayonet!.Active || game.Whip!.Active || game.Pick!.Active);
+                }
+                Guard(InputEdge.Released);
+                Run(16);
+                Assert.Equal(0, game.Guard);
+                if (site is "carbine" or "flint-rifle" or "reload" or "flint-pistol")
+                {
+                    Press(KeyboardControl.KeyU);
+                    Assert.True(game.Shot!.Active || game.Flint?.Active == true || game.PistolShot!.Active);
+                }
+            }
+
+            Guard(InputEdge.Pressed, KeyboardControl.KeyQ);
+            Run(10);
+            var fists = game.Fists!;
+            Press(KeyboardControl.KeyU);
+            Assert.Equal(Punch.Jab, fists.Stroke);
+            Run(14);
+            Press(KeyboardControl.KeyU);
+            Run(14);
+            Assert.Equal(Punch.Cross, fists.Stroke);
+            Run(14);
+            Press(KeyboardControl.Enter);
+            Run(17);
+            Assert.True(fists.Active && fists.Stroke == Punch.Hook);
+            Run(40);
+            Assert.False(fists.Active);
+            Assert.Equal(1, game.Guard);
+            Guard(InputEdge.Released, KeyboardControl.KeyQ);
+            Press(KeyboardControl.KeyR);
+            Run(35);
+            Press(KeyboardControl.KeyU);
+            Assert.False(fists.Active);
+        });
+    }
+
+    [Fact]
+    public void Fists_alternate_centre_the_knuckles_and_return_to_cover()
+    {
+        using EngineTestHost host = AtCottage();
+        host.Call(engine =>
+        {
+            using ContentReference source = engine.Content.OpenReference(new("atelier/fists.glb"));
+            using RenderResource model = engine.Animation.OpenAnimatedMeshFromContent(new(source));
+            using Appearance look = engine.Animation.CreateAnimatedMeshAppearance(new(model));
+            using AnimationInstance instance = engine.Animation.CreateInstance(new(look, 1));
+            var rig = engine.Animation.ReadJoints(model);
+            int Joint(string name) => (int)AnimationJoints.IndexOf(rig.Span, name);
+            int[] gloves = [Joint("Left fist"), Joint("Right fist")];
+            int[] elbows = [Joint("Left forearm"), Joint("Right forearm")];
+            var fists = new Fists(rig);
+            FieldKit kit = new(FieldItem.Fists);
+            kit.ToggleInspect();
+            Transform hold = kit.Pose(1, .3, false, false);
+            foreach (float guard in new[] { 0f, 1f })
+            {
+                fists.Reset();
+                var idle = fists.Pose(hold, guard).ToArray();
+                foreach (Punch punch in new[] { Punch.Jab, Punch.Cross, Punch.Hook, Punch.Jab })
+                {
+                    fists.Begin(hook: punch == Punch.Hook);
+                    Assert.Equal(punch, fists.Stroke);
+                    int contact = (int)MathF.Round(fists.Contact * 60);
+                    int striking = punch == Punch.Jab ? 0 : 1;
+                    Quaternion[] previous = [idle[1].Rotation, idle[5].Rotation];
+                    for (int frame = 0; fists.Active; frame++)
+                    {
+                        var pose = fists.Pose(hold, guard);
+                        engine.Animation.SetPose(new(instance, default, pose));
+                        var joints = engine.Animation.SampleJointPose(AnimationPoseSampleRequest.OfClip(instance, "", 0, hold)).Span;
+                        for (int i = 0; i < 2; i++)
+                        {
+                            Transform glove = joints[gloves[i]].World;
+                            Vector3 back = Vector3.Transform(Vector3.UnitZ, glove.Rotation);
+                            Vector3 elbow = joints[elbows[i]].World.Translation;
+                            Assert.True(Vector3.Distance(glove.Translation + .236f * back, elbow) < .0002f,
+                                $"Bent wrist on {punch} frame {frame}, hand {i}");
+                            Assert.True(MathF.Abs(Quaternion.Dot(previous[i], pose.Span[1 + 4 * i].Rotation)) > .90f,
+                                $"Glove flipped on {punch} frame {frame}, hand {i}");
+                            previous[i] = pose.Span[1 + 4 * i].Rotation;
+                            Vector3 tip = glove.Translation - .102f * back;
+                            if (i == striking && frame == contact)
+                                Assert.True(tip.Z < -.44f && new Vector2(tip.X, tip.Y).Length() < .001f);
+                            if (i == striking && frame == contact - 4) Assert.True(MathF.Abs(tip.X) > .10f);
+                        }
+                        fists.Step(1f / 60);
+                    }
+                    Assert.Equal(idle, fists.Pose(hold, guard).ToArray());
+                }
+            }
+            Transform origin = new(Vector3.Zero, Quaternion.Identity, Vector3.One);
+            engine.Animation.SetPose(new(instance, default, fists.Pose(origin, 1, offHandOnly: true)));
+            var block = engine.Animation.SampleJointPose(AnimationPoseSampleRequest.OfClip(instance, "", 0, origin)).Span;
+            Assert.Equal(0, block[gloves[1]].World.Scale.X);
+            Assert.Equal(1, block[gloves[0]].World.Scale.X);
+            Assert.True(block[gloves[0]].World.Translation.Y > 0);
         });
     }
 

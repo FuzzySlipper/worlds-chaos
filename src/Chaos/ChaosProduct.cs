@@ -174,6 +174,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     internal RifleBayonet? Bayonet => party?.Bayonet;
     internal RifleMelee? Melee => party?.Melee;
     internal PistolWhip? Whip => party?.Whip;
+    internal Fists? Fists => party?.Fists;
+    internal float Guard => party?.Guard ?? 0;
     internal Sabre? Sabre => party?.Sabre;
     internal PickaxeSwing? Pick => party?.Pick;
 
@@ -515,7 +517,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return Inspect();
     }
 
-    [DebugCommand("chaos.goto", Description = "Jumps to a named country site (redgate, northbank, millford, stonebridge, ashvale, highwatch, range, coast, cottage, party, latch, reload, carbine, sword, pickaxe, flint-pistol, flint-rifle).")]
+    [DebugCommand("chaos.goto", Description = "Jumps to a named country site (redgate, northbank, millford, stonebridge, ashvale, highwatch, range, coast, cottage, party, latch, reload, carbine, sword, pickaxe, flint-pistol, flint-rifle, fists).")]
     public string GoTo(string siteName)
     {
         if (siteName.Equals("range", StringComparison.OrdinalIgnoreCase))
@@ -530,6 +532,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             "latch" => FieldStudy.Latch,
             "carbine" => FieldStudy.Carbine,
             "sword" => FieldStudy.Sword,
+            "fists" or "unarmed" => FieldStudy.Fists,
             "pickaxe" => FieldStudy.Pickaxe,
             "flint-pistol" => FieldStudy.FlintPistol,
             "flint-rifle" => FieldStudy.FlintRifle,
@@ -568,7 +571,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 return Inspect();
             }
         }
-        return $"Unknown site '{siteName}'. Sites: {string.Join(", ", country.Land.Sites.Select(s => s.Name))}, Range, Coast, Cottage, Party, Latch, Reload, Carbine, Sword, Pickaxe, Flint-pistol, Flint-rifle.";
+        return $"Unknown site '{siteName}'. Sites: {string.Join(", ", country.Land.Sites.Select(s => s.Name))}, Range, Coast, Cottage, Party, Latch, Reload, Carbine, Sword, Pickaxe, Flint-pistol, Flint-rifle, Fists.";
     }
 
     [DebugCommand("chaos.cottage", Description = "Reports the wilderness cottage world position, chunk count, voxels, and half-cube relief materials.")]
@@ -921,7 +924,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     {
         if (keys.Pressed(KeyboardControl.KeyF)) { SetFlying(!flying); hudDirty = true; }
         if (keys.Pressed(KeyboardControl.KeyB)) { BlastAhead(); hudDirty = true; }
-        if (keys.Pressed(KeyboardControl.KeyG))
+        if (party is null && keys.Pressed(KeyboardControl.KeyG))
         {
             ChaosGrassMode next = country!.GrassMode switch
             {
@@ -979,8 +982,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (keys.Pressed(KeyboardControl.Digit7)) { JumpToSite(country.CoastSite, country.CoastYawDegrees); hudDirty = true; }
         if (keys.Pressed(KeyboardControl.Digit8)) { JumpToSite(country.CottageSite, country.CottageYawDegrees); hudDirty = true; }
         if (keys.Pressed(KeyboardControl.Digit9)) { VisitParty(); hudDirty = true; }
-        if (keys.Pressed(KeyboardControl.KeyL)) VisitStudy(FieldStudy.Latch);
         bool shift = keys.Held(KeyboardControl.ShiftLeft) || keys.Held(KeyboardControl.ShiftRight);
+        if (keys.Pressed(KeyboardControl.KeyL)) VisitStudy(shift ? FieldStudy.Fists : FieldStudy.Latch);
         if (keys.Pressed(KeyboardControl.KeyY)) VisitStudy(shift ? FieldStudy.FlintRifle : FieldStudy.Carbine);
         if (keys.Pressed(KeyboardControl.KeyK) && (shift || party?.Selected != FieldItem.Pistol))
             VisitStudy(shift ? FieldStudy.FlintPistol : FieldStudy.Reload);
@@ -1126,18 +1129,20 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         {
             bool porch = party.Door.Active || Vector3.Distance(player.Feet, party.Door.Approach) < 2;
             string blade = party.Bayonet.Mounted ? "MMB / Enter thrust   ·   O remove bayonet" : "MMB / Enter bash   ·   O fix bayonet";
-            string help = !party.Help ? "" : (party.Selected == FieldItem.Pistol || party.Reload.Active)
-                ? $"Revolver   {party.Reload.Drum.Rounds} / 6   ·   LMB / U fire   ·   RMB / Q aim   ·   MMB / Enter whip   ·   K reload / cancel   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips"
+            string help = !party.Help ? "" : party.Selected == FieldItem.Fists
+                ? $"Fists   ·   LMB / U jab and cross   ·   MMB / Enter hook   ·   RMB / Q / G guard   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips"
+                : (party.Selected == FieldItem.Pistol || party.Reload.Active)
+                ? $"Revolver   {party.Reload.Drum.Rounds} / 6   ·   LMB / U fire   ·   RMB / Q aim   ·   G guard   ·   MMB / Enter whip   ·   K reload / cancel   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips"
                 : party.Selected is FieldItem.FlintPistol or FieldItem.FlintRifle
-                ? $"Flintlock {(party.Selected == FieldItem.FlintPistol ? "pistol" : "rifle")}   ·   LMB / U fire   ·   RMB / Q aim   ·   {(party.Selected == FieldItem.FlintPistol ? "MMB / Enter whip" : blade)}   ·   Shift+K pistol   ·   Shift+Y rifle   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips"
+                ? $"Flintlock {(party.Selected == FieldItem.FlintPistol ? "pistol" : "rifle")}   ·   LMB / U fire   ·   RMB / Q aim   ·   G guard   ·   {(party.Selected == FieldItem.FlintPistol ? "MMB / Enter whip" : blade)}   ·   Shift+K pistol   ·   Shift+Y rifle   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips"
                 : party.Selected == FieldItem.Pickaxe
-                ? $"Pickaxe   ·   LMB / U swing or hold to repeat   ·   RMB / Q brace   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips"
+                ? $"Pickaxe   ·   LMB / U swing or hold to repeat   ·   RMB / Q brace   ·   G guard   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips"
                 : party.Selected == FieldItem.Sword
-                ? $"Sabre   ·   LMB / U cut   ·   MMB / Enter thrust   ·   RMB / Q guard   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips"
+                ? $"Sabre   ·   LMB / U cut   ·   MMB / Enter thrust   ·   RMB / Q / G guard   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips"
                 : porch
                 ? $"{party.Selected}   ·   {(party.CarryingCarbine ? $"E latch / cancel   ·   {blade}   ·   L reset" : "L equip carbine and reset")}   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   H tips   ·   9 path"
                 : party.Selected == FieldItem.Carbine
-                ? $"Carbine   ·   LMB / U fire   ·   RMB / Q aim   ·   {blade}   ·   Y reset   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   0 portraits   ·   E greet   ·   L porch   ·   H tips"
+                ? $"Carbine   ·   LMB / U fire   ·   RMB / Q aim   ·   G guard   ·   {blade}   ·   Y reset   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   Shift+L fists   ·   L porch   ·   H tips"
                 : $"{party.Selected}   ·   Z / X cycle   ·   I inspect   ·   RMB ready   ·   R stow   ·   0 portraits   ·   E greet   ·   K revolver   ·   L porch   ·   V weather   ·   H tips   ·   8 leave";
             if (lastHud.Header == "party" && lastHud.Notice == help && lastHud.Saving == saves.Sign) return;
             lastHud = ("party", "", "", help, "", saves.Sign);

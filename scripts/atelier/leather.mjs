@@ -77,4 +77,6 @@ export function leather(tools, rig, centre, palm, pads, digits, span = 15.6) {
     }
   }
   mesh.geometry.dispose();
+  // Expose the same surface to the tailor for laying raised seams.
+  return sample;
 }

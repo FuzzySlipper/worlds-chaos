@@ -21,7 +21,7 @@ internal sealed class RifleHandling
 
     // Always supply the blade's visibility. During a stroke or a fitting
     // this also owns the hands, in place of the firing and reloading pose.
-    internal int Pose(Span<JointOverride> joints, SupportGlove glove, Transform hold)
+    internal int Pose(Span<JointOverride> joints, SupportGlove glove, Transform hold, float guard)
     {
         if (Bayonet.Active)
         {
@@ -29,8 +29,8 @@ internal sealed class RifleHandling
             return 2 + SupportGlove.Count;
         }
         joints[0] = Bayonet.Rest;
-        if (!Melee.Active) return 1;
-        Melee.Pose(joints[1..], glove, hold);
+        if (!Melee.Active && guard == 0) return 1;
+        Melee.Pose(joints[1..], glove, hold, guard);
         return 1 + RifleMelee.JointCount;
     }
 }

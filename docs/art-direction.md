@@ -146,6 +146,20 @@ travel together until the catch seats.*
    scrape, the pan flare and then the muzzle blast and recoil. Catch the
    flash on the metal. Let smoke linger in the world when the gun moves away.
 
+### Leave room to see over a guard
+
+| Both hands free | Off hand with a revolver |
+| --- | --- |
+| [![Raised gloves either side of the centre line](art/high-guard.jpg)](art/high-guard.jpg) | [![Left arm raised with the revolver kept outboard](art/pistol-guard.jpg)](art/pistol-guard.jpg) |
+
+Keep a narrow window between the fists. Turn the rear glove enough to
+show the thumb crossing the fingers. The lead glove shows more of the
+stitched back. Give a closed fist its own shape, with the fingertips
+tucked into the palm. Removing a handle from a weapon grasp leaves a
+visible hollow. For the [pistol guard](cottage-party.md#try-the-punches-and-guards),
+bring the left forearm across that window and move the gun to the side
+so the two silhouettes stay distinct.
+
 ## Review a new piece
 
 Run the [cottage study](cottage-party.md) and compare at normal game size.

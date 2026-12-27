@@ -3,8 +3,8 @@ using Rusty.Engine;
 
 namespace Chaos.Field;
 
-/// <summary>Matches the first-person looks in CottageParty, in cycling order.</summary>
-internal enum FieldItem { Carbine, Pistol, Pickaxe, FlintPistol, FlintRifle, Sword }
+/// <summary>Matches the equipment slots in CottageParty.</summary>
+internal enum FieldItem { Carbine, Pistol, Pickaxe, FlintPistol, FlintRifle, Sword, Fists }
 
 /// <summary>Camera-space holds. Positions are in metres, turns in radians
 /// (pitch, yaw, roll). Each model carries its own fitted glove and cuff.</summary>
@@ -14,6 +14,10 @@ internal sealed class FieldKit(FieldItem initial = FieldItem.Carbine)
 
     private readonly record struct Hold(Vector3 Position, Vector3 Turn);
     private readonly record struct Poses(Hold Carry, Hold Inspect, Hold Raised, float Drop);
+
+    // Keep the sabre and revolver one step either side of the carbine.
+    private static readonly FieldItem[] Order = [FieldItem.Carbine, FieldItem.Pistol, FieldItem.Pickaxe,
+        FieldItem.FlintPistol, FieldItem.FlintRifle, FieldItem.Fists, FieldItem.Sword];
 
     private static readonly Poses[] Holds =
     [
@@ -39,10 +43,15 @@ internal sealed class FieldKit(FieldItem initial = FieldItem.Carbine)
         // Carry the sabre upright, turn it broadside and raise it into a diagonal guard.
         new Poses(new(new(.207f, -.123f, -.356f), new(-.87f, .56f, -.726f)),
             new(new(.15f, -.098f, -.40f), new(-1.491f, 1.22f, -.14f)),
-            new(new(.111f, -.121f, -.362f), new(-1.075f, .82f, -.182f)), .95f)
+            new(new(.111f, -.121f, -.362f), new(-1.075f, .82f, -.182f)), .95f),
+        // Fists are posed in camera space. Only sway, inspection and
+        // stowing need to move their common root.
+        new Poses(new(Vector3.Zero, Vector3.Zero),
+            new(new(0, .026f, .052f), new(.105f, -.064f, .08f)),
+            new(Vector3.Zero, new(.056f, 0, 0)), .57f)
     ];
 
-    private float inspect, aim, down, walk, stride;
+    private float inspect, aim, down, walk, stride, cover;
 
     internal FieldItem Selected { get; private set; } = initial;
     internal FieldItem Showing { get; private set; } = initial;
@@ -50,7 +59,8 @@ internal sealed class FieldKit(FieldItem initial = FieldItem.Carbine)
     internal bool Inspecting { get; private set; }
     internal bool Visible => down < 1;
     internal float ThumbRoll => Ease(aim);
-    private bool Drawn => Selected == Showing && !Slung && down == 0;
+    internal float Guard => Ease(cover);
+    internal bool Drawn => Selected == Showing && !Slung && down == 0;
     internal bool CanReload => Drawn && Showing == FieldItem.Pistol;
     internal bool CanFire => Drawn && Showing == FieldItem.Carbine;
     internal bool CanSwing => Drawn && Showing == FieldItem.Sword;
@@ -58,11 +68,24 @@ internal sealed class FieldKit(FieldItem initial = FieldItem.Carbine)
     internal bool CanFireFlintlock => Drawn && Showing is FieldItem.FlintPistol or FieldItem.FlintRifle;
     internal bool CanUseRifle => Drawn && Showing is FieldItem.Carbine or FieldItem.FlintRifle;
     internal bool CanWhip => Drawn && Showing is FieldItem.Pistol or FieldItem.FlintPistol;
-    internal bool CanReach => CanFire && !Inspecting && inspect == 0 && aim == 0;
+    internal bool CanReach => CanFire && !Inspecting && inspect == 0 && aim == 0 && cover == 0;
+
+    internal void StepGuard(float seconds, bool held)
+    {
+        float lift = Showing switch
+        {
+            FieldItem.Carbine or FieldItem.FlintRifle => .25f,
+            FieldItem.Pickaxe => .28f,
+            FieldItem.Fists => .15f,
+            _ => .19f
+        };
+        bool up = held && Drawn;
+        cover = Approach(cover, up, seconds / (up ? lift : .17f));
+    }
 
     internal void Cycle(int step)
     {
-        Selected = (FieldItem)(((int)Selected + step + Holds.Length) % Holds.Length);
+        Selected = Order[(Array.IndexOf(Order, Selected) + step + Order.Length) % Order.Length];
         Slung = false;
     }
 
@@ -106,7 +129,24 @@ internal sealed class FieldKit(FieldItem initial = FieldItem.Carbine)
         float turn = Ease(inspect), raise = Ease(aim), lower = Ease(down);
         Vector3 pose = Vector3.Lerp(Vector3.Lerp(item.Carry.Position, item.Inspect.Position, turn), item.Raised.Position, raise);
         Vector3 angles = Vector3.Lerp(Vector3.Lerp(item.Carry.Turn, item.Inspect.Turn, turn), item.Raised.Turn, raise);
-        float sway = (1 - raise) * (1 - lower);
+        if (cover > 0 && Showing != FieldItem.Fists)
+        {
+            // Bring the fore-end across the line of sight. Let the pistol
+            // settle outside the protecting arm, clear of the left cuff.
+            Hold block = Showing switch
+            {
+                FieldItem.Carbine or FieldItem.FlintRifle =>
+                    new(new(.126f, -.004f, -.415f), new(.255f, 1.36f, -.54f)),
+                FieldItem.Pistol => new(new(.214f, -.184f, -.354f), new(-.12f, .18f, -.35f)),
+                FieldItem.FlintPistol => new(new(.215f, -.109f, -.388f), new(-.12f, .18f, -.35f)),
+                FieldItem.Pickaxe => new(new(.119f, .022f, -.502f), new(.20f, .87f, -1.34f)),
+                _ => item.Raised
+            };
+            pose = Vector3.Lerp(pose, block.Position, Guard);
+            angles = Vector3.Lerp(angles, block.Turn, Guard);
+            pose.Y += .016f * MathF.Sin(Guard * MathF.PI);
+        }
+        float sway = (1 - raise) * (1 - lower) * (1 - .6f * Guard);
         pose.X += sway * (.006f * walk * MathF.Sin(stride) + .001f * (float)Math.Sin(seconds * 1.8));
         pose.Y += sway * (.004f * walk * MathF.Cos(2 * stride) + .002f * (float)Math.Sin(seconds * 2.5)) - lower * item.Drop;
         angles.X -= .45f * lower;

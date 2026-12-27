@@ -53,15 +53,15 @@ internal sealed class SupportHand
     }
 
     internal ReadOnlyMemory<JointOverride> Pose(Transform hold, float roll, CottageLatch door,
-        Vector3 eye, Vector3 forward, float fieldOfView, CarbineShot? shot = null)
+        Vector3 eye, Vector3 forward, float fieldOfView, CarbineShot? shot = null, float guard = 0)
     {
-        if (!door.Active && !Bayonet.Active && !Melee.Active && shot?.Active != true && lastRoll == roll && lastMounted == Bayonet.Mounted)
+        if (guard == 0 && !door.Active && !Bayonet.Active && !Melee.Active && shot?.Active != true && lastRoll == roll && lastMounted == Bayonet.Mounted)
             return default;
         lastRoll = -1;
         float thumb = shot is { Active: true } ? roll * (1 - CarbineReload.Release(shot.Time)) : rifle.Thumb(roll);
         joints[0] = JointOverride.AddLocalRotation(shootingThumb, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -1.66f), thumb);
-        int count = rifle.Pose(joints.AsSpan(1), glove, hold);
-        if (Bayonet.Active || Melee.Active) return joints.AsMemory(0, 1 + count);
+        int count = rifle.Pose(joints.AsSpan(1), glove, hold, guard);
+        if (Bayonet.Active || Melee.Active || guard > 0) return joints.AsMemory(0, 1 + count);
         if (shot is { Active: true })
         {
             shot.Pose(joints.AsSpan(2), glove, hold);

@@ -102,12 +102,13 @@ internal sealed class PickaxeSwing(ReadOnlyMemory<AnimationJointInfo> rig)
         return Mix(pose, ready, Smooth(Gather, Duration, t));
     }
 
-    internal ReadOnlyMemory<JointOverride> Pose(Transform hold)
+    internal ReadOnlyMemory<JointOverride> Pose(Transform hold, float guard = 0)
     {
-        joints[0] = JointOverride.LocalScale(lower, Active ? 1 : 0);
-        if (!Active) return joints.AsMemory(0, 1);
-        float t = Time;
-        float reach = Smooth(0, Catch, t) * (1 - Smooth(Gather, Duration, t));
+        bool twoHands = Active || guard > 0;
+        joints[0] = JointOverride.LocalScale(lower, twoHands ? 1 : 0);
+        if (!twoHands) return joints.AsMemory(0, 1);
+        float t = Active ? Time : 0;
+        float reach = guard > 0 ? guard : Smooth(0, Catch, t) * (1 - Smooth(Gather, Duration, t));
         float drive = Smooth(.48f, Contact, t) * (1 - Smooth(Free, 1.025f, t));
         float slide = Smooth(.46f, .618f, t) * (1 - Smooth(.877f, 1.23f, t));
         Vector3 shift = new(0, -.158f * slide, .0013f * slide);
@@ -125,7 +126,7 @@ internal sealed class PickaxeSwing(ReadOnlyMemory<AnimationJointInfo> rig)
             * Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2);
         Span<JointOverride> hand = joints.AsSpan(5);
         left.Place(hand, at, turn, hold, 1, new(.048f * drive, 0, -.055f * drive));
-        float open = 1 - Smooth(.16f, Catch, t) + Smooth(Gather, 1.395f, t);
+        float open = guard > 0 ? 1 - guard : 1 - Smooth(.16f, Catch, t) + Smooth(Gather, 1.395f, t);
         for (int i = 0; i < 4; i++)
             left.Finger(hand, i, open * (.72f + i * .073f), .62f * (1 - open));
         left.LatchThumb(hand, open, 1);
