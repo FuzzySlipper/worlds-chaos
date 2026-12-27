@@ -34,7 +34,8 @@ internal readonly record struct ChaosCountryReadout(
     int RecordedEdits,
     ChaosGrassMode GrassMode,
     ChaosTreeMode TreeMode,
-    ChaosWeatherPreset Weather,
+    string Weather,
+    float RainMmPerHour,
     bool MaxGraphics,
     bool PostEnabled,
     int TreesTilesCommitted,
@@ -103,6 +104,7 @@ internal sealed class ChaosVoxelCountry : ITimeRules, IDisposable
     private readonly ChaosVoxelRing mid;
     private readonly ChaosVoxelRing far;
     private readonly ChaosGrassSystem grass;
+    private readonly ChaosWeather weather;
     private readonly ChaosAtmosphere atmosphere;
     private readonly ChaosCottage cottage;
     private readonly ChaosSite coastSite;
@@ -140,6 +142,7 @@ internal sealed class ChaosVoxelCountry : ITimeRules, IDisposable
         mid = new ChaosVoxelRing(engine, jobs, land, palette, MidSpec);
         far = new ChaosVoxelRing(engine, jobs, land, palette, FarSpec);
         grass = new ChaosGrassSystem(engine, near.Presentation, mid.Presentation);
+        weather = new ChaosWeather(engine, land, activeSeed, saved?.Weather);
         atmosphere = new ChaosAtmosphere(engine, near.Session, activeSeed, land.SeaLevel);
 
         if (saved?.Craters is { Count: > 0 } craters)
@@ -159,7 +162,6 @@ internal sealed class ChaosVoxelCountry : ITimeRules, IDisposable
         if (saved is not null)
         {
             treeMode = saved.TreeMode;
-            atmosphere.SetPreset(saved.Weather);
             atmosphere.SetMaxGraphics(saved.MaxGraphics);
             atmosphere.SetPostEnabled(saved.PostEnabled);
             atmosphere.SetProbesEnabled(saved.ProbesEnabled);
@@ -169,7 +171,7 @@ internal sealed class ChaosVoxelCountry : ITimeRules, IDisposable
         {
             SetGrassMode(ChaosGrassMode.DaggerFlora, startLocal);
         }
-        atmosphere.FollowViewer(startLocal, originX, originZ, forceRebake: true);
+        atmosphere.SyncWeather(weather, startLocal, originX, originZ, clock.Now, clock.Pace, 0, forceRefresh: true);
         InitialFillMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
     }
 
@@ -200,7 +202,7 @@ internal sealed class ChaosVoxelCountry : ITimeRules, IDisposable
             Days: days,
             GrassMode: grassMode,
             TreeMode: treeMode,
-            Weather: atmosphere.Preset,
+            Weather: weather.Save(clock.Now),
             MaxGraphics: atmosphere.MaxGraphics,
             PostEnabled: atmosphere.PostEnabled,
             ProbesEnabled: atmosphere.ProbesEnabled,
@@ -219,6 +221,7 @@ internal sealed class ChaosVoxelCountry : ITimeRules, IDisposable
     internal ChaosVoxelRing NearRing => near;
     internal ChaosVoxelRing MidRing => mid;
     internal ChaosVoxelRing FarRing => far;
+    internal ChaosWeather WeatherSystem => weather;
     internal ChaosAtmosphere Atmosphere => atmosphere;
     internal long OriginX => originX;
     internal long OriginZ => originZ;
@@ -228,7 +231,7 @@ internal sealed class ChaosVoxelCountry : ITimeRules, IDisposable
     internal bool AllSettled => near.Settled && mid.Settled && far.Settled;
     internal ChaosGrassMode GrassMode => grassMode;
     internal ChaosTreeMode TreeMode => treeMode;
-    internal ChaosWeatherPreset Weather => atmosphere.Preset;
+    internal string Weather => atmosphere.WeatherName;
     internal bool MaxGraphics => atmosphere.MaxGraphics;
     internal bool PostEnabled => atmosphere.PostEnabled;
     internal bool ProbesEnabled => atmosphere.ProbesEnabled;
@@ -237,12 +240,17 @@ internal sealed class ChaosVoxelCountry : ITimeRules, IDisposable
     internal double TreeHybridMeshMs => trees?.HybridMeshMilliseconds ?? 0;
     internal int TreeHybridAvgTris => trees?.HybridAvgTriangles ?? 0;
 
-    internal void SetWeather(ChaosWeatherPreset preset) => atmosphere.SetPreset(preset);
+    internal void SetWeather(RustyWorlds.Weather.WeatherKind kind, Vector3 localViewer)
+    {
+        (double wx, _, double wz) = WorldFromLocal(localViewer);
+        weather.Have(kind, wx, wz, clock.Now);
+        atmosphere.SyncWeather(weather, localViewer, originX, originZ, clock.Now, clock.Pace, 0, forceRefresh: true);
+    }
 
     internal void SetMaxGraphics(bool enabled, Vector3 localViewer)
     {
         atmosphere.SetMaxGraphics(enabled);
-        atmosphere.FollowViewer(localViewer, originX, originZ, forceRebake: true);
+        atmosphere.SyncWeather(weather, localViewer, originX, originZ, clock.Now, clock.Pace, 0, forceRefresh: true);
     }
 
     internal void SetPostEnabled(bool enabled) => atmosphere.SetPostEnabled(enabled);
@@ -250,7 +258,7 @@ internal sealed class ChaosVoxelCountry : ITimeRules, IDisposable
     internal void SetProbesEnabled(bool enabled, Vector3 localViewer)
     {
         atmosphere.SetProbesEnabled(enabled);
-        atmosphere.FollowViewer(localViewer, originX, originZ, forceRebake: true);
+        atmosphere.SyncWeather(weather, localViewer, originX, originZ, clock.Now, clock.Pace, 0, forceRefresh: true);
     }
 
     /// <summary>Switches between None, real small-cube Voxels, CubeFlora scatter, and DaggerFlora scatter live.</summary>
@@ -304,7 +312,7 @@ internal sealed class ChaosVoxelCountry : ITimeRules, IDisposable
     /// Advances streaming around <paramref name="localViewer"/>, rebasing all three rings if the viewer has walked or
     /// flown beyond <see cref="RebaseThresholdMetres"/> from the current 64 m world origin.
     /// </summary>
-    internal bool Step(Vector3 localViewer, Action<Vector3>? onRebase = null)
+    internal bool Step(Vector3 localViewer, Action<Vector3>? onRebase = null, float playSeconds = 0f)
     {
         if (disposed) return false;
         long started = Stopwatch.GetTimestamp();
@@ -326,7 +334,7 @@ internal sealed class ChaosVoxelCountry : ITimeRules, IDisposable
 
         if (includeTrees && trees is null) AttachCamera(null, worldX, worldZ);
         trees?.Step();
-        atmosphere.FollowViewer(localViewer, originX, originZ, forceRebake: rebased);
+        atmosphere.SyncWeather(weather, localViewer, originX, originZ, clock.Now, clock.Pace, playSeconds, forceRefresh: rebased);
 
         lastStreamMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         return rebased;
@@ -352,7 +360,7 @@ internal sealed class ChaosVoxelCountry : ITimeRules, IDisposable
         trees?.Step();
         double surface = ChaosVoxelPitch.Snap(land.HeightAt(worldX, worldZ), ChaosVoxelPitch.Medium);
         Vector3 local = LocalFromWorld(worldX, surface, worldZ);
-        atmosphere.FollowViewer(local, originX, originZ, forceRebake: true);
+        atmosphere.SyncWeather(weather, local, originX, originZ, clock.Now, clock.Pace, 0, forceRefresh: true);
         return local;
     }
 
@@ -462,7 +470,8 @@ internal sealed class ChaosVoxelCountry : ITimeRules, IDisposable
             RecordedEdits: near.RecordedEditCount,
             GrassMode: grassMode,
             TreeMode: treeMode,
-            Weather: atmosphere.Preset,
+            Weather: weather.KindNameAt(wx, wz, clock.Now),
+            RainMmPerHour: atmosphere.LastAir.Rain,
             MaxGraphics: atmosphere.MaxGraphics,
             PostEnabled: atmosphere.PostEnabled,
             TreesTilesCommitted: trees?.TilesCommitted ?? 0,

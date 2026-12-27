@@ -1,66 +1,71 @@
 using System.Numerics;
 using Rusty.Engine;
+using RustyWorlds.Presentation;
+using RustyWorlds.Weather;
 
 namespace Chaos.Voxels;
 
-/// <summary>Atmospheric lighting, volumetric cloud/fog, wind, ocean, and precipitation presets.</summary>
-internal enum ChaosWeatherPreset
-{
-    /// <summary>Warm golden-hour sun, dramatic crepuscular god-rays, volumetric cumulus clouds, and lively breeze.</summary>
-    Golden,
-
-    /// <summary>Bright clear alpine noon with high crisp sun, vivid blue sky, and gentle wind.</summary>
-    Noon,
-
-    /// <summary>Atmospheric sunlit morning woodland with thick volumetric sunbeam mist through the trees.</summary>
-    Misty,
-
-    /// <summary>Brooding dark cumulus squall, howling gale bending trees/grass, heavy rain streaks, wet reflections, and rough sea.</summary>
-    Storm,
-}
-
 /// <summary>
-/// Full-power Rusty Engine atmosphere &amp; rendering controller ("cranked to 11"):
+/// Full-power Rusty Engine atmosphere &amp; rendering controller driven by <see cref="ChaosWeather"/>
+/// (<c>FrontsByLand</c>, <c>PushedFronts</c>, <c>Skies</c>, <c>Lightning</c>, <c>Thunder</c>, and <c>engine.Weather</c>):
 /// - Hardware ray-traced shadows, direct light, and reflections (gracefully falls back where unsupported)
-/// - High-quality volumetric 3D cumulus clouds and volumetric sunbeam fog
-/// - Multi-bounce indirect light probe volume following the viewer in 16 m strides
-/// - Real rolling 3D ocean waves (<c>engine.Ocean</c>) synced to Ring 0's <c>WorldOrigin</c>
-/// - Dynamic wind driving hybrid tree leaf flutter and dagger-flora meadow waves
-/// - Blended sky dome (<c>noon.png</c> / <c>sunset.png</c>), auto-exposure, bloom, precipitation, wetness, and filmic post-FX.
+/// - Real moving volumetric fronts over the horizon (<c>engine.Weather.Show</c> + <c>Skies.Show</c>)
+/// - Cloud lightning illumination (<c>SetCloudLight</c>) with explicit <c>SkySunDirection</c> so flashes never draw a second sun
+/// - Rolling 3D ocean waves (<c>engine.Ocean</c>), wind-driven foliage, rain streaks (<c>Rainfall</c>), and filmic post-FX.
 /// </summary>
 internal sealed class ChaosAtmosphere : IDisposable
 {
     private const ulong SunLightId = 5001;
     private const ulong FillLightId = 5002;
     private const float IndirectStride = 16f;
+    private const double FrontsShownRadius = 40_000;
+    private const double FrontsAheadSeconds = ChaosWeather.HourSeconds;
+    private const double SkyRefreshInterval = 0.5;
+    private const double WeatherClockSyncInterval = 60.0;
+    private const float PourRainMmPerHour = 8.0f;
+    private const float CloudFlashReachMetres = 4500f;
+    private const float FlashDecaySeconds = 0.25f;
+
     private static readonly Vector3 IndirectHalfExtents = new(20f, 10f, 20f);
+    private static readonly Vector3 SunDirectionToSky = Vector3.Normalize(new(0.68f, 0.34f, -0.65f));
+    private static readonly Vector3 ClearSunColor = new(1.00f, 0.80f, 0.54f);
+    private static readonly Vector3 StormSunColor = new(0.62f, 0.68f, 0.78f);
+    private static readonly Vector3 ClearSkyTone = new(0.46f, 0.62f, 0.80f);
+    private static readonly Vector3 StormSkyTone = new(0.18f, 0.22f, 0.27f);
+    private static readonly Vector3 FlashColor = new(0.75f, 0.83f, 1.0f);
+    private static readonly Rainfall RainfallHelper = new();
 
     private readonly IEngineContext engine;
     private readonly SpatialSession session;
-    private readonly double seaLevel;
     private readonly List<IDisposable> owned = [];
     private readonly RendererSettingsRequest previousRendererSettings;
-
     private readonly RenderResource? noonSky;
     private readonly RenderResource? sunsetSky;
     private readonly RenderResource? postShader;
     private readonly Light sun;
     private readonly Light fill;
     private readonly Ocean? ocean;
+    private readonly List<Strike> frameFlashes = [];
+    private readonly List<Clap> frameClaps = [];
+    private readonly List<(double WorldX, double WorldZ, float Bright)> activeFlashes = [];
 
-    private ChaosWeatherPreset preset = ChaosWeatherPreset.Golden;
     private bool maxGraphics = true;
     private bool postEnabled = true;
     private bool fieldStudy;
     private bool probesEnabled;
+    private int activeCloudLights;
     private (long X, long Y, long Z) lastIndirectCell = (long.MinValue, 0, 0);
+    private (double At, double Rate) syncedClock = (double.NaN, 0);
+    private (double At, int Revision, bool MaxGfx) lastShown = (double.NaN, -1, true);
+    private OceanPreset lastSeaPreset = OceanPreset.OpenSwell;
+    private WeatherAir lastAir;
+    private string currentWeatherName = ChaosWeather.Fine.Name;
     private bool disposed;
 
     internal ChaosAtmosphere(IEngineContext engine, SpatialSession session, ulong seed, double seaLevel)
     {
         this.engine = engine;
         this.session = session;
-        this.seaLevel = seaLevel;
 
         previousRendererSettings = engine.RendererSettings.Read().Requested;
 
@@ -68,36 +73,29 @@ internal sealed class ChaosAtmosphere : IDisposable
         sunsetSky = TryOpenSky(engine, "textures/sky/sunset.png");
         postShader = TryOpenShader(engine, "shaders/atmosphere-grade.wgsl");
 
-        sun = Keep(engine.Graphics.CreateLight(BuildSun(preset)));
-        fill = Keep(engine.Graphics.CreateLight(BuildFill(preset)));
-
-        // Create real 3D rolling ocean anchored at SeaLevel in Ring 0's session so it rebases automatically!
+        sun = Keep(engine.Graphics.CreateLight(BuildSun(ClearSunColor, 4.5f)));
+        fill = Keep(engine.Graphics.CreateLight(BuildFill(0f)));
         ocean = TryCreateOcean(engine, session, seed, seaLevel);
 
         ApplyRendererQuality(max: true);
-        ApplyPreset(ChaosWeatherPreset.Golden);
+        engine.Weather.Show(session, ClearSkyTone);
         ApplyPostProcess(enabled: true);
     }
 
-    internal ChaosWeatherPreset Preset => preset;
+    internal string WeatherName => currentWeatherName;
+    internal WeatherAir LastAir => lastAir;
     internal bool MaxGraphics => maxGraphics;
     internal bool PostEnabled => postEnabled;
     internal bool ProbesEnabled => probesEnabled;
     internal bool HasOcean => ocean is not null;
-
-    internal void SetPreset(ChaosWeatherPreset next)
-    {
-        if (disposed) return;
-        preset = next;
-        ApplyPreset(next);
-    }
+    internal int LastThunderClaps { get; private set; }
 
     internal void SetMaxGraphics(bool enabled)
     {
         if (disposed || maxGraphics == enabled) return;
         maxGraphics = enabled;
         ApplyRendererQuality(enabled);
-        ApplyPreset(preset);
+        lastShown = (double.NaN, -1, enabled);
         lastIndirectCell = (long.MinValue, 0, 0);
     }
 
@@ -116,10 +114,210 @@ internal sealed class ChaosAtmosphere : IDisposable
         if (!enabled) engine.CameraView.SetIndirectLight(default);
     }
 
-    /// <summary>Updates the optional baked indirect light probe volume around the viewer when explicitly enabled via <c>chaos.probes</c>.</summary>
-    internal void FollowViewer(Vector3 localViewer, long originX, long originZ, bool forceRebake = false)
+    internal void SetFieldStudy(bool enabled)
+    {
+        fieldStudy = enabled;
+        ApplyExposure();
+        ApplyPostProcess(postEnabled);
+    }
+
+    /// <summary>Synchronizes the Engine weather, sky, clouds, rain, ocean, lightning cloud lights, and optional probe volume.</summary>
+    internal void SyncWeather(
+        ChaosWeather weather,
+        Vector3 localViewer,
+        long originX,
+        long originZ,
+        double clockNow,
+        double clockRate,
+        float playSeconds,
+        bool forceRefresh = false)
     {
         if (disposed) return;
+
+        double wx = localViewer.X + originX;
+        double wz = localViewer.Z + originZ;
+
+        // Keep Engine weather clock aligned with Chaos's single world clock.
+        double drift = clockNow - syncedClock.At;
+        if (forceRefresh || syncedClock.Rate != clockRate || !(drift >= 0) || drift > WeatherClockSyncInterval)
+        {
+            engine.Weather.SetClock(new(clockNow / ChaosWeather.HourSeconds, clockRate / ChaosWeather.HourSeconds));
+            syncedClock = (clockNow, clockRate);
+        }
+
+        // Advance lightning flashes and delayed thunder claps.
+        weather.Thunder.Step(clockNow, playSeconds, wx, wz, frameFlashes, frameClaps);
+        LastThunderClaps = frameClaps.Count;
+        UpdateCloudFlashes(originX, originZ, playSeconds);
+
+        bool needsSkyUpdate = forceRefresh
+            || double.IsNaN(lastShown.At)
+            || Math.Abs(clockNow - lastShown.At) >= SkyRefreshInterval
+            || lastShown.Revision != weather.Revision
+            || lastShown.MaxGfx != maxGraphics;
+
+        if (needsSkyUpdate)
+        {
+            lastShown = (clockNow, weather.Revision, maxGraphics);
+            weather.Skies.Show(wx, wz, FrontsShownRadius, clockNow, FrontsAheadSeconds);
+            Outside outside = weather.At(wx, wz, clockNow);
+            WeatherAir air = engine.Weather.Ask(wx, wz, clockNow / ChaosWeather.HourSeconds);
+            lastAir = air;
+            currentWeatherName = outside.Kind?.Name ?? ChaosWeather.Fine.Name;
+            ApplyAirVisuals(air);
+        }
+
+        FollowIndirectProbes(localViewer, originX, originZ, forceRebake: forceRefresh);
+    }
+
+    public void Dispose()
+    {
+        if (disposed) return;
+        disposed = true;
+        ClearCloudLights();
+        engine.Weather.Hide();
+        engine.CameraView.SetImageEffect(default);
+        engine.CameraView.SetIndirectLight(default);
+        engine.CameraView.SetVolumetricFog(new VolumetricFogRequest(0f, new Vector3(0.9f), 0.3f, 0f, 50f, 200f, 1f));
+        engine.CameraView.SetPrecipitation(default);
+        engine.CameraView.SetWetness(default);
+        engine.CameraView.SetWind(default);
+        engine.CameraView.SetAutoExposure(new AutoExposureRequest(false, 1.0f, 0.9f, 2.0f, 0.18f));
+        engine.CameraView.SetBloom(default);
+        engine.CameraView.SetFog(new FogRequest(FogMode.Off, default, 0, 0, 0));
+        engine.CameraView.SetClouds(new CloudsRequest(0, default, 1000, 500, Vector3.One));
+        engine.CameraView.SetAtmosphere(default);
+        engine.CameraView.SetSkyLight(default);
+        engine.CameraView.ClearSkyBackground(default);
+        engine.CameraView.SetToneMapping(new ToneMappingRequest(ToneMappingOperator.None, 1));
+        engine.RendererSettings.Set(previousRendererSettings);
+        for (int i = owned.Count - 1; i >= 0; i--) owned[i].Dispose();
+    }
+
+    private void ApplyAirVisuals(in WeatherAir air)
+    {
+        float dull = Math.Clamp(MathF.Max(air.Cover * air.Darkness, air.Rain / PourRainMmPerHour), 0f, 1f);
+        float mistFactor = Math.Clamp(air.Fog / 0.006f, 0f, 1f);
+
+        Vector3 sunColor = Vector3.Lerp(ClearSunColor, StormSunColor, dull);
+        float sunIntensity = float.Lerp(4.6f, 1.15f, dull);
+        engine.Graphics.UpdateLight(new LightUpdateRequest(sun, BuildSun(sunColor, sunIntensity)));
+        engine.Graphics.UpdateLight(new LightUpdateRequest(fill, BuildFill(dull)));
+
+        float dayBlend = float.Lerp(0.62f, 0.45f, dull);
+        Vector3 fogTone = Vector3.Lerp(ClearSkyTone, StormSkyTone, dull);
+        Color fogColor = new(fogTone.X, fogTone.Y, fogTone.Z, 1f);
+        if (noonSky is not null && sunsetSky is not null)
+            engine.CameraView.SetSkyBackgroundBlend(new SkyBackgroundBlendRequest(noonSky, sunsetSky, dayBlend));
+        else
+            engine.CameraView.SetBackgroundColor(new(fogColor));
+
+        engine.CameraView.SetSkyLight(new SkyLightRequest(float.Lerp(1.0f, 0.65f, dull)));
+
+        float hidesDensity = ChaosWeather.Hides.Density(air);
+        float baseFog = float.Lerp(0.0012f, 0.0026f, MathF.Max(dull, mistFactor));
+        float fogDensity = MathF.Max(baseFog, hidesDensity);
+        engine.CameraView.SetFog(new FogRequest(FogMode.ExponentialSquared, fogColor, 0, 0, fogDensity));
+
+        // Always pass SkySunDirection / SkySunColor / SkySunIntensity so cloud lightning never draws a second sun.
+        Color hazeColor = new(
+            float.Lerp(1.00f, 0.46f, dull),
+            float.Lerp(0.78f, 0.50f, dull),
+            float.Lerp(0.50f, 0.56f, dull),
+            1f);
+        engine.CameraView.SetAtmosphere(new AtmosphereRequest(0, 180f, hazeColor, 8f, 0.90f, 0.45f * (1f - 0.75f * dull))
+        {
+            SunRadiance = float.Lerp(58f, 14f, dull),
+            SkySunDirection = SunDirectionToSky,
+            SkySunColor = new Color(sunColor.X, sunColor.Y, sunColor.Z, 1f),
+            SkySunIntensity = sunIntensity,
+        });
+
+        Vector2 windDir = air.Wind.LengthSquared() > 1e-4f ? Vector2.Normalize(air.Wind) : Vector2.Normalize(new(0.88f, 0.36f));
+        float windSpeed = air.Wind.Length();
+        float windStrength = Math.Clamp(windSpeed / 8.0f, 0.25f, 1.8f);
+
+        Vector3 cloudColor = Vector3.Lerp(new Vector3(1.0f, 0.93f, 0.82f), new Vector3(0.45f, 0.48f, 0.54f), dull);
+        float cloudCover = Math.Clamp(MathF.Max(0.30f, air.Cover), 0f, 1f);
+        float cloudThick = float.Lerp(820f, 1250f, dull);
+
+        if (maxGraphics)
+        {
+            float volDensity = MathF.Max(float.Lerp(0.0028f, 0.0055f, dull), mistFactor * 0.0072f);
+            float volHeight = air.FogTop > 10f ? air.FogTop : float.Lerp(65f, 85f, dull);
+            engine.CameraView.SetVolumetricFog(new VolumetricFogRequest(
+                volDensity, new Vector3(0.94f, 0.90f, 0.84f), float.Lerp(0.80f, 0.62f, dull), 0f, volHeight, 260f, 1f));
+            engine.CameraView.SetClouds(new CloudsRequest(
+                cloudCover, windDir * (windStrength * 9f), 980f, 640f, cloudColor, cloudThick, CloudKind.Cumulus, 8)
+            {
+                Wisps = 0.40f,
+            });
+        }
+        else
+        {
+            engine.CameraView.SetVolumetricFog(new VolumetricFogRequest(0f, new Vector3(0.9f), 0.3f, 0f, 50f, 200f, 1f));
+            engine.CameraView.SetClouds(new CloudsRequest(cloudCover, windDir * 5f, 680f, 440f, cloudColor)
+            {
+                PixelMetres = 16f,
+                ShadeSteps = 6,
+            });
+        }
+
+        ApplyExposure();
+        engine.CameraView.SetToneMapping(new ToneMappingRequest(ToneMappingOperator.AcesFilmic, float.Lerp(1.12f, 1.26f, dull)));
+        engine.CameraView.SetBloom(new BloomRequest(1.08f, float.Lerp(0.24f, 0.18f, dull)));
+        engine.CameraView.SetWind(new WindRequest(windDir, windStrength, Math.Clamp(0.45f + dull * 0.40f, 0.35f, 0.90f)));
+        engine.CameraView.SetWetness(new WetnessRequest(Math.Clamp(air.Wet, 0f, 1f), air.Wet > 0.15f ? 0.45f : 0f, 0f));
+        engine.CameraView.SetPrecipitation(air.Rain > 0.05f ? RainfallHelper.Of(air) : default);
+
+        if (ocean is not null)
+        {
+            OceanPreset sea = air.Rain >= 6f || windSpeed >= 10f ? OceanPreset.RoughSea
+                : air.Cover > 0.55f || windSpeed >= 5f ? OceanPreset.OpenSwell
+                : OceanPreset.ShelteredBay;
+            if (sea != lastSeaPreset)
+            {
+                lastSeaPreset = sea;
+                engine.Ocean.SetConditions(ocean, engine.Ocean.PresetConditions(sea), 2.0f);
+            }
+        }
+    }
+
+    private void UpdateCloudFlashes(long originX, long originZ, float playSeconds)
+    {
+        for (int i = activeFlashes.Count - 1; i >= 0; i--)
+        {
+            float remaining = activeFlashes[i].Bright - playSeconds / FlashDecaySeconds;
+            if (remaining <= 0f) activeFlashes.RemoveAt(i);
+            else activeFlashes[i] = activeFlashes[i] with { Bright = remaining };
+        }
+        foreach (Strike strike in frameFlashes)
+        {
+            if (activeFlashes.Count < 4)
+                activeFlashes.Add((strike.X, strike.Z, 1.0f));
+        }
+
+        for (int i = 0; i < activeFlashes.Count; i++)
+        {
+            Vector2 localAt = new((float)(activeFlashes[i].WorldX - originX), (float)(activeFlashes[i].WorldZ - originZ));
+            engine.CameraView.SetCloudLight(new CloudLightRequest(
+                (uint)(i + 1), localAt, CloudFlashReachMetres, FlashColor * (4.0f * activeFlashes[i].Bright), 0, session));
+        }
+        for (int i = activeFlashes.Count; i < activeCloudLights; i++)
+            engine.CameraView.RemoveCloudLight(new((uint)(i + 1)));
+        activeCloudLights = activeFlashes.Count;
+    }
+
+    private void ClearCloudLights()
+    {
+        for (int i = 0; i < activeCloudLights; i++)
+            engine.CameraView.RemoveCloudLight(new((uint)(i + 1)));
+        activeCloudLights = 0;
+        activeFlashes.Clear();
+    }
+
+    private void FollowIndirectProbes(Vector3 localViewer, long originX, long originZ, bool forceRebake)
+    {
         if (!maxGraphics || !probesEnabled)
         {
             if (lastIndirectCell.X != long.MinValue)
@@ -147,34 +345,7 @@ internal sealed class ChaosAtmosphere : IDisposable
             (float)((cz + 0.5) * IndirectStride - originZ));
 
         engine.CameraView.SetIndirectLight(new IndirectLightRequest(
-            localCenter,
-            IndirectHalfExtents,
-            3.0f,
-            2,
-            IndirectAmbient.Floor,
-            session));
-    }
-
-    public void Dispose()
-    {
-        if (disposed) return;
-        disposed = true;
-        engine.CameraView.SetImageEffect(default);
-        engine.CameraView.SetIndirectLight(default);
-        engine.CameraView.SetVolumetricFog(new VolumetricFogRequest(0f, new Vector3(0.9f), 0.3f, 0f, 50f, 200f, 1f));
-        engine.CameraView.SetPrecipitation(default);
-        engine.CameraView.SetWetness(default);
-        engine.CameraView.SetWind(default);
-        engine.CameraView.SetAutoExposure(new AutoExposureRequest(false, 1.0f, 0.9f, 2.0f, 0.18f));
-        engine.CameraView.SetBloom(default);
-        engine.CameraView.SetFog(new FogRequest(FogMode.Off, default, 0, 0, 0));
-        engine.CameraView.SetClouds(new CloudsRequest(0, default, 1000, 500, Vector3.One));
-        engine.CameraView.SetAtmosphere(default);
-        engine.CameraView.SetSkyLight(default);
-        engine.CameraView.ClearSkyBackground(default);
-        engine.CameraView.SetToneMapping(new ToneMappingRequest(ToneMappingOperator.None, 1));
-        engine.RendererSettings.Set(previousRendererSettings);
-        for (int i = owned.Count - 1; i >= 0; i--) owned[i].Dispose();
+            localCenter, IndirectHalfExtents, 3.0f, 2, IndirectAmbient.Floor, session));
     }
 
     private void ApplyRendererQuality(bool max)
@@ -229,117 +400,9 @@ internal sealed class ChaosAtmosphere : IDisposable
         }
     }
 
-    private void ApplyPreset(ChaosWeatherPreset p)
-    {
-        engine.Graphics.UpdateLight(new LightUpdateRequest(sun, BuildSun(p)));
-        engine.Graphics.UpdateLight(new LightUpdateRequest(fill, BuildFill(p)));
-
-        (float dayBlend, float storm, Vector2 windDir, float windStrength, float windGust,
-            Color fogCol, float fogDensity, Color hazeCol, float sunRadiance,
-            float volDensity, float volAniso, float volHeight, float volReach,
-            float cloudCover, float cloudThick, Vector3 cloudCol,
-            uint rainDrops, float wetness, float exposure, float bloomInt, float skyLightInt, OceanPreset seaPreset) = p switch
-        {
-            ChaosWeatherPreset.Noon => (
-                0.08f, 0.0f, Vector2.Normalize(new(0.85f, 0.45f)), 0.48f, 0.45f,
-                Color.FromSrgb(0.56f, 0.72f, 0.90f), 0.00095f, Color.FromSrgb(0.95f, 0.94f, 0.88f), 42f,
-                0.0014f, 0.68f, 65f, 240f,
-                0.34f, 750f, Vector3.One,
-                0u, 0f, 1.05f, 0.16f, 1.05f, OceanPreset.ShelteredBay),
-
-            ChaosWeatherPreset.Misty => (
-                0.44f, 0.15f, Vector2.Normalize(new(0.75f, 0.65f)), 0.40f, 0.40f,
-                Color.FromSrgb(0.62f, 0.72f, 0.76f), 0.0022f, Color.FromSrgb(0.98f, 0.86f, 0.66f), 55f,
-                0.0072f, 0.84f, 55f, 260f,
-                0.48f, 820f, new Vector3(0.94f, 0.95f, 0.92f),
-                0u, 0.25f, 1.12f, 0.24f, 0.95f, OceanPreset.ShelteredBay),
-
-            ChaosWeatherPreset.Storm => (
-                0.52f, 0.92f, Vector2.Normalize(new(0.92f, -0.38f)), 1.60f, 0.85f,
-                Color.FromSrgb(0.28f, 0.33f, 0.39f), 0.0028f, Color.FromSrgb(0.45f, 0.50f, 0.56f), 14f,
-                0.0052f, 0.62f, 85f, 220f,
-                0.86f, 1200f, new Vector3(0.42f, 0.45f, 0.50f),
-                36_000u, 0.88f, 1.28f, 0.22f, 0.65f, OceanPreset.RoughSea),
-
-            _ => ( // Golden Hour (11/11 default showcase!)
-                0.68f, 0.0f, Vector2.Normalize(new(0.88f, 0.42f)), 0.78f, 0.62f,
-                Color.FromSrgb(0.64f, 0.58f, 0.60f), 0.00135f, Color.FromSrgb(1.00f, 0.74f, 0.44f), 62f,
-                0.0036f, 0.80f, 70f, 280f,
-                0.42f, 920f, new Vector3(1.0f, 0.91f, 0.78f),
-                0u, 0f, 1.15f, 0.26f, 1.0f, OceanPreset.OpenSwell),
-        };
-
-        if (noonSky is not null && sunsetSky is not null)
-        {
-            engine.CameraView.SetSkyBackgroundBlend(new SkyBackgroundBlendRequest(noonSky, sunsetSky, dayBlend));
-        }
-        else
-        {
-            engine.CameraView.SetBackgroundColor(new(fogCol));
-        }
-
-        engine.CameraView.SetSkyLight(new SkyLightRequest(skyLightInt));
-        engine.CameraView.SetFog(new FogRequest(FogMode.ExponentialSquared, fogCol, 0, 0, fogDensity));
-        engine.CameraView.SetAtmosphere(new AtmosphereRequest(0, 180f, hazeCol, 8f, 0.85f, 0.48f) { SunRadiance = sunRadiance });
-
-        if (maxGraphics)
-        {
-            engine.CameraView.SetVolumetricFog(new VolumetricFogRequest(
-                volDensity, new Vector3(0.95f, 0.90f, 0.82f), volAniso, 0f, volHeight, volReach, 1f));
-            engine.CameraView.SetClouds(new CloudsRequest(
-                cloudCover, windDir * (windStrength * 9f), 980f, 640f, cloudCol, cloudThick, CloudKind.Cumulus, 8)
-            {
-                Wisps = 0.45f,
-            });
-        }
-        else
-        {
-            engine.CameraView.SetVolumetricFog(new VolumetricFogRequest(0f, new Vector3(0.9f), 0.3f, 0f, 50f, 200f, 1f));
-            engine.CameraView.SetClouds(new CloudsRequest(cloudCover, windDir * 5f, 680f, 440f, cloudCol)
-            {
-                PixelMetres = 16f,
-                ShadeSteps = 6,
-            });
-        }
-
-        ApplyExposure();
-        engine.CameraView.SetToneMapping(new ToneMappingRequest(ToneMappingOperator.AcesFilmic, exposure));
-        engine.CameraView.SetBloom(new BloomRequest(1.08f, bloomInt));
-        engine.CameraView.SetWind(new WindRequest(windDir, windStrength, windGust));
-        engine.CameraView.SetWetness(new WetnessRequest(wetness, 0f, 0f));
-
-        if (rainDrops > 0)
-        {
-            engine.CameraView.SetPrecipitation(new PrecipitationRequest(
-                rainDrops, PrecipitationShape.Streak,
-                new Vector3(windDir.X * 4.5f, -13f, windDir.Y * 4.5f),
-                0.011f, 0.042f, new Color(0.76f, 0.84f, 0.94f, 0.24f),
-                false, 22f, 15f, 0f));
-        }
-        else
-        {
-            engine.CameraView.SetPrecipitation(default);
-        }
-
-        if (ocean is not null)
-        {
-            OceanConditions sea = engine.Ocean.PresetConditions(seaPreset);
-            engine.Ocean.SetConditions(ocean, sea, 1.5f);
-        }
-
-        _ = storm;
-    }
-
     private void ApplyExposure() => engine.CameraView.SetAutoExposure(maxGraphics
         ? new AutoExposureRequest(true, 1.1f, 0.95f, fieldStudy ? 1.26f : 2.6f, 0.19f)
         : new AutoExposureRequest(false, 1.0f, 0.9f, 2.0f, 0.18f));
-
-    internal void SetFieldStudy(bool enabled)
-    {
-        fieldStudy = enabled;
-        ApplyExposure();
-        ApplyPostProcess(postEnabled);
-    }
 
     private void ApplyPostProcess(bool enabled)
     {
@@ -348,44 +411,27 @@ internal sealed class ChaosAtmosphere : IDisposable
             engine.CameraView.SetImageEffect(default);
             return;
         }
-        // Subtle warm/cool painterly grade + gentle local crispness + soft vignette.
         engine.CameraView.SetImageEffect(new ImageEffectRequest(
             new RenderResourceReference(postShader),
             new Vector4(0.85f, 0.55f, 0.32f, 0.65f)) { Parameter1 = new Vector4(fieldStudy ? 1 : 0, 0, 0, 0) });
     }
 
-    private static LightRequest BuildSun(ChaosWeatherPreset p)
-    {
-        (Vector3 toSun, Vector3 color, float intensity) = p switch
+    private static LightRequest BuildSun(Vector3 color, float intensity) => new(
+        SunLightId, false, 0,
+        new LightDescriptor(
+            LightKind.Directional, color, intensity, true,
+            Vector3.Zero, -SunDirectionToSky, true, 240f, 0, 0, 0,
+            LightShadowIntent.Requested) with
         {
-            ChaosWeatherPreset.Noon => (Vector3.Normalize(new(0.45f, 0.78f, -0.44f)), new Vector3(1.00f, 0.96f, 0.89f), 4.2f),
-            ChaosWeatherPreset.Misty => (Vector3.Normalize(new(0.68f, 0.36f, -0.64f)), new Vector3(1.00f, 0.86f, 0.68f), 4.0f),
-            ChaosWeatherPreset.Storm => (Vector3.Normalize(new(0.50f, 0.42f, -0.75f)), new Vector3(0.62f, 0.68f, 0.78f), 1.4f),
-            _ => (Vector3.Normalize(new(0.68f, 0.29f, -0.68f)), new Vector3(1.00f, 0.74f, 0.44f), 4.8f), // Golden hour!
-        };
+            ShadowResolution = 2048,
+            ShadowSoft = true,
+        });
 
-        return new LightRequest(
-            SunLightId, false, 0,
-            new LightDescriptor(
-                LightKind.Directional, color, intensity, true,
-                Vector3.Zero, -toSun, true, 240f, 0, 0, 0,
-                LightShadowIntent.Requested) with
-            {
-                ShadowResolution = 2048,
-                ShadowSoft = true,
-            });
-    }
-
-    private static LightRequest BuildFill(ChaosWeatherPreset p)
+    private static LightRequest BuildFill(float dull)
     {
-        (Vector3 skyCol, Vector3 groundCol, float intensity) = p switch
-        {
-            ChaosWeatherPreset.Noon => (ChaosVoxelPalette.Linear(0x8CC0F8), ChaosVoxelPalette.Linear(0x525C36), 0.70f),
-            ChaosWeatherPreset.Misty => (ChaosVoxelPalette.Linear(0x98B8BE), ChaosVoxelPalette.Linear(0x465836), 0.74f),
-            ChaosWeatherPreset.Storm => (ChaosVoxelPalette.Linear(0x647282), ChaosVoxelPalette.Linear(0x323A2E), 0.85f),
-            _ => (ChaosVoxelPalette.Linear(0x8AB0E0), ChaosVoxelPalette.Linear(0x6B5A3A), 0.72f),
-        };
-        return new LightRequest(FillLightId, false, 0, LightDescriptor.Hemisphere(skyCol, groundCol, intensity));
+        Vector3 skyCol = Vector3.Lerp(ChaosVoxelPalette.Linear(0x8AB0E0), ChaosVoxelPalette.Linear(0x647282), dull);
+        Vector3 groundCol = Vector3.Lerp(ChaosVoxelPalette.Linear(0x6B5A3A), ChaosVoxelPalette.Linear(0x323A2E), dull);
+        return new LightRequest(FillLightId, false, 0, LightDescriptor.Hemisphere(skyCol, groundCol, float.Lerp(0.72f, 0.85f, dull)));
     }
 
     private Ocean? TryCreateOcean(IEngineContext eng, SpatialSession sess, ulong seed, double level)

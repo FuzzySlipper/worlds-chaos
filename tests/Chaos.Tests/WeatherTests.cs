@@ -1,0 +1,226 @@
+using System.Numerics;
+using Chaos.Land;
+using Chaos.Saving;
+using Chaos.Voxels;
+using Rusty.Engine.Testing;
+using RustyWorlds.Weather;
+
+namespace Chaos.Tests;
+
+public sealed class WeatherTests
+{
+    private static EngineTestHost CreateHostWithContent()
+    {
+        string shaderPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "content", "shaders", "cubes.wgsl"));
+        Assert.True(File.Exists(shaderPath), $"Expected cubes.wgsl at {shaderPath}");
+        return EngineTestHost.Create(new EngineTestHostOptions
+        {
+            Content = new Dictionary<string, ReadOnlyMemory<byte>>
+            {
+                ["shaders/cubes.wgsl"] = File.ReadAllBytes(shaderPath),
+            },
+        });
+    }
+
+    [Fact]
+    public void Approaching_storm_appears_in_forecast_arrives_over_redgate_and_passes_with_lightning()
+    {
+        using EngineTestHost host = CreateHostWithContent();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            ChaosVoxelCountry country = game.Country;
+            ChaosWeather weather = country.WeatherSystem;
+            ChaosSite redgate = country.Land.Redgate;
+
+            // Start from clear fine weather so the approaching storm front is isolated cleanly.
+            game.SetWeather("fine");
+            double t0 = country.Clock.Now;
+            Assert.Equal(0f, weather.At(redgate.X, redgate.Z, t0).Air.Rain, 0.01f);
+
+            // Call an approaching storm front over the horizon (arrives in ~30 min).
+            Front storm = weather.CallApproachingStorm(redgate.X, redgate.Z, t0, arrivesInSeconds: 1800, radiusMetres: 2200, speedMetresPerHour: 6000, lastsHours: 2.5);
+            Assert.Equal(ChaosWeather.Storm.Name, storm.Kind.Name);
+
+            // Right now it is still dry at Redgate, and the forecast shows the storm coming over the horizon.
+            Assert.Equal(0f, weather.At(redgate.X, redgate.Z, t0).Air.Rain, 0.01f);
+            IReadOnlyList<Stay> coming = weather.Forecast(redgate.X, redgate.Z, t0, 4 * ChaosWeather.HourSeconds, covers: 0.2);
+            Stay incoming = Assert.Single(coming, s => s.Front.Id == storm.Id);
+            Assert.True(incoming.From > t0, $"Expected storm to arrive after {t0}, got {incoming.From}");
+            Assert.True(incoming.Until > incoming.From);
+
+            // Rest into the middle of the storm: heavy rain, wet ground, Storm kind, and lightning strikes.
+            double midStorm = (incoming.From + incoming.Until) / 2;
+            game.RestFor(midStorm - t0);
+            Outside inStorm = weather.At(redgate.X, redgate.Z, country.Clock.Now);
+            Assert.Equal(ChaosWeather.Storm.Name, inStorm.Kind?.Name);
+            Assert.True(inStorm.Air.Rain >= 6.0f, $"Expected heavy storm rain >= 6 mm/h, got {inStorm.Air.Rain}");
+            Assert.True(inStorm.Air.Wet > 0.1f, $"Expected wet ground in storm, got {inStorm.Air.Wet}");
+
+            List<Strike> strikes = [];
+            weather.Lightning.Between(redgate.X, redgate.Z, 8_000, incoming.From, incoming.Until, strikes);
+            Assert.NotEmpty(strikes);
+
+            // Rest past the storm's passage: rain stops while ground stays damp from the downpour.
+            game.RestFor((incoming.Until + 600) - country.Clock.Now);
+            Outside afterStorm = weather.At(redgate.X, redgate.Z, country.Clock.Now);
+            Assert.Equal(0f, afterStorm.Air.Rain, 0.01f);
+            Assert.True(afterStorm.Air.Wet > 0.05f, $"Expected damp ground after downpour, got {afterStorm.Air.Wet}");
+        });
+    }
+
+    [Fact]
+    public void Two_carts_at_one_fork_rain_washes_earlier_tracks_while_later_tracks_remain_and_survives_save_in_rain()
+    {
+        using EngineTestHost host = CreateHostWithContent();
+
+        IReadOnlyList<TrackReading> baselineTracks = null!;
+        double forkX = 0, forkZ = 0;
+
+        // Run A: uninterrupted pass through the downpour.
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            ChaosVoxelCountry country = game.Country;
+            ChaosWeather weather = country.WeatherSystem;
+            forkX = country.Land.Redgate.X + 40;
+            forkZ = country.Land.Redgate.Z - 40;
+
+            game.SetWeather("fine");
+            double t0 = country.Clock.Now;
+
+            // Cart 1 crosses the fork on the left road before the downpour.
+            weather.LeaveWheelTrack("left-road-cart", forkX, forkZ, t0);
+
+            // Storm front arrives over the fork, drops > 2 mm, and passes.
+            Front storm = weather.CallApproachingStorm(forkX, forkZ, t0, arrivesInSeconds: 1800, radiusMetres: 2200, speedMetresPerHour: 6000, lastsHours: 2.5);
+            Stay stay = Assert.Single(weather.Forecast(forkX, forkZ, t0, 4 * ChaosWeather.HourSeconds, covers: 0.2), s => s.Front.Id == storm.Id);
+
+            // Jump to clear sunshine just after the downpour; Cart 2 takes the right road at the same fork.
+            double tAfterRain = stay.Until + 300;
+            game.RestFor(tAfterRain - t0);
+            Assert.Equal(0f, weather.At(forkX, forkZ, country.Clock.Now).Air.Rain, 0.01f);
+            weather.LeaveWheelTrack("right-road-cart", forkX, forkZ, country.Clock.Now);
+
+            // Scout inspects the fork 10 minutes later in sunshine on wet ground.
+            game.RestFor(600);
+            Assert.Equal(0f, weather.At(forkX, forkZ, country.Clock.Now).Air.Rain, 0.01f);
+            Assert.True(weather.At(forkX, forkZ, country.Clock.Now).Air.Wet > 0.05f);
+
+            baselineTracks = weather.InspectTracks(country.Clock.Now);
+            TrackReading survivor = Assert.Single(baselineTracks);
+            Assert.Equal("right-road-cart", survivor.Trace.What);
+            Assert.True(survivor.Remaining > 0.9f);
+            Assert.Equal(0.0, survivor.RainSinceMm ?? -1, 0.01);
+            Assert.Contains("right-road-cart", game.InspectTracks());
+            Assert.DoesNotContain("left-road-cart", game.InspectTracks());
+        });
+
+        // Run B: save in the middle of the rain, close, resume, jump straight to post-rain + scout arrival.
+        host.Call(engine =>
+        {
+            using InMemorySaveStore store = new();
+            double tAfterRain;
+
+            using (ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false, saveStore: store))
+            {
+                ChaosVoxelCountry country = game.Country;
+                ChaosWeather weather = country.WeatherSystem;
+                game.SetWeather("fine");
+                double t0 = country.Clock.Now;
+
+                weather.LeaveWheelTrack("left-road-cart", forkX, forkZ, t0);
+                Front storm = weather.CallApproachingStorm(forkX, forkZ, t0, arrivesInSeconds: 1800, radiusMetres: 2200, speedMetresPerHour: 6000, lastsHours: 2.5);
+                Stay stay = Assert.Single(weather.Forecast(forkX, forkZ, t0, 4 * ChaosWeather.HourSeconds, covers: 0.2), s => s.Front.Id == storm.Id);
+                tAfterRain = stay.Until + 300;
+
+                // Rest into the pouring rain and quit/save there!
+                double midRain = (stay.From + stay.Until) / 2;
+                game.RestFor(midRain - t0);
+                Assert.True(weather.At(forkX, forkZ, country.Clock.Now).Air.Rain >= 6.0f);
+                game.Shutdown();
+            }
+
+            using ChaosProduct resumed = ChaosProduct.ResumeFromStore(engine, store, includeTrees: false);
+            ChaosWeather resumedWeather = resumed.Country.WeatherSystem;
+            Assert.True(resumedWeather.At(forkX, forkZ, resumed.Clock.Now).Air.Rain >= 6.0f);
+
+            resumed.RestFor(tAfterRain - resumed.Clock.Now);
+            resumedWeather.LeaveWheelTrack("right-road-cart", forkX, forkZ, resumed.Clock.Now);
+            resumed.RestFor(600);
+
+            IReadOnlyList<TrackReading> resumedTracks = resumedWeather.InspectTracks(resumed.Clock.Now);
+            TrackReading survivor = Assert.Single(resumedTracks);
+            Assert.Equal(baselineTracks[0].Trace.What, survivor.Trace.What);
+            Assert.Equal(baselineTracks[0].Remaining, survivor.Remaining, 0.001f);
+            Assert.Equal(baselineTracks[0].RainSinceMm!.Value, survivor.RainSinceMm!.Value, 0.001);
+        });
+    }
+
+    [Fact]
+    public void Pushing_storm_away_keeps_fork_dry_so_both_tracks_survive()
+    {
+        using EngineTestHost host = CreateHostWithContent();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            ChaosVoxelCountry country = game.Country;
+            ChaosWeather weather = country.WeatherSystem;
+            double forkX = country.Land.Redgate.X + 40;
+            double forkZ = country.Land.Redgate.Z - 40;
+
+            game.SetWeather("fine");
+            double t0 = country.Clock.Now;
+
+            weather.LeaveWheelTrack("left-road-cart", forkX, forkZ, t0);
+            Front storm = weather.CallApproachingStorm(forkX, forkZ, t0, arrivesInSeconds: 1800, radiusMetres: 2200, speedMetresPerHour: 6000, lastsHours: 2.5);
+            Stay planned = Assert.Single(weather.Forecast(forkX, forkZ, t0, 4 * ChaosWeather.HourSeconds, covers: 0.2), s => s.Front.Id == storm.Id);
+
+            // Push the approaching storm hard to the north so it misses the fork completely.
+            string pushMsg = weather.TogglePush(forkX, forkZ, t0, new Vector2(0, -18_000));
+            Assert.Contains("Pushing", pushMsg);
+            Assert.True(weather.IsPushing);
+
+            // Advance past the original storm window; fork stays dry, Cart 2 crosses, then scout inspects.
+            game.RestFor((planned.Until + 300) - t0);
+            Assert.Equal(0.0, weather.Skies.Fell(forkX, forkZ, t0, country.Clock.Now) ?? -1, 0.05);
+            weather.LeaveWheelTrack("right-road-cart", forkX, forkZ, country.Clock.Now);
+            game.RestFor(600);
+
+            IReadOnlyList<TrackReading> tracks = weather.InspectTracks(country.Clock.Now);
+            Assert.Equal(2, tracks.Count);
+            Assert.Contains(tracks, t => t.Trace.What == "left-road-cart");
+            Assert.Contains(tracks, t => t.Trace.What == "right-road-cart");
+
+            // Stopping the push ends it cleanly.
+            string stopMsg = weather.TogglePush(forkX, forkZ, country.Clock.Now, new Vector2(0, -18_000));
+            Assert.Contains("Stopped pushing", stopMsg);
+            Assert.False(weather.IsPushing);
+        });
+    }
+
+    [Fact]
+    public void Land_weather_generates_deterministic_fronts_from_seed_across_days()
+    {
+        using EngineTestHost host = CreateHostWithContent();
+
+        string[] firstRun = null!;
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            ChaosSite redgate = game.Country.Land.Redgate;
+            IReadOnlyList<Stay> stays = game.Country.WeatherSystem.Forecast(redgate.X, redgate.Z, game.Clock.Now, 72 * ChaosWeather.HourSeconds, covers: 0.1);
+            Assert.NotEmpty(stays);
+            firstRun = [.. stays.Select(s => $"{s.Front.Id}@{s.From:F1}..{s.Until:F1}")];
+        });
+
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            ChaosSite redgate = game.Country.Land.Redgate;
+            IReadOnlyList<Stay> stays = game.Country.WeatherSystem.Forecast(redgate.X, redgate.Z, game.Clock.Now, 72 * ChaosWeather.HourSeconds, covers: 0.1);
+            string[] secondRun = [.. stays.Select(s => $"{s.Front.Id}@{s.From:F1}..{s.Until:F1}")];
+            Assert.Equal(firstRun, secondRun);
+        });
+    }
+}

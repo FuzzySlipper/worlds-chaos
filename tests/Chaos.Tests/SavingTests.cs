@@ -216,7 +216,7 @@ public sealed class SavingTests
             Assert.Equal(expectedClock, resumed.Clock.Now, 1e-6);
             Assert.Equal(expectedDays, resumed.Days);
             Assert.True(resumed.Flying);
-            Assert.Equal(ChaosWeatherPreset.Storm, resumed.Country.Weather);
+            Assert.Equal("Storm", resumed.Country.Weather);
             Assert.Equal(ChaosGrassMode.CubeFlora, resumed.Country.GrassMode);
             Assert.Equal(ChaosTreeMode.Cubes, resumed.Country.TreeMode);
             Assert.Equal(expectedYaw, resumed.Player.YawDegrees, 0.05f);

@@ -26,7 +26,7 @@ internal sealed record PatrolState(string OriginName, int Index, float Wait, Spo
 /// <summary>Packed per-chunk voxel edits: 4 bytes per cell (little-endian ushort local index + ushort material slot).</summary>
 internal sealed record ChunkEditsSave(int X, int Y, int Z, byte[] Packed);
 
-/// <summary>Serializable snapshot of the small-cube voxel country (seed, clock, viewer, visual settings, and blasted craters).</summary>
+/// <summary>Serializable snapshot of the small-cube voxel country (seed, clock, viewer, visual settings, weather pushes/tracks, and blasted craters).</summary>
 internal sealed record CountrySave(
     ulong Seed,
     double WorldX,
@@ -40,7 +40,7 @@ internal sealed record CountrySave(
     int Days,
     ChaosGrassMode GrassMode,
     ChaosTreeMode TreeMode,
-    ChaosWeatherPreset Weather,
+    WeatherSave? Weather,
     bool MaxGraphics,
     bool PostEnabled,
     bool ProbesEnabled,
@@ -60,7 +60,7 @@ internal sealed record ChaosSavedGame(
     ChaosSave? Town,
     CountrySave? Country)
 {
-    internal const int CurrentVersion = 3;
+    internal const int CurrentVersion = 4;
 
     internal static readonly JsonSerializerOptions JsonOptions = new()
     {

@@ -391,23 +391,61 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             $"edits={r.RecordedEdits} grass={r.GrassMode} trees={r.TreeMode}:{r.TreesCommitted}({r.TreesTilesCommitted}t) weather={r.Weather} gfx={(r.MaxGraphics ? "max" : "classic")} post={r.PostEnabled} flying={flying} streamMs={r.LastStreamMs:0.0} fillMs={r.InitialFillMs:0.0}");
     }
 
-    [DebugCommand("chaos.weather", Description = "Switches atmosphere & weather preset: golden, noon, misty, or storm.")]
+    [DebugCommand("chaos.weather", Description = "Sets land weather at once: fine, mist, rain, or storm (aliases: golden, noon, misty, clear).")]
     public string SetWeather(string name)
     {
         if (mode != ChaosMode.Country || country is null) return "Switch to 'country' mode first.";
-        ChaosWeatherPreset? parsed = name.ToLowerInvariant() switch
-        {
-            "golden" or "sunset" or "dusk" => ChaosWeatherPreset.Golden,
-            "noon" or "clear" or "day" => ChaosWeatherPreset.Noon,
-            "misty" or "mist" or "fog" or "morning" => ChaosWeatherPreset.Misty,
-            "storm" or "rain" or "squall" => ChaosWeatherPreset.Storm,
-            _ => null,
-        };
-        if (parsed is null) return $"Unknown weather '{name}'. Use: golden, noon, misty, storm.";
-        country.SetWeather(parsed.Value);
-        countryNotice = $"Weather preset: {parsed.Value}";
+        RustyWorlds.Weather.WeatherKind? parsed = ChaosWeather.ParseKind(name);
+        if (parsed is null) return $"Unknown weather '{name}'. Use: fine, mist, rain, storm.";
+        country.SetWeather(parsed, flying ? flyEyes : player.Feet);
+        countryNotice = $"Weather: {parsed.Name}";
+        countryHudDirty = true;
         PublishUi();
         return Inspect();
+    }
+
+    [DebugCommand("chaos.forecast", Description = "Reports current land weather and upcoming weather fronts over your position.")]
+    public string ForecastWeather()
+    {
+        if (mode != ChaosMode.Country || country is null) return "Switch to 'country' mode first.";
+        (double wx, _, double wz) = country.WorldFromLocal(flying ? flyEyes : player.Feet);
+        return country.WeatherSystem.DescribeForecast(wx, wz, country.Clock.Now);
+    }
+
+    [DebugCommand("chaos.storm", Description = "Calls a storm front upwind over the horizon aimed at your position (arrives in arrivesInSeconds).")]
+    public string CallStorm(double arrivesInSeconds = 1800)
+    {
+        if (mode != ChaosMode.Country || country is null) return "Switch to 'country' mode first.";
+        (double wx, _, double wz) = country.WorldFromLocal(flying ? flyEyes : player.Feet);
+        RustyWorlds.Weather.Front front = country.WeatherSystem.CallApproachingStorm(wx, wz, country.Clock.Now, arrivesInSeconds);
+        country.Atmosphere.SyncWeather(country.WeatherSystem, flying ? flyEyes : player.Feet, country.OriginX, country.OriginZ, country.Clock.Now, country.Clock.Pace, 0, forceRefresh: true);
+        countryNotice = $"Storm {front.Id} building on the horizon (arrives in ~{arrivesInSeconds / 60:0} min).";
+        countryHudDirty = true;
+        PublishUi();
+        return country.WeatherSystem.DescribeForecast(wx, wz, country.Clock.Now);
+    }
+
+    [DebugCommand("chaos.push", Description = "Starts or stops pushing the nearest incoming rain/storm front north away from the valley.")]
+    public string PushStorm()
+    {
+        if (mode != ChaosMode.Country || country is null) return "Switch to 'country' mode first.";
+        (double wx, _, double wz) = country.WorldFromLocal(flying ? flyEyes : player.Feet);
+        string msg = country.WeatherSystem.TogglePush(wx, wz, country.Clock.Now, new Vector2(0, -14_000));
+        country.Atmosphere.SyncWeather(country.WeatherSystem, flying ? flyEyes : player.Feet, country.OriginX, country.OriginZ, country.Clock.Now, country.Clock.Pace, 0, forceRefresh: true);
+        countryNotice = msg;
+        countryHudDirty = true;
+        PublishUi();
+        return msg;
+    }
+
+    [DebugCommand("chaos.tracks", Description = "Inspects surviving wheel tracks on the ground (showing rain-washed visibility).")]
+    public string InspectTracks()
+    {
+        if (mode != ChaosMode.Country || country is null) return "Switch to 'country' mode first.";
+        IReadOnlyList<TrackReading> tracks = country.WeatherSystem.InspectTracks(country.Clock.Now);
+        if (tracks.Count == 0) return "No wheel tracks remain.";
+        return string.Join("; ", tracks.Select(t => FormattableString.Invariant(
+            $"{t.Trace.What} ({t.Remaining * 100:0}% visible, rain since {(t.RainSinceMm ?? 0):0.1} mm)")));
     }
 
     [DebugCommand("chaos.graphics", Description = "Toggles graphics preset: max (RT, volumetrics, GI, ocean, reflections) or classic.")]
@@ -680,6 +718,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         {
             saves.Before(ChaosSaves.Resting);
             country.Rest(worldSeconds);
+            country.Atmosphere.SyncWeather(country.WeatherSystem, flying ? flyEyes : player.Feet, country.OriginX, country.OriginZ, country.Clock.Now, country.Clock.Pace, 0, forceRefresh: true);
         }
         saves.Look();
         countryHudDirty = true;
@@ -896,15 +935,15 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         }
         if (keys.Pressed(KeyboardControl.KeyV))
         {
-            ChaosWeatherPreset next = country!.Weather switch
+            RustyWorlds.Weather.WeatherKind next = country!.Weather switch
             {
-                ChaosWeatherPreset.Golden => ChaosWeatherPreset.Noon,
-                ChaosWeatherPreset.Noon => ChaosWeatherPreset.Misty,
-                ChaosWeatherPreset.Misty => ChaosWeatherPreset.Storm,
-                _ => ChaosWeatherPreset.Golden,
+                "Fine" => ChaosWeather.Mist,
+                "Mist" => ChaosWeather.Rain,
+                "Rain" => ChaosWeather.Storm,
+                _ => ChaosWeather.Fine,
             };
-            country.SetWeather(next);
-            countryNotice = $"Weather: {next}";
+            country.SetWeather(next, flying ? flyEyes : player.Feet);
+            countryNotice = $"Weather: {next.Name}";
             countryHudDirty = true;
         }
         if (keys.Pressed(KeyboardControl.KeyP))
@@ -947,7 +986,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         for (uint i = 0; i < facts.AdmittedStepCount; i++) Step(frame, (float)facts.FixedDeltaSeconds);
 
         Vector3 viewer = flying ? flyEyes : player.Feet;
-        country.Step(viewer, ShiftLocalViewer);
+        country.Step(viewer, ShiftLocalViewer, (float)(facts.AdmittedStepCount * facts.FixedDeltaSeconds));
 
         double sampleTime = (facts.SimulationStep + facts.AdmittedStepCount) * facts.FixedDeltaSeconds;
         party?.Present(keys, player, flying ? flyEyes : player.Eyes, sampleTime, (float)facts.HostElapsedSeconds);
