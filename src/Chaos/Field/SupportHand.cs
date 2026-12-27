@@ -16,12 +16,14 @@ internal sealed class SupportHand
     private bool lastMounted;
     private Transform target;
     internal CarbineBayonet Bayonet { get; }
+    internal CarbineMelee Melee { get; }
 
     internal SupportHand(ReadOnlyMemory<AnimationJointInfo> rig)
     {
         shootingThumb = AnimationJoints.IndexOf(rig.Span, "Shooting thumb");
         glove = new(rig);
         Bayonet = new(rig);
+        Melee = new(rig);
     }
 
     internal static Transform Lower(Transform hold, CottageLatch door)
@@ -53,11 +55,12 @@ internal sealed class SupportHand
     internal ReadOnlyMemory<JointOverride> Pose(Transform hold, float roll, CottageLatch door,
         Vector3 eye, Vector3 forward, float fieldOfView, CarbineShot? shot = null)
     {
-        if (!door.Active && !Bayonet.Active && shot?.Active != true && lastRoll == roll && lastMounted == Bayonet.Mounted)
+        if (!door.Active && !Bayonet.Active && !Melee.Active && shot?.Active != true && lastRoll == roll && lastMounted == Bayonet.Mounted)
             return default;
         lastRoll = -1;
         float thumb = roll;
         if (Bayonet.Active) thumb *= 1 - Bayonet.Reach;
+        else if (Melee.Active) thumb *= 1 - Melee.Drive;
         else if (shot is { Active: true }) thumb *= 1 - CarbineReload.Release(shot.Time);
         joints[0] = JointOverride.AddLocalRotation(shootingThumb, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -1.66f), thumb);
         if (Bayonet.Active)
@@ -66,6 +69,11 @@ internal sealed class SupportHand
             return joints.AsMemory(0, 3 + SupportGlove.Count);
         }
         joints[1] = Bayonet.Rest;
+        if (Melee.Active)
+        {
+            Melee.Pose(joints.AsSpan(2), glove, hold);
+            return joints.AsMemory(0, 2 + CarbineMelee.JointCount);
+        }
         if (shot is { Active: true })
         {
             shot.Pose(joints.AsSpan(2), glove, hold);

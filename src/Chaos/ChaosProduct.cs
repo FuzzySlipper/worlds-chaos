@@ -170,6 +170,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     internal RevolverReload? Reload => party?.Reload;
     internal CarbineShot? Shot => party?.Shot;
     internal CarbineBayonet? Bayonet => party?.Bayonet;
+    internal CarbineMelee? Melee => party?.Melee;
 
     public void Start()
     {
@@ -1059,7 +1060,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (party is not null)
         {
             bool porch = party.Door.Active || Vector3.Distance(player.Feet, party.Door.Approach) < 2;
-            string blade = party.Bayonet.Mounted ? "O remove bayonet" : "O fix bayonet";
+            string blade = party.Bayonet.Mounted ? "MMB / Enter thrust   ·   O remove bayonet" : "MMB / Enter bash   ·   O fix bayonet";
             string help = !party.Help ? "" : (party.Selected == FieldItem.Pistol || party.Reload.Active)
                 ? $"Revolver   ·   K reload / cancel   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips   ·   L porch"
                 : porch

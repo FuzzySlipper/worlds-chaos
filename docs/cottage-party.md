@@ -12,6 +12,7 @@ The same path without the party is **8**. No Studio process is needed to play.
 | L | Go straight to the porch and reset the latch. |
 | Y | Equip the carbine by the well and clear the study's powder smoke. |
 | O | Fix or remove the sword bayonet with the carbine drawn. |
+| Middle click or Enter | Thrust with the fixed bayonet or bash with the buttstock when the blade is off. |
 | Left click or U | Fire the drawn carbine once and start its automatic reload. |
 | K | Equip the revolver by the well. With the revolver drawn, reload or interrupt the reload. |
 | J / N | Pause or resume the hand and weapon animation. Advance the paused action by 1/30 second. |
@@ -70,7 +71,21 @@ The [bayonet](../src/Chaos/Field/CarbineBayonet.cs) stays on the carbine
 when you stow it or switch equipment during the visit. Try aiming with
 **Q** and firing with **U**. The sights stay aligned and the right hand
 turns the stock to keep the blade clear of the ramrod during the reload.
-This study covers handling only. There is no melee attack.
+
+## Try the two carbine strikes
+
+With the bare carbine drawn, middle-click or press **Enter**. The muzzle
+swings left and the brass heel of the stock sweeps in from the right.
+The stock drops on the return. Fix the blade with **O**, then use the
+same control to draw back and drive the point toward the centre of the
+view. The thrust takes 0.90 seconds and the bash takes 1.10 seconds,
+including recovery. Try either from the sights or inspection view.
+
+[CarbineMelee](../src/Chaos/Field/CarbineMelee.cs) keeps the shooting
+hand on the stock while the fore-end turns in the left palm. Both elbows
+move with the shoulders. **J** pauses and **N** steps through the stroke.
+Each press starts one stroke when the hands are free. These are handling
+animations only, with no hit detection or damage.
 
 ## Try the revolver
 

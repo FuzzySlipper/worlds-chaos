@@ -25,7 +25,8 @@ internal sealed class CottageParty : IDisposable
     internal RevolverReload Reload { get; }
     internal CarbineShot Shot { get; }
     internal CarbineBayonet Bayonet => support.Bayonet;
-    internal bool Busy => Door.Active || Reload.Active || Shot.Active || Bayonet.Active;
+    internal CarbineMelee Melee => support.Melee;
+    internal bool Busy => Door.Active || Reload.Active || Shot.Active || Bayonet.Active || Melee.Active;
     private bool restorePistol;
     private double heldAt;
     internal CottageLatch Door { get; }
@@ -175,6 +176,7 @@ internal sealed class CottageParty : IDisposable
         Reload.Reset();
         Shot.Reset(hands);
         Bayonet.Reset();
+        Melee.Reset();
         portrait = -1;
         Paused = false;
         player.PortraitFov = null;
@@ -203,6 +205,7 @@ internal sealed class CottageParty : IDisposable
     {
         Shot.Step(delta);
         Bayonet.Step(delta);
+        Melee.Step(delta);
         Reload.Step(delta);
         Door.Step(delta, feet);
         obstacles[cast.Length] = Door.DoorObstacle();
@@ -283,6 +286,7 @@ internal sealed class CottageParty : IDisposable
         if (kit.CanFire && !Busy && portrait < 0)
         {
             if (keys.Pressed(KeyboardControl.KeyO)) Bayonet.Begin();
+            else if (keys.Pressed(PointerButton.Middle) || keys.Pressed(KeyboardControl.Enter)) Melee.Begin(Bayonet.Mounted);
             else if (keys.Pressed(PointerButton.Primary) || keys.Pressed(KeyboardControl.KeyU)) Shot.Begin(Bayonet.Mounted);
         }
 
@@ -290,6 +294,7 @@ internal sealed class CottageParty : IDisposable
         Transform carry = kit.Pose(Busy ? 0 : delta, Paused ? heldAt : seconds, player.Moving, aiming && !Busy, Bayonet.Mounted);
         Transform hold = Shot.Active ? Shot.Hold(carry, kit.ThumbRoll) : carry;
         if (Bayonet.Active) hold = Bayonet.Hold(carry);
+        if (Melee.Active) hold = Melee.Hold(carry);
         if (Door.Active) hold = SupportHand.Lower(hold, Door);
         if (Reload.Active) hold = Reload.Hold(hold);
 

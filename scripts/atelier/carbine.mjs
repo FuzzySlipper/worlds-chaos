@@ -2,7 +2,7 @@
 import { sleeve } from './sleeve.mjs';
 import { supportGlove } from './support-glove.mjs';
 import { swordBayonet } from './bayonet.mjs';
-import { workshop, skeleton, writeRamps, X, Y, Z } from './workshop.mjs';
+import { workshop, skeleton, writeRamps, add, mul, unit, X, Y, Z } from './workshop.mjs';
 const tools = workshop();
 const { vert, plate, rings, lathe, rod, slab, ribbon, tube, badge, band, fold, finger, pts, save } = tools;
 const rig = skeleton();
@@ -59,6 +59,26 @@ rings(
   stock.map(([z, w, top, bottom]) => section.map(([x, y]) => vert([x * w, blend(bottom, top, y), z]))),
   'walnut',
 );
+// The heel turns into view during the stock strike. Wrap a brass shoe
+// around the walnut, with a dark bedding line and a polished outer lip.
+function heel(z, width, top, bottom) {
+  return section.map(([x, y]) => vert([x * width, blend(bottom, top, y), z]));
+}
+rings([heel(-36.68, 2.755, -1.61, -12.02), heel(-37.09, 2.78, -1.6, -12.04)], 'iron');
+rings([heel(-36.91, 2.8, -1.58, -12.07), heel(-37.73, 2.8, -1.58, -12.07)], 'bronze', 0.5);
+rings(
+  [heel(-37.63, 2.82, -1.55, -12.09), heel(-37.96, 2.77, -1.59, -12.03), heel(-38.12, 2.51, -1.84, -11.79)],
+  'gold',
+  0.85,
+);
+for (const y of [-3.53, -9.98]) {
+  rod([0, y, -38.1], [0, y, -38.2], 0.43, 'steel', 12);
+  rod([-0.3, y - 0.09, -38.2], [0.3, y + 0.09, -38.2], 0.068, 'iron');
+}
+for (const side of [-1, 1]) {
+  badge(side * 2.64, -6.95, -33.53, 1.36, 'bronze', false);
+  badge(side * 2.76, -6.95, -33.53, 0.89, 'gold');
+}
 lathe(
   [0, 0, 0],
   Z,
@@ -361,7 +381,18 @@ tube(
 rigid(triggerStart, pivot('Trigger', [0, -3.9, 0.73]));
 supportGlove(tools, rig);
 // Grip hand. The thumb hooks over the stock, three fingers below the guard.
-sleeve(tools, [6.74, -7.48, -9.7], [0.7, -0.34, -0.63], Y, 2.65);
+// The fingers stay set in the wrist of the stock. The coat can now turn
+// around that grasp as the right elbow comes across the body.
+const wrist = [6.74, -7.48, -9.7];
+const axis = unit([0.7, -0.34, -0.63]);
+const elbow = add(wrist, mul(axis, 23.6));
+const forearm = pivot('Shooting forearm', elbow);
+const upper = pivot('Shooting upper sleeve', elbow);
+const crease = pivot('Shooting elbow fold', elbow);
+sleeve(tools, wrist, axis, Y, 2.65, (i, d) => {
+  const u = Math.min(1, Math.abs(d - 23.6) / 8.5);
+  rig.weights[i] = [crease, d < 23.6 ? forearm : upper, u * (2 - u)];
+});
 fold(
   [
     [7.41, -7.81, -10.41, 3.78, 3.4],
