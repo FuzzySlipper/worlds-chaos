@@ -38,7 +38,7 @@ public sealed class CottagePartyTests
         FieldKit kit = new();
         kit.ToggleInspect();
         kit.Pose(1, 0, false, false);
-        foreach (FieldItem next in new[] { FieldItem.Pistol, FieldItem.Pickaxe, FieldItem.FlintPistol, FieldItem.FlintRifle, FieldItem.Fists, FieldItem.Sword, FieldItem.Carbine })
+        foreach (FieldItem next in new[] { FieldItem.Pistol, FieldItem.Pickaxe, FieldItem.FlintPistol, FieldItem.FlintRifle, FieldItem.Spell, FieldItem.Fists, FieldItem.Sword, FieldItem.Carbine })
         {
             FieldItem old = kit.Showing;
             kit.Cycle(1);
@@ -158,6 +158,126 @@ public sealed class CottagePartyTests
             Run(35);
             Press(KeyboardControl.KeyU);
             Assert.False(fists.Active);
+        });
+    }
+
+    [Fact]
+    public void Spell_gestures_preserve_handedness_and_channel_seamlessly_with_either_or_both_hands()
+    {
+        using EngineTestHost host = AtCottage();
+        host.Call(engine =>
+        {
+            using ContentReference source = engine.Content.OpenReference(new("atelier/casting.glb"));
+            using RenderResource model = engine.Animation.OpenAnimatedMeshFromContent(new(source));
+            using Appearance look = engine.Animation.CreateAnimatedMeshAppearance(new(model));
+            using AnimationInstance instance = engine.Animation.CreateInstance(new(look, 1));
+            var rig = engine.Animation.ReadJoints(model);
+            int Joint(string name) => (int)AnimationJoints.IndexOf(rig.Span, name);
+            SpellCast spell = new(rig);
+            Transform hold = new(Vector3.Zero, Quaternion.Identity, Vector3.One);
+            Transform[] Sample()
+            {
+                engine.Animation.SetPose(new(instance, default, spell.Pose(hold)));
+                return engine.Animation.SampleJointPose(AnimationPoseSampleRequest.OfClip(instance, "", 0, hold))
+                    .ToArray().Select(joint => joint.World).ToArray();
+            }
+
+            foreach (CastHands hands in Enum.GetValues<CastHands>())
+            foreach (CastMotion motion in Enum.GetValues<CastMotion>())
+            {
+                spell.Select(hands);
+                var rest = Sample();
+                spell.Begin(motion);
+                bool loop = motion == CastMotion.Channel;
+                spell.Step(loop ? SpellCast.Enter : spell.Release, held: true);
+                var cast = Sample();
+                Assert.True(cast[Joint("Spark 0")].Scale.X > 0);
+                Assert.True(spell.Light.W < 0);
+                foreach (string side in new[] { "Left", "Right" })
+                {
+                    bool visible = hands == CastHands.Both || hands.ToString() == side;
+                    Transform palm = cast[Joint(side + " palm")];
+                    Assert.Equal(visible ? 1 : 0, palm.Scale.X, .0001f);
+                    if (!visible) continue;
+                    Vector3 elbow = cast[Joint(side + " forearm")].Translation;
+                    Assert.Equal(.236f, Vector3.Distance(elbow, palm.Translation), .0001f);
+                    Vector3 index = cast[Joint(side + " finger 0")].Translation;
+                    Vector3 little = cast[Joint(side + " finger 3")].Translation;
+                    Vector3 thumb = cast[Joint(side + " thumb")].Translation;
+                    Vector3 normal = Vector3.Cross(index - palm.Translation, index - little);
+                    Assert.Equal(side == "Left" ? 1 : -1, MathF.Sign(Vector3.Dot(normal, thumb - palm.Translation)));
+                    int tip = Joint(side + " tip 0");
+                    Assert.True(Vector3.Distance(rest[tip].Translation, cast[tip].Translation) > .065f);
+                }
+                if (loop)
+                {
+                    spell.Step(SpellCast.Period * .5f, held: true);
+                    var half = Sample();
+                    int wrist = Joint(hands == CastHands.Left ? "Left palm" : "Right palm");
+                    Assert.True(Vector3.Distance(cast[wrist].Translation, half[wrist].Translation) > .02f);
+                    spell.Step(SpellCast.Period * .5f, held: true);
+                    var repeat = Sample();
+                    for (int i = 0; i < cast.Length; i++)
+                        Assert.True(Vector3.Distance(cast[i].Translation, repeat[i].Translation) < .0001f);
+                    spell.Step(.317f, held: true);
+                    var before = Sample();
+                    spell.Step(1f / 60, held: false);
+                    Assert.True(Vector3.Distance(before[wrist].Translation, Sample()[wrist].Translation) < .02f);
+                }
+                spell.Step(loop ? SpellCast.Exit : spell.Duration, held: false);
+                Assert.False(spell.Active);
+                Assert.Equal(rest, Sample());
+                Assert.Equal(0, spell.Light.W);
+            }
+        });
+    }
+
+    [Fact]
+    public void Spell_inputs_lock_the_chosen_hands_and_release_the_channel_on_stow()
+    {
+        using EngineTestHost host = AtCottage();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            game.Start();
+            game.GoTo("spell");
+            SpellCast spell = game.Spell!;
+            ulong tick = 0;
+            void Press(KeyboardControl key) => UpdateStudy(game, ref tick, key);
+            void Run(int frames)
+            {
+                for (int i = 0; i < frames; i++) game.Step(default, 1f / 60);
+                tick += (ulong)frames;
+            }
+            Press(KeyboardControl.KeyO);
+            Assert.Equal(CastHands.Left, spell.Hands);
+            Press(KeyboardControl.KeyU);
+            Press(KeyboardControl.KeyO);
+            Press(KeyboardControl.Enter);
+            Assert.True(spell.Active && spell.Motion == CastMotion.Quick && spell.Hands == CastHands.Left);
+            Run(36);
+            Press(KeyboardControl.KeyO);
+            Press(KeyboardControl.Enter);
+            Assert.True(spell.Active && spell.Motion == CastMotion.Long && spell.Hands == CastHands.Right);
+            Press(KeyboardControl.KeyJ);
+            float frozen = spell.Time;
+            Run(12);
+            Assert.Equal(frozen, spell.Time);
+            Press(KeyboardControl.KeyN);
+            Assert.Equal(frozen + 1f / 30, spell.Time);
+            Press(KeyboardControl.KeyJ);
+            Run(102);
+            Press(KeyboardControl.KeyO);
+            var facts = new ProductUpdateFacts(ProductLifecycleState.Running, 1, 1, 0, tick++, 60, 1, 0, 1.0 / 60);
+            game.Update(new ProductUpdate(facts, [
+                new ProductInputEvent { Kind = InputEventKind.Key, Keyboard = KeyboardControl.KeyQ, Edge = InputEdge.Pressed }
+            ]));
+            Run(5);
+            Assert.True(spell.Active && spell.Motion == CastMotion.Channel && spell.Hands == CastHands.Both);
+            Press(KeyboardControl.KeyR);
+            Run(11);
+            Assert.False(spell.Active);
+            Assert.True(engine.PowderSmoke.Read().IsEmpty);
         });
     }
 

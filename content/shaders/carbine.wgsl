@@ -1,4 +1,4 @@
-// Shared by all four holds. Each material has an eleven-colour scale.
+// Shared by the first-person equipment and gloves. Each material has an eleven-colour scale.
 // The grain follows the workpiece in local centimetres as it turns.
 #import rusty::types::Surface
 #import rusty::material::{material, product_map_a}
@@ -70,6 +70,21 @@ fn shade(s: Surface) -> vec4<f32> {
     // Catch the muzzle light on the painted facets. The carbine's first
     // texture coordinate runs along the barrel in centimetres.
     let flash = s.instance_parameter;
+    // The casting rig uses a negative strength for its amber point light.
+    // Its steel slot contains only the floating spark and satellite flecks.
+    if flash.w < 0. {
+        if row == 0 {
+            let facet = s.uv.y;
+            rgb = mix(vec3<f32>(1.,.19,.022),vec3<f32>(1.,.91,.58),smoothstep(.34,1.04,facet));
+            rgb *= (1. + facet * .47) * min(1., -flash.w * 3.);
+        } else {
+            let direction = flash.xyz - s.world_position;
+            let light = max(0., 1. - length(direction) / .33);
+            let facing = max(0., dot(n,direction / max(.001,length(direction))));
+            let wash = light * light * (.14 + 1.18 * facing);
+            rgb += (dye + vec3<f32>(.095)) * vec3<f32>(4.1,1.74,.53) * wash * -flash.w;
+        }
+    }
     if flash.w > 0. {
         let from_cap = s.world_position - flash.xyz;
         let axis = from_cap / max(length(from_cap), .001);
