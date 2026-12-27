@@ -54,6 +54,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private double played;
     private int townLoadsIn = 1;
     private double townPace = ChaosWorld.ClockPace;
+    private BramSchedule townBramSchedule;
     private string countryNotice = "Redgate plateau — 12.5 cm / 50 cm / 2 m concentric small cubes.";
     private double countryHudElapsed;
     private bool countryHudDirty = true;
@@ -90,17 +91,19 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         double pace = ChaosWorld.ClockPace,
         GateTimes gateTimes = default,
         IChaosSaveStore? saveStore = null,
-        ChaosSaveTuning? saveTuning = null)
+        ChaosSaveTuning? saveTuning = null,
+        BramSchedule bramSchedule = default)
     {
         this.engine = engine;
         countryIncludeTrees = false;
         townLoadsIn = loadsIn;
         townPace = pace;
+        townBramSchedule = bramSchedule;
         input = new FpsInput(engine, PlayerBody.Reads(tuning, []));
         stream = engine.Ui.OpenStream(new UiStreamRequest("chaos", "chaos.page.v1"));
         page = new UiProjectionPublisher(engine.Ui, stream);
         saves = new ChaosSaves(saveStore ?? new InMemorySaveStore(), saveTuning ?? new ChaosSaveTuning(), TakeSnapshot, ConfigureBadMoments);
-        EnterTown(saved, loadsIn, pace, gateTimes);
+        EnterTown(saved, loadsIn, pace, gateTimes, bramSchedule);
         saves.Begin(warmSerializer: false);
     }
 
@@ -289,7 +292,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (next == mode) return;
         CaptureCurrentMode();
         if (next == ChaosMode.Country) EnterCountry(cachedCountry?.Seed ?? ChaosVoxelCountry.DefaultSeed, countryIncludeTrees, cachedCountry);
-        else EnterTown(cachedTown, townLoadsIn, townPace);
+        else EnterTown(cachedTown, townLoadsIn, townPace, bramSchedule: townBramSchedule);
         saves.Autosave.Ask(ChaosSaves.Arriving);
         if (running) engine.GameplayTime.SetRate(mode == ChaosMode.Town ? world!.Play.Rate : 1.0);
     }
@@ -592,7 +595,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     [DebugCommand("chaos.saves", Description = "Lists every saved game, newest first, with what each was made for.")]
     public string ListSaves()
     {
-        string prefix = saves.Lost is null ? "" : $"{saves.Lost} ";
+        string prefix = saves.OlderVersionNotice is not null ? $"{saves.OlderVersionNotice} "
+            : saves.Lost is not null ? $"{saves.Lost} "
+            : "";
         return saves.Kept.Count == 0
             ? $"{prefix}There are no saved games."
             : $"{prefix}{string.Join("; ", saves.Kept.Reverse().Select(game => game.InWords))}.";
@@ -656,7 +661,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         cachedCountry = null;
         played = 0;
         if (next == ChaosMode.Country) EnterCountry(ChaosVoxelCountry.DefaultSeed, countryIncludeTrees);
-        else EnterTown(null, townLoadsIn, townPace);
+        else EnterTown(null, townLoadsIn, townPace, bramSchedule: townBramSchedule);
         saves.Begin(warmSerializer: false);
         if (running) engine.GameplayTime.SetRate(mode == ChaosMode.Town ? world!.Play.Rate : 1.0);
         PublishUi();
@@ -680,6 +685,20 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         countryHudDirty = true;
         PublishUi();
         return Inspect();
+    }
+
+    [DebugCommand("chaos.knows", Description = "Shows what a holder (bram, maren, carter, player, redgate-receipt) currently knows, from whom, and Bram's orders.")]
+    public string InspectKnowledge(string who = "bram")
+    {
+        if (mode != ChaosMode.Town || world is null) return "Switch to 'town' mode first.";
+        return world.Reports.DescribeHolder(who.Trim().ToLowerInvariant(), world.Clock.Now);
+    }
+
+    [DebugCommand("chaos.follow", Description = "Traces every grain convoy happening forward across everyone who learned of it.")]
+    public string FollowNews()
+    {
+        if (mode != ChaosMode.Town || world is null) return "Switch to 'town' mode first.";
+        return world.Reports.DescribeTrace(world.Clock.Now);
     }
 
     public void Shutdown()
@@ -746,7 +765,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             cachedCountry = game.Country;
             played = game.Played;
             if (game.Mode == ChaosMode.Town)
-                EnterTown(game.Town, townLoadsIn, townPace);
+                EnterTown(game.Town, townLoadsIn, townPace, bramSchedule: townBramSchedule);
             else
                 EnterCountry(game.Country?.Seed ?? ChaosVoxelCountry.DefaultSeed, countryIncludeTrees, game.Country);
             saves.Begin(warmSerializer);
@@ -805,12 +824,12 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         }
     }
 
-    private void EnterTown(ChaosSave? saved = null, int loadsIn = 1, double pace = ChaosWorld.ClockPace, GateTimes gateTimes = default)
+    private void EnterTown(ChaosSave? saved = null, int loadsIn = 1, double pace = ChaosWorld.ClockPace, GateTimes gateTimes = default, BramSchedule bramSchedule = default)
     {
         DisposeActiveScene();
         mode = ChaosMode.Town;
         flying = false;
-        world = new ChaosWorld(engine, tuning, saved, loadsIn, pace, gateTimes)
+        world = new ChaosWorld(engine, tuning, saved, loadsIn, pace, gateTimes, bramSchedule)
         {
             OnAutosaveReason = reason => saves.Autosave.Ask(reason),
             OnBeforeTimePass = reason => saves.Before(reason),
@@ -979,7 +998,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 ("mode", values.String("town")),
                 ("time", values.String($"Day {now.Days}, {now:hh\\:mm\\:ss}")),
                 ("place", values.String(world.CurrentPlaceSummary)),
-                ("convoy", values.String(world.ConvoyLine)),
+                ("convoy", values.String(world.PlayConvoyLine)),
                 ("notice", values.String(world.LastNotice)),
                 ("prompt", values.String(world.Prompt)),
                 ("saving", values.String(saves.Sign)),

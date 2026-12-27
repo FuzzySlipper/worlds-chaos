@@ -57,7 +57,7 @@ internal sealed record ChaosSavedGame(
     ChaosSave? Town,
     CountrySave? Country)
 {
-    internal const int CurrentVersion = 1;
+    internal const int CurrentVersion = 2;
 
     internal static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -66,18 +66,33 @@ internal sealed record ChaosSavedGame(
 
     internal byte[] ToBytes() => JsonSerializer.SerializeToUtf8Bytes(this, JsonOptions);
 
-    /// <summary>Deserializes a save blob, returning null if corrupted or incompatible.</summary>
-    internal static ChaosSavedGame? FromBytes(byte[]? bytes)
+    /// <summary>Deserializes a save blob, returning null if corrupted or from another save format version.</summary>
+    internal static ChaosSavedGame? FromBytes(byte[]? bytes) =>
+        TryFromBytes(bytes, out ChaosSavedGame? game, out _) ? game : null;
+
+    /// <summary>
+    /// Deserializes a save blob and distinguishes a mismatched older format version from a missing/corrupt file,
+    /// so the game can tell the player once instead of looking like their save vanished.
+    /// </summary>
+    internal static bool TryFromBytes(byte[]? bytes, out ChaosSavedGame? game, out bool olderVersion)
     {
-        if (bytes is null || bytes.Length == 0) return null;
+        game = null;
+        olderVersion = false;
+        if (bytes is null || bytes.Length == 0) return false;
         try
         {
-            ChaosSavedGame? parsed = JsonSerializer.Deserialize<ChaosSavedGame>(bytes, JsonOptions);
-            return parsed is { Version: CurrentVersion } ? parsed : null;
+            using JsonDocument doc = JsonDocument.Parse(bytes);
+            if (doc.RootElement.TryGetProperty("Version", out JsonElement ver) && ver.TryGetInt32(out int v) && v != CurrentVersion)
+            {
+                olderVersion = true;
+                return false;
+            }
+            game = JsonSerializer.Deserialize<ChaosSavedGame>(bytes, JsonOptions);
+            return game is { Version: CurrentVersion };
         }
         catch (JsonException)
         {
-            return null;
+            return false;
         }
     }
 

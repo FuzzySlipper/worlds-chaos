@@ -63,6 +63,8 @@ internal sealed class ChaosConvoy : IJourneyRules
     private readonly Action<string> notify;
     private readonly Func<ActorId> playerId;
     private readonly Func<Spot, bool> isGroundReady;
+    private readonly Action<ulong, double, bool>? onUnloaded;
+    private readonly Action<ulong, double>? onPlayerObservedWagon;
     private GateTimes gate;
     private ulong carried;
     private ulong inGranary;
@@ -84,10 +86,12 @@ internal sealed class ChaosConvoy : IJourneyRules
         GateTimes gate,
         Action<string> notify,
         Func<ActorId> playerId,
-        Func<Spot, bool> isGroundReady)
+        Func<Spot, bool> isGroundReady,
+        Action<ulong, double, bool>? onUnloaded = null,
+        Action<ulong, double>? onPlayerObservedWagon = null)
     {
-        (this.ledger, this.roster, this.atlas, this.ground, this.walk, this.things, this.contents, this.goods, this.doorways, this.pace, this.gate, this.notify, this.playerId, this.isGroundReady) =
-            (ledger, roster, atlas, ground, walk, things, contents, goods, doorways, pace, gate, notify, playerId, isGroundReady);
+        (this.ledger, this.roster, this.atlas, this.ground, this.walk, this.things, this.contents, this.goods, this.doorways, this.pace, this.gate, this.notify, this.playerId, this.isGroundReady, this.onUnloaded, this.onPlayerObservedWagon) =
+            (ledger, roster, atlas, ground, walk, things, contents, goods, doorways, pace, gate, notify, playerId, isGroundReady, onUnloaded, onPlayerObservedWagon);
         Carter = ledger.Know(CarterOrigin);
         Escort = ledger.Know(EscortOrigin);
         Journeys = new Journeys(ledger, roster, this);
@@ -235,6 +239,7 @@ internal sealed class ChaosConvoy : IJourneyRules
             if (moved > 0) edit.Use(wagon, ChaosGoods.Grain.Id, moved);
         });
         carried = OnWagon;
+        if (moved > 0 && taker == playerId()) onPlayerObservedWagon?.Invoke(carried, roster.Now);
         return moved;
     }
 
@@ -376,6 +381,7 @@ internal sealed class ChaosConvoy : IJourneyRules
     {
         delivered = true;
         arrivedAt = moment;
+        bool nearPlayer = journey.InPlay || isGroundReady(journey.Road.At(journey.Road.Length));
         if (!journey.InPlay) PutWagon(journey, journey.Road.Length, stands: true);
         ulong has = 0, went = 0;
         contents.Change(ChaosMap.GrainWagonId, (_, its) => has = goods.Count(its, ChaosGoods.Grain));
@@ -383,7 +389,9 @@ internal sealed class ChaosConvoy : IJourneyRules
         if (went > 0) contents.Change(ChaosMap.GrainWagonId, (edit, its) => edit.Use(its, ChaosGoods.Grain.Id, went));
         carried = has - went;
         contents.Change(ChaosMap.GranaryBinId, (_, its) => inGranary = goods.Count(its, ChaosGoods.Grain));
-        notify($"The grain convoy arrives at Redgate Granary and delivers {went} of {has} sacks.");
+        onUnloaded?.Invoke(went, moment, ledger.FateOf(Carter) == Fate.Alive);
+        if (nearPlayer)
+            notify($"The grain convoy arrives at Redgate Granary and delivers {went} of {has} sacks.");
     }
 
     public void Ended(Journey journey, in Spot stands, double moment)

@@ -34,7 +34,8 @@ internal sealed record ChaosSave(
     bool Crouched,
     IReadOnlyList<PatrolState>? Patrols = null,
     float PlayerPitchDegrees = 0,
-    ulong Step = 0);
+    ulong Step = 0,
+    ReportsSave? Reports = null);
 
 /// <summary>
 /// Owns the Chaos world simulation: single world clock, places, loaded ground pieces, residents,
@@ -79,7 +80,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     private bool crossing;
     private ulong step;
 
-    internal ChaosWorld(IEngineContext engine, PlayerTuning tuning, ChaosSave? saved = null, int loadsIn = 1, double pace = ClockPace, GateTimes gateTimes = default)
+    internal ChaosWorld(IEngineContext engine, PlayerTuning tuning, ChaosSave? saved = null, int loadsIn = 1, double pace = ClockPace, GateTimes gateTimes = default, BramSchedule bramSchedule = default)
     {
         this.pace = pace;
         crouchedSize = new(tuning.Radius, tuning.CrouchedHeight);
@@ -131,7 +132,15 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Uses = new Uses(Ledger, Roster, Walk.Barriers, this, Things, usablePeople) { Play = Play };
         Pointing = new Pointing(Uses, Player);
 
-        Convoy = new ChaosConvoy(Ledger, Roster, Atlas, ground, Walk, Things, Contents, goods, doorways, pace, saved?.Gate ?? gateTimes, note => LastNotice = note, () => Player, at => GroundAt(at) == Ground.Ready);
+        Reports = new ChaosReports(saved?.Reports, startClock, pace, bramSchedule);
+        Convoy = new ChaosConvoy(
+            Ledger, Roster, Atlas, ground, Walk, Things, Contents, goods, doorways, pace,
+            saved?.Gate ?? gateTimes,
+            note => LastNotice = note,
+            () => Player,
+            at => GroundAt(at) == Ground.Ready,
+            onUnloaded: (went, at, carterAlive) => Reports.OnUnloaded(went, at, carterAlive),
+            onPlayerObservedWagon: (remaining, at) => Reports.PlayerObservedWagon(remaining, at));
 
         edges = new Edges(Atlas, Roster,
             new AsTheyEnter("announce arrival", edge =>
@@ -191,6 +200,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             new Due("west-gate-shut", () => Convoy.Gate.Shuts, _ => Convoy.ApplyScheduledShut()),
             new Due("west-gate-open", () => Convoy.Gate.Opens, _ => Convoy.ApplyScheduledOpen()),
             new Due("journeys", () => Convoy.Journeys.NextAt, Convoy.Journeys.SettleAt),
+            Reports.ReceiptLine,
+            Reports.DecisionLine,
             new Every("noon", 24 * 3600, _ => Days++, 12 * 3600),
             new AtAStop("everyone", _ =>
             {
@@ -218,6 +229,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             Roster.Belong(ChaosMap.RedgatePart.Zero.Place, ChaosPeople.LivingFor(ChaosMap.RedgatePart));
             Roster.Step(Clock.Now);
             Convoy.StartFresh();
+            Reports.OnDispatched(ChaosGoods.WagonLoad, Clock.Now);
             Roster.Step(Clock.Now);
             Things.ComeAll();
         }
@@ -235,6 +247,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal Roster Roster { get; }
     internal Harm Harm { get; }
     internal ChaosPeople People { get; }
+    internal ChaosReports Reports { get; }
     internal ChaosConvoy Convoy { get; }
     internal Things Things { get; }
     internal Contents Contents { get; }
@@ -274,7 +287,11 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         }
     }
 
+    /// <summary>Developer truth summary of the convoy (used by <c>chaos.inspect</c>).</summary>
     internal string ConvoyLine => $"{Convoy.StatusSummary} · Pack: {PlayerGrain} grain";
+
+    /// <summary>Player-facing HUD line reflecting only what the player has directly seen or been told.</summary>
+    internal string PlayConvoyLine => $"{Reports.PlayerKnowledgeSummary(Clock.Now, Convoy.Way is { InPlay: true })} · Pack: {PlayerGrain} grain";
 
     internal string Prompt
     {
@@ -417,7 +434,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     }
 
     internal ChaosSave Save() =>
-        new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step);
+        new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now));
 
     internal string SaveJson() => JsonSerializer.Serialize(Save(), JsonOptions);
 
@@ -474,6 +491,19 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
         actor.Give(new OneUse(new(ChaosPeople.SpeakVerb, $"Speak with {ChaosPeople.DisplayName(origin.Name)}"), _ =>
         {
+            if (origin.Name == "bram")
+            {
+                LastNotice = Reports.SpeakAsBram(Clock.Now);
+                return null;
+            }
+            if (origin.Name == "maren")
+            {
+                LastNotice = Reports.SpeakAsMaren(Clock.Now);
+                return null;
+            }
+            if (origin.Name == "carter")
+                Reports.PlayerObservedWagon(Convoy.OnWagon, Clock.Now);
+
             LastNotice = People.SpeakLine(origin.Name, Days, Clock.Now % (24 * 3600), Convoy.InGranary, Convoy.OnWagon, Convoy.Delivered);
             return null;
         }));

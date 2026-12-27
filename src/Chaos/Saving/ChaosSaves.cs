@@ -52,15 +52,24 @@ internal sealed class ChaosSaves : IDisposable
         this.configureBadMoments = configureBadMoments;
         slots = new AutosaveSlots(tuning.AutosavePrefix, tuning.AutosaveSlotCount);
 
-        kept = [.. slots.Names
-            .Append(ByHand)
-            .Append(Quick)
-            .Select(slot => ChaosSavedGame.FromBytes(store.Read(slot)))
-            .OfType<ChaosSavedGame>()
-            .OrderBy(game => game.Number)];
+        bool sawOlderVersion = false;
+        List<ChaosSavedGame> loaded = [];
+        foreach (string slot in slots.Names.Append(ByHand).Append(Quick))
+        {
+            if (ChaosSavedGame.TryFromBytes(store.Read(slot), out ChaosSavedGame? game, out bool older) && game is not null)
+                loaded.Add(game);
+            else if (older)
+                sawOlderVersion = true;
+        }
+        kept = [.. loaded.OrderBy(game => game.Number)];
         number = kept is [.., ChaosSavedGame last] ? last.Number : 0;
 
-        if (store.Read(OpenMarker) is [1])
+        if (sawOlderVersion && kept.Count == 0)
+        {
+            OlderVersionNotice = "An older version of Chaos made the previous save, so this run starts fresh.";
+            sign = (OlderVersionNotice, FailureShownForSeconds);
+        }
+        else if (store.Read(OpenMarker) is [1])
         {
             Lost = $"The game wasn't saved when it was last closed. {(Newest is { } newest ? $"The newest save is {newest.InWords}" : "There is no saved game")}.";
             sign = (Lost, double.PositiveInfinity);
@@ -81,6 +90,9 @@ internal sealed class ChaosSaves : IDisposable
 
     /// <summary>Warning message when the previous session exited without a clean save, or null otherwise.</summary>
     internal string? Lost { get; }
+
+    /// <summary>One-time notice when only older-format saves were found on disk, or null otherwise.</summary>
+    internal string? OlderVersionNotice { get; }
 
     /// <summary>All known saved games ordered oldest first.</summary>
     internal IReadOnlyList<ChaosSavedGame> Kept => kept;
