@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Numerics;
+using Chaos.Land;
 using Rusty.Engine;
 using RustyWorlds.Actors;
 using RustyWorlds.Places;
@@ -18,12 +20,107 @@ internal sealed record Part(ulong Id, string Name, Spot Zero, Vector3 Middle, fl
 internal sealed record DoorSide(string Id, Spot At, string Verb, string Words, bool IsSignpost = false);
 
 /// <summary>
-/// Static geography of the valley slice:
-/// - Redgate (Crown garrison town, joined on the valley) with a joined Granary, an apart Watchhouse behind a door,
-///   a controllable West Gate, and a grain bin inside the Granary.
-/// - Open valley ground outside Redgate's west gate so walking out crosses place and law boundaries seamlessly.
-/// - Northbank (Guild river town, joined on the valley 1.2 km north), linked to Redgate by road signposts and
-///   a continuous 1,266.5 m grain road.
+/// Land-backed valley layout placing Redgate, Northbank, and the routed grain road (with river bridge gates
+/// and Redgate's West Gate) onto the generated <see cref="ChaosLand"/> coordinate system.
+/// </summary>
+internal sealed class ChaosValleyLayout
+{
+    /// <summary>Distance from Redgate's centre along the road where the West Gate stands.</summary>
+    internal const double WestGateFromRedgateMetres = 21.0;
+
+    /// <summary>Distance from Redgate's centre along the return road where the West Gate halts outbound-from-Redgate wagons.</summary>
+    internal const double WestGateReturnMetres = 19.0;
+
+    internal ChaosValleyLayout(ChaosLand land)
+    {
+        Land = land;
+        RedgateOrigin = WholeMetres(land.Redgate);
+        NorthbankOrigin = WholeMetres(land.Northbank);
+
+        RedgatePart = ChaosMap.CreateRedgatePart(RedgateOrigin);
+        NorthbankPart = ChaosMap.CreateNorthbankPart(NorthbankOrigin);
+        WatchhousePart = ChaosMap.WatchhousePart;
+
+        Road raw = land.BuildPrimaryRoad(ChaosMap.GrainRoadName, ChaosMap.Valley);
+        double totalLength = raw.Length;
+        double westGateOut = Math.Clamp(totalLength - WestGateFromRedgateMetres, 1.0, totalLength - 1.0);
+        double westGateBack = Math.Clamp(WestGateReturnMetres, 1.0, totalLength - 1.0);
+
+        List<Gate> outGates = [new Gate(ChaosMap.WestGateId, westGateOut)];
+        List<Gate> backGates = [new Gate(ChaosMap.WestGateId, westGateBack)];
+        foreach (ChaosBridgeCrossing bridge in land.Bridges)
+        {
+            string gateName = BridgeGateName(bridge.Index);
+            double dOut = Math.Clamp(bridge.DistanceAlongRoad, 1.0, totalLength - 1.0);
+            double dBack = Math.Clamp(totalLength - bridge.DistanceAlongRoad, 1.0, totalLength - 1.0);
+            outGates.Add(new Gate(gateName, dOut));
+            backGates.Add(new Gate(gateName, dBack));
+        }
+
+        GrainRoad = land.BuildPrimaryRoad(ChaosMap.GrainRoadName, ChaosMap.Valley, reverse: false, outGates);
+        GrainRoadReturn = land.BuildPrimaryRoad(ChaosMap.GrainRoadReturnName, ChaosMap.Valley, reverse: true, backGates);
+
+        string kmLabel = string.Format(CultureInfo.InvariantCulture, "{0:0.0} km", GrainRoad.Length / 1000.0);
+        NorthbankPost = ChaosMap.NorthbankPost with { Words = $"Travel to Northbank ({kmLabel})" };
+        RedgatePost = ChaosMap.RedgatePost with { Words = $"Travel to Redgate ({kmLabel})" };
+        Links =
+        [
+            (ChaosMap.WatchhouseDoor, ChaosMap.WatchhouseExit),
+            (ChaosMap.WatchhouseExit, ChaosMap.WatchhouseDoor),
+            (NorthbankPost, RedgatePost),
+            (RedgatePost, NorthbankPost),
+        ];
+    }
+
+    internal ChaosLand Land { get; }
+    internal Vector3 RedgateOrigin { get; }
+    internal Vector3 NorthbankOrigin { get; }
+    internal Part RedgatePart { get; }
+    internal Part NorthbankPart { get; }
+    internal Part WatchhousePart { get; }
+    internal Road GrainRoad { get; }
+    internal Road GrainRoadReturn { get; }
+    internal DoorSide NorthbankPost { get; }
+    internal DoorSide RedgatePost { get; }
+    internal (DoorSide Side, DoorSide Other)[] Links { get; }
+
+    internal static string BridgeGateName(int bridgeIndex) => $"bridge-{bridgeIndex}";
+
+    internal static bool TryParseBridgeGate(string gateName, out int bridgeIndex)
+    {
+        if (gateName.StartsWith("bridge-", StringComparison.Ordinal)
+            && int.TryParse(gateName.AsSpan(7), NumberStyles.Integer, CultureInfo.InvariantCulture, out bridgeIndex)
+            && bridgeIndex > 0)
+            return true;
+        bridgeIndex = 0;
+        return false;
+    }
+
+    /// <summary>Which loadable ground piece holds a given spot.</summary>
+    internal Part PartOf(Atlas atlas, in Spot spot)
+    {
+        if (!atlas.Together(spot.Place, ChaosMap.Valley)) return WatchhousePart;
+        Vector3 inValley = atlas.In(ChaosMap.Valley, spot).Feet;
+        float distNorth = Vector2.Distance(new(inValley.X, inValley.Z), new(NorthbankOrigin.X, NorthbankOrigin.Z));
+        float distRed = Vector2.Distance(new(inValley.X, inValley.Z), new(RedgateOrigin.X, RedgateOrigin.Z));
+        return distNorth < distRed ? NorthbankPart : RedgatePart;
+    }
+
+    /// <summary>Builds the Atlas with Redgate and Northbank joined at their real <see cref="ChaosLand"/> coordinates.</summary>
+    internal Atlas BuildAtlas() => ChaosMap.BuildAtlas(RedgateOrigin, NorthbankOrigin);
+
+    private static Vector3 WholeMetres(ChaosSite site) =>
+        new((float)Math.Round(site.X, MidpointRounding.AwayFromZero),
+            (float)Math.Round(site.Elevation, MidpointRounding.AwayFromZero),
+            (float)Math.Round(site.Z, MidpointRounding.AwayFromZero));
+}
+
+/// <summary>
+/// Static geography and town building templates of the valley slice:
+/// - Redgate (Crown garrison town, joined on the valley at <see cref="ChaosLand.Redgate"/>) with a joined Granary,
+///   an apart Watchhouse behind a door, a controllable West Gate, and a grain bin inside the Granary.
+/// - Northbank (Guild river town, joined on the valley at <see cref="ChaosLand.Northbank"/>), linked to Redgate
+///   by road signposts and the routed <see cref="ChaosValleyLayout.GrainRoad"/>.
 /// </summary>
 internal static class ChaosMap
 {
@@ -35,52 +132,11 @@ internal static class ChaosMap
     /// <summary>Side length of one valley memory square, in metres.</summary>
     internal const int SquareSide = 32;
 
-    /// <summary>Distance north on the valley to Northbank, in metres.</summary>
-    internal static readonly Vector3 NorthbankOrigin = new(0, 0, -1200);
-
     /// <summary>Apart coordinate base for the Watchhouse so it never overlaps Redgate in the shared physics scene.</summary>
     internal static readonly Vector3 WatchhouseOffset = new(0, 0, -400);
 
     /// <summary>Where the player begins, in Redgate's market square facing north.</summary>
     internal static readonly Spot PlayerStart = new(Redgate, new(-2, 0, 2), 0);
-
-    /// <summary>
-    /// Axis-aligned road from Northbank's depot yard down the valley, through Redgate's West Gate (at 1,237 m),
-    /// and up to Redgate Granary's doorway (total length 1,266.5 m).
-    /// </summary>
-    internal const double WestGateMetres = 1237;
-    internal static readonly Road GrainRoad = new(
-        GrainRoadName,
-        Valley,
-        [
-            new(0, 0, -1206),
-            new(0, 0, -1176),
-            new(0, 0, -32),
-            new(-26, 0, -32),
-            new(-26, 0, 0),
-            new(4.5f, 0, 0),
-            new(4.5f, 0, -4),
-        ],
-        new Gate(WestGateId, WestGateMetres));
-
-    /// <summary>
-    /// Reverse of <see cref="GrainRoad"/> for the empty wagon's return from Redgate Granary back to Northbank depot,
-    /// halting 1 m east of Redgate's West Gate (at x = -19, 27.5 m along the return road) if the gate is shut.
-    /// </summary>
-    internal const double WestGateReturnMetres = 27.5;
-    internal static readonly Road GrainRoadReturn = new(
-        GrainRoadReturnName,
-        Valley,
-        [
-            new(4.5f, 0, -4),
-            new(4.5f, 0, 0),
-            new(-26, 0, 0),
-            new(-26, 0, -32),
-            new(0, 0, -32),
-            new(0, 0, -1176),
-            new(0, 0, -1206),
-        ],
-        new Gate(WestGateId, WestGateReturnMetres));
 
     internal static readonly Question<string> Called = new("what it is called", "");
     internal static readonly Question<string?> Law = new("whose law holds", null);
@@ -107,7 +163,7 @@ internal static class ChaosMap
         Water = new(.20f, .34f, .44f, 1),
         Brick = new(.52f, .32f, .26f, 1);
 
-    /// <summary>Redgate's West Gate leaf across x = -20, z in [-2.8, 2.8], swinging inward (east) around its south hinge.</summary>
+    /// <summary>Redgate-local West Gate leaf across x = -20, z in [-2.8, 2.8], swinging inward (east) around its south hinge.</summary>
     internal static readonly Box WestGateLeaf = Solid(new(WestGateX - .08f, 0, -2.8f), new(WestGateX + .08f, 2.4f, 2.8f), Timber);
     internal static readonly Vector3 WestGateHinge = new(WestGateX, 0, 2.8f);
     internal static readonly Box WestGateLeverBox = Solid(new(-19.55f, .9f, 3.15f), new(-19.15f, 1.55f, 3.45f), Iron);
@@ -220,12 +276,12 @@ internal static class ChaosMap
         Solid(new(-7.8f, 0, -11.4f), new(-6.2f, .9f, -9.8f), Crate),
     ];
 
-    internal static readonly Part RedgatePart = new(
+    internal static Part CreateRedgatePart(Vector3 redgateOrigin) => new(
         Id: 1,
         Name: Redgate,
-        Zero: new(Valley, Vector3.Zero),
+        Zero: new(Valley, redgateOrigin),
         Middle: new(-7, 0, -2),
-        Reach: 32,
+        Reach: 36,
         Boxes: RedgateBoxes,
         Least: new(-34, -1, -26),
         Most: new(20, 4, 20));
@@ -240,12 +296,12 @@ internal static class ChaosMap
         Least: new(0, -1, 0),
         Most: new(8, 3.5f, 7));
 
-    internal static readonly Part NorthbankPart = new(
+    internal static Part CreateNorthbankPart(Vector3 northbankOrigin) => new(
         Id: 3,
         Name: Northbank,
-        Zero: new(Valley, NorthbankOrigin),
+        Zero: new(Valley, northbankOrigin),
         Middle: new(0, 0, 4),
-        Reach: 24,
+        Reach: 28,
         Boxes: NorthbankBoxes,
         Least: new(-16, -1, -14),
         Most: new(16, 4, 22));
@@ -263,38 +319,23 @@ internal static class ChaosMap
         "leave-watchhouse",
         "Leave the Watchhouse");
 
-    /// <summary>Road signposts connecting Redgate and Northbank across 1.2 km of valley.</summary>
+    /// <summary>Road signposts connecting Redgate and Northbank across the routed valley road.</summary>
     internal static readonly DoorSide NorthbankPost = new(
         "northbank-post",
         new(Redgate, new(0, 0, -19.8f), MathF.PI),
         "travel-northbank",
-        "Travel to Northbank (1.2 km)",
+        "Travel to Northbank",
         IsSignpost: true);
 
     internal static readonly DoorSide RedgatePost = new(
         "redgate-post",
         new(Northbank, new(4.2f, 0, 13.8f), 0),
         "travel-redgate",
-        "Travel to Redgate (1.2 km)",
+        "Travel to Redgate",
         IsSignpost: true);
 
-    internal static readonly (DoorSide Side, DoorSide Other)[] Links =
-    [
-        (WatchhouseDoor, WatchhouseExit),
-        (WatchhouseExit, WatchhouseDoor),
-        (NorthbankPost, RedgatePost),
-        (RedgatePost, NorthbankPost),
-    ];
-
-    /// <summary>Which loadable ground piece holds a given spot.</summary>
-    internal static Part PartOf(Atlas atlas, in Spot spot)
-    {
-        if (!atlas.Together(spot.Place, Valley)) return WatchhousePart;
-        return Vector3.Distance(atlas.In(Valley, spot).Feet, NorthbankOrigin) < 100 ? NorthbankPart : RedgatePart;
-    }
-
-    /// <summary>Builds the Atlas with joined and apart places and their inherited properties.</summary>
-    internal static Atlas BuildAtlas()
+    /// <summary>Builds the Atlas with joined and apart places positioned on the generated valley land.</summary>
+    internal static Atlas BuildAtlas(Vector3 redgateOrigin, Vector3 northbankOrigin)
     {
         Atlas atlas = new();
         Place valley = atlas.Outermost(Valley, SquareSide)
@@ -303,7 +344,7 @@ internal static class ChaosMap
             .Says(Open, true)
             .Says(Camp, true);
 
-        Place redgate = atlas.Joined(Redgate, valley, new Bounds(new(-20, -1, -20), new(20, 12, 20)))
+        Place redgate = atlas.Joined(Redgate, valley, new Bounds(new(-20, -1, -20), new(20, 12, 20)), redgateOrigin)
             .Says(Called, "Redgate")
             .Says(Law, "the Crown")
             .Says(Camp, false);
@@ -320,7 +361,7 @@ internal static class ChaosMap
             .Says(Roof, true)
             .Says(Dark, .55f);
 
-        atlas.Joined(Northbank, valley, new Bounds(new(-16, -1, -14), new(16, 12, 14)), NorthbankOrigin)
+        atlas.Joined(Northbank, valley, new Bounds(new(-16, -1, -14), new(16, 12, 14)), northbankOrigin)
             .Says(Called, "Northbank")
             .Says(Law, "the Guild")
             .Says(Camp, false);

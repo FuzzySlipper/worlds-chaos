@@ -88,7 +88,8 @@ internal sealed record ChaosRoadSegment(
     double HalfWidth,
     double BlendWidth,
     ChaosTerrainMaterial Surface = ChaosTerrainMaterial.RoadDirt,
-    bool IsBridge = false)
+    bool IsBridge = false,
+    int BridgeIndex = 0)
 {
     /// <summary>Returns blend weight in [0, 1] and interpolated road deck elevation at (x, z).</summary>
     internal (double Weight, double Elevation) Sample(double x, double z)
@@ -132,20 +133,38 @@ internal readonly record struct ChaosColumn(
     double SoilDepth,
     bool IsOnSitePad,
     bool IsOnRoad,
-    bool IsOnBridge = false)
+    bool IsOnBridge = false,
+    double? BridgeDeckY = null,
+    double BridgeThickness = 0,
+    int BridgeIndex = 0)
 {
+    /// <summary>What elevation someone standing at this column stands on (bridge deck if intact, otherwise ground surface).</summary>
+    internal double StandY => BridgeDeckY ?? SurfaceY;
+
     internal bool IsUnderWater => WaterKind != ChaosWaterKind.None && WaterY > SurfaceY;
     internal bool IsDryLand => !IsUnderWater;
 
+    /// <summary>Whether someone can stand dry here (either on dry land or on an intact bridge deck above water).</summary>
+    internal bool CanStandDry => BridgeDeckY is not null || IsDryLand;
+
     internal int SurfaceVoxelY(float pitch) => ChaosVoxelPitch.ToVoxelY(SurfaceY, pitch);
+    internal int StandVoxelY(float pitch) => ChaosVoxelPitch.ToVoxelY(StandY, pitch);
     internal int WaterVoxelY(float pitch) => ChaosVoxelPitch.ToVoxelY(WaterY, pitch);
 
     /// <summary>
     /// Returns the voxel material for a cell centred at elevation <paramref name="y"/>,
-    /// exposing Top -> Subsurface -> Bedrock strata when terrain is dug or blasted.
+    /// exposing an elevated bridge deck over open air and river water, and Top -> Subsurface -> Bedrock strata underneath.
     /// </summary>
     internal ChaosTerrainMaterial MaterialAtY(double y, float pitch = ChaosVoxelPitch.Medium)
     {
+        if (BridgeDeckY is double deckY)
+        {
+            double deckTop = ChaosVoxelPitch.Snap(deckY, pitch);
+            double deckBottom = ChaosVoxelPitch.Snap(deckY - Math.Max(pitch, BridgeThickness), pitch);
+            if (y <= deckTop && y > deckBottom) return ChaosTerrainMaterial.RoadCobble;
+            if (y > deckTop) return ChaosTerrainMaterial.Air;
+        }
+
         double topY = ChaosVoxelPitch.Snap(SurfaceY, pitch);
         if (y > topY)
         {
@@ -154,7 +173,7 @@ internal readonly record struct ChaosColumn(
         }
         double depth = topY - y;
         double crustThickness = Math.Max(pitch, 0.25);
-        if (depth <= crustThickness) return TopMaterial;
+        if (depth <= crustThickness) return BridgeDeckY is not null && IsUnderWater ? ChaosTerrainMaterial.Riverbed : TopMaterial;
         if (depth <= SoilDepth) return SubsurfaceMaterial;
         return BedrockMaterial;
     }

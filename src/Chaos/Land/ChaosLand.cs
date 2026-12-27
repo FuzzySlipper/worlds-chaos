@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Numerics;
 using RustyWorlds.Land;
 using RustyWorlds.Roads;
@@ -30,6 +31,21 @@ internal sealed class ChaosLand
     private const double RoadGridCell = 64.0;
     private const double RouteSpacingMetres = 16.0;
     private const double BridgeClearanceMetres = 1.0;
+    internal const double BridgeDeckThicknessMetres = 0.5;
+
+    private sealed record CachedSeedData(
+        LandFields Fields,
+        LandMap Map,
+        ChaosSite[] Sites,
+        ChaosSitePad[] Pads,
+        Vector3[] PrimaryRoadPoints,
+        ChaosRoadSegment[] Roads,
+        ChaosBridgeCrossing[] Bridges,
+        Dictionary<(int X, int Z), int[]> RoadGrid,
+        double PrimaryRoadLength,
+        double PrimaryRoadMaxGrade);
+
+    private static readonly ConcurrentDictionary<ulong, CachedSeedData> SeedCache = new();
 
     private readonly ChaosSite[] sites;
     private readonly ChaosSitePad[] pads;
@@ -37,6 +53,7 @@ internal sealed class ChaosLand
     private readonly ChaosRoadSegment[] roads;
     private readonly ChaosBridgeCrossing[] bridges;
     private readonly Dictionary<(int X, int Z), int[]> roadGrid;
+    private readonly HashSet<int> destroyedBridges = [];
 
     private ChaosLand(ulong seed, LandFields fields)
     {
@@ -49,8 +66,35 @@ internal sealed class ChaosLand
         roadGrid = IndexRoadSegments(roads);
     }
 
-    /// <summary>Generates a fresh country from <paramref name="seed"/>.</summary>
-    internal static ChaosLand Generate(ulong seed) => new(seed, ChaosLandRecipe.MakeFields(seed));
+    private ChaosLand(ulong seed, CachedSeedData cached)
+    {
+        Seed = seed;
+        Fields = cached.Fields;
+        Map = cached.Map;
+        sites = cached.Sites;
+        pads = cached.Pads;
+        primaryRoadPoints = cached.PrimaryRoadPoints;
+        roads = cached.Roads;
+        bridges = cached.Bridges;
+        roadGrid = cached.RoadGrid;
+        PrimaryRoadLength = cached.PrimaryRoadLength;
+        PrimaryRoadMaxGrade = cached.PrimaryRoadMaxGrade;
+    }
+
+    /// <summary>Generates a fresh country from <paramref name="seed"/> (reusing immutable cached fields/routing per seed; mutable bridge state is per instance).</summary>
+    internal static ChaosLand Generate(ulong seed)
+    {
+        CachedSeedData cached = SeedCache.GetOrAdd(seed, s =>
+        {
+            LandFields f = ChaosLandRecipe.MakeFields(s);
+            LandMap m = ChaosLandRecipe.MakeMap(f, s);
+            ChaosSite[] st = ChooseSites(m, s);
+            ChaosSitePad[] pd = BuildSitePads(st);
+            (Vector3[] pts, ChaosRoadSegment[] rds, ChaosBridgeCrossing[] br, double len, double grade) = BuildRoutedPrimaryRoad(m, st, pd, s);
+            return new CachedSeedData(f, m, st, pd, pts, rds, br, IndexRoadSegments(rds), len, grade);
+        });
+        return new ChaosLand(seed, cached);
+    }
 
     /// <summary>Restores the exact same country from saved <see cref="LandFields"/>.</summary>
     internal static ChaosLand FromFields(ulong seed, LandFields fields) => new(seed, fields);
@@ -71,9 +115,22 @@ internal sealed class ChaosLand
 
     internal ChaosSite Redgate => sites[0];
     internal ChaosSite Northbank => sites[1];
+    internal IReadOnlyCollection<int> DestroyedBridges => destroyedBridges;
 
-    /// <summary>Returns the final ground elevation (including micro-relief, site pads, and graded roads) at (x, z).</summary>
-    internal double HeightAt(double x, double z) => ColumnAt(x, z).SurfaceY;
+    /// <summary>Marks a bridge deck collapsed so water is exposed beneath it and wagons stop before the gap.</summary>
+    internal void DestroyBridge(int bridgeIndex) => destroyedBridges.Add(bridgeIndex);
+
+    /// <summary>Restores a collapsed bridge deck.</summary>
+    internal void RestoreBridge(int bridgeIndex) => destroyedBridges.Remove(bridgeIndex);
+
+    /// <summary>Whether bridge <paramref name="bridgeIndex"/> has been destroyed.</summary>
+    internal bool IsBridgeDestroyed(int bridgeIndex) => bridgeIndex > 0 && destroyedBridges.Contains(bridgeIndex);
+
+    /// <summary>Returns the elevation somebody stands on at (x, z): intact bridge deck if present, otherwise ground surface.</summary>
+    internal double StandHeightAt(double x, double z) => ColumnAt(x, z).StandY;
+
+    /// <summary>Returns the walkable ground elevation (including site pads, graded roads, and intact bridge decks) at (x, z).</summary>
+    internal double HeightAt(double x, double z) => StandHeightAt(x, z);
 
     /// <summary>
     /// Fast chunk-grid sampler for small-cube voxel realization: pre-filters site pads and road segments by the chunk
@@ -149,6 +206,7 @@ internal sealed class ChaosLand
                     {
                         double w = pad.WeightAt(wx, wz);
                         if (w <= 0) continue;
+                        if (w < .999 && g.InRiver && waterY > surface) continue;
                         surface += (pad.Elevation - surface) * w;
                         slope *= 1 - w;
                         if (w >= .999)
@@ -161,17 +219,44 @@ internal sealed class ChaosLand
 
                 bool onRoad = false;
                 bool onBridge = false;
+                double? bridgeDeckY = null;
+                int bridgeIndex = 0;
                 if (!onPad && activeRoads is not null)
                 {
                     if (SampleBestRoad(activeRoads, wx, wz, out double bestW, out double bestY, out ChaosRoadSegment? bestSeg))
                     {
-                        surface += (bestY - surface) * bestW;
-                        slope *= 1 - .7 * bestW;
-                        if (bestW >= .95)
+                        bool intactBridge = bestSeg!.IsBridge && !IsBridgeDestroyed(bestSeg.BridgeIndex);
+                        if (bestSeg.IsBridge)
                         {
-                            onRoad = true;
-                            onBridge = bestSeg!.IsBridge;
-                            overrideTop = bestSeg.Surface;
+                            if (intactBridge && bestW >= .95)
+                            {
+                                // Keep the river's own bed and water underneath; expose the deck separately so bridges are not dams.
+                                onRoad = true;
+                                onBridge = true;
+                                bridgeDeckY = ChaosVoxelPitch.Snap(bestY, ChaosVoxelPitch.Medium);
+                                bridgeIndex = bestSeg.BridgeIndex;
+                                if (waterY <= surface)
+                                {
+                                    surface += (bestY - surface) * bestW;
+                                    overrideTop = bestSeg.Surface;
+                                }
+                                slope *= 1 - .7 * bestW;
+                            }
+                            else if (intactBridge && waterY <= surface)
+                            {
+                                surface += (bestY - surface) * bestW;
+                                slope *= 1 - .7 * bestW;
+                            }
+                        }
+                        else
+                        {
+                            surface += (bestY - surface) * bestW;
+                            slope *= 1 - .7 * bestW;
+                            if (bestW >= .95)
+                            {
+                                onRoad = true;
+                                overrideTop = bestSeg.Surface;
+                            }
                         }
                     }
                 }
@@ -238,7 +323,10 @@ internal sealed class ChaosLand
                     SoilDepth: soilDepth,
                     IsOnSitePad: onPad,
                     IsOnRoad: onRoad,
-                    IsOnBridge: onBridge);
+                    IsOnBridge: onBridge,
+                    BridgeDeckY: bridgeDeckY,
+                    BridgeThickness: bridgeDeckY is not null ? BridgeDeckThicknessMetres : 0,
+                    BridgeIndex: bridgeIndex);
             }
         }
     }
@@ -264,6 +352,7 @@ internal sealed class ChaosLand
         {
             double w = pad.WeightAt(x, z);
             if (w <= 0) continue;
+            if (w < .999 && g.InRiver && waterY > surface) continue;
             surface += (pad.Elevation - surface) * w;
             slope *= 1 - w;
             if (w >= .999)
@@ -275,17 +364,43 @@ internal sealed class ChaosLand
 
         bool onRoad = false;
         bool onBridge = false;
+        double? bridgeDeckY = null;
+        int bridgeIndex = 0;
         if (!onPad && roadGrid.TryGetValue((RoadCell(x), RoadCell(z)), out int[]? cellSegments))
         {
             if (SampleBestRoad(cellSegments, x, z, out double bestW, out double bestY, out ChaosRoadSegment? bestSeg))
             {
-                surface += (bestY - surface) * bestW;
-                slope *= 1 - .7 * bestW;
-                if (bestW >= .95)
+                bool intactBridge = bestSeg!.IsBridge && !IsBridgeDestroyed(bestSeg.BridgeIndex);
+                if (bestSeg.IsBridge)
                 {
-                    onRoad = true;
-                    onBridge = bestSeg!.IsBridge;
-                    overrideTop = bestSeg.Surface;
+                    if (intactBridge && bestW >= .95)
+                    {
+                        onRoad = true;
+                        onBridge = true;
+                        bridgeDeckY = ChaosVoxelPitch.Snap(bestY, ChaosVoxelPitch.Medium);
+                        bridgeIndex = bestSeg.BridgeIndex;
+                        if (waterY <= surface)
+                        {
+                            surface += (bestY - surface) * bestW;
+                            overrideTop = bestSeg.Surface;
+                        }
+                        slope *= 1 - .7 * bestW;
+                    }
+                    else if (intactBridge && waterY <= surface)
+                    {
+                        surface += (bestY - surface) * bestW;
+                        slope *= 1 - .7 * bestW;
+                    }
+                }
+                else
+                {
+                    surface += (bestY - surface) * bestW;
+                    slope *= 1 - .7 * bestW;
+                    if (bestW >= .95)
+                    {
+                        onRoad = true;
+                        overrideTop = bestSeg.Surface;
+                    }
                 }
             }
         }
@@ -352,7 +467,10 @@ internal sealed class ChaosLand
             SoilDepth: soilDepth,
             IsOnSitePad: onPad,
             IsOnRoad: onRoad,
-            IsOnBridge: onBridge);
+            IsOnBridge: onBridge,
+            BridgeDeckY: bridgeDeckY,
+            BridgeThickness: bridgeDeckY is not null ? BridgeDeckThicknessMetres : 0,
+            BridgeIndex: bridgeIndex);
     }
 
     /// <summary>Human-readable country description at (x, z).</summary>
@@ -426,6 +544,7 @@ internal sealed class ChaosLand
 
     private double NaturalHeight(in Ground land, double x, double z)
     {
+        if (land.InRiver) return land.Elevation;
         double rough = land.Uneven * LandNoise.Ease(SeaLevel, SeaLevel + 5, land.Elevation);
         if (rough <= 0) return land.Elevation;
         double bumps = HummockAmp * LandNoise.Gradient(Seed ^ HummockSalt, x / HummockWave, z / HummockWave)
@@ -532,7 +651,7 @@ internal sealed class ChaosLand
     }
 
     private static double SnapHeight(LandMap map, double x, double z) =>
-        ChaosVoxelPitch.Snap(map.At(x, z).Elevation, ChaosVoxelPitch.Medium);
+        Math.Round(map.At(x, z).Elevation, MidpointRounding.AwayFromZero);
 
     private static ChaosSitePad[] BuildSitePads(ChaosSite[] sites)
     {
@@ -589,9 +708,29 @@ internal sealed class ChaosLand
         if (route is not null)
         {
             (double X, double Z)[] smoothed = new TrailPaths(router.Network, seed, new TrailPathSettings { Strays = 3 }).Along(route.Nodes);
+            ChaosSitePad redgatePad = pads[0], northbankPad = pads[1];
+            double northSkip = northbankPad.Radius + 2.0, redSkip = redgatePad.Radius + 2.0;
+
+            // Leave out interior pad points so the road never doubles back inside either town.
+            int firstOut = 0;
+            while (firstOut < smoothed.Length && Dist(smoothed[firstOut].X, smoothed[firstOut].Z, northbank.X, northbank.Z) <= northSkip)
+                firstOut++;
+            int lastOut = smoothed.Length - 1;
+            while (lastOut >= firstOut && Dist(smoothed[lastOut].X, smoothed[lastOut].Z, redgate.X, redgate.Z) <= redSkip)
+                lastOut--;
+
             AppendDistinct(plan, northbank.X, northbank.Z);
-            foreach ((double x, double z) in smoothed)
-                AppendDistinct(plan, x, z);
+            if (firstOut <= lastOut)
+            {
+                // Straight exit across Northbank's pad edge toward the first outside road point.
+                (double nx, double nz) = PadEdgePoint(northbank.X, northbank.Z, smoothed[firstOut].X, smoothed[firstOut].Z, northbankPad.Radius);
+                AppendDistinct(plan, nx, nz);
+                for (int i = firstOut; i <= lastOut; i++)
+                    AppendDistinct(plan, smoothed[i].X, smoothed[i].Z);
+                // Straight approach across Redgate's pad edge from the last outside road point.
+                (double rx, double rz) = PadEdgePoint(redgate.X, redgate.Z, smoothed[lastOut].X, smoothed[lastOut].Z, redgatePad.Radius);
+                AppendDistinct(plan, rx, rz);
+            }
             AppendDistinct(plan, redgate.X, redgate.Z);
         }
         else
@@ -626,7 +765,7 @@ internal sealed class ChaosLand
                 minY[i] = redgate.Elevation;
                 pinnedPad[i] = true;
             }
-            else if (g.InRiver)
+            else if (g.InRiver && g.RiverSurface > g.Elevation)
             {
                 inRiver[i] = true;
                 riverSurface[i] = g.RiverSurface;
@@ -649,7 +788,8 @@ internal sealed class ChaosLand
             }
         }
 
-        // Detect every segment whose endpoints or midpoint cross a river channel and lock its deck clearance BEFORE ramping.
+        // Detect every segment that crosses flowing river water (sampling every ~2 m so narrow streams are never missed)
+        // and lock its deck clearance BEFORE ramping.
         bool[] segIsBridge = new bool[n - 1];
         double[] segRiverY = new double[n - 1];
         double[] segHoriz = new double[n - 1];
@@ -657,16 +797,25 @@ internal sealed class ChaosLand
         {
             double dx = plan[i + 1].X - plan[i].X, dz = plan[i + 1].Z - plan[i].Z;
             segHoriz[i] = Math.Sqrt(dx * dx + dz * dz);
-            double mx = 0.5 * (plan[i].X + plan[i + 1].X);
-            double mz = 0.5 * (plan[i].Z + plan[i + 1].Z);
-            Ground midG = map.At(mx, mz);
-            bool crossesRiver = inRiver[i] || inRiver[i + 1] || midG.InRiver;
-            if (!crossesRiver) continue;
-
             double waterY = Math.Max(
                 inRiver[i] ? riverSurface[i] : double.NegativeInfinity,
-                Math.Max(inRiver[i + 1] ? riverSurface[i + 1] : double.NegativeInfinity,
-                    midG.InRiver ? midG.RiverSurface : double.NegativeInfinity));
+                inRiver[i + 1] ? riverSurface[i + 1] : double.NegativeInfinity);
+            bool crossesRiver = inRiver[i] || inRiver[i + 1];
+            int samples = Math.Max(2, (int)Math.Ceiling(segHoriz[i] / 2.0));
+            for (int s = 1; s < samples; s++)
+            {
+                double t = (double)s / samples;
+                double sx = plan[i].X + dx * t, sz = plan[i].Z + dz * t;
+                if (IsInsideAnyPad(pads, sx, sz)) continue;
+                Ground sg = map.At(sx, sz);
+                if (sg.InRiver && sg.RiverSurface > sg.Elevation)
+                {
+                    crossesRiver = true;
+                    waterY = Math.Max(waterY, sg.RiverSurface);
+                }
+            }
+            if (!crossesRiver) continue;
+
             double deckMin = waterY + BridgeClearanceMetres;
             if (i > 0)
             {
@@ -731,6 +880,7 @@ internal sealed class ChaosLand
         double bridgeStartDist = 0;
         double bridgeRiverMax = double.NegativeInfinity;
         double bridgeDeckMax = double.NegativeInfinity;
+        int currentBridgeId = 0;
 
         for (int i = 0; i < n - 1; i++)
         {
@@ -740,33 +890,32 @@ internal sealed class ChaosLand
             if (grade > maxGrade) maxGrade = grade;
 
             bool isBridge = segIsBridge[i];
+            if (isBridge && bridgeStart < 0)
+            {
+                currentBridgeId = bridgeList.Count + 1;
+                bridgeStart = i;
+                bridgeStartDist = totalLength;
+                bridgeRiverMax = segRiverY[i];
+                bridgeDeckMax = Math.Max(a.Y, b.Y);
+            }
+            else if (isBridge)
+            {
+                bridgeRiverMax = Math.Max(bridgeRiverMax, segRiverY[i]);
+                bridgeDeckMax = Math.Max(bridgeDeckMax, Math.Max(a.Y, b.Y));
+            }
+            else if (bridgeStart >= 0)
+            {
+                CloseBridge(i);
+            }
+
             segments[i] = new ChaosRoadSegment(
                 a.X, a.Z, a.Y,
                 b.X, b.Z, b.Y,
                 HalfWidth: isBridge ? 2.6 : 2.5,
                 BlendWidth: isBridge ? 1.5 : 4.0,
                 Surface: isBridge ? ChaosTerrainMaterial.RoadCobble : ChaosTerrainMaterial.RoadDirt,
-                IsBridge: isBridge);
-
-            if (isBridge)
-            {
-                if (bridgeStart < 0)
-                {
-                    bridgeStart = i;
-                    bridgeStartDist = totalLength;
-                    bridgeRiverMax = segRiverY[i];
-                    bridgeDeckMax = Math.Max(a.Y, b.Y);
-                }
-                else
-                {
-                    bridgeRiverMax = Math.Max(bridgeRiverMax, segRiverY[i]);
-                    bridgeDeckMax = Math.Max(bridgeDeckMax, Math.Max(a.Y, b.Y));
-                }
-            }
-            else if (bridgeStart >= 0)
-            {
-                CloseBridge(i);
-            }
+                IsBridge: isBridge,
+                BridgeIndex: isBridge ? currentBridgeId : 0);
 
             totalLength += horiz;
         }
@@ -779,7 +928,7 @@ internal sealed class ChaosLand
             Vector3 first = points[bridgeStart], last = points[endVertex];
             double span = totalLength - bridgeStartDist;
             bridgeList.Add(new ChaosBridgeCrossing(
-                Index: bridgeList.Count + 1,
+                Index: currentBridgeId,
                 X: 0.5 * (first.X + last.X),
                 Z: 0.5 * (first.Z + last.Z),
                 DeckY: bridgeDeckMax,
@@ -787,6 +936,22 @@ internal sealed class ChaosLand
                 WidthMetres: span,
                 DistanceAlongRoad: bridgeStartDist + span * 0.5));
             bridgeStart = -1;
+        }
+
+        static double Dist(double ax, double az, double bx, double bz) =>
+            Math.Sqrt((ax - bx) * (ax - bx) + (az - bz) * (az - bz));
+
+        static (double X, double Z) PadEdgePoint(double cx, double cz, double tx, double tz, double radius)
+        {
+            double dx = tx - cx, dz = tz - cz, len = Math.Sqrt(dx * dx + dz * dz);
+            return len < 1e-6 ? (cx, cz) : (cx + dx / len * radius, cz + dz / len * radius);
+        }
+
+        static bool IsInsideAnyPad(ChaosSitePad[] sitePads, double x, double z)
+        {
+            foreach (ChaosSitePad p in sitePads)
+                if (p.WeightAt(x, z) >= 0.999) return true;
+            return false;
         }
 
         static void AppendDistinct(List<(double X, double Z)> list, double x, double z)

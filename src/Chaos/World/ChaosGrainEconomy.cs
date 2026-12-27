@@ -60,6 +60,7 @@ internal sealed class ChaosGrainEconomy
 
     private readonly ChaosGrainTuning tuning;
     private readonly double pace;
+    private readonly double roadLengthMetres;
     private readonly Func<bool> hasFactor;
     private readonly Func<bool> isWagonHome;
     private readonly Func<ulong, ulong> consumeRedgateGranary;
@@ -91,6 +92,7 @@ internal sealed class ChaosGrainEconomy
         ChaosGrainTuning? tuning,
         double startClock,
         double pace,
+        double roadLengthMetres,
         Func<bool> hasFactor,
         Func<bool> isWagonHome,
         Func<ulong, ulong> consumeRedgateGranary,
@@ -100,6 +102,7 @@ internal sealed class ChaosGrainEconomy
     {
         this.tuning = tuning ?? new ChaosGrainTuning();
         this.pace = pace;
+        this.roadLengthMetres = Math.Max(1.0, roadLengthMetres);
         this.hasFactor = hasFactor;
         this.isWagonHome = isWagonHome;
         this.consumeRedgateGranary = consumeRedgateGranary;
@@ -154,6 +157,37 @@ internal sealed class ChaosGrainEconomy
     internal int ConsecutiveShortageDays => consecutiveShortageDays;
     internal RedgateRationStatus Status => status;
 
+    /// <summary>World seconds for one wagon to drive Northbank -> Redgate -> Northbank at the current clock pace.</summary>
+    internal double RoundTripWorldSeconds => (2.0 * roadLengthMetres / ChaosConvoy.Speed) * pace;
+
+    /// <summary>Effective daily grain sacks one scheduled wagon can deliver on this road at the current clock pace.</summary>
+    internal double SacksPerDayCapacity
+    {
+        get
+        {
+            double daysPerTrip = Math.Max(1.0, RoundTripWorldSeconds / DaySeconds);
+            return tuning.ScheduledWagonLoad / daysPerTrip;
+        }
+    }
+
+    /// <summary>One-line capacity calculation comparing road delivery capacity against Redgate's daily consumption (never auto-cured).</summary>
+    internal string RoadCapacityLine()
+    {
+        double sacksPerDay = SacksPerDayCapacity;
+        double rtHours = RoundTripWorldSeconds / 3600.0;
+        if (sacksPerDay + 1e-6 >= tuning.RedgateDailyConsumption)
+        {
+            return string.Format(
+                CultureInfo.InvariantCulture,
+                "One wagon brings {0:0.#} sacks a day (road {1:0} m, round trip {2:0.#} h at pace {3:0.#}), Redgate eats {4}.",
+                sacksPerDay, roadLengthMetres, rtHours, pace, tuning.RedgateDailyConsumption);
+        }
+        return string.Format(
+            CultureInfo.InvariantCulture,
+            "One wagon brings {0:0.#} sacks a day (road {1:0} m, round trip {2:0.#} h at pace {3:0.#}), Redgate eats {4} — SHORT by {5:0.#} sacks/day.",
+            sacksPerDay, roadLengthMetres, rtHours, pace, tuning.RedgateDailyConsumption, tuning.RedgateDailyConsumption - sacksPerDay);
+    }
+
     /// <summary>One clock line knowing the earliest due grain event (production, consumption, daily dispatch, or replacement).</summary>
     internal Timed Line => new Due("grain-economy", () => EarliestDue(), SettleAt);
 
@@ -189,7 +223,8 @@ internal sealed class ChaosGrainEconomy
             CultureInfo.InvariantCulture,
             "Northbank: {0}/{1} grain · Redgate Granary: {2} ({3}, shortage days={4}, missed={5}) · Convoys: {6} ({7} replacement)",
             northbankStock, tuning.NorthbankCapacity, redgateGranary, status, shortageDays, totalShortageSacks, convoysDispatched, replacementsDispatched);
-        return describePosts is null ? headline : $"{headline}\n{describePosts()}";
+        string capacity = RoadCapacityLine();
+        return describePosts is null ? $"{headline}\n{capacity}" : $"{headline}\n{capacity}\n{describePosts()}";
     }
 
     internal GrainEconomySave Save() => new(

@@ -156,7 +156,7 @@ public sealed class PostsSuccessionTests
                 ChaosWorld world = game.World;
                 world.Rest(200);
                 world.Harm.Hurt(world.Convoy.Carter, Blow.Everything("ambush"));
-                world.Rest(1200); // Wagon delivered by Escort & returning, valley.carter post still in 2 h handover gap!
+                world.Rest(world.Convoy.OutboundTravelSeconds + 60); // Wagon delivered by Escort & returning, valley.carter post still in 2 h handover gap!
                 Assert.True(world.Convoy.Delivered);
                 Assert.Null(world.People.HolderOriginName(ChaosPeople.ValleyCarterPost));
                 game.Shutdown();
@@ -175,7 +175,7 @@ public sealed class PostsSuccessionTests
         {
             using ChaosProduct game = new(engine);
             ChaosWorld world = game.World;
-            world.Rest(875);
+            world.Rest(world.Convoy.OutboundTravelSeconds - 10);
             game.Step(Still, 1f / 60);
             Assert.True(world.Convoy.Way is { InPlay: true });
 

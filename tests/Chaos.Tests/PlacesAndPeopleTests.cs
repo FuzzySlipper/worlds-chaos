@@ -26,7 +26,7 @@ public sealed class PlacesAndPeopleTests
             Assert.False(world.Atlas.Ask(ChaosMap.Camp, world.PlayerSpot));
 
             // Walk into the joined Granary through its west doorway (x > 6, z = -4).
-            game.Player.Place(new Vector3(4.5f, 0, -4), yawDegrees: 90, onFloor: true);
+            game.Player.Place(world.Roster.InScene(ChaosMap.Redgate, new Vector3(4.5f, 0, -4)), yawDegrees: 90, onFloor: true);
             FpsInputFrame ahead = new(new Vector2(0, 1), false, false, false, false, false, false, Vector2.Zero, Vector2.Zero);
             for (int i = 0; i < 60; i++) game.Step(ahead, 1f / 60);
 
@@ -38,7 +38,7 @@ public sealed class PlacesAndPeopleTests
             Assert.Contains("Redgate Granary", world.LastNotice);
 
             // Walk out Redgate's west gate (x < -20, z = 0) onto the open valley.
-            game.Player.Place(new Vector3(-18.5f, 0, 0), yawDegrees: -90, onFloor: true);
+            game.Player.Place(world.Roster.InScene(ChaosMap.Redgate, new Vector3(-18.5f, 0, 0)), yawDegrees: -90, onFloor: true);
             for (int i = 0; i < 60; i++) game.Step(ahead, 1f / 60);
 
             Assert.True(world.Atlas.Within(world.PlayerSpot.Place, ChaosMap.Valley), $"Expected valley square, got {world.PlayerSpot.Place}");
@@ -63,7 +63,7 @@ public sealed class PlacesAndPeopleTests
             Assert.Equal(Presence.Away, world.Roster.PresenceOf(world.People.Bram));
 
             // Stand in front of the Watchhouse door on Redgate's south square and look south at it.
-            game.Player.Place(new Vector3(-10, 0, 8.8f), yawDegrees: 180, onFloor: true);
+            game.Player.Place(world.Roster.InScene(ChaosMap.Redgate, new Vector3(-10, 0, 8.8f)), yawDegrees: 180, onFloor: true);
             game.Step(Still, 1f / 60);
             world.Look(game.Player.Gaze);
             Assert.Equal("[E] Enter the Watchhouse", world.Prompt);
@@ -118,10 +118,10 @@ public sealed class PlacesAndPeopleTests
             ChaosWorld world = game.World;
 
             // Stand before Redgate's north road signpost and travel to Northbank.
-            game.Player.Place(new Vector3(0, 0, -18.5f), yawDegrees: 0, onFloor: true);
+            game.Player.Place(world.Roster.InScene(ChaosMap.Redgate, new Vector3(0, 0, -18.5f)), yawDegrees: 0, onFloor: true);
             game.Step(Still, 1f / 60);
             world.Look(game.Player.Gaze);
-            Assert.Equal("[E] Travel to Northbank (1.2 km)", world.Prompt);
+            Assert.StartsWith("[E] Travel to Northbank (", world.Prompt);
 
             Assert.Null(world.UsePointed());
             for (int i = 0; i < 10 && world.Crossings.HoldsWorld; i++) game.Step(Still, 1f / 60);
@@ -130,8 +130,11 @@ public sealed class PlacesAndPeopleTests
             Assert.Equal(ChaosMap.Northbank, world.PlayerSpot.Place);
             Assert.Equal("Northbank", world.CurrentPlaceName);
             Assert.Equal("the Guild", world.Atlas.Ask(ChaosMap.Law, world.PlayerSpot));
-            // Scene origin rebased near Northbank so scene-local coordinates stay small.
-            Assert.True(game.Player.Feet.Length() < 100, $"Expected rebased scene feet near origin, got {game.Player.Feet}");
+            // Scene origin rebased to a 64 m multiple near Northbank so horizontal scene coordinates stay small.
+            (long ox, long oz) = world.CurrentOrigin;
+            Assert.Equal(0, ox % ChaosWorld.OriginQuantum);
+            Assert.Equal(0, oz % ChaosWorld.OriginQuantum);
+            Assert.True(new Vector2(game.Player.Feet.X, game.Player.Feet.Z).Length() < 100, $"Expected rebased horizontal scene feet near origin, got {game.Player.Feet}");
             Assert.Equal(Presence.Awake, world.Roster.PresenceOf(world.People.Bram));
             Assert.Equal(Presence.Away, world.Roster.PresenceOf(world.People.Mercer));
 
@@ -183,7 +186,7 @@ public sealed class PlacesAndPeopleTests
                 Assert.True(Vector3.Distance(mercerStart, mercerAfter) > 2f, $"Expected Mercer to patrol, moved from {mercerStart} to {mercerAfter}");
 
                 // Travel to Northbank, rest one full day, and save through JSON.
-                game.Player.Place(new Vector3(0, 0, -18.5f), yawDegrees: 0, onFloor: true);
+                game.Player.Place(world.Roster.InScene(ChaosMap.Redgate, new Vector3(0, 0, -18.5f)), yawDegrees: 0, onFloor: true);
                 game.Step(Still, 1f / 60);
                 Assert.Null(world.UseThing(ChaosMap.NorthbankPost.Id));
                 for (int i = 0; i < 10 && world.Crossings.HoldsWorld; i++) game.Step(Still, 1f / 60);

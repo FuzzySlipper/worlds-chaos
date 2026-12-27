@@ -49,7 +49,7 @@ internal readonly record struct ChaosCountryReadout(
 /// (12.5 cm playable / 50 cm mid / 2 m horizon), deterministic small-cube forests via <see cref="ChaosCubeTrees"/>,
 /// 64 m-quantized <c>WorldOrigin</c> rebasing, sunlit valley atmosphere, and persistent crater destruction.
 /// </summary>
-internal sealed class ChaosVoxelCountry : ITimeRules, IDisposable
+internal sealed class ChaosVoxelCountry : IDisposable
 {
     internal const ulong DefaultSeed = 7;
     internal const float DrawDistanceMetres = 1400f;
@@ -111,7 +111,9 @@ internal sealed class ChaosVoxelCountry : ITimeRules, IDisposable
     private readonly float coastYawDegrees;
     private readonly bool includeTrees;
     private readonly Clock clock;
-    private int days;
+    private readonly Func<int> getDays;
+    private readonly Func<double, double, bool> followOrigin;
+    private readonly Action<double, double> prepareOrigin;
 
     private ChaosCubeTrees? trees;
     private ChaosGrassMode grassMode = ChaosGrassMode.None;
@@ -122,19 +124,26 @@ internal sealed class ChaosVoxelCountry : ITimeRules, IDisposable
     private double lastStreamMs;
     private bool disposed;
 
-    internal ChaosVoxelCountry(IEngineContext engine, PreparationJobs? jobs, ulong seed = DefaultSeed, bool includeTrees = true, CountrySave? saved = null)
+    internal ChaosVoxelCountry(
+        IEngineContext engine,
+        PreparationJobs? jobs,
+        ChaosLand land,
+        Clock sharedClock,
+        Func<int> getDays,
+        Func<double, double, bool> followOrigin,
+        Action<double, double> prepareOrigin,
+        Func<(long X, long Z)> readOrigin,
+        bool includeTrees = true,
+        CountrySave? saved = null)
     {
         this.engine = engine;
+        this.land = land;
         this.includeTrees = includeTrees;
+        clock = sharedClock;
+        this.getDays = getDays;
+        this.followOrigin = followOrigin;
+        this.prepareOrigin = prepareOrigin;
 
-        ulong activeSeed = saved?.Seed ?? seed;
-        days = saved?.Days ?? 0;
-        clock = new Clock(this, [new Every("noon", 24 * 3600, _ => days++, 12 * 3600)], saved?.Clock ?? new ClockState(12 * 3600))
-        {
-            Pace = ChaosWorld.ClockPace,
-        };
-
-        land = ChaosLand.Generate(activeSeed);
         (coastSite, coastYawDegrees) = FindScenicCoast(land);
         palette = new ChaosVoxelPalette(engine);
 
@@ -142,8 +151,8 @@ internal sealed class ChaosVoxelCountry : ITimeRules, IDisposable
         mid = new ChaosVoxelRing(engine, jobs, land, palette, MidSpec);
         far = new ChaosVoxelRing(engine, jobs, land, palette, FarSpec);
         grass = new ChaosGrassSystem(engine, near.Presentation, mid.Presentation);
-        weather = new ChaosWeather(engine, land, activeSeed, saved?.Weather);
-        atmosphere = new ChaosAtmosphere(engine, near.Session, activeSeed, land.SeaLevel);
+        weather = new ChaosWeather(engine, land, land.Seed, saved?.Weather);
+        atmosphere = new ChaosAtmosphere(engine, near.Session, land.Seed, land.SeaLevel);
 
         if (saved?.Craters is { Count: > 0 } craters)
             near.ImportChunkEdits(craters);
@@ -152,8 +161,8 @@ internal sealed class ChaosVoxelCountry : ITimeRules, IDisposable
         double startX = saved?.WorldX ?? land.Redgate.X;
         double startZ = saved?.WorldZ ?? land.Redgate.Z;
         double startY = saved?.WorldY ?? land.Redgate.Elevation;
-        long startOriginX = QuantizeOrigin(startX);
-        long startOriginZ = QuantizeOrigin(startZ);
+        prepareOrigin(startX, startZ);
+        (long startOriginX, long startOriginZ) = readOrigin();
         cottage = new ChaosCottage(engine, land, startOriginX, startOriginZ);
         ApplyOrigin(startOriginX, startOriginZ, countAsRebase: false);
         FillAll(startX, startZ);
@@ -176,21 +185,22 @@ internal sealed class ChaosVoxelCountry : ITimeRules, IDisposable
     }
 
     internal Clock Clock => clock;
-    internal int Days => days;
+    internal int Days => getDays();
 
-    internal void StepClock(float seconds) => clock.Step(seconds);
-
-    internal void Rest(double worldSeconds)
+    /// <summary>Called from the single <see cref="RustyWorlds.Places.SceneOrigin"/> <c>AlsoMoves</c> list whenever the 64 m origin moves.</summary>
+    internal void OnOriginMoved(in WorldOriginCommitReceipt receipt)
     {
-        clock.Begin("resting", worldSeconds);
-        clock.Pass();
+        if (disposed) return;
+        long targetX = receipt.OriginAfterCellX;
+        long targetZ = receipt.OriginAfterCellZ;
+        if (targetX == originX && targetZ == originZ) return;
+        ApplyOrigin(targetX, targetZ, countAsRebase: true);
     }
 
     internal CountrySave Save(Vector3 localViewer, float yawDegrees, float pitchDegrees, bool crouched, bool flying, bool inParty)
     {
         (double wx, double wy, double wz) = WorldFromLocal(localViewer);
         return new CountrySave(
-            Seed: land.Seed,
             WorldX: wx,
             WorldY: wy,
             WorldZ: wz,
@@ -198,8 +208,6 @@ internal sealed class ChaosVoxelCountry : ITimeRules, IDisposable
             PitchDegrees: pitchDegrees,
             Crouched: crouched,
             Flying: flying,
-            Clock: clock.Read(),
-            Days: days,
             GrassMode: grassMode,
             TreeMode: treeMode,
             Weather: weather.Save(clock.Now),
@@ -309,8 +317,8 @@ internal sealed class ChaosVoxelCountry : ITimeRules, IDisposable
     }
 
     /// <summary>
-    /// Advances streaming around <paramref name="localViewer"/>, rebasing all three rings if the viewer has walked or
-    /// flown beyond <see cref="RebaseThresholdMetres"/> from the current 64 m world origin.
+    /// Advances streaming around <paramref name="localViewer"/>, asking the single <see cref="RustyWorlds.Places.SceneOrigin"/>
+    /// to rebase by 64 m multiples when the viewer walks beyond 192 m from the current origin.
     /// </summary>
     internal bool Step(Vector3 localViewer, Action<Vector3>? onRebase = null, float playSeconds = 0f)
     {
@@ -319,7 +327,8 @@ internal sealed class ChaosVoxelCountry : ITimeRules, IDisposable
         double worldX = localViewer.X + originX;
         double worldZ = localViewer.Z + originZ;
 
-        bool rebased = MaybeRebase(worldX, worldZ, onRebase);
+        bool rebased = followOrigin(worldX, worldZ);
+        Vector3 shiftedViewer = rebased ? LocalFromWorld(worldX, localViewer.Y, worldZ) : localViewer;
         bool needsRefresh = near.Follow(worldX, worldZ);
         needsRefresh |= mid.Follow(worldX, worldZ);
         needsRefresh |= far.Follow(worldX, worldZ);
@@ -334,28 +343,20 @@ internal sealed class ChaosVoxelCountry : ITimeRules, IDisposable
 
         if (includeTrees && trees is null) AttachCamera(null, worldX, worldZ);
         trees?.Step();
-        atmosphere.SyncWeather(weather, localViewer, originX, originZ, clock.Now, clock.Pace, playSeconds, forceRefresh: rebased);
+        atmosphere.SyncWeather(weather, shiftedViewer, originX, originZ, clock.Now, clock.Pace, playSeconds, forceRefresh: rebased);
 
         lastStreamMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         return rebased;
     }
 
-    /// <summary>Teleports immediately to a named settlement site, rebasing origin and synchronously filling all rings.</summary>
+    /// <summary>Teleports immediately to a named settlement site, rebasing via the single SceneOrigin and synchronously filling all rings.</summary>
     internal Vector3 JumpTo(ChaosSite site, Action<Vector3>? onRebase = null) =>
         JumpToWorld(site.X, site.Z, onRebase);
 
-    /// <summary>Teleports immediately to global (worldX, worldZ), rebasing origin and synchronously filling all rings.</summary>
+    /// <summary>Teleports immediately to global (worldX, worldZ), rebasing via the single SceneOrigin and synchronously filling all rings.</summary>
     internal Vector3 JumpToWorld(double worldX, double worldZ, Action<Vector3>? onRebase = null)
     {
-        long targetX = QuantizeOrigin(worldX);
-        long targetZ = QuantizeOrigin(worldZ);
-        if (targetX != originX || targetZ != originZ)
-        {
-            long prevX = originX, prevZ = originZ;
-            ApplyOrigin(targetX, targetZ, countAsRebase: true);
-            onRebase?.Invoke(new Vector3(prevX - targetX, 0f, prevZ - targetZ));
-        }
-
+        prepareOrigin(worldX, worldZ);
         FillAll(worldX, worldZ);
         trees?.Step();
         double surface = ChaosVoxelPitch.Snap(land.HeightAt(worldX, worldZ), ChaosVoxelPitch.Medium);
@@ -531,21 +532,6 @@ internal sealed class ChaosVoxelCountry : ITimeRules, IDisposable
             }
         }
         return (new ChaosSite("coast", "Coast Headland", ChaosSiteKind.Outpost, 0, bestX, bestZ, bestElev, 1.0), bestYaw);
-    }
-
-    private bool MaybeRebase(double worldX, double worldZ, Action<Vector3>? onRebase)
-    {
-        if (Math.Abs(worldX - originX) < RebaseThresholdMetres && Math.Abs(worldZ - originZ) < RebaseThresholdMetres)
-            return false;
-
-        long targetX = QuantizeOrigin(worldX);
-        long targetZ = QuantizeOrigin(worldZ);
-        if (targetX == originX && targetZ == originZ) return false;
-
-        long prevX = originX, prevZ = originZ;
-        ApplyOrigin(targetX, targetZ, countAsRebase: true);
-        onRebase?.Invoke(new Vector3(prevX - targetX, 0f, prevZ - targetZ));
-        return true;
     }
 
     private void ApplyOrigin(long targetX, long targetZ, bool countAsRebase)

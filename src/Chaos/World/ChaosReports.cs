@@ -29,10 +29,10 @@ internal sealed record PendingReceipt(
     long Happening,
     int ConvoyId = 1);
 
-/// <summary>Tunable timing parameters for Maren's receipt dispatch and Bram's decision deadline.</summary>
+/// <summary>Tunable timing parameters for the storekeeper's receipt dispatch and the factor's decision deadline (0 = derive from road length).</summary>
 internal readonly record struct BramSchedule(
     double ReceiptTravelSeconds = ChaosReports.DefaultReceiptTravelSeconds,
-    double DecisionDeadlineOffsetSeconds = ChaosReports.DefaultDecisionDeadlineOffsetSeconds);
+    double DecisionDeadlineOffsetSeconds = 0);
 
 /// <summary>Serializable snapshot of what people know, any receipt in transit, the depot book, and the factor's recorded orders.</summary>
 internal sealed record ReportsSave(
@@ -101,11 +101,18 @@ internal sealed class ChaosKnowingRules : IKnowingRules
 /// </summary>
 internal sealed class ChaosReports
 {
-    /// <summary>Default 5-minute courier ride for Maren's signed receipt across the 1.2 km valley road.</summary>
+    /// <summary>Default 5-minute courier ride for the signed receipt across the valley road.</summary>
     internal const double DefaultReceiptTravelSeconds = 300;
 
-    /// <summary>Default decision deadline: 22 minutes after convoy departure (12:22:00 for a 12:00:00 start).</summary>
+    /// <summary>Grace margin after expected receipt arrival before the factor's decision deadline fires.</summary>
+    internal const double DefaultDecisionGraceSeconds = 120;
+
+    /// <summary>Fallback deadline offset used only when deserializing older snapshots lacking an explicit offset.</summary>
     internal const double DefaultDecisionDeadlineOffsetSeconds = 1320;
+
+    /// <summary>Computes the factor's decision deadline offset directly from the routed road length and receipt ride.</summary>
+    internal static double DefaultDeadlineOffsetFor(double roadLengthMetres, double receiptTravelSeconds = DefaultReceiptTravelSeconds) =>
+        Math.Ceiling(roadLengthMetres / ChaosConvoy.Speed + receiptTravelSeconds + DefaultDecisionGraceSeconds);
 
     internal const string Dispatched = "dispatched";
     internal const string Delivered = "delivered";
@@ -130,6 +137,7 @@ internal sealed class ChaosReports
         ReportsSave? saved,
         double startClock,
         double pace,
+        double roadLengthMetres,
         BramSchedule schedule = default,
         Func<string, string?>? getPostHolder = null,
         Action<ulong, double>? onReplacementOrdered = null)
@@ -143,7 +151,9 @@ internal sealed class ChaosReports
         });
         this.onReplacementOrdered = onReplacementOrdered;
         double travel = schedule.ReceiptTravelSeconds > 0 ? schedule.ReceiptTravelSeconds : DefaultReceiptTravelSeconds;
-        double deadlineOffset = schedule.DecisionDeadlineOffsetSeconds > 0 ? schedule.DecisionDeadlineOffsetSeconds : DefaultDecisionDeadlineOffsetSeconds;
+        double deadlineOffset = schedule.DecisionDeadlineOffsetSeconds > 0
+            ? schedule.DecisionDeadlineOffsetSeconds
+            : DefaultDeadlineOffsetFor(roadLengthMetres, DefaultReceiptTravelSeconds);
         receiptTravelSeconds = saved?.ReceiptTravelSeconds ?? (travel * pace);
         decisionDeadlineOffsetSeconds = saved?.DecisionDeadlineOffsetSeconds > 0 ? saved.DecisionDeadlineOffsetSeconds : (deadlineOffset * pace);
 

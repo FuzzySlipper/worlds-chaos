@@ -49,6 +49,7 @@ internal sealed class ChaosConvoy : IJourneyRules
         Skin = new(.82f, .65f, .50f, 1),
         HatDark = new(.24f, .22f, .20f, 1);
 
+    private readonly ChaosValleyLayout layout;
     private readonly Ledger<ActorKept, string> ledger;
     private readonly Roster roster;
     private readonly Atlas atlas;
@@ -78,6 +79,7 @@ internal sealed class ChaosConvoy : IJourneyRules
     private string? lastHeldBy;
 
     internal ChaosConvoy(
+        ChaosValleyLayout layout,
         Ledger<ActorKept, string> ledger,
         Roster roster,
         Atlas atlas,
@@ -97,14 +99,17 @@ internal sealed class ChaosConvoy : IJourneyRules
         Action<double>? onReturnedHome = null,
         Action<ulong, double>? onPlayerObservedWagon = null)
     {
-        (this.ledger, this.roster, this.atlas, this.ground, this.walk, this.things, this.contents, this.goods, this.doorways, this.pace, this.gate, this.notify, this.playerId, this.isGroundReady, this.getDispatchCrew, this.onUnloaded, this.onReturnedHome, this.onPlayerObservedWagon) =
-            (ledger, roster, atlas, ground, walk, things, contents, goods, doorways, pace, gate, notify, playerId, isGroundReady, getDispatchCrew, onUnloaded, onReturnedHome, onPlayerObservedWagon);
+        (this.layout, this.ledger, this.roster, this.atlas, this.ground, this.walk, this.things, this.contents, this.goods, this.doorways, this.pace, this.gate, this.notify, this.playerId, this.isGroundReady, this.getDispatchCrew, this.onUnloaded, this.onReturnedHome, this.onPlayerObservedWagon) =
+            (layout, ledger, roster, atlas, ground, walk, things, contents, goods, doorways, pace, gate, notify, playerId, isGroundReady, getDispatchCrew, onUnloaded, onReturnedHome, onPlayerObservedWagon);
         Carter = ledger.Know(CarterOrigin);
         Escort = ledger.Know(EscortOrigin);
         Journeys = new Journeys(ledger, roster, this);
     }
 
     internal Journeys Journeys { get; }
+    internal Road OutboundRoad => layout.GrainRoad;
+    internal Road ReturnRoad => layout.GrainRoadReturn;
+    internal double OutboundTravelSeconds => layout.GrainRoad.Length / (Speed / pace);
     internal ActorId Carter { get; }
     internal ActorId Escort { get; }
     internal Journey? Way => Journeys.TryGet(ChaosMap.GrainWagonId, out Journey? one) ? one : null;
@@ -148,9 +153,9 @@ internal sealed class ChaosConvoy : IJourneyRules
         returning = false;
         wagonAtNorthbank = false;
         arrivedAt = null;
-        AddWagon(Behind(ChaosMap.GrainRoad.At(0), ChaosMap.GrainRoad.At(0), Trace));
+        AddWagon(Behind(layout.GrainRoad.At(0), layout.GrainRoad.At(0), Trace));
         contents.Change(ChaosMap.GrainWagonId, (edit, its) => carried = edit.Add(its, ChaosGoods.Grain.Id, load, WhenFull.RefuseAll).Added);
-        Journeys.SetOut(ChaosMap.GrainWagonId, ChaosMap.GrainRoad, Speed / pace, [Carter, Escort]);
+        Journeys.SetOut(ChaosMap.GrainWagonId, layout.GrainRoad, Speed / pace, [Carter, Escort]);
         Journeys.Step(0, pace);
         SeeToTheWagon(Way?.InPlay != false);
     }
@@ -171,7 +176,7 @@ internal sealed class ChaosConvoy : IJourneyRules
         wagonAtNorthbank = false;
         lastHeldBy = null;
 
-        Spot depotSpot = Behind(ChaosMap.GrainRoad.At(0), ChaosMap.GrainRoad.At(0), Trace);
+        Spot depotSpot = Behind(layout.GrainRoad.At(0), layout.GrainRoad.At(0), Trace);
         things.Move(ChaosMap.GrainWagonId, OnFloorSpot(depotSpot));
         contents.Change(ChaosMap.GrainWagonId, (edit, its) =>
         {
@@ -179,7 +184,7 @@ internal sealed class ChaosConvoy : IJourneyRules
             ulong added = edit.Add(its, ChaosGoods.Grain.Id, load, WhenFull.MoveWhatFits).Added;
             carried = before + added;
         });
-        Journeys.SetOut(ChaosMap.GrainWagonId, ChaosMap.GrainRoad, Speed / pace, crew);
+        Journeys.SetOut(ChaosMap.GrainWagonId, layout.GrainRoad, Speed / pace, crew);
         Journeys.Step(0, pace);
         SeeToTheWagon(Way?.InPlay != false);
         return true;
@@ -209,8 +214,8 @@ internal sealed class ChaosConvoy : IJourneyRules
         wagonAtNorthbank = wasWagonAtNorthbank;
         Journeys.Restore(savedJourneys, name => name switch
         {
-            ChaosMap.GrainRoadName => ChaosMap.GrainRoad,
-            ChaosMap.GrainRoadReturnName => ChaosMap.GrainRoadReturn,
+            ChaosMap.GrainRoadName => layout.GrainRoad,
+            ChaosMap.GrainRoadReturnName => layout.GrainRoadReturn,
             _ => throw new InvalidOperationException($"Unknown road '{name}'."),
         });
         contents.Change(ChaosMap.GrainWagonId, (_, its) => carried = goods.Count(its, ChaosGoods.Grain));
@@ -222,19 +227,19 @@ internal sealed class ChaosConvoy : IJourneyRules
     /// <summary>Registers Redgate's West Gate, lever, and Granary bin when Redgate loads, and refreshes wagon visibility.</summary>
     internal void OnPartLoaded(Part part)
     {
-        if (part == ChaosMap.RedgatePart)
+        if (part == layout.RedgatePart)
         {
             Shape leafShape = ChaosMap.WestGateLeaf.Shape();
             Shape openShape = leafShape.Swung(ChaosMap.WestGateHinge - ChaosMap.WestGateLeaf.Centre, right: false);
-            things.Add(ChaosMap.WestGateId, new Spot(ChaosMap.Valley, ChaosMap.WestGateLeaf.Centre), leafShape, leaf => leaf
+            things.Add(ChaosMap.WestGateId, new Spot(ChaosMap.Valley, layout.RedgateOrigin + ChaosMap.WestGateLeaf.Centre), leafShape, leaf => leaf
                 .Give(new Openable(doorways, new(OpenGateVerb, "Open")) { Takes = .5f, Begins = true, NoHand = "Use the lever beside the gate.", WhenOpen = openShape })
                 .Give(new ClosesWay(doorways))
                 .Give(new Called(ChaosMap.WestGateId, Kind: ThingKind.Place)));
 
-            things.Add(ChaosMap.WestGateLeverId, new Spot(ChaosMap.Valley, ChaosMap.WestGateLeverBox.Centre), ChaosMap.WestGateLeverBox.Shape(), lever => lever
+            things.Add(ChaosMap.WestGateLeverId, new Spot(ChaosMap.Valley, layout.RedgateOrigin + ChaosMap.WestGateLeverBox.Centre), ChaosMap.WestGateLeverBox.Shape(), lever => lever
                 .Give(new GateLever(() => gate.Shut, shut => SetGate(shut, byHand: true), new(ShutGateVerb, "Shut the West Gate"), new(OpenGateVerb, "Open the West Gate"))));
 
-            things.Add(ChaosMap.GranaryBinId, new Spot(ChaosMap.Valley, ChaosMap.GranaryBinBox.Centre), ChaosMap.GranaryBinBox.Shape(), bin => bin
+            things.Add(ChaosMap.GranaryBinId, new Spot(ChaosMap.Valley, layout.RedgateOrigin + ChaosMap.GranaryBinBox.Centre), ChaosMap.GranaryBinBox.Shape(), bin => bin
                 .Give(new HoldsThings(contents))
                 .Give(new OneUse(new(CheckBinVerb, "Check Redgate Granary stores"), _ =>
                 {
@@ -247,6 +252,9 @@ internal sealed class ChaosConvoy : IJourneyRules
         }
         SeeToTheWagon(Way?.InPlay != false);
     }
+
+    /// <summary>Notifies halted journeys that a collapsed river bridge has been repaired.</summary>
+    internal void NotifyBridgeRestored(int bridgeIndex) => Journeys.TryAgain(ChaosValleyLayout.BridgeGateName(bridgeIndex));
 
     /// <summary>Applies a scheduled gate shut event at its exact due moment.</summary>
     internal void ApplyScheduledShut()
@@ -352,15 +360,15 @@ internal sealed class ChaosConvoy : IJourneyRules
     internal void Draw(BoxWorld boxes, ref ulong id)
     {
         ulong next = id;
-        Vector3 valleyOffset = roster.InScene(ChaosMap.Valley, Vector3.Zero);
 
-        if (ground.Here?.Part == ChaosMap.RedgatePart)
+        if (ground.Here?.Part == layout.RedgatePart)
         {
+            Vector3 redgateOffset = roster.InScene(ChaosMap.Redgate, Vector3.Zero);
             (Box leaf, float swung) = ChaosMap.WestGateLeafAt(GateOpenFraction);
-            boxes.Draw(next++, leaf with { Centre = leaf.Centre + valleyOffset }, swung);
-            boxes.Draw(next++, ChaosMap.WestGateLeverBox with { Centre = ChaosMap.WestGateLeverBox.Centre + valleyOffset });
-            boxes.Draw(next++, ChaosMap.WestGateHandleAt(gate.Shut) with { Centre = ChaosMap.WestGateHandleAt(gate.Shut).Centre + valleyOffset });
-            DrawGrainStack(ChaosMap.GranaryBinBox.Centre + valleyOffset + Vector3.UnitY * (ChaosMap.GranaryBinBox.Size.Y / 2), 0, ChaosMap.GranaryBinBox.Size, InGranary);
+            boxes.Draw(next++, leaf with { Centre = leaf.Centre + redgateOffset }, swung);
+            boxes.Draw(next++, ChaosMap.WestGateLeverBox with { Centre = ChaosMap.WestGateLeverBox.Centre + redgateOffset });
+            boxes.Draw(next++, ChaosMap.WestGateHandleAt(gate.Shut) with { Centre = ChaosMap.WestGateHandleAt(gate.Shut).Centre + redgateOffset });
+            DrawGrainStack(ChaosMap.GranaryBinBox.Centre + redgateOffset + Vector3.UnitY * (ChaosMap.GranaryBinBox.Size.Y / 2), 0, ChaosMap.GranaryBinBox.Size, InGranary);
         }
 
         if (things.TryGet(ChaosMap.GrainWagonId, out Usable wagon))
@@ -414,7 +422,13 @@ internal sealed class ChaosConvoy : IJourneyRules
 
     // IJourneyRules
 
-    public bool MayPass(Journey journey, Gate roadGate, double moment) => !gate.Shut;
+    public bool MayPass(Journey journey, Gate roadGate, double moment)
+    {
+        if (roadGate.Name == ChaosMap.WestGateId) return !gate.Shut;
+        if (ChaosValleyLayout.TryParseBridgeGate(roadGate.Name, out int bridgeIndex))
+            return !layout.Land.IsBridgeDestroyed(bridgeIndex);
+        return true;
+    }
 
     public Rolled Roll(Journey journey, double from, double to)
     {
@@ -494,7 +508,7 @@ internal sealed class ChaosConvoy : IJourneyRules
             returning = true;
             lastHeldBy = null;
             bringReturnInPlay = journey.InPlay;
-            Journeys.SetOut(ChaosMap.GrainWagonId, ChaosMap.GrainRoadReturn, Speed / pace, crew);
+            Journeys.SetOut(ChaosMap.GrainWagonId, layout.GrainRoadReturn, Speed / pace, crew);
         }
     }
 
@@ -581,29 +595,30 @@ internal sealed class ChaosConvoy : IJourneyRules
 
     private bool StillPassingGate()
     {
-        if (Way is not { InPlay: true, Passed: > 0 } one) return false;
-        bool westbound = one.Road.Name == ChaosMap.GrainRoadReturnName;
-        float wagonX = Behind(one, one.Body, Trace).Feet.X;
-        if (westbound
-            ? wagonX > ChaosMap.WestGateX - WagonSize.Z / 2 - .2f
-            : wagonX < ChaosMap.WestGateX + WagonSize.Z / 2 + .2f)
-            return true;
-        foreach (ActorId who in one.People)
-            if (roster.PresenceOf(who) == Presence.Awake && roster.Where(who) is Spot at)
-            {
-                float personX = atlas.In(ChaosMap.Valley, at).Feet.X;
-                if (westbound ? personX > ChaosMap.WestGateX - .6f : personX < ChaosMap.WestGateX + .6f) return true;
-            }
-        return false;
+        if (Way is not { InPlay: true } one) return false;
+        if (!TryGetPassedWestGateMetres(one, out double gateMetres)) return false;
+        return one.Body - gateMetres < Trace + WagonSize.Z / 2 + .6;
     }
 
     private bool IsInShutGate(Journey one, double along)
     {
-        if (one.Passed <= 0 || !gate.Shut) return false;
-        float tailX = Behind(one, along, FirstGuard).Feet.X;
-        return one.Road.Name == ChaosMap.GrainRoadReturnName
-            ? tailX > ChaosMap.WestGateX - .6f
-            : tailX < ChaosMap.WestGateX + .6f;
+        if (!gate.Shut || !TryGetPassedWestGateMetres(one, out double gateMetres)) return false;
+        return along - gateMetres < FirstGuard + .6;
+    }
+
+    private static bool TryGetPassedWestGateMetres(Journey one, out double gateMetres)
+    {
+        int limit = Math.Min(one.Passed, one.Road.Gates.Count);
+        for (int i = 0; i < limit; i++)
+        {
+            if (one.Road.Gates[i].Name == ChaosMap.WestGateId)
+            {
+                gateMetres = one.Road.Gates[i].Metres;
+                return true;
+            }
+        }
+        gateMetres = 0;
+        return false;
     }
 
     private void MarchEscorts(Journey one, float seconds, ulong step)
@@ -661,10 +676,19 @@ internal sealed class ChaosConvoy : IJourneyRules
 
     private Spot OnFloorSpot(in Spot spot)
     {
-        if (!isGroundReady(spot)) return spot;
-        Vector3 scene = roster.InScene(spot.Place, spot.Feet);
-        float y = MathF.Round(walk.FloorUnder(scene, .5f, 1) ?? scene.Y, 3);
-        return spot with { Feet = spot.Feet with { Y = y } };
+        if (isGroundReady(spot))
+        {
+            Vector3 scene = roster.InScene(spot.Place, spot.Feet);
+            if (walk.FloorUnder(scene, .5f, 1) is float hitY)
+                return spot with { Feet = spot.Feet with { Y = MathF.Round(spot.Feet.Y + (hitY - scene.Y), 3) } };
+        }
+        if (atlas.Together(spot.Place, ChaosMap.Valley))
+        {
+            Vector3 inValley = atlas.In(ChaosMap.Valley, spot).Feet;
+            float standY = (float)layout.Land.StandHeightAt(inValley.X, inValley.Z);
+            return spot with { Feet = spot.Feet with { Y = MathF.Round(spot.Feet.Y + (standY - inValley.Y), 3) } };
+        }
+        return spot;
     }
 
     private static int IndexOf(Journey one, ActorId who)

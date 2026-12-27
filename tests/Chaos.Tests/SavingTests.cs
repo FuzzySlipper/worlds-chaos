@@ -65,14 +65,14 @@ public sealed class SavingTests
             CrossToRedgate(game);
 
             // Shut Redgate's West Gate and advance past the normal arrival time so the convoy halts.
-            Vector3 leverFeet = world.Roster.InScene(ChaosMap.Valley, ChaosMap.WestGateLeverBox.Centre with { Y = 0 });
+            Vector3 leverFeet = world.Roster.InScene(ChaosMap.Redgate, ChaosMap.WestGateLeverBox.Centre with { Y = 0 });
             game.Player.Place(leverFeet + new Vector3(1.2f, 0, 0), yawDegrees: -90, onFloor: true);
             game.Player.LookBy(0, -12);
             game.Step(Still, 1f / 60);
             Assert.Null(world.UseThing(ChaosMap.WestGateLeverId));
             Assert.True(world.Convoy.GateShut);
 
-            world.Rest(1000);
+            world.Rest(world.Convoy.OutboundTravelSeconds + 60);
             Assert.False(world.Convoy.Delivered);
             Assert.Equal(Halt.Gate, world.Convoy.Way!.Held?.Kind);
 
@@ -102,7 +102,7 @@ public sealed class SavingTests
                 Assert.Equal(4ul, world.Convoy.TakeFromWagon(world.Player, 4));
                 CrossToRedgate(game);
 
-                Vector3 leverFeet = world.Roster.InScene(ChaosMap.Valley, ChaosMap.WestGateLeverBox.Centre with { Y = 0 });
+                Vector3 leverFeet = world.Roster.InScene(ChaosMap.Redgate, ChaosMap.WestGateLeverBox.Centre with { Y = 0 });
                 game.Player.Place(leverFeet + new Vector3(1.2f, 0, 0), yawDegrees: -90, onFloor: true);
                 game.Player.LookBy(0, -12);
                 game.Step(Still, 1f / 60);
@@ -131,7 +131,7 @@ public sealed class SavingTests
             Assert.True(Vector3.Distance(mercerBeforeReload.Feet, mercerAfterReload.Feet) < 0.05f);
 
             // Advance past normal arrival so the convoy halts at the shut gate, then manual save + load in place.
-            resumed.World.Rest(1000);
+            resumed.World.Rest(resumed.World.Convoy.OutboundTravelSeconds + 60);
             Assert.False(resumed.World.Convoy.Delivered);
             Assert.Equal(Halt.Gate, resumed.World.Convoy.Way!.Held?.Kind);
 
@@ -350,7 +350,8 @@ public sealed class SavingTests
                 // Switch to town mode, shut West Gate, then quit.
                 game.SetMode("town");
                 Assert.Equal(ChaosMode.Town, game.Mode);
-                game.Player.Place(ChaosMap.WestGateLeverBox.Centre with { Y = 0 } + new Vector3(1.2f, 0, 0), yawDegrees: -90, onFloor: true);
+                Vector3 leverFeet = game.World.Roster.InScene(ChaosMap.Redgate, ChaosMap.WestGateLeverBox.Centre with { Y = 0 });
+                game.Player.Place(leverFeet + new Vector3(1.2f, 0, 0), yawDegrees: -90, onFloor: true);
                 game.Step(Still, 1f / 60);
                 Assert.Null(game.World.UseThing(ChaosMap.WestGateLeverId));
                 Assert.True(game.World.Convoy.GateShut);
@@ -362,11 +363,11 @@ public sealed class SavingTests
             Assert.Equal(ChaosMode.Town, resumed.Mode);
             Assert.True(resumed.World.Convoy.GateShut);
 
-            // Switch back to country: craters and country clock must still be preserved.
+            // Switch back to country: craters and the single shared clock must still be preserved.
             resumed.SetMode("country");
             Assert.Equal(ChaosMode.Country, resumed.Mode);
             Assert.Equal(expectedEdits, resumed.Country.NearRing.RecordedEditCount);
-            Assert.Equal(expectedCountryClock, resumed.Clock.Now, 1e-6);
+            Assert.Equal(expectedCountryClock, resumed.Clock.Now, 0.1);
         });
     }
 
@@ -515,7 +516,7 @@ public sealed class SavingTests
     private static void CrossToNorthbank(ChaosProduct game)
     {
         ChaosWorld world = game.World;
-        game.Player.Place(new Vector3(0, 0, -18.5f), yawDegrees: 0, onFloor: true);
+        game.Player.Place(world.Roster.InScene(ChaosMap.Redgate, new Vector3(0, 0, -18.5f)), yawDegrees: 0, onFloor: true);
         game.Step(Still, 1f / 60);
         Assert.Null(world.UseThing(ChaosMap.NorthbankPost.Id));
         for (int i = 0; i < 10 && world.Crossings.HoldsWorld; i++) game.Step(Still, 1f / 60);

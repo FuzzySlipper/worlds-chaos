@@ -81,7 +81,7 @@ public sealed class GrainEconomyTests
             using (ChaosProduct game = new(engine, saveStore: store))
             {
                 ChaosWorld world = game.World;
-                world.Rest(860);
+                world.Rest(world.Convoy.OutboundTravelSeconds - 20);
                 bool sawInPlay = false;
                 for (int i = 0; i < 60 * 60 && !world.Convoy.Delivered; i++)
                 {
@@ -124,17 +124,18 @@ public sealed class GrainEconomyTests
             game.Step(Still, 1f / 60);
             Assert.Equal(6ul, world.Convoy.TakeFromWagon(world.Player, 6));
 
-            // Advance to 12:24:00 (after Bram's 12:22:00 order): the empty wagon is still driving back from Redgate
-            // (arrives home ~12:30:09), so Bram's replacement waits instead of teleporting the wagon!
-            world.Rest(24 * 60);
+            // Advance past Bram's deadline: the empty wagon is still driving back from Redgate,
+            // so Bram's replacement waits instead of teleporting the wagon!
+            double oneWay = world.Convoy.OutboundTravelSeconds;
+            world.Rest(world.Reports.DecidesAt!.Value - world.Clock.Now + 60);
             Assert.True(world.Convoy.Returning);
             Assert.False(world.Convoy.IsWagonHome);
             Assert.Equal(6ul, world.Grain.PendingReplacementSacks);
             Assert.Equal(0, world.Grain.ReplacementsDispatched);
             Assert.Equal(28ul, world.Grain.NorthbankStock);
 
-            // Advance to 12:32:00 (past return at ~12:30:09 + 60 s loading delay -> replacement rolls out ~12:31:09).
-            world.Rest(8 * 60);
+            // Advance past return home (2 * oneWay) + 60 s loading delay -> replacement rolls out!
+            world.Rest((12 * 3600 + 2 * oneWay + 90) - world.Clock.Now);
             Assert.Equal(1, world.Grain.ReplacementsDispatched);
             Assert.Equal(2, world.Grain.ConvoysDispatched);
             Assert.Equal(22ul, world.Grain.NorthbankStock); // 28 - 6 replacement sacks!
@@ -168,9 +169,10 @@ public sealed class GrainEconomyTests
             game.Step(Still, 1f / 60);
             Assert.Equal(6ul, world.Convoy.TakeFromWagon(world.Player, 6));
 
-            // Advance to 12:31:15 (after empty wagon returned ~12:30:09 + 60 s delay, replacement wagon rolls out with Northbank's last 4 sacks),
+            // Advance past empty wagon return (2 * oneWay) + 60 s loading delay + 5 s so replacement rolls out of Northbank yard in play,
             // then rob 2 sacks from it too!
-            world.Rest(31 * 60 + 15);
+            double oneWay = world.Convoy.OutboundTravelSeconds;
+            world.Rest((12 * 3600 + 2 * oneWay + 65) - world.Clock.Now);
             Assert.Equal(1, world.Grain.ReplacementsDispatched);
             Assert.Equal(0ul, world.Grain.NorthbankStock);
             Assert.True(world.Convoy.Way is { InPlay: true });
@@ -200,7 +202,7 @@ public sealed class GrainEconomyTests
             ChaosWorld world = game.World;
 
             // Shut Redgate's West Gate before Day 0's convoy arrives.
-            Vector3 leverFeet = world.Roster.InScene(ChaosMap.Valley, ChaosMap.WestGateLeverBox.Centre with { Y = 0 });
+            Vector3 leverFeet = world.Roster.InScene(ChaosMap.Redgate, ChaosMap.WestGateLeverBox.Centre with { Y = 0 });
             game.Player.Place(leverFeet + new Vector3(1.2f, 0, 0), yawDegrees: -90, onFloor: true);
             game.Step(Still, 1f / 60);
             Assert.Null(world.UseThing(ChaosMap.WestGateLeverId));
@@ -264,6 +266,136 @@ public sealed class GrainEconomyTests
             Assert.Equal(3 * 16ul - 3 * 15ul, world.Convoy.InGranary); // 48 - 45 = 3
             Assert.Equal(RedgateRationStatus.Fed, world.Grain.Status);
             Assert.Empty(world.Warned);
+        });
+    }
+
+    [Fact]
+    public void Road_capacity_readout_warns_when_clock_pace_makes_one_wagon_short_without_auto_curing()
+    {
+        using EngineTestHost host = EngineTestHost.Create();
+
+        // Pace 1 on Seed 7 (~3 km road -> ~72 min round trip): one wagon brings 14 sacks/day >= 12 eaten -> sufficient.
+        host.Call(engine =>
+        {
+            using ChaosProduct game = new(engine, pace: 1);
+            string readout = game.InspectGrain();
+            Assert.Contains("One wagon brings 14 sacks a day", readout);
+            Assert.Contains("Redgate eats 12", readout);
+            Assert.DoesNotContain("SHORT", readout);
+        });
+
+        // Pace 30 on Seed 7 (~36 h round trip > 24 h): one wagon brings ~9.3 sacks/day < 12 -> SHORT, with NO auto-cure!
+        host.Call(engine =>
+        {
+            using ChaosProduct game = new(engine, pace: 30);
+            string readout = game.InspectGrain();
+            Assert.Contains("SHORT", readout);
+            Assert.Equal(14ul, game.World.Grain.Tuning.ScheduledWagonLoad);
+            Assert.Equal(14ul, game.World.Convoy.OnWagon);
+        });
+    }
+
+    [Fact]
+    public void Same_week_matches_on_foot_by_signpost_and_saving_on_return_in_origin_rebase_step()
+    {
+        string shaderPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "content", "shaders", "cubes.wgsl"));
+        using EngineTestHost host = EngineTestHost.Create(new EngineTestHostOptions
+        {
+            Content = new Dictionary<string, ReadOnlyMemory<byte>>
+            {
+                ["shaders/cubes.wgsl"] = File.ReadAllBytes(shaderPath),
+            },
+        });
+
+        const double OneWeek = 7 * ChaosGrainEconomy.DaySeconds;
+        double endAt = 12 * 3600 + OneWeek;
+
+        (WeekOutcome Outcome, BramOrder? FirstOrder) onFoot = default;
+        (WeekOutcome Outcome, BramOrder? FirstOrder) bySignpost = default;
+        (WeekOutcome Outcome, BramOrder? FirstOrder) savedOnRebaseStep = default;
+
+        // Run 1: On foot in Country mode — walk past 192 m along the routed road so SceneOrigin rebases by 64 m while the single world clock ticks.
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            int rebasesBefore = game.World.OriginRebases;
+            // Aim along the routed road leaving Redgate toward Northbank and walk on foot until SceneOrigin rebases.
+            var road = game.World.Convoy.ReturnRoad;
+            var heading = road.At(80).Feet - road.At(0).Feet;
+            float yawDeg = MathF.Atan2(heading.X, -heading.Z) * (180f / MathF.PI);
+            game.Player.Place(game.Player.Feet, yawDeg, onFloor: true);
+
+            FpsInputFrame sprint = new(new Vector2(0, 1), true, false, false, false, false, false, Vector2.Zero, Vector2.Zero);
+            for (int i = 0; i < 3600 && game.World.OriginRebases == rebasesBefore; i++)
+            {
+                game.Step(sprint, 1f / 60f);
+                game.Country.Step(game.Player.Feet, playSeconds: 1f / 60f);
+            }
+            Assert.True(game.World.OriginRebases > rebasesBefore, "Expected 64 m SceneOrigin rebase while walking on foot.");
+            (long ox, long oz) = game.World.CurrentOrigin;
+            Assert.Equal(0, ox % ChaosWorld.OriginQuantum);
+            Assert.Equal(0, oz % ChaosWorld.OriginQuantum);
+
+            game.RestFor(endAt - game.Clock.Now);
+            onFoot = (ReadWeek(game), game.World.Reports.FirstOrder);
+            Assert.Empty(game.World.Warned);
+        });
+
+        // Run 2: By signpost between Redgate and Northbank.
+        host.Call(engine =>
+        {
+            using ChaosProduct game = new(engine);
+            CrossToNorthbank(game);
+            game.World.Rest(endAt - game.Clock.Now);
+            bySignpost = (ReadWeek(game), game.World.Reports.FirstOrder);
+            Assert.Equal(onFoot.Outcome, bySignpost.Outcome);
+            Assert.Equal(onFoot.FirstOrder, bySignpost.FirstOrder);
+            Assert.Empty(game.World.Warned);
+        });
+
+        // Run 3: Save on the wagon's RETURN journey in the exact step in which the 64 m SceneOrigin moves, reload, and finish week!
+        host.Call(engine =>
+        {
+            using InMemorySaveStore store = new();
+            using (ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false, saveStore: store))
+            {
+                // Rest until Day 0's convoy has delivered and is on its empty return journey.
+                double oneWay = game.World.Convoy.OutboundTravelSeconds;
+                game.RestFor(oneWay + 60);
+                Assert.True(game.World.Convoy.Returning);
+
+                // Walk on foot along the routed road until the exact step that triggers a 64 m SceneOrigin rebase while returning.
+                int rebasesBefore = game.World.OriginRebases;
+                var road = game.World.Convoy.ReturnRoad;
+                var heading = road.At(80).Feet - road.At(0).Feet;
+                float yawDeg = MathF.Atan2(heading.X, -heading.Z) * (180f / MathF.PI);
+                game.Player.Place(game.Player.Feet, yawDeg, onFloor: true);
+
+                FpsInputFrame sprint = new(new Vector2(0, 1), true, false, false, false, false, false, Vector2.Zero, Vector2.Zero);
+                bool rebasedThisStep = false;
+                for (int i = 0; i < 3600; i++)
+                {
+                    game.Step(sprint, 1f / 60f);
+                    if (game.Country.Step(game.Player.Feet, playSeconds: 1f / 60f))
+                    {
+                        rebasedThisStep = true;
+                        break;
+                    }
+                }
+                Assert.True(rebasedThisStep && game.World.OriginRebases > rebasesBefore);
+                Assert.True(game.World.Convoy.Returning);
+
+                // Save in that exact rebase step!
+                game.Shutdown();
+            }
+
+            using ChaosProduct resumed = ChaosProduct.ResumeFromStore(engine, store, includeTrees: false);
+            Assert.True(resumed.World.Convoy.Returning);
+            resumed.RestFor(endAt - resumed.Clock.Now);
+            savedOnRebaseStep = (ReadWeek(resumed), resumed.World.Reports.FirstOrder);
+            Assert.Equal(onFoot.Outcome, savedOnRebaseStep.Outcome);
+            Assert.Equal(onFoot.FirstOrder, savedOnRebaseStep.FirstOrder);
+            Assert.Empty(resumed.World.Warned);
         });
     }
 

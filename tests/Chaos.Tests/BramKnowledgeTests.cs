@@ -40,8 +40,9 @@ public sealed class BramKnowledgeTests
             Assert.Contains("heard nothing from Redgate", world.LastNotice);
             Assert.DoesNotContain("8 sacks", world.LastNotice);
 
-            // Advance until after the convoy unloads 8 sacks at Redgate (~905 s), while the 300 s receipt is still on the road.
-            world.Rest(950);
+            // Advance until after the convoy unloads 8 sacks at Redgate, while the 300 s receipt is still on the road.
+            double oneWay = world.Convoy.OutboundTravelSeconds;
+            world.Rest(oneWay + 45);
             Assert.True(world.Convoy.Delivered);
             Assert.Equal(8ul, world.Convoy.InGranary);
             Assert.NotNull(world.Reports.PendingReceipt);
@@ -54,8 +55,8 @@ public sealed class BramKnowledgeTests
             Assert.Contains("heard nothing from Redgate", world.LastNotice);
             Assert.Empty(world.Reports.Orders);
 
-            // Advance past receipt arrival (~12:20:05) and Bram's decision deadline (12:22:00).
-            world.Rest(500);
+            // Advance past receipt arrival and Bram's decision deadline.
+            world.Rest(world.Reports.DecidesAt!.Value - world.Clock.Now + 60);
             Assert.Null(world.Reports.PendingReceipt);
             Assert.Single(world.Reports.Orders);
 
@@ -92,8 +93,8 @@ public sealed class BramKnowledgeTests
         using EngineTestHost host = EngineTestHost.Create();
         host.Call(engine =>
         {
-            // Delay receipt travel to 600 s so it reaches Northbank (~12:25:05) AFTER Bram's 12:22:00 deadline.
-            BramSchedule delayed = new(ReceiptTravelSeconds: 600, DecisionDeadlineOffsetSeconds: 1320);
+            // Delay receipt travel to 600 s so it reaches Northbank AFTER Bram's road-derived deadline.
+            BramSchedule delayed = new(ReceiptTravelSeconds: 600);
             using ChaosProduct game = new(engine, bramSchedule: delayed);
             ChaosWorld world = game.World;
 
@@ -103,8 +104,8 @@ public sealed class BramKnowledgeTests
             game.Step(Still, 1f / 60);
             Assert.Equal(6ul, world.Convoy.TakeFromWagon(world.Player, 6));
 
-            // Advance to 12:23:00 (past deadline, before late receipt arrives at ~12:25:05).
-            world.Rest(1380);
+            // Advance past deadline, before the delayed 600 s receipt arrives.
+            world.Rest(world.Reports.DecidesAt!.Value - world.Clock.Now + 30);
             Assert.Equal(8ul, world.Convoy.InGranary);
             Assert.NotNull(world.Reports.PendingReceipt);
             Assert.Single(world.Reports.Orders);
@@ -115,8 +116,8 @@ public sealed class BramKnowledgeTests
             Assert.False(first.IsFollowUp);
             Assert.Contains("heard nothing from Redgate", first.Why);
 
-            // Advance past the late receipt arrival (~12:25:05): first order stays in record, follow-up amends it.
-            world.Rest(300);
+            // Advance past the late receipt arrival: first order stays in record, follow-up amends it.
+            world.Rest(world.Reports.PendingReceipt!.ArrivesAt - world.Clock.Now + 30);
             Assert.Null(world.Reports.PendingReceipt);
             Assert.Equal(2, world.Reports.Orders.Count);
             Assert.Equal(first, world.Reports.Orders[0]);
@@ -156,7 +157,7 @@ public sealed class BramKnowledgeTests
             CrossToRedgate(game);
 
             Assert.Equal(Presence.Away, world.Roster.PresenceOf(world.People.Bram));
-            world.Rest(1500);
+            world.Rest(world.Reports.DecidesAt!.Value - world.Clock.Now + 60);
             Assert.Single(world.Reports.Orders);
             baselineOrder = world.Reports.FirstOrder!;
             baselineReceiptSince = Assert.Single(world.Reports.Knowledge.Of("bram", world.Clock.Now), l => l.Account.What == ChaosReports.Delivered).Since;
@@ -179,7 +180,7 @@ public sealed class BramKnowledgeTests
                 CrossToRedgate(game);
 
                 // Advance to just after Redgate unloading while the receipt is in transit and Bram is Away.
-                world.Rest(950);
+                world.Rest(world.Convoy.OutboundTravelSeconds + 45);
                 Assert.Equal(Presence.Away, world.Roster.PresenceOf(world.People.Bram));
                 Assert.NotNull(world.Reports.PendingReceipt);
                 expectedReceiptAt = world.Reports.PendingReceipt!.ArrivesAt;
@@ -201,7 +202,7 @@ public sealed class BramKnowledgeTests
                 Assert.Empty(world.Reports.Orders);
 
                 // Finish passing time past receipt arrival and deadline while Bram stays Away.
-                world.Rest(550);
+                world.Rest(world.Reports.DecidesAt!.Value - world.Clock.Now + 60);
                 Assert.Null(world.Reports.PendingReceipt);
                 Assert.Single(world.Reports.Orders);
                 BramOrder order = world.Reports.FirstOrder!;
@@ -243,26 +244,26 @@ public sealed class BramKnowledgeTests
     {
         using EngineTestHost host = EngineTestHost.Create();
 
-        // If Bram dies before his deadline, no dead factor gives orders.
+        // If Bram dies before his deadline (still inside the 2 h handover gap), no dead factor gives orders.
         host.Call(engine =>
         {
             using ChaosProduct game = new(engine);
             ChaosWorld world = game.World;
             CrossToNorthbank(game);
             world.Harm.Hurt(world.People.Bram, Blow.Everything("ambush"));
-            world.Rest(1500);
+            world.Rest(world.Reports.DecidesAt!.Value - world.Clock.Now + 60);
             Assert.True(world.Convoy.Delivered);
             Assert.Empty(world.Reports.Orders);
             Assert.Empty(world.Warned);
         });
 
-        // If Maren dies before the convoy arrives, no receipt is sent and Bram sends an inquiry at deadline.
+        // If Maren dies before the convoy arrives (still inside the 2 h handover gap), no receipt is sent and Bram sends an inquiry at deadline.
         host.Call(engine =>
         {
             using ChaosProduct game = new(engine);
             ChaosWorld world = game.World;
             world.Harm.Hurt(world.People.Maren, Blow.Everything("ambush"));
-            world.Rest(1500);
+            world.Rest(world.Reports.DecidesAt!.Value - world.Clock.Now + 60);
             Assert.True(world.Convoy.Delivered);
             Assert.Null(world.Reports.PendingReceipt);
             Assert.Single(world.Reports.Orders);

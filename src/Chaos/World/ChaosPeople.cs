@@ -82,10 +82,10 @@ internal sealed class ChaosPeople : IPostRules
 
     private static readonly PostSpec[] Specs =
     [
-        new(NorthbankFactorPost, "Northbank factor", BramOrigin, ChaosMap.Northbank, ChaosMap.NorthbankOrigin, Travelling: false, Deputies: ["osric"]),
+        new(NorthbankFactorPost, "Northbank factor", BramOrigin, ChaosMap.Northbank, Vector3.Zero, Travelling: false, Deputies: ["osric"]),
         new(RedgateStorekeeperPost, "Redgate storekeeper", MarenOrigin, ChaosMap.Redgate, new(10.5f, 0, -4), Travelling: false, Deputies: ["hale", "mercer"]),
-        new(ValleyCarterPost, "wagon driver", ChaosConvoy.CarterOrigin, ChaosMap.Northbank, ChaosMap.NorthbankOrigin, Travelling: true, Deputies: ["osric", "escort-1"]),
-        new(ValleyEscortPost, "wagon escort", ChaosConvoy.EscortOrigin, ChaosMap.Northbank, ChaosMap.NorthbankOrigin, Travelling: true, Deputies: ["osric"]),
+        new(ValleyCarterPost, "wagon driver", ChaosConvoy.CarterOrigin, ChaosMap.Northbank, Vector3.Zero, Travelling: true, Deputies: ["osric", "escort-1"]),
+        new(ValleyEscortPost, "wagon escort", ChaosConvoy.EscortOrigin, ChaosMap.Northbank, Vector3.Zero, Travelling: true, Deputies: ["osric"]),
         new(RedgateWatchPost, "Redgate watch", MercerOrigin, ChaosMap.Redgate, new(-12, 0, 5.5f), Travelling: false, Deputies: ["hale", "maren"]),
     ];
 
@@ -112,6 +112,7 @@ internal sealed class ChaosPeople : IPostRules
         Skin = new(.82f, .65f, .50f, 1),
         Brass = new(.78f, .64f, .26f, 1);
 
+    private readonly ChaosValleyLayout layout;
     private readonly Ledger ledger;
     private readonly Roster roster;
     private readonly ChaosGround ground;
@@ -127,6 +128,7 @@ internal sealed class ChaosPeople : IPostRules
     private double reviewNow;
 
     internal ChaosPeople(
+        ChaosValleyLayout layout,
         Ledger ledger,
         Roster roster,
         ChaosGround ground,
@@ -136,8 +138,8 @@ internal sealed class ChaosPeople : IPostRules
         Action<string, ActorId?, ActorId?, double>? onPostChanged = null,
         ChaosPostTuning? postTuning = null)
     {
-        (this.ledger, this.roster, this.ground, Player, this.pace, this.isOnRoad, this.onPostChanged) =
-            (ledger, roster, ground, player, pace, isOnRoad, onPostChanged);
+        (this.layout, this.ledger, this.roster, this.ground, Player, this.pace, this.isOnRoad, this.onPostChanged) =
+            (layout, ledger, roster, ground, player, pace, isOnRoad, onPostChanged);
         tuning = postTuning ?? new ChaosPostTuning();
 
         Mercer = ledger.Know(MercerOrigin);
@@ -283,9 +285,9 @@ internal sealed class ChaosPeople : IPostRules
         }
     }
 
-    internal static Placing[] LivingFor(Part part) =>
-        part == ChaosMap.RedgatePart ? RedgateLiving
-        : part == ChaosMap.WatchhousePart ? WatchhouseLiving
+    internal static Placing[] LivingFor(ChaosValleyLayout layout, Part part) =>
+        part == layout.RedgatePart ? RedgateLiving
+        : part == layout.WatchhousePart ? WatchhouseLiving
         : NorthbankLiving;
 
     internal static string DisplayName(string originName) => originName switch
@@ -476,7 +478,7 @@ internal sealed class ChaosPeople : IPostRules
 
             string candidateTown = SettlementOf(candidate);
             bool sameTown = candidateTown == spec.Settlement;
-            float dist = Vector3.Distance(HomeValleyPosition(candidate), spec.WorkplaceValley);
+            float dist = Vector3.Distance(HomeValleyPosition(candidate), WorkplaceValley(spec));
 
             // Non-arbitrary priority:
             // 1) Already works at the same settlement (keep a town running locally before pulling someone 1.2 km away).
@@ -545,15 +547,18 @@ internal sealed class ChaosPeople : IPostRules
         _ => ChaosMap.Redgate,
     };
 
-    private static Vector3 HomeValleyPosition(ActorOrigin origin) => origin.Name switch
+    private Vector3 WorkplaceValley(PostSpec spec) =>
+        (spec.Settlement == ChaosMap.Northbank ? layout.NorthbankOrigin : layout.RedgateOrigin) + spec.WorkplaceValley;
+
+    private Vector3 HomeValleyPosition(ActorOrigin origin) => origin.Name switch
     {
-        "bram" => ChaosMap.NorthbankOrigin + new Vector3(-3, 0, 2),
-        "osric" => ChaosMap.NorthbankOrigin + new Vector3(2.5f, 0, -4),
-        "carter" or "escort-1" => ChaosMap.NorthbankOrigin + new Vector3(0, 0, -6),
-        "maren" => new Vector3(10.5f, 0, -4),
-        "mercer" => new Vector3(-12, 0, 5.5f),
-        "hale" => new Vector3(-10, 0, 10),
-        _ => Vector3.Zero,
+        "bram" => layout.NorthbankOrigin + new Vector3(-3, 0, 2),
+        "osric" => layout.NorthbankOrigin + new Vector3(2.5f, 0, -4),
+        "carter" or "escort-1" => layout.NorthbankOrigin + new Vector3(0, 0, -6),
+        "maren" => layout.RedgateOrigin + new Vector3(10.5f, 0, -4),
+        "mercer" => layout.RedgateOrigin + new Vector3(-12, 0, 5.5f),
+        "hale" => layout.RedgateOrigin + new Vector3(-10, 0, 10),
+        _ => layout.RedgateOrigin,
     };
 
     internal IReadOnlyList<PatrolState> ReadPatrols(Ledger ledger) =>

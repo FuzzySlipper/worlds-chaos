@@ -10,7 +10,7 @@ namespace Chaos.World;
 /// Tracks loaded ground pieces, their solid boxes, navigation grids, and wayfinders.
 /// Pieces load on demand and unload cleanly when the player leaves them.
 /// </summary>
-internal sealed class ChaosGround(BoxWorld boxes, Grounds grounds, Atlas atlas, WalkGround walk, ShutDoors shutDoors, Action<Part> onLoaded, Func<Things> things)
+internal sealed class ChaosGround(ChaosValleyLayout layout, BoxWorld boxes, Grounds grounds, Atlas atlas, WalkGround walk, ShutDoors shutDoors, Action<Part> onLoaded, Func<Things> things)
 {
     private readonly List<Piece> pieces = [];
 
@@ -70,7 +70,7 @@ internal sealed class ChaosGround(BoxWorld boxes, Grounds grounds, Atlas atlas, 
     /// <summary>Returns the loaded piece containing <paramref name="spot"/>, or null if not ready.</summary>
     internal Piece? Under(in Spot spot)
     {
-        Part part = ChaosMap.PartOf(atlas, spot);
+        Part part = layout.PartOf(atlas, spot);
         foreach (Piece piece in pieces) if (piece.Part == part && piece.Stretch.Ready) return piece;
         return null;
     }
@@ -91,7 +91,7 @@ internal sealed class ChaosGround(BoxWorld boxes, Grounds grounds, Atlas atlas, 
     /// <summary>Whether a spot's waist lies inside a solid box of its part.</summary>
     internal bool InABox(in Spot at)
     {
-        Part part = ChaosMap.PartOf(atlas, at);
+        Part part = layout.PartOf(atlas, at);
         return part.InABox(atlas.In(part.Zero.Place, at).Feet - part.Zero.Feet + Vector3.UnitY * .5f);
     }
 

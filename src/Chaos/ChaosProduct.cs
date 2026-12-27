@@ -158,11 +158,11 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         new(engine, jobs, ChaosVoxelCountry.DefaultSeed, includeTrees, saved: null, saveStore, saveTuning, resumeLatest: true);
 
     internal ChaosMode Mode => mode;
-    internal ChaosWorld World => world ?? throw new InvalidOperationException("Not in town mode.");
+    internal ChaosWorld World => world ?? throw new InvalidOperationException("World not initialized.");
     internal ChaosVoxelCountry Country => country ?? throw new InvalidOperationException("Not in country mode.");
-    internal Clock Clock => mode == ChaosMode.Town ? World.Clock : Country.Clock;
+    internal Clock Clock => World.Clock;
     internal PlayerBody Player => player;
-    internal int Days => mode == ChaosMode.Town ? World.Days : Country.Days;
+    internal int Days => World.Days;
     internal double Played => played;
     internal ChaosSaves Saves => saves;
     internal bool Flying => flying;
@@ -296,7 +296,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     {
         if (next == mode) return;
         CaptureCurrentMode();
-        if (next == ChaosMode.Country) EnterCountry(cachedCountry?.Seed ?? ChaosVoxelCountry.DefaultSeed, countryIncludeTrees, cachedCountry);
+        if (next == ChaosMode.Country) EnterCountry(world?.Land.Seed ?? cachedTown?.Seed ?? ChaosVoxelCountry.DefaultSeed, countryIncludeTrees, cachedCountry);
         else EnterTown(cachedTown, townLoadsIn, townPace, bramSchedule: townBramSchedule, grainTuning: townGrainTuning);
         saves.Autosave.Ask(ChaosSaves.Arriving);
         if (running) engine.GameplayTime.SetRate(mode == ChaosMode.Town ? world!.Play.Rate : 1.0);
@@ -703,6 +703,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         cachedTown = null;
         cachedCountry = null;
         played = 0;
+        DisposeAll();
         if (next == ChaosMode.Country) EnterCountry(ChaosVoxelCountry.DefaultSeed, countryIncludeTrees);
         else EnterTown(null, townLoadsIn, townPace, bramSchedule: townBramSchedule, grainTuning: townGrainTuning);
         saves.Begin(warmSerializer: false);
@@ -715,42 +716,26 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     public string RestFor(double worldSeconds)
     {
         if (!(worldSeconds > 0) || double.IsInfinity(worldSeconds)) return "Specify positive world seconds to rest.";
-        if (mode == ChaosMode.Town && world is not null)
-        {
-            world.Rest(worldSeconds);
-        }
-        else if (country is not null)
-        {
-            saves.Before(ChaosSaves.Resting);
-            country.Rest(worldSeconds);
-            country.Atmosphere.SyncWeather(country.WeatherSystem, flying ? flyEyes : player.Feet, country.OriginX, country.OriginZ, country.Clock.Now, country.Clock.Pace, 0, forceRefresh: true);
-        }
+        world!.Rest(worldSeconds);
+        if (mode == ChaosMode.Country && country is not null)
+            country.Atmosphere.SyncWeather(country.WeatherSystem, flying ? flyEyes : player.Feet, country.OriginX, country.OriginZ, world.Clock.Now, world.Clock.Pace, 0, forceRefresh: true);
         saves.Look();
         countryHudDirty = true;
         PublishUi();
         return Inspect();
     }
 
-    [DebugCommand("chaos.knows", Description = "Shows what a holder (bram, maren, carter, player, redgate-receipt) currently knows, from whom, and Bram's orders.")]
-    public string InspectKnowledge(string who = "bram")
-    {
-        if (mode != ChaosMode.Town || world is null) return "Switch to 'town' mode first.";
-        return world.Reports.DescribeHolder(who.Trim().ToLowerInvariant(), world.Clock.Now);
-    }
+    [DebugCommand("chaos.knows", Description = "Shows what a holder (bram, osric, maren, carter, player, redgate-receipt, northbank-book) currently knows, from whom, and orders.")]
+    public string InspectKnowledge(string who = "bram") =>
+        world!.Reports.DescribeHolder(who.Trim().ToLowerInvariant(), world.Clock.Now);
 
     [DebugCommand("chaos.follow", Description = "Traces every grain convoy happening forward across everyone who learned of it.")]
-    public string FollowNews()
-    {
-        if (mode != ChaosMode.Town || world is null) return "Switch to 'town' mode first.";
-        return world.Reports.DescribeTrace(world.Clock.Now);
-    }
+    public string FollowNews() =>
+        world!.Reports.DescribeTrace(world.Clock.Now);
 
-    [DebugCommand("chaos.grain", Description = "Reports Northbank depot stock, Redgate Granary stock, ration status, shortages, and convoy counts.")]
-    public string InspectGrain()
-    {
-        if (mode != ChaosMode.Town || world is null) return "Switch to 'town' mode first.";
-        return world.Grain.Summary(world.Convoy.InGranary);
-    }
+    [DebugCommand("chaos.grain", Description = "Reports Northbank depot stock, Redgate Granary stock, road capacity, active post holders, ration status, and convoy counts.")]
+    public string InspectGrain() =>
+        world!.Grain.Summary(world.Convoy.InGranary);
 
     public void Shutdown()
     {
@@ -762,7 +747,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     {
         if (disposed) return;
         disposed = true;
-        DisposeActiveScene();
+        DisposeAll();
         saves.Dispose();
         input.Dispose();
         stream.Dispose();
@@ -777,12 +762,13 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
     private void CaptureCurrentMode()
     {
-        if (mode == ChaosMode.Town && world is not null)
+        if (world is not null)
         {
-            world.SyncPlayer(player.Feet, player.Looks.YawRadians, player.PitchDegrees, player.Crouched);
+            if (mode == ChaosMode.Town && player is not null)
+                world.SyncPlayer(player.Feet, player.Looks.YawRadians, player.PitchDegrees, player.Crouched);
             cachedTown = world.Save();
         }
-        else if (mode == ChaosMode.Country && country is not null)
+        if (mode == ChaosMode.Country && country is not null && player is not null)
         {
             cachedCountry = country.Save(flying ? flyEyes : player.Feet, player.YawDegrees, player.PitchDegrees, player.Crouched, flying, party is not null);
         }
@@ -812,13 +798,14 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         Autosave before = saves.Autosave;
         try
         {
+            DisposeAll();
             cachedTown = game.Town;
             cachedCountry = game.Country;
             played = game.Played;
             if (game.Mode == ChaosMode.Town)
                 EnterTown(game.Town, townLoadsIn, townPace, bramSchedule: townBramSchedule, grainTuning: townGrainTuning);
             else
-                EnterCountry(game.Country?.Seed ?? ChaosVoxelCountry.DefaultSeed, countryIncludeTrees, game.Country);
+                EnterCountry(game.Town?.Seed ?? ChaosVoxelCountry.DefaultSeed, countryIncludeTrees, game.Country, game.Town);
             saves.Begin(warmSerializer);
             if (running) engine.GameplayTime.SetRate(mode == ChaosMode.Town ? world!.Play.Rate : 1.0);
         }
@@ -829,14 +816,41 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         }
     }
 
-    private void EnterCountry(ulong seed, bool includeTrees, CountrySave? saved = null)
+    private void EnterCountry(ulong seed, bool includeTrees, CountrySave? saved = null, ChaosSave? savedTown = null)
     {
-        DisposeActiveScene();
+        DisposeCountryView();
         mode = ChaosMode.Country;
         flying = false;
         countryHudDirty = true;
         lastCountryHud = default;
-        country = new ChaosVoxelCountry(engine, jobs, seed, includeTrees, saved);
+
+        if (world is null)
+        {
+            world = new ChaosWorld(engine, tuning, savedTown, townLoadsIn, townPace, bramSchedule: townBramSchedule, grainTuning: townGrainTuning, seed: seed, drawTownVisuals: false)
+            {
+                OnAutosaveReason = reason => saves.Autosave.Ask(reason),
+                OnBeforeTimePass = reason => saves.Before(reason),
+            };
+        }
+        else
+        {
+            world.SetTownVisuals(false);
+            engine.Graphics.PublishSnapshot([]);
+        }
+        world.SetOriginMovedListener(null);
+        world.BindPlayer(null, null);
+
+        country = new ChaosVoxelCountry(
+            engine,
+            jobs,
+            world.Land,
+            world.Clock,
+            () => world.Days,
+            world.FollowOriginWorld,
+            (x, z) => world.PrepareOriginWorld(x, z, countAsRebase: country is not null),
+            () => world.CurrentOrigin,
+            includeTrees,
+            saved);
         player = new PlayerBody(engine, country.CollisionSession, tuning, input, ChaosVoxelCountry.DrawDistanceMetres);
 
         if (saved is not null)
@@ -873,25 +887,40 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             country.Cottage.ShowClosedDoor(country.OriginX, country.OriginZ);
             countryNotice = $"Redgate ({country.Land.Redgate.X:0} m, {country.Land.Redgate.Z:0} m) — filled in {country.InitialFillMs:0} ms.";
         }
+
+        world.SetOriginMovedListener(r => country.OnOriginMoved(r));
+        world.BindPlayer(ShiftLocalViewer, null);
     }
 
     private void EnterTown(ChaosSave? saved = null, int loadsIn = 1, double pace = ChaosWorld.ClockPace, GateTimes gateTimes = default, BramSchedule bramSchedule = default, ChaosGrainTuning? grainTuning = null)
     {
-        DisposeActiveScene();
+        DisposeCountryView();
         mode = ChaosMode.Town;
         flying = false;
-        world = new ChaosWorld(engine, tuning, saved, loadsIn, pace, gateTimes, bramSchedule, grainTuning)
+
+        if (world is null)
         {
-            OnAutosaveReason = reason => saves.Autosave.Ask(reason),
-            OnBeforeTimePass = reason => saves.Before(reason),
-        };
+            world = new ChaosWorld(engine, tuning, saved, loadsIn, pace, gateTimes, bramSchedule, grainTuning, drawTownVisuals: true)
+            {
+                OnAutosaveReason = reason => saves.Autosave.Ask(reason),
+                OnBeforeTimePass = reason => saves.Before(reason),
+            };
+        }
+        else
+        {
+            world.SetOriginMovedListener(null);
+            world.BindPlayer(null, null);
+            world.SetTownVisuals(true);
+            world.PrepareOrigin(world.PlayerSpot, countAsRebase: false);
+        }
+
         player = new PlayerBody(engine, world.Session, tuning, input);
         player.Place(world.PlayerSceneFeet, world.PlayerYawDegrees, onFloor: true, crouched: world.PlayerCrouches);
         if (MathF.Abs(world.PlayerPitchDegrees) > 0.001f) player.LookBy(0, world.PlayerPitchDegrees);
         world.BindPlayer(player.MoveOrigin, (feet, yawRadians) => player.Place(feet, yawRadians * 180 / MathF.PI, onFloor: true));
     }
 
-    private void DisposeActiveScene()
+    private void DisposeCountryView()
     {
         LeaveParty();
         player?.Dispose();
@@ -899,6 +928,11 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (country is not null) engine.Graphics.PublishSnapshot([]);
         country?.Dispose();
         country = null;
+    }
+
+    private void DisposeAll()
+    {
+        DisposeCountryView();
         world?.Dispose();
         world = null;
     }
@@ -1010,7 +1044,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
     private void StepCountry(FpsInputFrame frame, float seconds)
     {
-        country!.StepClock(seconds);
+        world!.StepBackground(seconds);
         party?.Step(seconds, player.Feet);
         if (flying)
         {

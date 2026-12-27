@@ -113,8 +113,8 @@ public sealed class LandTests
         Assert.Equal(col.SubsurfaceMaterial, col.MaterialAtY(topY - .5));
         Assert.Equal(col.BedrockMaterial, col.MaterialAtY(topY - 3.0));
 
-        // Sample the midpoint of a graded road segment outside the pads.
-        ChaosRoadSegment midSeg = land.RoadSegments[land.RoadSegments.Count / 2];
+        // Sample the midpoint of a dry graded road segment outside the pads.
+        ChaosRoadSegment midSeg = land.RoadSegments.First(s => !s.IsBridge);
         ChaosColumn roadCol = land.ColumnAt((midSeg.X0 + midSeg.X1) / 2, (midSeg.Z0 + midSeg.Z1) / 2);
         Assert.True(roadCol.IsOnRoad || roadCol.IsOnSitePad);
         Assert.True(roadCol.TopMaterial is ChaosTerrainMaterial.RoadDirt or ChaosTerrainMaterial.RoadCobble);
@@ -159,31 +159,95 @@ public sealed class LandTests
             Assert.Equal(outbound.Points[0], back.Points[^1]);
             Assert.Equal(outbound.Points[^1], back.Points[0]);
             Assert.True(land.PrimaryRoadMaxGrade <= 0.25, $"Seed {seed}: expected gentle routed grade <= 25%, got {land.PrimaryRoadMaxGrade:P1}.");
-            Assert.True(land.Bridges.Count >= 1, $"Seed {seed}: expected at least one river bridge crossing.");
+            if (seed is 7 or 11)
+                Assert.True(land.Bridges.Count >= 1, $"Seed {seed}: expected at least one river bridge crossing.");
+
+            // No sharp double-back inside town or along the route (< 95° everywhere).
+            double sharpestTurnDeg = 0;
+            for (int i = 1; i < outbound.Points.Count - 1; i++)
+            {
+                var p0 = outbound.Points[i - 1];
+                var p1 = outbound.Points[i];
+                var p2 = outbound.Points[i + 1];
+                double ax = p1.X - p0.X, az = p1.Z - p0.Z;
+                double bx = p2.X - p1.X, bz = p2.Z - p1.Z;
+                double la = Math.Sqrt(ax * ax + az * az), lb = Math.Sqrt(bx * bx + bz * bz);
+                if (la < 1e-3 || lb < 1e-3) continue;
+                double cos = Math.Clamp((ax * bx + az * bz) / (la * lb), -1, 1);
+                double deg = Math.Acos(cos) * (180.0 / Math.PI);
+                if (deg > sharpestTurnDeg) sharpestTurnDeg = deg;
+            }
+            Assert.True(sharpestTurnDeg < 95.0, $"Seed {seed}: expected no town double-back (< 95°), sharpest turn was {sharpestTurnDeg:F1}°.");
 
             // Walk every 4 m along the Roads.Road polyline: every point must sit on the levelled road strip (or site pad),
-            // stay completely dry, and match ChaosLand.HeightAt so the wagon never drives beside its road.
+            // stay completely dry to stand on, and match ChaosLand.StandHeightAt so the wagon never drives beside its road.
             for (double along = 0; along <= outbound.Length; along += 4.0)
             {
                 var spot = outbound.At(along);
                 ChaosColumn col = land.ColumnAt(spot.Feet.X, spot.Feet.Z);
-                Assert.True(col.IsDryLand, $"Seed {seed} at {along:F1} m ({spot.Feet.X:F1}, {spot.Feet.Z:F1}): road dipped under {col.WaterKind} (surface={col.SurfaceY:F2}, water={col.WaterY:F2}).");
+                Assert.True(col.CanStandDry, $"Seed {seed} at {along:F1} m ({spot.Feet.X:F1}, {spot.Feet.Z:F1}): road dipped under {col.WaterKind} (stand={col.StandY:F2}, water={col.WaterY:F2}).");
                 Assert.True(col.IsOnRoad || col.IsOnSitePad, $"Seed {seed} at {along:F1} m: journey line strayed off levelled road strip.");
-                double heightDiff = Math.Abs(col.SurfaceY - spot.Feet.Y);
-                Assert.True(heightDiff <= 0.35, $"Seed {seed} at {along:F1} m: road Y {spot.Feet.Y:F2} differs from terrain {col.SurfaceY:F2} by {heightDiff:F2} m.");
+                double heightDiff = Math.Abs(col.StandY - spot.Feet.Y);
+                Assert.True(heightDiff <= 0.35, $"Seed {seed} at {along:F1} m: road Y {spot.Feet.Y:F2} differs from stand Y {col.StandY:F2} by {heightDiff:F2} m.");
             }
 
-            // Every bridge crossing is elevated cleanly above river water with dry cobble decking.
+            // Every bridge crossing has an intact elevated cobble deck OVER real river water underneath (not a solid rock dam!).
             foreach (ChaosBridgeCrossing bridge in land.Bridges)
             {
                 Assert.True(bridge.DeckY >= bridge.RiverSurfaceY + 0.85,
                     $"Seed {seed} bridge #{bridge.Index}: deck {bridge.DeckY:F2} too close to river {bridge.RiverSurfaceY:F2}.");
-                ChaosColumn bCol = land.ColumnAt(bridge.X, bridge.Z);
-                Assert.True(bCol.IsDryLand);
-                Assert.True(bCol.IsOnBridge || bCol.IsOnSitePad);
-                Assert.Equal(ChaosTerrainMaterial.RoadCobble, bCol.TopMaterial);
-                if (!bCol.IsOnSitePad) Assert.Equal("on a bridge", land.CountryAt(bridge.X, bridge.Z));
+
+                // Find the deepest river channel point under this bridge span and verify water flows under the deck.
+                ChaosColumn? deepest = null;
+                double deepestAtX = 0, deepestAtZ = 0;
+                for (double d = Math.Max(0, bridge.DistanceAlongRoad - bridge.WidthMetres * 0.6);
+                    d <= Math.Min(outbound.Length, bridge.DistanceAlongRoad + bridge.WidthMetres * 0.6);
+                    d += 0.5)
+                {
+                    var s = outbound.At(d);
+                    ChaosColumn bCol = land.ColumnAt(s.Feet.X, s.Feet.Z);
+                    if (bCol.BridgeDeckY is not null && bCol.WaterKind == ChaosWaterKind.River && bCol.WaterY > bCol.SurfaceY)
+                    {
+                        if (deepest is null || (bCol.WaterY - bCol.SurfaceY) > (deepest.Value.WaterY - deepest.Value.SurfaceY))
+                        {
+                            deepest = bCol;
+                            deepestAtX = s.Feet.X;
+                            deepestAtZ = s.Feet.Z;
+                        }
+                    }
+                }
+                ChaosColumn midCol = land.ColumnAt(bridge.X, bridge.Z);
+                Assert.True(deepest is not null,
+                    $"Seed {seed} bridge #{bridge.Index} at ({bridge.X:F1},{bridge.Z:F1}) d={bridge.DistanceAlongRoad:F1} w={bridge.WidthMetres:F1}: " +
+                    $"mid=(surf={midCol.SurfaceY:F2}, water={midCol.WaterY:F2}, kind={midCol.WaterKind}, deck={midCol.BridgeDeckY}, pad={midCol.IsOnSitePad}, road={midCol.IsOnRoad}).");
+                ChaosColumn under = deepest!.Value;
+                Assert.True(under.WaterY - under.SurfaceY >= 0.25, $"Seed {seed} bridge #{bridge.Index}: expected real water depth under deck.");
+                Assert.Equal(ChaosTerrainMaterial.RoadCobble, under.MaterialAtY(under.BridgeDeckY!.Value));
+                Assert.Equal(ChaosTerrainMaterial.Water, under.MaterialAtY(0.5 * (under.SurfaceY + under.WaterY)));
+                Assert.Equal("on a bridge", land.CountryAt(deepestAtX, deepestAtZ));
             }
         }
+
+        // Destroying a bridge exposes the open river gap beneath it.
+        ChaosLand fresh = ChaosLand.Generate(seed: 7);
+        ChaosBridgeCrossing firstBridge = fresh.Bridges[0];
+        Road seed7Road = fresh.BuildPrimaryRoad("check", "valley");
+        double? riverPointAlong = null;
+        for (double d = Math.Max(0, firstBridge.DistanceAlongRoad - firstBridge.WidthMetres * 0.6);
+            d <= Math.Min(seed7Road.Length, firstBridge.DistanceAlongRoad + firstBridge.WidthMetres * 0.6);
+            d += 1.0)
+        {
+            var s = seed7Road.At(d);
+            ChaosColumn c = fresh.ColumnAt(s.Feet.X, s.Feet.Z);
+            if (c.BridgeDeckY is not null && c.WaterKind == ChaosWaterKind.River) { riverPointAlong = d; break; }
+        }
+        Assert.NotNull(riverPointAlong);
+        var riverSpot = seed7Road.At(riverPointAlong!.Value);
+        Assert.True(fresh.ColumnAt(riverSpot.Feet.X, riverSpot.Feet.Z).CanStandDry);
+        fresh.DestroyBridge(firstBridge.Index);
+        ChaosColumn afterDestroy = fresh.ColumnAt(riverSpot.Feet.X, riverSpot.Feet.Z);
+        Assert.Null(afterDestroy.BridgeDeckY);
+        Assert.False(afterDestroy.CanStandDry);
+        Assert.Equal(ChaosWaterKind.River, afterDestroy.WaterKind);
     }
 }

@@ -539,16 +539,16 @@ internal sealed class ChaosVoxelRing : IDisposable
 
                 ref readonly ChaosColumn c00 = ref sampled[sz * sampleCount + sx];
                 double surfaceY;
-                if (stride == 1 || (c00.IsOnSitePad && !c00.IsOnRoad))
+                if (stride == 1 || (c00.IsOnSitePad && !c00.IsOnRoad) || c00.BridgeDeckY is not null)
                 {
-                    surfaceY = c00.SurfaceY;
+                    surfaceY = c00.StandY;
                 }
                 else
                 {
-                    double h00 = c00.SurfaceY;
-                    double h10 = sampled[sz * sampleCount + sx1].SurfaceY;
-                    double h01 = sampled[sz1 * sampleCount + sx].SurfaceY;
-                    double h11 = sampled[sz1 * sampleCount + sx1].SurfaceY;
+                    double h00 = c00.StandY;
+                    double h10 = sampled[sz * sampleCount + sx1].StandY;
+                    double h01 = sampled[sz1 * sampleCount + sx].StandY;
+                    double h11 = sampled[sz1 * sampleCount + sx1].StandY;
                     double hx0 = h00 + (h10 - h00) * fx;
                     double hx1 = h01 + (h11 - h01) * fx;
                     surfaceY = hx0 + (hx1 - hx0) * fz;
@@ -556,14 +556,14 @@ internal sealed class ChaosVoxelRing : IDisposable
 
                 int topY = TopVoxelIndex(surfaceY + spec.YBiasMetres, voxelSize);
                 // Real 3D engine.Ocean renders open sea waves at SeaLevel; keep voxel water only for inland rivers & lakes.
-                int waterY = (c00.IsUnderWater && c00.WaterKind != ChaosWaterKind.Sea)
+                int waterY = (c00.IsUnderWater && c00.BridgeDeckY is null && c00.WaterKind != ChaosWaterKind.Sea)
                     ? TopVoxelIndex(c00.WaterY + spec.YBiasMetres, voxelSize)
                     : int.MinValue;
 
                 int idx = row + lx;
                 topVoxels[idx] = topY;
                 waterVoxels[idx] = waterY;
-                topMat[idx] = (byte)c00.TopMaterial;
+                topMat[idx] = (byte)(c00.BridgeDeckY is not null ? ChaosTerrainMaterial.RoadCobble : c00.TopMaterial);
                 subMat[idx] = (byte)c00.SubsurfaceMaterial;
                 bedMat[idx] = (byte)c00.BedrockMaterial;
                 crustVoxels[idx] = Math.Max(1, (int)Math.Ceiling(Math.Max(voxelSize, 0.25) / voxelSize));
