@@ -1216,6 +1216,6 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             ("notice", values.String(activeNotice)),
             ("prompt", values.String(prompt)),
             ("saving", values.String(saves.Sign)),
-            ("controls", values.String("WASD move · E use · C crouch · F fly · V weather · M max/classic gfx · P post-FX · G grass · T trees · B blast · 1-8 sites/coast/cottage · 9 party · F5 save · F9 load · ` console"))));
+            ("controls", values.String("LMB strike/shoot · RMB aim · MMB second blow · Z/X weapon · R reload · O bayonet · WASD move · E use · C crouch · F fly · F5/F9 save/load · ` menu"))));
     }
 }

@@ -36,7 +36,7 @@ internal sealed class ChaosAtmosphere : IDisposable
     private static long thunderSignals;
 
     private static readonly Vector3 IndirectHalfExtents = new(20f, 10f, 20f);
-    private static readonly Vector3 SunDirectionToSky = Vector3.Normalize(new(0.68f, 0.34f, -0.65f));
+    private static readonly Vector3 SunDirectionToSky = Vector3.Normalize(new(-0.38f, 0.56f, 0.73f));
     private static readonly Vector3 ClearSunColor = new(1.00f, 0.80f, 0.54f);
     private static readonly Vector3 StormSunColor = new(0.62f, 0.68f, 0.78f);
     private static readonly Vector3 ClearSkyTone = new(0.46f, 0.62f, 0.80f);

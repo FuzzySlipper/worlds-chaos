@@ -43,7 +43,7 @@ export const mountProductUi: RustyApplicationUiMount = (root, context) => {
   controls.style.cssText = 'position:fixed;bottom:18px;left:28px;pointer-events:none;color:rgba(242,238,228,0.82);font:13px/1.35 system-ui;text-shadow:0 1px 3px #000';
 
   const reticle = document.createElement('div');
-  reticle.style.cssText = 'position:fixed;top:50%;left:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:rgba(242,238,228,0.8);box-shadow:0 0 3px #000;pointer-events:none';
+  reticle.style.cssText = 'position:fixed;top:50%;left:50%;width:6px;height:6px;margin:-4.5px 0 0 -4.5px;border-radius:50%;background:rgba(255,253,245,0.96);border:1.5px solid rgba(10,12,16,0.92);box-shadow:0 0 3px rgba(0,0,0,0.8);pointer-events:none';
 
   const prompt = document.createElement('div');
   prompt.style.cssText = 'position:fixed;top:calc(50% + 18px);left:50%;transform:translateX(-50%);pointer-events:none;color:#fff8e7;font:15px system-ui;text-shadow:0 1px 4px #000;white-space:nowrap';
