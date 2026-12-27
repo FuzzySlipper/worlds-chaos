@@ -389,8 +389,9 @@ internal sealed class ChaosAtmosphere : IDisposable
             }
             return [.. opened];
         }
-        catch
+        catch (Exception ex)
         {
+            Console.Error.WriteLine($"chaos: failed to open embedded thunder audio clip: {ex.Message}");
             foreach (AudioClip clip in opened) clip.Dispose();
             return [];
         }

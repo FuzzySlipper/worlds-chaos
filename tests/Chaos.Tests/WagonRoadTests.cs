@@ -322,13 +322,23 @@ public sealed class WagonRoadTests
                 Assert.Equal(ChaosMap.GrainRoadReturnName, world.Convoy.Way!.Road.Name);
                 Assert.Equal(Halt.Gate, world.Convoy.Way.Held?.Kind);
 
-                // Open the gate so the trapped empty wagon drives back to Northbank.
+                // Open the gate so the trapped empty wagon drives back to Northbank (~900 s),
+                // then immediately rolls out the late Day 1 convoy (~60 s later) instead of losing a whole day!
                 Assert.Null(world.UseThing(ChaosMap.WestGateLeverId));
                 Assert.False(world.Convoy.GateShut);
-                world.Rest(1200);
+                Assert.True(world.Grain.PendingDailyDispatch);
+
+                // Right when it reaches Northbank (~900 s), it is briefly home before loading.
+                world.Rest(920);
                 Assert.False(world.Convoy.Returning);
                 Assert.True(world.Convoy.IsWagonHome);
-                Assert.Null(world.Convoy.Way);
+
+                // 80 s later (past the 60 s loading delay), the delayed Day 1 convoy has rolled out!
+                world.Rest(80);
+                Assert.False(world.Grain.PendingDailyDispatch);
+                Assert.Equal(2, world.Grain.ConvoysDispatched);
+                Assert.NotNull(world.Convoy.Way);
+                Assert.Equal(ChaosMap.GrainRoadName, world.Convoy.Way!.Road.Name);
                 Assert.Empty(world.Warned);
             }
         });

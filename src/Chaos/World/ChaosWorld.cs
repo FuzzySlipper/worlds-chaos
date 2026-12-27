@@ -38,7 +38,8 @@ internal sealed record ChaosSave(
     ReportsSave? Reports = null,
     GrainEconomySave? Grain = null,
     bool ConvoyReturning = false,
-    bool WagonAtNorthbank = false);
+    bool WagonAtNorthbank = false,
+    PostsSave? PostsState = null);
 
 /// <summary>
 /// Owns the Chaos world simulation: single world clock, places, loaded ground pieces, residents,
@@ -83,7 +84,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     private bool crossing;
     private ulong step;
 
-    internal ChaosWorld(IEngineContext engine, PlayerTuning tuning, ChaosSave? saved = null, int loadsIn = 1, double pace = ClockPace, GateTimes gateTimes = default, BramSchedule bramSchedule = default, ChaosGrainTuning? grainTuning = null)
+    internal ChaosWorld(IEngineContext engine, PlayerTuning tuning, ChaosSave? saved = null, int loadsIn = 1, double pace = ClockPace, GateTimes gateTimes = default, BramSchedule bramSchedule = default, ChaosGrainTuning? grainTuning = null, ChaosPostTuning? postTuning = null)
     {
         this.pace = pace;
         crouchedSize = new(tuning.Radius, tuning.CrouchedHeight);
@@ -123,10 +124,26 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             return roof = Walk.Barriers.Stops(Reaching.Look, head, head + Vector3.UnitY * 8);
         });
 
-        People = new ChaosPeople(Ledger, Roster, ground, Player);
+        People = new ChaosPeople(
+            Ledger, Roster, ground, Player, pace,
+            isOnRoad: who => Convoy is not null && Convoy.IsOnConvoy(who),
+            onPostChanged: (post, _, nowHolder, at) =>
+            {
+                if (nowHolder is not ActorId holder) return;
+                if (post == ChaosPeople.NorthbankFactorPost)
+                {
+                    Reports?.OnFactorChanged(Ledger.OriginOf(holder).Name, at);
+                    Grain?.NotifyDispatchReady(at);
+                }
+                else if (post == ChaosPeople.ValleyCarterPost)
+                {
+                    Grain?.NotifyDispatchReady(at);
+                }
+            },
+            postTuning: postTuning);
         if (saved is not null)
         {
-            People.Posts.Restore(saved.Posts);
+            People.RestorePostsState(saved.Posts, saved.PostsState);
             People.RestorePatrols(Ledger, saved.Patrols);
         }
 
@@ -135,15 +152,22 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Uses = new Uses(Ledger, Roster, Walk.Barriers, this, Things, usablePeople) { Play = Play };
         Pointing = new Pointing(Uses, Player);
 
-        Reports = new ChaosReports(saved?.Reports, startClock, pace, bramSchedule, IsPersonAlive, (sacks, orderedAt) => Grain!.QueueReplacement(sacks, orderedAt));
+        Reports = new ChaosReports(
+            saved?.Reports,
+            startClock,
+            pace,
+            bramSchedule,
+            post => People.HolderOriginName(post),
+            (sacks, orderedAt) => Grain!.QueueReplacement(sacks, orderedAt));
         Convoy = new ChaosConvoy(
             Ledger, Roster, Atlas, ground, Walk, Things, Contents, goods, doorways, pace,
             saved?.Gate ?? gateTimes,
             note => LastNotice = note,
             () => Player,
             at => GroundAt(at) == Ground.Ready,
-            onUnloaded: (went, at, carterAlive) =>
-                Reports.OnUnloaded(Grain!.ActiveConvoyId, went, at, carterAlive),
+            getDispatchCrew: () => People.DispatchCrew(),
+            onUnloaded: (went, at, driverOrigin) =>
+                Reports.OnUnloaded(Grain!.ActiveConvoyId, went, at, driverOrigin),
             onReturnedHome: at => Grain!.NotifyWagonHome(at),
             onPlayerObservedWagon: (remaining, at) => Reports.PlayerObservedWagon(remaining, at));
 
@@ -152,20 +176,21 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             grainTuning,
             startClock,
             pace,
-            () => IsPersonAlive("bram"),
+            () => People.Posts.Holder(ChaosPeople.NorthbankFactorPost) is not null,
             () => Convoy.IsWagonHome,
             want => Convoy.ConsumeFromGranary(want),
             (convoyId, load, at, _) =>
             {
                 if (!Convoy.DispatchNext(load)) return false;
-                Reports.OnDispatched(convoyId, load, at);
+                Reports.OnDispatched(convoyId, load, at, Convoy.ActiveDriverOrigin);
                 return true;
             },
             note =>
             {
                 if (Atlas.Within(PlayerSpot.Place, ChaosMap.Redgate) || PlayerSpot.Place == ChaosMap.Granary)
                     LastNotice = note;
-            });
+            },
+            describePosts: () => People.DescribePosts());
 
         edges = new Edges(Atlas, Roster,
             new AsTheyEnter("announce arrival", edge =>
@@ -225,10 +250,15 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             new Due("west-gate-shut", () => Convoy.Gate.Shuts, _ => Convoy.ApplyScheduledShut()),
             new Due("west-gate-open", () => Convoy.Gate.Opens, _ => Convoy.ApplyScheduledOpen()),
             new Due("journeys", () => Convoy.Journeys.NextAt, Convoy.Journeys.SettleAt),
+            new Due("posts-review", () => People.NextReviewAt, People.ReviewAt),
             Reports.ReceiptLine,
             Reports.DecisionLine,
             Grain.Line,
-            new Every("noon", 24 * 3600, _ => Days++, 12 * 3600),
+            new Every("noon", 24 * 3600, at =>
+            {
+                Days++;
+                People.ReviewAt(at);
+            }, 12 * 3600),
             new AtAStop("everyone", _ =>
             {
                 Roster.Place();
@@ -403,7 +433,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Clock.Begin("resting", worldSeconds);
         Clock.Pass();
         Roster.Step(Clock.Now);
-        People.Posts.Review();
+        People.ReviewAt(Clock.Now);
         Convoy.OnClockStop();
     }
 
@@ -463,21 +493,12 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     }
 
     internal ChaosSave Save() =>
-        new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank);
+        new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState());
 
     internal string SaveJson() => JsonSerializer.Serialize(Save(), JsonOptions);
 
     internal static ChaosSave LoadJson(string json) =>
         JsonSerializer.Deserialize<ChaosSave>(json, JsonOptions) ?? throw new InvalidOperationException("Invalid Chaos save JSON.");
-
-    private bool IsPersonAlive(string originName) => originName switch
-    {
-        "bram" => Ledger.FateOf(People.Bram) == Fate.Alive,
-        "maren" => Ledger.FateOf(People.Maren) == Fate.Alive,
-        "mercer" => Ledger.FateOf(People.Mercer) == Fate.Alive,
-        "hale" => Ledger.FateOf(People.Hale) == Fate.Alive,
-        _ => true,
-    };
 
     private void OnPartLoaded(Part part)
     {
@@ -529,17 +550,17 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
         actor.Give(new OneUse(new(ChaosPeople.SpeakVerb, $"Speak with {ChaosPeople.DisplayName(origin.Name)}"), _ =>
         {
-            if (origin.Name == "bram")
+            if (People.HolderOriginName(ChaosPeople.NorthbankFactorPost) == origin.Name)
             {
-                LastNotice = Reports.SpeakAsBram(Clock.Now);
+                LastNotice = Reports.SpeakAsFactor(origin.Name, Clock.Now);
                 return null;
             }
-            if (origin.Name == "maren")
+            if (People.HolderOriginName(ChaosPeople.RedgateStorekeeperPost) == origin.Name)
             {
-                LastNotice = Reports.SpeakAsMaren(Clock.Now, Grain.Status, Convoy.InGranary);
+                LastNotice = Reports.SpeakAsStorekeeper(origin.Name, Clock.Now, Grain.Status, Convoy.InGranary);
                 return null;
             }
-            if (origin.Name == "carter")
+            if (Convoy.ActiveDriverOrigin == origin.Name)
                 Reports.PlayerObservedWagon(Convoy.OnWagon, Clock.Now);
 
             LastNotice = People.SpeakLine(origin.Name, Days, Clock.Now % (24 * 3600), Convoy.OnWagon);
@@ -574,7 +595,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     public Spot? Directed(ActorId who, string director, double moment) => Convoy.Journeys.Where(who, moment);
 
     public Spot? Room(ActorId who, in Spot near, BodySize body) =>
-        who == Convoy.Carter || who == Convoy.Escort
+        Convoy.IsOnConvoy(who)
             ? Convoy.RoomForConvoyMember(who, near, body, (w, n, b) => spots.Near(w, n, b))
             : spots.Near(who, near, body);
 
@@ -614,7 +635,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     public bool Protects(ActorId who, ActorOrigin origin) => origin.Name == "player";
     public Fate WithoutHealth(ActorId who, Actor actor, Fate was, in Blow blow) => Fate.Dead;
     public void Hurt(ActorId who, Actor actor, in Blow blow, double lost) { }
-    public void FateChanged(in FateChange change, Actor actor) { }
+    public void FateChanged(in FateChange change, Actor actor) => People.OnActorFateChanged(change.Who, Clock.Now);
 
     public void Dispose() => boxes.Dispose();
 

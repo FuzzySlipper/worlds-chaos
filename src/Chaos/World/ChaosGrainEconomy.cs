@@ -44,12 +44,15 @@ internal sealed record GrainEconomySave(
     ulong TotalShortageSacks,
     int ShortageDays,
     int ConsecutiveShortageDays,
-    RedgateRationStatus Status);
+    RedgateRationStatus Status,
+    bool PendingDailyDispatch = false,
+    double? NextLateDispatchAt = null);
 
 /// <summary>
 /// Owns Northbank grain production, Redgate daily grain consumption/shortage/starvation, daily scheduled
-/// convoy dispatches, and queued replacement wagons from Factor Bram's orders — driven by a single
-/// <see cref="Due"/> line on the world clock so a full week plays out identically watched, away, or slept through.
+/// convoy dispatches (rolling out late as soon as the wagon is home rather than losing a full day), and queued
+/// replacement wagons from the Northbank factor's orders — driven by a single <see cref="Due"/> line on the world clock
+/// so a full week plays out identically watched, away, or slept through.
 /// </summary>
 internal sealed class ChaosGrainEconomy
 {
@@ -57,11 +60,12 @@ internal sealed class ChaosGrainEconomy
 
     private readonly ChaosGrainTuning tuning;
     private readonly double pace;
-    private readonly Func<bool> isBramAlive;
+    private readonly Func<bool> hasFactor;
     private readonly Func<bool> isWagonHome;
     private readonly Func<ulong, ulong> consumeRedgateGranary;
     private readonly Func<int, ulong, double, bool, bool> dispatchConvoy;
     private readonly Action<string> notify;
+    private readonly Func<string>? describePosts;
 
     private ulong northbankStock;
     private double nextProductionAt;
@@ -69,6 +73,8 @@ internal sealed class ChaosGrainEconomy
     private double nextConsumptionAt;
     private double? nextReplacementAt;
     private ulong pendingReplacementSacks;
+    private bool pendingDailyDispatch;
+    private double? nextLateDispatchAt;
     private int nextConvoyId;
     private int activeConvoyId;
     private int convoysDispatched;
@@ -85,19 +91,21 @@ internal sealed class ChaosGrainEconomy
         ChaosGrainTuning? tuning,
         double startClock,
         double pace,
-        Func<bool> isBramAlive,
+        Func<bool> hasFactor,
         Func<bool> isWagonHome,
         Func<ulong, ulong> consumeRedgateGranary,
         Func<int, ulong, double, bool, bool> dispatchConvoy,
-        Action<string> notify)
+        Action<string> notify,
+        Func<string>? describePosts = null)
     {
         this.tuning = tuning ?? new ChaosGrainTuning();
         this.pace = pace;
-        this.isBramAlive = isBramAlive;
+        this.hasFactor = hasFactor;
         this.isWagonHome = isWagonHome;
         this.consumeRedgateGranary = consumeRedgateGranary;
         this.dispatchConvoy = dispatchConvoy;
         this.notify = notify;
+        this.describePosts = describePosts;
 
         if (saved is not null)
         {
@@ -107,6 +115,8 @@ internal sealed class ChaosGrainEconomy
             nextConsumptionAt = saved.NextConsumptionAt;
             nextReplacementAt = saved.NextReplacementAt;
             pendingReplacementSacks = saved.PendingReplacementSacks;
+            pendingDailyDispatch = saved.PendingDailyDispatch;
+            nextLateDispatchAt = saved.NextLateDispatchAt;
             nextConvoyId = saved.NextConvoyId;
             activeConvoyId = saved.ActiveConvoyId;
             convoysDispatched = saved.ConvoysDispatched;
@@ -136,6 +146,7 @@ internal sealed class ChaosGrainEconomy
     internal int ConvoysDispatched => convoysDispatched;
     internal int ReplacementsDispatched => replacementsDispatched;
     internal ulong PendingReplacementSacks => pendingReplacementSacks;
+    internal bool PendingDailyDispatch => pendingDailyDispatch;
     internal ulong TotalProduced => totalProduced;
     internal ulong TotalConsumed => totalConsumed;
     internal ulong TotalShortageSacks => totalShortageSacks;
@@ -166,17 +177,20 @@ internal sealed class ChaosGrainEconomy
         nextReplacementAt = nextReplacementAt is double existing ? Math.Min(existing, due) : due;
     }
 
-    /// <summary>Notifies the economy that the empty grain wagon has returned to Northbank depot so any waiting replacement can roll out.</summary>
-    internal void NotifyWagonHome(double at)
-    {
-        if (pendingReplacementSacks > 0 && nextReplacementAt is null)
-            nextReplacementAt = at + tuning.ReplacementDelaySeconds * pace;
-    }
+    /// <summary>Notifies the economy that the empty grain wagon has returned to Northbank depot so any waiting replacement or late daily convoy can roll out.</summary>
+    internal void NotifyWagonHome(double at) => ScheduleWaitingDispatch(at);
 
-    internal string Summary(ulong redgateGranary) => string.Format(
-        CultureInfo.InvariantCulture,
-        "Northbank: {0}/{1} grain · Redgate Granary: {2} ({3}, shortage days={4}, missed={5}) · Convoys: {6} ({7} replacement)",
-        northbankStock, tuning.NorthbankCapacity, redgateGranary, status, shortageDays, totalShortageSacks, convoysDispatched, replacementsDispatched);
+    /// <summary>Notifies the economy that Northbank's factor or driver seat has been filled so any waiting dispatch can roll out.</summary>
+    internal void NotifyDispatchReady(double at) => ScheduleWaitingDispatch(at);
+
+    internal string Summary(ulong redgateGranary)
+    {
+        string headline = string.Format(
+            CultureInfo.InvariantCulture,
+            "Northbank: {0}/{1} grain · Redgate Granary: {2} ({3}, shortage days={4}, missed={5}) · Convoys: {6} ({7} replacement)",
+            northbankStock, tuning.NorthbankCapacity, redgateGranary, status, shortageDays, totalShortageSacks, convoysDispatched, replacementsDispatched);
+        return describePosts is null ? headline : $"{headline}\n{describePosts()}";
+    }
 
     internal GrainEconomySave Save() => new(
         northbankStock,
@@ -194,12 +208,25 @@ internal sealed class ChaosGrainEconomy
         totalShortageSacks,
         shortageDays,
         consecutiveShortageDays,
-        status);
+        status,
+        pendingDailyDispatch,
+        nextLateDispatchAt);
+
+    private void ScheduleWaitingDispatch(double at)
+    {
+        if (!hasFactor() || !isWagonHome() || northbankStock == 0) return;
+        double due = at + tuning.ReplacementDelaySeconds * pace;
+        if (pendingReplacementSacks > 0 && nextReplacementAt is null)
+            nextReplacementAt = due;
+        else if (pendingDailyDispatch && nextLateDispatchAt is null)
+            nextLateDispatchAt = due;
+    }
 
     private double? EarliestDue()
     {
         double earliest = Math.Min(nextProductionAt, Math.Min(nextDispatchAt, nextConsumptionAt));
         if (nextReplacementAt is double rep && rep < earliest) earliest = rep;
+        if (nextLateDispatchAt is double late && late < earliest) earliest = late;
         return earliest;
     }
 
@@ -207,7 +234,7 @@ internal sealed class ChaosGrainEconomy
     {
         const double eps = 1e-6;
 
-        // Deterministic order on exact ties: morning production -> evening consumption -> replacement -> daily dispatch.
+        // Deterministic order on exact ties: morning production -> evening consumption -> replacement -> late daily -> daily dispatch.
         if (at + eps >= nextProductionAt)
         {
             ulong room = northbankStock < tuning.NorthbankCapacity ? tuning.NorthbankCapacity - northbankStock : 0;
@@ -215,8 +242,7 @@ internal sealed class ChaosGrainEconomy
             northbankStock += added;
             totalProduced += added;
             nextProductionAt += DaySeconds;
-            if (pendingReplacementSacks > 0 && nextReplacementAt is null && northbankStock > 0 && isWagonHome())
-                nextReplacementAt = at + tuning.ReplacementDelaySeconds * pace;
+            ScheduleWaitingDispatch(at);
         }
 
         if (at + eps >= nextConsumptionAt)
@@ -245,7 +271,7 @@ internal sealed class ChaosGrainEconomy
         if (nextReplacementAt is double repAt && at + eps >= repAt)
         {
             nextReplacementAt = null;
-            if (pendingReplacementSacks > 0 && isBramAlive() && isWagonHome())
+            if (pendingReplacementSacks > 0 && hasFactor() && isWagonHome())
             {
                 ulong load = Math.Min(pendingReplacementSacks, northbankStock);
                 if (load > 0)
@@ -264,10 +290,10 @@ internal sealed class ChaosGrainEconomy
             }
         }
 
-        if (at + eps >= nextDispatchAt)
+        if (nextLateDispatchAt is double lateAt && at + eps >= lateAt)
         {
-            nextDispatchAt += DaySeconds;
-            if (isBramAlive() && isWagonHome() && northbankStock > 0)
+            nextLateDispatchAt = null;
+            if (pendingDailyDispatch && hasFactor() && isWagonHome() && northbankStock > 0)
             {
                 ulong load = Math.Min(tuning.ScheduledWagonLoad, northbankStock);
                 int id = nextConvoyId;
@@ -276,8 +302,35 @@ internal sealed class ChaosGrainEconomy
                     nextConvoyId++;
                     activeConvoyId = id;
                     northbankStock -= load;
+                    pendingDailyDispatch = false;
                     convoysDispatched++;
                 }
+            }
+        }
+
+        if (at + eps >= nextDispatchAt)
+        {
+            nextDispatchAt += DaySeconds;
+            if (hasFactor() && isWagonHome() && northbankStock > 0)
+            {
+                ulong load = Math.Min(tuning.ScheduledWagonLoad, northbankStock);
+                int id = nextConvoyId;
+                if (dispatchConvoy(id, load, at, false))
+                {
+                    nextConvoyId++;
+                    activeConvoyId = id;
+                    northbankStock -= load;
+                    pendingDailyDispatch = false;
+                    convoysDispatched++;
+                }
+                else
+                {
+                    pendingDailyDispatch = true;
+                }
+            }
+            else
+            {
+                pendingDailyDispatch = true;
             }
         }
     }

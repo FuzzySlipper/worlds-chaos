@@ -63,7 +63,8 @@ internal sealed class ChaosConvoy : IJourneyRules
     private readonly Action<string> notify;
     private readonly Func<ActorId> playerId;
     private readonly Func<Spot, bool> isGroundReady;
-    private readonly Action<ulong, double, bool>? onUnloaded;
+    private readonly Func<IReadOnlyList<ActorId>>? getDispatchCrew;
+    private readonly Action<ulong, double, string?>? onUnloaded;
     private readonly Action<double>? onReturnedHome;
     private readonly Action<ulong, double>? onPlayerObservedWagon;
     private GateTimes gate;
@@ -91,12 +92,13 @@ internal sealed class ChaosConvoy : IJourneyRules
         Action<string> notify,
         Func<ActorId> playerId,
         Func<Spot, bool> isGroundReady,
-        Action<ulong, double, bool>? onUnloaded = null,
+        Func<IReadOnlyList<ActorId>>? getDispatchCrew = null,
+        Action<ulong, double, string?>? onUnloaded = null,
         Action<double>? onReturnedHome = null,
         Action<ulong, double>? onPlayerObservedWagon = null)
     {
-        (this.ledger, this.roster, this.atlas, this.ground, this.walk, this.things, this.contents, this.goods, this.doorways, this.pace, this.gate, this.notify, this.playerId, this.isGroundReady, this.onUnloaded, this.onReturnedHome, this.onPlayerObservedWagon) =
-            (ledger, roster, atlas, ground, walk, things, contents, goods, doorways, pace, gate, notify, playerId, isGroundReady, onUnloaded, onReturnedHome, onPlayerObservedWagon);
+        (this.ledger, this.roster, this.atlas, this.ground, this.walk, this.things, this.contents, this.goods, this.doorways, this.pace, this.gate, this.notify, this.playerId, this.isGroundReady, this.getDispatchCrew, this.onUnloaded, this.onReturnedHome, this.onPlayerObservedWagon) =
+            (ledger, roster, atlas, ground, walk, things, contents, goods, doorways, pace, gate, notify, playerId, isGroundReady, getDispatchCrew, onUnloaded, onReturnedHome, onPlayerObservedWagon);
         Carter = ledger.Know(CarterOrigin);
         Escort = ledger.Know(EscortOrigin);
         Journeys = new Journeys(ledger, roster, this);
@@ -106,6 +108,8 @@ internal sealed class ChaosConvoy : IJourneyRules
     internal ActorId Carter { get; }
     internal ActorId Escort { get; }
     internal Journey? Way => Journeys.TryGet(ChaosMap.GrainWagonId, out Journey? one) ? one : null;
+    internal bool IsOnConvoy(ActorId who) => Way is Journey one && IndexOf(one, who) >= 0;
+    internal string? ActiveDriverOrigin => Way is { People.Count: > 0 } one ? ledger.OriginOf(one.People[0]).Name : null;
     internal GateTimes Gate => gate;
     internal bool GateShut => gate.Shut;
     internal bool Delivered => delivered;
@@ -152,14 +156,14 @@ internal sealed class ChaosConvoy : IJourneyRules
     }
 
     /// <summary>
-    /// Dispatches a new convoy (daily scheduled load or Bram's replacement wagon) from Northbank only when the
-    /// wagon has actually returned home to Northbank depot and surviving crew can drive it.
+    /// Dispatches a new convoy (daily scheduled load or replacement wagon) from Northbank only when the
+    /// wagon has actually returned home to Northbank depot and a post holder can drive it.
     /// </summary>
     internal bool DispatchNext(ulong load)
     {
         if (load == 0 || !IsWagonHome) return false;
 
-        List<ActorId> crew = SurvivingCrew();
+        IReadOnlyList<ActorId> crew = ResolveDispatchCrew();
         if (crew.Count == 0) return false;
 
         delivered = false;
@@ -474,12 +478,17 @@ internal sealed class ChaosConvoy : IJourneyRules
         if (went > 0) contents.Change(ChaosMap.GrainWagonId, (edit, its) => edit.Use(its, ChaosGoods.Grain.Id, went));
         carried = has - went;
         contents.Change(ChaosMap.GranaryBinId, (_, its) => inGranary = goods.Count(its, ChaosGoods.Grain));
-        onUnloaded?.Invoke(went, moment, ledger.FateOf(Carter) == Fate.Alive);
+        string? driverOrigin = journey.People.Count > 0 && ledger.FateOf(journey.People[0]) == Fate.Alive
+            ? ledger.OriginOf(journey.People[0]).Name
+            : null;
+        onUnloaded?.Invoke(went, moment, driverOrigin);
         if (nearPlayer)
             notify($"The grain convoy arrives at Redgate Granary and delivers {went} of {has} sacks.");
 
-        // Drive the unloaded wagon back to Northbank on the reversed road so it never teleports home.
-        List<ActorId> crew = SurvivingCrew();
+        // Drive the unloaded wagon back to Northbank with the crew physically at Redgate so it never teleports home.
+        List<ActorId> crew = [];
+        foreach (ActorId who in journey.People)
+            if (ledger.FateOf(who) == Fate.Alive && !crew.Contains(who)) crew.Add(who);
         if (crew.Count > 0)
         {
             returning = true;
@@ -501,8 +510,15 @@ internal sealed class ChaosConvoy : IJourneyRules
             : $"The grain wagon stops on the road with {carried} sacks and nobody left to drive it.");
     }
 
-    private List<ActorId> SurvivingCrew()
+    private IReadOnlyList<ActorId> ResolveDispatchCrew()
     {
+        if (getDispatchCrew is not null)
+        {
+            List<ActorId> chosen = [];
+            foreach (ActorId who in getDispatchCrew())
+                if (ledger.FateOf(who) == Fate.Alive && !chosen.Contains(who)) chosen.Add(who);
+            return chosen;
+        }
         List<ActorId> crew = [];
         if (ledger.FateOf(Carter) == Fate.Alive) crew.Add(Carter);
         if (ledger.FateOf(Escort) == Fate.Alive) crew.Add(Escort);

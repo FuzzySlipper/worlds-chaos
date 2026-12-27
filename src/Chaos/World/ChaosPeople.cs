@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Numerics;
 using Chaos.Saving;
 using Rusty.Engine;
@@ -9,12 +10,39 @@ using RustyWorlds.Walking;
 namespace Chaos.World;
 
 /// <summary>
-/// Residents of Redgate, the Watchhouse, and Northbank: their stable identities, posts, patrol routes,
-/// dialogue lines, and box-figure rendering.
+/// Central role/seat succession tuning for Northbank and Redgate. Keeps post priority (food before watch),
+/// handover delay, and preferred deputies in one place alongside <see cref="ChaosGrainTuning"/>.
+/// </summary>
+internal sealed record ChaosPostTuning(
+    double HandoverDelaySeconds = 2 * 3600);
+
+/// <summary>Serializable vacancy timers and human-readable assignment reasons for <see cref="ChaosPeople"/>.</summary>
+internal sealed record PostsSave(
+    IReadOnlyDictionary<string, double> VacantSince,
+    IReadOnlyDictionary<string, string> Reasons,
+    IReadOnlyList<string>? Exhausted = null);
+
+/// <summary>
+/// Residents of Redgate, the Watchhouse, and Northbank: their stable identities, posts/roles with
+/// principled succession criteria, patrol routes, dialogue lines, and box-figure rendering.
 /// </summary>
 internal sealed class ChaosPeople : IPostRules
 {
+    // Founded in strict priority order: food/supply before watch so Posts.Review fills vital posts first.
+    internal const string NorthbankFactorPost = "northbank.factor";
+    internal const string RedgateStorekeeperPost = "redgate.storekeeper";
+    internal const string ValleyCarterPost = "valley.carter";
+    internal const string ValleyEscortPost = "valley.escort";
     internal const string RedgateWatchPost = "redgate.watch";
+
+    internal static readonly string[] PostPriority =
+    [
+        NorthbankFactorPost,
+        RedgateStorekeeperPost,
+        ValleyCarterPost,
+        ValleyEscortPost,
+        RedgateWatchPost,
+    ];
 
     internal static readonly BodySize PersonSize = new(.3f, 1.8f);
     internal static readonly Verb SpeakVerb = new("speak", "Speaks with them.");
@@ -23,7 +51,8 @@ internal sealed class ChaosPeople : IPostRules
         MercerOrigin = ActorOrigin.Seeded(ChaosMap.Redgate, "mercer"),
         MarenOrigin = ActorOrigin.Seeded(ChaosMap.Granary, "maren"),
         HaleOrigin = ActorOrigin.Seeded(ChaosMap.Watchhouse, "hale"),
-        BramOrigin = ActorOrigin.Seeded(ChaosMap.Northbank, "bram");
+        BramOrigin = ActorOrigin.Seeded(ChaosMap.Northbank, "bram"),
+        OsricOrigin = ActorOrigin.Seeded(ChaosMap.Northbank, "osric");
 
     internal static readonly Placing[] RedgateLiving =
     [
@@ -39,29 +68,93 @@ internal sealed class ChaosPeople : IPostRules
     internal static readonly Placing[] NorthbankLiving =
     [
         new(BramOrigin, new(ChaosMap.Northbank, new(-3, 0, 2), MathF.PI), ChaosMap.Northbank),
+        new(OsricOrigin, new(ChaosMap.Northbank, new(2.5f, 0, -4), MathF.PI / 2), ChaosMap.Northbank),
+    ];
+
+    private sealed record PostSpec(
+        string Id,
+        string Title,
+        ActorOrigin Usual,
+        string Settlement,
+        Vector3 WorkplaceValley,
+        bool Travelling,
+        string[] Deputies);
+
+    private static readonly PostSpec[] Specs =
+    [
+        new(NorthbankFactorPost, "Northbank factor", BramOrigin, ChaosMap.Northbank, ChaosMap.NorthbankOrigin, Travelling: false, Deputies: ["osric"]),
+        new(RedgateStorekeeperPost, "Redgate storekeeper", MarenOrigin, ChaosMap.Redgate, new(10.5f, 0, -4), Travelling: false, Deputies: ["hale", "mercer"]),
+        new(ValleyCarterPost, "wagon driver", ChaosConvoy.CarterOrigin, ChaosMap.Northbank, ChaosMap.NorthbankOrigin, Travelling: true, Deputies: ["osric", "escort-1"]),
+        new(ValleyEscortPost, "wagon escort", ChaosConvoy.EscortOrigin, ChaosMap.Northbank, ChaosMap.NorthbankOrigin, Travelling: true, Deputies: ["osric"]),
+        new(RedgateWatchPost, "Redgate watch", MercerOrigin, ChaosMap.Redgate, new(-12, 0, 5.5f), Travelling: false, Deputies: ["hale", "maren"]),
+    ];
+
+    private static readonly Dictionary<string, PostSpec> SpecById = Specs.ToDictionary(s => s.Id, StringComparer.Ordinal);
+
+    // Deterministic tie-break order across the full resident pool.
+    private static readonly ActorOrigin[] CandidatePool =
+    [
+        BramOrigin,
+        OsricOrigin,
+        MarenOrigin,
+        HaleOrigin,
+        MercerOrigin,
+        ChaosConvoy.CarterOrigin,
+        ChaosConvoy.EscortOrigin,
     ];
 
     private static readonly Color
         CrownBlue = new(.20f, .28f, .48f, 1),
         GuildGreen = new(.22f, .42f, .28f, 1),
+        GuildTan = new(.48f, .42f, .28f, 1),
         WatchSlate = new(.28f, .31f, .36f, 1),
         MillerOchre = new(.68f, .54f, .32f, 1),
         Skin = new(.82f, .65f, .50f, 1),
         Brass = new(.78f, .64f, .26f, 1);
 
+    private readonly Ledger ledger;
     private readonly Roster roster;
     private readonly ChaosGround ground;
+    private readonly ChaosPostTuning tuning;
+    private readonly double pace;
+    private readonly Func<ActorId, bool> isOnRoad;
+    private readonly Action<string, ActorId?, ActorId?, double>? onPostChanged;
     private readonly Patrol[] patrols;
+    private readonly Dictionary<string, ActorOrigin> assigned = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, double> vacantSince = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> reasons = new(StringComparer.Ordinal);
+    private readonly HashSet<string> exhausted = new(StringComparer.Ordinal);
+    private double reviewNow;
 
-    internal ChaosPeople(Ledger ledger, Roster roster, ChaosGround ground, ActorId player)
+    internal ChaosPeople(
+        Ledger ledger,
+        Roster roster,
+        ChaosGround ground,
+        ActorId player,
+        double pace,
+        Func<ActorId, bool> isOnRoad,
+        Action<string, ActorId?, ActorId?, double>? onPostChanged = null,
+        ChaosPostTuning? postTuning = null)
     {
-        (this.roster, this.ground, Player) = (roster, ground, player);
+        (this.ledger, this.roster, this.ground, Player, this.pace, this.isOnRoad, this.onPostChanged) =
+            (ledger, roster, ground, player, pace, isOnRoad, onPostChanged);
+        tuning = postTuning ?? new ChaosPostTuning();
+
         Mercer = ledger.Know(MercerOrigin);
         Maren = ledger.Know(MarenOrigin);
         Hale = ledger.Know(HaleOrigin);
         Bram = ledger.Know(BramOrigin);
+        Osric = ledger.Know(OsricOrigin);
+        Carter = ledger.Know(ChaosConvoy.CarterOrigin);
+        Escort = ledger.Know(ChaosConvoy.EscortOrigin);
+
         Posts = new Posts(ledger, this);
-        Posts.Found(RedgateWatchPost, MercerOrigin);
+        foreach (PostSpec spec in Specs)
+        {
+            Posts.Found(spec.Id, spec.Usual);
+            assigned[spec.Id] = spec.Usual;
+            reasons[spec.Id] = $"{DisplayName(spec.Usual.Name)} holds {spec.Title} (usual holder)";
+        }
 
         patrols =
         [
@@ -79,7 +172,116 @@ internal sealed class ChaosPeople : IPostRules
     internal ActorId Maren { get; }
     internal ActorId Hale { get; }
     internal ActorId Bram { get; }
+    internal ActorId Osric { get; }
+    internal ActorId Carter { get; }
+    internal ActorId Escort { get; }
     internal Posts Posts { get; }
+    internal ChaosPostTuning PostTuning => tuning;
+
+    /// <summary>Earliest world-clock moment when a vacant post's handover gap finishes, or null if none are pending.</summary>
+    internal double? NextReviewAt
+    {
+        get
+        {
+            double delay = tuning.HandoverDelaySeconds * pace;
+            double? earliest = null;
+            foreach ((string post, double since) in vacantSince)
+            {
+                if (exhausted.Contains(post)) continue;
+                double due = since + delay;
+                if (earliest is null || due < earliest.Value) earliest = due;
+            }
+            return earliest;
+        }
+    }
+
+    /// <summary>Returns the origin name of whoever currently fills <paramref name="post"/>, or null when vacant.</summary>
+    internal string? HolderOriginName(string post) =>
+        Posts.Holder(post) is ActorId who ? ledger.OriginOf(who).Name : null;
+
+    /// <summary>Returns the driver and optional escort (deduplicated) currently holding the convoy posts.</summary>
+    internal IReadOnlyList<ActorId> DispatchCrew()
+    {
+        List<ActorId> crew = [];
+        if (Posts.Holder(ValleyCarterPost) is ActorId driver) crew.Add(driver);
+        if (Posts.Holder(ValleyEscortPost) is ActorId escort && !crew.Contains(escort)) crew.Add(escort);
+        return crew;
+    }
+
+    /// <summary>Reviews all posts at <paramref name="now"/> on the single world clock.</summary>
+    internal void ReviewAt(double now)
+    {
+        reviewNow = now;
+        Posts.Review();
+        // Clear stale vacancy timers if a post's usual holder became able to fill it again.
+        foreach (PostSpec spec in Specs)
+        {
+            if (Posts.Holder(spec.Id) is ActorId holder)
+            {
+                vacantSince.Remove(spec.Id);
+                exhausted.Remove(spec.Id);
+                assigned[spec.Id] = ledger.OriginOf(holder);
+            }
+        }
+    }
+
+    /// <summary>Notifies post succession immediately when any actor's fate changes (e.g., death).</summary>
+    internal void OnActorFateChanged(ActorId who, double now)
+    {
+        exhausted.Clear();
+        ReviewAt(now);
+    }
+
+    /// <summary>Human-readable summary of all posts and why each holder sits in their seat (shown in <c>chaos.grain</c>).</summary>
+    internal string DescribePosts()
+    {
+        List<string> lines = [];
+        foreach (PostSpec spec in Specs)
+        {
+            if (Posts.Holder(spec.Id) is ActorId holder)
+            {
+                string reason = reasons.TryGetValue(spec.Id, out string? why)
+                    ? why
+                    : $"{DisplayName(ledger.OriginOf(holder).Name)} holds {spec.Title}";
+                lines.Add($"  {spec.Title}: {reason}");
+            }
+            else if (vacantSince.TryGetValue(spec.Id, out double since))
+            {
+                string detail = exhausted.Contains(spec.Id)
+                    ? "vacant (no eligible replacement)"
+                    : $"vacant since {ChaosKnowingRules.FormatClock(since)} (handover due {ChaosKnowingRules.FormatClock(since + tuning.HandoverDelaySeconds * pace)})";
+                lines.Add($"  {spec.Title}: {detail}");
+            }
+            else
+            {
+                lines.Add($"  {spec.Title}: vacant");
+            }
+        }
+        return "Posts:\n" + string.Join("\n", lines);
+    }
+
+    internal PostsSave SavePostsState() => new(
+        new Dictionary<string, double>(vacantSince, StringComparer.Ordinal),
+        new Dictionary<string, string>(reasons, StringComparer.Ordinal),
+        [.. exhausted]);
+
+    internal void RestorePostsState(IReadOnlyList<PostEntry> entries, PostsSave? state)
+    {
+        Posts.Restore(entries);
+        assigned.Clear();
+        foreach (PostSpec spec in Specs) assigned[spec.Id] = spec.Usual;
+        foreach (PostEntry entry in entries) assigned[entry.Post] = entry.StandIn;
+
+        vacantSince.Clear();
+        exhausted.Clear();
+        if (state is not null)
+        {
+            foreach ((string post, double since) in state.VacantSince) vacantSince[post] = since;
+            foreach ((string post, string why) in state.Reasons) reasons[post] = why;
+            if (state.Exhausted is not null)
+                foreach (string post in state.Exhausted) exhausted.Add(post);
+        }
+    }
 
     internal static Placing[] LivingFor(Part part) =>
         part == ChaosMap.RedgatePart ? RedgateLiving
@@ -92,6 +294,7 @@ internal sealed class ChaosPeople : IPostRules
         "maren" => "Maren",
         "hale" => "Corporal Hale",
         "bram" => "Factor Bram",
+        "osric" => "Osric",
         "carter" => "Tomas the Carter",
         "escort-1" => "Guild Escort",
         _ => originName,
@@ -100,7 +303,7 @@ internal sealed class ChaosPeople : IPostRules
     internal static string SideOf(string originName) => originName switch
     {
         "player" => "traveller",
-        "bram" or "carter" or "escort-1" => "guild",
+        "bram" or "osric" or "carter" or "escort-1" => "guild",
         _ => "crown",
     };
 
@@ -111,6 +314,7 @@ internal sealed class ChaosPeople : IPostRules
         {
             "mercer" => $"Captain Mercer: \"Quiet {watch} at the west gate (day {days}). Keep clear of the wall if the garrison drills.\"",
             "hale" => $"Corporal Hale: \"Dispatches from the valley go on the desk. Captain Mercer holds the outer gate.\"",
+            "osric" => $"Osric: \"Tallying sacks in Northbank yard (day {days}). If the depot needs a hand or a driver, I'm here.\"",
             "carter" => $"Tomas the Carter: \"Hauling {wagonGrain} sacks of Northbank grain to Redgate Granary. Mind the wheels.\"",
             "escort-1" => $"Guild Escort: \"Hired to see this wagon safely through Redgate's West Gate.\"",
             _ => $"{DisplayName(originName)} nods.",
@@ -123,6 +327,7 @@ internal sealed class ChaosPeople : IPostRules
         foreach (Patrol patrol in patrols)
         {
             if (roster.PresenceOf(patrol.Who) != Presence.Awake) continue;
+            if (roster.StandingOf(patrol.Who).Fate != Fate.Alive) continue;
             Walker walker = roster.WalkerOf(patrol.Who);
 
             // Pause and face the player when they come within conversation range.
@@ -161,12 +366,18 @@ internal sealed class ChaosPeople : IPostRules
         DrawPerson(Maren, MillerOchre, MillerOchre);
         DrawPerson(Hale, WatchSlate, Brass);
         DrawPerson(Bram, GuildGreen, GuildGreen);
+        DrawPerson(Osric, GuildTan, Brass);
         id = next;
 
         void DrawPerson(ActorId who, Color coat, Color trim)
         {
             if (roster.PresenceOf(who) == Presence.Away) return;
             Standing s = roster.StandingOf(who);
+            if (s.Fate != Fate.Alive)
+            {
+                boxes.Draw(next++, new Box(s.Feet + Vector3.UnitY * .15f, new(.50f, .30f, 1.6f), WatchSlate), s.Yaw);
+                return;
+            }
             Vector3 forward = Facing.Forward(s.Yaw);
             // Torso / coat.
             boxes.Draw(next++, new Box(s.Feet + new Vector3(0, .72f, 0), new(.50f, 1.44f, .34f), coat), s.Yaw);
@@ -177,7 +388,173 @@ internal sealed class ChaosPeople : IPostRules
         }
     }
 
-    public ActorOrigin? StandIn(string post, ActorId missing) => post == RedgateWatchPost ? HaleOrigin : null;
+    // IPostRules — never calls Posts.Holder from Fills (avoids cross-post cycles).
+
+    public bool Fills(string post, ActorId who, bool usually)
+    {
+        if (ledger.FateOf(who) != Fate.Alive) return false;
+        if (!SpecById.TryGetValue(post, out PostSpec? spec)) return usually;
+        // Travelling posts (driver, escort) are filled while on the road as well as at Northbank;
+        // stationary town posts cannot be tended by someone out on the road driving a wagon at the same hour.
+        return spec.Travelling || !isOnRoad(who);
+    }
+
+    public ActorOrigin? StandIn(string post, ActorId missing)
+    {
+        if (!SpecById.TryGetValue(post, out PostSpec? spec)) return null;
+        double delay = tuning.HandoverDelaySeconds * pace;
+
+        if (!vacantSince.TryGetValue(post, out double since))
+        {
+            since = reviewNow;
+            vacantSince[post] = since;
+            reasons[post] = $"vacant since {ChaosKnowingRules.FormatClock(since)}";
+        }
+
+        if (delay > 0 && reviewNow + 1e-6 < since + delay)
+            return null;
+
+        (ActorOrigin Origin, string Reason)? best = ChooseSuccessor(spec, missing);
+        if (best is null)
+        {
+            exhausted.Add(post);
+            reasons[post] = "vacant (no eligible replacement)";
+            return null;
+        }
+
+        reasons[post] = best.Value.Reason;
+        return best.Value.Origin;
+    }
+
+    public void Changed(string post, ActorId? was, ActorId? now)
+    {
+        vacantSince.Remove(post);
+        exhausted.Remove(post);
+        if (now is ActorId holder)
+        {
+            ActorOrigin origin = ledger.OriginOf(holder);
+            assigned[post] = origin;
+            if (SpecById.TryGetValue(post, out PostSpec? spec) && origin == spec.Usual)
+                reasons[post] = $"{DisplayName(origin.Name)} holds {spec.Title} (usual holder)";
+        }
+        onPostChanged?.Invoke(post, was, now, reviewNow);
+    }
+
+    private (ActorOrigin Origin, string Reason)? ChooseSuccessor(PostSpec spec, ActorId missing)
+    {
+        ActorOrigin? bestOrigin = null;
+        string bestReason = "";
+        (int WrongTown, int Busy, int DeputyRank, float Dist, int Order) bestKey = (int.MaxValue, int.MaxValue, int.MaxValue, float.MaxValue, int.MaxValue);
+
+        for (int order = 0; order < CandidatePool.Length; order++)
+        {
+            ActorOrigin candidate = CandidatePool[order];
+            ActorId id = ledger.Know(candidate);
+            if (id == missing) continue;
+            if (!Fills(spec.Id, id, usually: true)) continue;
+
+            // Check every OTHER active post this candidate currently holds for clashes and load.
+            int otherPosts = 0;
+            bool clashes = false;
+            foreach (PostSpec other in Specs)
+            {
+                if (other.Id == spec.Id) continue;
+                if (!assigned.TryGetValue(other.Id, out ActorOrigin? holderOrigin) || holderOrigin != candidate) continue;
+                if (!Fills(other.Id, id, usually: true)) continue;
+                otherPosts++;
+                if (PostsClash(spec, other))
+                {
+                    clashes = true;
+                    break;
+                }
+            }
+            if (clashes) continue;
+
+            int deputyRank = Array.IndexOf(spec.Deputies, candidate.Name);
+            bool isDeputy = deputyRank >= 0;
+            if (!isDeputy) deputyRank = int.MaxValue;
+
+            string candidateTown = SettlementOf(candidate);
+            bool sameTown = candidateTown == spec.Settlement;
+            float dist = Vector3.Distance(HomeValleyPosition(candidate), spec.WorkplaceValley);
+
+            // Non-arbitrary priority:
+            // 1) Already works at the same settlement (keep a town running locally before pulling someone 1.2 km away).
+            // 2) Unencumbered (0 other posts) before double-hatting so nobody sits idle while another takes two jobs.
+            // 3) Explicitly named deputy for this post (in listed deputy order).
+            // 4) Nearest workplace in the valley.
+            // 5) Fixed CandidatePool order on ties.
+            var key = (sameTown ? 0 : 1, otherPosts > 0 ? 1 : 0, deputyRank, dist, order);
+            if (CompareKey(key, bestKey) < 0)
+            {
+                bestKey = key;
+                bestOrigin = candidate;
+                bestReason = FormatAssignmentReason(spec, candidate, isDeputy, sameTown, otherPosts);
+            }
+        }
+
+        return bestOrigin is null ? null : (bestOrigin, bestReason);
+    }
+
+    private static bool PostsClash(PostSpec a, PostSpec b)
+    {
+        // Travelling (road) posts clash with stationary town posts: nobody drives a wagon and keeps the store at the same hour.
+        if (a.Travelling != b.Travelling) return true;
+        // Two travelling posts (driver + escort) may be combined by one person when short-handed (solo wagon run).
+        if (a.Travelling && b.Travelling) return false;
+        // Stationary town posts in the same settlement can be double-hatted so the town does not starve;
+        // stationary posts in different settlements 1.2 km apart clash.
+        return a.Settlement != b.Settlement;
+    }
+
+    private static string FormatAssignmentReason(PostSpec spec, ActorOrigin candidate, bool isDeputy, bool sameTown, int otherPosts)
+    {
+        string who = DisplayName(candidate.Name);
+        string town = spec.Settlement == ChaosMap.Northbank ? "Northbank" : "Redgate";
+        if (otherPosts == 0 && isDeputy)
+            return $"{who}, because they are named deputy for {spec.Title} at {town} and not needed elsewhere";
+        if (otherPosts == 0 && sameTown)
+            return $"{who}, because they are the nearest at {town} who isn't needed elsewhere";
+        if (otherPosts == 0)
+            return $"{who}, because they are the nearest available person not needed elsewhere";
+        if (spec.Travelling && isDeputy)
+            return $"{who}, stepping up from escort while the town is short-handed";
+        if (isDeputy)
+            return $"{who}, double-hatting as named deputy at {town}";
+        return $"{who}, double-hatting at {town} so the post is not left empty";
+    }
+
+    private static int CompareKey(
+        (int WrongTown, int Busy, int DeputyRank, float Dist, int Order) a,
+        (int WrongTown, int Busy, int DeputyRank, float Dist, int Order) b)
+    {
+        int c = a.WrongTown.CompareTo(b.WrongTown);
+        if (c != 0) return c;
+        c = a.Busy.CompareTo(b.Busy);
+        if (c != 0) return c;
+        c = a.DeputyRank.CompareTo(b.DeputyRank);
+        if (c != 0) return c;
+        c = a.Dist.CompareTo(b.Dist);
+        if (c != 0) return c;
+        return a.Order.CompareTo(b.Order);
+    }
+
+    private static string SettlementOf(ActorOrigin origin) => origin.Name switch
+    {
+        "bram" or "osric" or "carter" or "escort-1" => ChaosMap.Northbank,
+        _ => ChaosMap.Redgate,
+    };
+
+    private static Vector3 HomeValleyPosition(ActorOrigin origin) => origin.Name switch
+    {
+        "bram" => ChaosMap.NorthbankOrigin + new Vector3(-3, 0, 2),
+        "osric" => ChaosMap.NorthbankOrigin + new Vector3(2.5f, 0, -4),
+        "carter" or "escort-1" => ChaosMap.NorthbankOrigin + new Vector3(0, 0, -6),
+        "maren" => new Vector3(10.5f, 0, -4),
+        "mercer" => new Vector3(-12, 0, 5.5f),
+        "hale" => new Vector3(-10, 0, 10),
+        _ => Vector3.Zero,
+    };
 
     internal IReadOnlyList<PatrolState> ReadPatrols(Ledger ledger) =>
         [.. patrols.Select(p => new PatrolState(ledger.OriginOf(p.Who).Name, p.Index, p.Wait, roster.Where(p.Who)))];
