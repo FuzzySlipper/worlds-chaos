@@ -99,7 +99,7 @@ internal sealed class ChaosWeather
 
         Skies = new Skies(weatherService, fronts, HourSeconds, RuleStepSeconds) { Measured = MeasureStepSeconds };
         Lightning = new Lightning(fronts, seed ^ 0x51A7_1E55UL, HourSeconds);
-        Thunder = new Thunder(Lightning, skips: 10);
+        Thunder = new Thunder(Lightning, skips: 10) { Heard = ChaosAtmosphere.ThunderHeardMetres };
         Traces = new Traces(TrackStillThere);
         if (saved?.Traces is { } traces) Traces.Restore(traces);
     }

@@ -36,7 +36,9 @@ internal sealed record ChaosSave(
     float PlayerPitchDegrees = 0,
     ulong Step = 0,
     ReportsSave? Reports = null,
-    GrainEconomySave? Grain = null);
+    GrainEconomySave? Grain = null,
+    bool ConvoyReturning = false,
+    bool WagonAtNorthbank = false);
 
 /// <summary>
 /// Owns the Chaos world simulation: single world clock, places, loaded ground pieces, residents,
@@ -141,10 +143,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             () => Player,
             at => GroundAt(at) == Ground.Ready,
             onUnloaded: (went, at, carterAlive) =>
-            {
-                Reports.OnUnloaded(Grain!.ActiveConvoyId, went, at, carterAlive);
-                Grain!.NotifyRoadClear(at);
-            },
+                Reports.OnUnloaded(Grain!.ActiveConvoyId, went, at, carterAlive),
+            onReturnedHome: at => Grain!.NotifyWagonHome(at),
             onPlayerObservedWagon: (remaining, at) => Reports.PlayerObservedWagon(remaining, at));
 
         Grain = new ChaosGrainEconomy(
@@ -153,7 +153,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             startClock,
             pace,
             () => IsPersonAlive("bram"),
-            () => Convoy.Way is not null,
+            () => Convoy.IsWagonHome,
             want => Convoy.ConsumeFromGranary(want),
             (convoyId, load, at, _) =>
             {
@@ -238,7 +238,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
         if (saved is not null)
         {
-            Convoy.Restore(saved.Journeys, saved.ConvoyDelivered, saved.ConvoyArrivedAt);
+            Convoy.Restore(saved.Journeys, saved.ConvoyDelivered, saved.ConvoyArrivedAt, saved.ConvoyReturning, saved.WagonAtNorthbank);
             Spot target = Ledger.WhereaboutsOf(Player)?.Spot ?? ChaosMap.PlayerStart;
             Crossings.Ask(new Trip("saved", target) { HoldsWorld = true });
             while (Crossings.HoldsWorld) StepCrossings();
@@ -463,7 +463,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     }
 
     internal ChaosSave Save() =>
-        new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save());
+        new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank);
 
     internal string SaveJson() => JsonSerializer.Serialize(Save(), JsonOptions);
 

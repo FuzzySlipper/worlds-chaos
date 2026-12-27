@@ -26,6 +26,15 @@ internal sealed class ChaosAtmosphere : IDisposable
     private const float CloudFlashReachMetres = 4500f;
     private const float FlashDecaySeconds = 0.25f;
 
+    internal const double ThunderHeardMetres = 15_000;
+    internal const double ThunderCrackMetres = 900;
+    internal const double ThunderRumbleMetres = 4500;
+    private const double ThunderLongestSeconds = 15;
+    private const int MaxThunderAtOnce = 8;
+
+    private static readonly string[] ThunderClipNames = ["thunder-near.ogg", "thunder-between.ogg", "thunder-far.ogg"];
+    private static long thunderSignals;
+
     private static readonly Vector3 IndirectHalfExtents = new(20f, 10f, 20f);
     private static readonly Vector3 SunDirectionToSky = Vector3.Normalize(new(0.68f, 0.34f, -0.65f));
     private static readonly Vector3 ClearSunColor = new(1.00f, 0.80f, 0.54f);
@@ -45,6 +54,8 @@ internal sealed class ChaosAtmosphere : IDisposable
     private readonly Light sun;
     private readonly Light fill;
     private readonly Ocean? ocean;
+    private readonly AudioClip[] thunderClips;
+    private readonly List<(AudioSignalHandle Sound, double Ago)> playingThunder = [];
     private readonly List<Strike> frameFlashes = [];
     private readonly List<Clap> frameClaps = [];
     private readonly List<(double WorldX, double WorldZ, float Bright)> activeFlashes = [];
@@ -76,6 +87,7 @@ internal sealed class ChaosAtmosphere : IDisposable
         sun = Keep(engine.Graphics.CreateLight(BuildSun(ClearSunColor, 4.5f)));
         fill = Keep(engine.Graphics.CreateLight(BuildFill(0f)));
         ocean = TryCreateOcean(engine, session, seed, seaLevel);
+        thunderClips = LoadThunderClips(engine);
 
         ApplyRendererQuality(max: true);
         engine.Weather.Show(session, ClearSkyTone);
@@ -88,7 +100,10 @@ internal sealed class ChaosAtmosphere : IDisposable
     internal bool PostEnabled => postEnabled;
     internal bool ProbesEnabled => probesEnabled;
     internal bool HasOcean => ocean is not null;
+    internal bool HasThunderAudio => thunderClips.Length == ThunderClipNames.Length;
     internal int LastThunderClaps { get; private set; }
+    internal int TotalThunderPlayed { get; private set; }
+    internal int ActiveThunderCount => playingThunder.Count;
 
     internal void SetMaxGraphics(bool enabled)
     {
@@ -146,8 +161,11 @@ internal sealed class ChaosAtmosphere : IDisposable
         }
 
         // Advance lightning flashes and delayed thunder claps.
+        AgePlayingThunder(playSeconds);
         weather.Thunder.Step(clockNow, playSeconds, wx, wz, frameFlashes, frameClaps);
         LastThunderClaps = frameClaps.Count;
+        foreach (Clap clap in frameClaps)
+            PlayThunderClap(clap, localViewer, wx, wz);
         UpdateCloudFlashes(originX, originZ, playSeconds);
 
         bool needsSkyUpdate = forceRefresh
@@ -174,6 +192,8 @@ internal sealed class ChaosAtmosphere : IDisposable
     {
         if (disposed) return;
         disposed = true;
+        HushThunder();
+        foreach (AudioClip clip in thunderClips) clip.Dispose();
         ClearCloudLights();
         engine.Weather.Hide();
         engine.CameraView.SetImageEffect(default);
@@ -306,6 +326,74 @@ internal sealed class ChaosAtmosphere : IDisposable
         for (int i = activeFlashes.Count; i < activeCloudLights; i++)
             engine.CameraView.RemoveCloudLight(new((uint)(i + 1)));
         activeCloudLights = activeFlashes.Count;
+    }
+
+    /// <summary>Selects near (0), mid (1), or distant (2) thunder clip tier by strike distance.</summary>
+    internal static int ThunderTier(double metres) =>
+        metres < ThunderCrackMetres ? 0 : metres < ThunderRumbleMetres ? 1 : 2;
+
+    /// <summary>Distance attenuation matching Crossroads' DownpourThunder (1 near strike, fading to 0 at 15 km).</summary>
+    internal static float ThunderLoudness(double metres) =>
+        (float)(1.0 / (1.0 + metres / 3500.0) * Math.Clamp((ThunderHeardMetres - metres) / 4000.0, 0.0, 1.0));
+
+    internal void HushThunder()
+    {
+        foreach ((AudioSignalHandle sound, _) in playingThunder)
+            engine.Audio.RetireOneShot(sound);
+        playingThunder.Clear();
+    }
+
+    private void AgePlayingThunder(float playSeconds)
+    {
+        if (playSeconds <= 0f) return;
+        for (int i = playingThunder.Count - 1; i >= 0; i--)
+        {
+            double ago = playingThunder[i].Ago + playSeconds;
+            if (ago >= ThunderLongestSeconds) playingThunder.RemoveAt(i);
+            else playingThunder[i] = playingThunder[i] with { Ago = ago };
+        }
+    }
+
+    private void PlayThunderClap(in Clap clap, Vector3 localViewer, double viewerWorldX, double viewerWorldZ)
+    {
+        if (thunderClips.Length < ThunderClipNames.Length || playingThunder.Count >= MaxThunderAtOnce) return;
+        float loudness = ThunderLoudness(clap.Metres);
+        if (loudness <= 0.001f) return;
+
+        AudioClip clip = thunderClips[ThunderTier(clap.Metres)];
+        Vector3 dir = Vector3.Normalize(new Vector3((float)(clap.Strike.X - viewerWorldX), 200f, (float)(clap.Strike.Z - viewerWorldZ)));
+        float pitch = (float)(0.92 + 0.16 * clap.Strike.Draw);
+        AudioSignalHandle handle = engine.Audio.Emit(new AudioEmitRequest(
+            $"chaos-thunder-{Interlocked.Increment(ref thunderSignals)}",
+            new AudioSourceDescriptor(
+                clip, AudioBus.Sfx, loudness, pitch, false, 0.7f, 1000f,
+                AudioRolloff.Linear, 0f, AudioEmitterKind.World3d,
+                localViewer + dir * 20f, 0, Vector3.Zero)));
+        playingThunder.Add((handle, 0.0));
+        TotalThunderPlayed++;
+    }
+
+    private static AudioClip[] LoadThunderClips(IEngineContext eng)
+    {
+        List<AudioClip> opened = [];
+        try
+        {
+            foreach (string name in ThunderClipNames)
+            {
+                using Stream? stream = typeof(ChaosAtmosphere).Assembly.GetManifestResourceStream(name);
+                if (stream is null) throw new InvalidOperationException($"Missing embedded thunder clip '{name}'.");
+                byte[] bytes = new byte[stream.Length];
+                stream.ReadExactly(bytes);
+                using ContentReference content = eng.Content.AdmitReference(new(name, bytes, ReadOnlyMemory<ContentSourceFile>.Empty));
+                opened.Add(eng.Audio.OpenClipFromContent(new(content)));
+            }
+            return [.. opened];
+        }
+        catch
+        {
+            foreach (AudioClip clip in opened) clip.Dispose();
+            return [];
+        }
     }
 
     private void ClearCloudLights()

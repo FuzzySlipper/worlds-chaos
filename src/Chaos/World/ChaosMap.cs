@@ -30,6 +30,7 @@ internal static class ChaosMap
     internal const string Valley = "valley", Redgate = "redgate", Granary = "granary", Watchhouse = "watchhouse", Northbank = "northbank";
     internal const string GrainWagonId = "grain-wagon", WestGateId = "west-gate", WestGateLeverId = "west-gate-lever", GranaryBinId = "granary-bin";
     internal const string GrainRoadName = "northbank-to-redgate";
+    internal const string GrainRoadReturnName = "redgate-to-northbank";
 
     /// <summary>Side length of one valley memory square, in metres.</summary>
     internal const int SquareSide = 32;
@@ -61,6 +62,25 @@ internal static class ChaosMap
             new(4.5f, 0, -4),
         ],
         new Gate(WestGateId, WestGateMetres));
+
+    /// <summary>
+    /// Reverse of <see cref="GrainRoad"/> for the empty wagon's return from Redgate Granary back to Northbank depot,
+    /// halting 1 m east of Redgate's West Gate (at x = -19, 27.5 m along the return road) if the gate is shut.
+    /// </summary>
+    internal const double WestGateReturnMetres = 27.5;
+    internal static readonly Road GrainRoadReturn = new(
+        GrainRoadReturnName,
+        Valley,
+        [
+            new(4.5f, 0, -4),
+            new(4.5f, 0, 0),
+            new(-26, 0, 0),
+            new(-26, 0, -32),
+            new(0, 0, -32),
+            new(0, 0, -1176),
+            new(0, 0, -1206),
+        ],
+        new Gate(WestGateId, WestGateReturnMetres));
 
     internal static readonly Question<string> Called = new("what it is called", "");
     internal static readonly Question<string?> Law = new("whose law holds", null);

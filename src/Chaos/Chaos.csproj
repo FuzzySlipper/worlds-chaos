@@ -23,6 +23,7 @@
     <PackageReference Include="RustyWorlds.Land" Version="[$(WorldsLandVersion)]" Condition="'$(WorldsSource)' == ''" />
     <ProjectReference Include="$(WorldsSource)/src/RustyWorlds.Land/RustyWorlds.Land.csproj" Condition="'$(WorldsSource)' != ''" />
     <InternalsVisibleTo Include="Chaos.Tests" />
+    <EmbeddedResource Include="Voxels/Audio/*.ogg" LogicalName="%(Filename)%(Extension)" />
     <RustyEngineProductUiInput Include="$(Root)/package-lock.json" />
   </ItemGroup>
   <Target Name="InstallTypeScript" BeforeTargets="BuildRustyEngineProductUi" Inputs="$(Root)/package-lock.json" Outputs="$(Root)/node_modules/.package-lock.json">

@@ -223,4 +223,42 @@ public sealed class WeatherTests
             Assert.Equal(firstRun, secondRun);
         });
     }
+
+    [Fact]
+    public void Storm_lightning_emits_audible_thunder_claps_with_distance_tiers()
+    {
+        // Distance tiers and attenuation curve match Crossroads' DownpourThunder.
+        Assert.Equal(0, ChaosAtmosphere.ThunderTier(400));
+        Assert.Equal(1, ChaosAtmosphere.ThunderTier(2000));
+        Assert.Equal(2, ChaosAtmosphere.ThunderTier(8000));
+        Assert.True(ChaosAtmosphere.ThunderLoudness(400) > ChaosAtmosphere.ThunderLoudness(4000));
+        Assert.True(ChaosAtmosphere.ThunderLoudness(4000) > ChaosAtmosphere.ThunderLoudness(12000));
+        Assert.Equal(0f, ChaosAtmosphere.ThunderLoudness(15000));
+
+        using EngineTestHost host = CreateHostWithContent();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            ChaosVoxelCountry country = game.Country;
+            Assert.True(country.Atmosphere.HasThunderAudio);
+
+            game.SetWeather("storm");
+            ChaosSite redgate = country.Land.Redgate;
+            Front dummy = new("trial-storm", ChaosWeather.Storm, 0, 1, [new(0, 0, 0), new(0, 0, 0)], 1);
+            // Queue a strike 500 m ahead; sound travels ~343 m/s so the clap arrives in ~1.46 s of play.
+            country.WeatherSystem.Thunder.Add(new Strike(dummy, country.Clock.Now, redgate.X + 500, redgate.Z, 0.5));
+
+            for (int i = 0; i < 150 && country.Atmosphere.TotalThunderPlayed == 0; i++)
+            {
+                game.Step(default, 1f / 60f);
+                country.Step(game.Player.Feet, playSeconds: 1f / 60f);
+            }
+
+            Assert.True(country.Atmosphere.TotalThunderPlayed >= 1, "Expected audible thunder clap to emit after sound delay.");
+            Assert.True(country.Atmosphere.ActiveThunderCount >= 1);
+
+            country.Atmosphere.HushThunder();
+            Assert.Equal(0, country.Atmosphere.ActiveThunderCount);
+        });
+    }
 }

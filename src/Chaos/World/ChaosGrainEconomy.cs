@@ -58,7 +58,7 @@ internal sealed class ChaosGrainEconomy
     private readonly ChaosGrainTuning tuning;
     private readonly double pace;
     private readonly Func<bool> isBramAlive;
-    private readonly Func<bool> hasActiveConvoy;
+    private readonly Func<bool> isWagonHome;
     private readonly Func<ulong, ulong> consumeRedgateGranary;
     private readonly Func<int, ulong, double, bool, bool> dispatchConvoy;
     private readonly Action<string> notify;
@@ -86,7 +86,7 @@ internal sealed class ChaosGrainEconomy
         double startClock,
         double pace,
         Func<bool> isBramAlive,
-        Func<bool> hasActiveConvoy,
+        Func<bool> isWagonHome,
         Func<ulong, ulong> consumeRedgateGranary,
         Func<int, ulong, double, bool, bool> dispatchConvoy,
         Action<string> notify)
@@ -94,7 +94,7 @@ internal sealed class ChaosGrainEconomy
         this.tuning = tuning ?? new ChaosGrainTuning();
         this.pace = pace;
         this.isBramAlive = isBramAlive;
-        this.hasActiveConvoy = hasActiveConvoy;
+        this.isWagonHome = isWagonHome;
         this.consumeRedgateGranary = consumeRedgateGranary;
         this.dispatchConvoy = dispatchConvoy;
         this.notify = notify;
@@ -166,8 +166,8 @@ internal sealed class ChaosGrainEconomy
         nextReplacementAt = nextReplacementAt is double existing ? Math.Min(existing, due) : due;
     }
 
-    /// <summary>Notifies the economy that the valley road is clear so any waiting replacement wagon can roll out.</summary>
-    internal void NotifyRoadClear(double at)
+    /// <summary>Notifies the economy that the empty grain wagon has returned to Northbank depot so any waiting replacement can roll out.</summary>
+    internal void NotifyWagonHome(double at)
     {
         if (pendingReplacementSacks > 0 && nextReplacementAt is null)
             nextReplacementAt = at + tuning.ReplacementDelaySeconds * pace;
@@ -215,6 +215,8 @@ internal sealed class ChaosGrainEconomy
             northbankStock += added;
             totalProduced += added;
             nextProductionAt += DaySeconds;
+            if (pendingReplacementSacks > 0 && nextReplacementAt is null && northbankStock > 0 && isWagonHome())
+                nextReplacementAt = at + tuning.ReplacementDelaySeconds * pace;
         }
 
         if (at + eps >= nextConsumptionAt)
@@ -243,23 +245,20 @@ internal sealed class ChaosGrainEconomy
         if (nextReplacementAt is double repAt && at + eps >= repAt)
         {
             nextReplacementAt = null;
-            if (pendingReplacementSacks > 0 && isBramAlive())
+            if (pendingReplacementSacks > 0 && isBramAlive() && isWagonHome())
             {
-                if (!hasActiveConvoy())
+                ulong load = Math.Min(pendingReplacementSacks, northbankStock);
+                if (load > 0)
                 {
-                    ulong load = Math.Min(pendingReplacementSacks, northbankStock);
-                    if (load > 0)
+                    int id = nextConvoyId;
+                    if (dispatchConvoy(id, load, at, true))
                     {
-                        int id = nextConvoyId;
-                        if (dispatchConvoy(id, load, at, true))
-                        {
-                            nextConvoyId++;
-                            activeConvoyId = id;
-                            northbankStock -= load;
-                            pendingReplacementSacks -= load;
-                            convoysDispatched++;
-                            replacementsDispatched++;
-                        }
+                        nextConvoyId++;
+                        activeConvoyId = id;
+                        northbankStock -= load;
+                        pendingReplacementSacks -= load;
+                        convoysDispatched++;
+                        replacementsDispatched++;
                     }
                 }
             }
@@ -268,7 +267,7 @@ internal sealed class ChaosGrainEconomy
         if (at + eps >= nextDispatchAt)
         {
             nextDispatchAt += DaySeconds;
-            if (isBramAlive() && !hasActiveConvoy() && northbankStock > 0)
+            if (isBramAlive() && isWagonHome() && northbankStock > 0)
             {
                 ulong load = Math.Min(tuning.ScheduledWagonLoad, northbankStock);
                 int id = nextConvoyId;

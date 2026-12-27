@@ -124,17 +124,28 @@ public sealed class GrainEconomyTests
             game.Step(Still, 1f / 60);
             Assert.Equal(6ul, world.Convoy.TakeFromWagon(world.Player, 6));
 
-            // Advance to 12:24:00 (after Bram's 12:22:00 order and 12:23:00 replacement dispatch).
+            // Advance to 12:24:00 (after Bram's 12:22:00 order): the empty wagon is still driving back from Redgate
+            // (arrives home ~12:30:09), so Bram's replacement waits instead of teleporting the wagon!
             world.Rest(24 * 60);
+            Assert.True(world.Convoy.Returning);
+            Assert.False(world.Convoy.IsWagonHome);
+            Assert.Equal(6ul, world.Grain.PendingReplacementSacks);
+            Assert.Equal(0, world.Grain.ReplacementsDispatched);
+            Assert.Equal(28ul, world.Grain.NorthbankStock);
+
+            // Advance to 12:32:00 (past return at ~12:30:09 + 60 s loading delay -> replacement rolls out ~12:31:09).
+            world.Rest(8 * 60);
             Assert.Equal(1, world.Grain.ReplacementsDispatched);
             Assert.Equal(2, world.Grain.ConvoysDispatched);
             Assert.Equal(22ul, world.Grain.NorthbankStock); // 28 - 6 replacement sacks!
             Assert.NotNull(world.Convoy.Way);
+            Assert.False(world.Convoy.Returning);
             Assert.Equal(6ul, world.Convoy.OnWagon);
 
             // Advance past evening rations (18:00): replacement delivered 6 -> 8 + 6 = 14 -> 12 eaten -> 2 left, Fed.
             world.Rest(6 * 3600);
             Assert.True(world.Convoy.Delivered);
+            Assert.True(world.Convoy.IsWagonHome);
             Assert.Equal(2ul, world.Convoy.InGranary);
             Assert.Equal(RedgateRationStatus.Fed, world.Grain.Status);
             Assert.Equal(0ul, world.Grain.TotalShortageSacks);
@@ -157,11 +168,13 @@ public sealed class GrainEconomyTests
             game.Step(Still, 1f / 60);
             Assert.Equal(6ul, world.Convoy.TakeFromWagon(world.Player, 6));
 
-            // Advance to 12:23:05 (replacement wagon leaves with Northbank's last 4 sacks), then rob 2 sacks from it too!
-            world.Rest(23 * 60 + 5);
+            // Advance to 12:31:15 (after empty wagon returned ~12:30:09 + 60 s delay, replacement wagon rolls out with Northbank's last 4 sacks),
+            // then rob 2 sacks from it too!
+            world.Rest(31 * 60 + 15);
             Assert.Equal(1, world.Grain.ReplacementsDispatched);
             Assert.Equal(0ul, world.Grain.NorthbankStock);
             Assert.True(world.Convoy.Way is { InPlay: true });
+            Assert.False(world.Convoy.Returning);
             Assert.Equal(4ul, world.Convoy.OnWagon);
             Assert.Equal(2ul, world.Convoy.TakeFromWagon(world.Player, 2));
             Assert.Equal(2ul, world.Convoy.OnWagon);

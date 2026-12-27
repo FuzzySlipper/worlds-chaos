@@ -27,11 +27,19 @@ public sealed class WagonRoadTests
 
             world.Rest(1000);
             Assert.True(world.Convoy.Delivered);
-            Assert.Null(world.Convoy.Way);
+            Assert.True(world.Convoy.Returning);
+            Assert.NotNull(world.Convoy.Way);
+            Assert.Equal(ChaosMap.GrainRoadReturnName, world.Convoy.Way!.Road.Name);
             Assert.Equal(ChaosGoods.WagonLoad, world.Convoy.InGranary);
             Assert.Equal(0ul, world.Convoy.OnWagon);
             Assert.NotNull(world.Convoy.ArrivedAt);
             unwatchedArrival = world.Convoy.ArrivedAt!.Value;
+
+            // After the return trip (~905 s more), the empty wagon is parked home at Northbank.
+            world.Rest(1000);
+            Assert.False(world.Convoy.Returning);
+            Assert.Null(world.Convoy.Way);
+            Assert.True(world.Convoy.IsWagonHome);
             Assert.Empty(world.Warned);
         });
 
@@ -225,6 +233,104 @@ public sealed class WagonRoadTests
             Assert.Equal(0ul, world.Convoy.InGranary);
             Assert.Equal(ChaosGoods.WagonLoad, world.Convoy.OnWagon);
             Assert.Empty(world.Warned);
+        });
+    }
+
+    [Fact]
+    public void Empty_wagon_drives_back_through_west_gate_and_shutting_gate_traps_it_delaying_next_convoy()
+    {
+        using EngineTestHost host = EngineTestHost.Create();
+
+        // Case A: Watch delivery and watch the empty wagon turn around and drive back out through the open West Gate.
+        host.Call(engine =>
+        {
+            using ChaosProduct game = new(engine);
+            ChaosWorld world = game.World;
+
+            world.Rest(895);
+            for (int i = 0; i < 60 * 20 && !world.Convoy.Delivered; i++)
+                game.Step(Still, 1f / 60);
+            Assert.True(world.Convoy.Delivered);
+            Assert.True(world.Convoy.Returning);
+            Assert.Equal(0ul, world.Convoy.OnWagon);
+
+            // Keep stepping so the empty wagon comes into play and clears Redgate's West Gate westbound.
+            bool sawReturnInPlay = false;
+            bool passedGateWestbound = false;
+            for (int i = 0; i < 60 * 35; i++)
+            {
+                game.Step(Still, 1f / 60);
+                if (world.Convoy.Way is { InPlay: true } way && way.Road.Name == ChaosMap.GrainRoadReturnName)
+                {
+                    sawReturnInPlay = true;
+                    if (way.Passed > 0)
+                    {
+                        passedGateWestbound = true;
+                        break;
+                    }
+                }
+            }
+            Assert.True(sawReturnInPlay, "Expected returning empty wagon to enter live play in Redgate.");
+            Assert.True(passedGateWestbound, $"Expected returning empty wagon to clear West Gate westbound. Status: {world.Convoy.StatusSummary}");
+
+            world.Rest(1000);
+            Assert.False(world.Convoy.Returning);
+            Assert.True(world.Convoy.IsWagonHome);
+            Assert.Null(world.Convoy.Way);
+            Assert.Empty(world.Warned);
+        });
+
+        // Case B: Shut the West Gate right after delivery -> empty wagon is trapped in Redgate, Day 1 convoy does NOT teleport,
+        // save/reload preserves the halted return, and opening the gate lets it roll home.
+        host.Call(engine =>
+        {
+            string savedJson;
+            using (ChaosProduct game = new(engine))
+            {
+                ChaosWorld world = game.World;
+                world.Rest(906); // ~1.4 s after delivery at 904.64 s, well before WestGateReturnMetres (27.5 m / 1.4 = 19.6 s)
+                Assert.True(world.Convoy.Delivered);
+                Assert.True(world.Convoy.Returning);
+                Assert.Equal(1, world.Grain.ConvoysDispatched);
+
+                // Shut the West Gate via the lever.
+                Vector3 leverFeet = world.Roster.InScene(ChaosMap.Valley, ChaosMap.WestGateLeverBox.Centre with { Y = 0 });
+                game.Player.Place(leverFeet + new Vector3(1.2f, 0, 0), yawDegrees: -90, onFloor: true);
+                game.Step(Still, 1f / 60);
+                Assert.Null(world.UseThing(ChaosMap.WestGateLeverId));
+                Assert.True(world.Convoy.GateShut);
+
+                // Rest a full day past Day 1 noon: empty wagon stays halted at west-gate, and Day 1 convoy NEVER teleports out!
+                world.Rest(ChaosGrainEconomy.DaySeconds + 120);
+                Assert.True(world.Convoy.Returning);
+                Assert.False(world.Convoy.IsWagonHome);
+                Assert.NotNull(world.Convoy.Way);
+                Assert.Equal(Halt.Gate, world.Convoy.Way!.Held?.Kind);
+                Assert.Equal(ChaosMap.WestGateId, world.Convoy.Way.Held?.By);
+                Assert.Equal(1, world.Grain.ConvoysDispatched);
+
+                savedJson = world.SaveJson();
+            }
+
+            ChaosSave restored = ChaosWorld.LoadJson(savedJson);
+            using (ChaosProduct reloaded = new(engine, restored))
+            {
+                ChaosWorld world = reloaded.World;
+                Assert.True(world.Convoy.Returning);
+                Assert.False(world.Convoy.IsWagonHome);
+                Assert.NotNull(world.Convoy.Way);
+                Assert.Equal(ChaosMap.GrainRoadReturnName, world.Convoy.Way!.Road.Name);
+                Assert.Equal(Halt.Gate, world.Convoy.Way.Held?.Kind);
+
+                // Open the gate so the trapped empty wagon drives back to Northbank.
+                Assert.Null(world.UseThing(ChaosMap.WestGateLeverId));
+                Assert.False(world.Convoy.GateShut);
+                world.Rest(1200);
+                Assert.False(world.Convoy.Returning);
+                Assert.True(world.Convoy.IsWagonHome);
+                Assert.Null(world.Convoy.Way);
+                Assert.Empty(world.Warned);
+            }
         });
     }
 }
