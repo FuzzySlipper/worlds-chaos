@@ -48,11 +48,17 @@ internal sealed class SupportHand
     }
 
     internal ReadOnlyMemory<JointOverride> Pose(Transform hold, float roll, CottageLatch door,
-        Vector3 eye, Vector3 forward, float fieldOfView)
+        Vector3 eye, Vector3 forward, float fieldOfView, CarbineShot? shot = null)
     {
-        if (!door.Active && lastRoll == roll) return default;
-        lastRoll = door.Active ? -1 : roll;
+        bool firing = shot is { Active: true };
+        if (!door.Active && !firing && lastRoll == roll) return default;
+        lastRoll = door.Active || firing ? -1 : roll;
         joints[0] = JointOverride.AddLocalRotation(shootingThumb, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -1.66f), roll);
+        if (firing)
+        {
+            shot!.Pose(joints.AsSpan(1));
+            return joints.AsMemory(0, 5);
+        }
         // Replacing the overrides with just the shooting thumb restores all
         // the original contacts, even after a cancelled reach.
         if (!door.Active) return joints.AsMemory(0, 1);

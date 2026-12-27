@@ -80,6 +80,113 @@ public sealed class CottagePartyTests
     }
 
     [Fact]
+    public void Carbine_flash_projects_to_the_barrel_with_either_lens_and_hold()
+    {
+        Vector3 eyes = new(5, 1.65f, -4);
+        Vector3 forward = Vector3.Normalize(new Vector3(-.4f, .25f, .8f));
+        Vector3 right = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitY));
+        Vector3 up = Vector3.Cross(right, forward);
+        foreach (float fov in new[] { 75f, 93f })
+        foreach (bool aim in new[] { false, true })
+        {
+            FieldKit kit = new();
+            Transform hold = kit.Pose(.5f, 0, false, aim);
+            var (muzzle, direction) = CarbineShot.Barrel(hold, eyes, forward, fov);
+            Assert.Equal(1, direction.Length(), .0001f);
+            Vector3 offset = muzzle - eyes;
+            Vector2 flash = new(Vector3.Dot(offset, right), Vector3.Dot(offset, up));
+            flash /= Vector3.Dot(offset, forward) * MathF.Tan(fov * MathF.PI / 360);
+            Vector3 tip = hold.Translation + Vector3.Transform(new Vector3(0, 0, -.5642f), hold.Rotation);
+            Vector2 barrel = new Vector2(tip.X, tip.Y) / (-tip.Z * MathF.Tan(FieldKit.VerticalFieldOfView * MathF.PI / 360));
+            Assert.True(Vector2.Distance(flash, barrel) < .0001f);
+            if (aim) Assert.True(Vector3.Distance(forward, direction) < .0001f);
+        }
+    }
+
+    [Fact]
+    public void Carbine_strikes_the_pin_once_recoils_and_restores_the_aiming_hand()
+    {
+        using EngineTestHost host = AtCottage();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            game.Start();
+            ulong tick = 0;
+            void Update(KeyboardControl key = KeyboardControl.None)
+            {
+                var facts = new ProductUpdateFacts(ProductLifecycleState.Running, 1, 1, 0, tick++, 60, 1, 1, 1.0 / 60);
+                game.Update(new ProductUpdate(facts, key == KeyboardControl.None ? [] : [
+                    new ProductInputEvent { Kind = InputEventKind.Key, Keyboard = key, Edge = InputEdge.Pressed },
+                    new ProductInputEvent { Kind = InputEventKind.Key, Keyboard = key, Edge = InputEdge.Released }
+                ]));
+            }
+
+            Update(KeyboardControl.KeyY);
+            CarbineShot shot = game.Shot!;
+            using ContentReference source = engine.Content.OpenReference(new("atelier/carbine.glb"));
+            using RenderResource model = engine.Animation.OpenAnimatedMeshFromContent(new(source));
+            using Appearance appearance = engine.Animation.CreateAnimatedMeshAppearance(new(model));
+            using AnimationInstance instance = engine.Animation.CreateInstance(new(appearance, 1));
+            var rig = engine.Animation.ReadJoints(model);
+            int Joint(string name) => (int)AnimationJoints.IndexOf(rig.Span, name);
+            int pin = Joint("Firing pin"), hammer = Joint("Hammer"), trigger = Joint("Trigger"), finger = Joint("Shooting index");
+            SupportHand hand = new(rig);
+            Transform aim = new FieldKit().Pose(1, 0, false, true);
+            JointPose[] Sample()
+            {
+                var pose = hand.Pose(aim, 1, game.Latch!, game.Player.Eyes, game.Player.Forward, 75, shot);
+                engine.Animation.SetPose(new(instance, default, pose));
+                return engine.Animation.SampleJointPose(AnimationPoseSampleRequest.OfClip(instance, "", 0, aim)).ToArray();
+            }
+            var ready = Sample();
+            Update(KeyboardControl.KeyJ);
+            Update(KeyboardControl.KeyU);
+            Assert.True(shot.Active);
+            Update(KeyboardControl.KeyN);
+            Update(KeyboardControl.KeyN);
+            Assert.True(engine.PowderSmoke.Read().IsEmpty);
+            Assert.Equal(aim, shot.Recoil(aim, 1));
+            Update(KeyboardControl.KeyN);
+            var strike = Sample();
+            Assert.True(strike[pin].World.Translation.Y < ready[pin].World.Translation.Y - .004f);
+            Assert.True(strike[hammer].World.Rotation.X < -.15f);
+            // From the screw to the centre of the hammer face in carbine.glb.
+            Vector3 face = strike[hammer].World.Translation +
+                Vector3.Transform(new Vector3(.0061f, .0371f, -.0225f), strike[hammer].World.Rotation);
+            Assert.True(Vector3.Distance(face, strike[pin].World.Translation) < .001f);
+            Assert.True(strike[trigger].World.Rotation.X < -.1f);
+            Assert.True(strike[finger].World.Rotation.Y > .07f);
+            var smoke = engine.PowderSmoke.Read().ToArray();
+            Assert.NotEmpty(smoke);
+            Update(KeyboardControl.KeyU);
+            Update(KeyboardControl.KeyE);
+            Assert.False(game.Latch!.Active);
+            Assert.Equal(smoke, engine.PowderSmoke.Read().ToArray());
+            Update(KeyboardControl.KeyN);
+            Update(KeyboardControl.KeyN);
+            Assert.True(shot.Recoil(aim, 1).Translation.Z > aim.Translation.Z + .02f);
+            Assert.True(shot.Recoil(aim, 1).Rotation.X > 0);
+            Assert.True(shot.Recoil(aim, 1).Rotation.X < shot.Recoil(aim, 0).Rotation.X);
+            Update(KeyboardControl.KeyJ);
+            for (int i = 0; i < 45; i++) game.Step(default, 1f / 60);
+            Update();
+            Assert.False(shot.Active);
+            Assert.Equal(ready, Sample());
+            Vector3 shift = new(64, 0, -64);
+            shot.Shift(shift);
+            Assert.True(Vector3.Distance(smoke[0].At + shift, engine.PowderSmoke.Read().Span[0].At) < .0001f);
+            Update(KeyboardControl.KeyL);
+            Assert.True(engine.PowderSmoke.Read().IsEmpty);
+            Update(KeyboardControl.KeyE);
+            Update(KeyboardControl.KeyU);
+            Assert.False(shot.Active);
+            game.GoTo("reload");
+            Update(KeyboardControl.KeyU);
+            Assert.False(shot.Active);
+        });
+    }
+
+    [Fact]
     public void A_visit_loads_the_cast_and_releases_the_portrait_camera_on_return_to_the_cottage()
     {
         using EngineTestHost host = AtCottage();

@@ -6,6 +6,8 @@ using Rusty.Engine.Input;
 
 namespace Chaos.Field;
 
+internal enum FieldStudy { Latch, Reload, Carbine }
+
 /// <summary>Three local figures on the cottage path, independent of the town roster.</summary>
 internal sealed class CottageParty : IDisposable
 {
@@ -21,6 +23,7 @@ internal sealed class CottageParty : IDisposable
     private readonly Appearance latch, loader;
     private AnimationInstance? hands, pistolGrip, loadHand;
     internal RevolverReload Reload { get; }
+    internal CarbineShot Shot { get; }
     private bool restorePistol;
     private double heldAt;
     internal CottageLatch Door { get; }
@@ -67,7 +70,9 @@ internal sealed class CottageParty : IDisposable
         Appearance sword = Load("sword", finishes, out _);
         for (int i = 0; i < 2; i++) finishes[i] = FinishRow(i, 1.43f, skinned: false);
         equipment = [rifle, pistol, Load("pickaxe", finishes, out _), sword];
-        support = new(engine.Animation.ReadJoints(carbine));
+        var rifleRig = engine.Animation.ReadJoints(carbine);
+        support = new(rifleRig);
+        Shot = Own(new CarbineShot(engine, rifleRig));
         Door = new(country);
         Material[] hardware = new Material[6];
         for (int i = 0; i < hardware.Length; i++) hardware[i] = FinishRow(i, 0, skinned: false);
@@ -162,20 +167,22 @@ internal sealed class CottageParty : IDisposable
         Door.Place(obstacles.AsSpan(cast.Length));
     }
 
-    internal void AtStudy(PlayerBody player, bool revolver)
+    internal void AtStudy(PlayerBody player, FieldStudy study)
     {
-        kit = new(revolver ? FieldItem.Pistol : FieldItem.Carbine);
+        kit = new(study == FieldStudy.Reload ? FieldItem.Pistol : FieldItem.Carbine);
         Reload.Reset();
+        Shot.Reset(hands);
         portrait = -1;
         Paused = false;
         player.PortraitFov = null;
         Door.Reset();
         Door.Place(obstacles.AsSpan(cast.Length));
-        if (revolver)
+        if (study != FieldStudy.Latch)
         {
             Vector3 at = country.SpawnFeetAt(country.CottageSite) + new Vector3(0, .45f, 4.45f);
             player.Place(at, 180, crouched: false);
-            player.LookAt(Door.Handle + new Vector3(-3.65f, .15f, 0));
+            player.LookAt(Door.Handle + (study == FieldStudy.Reload
+                ? new Vector3(-3.65f, .15f, 0) : new Vector3(-11.75f, .52f, 0)));
         }
         else
         {
@@ -191,6 +198,7 @@ internal sealed class CottageParty : IDisposable
 
     private void Advance(float delta, Vector3 feet)
     {
+        Shot.Step(delta);
         Reload.Step(delta);
         Door.Step(delta, feet);
         obstacles[cast.Length] = Door.DoorObstacle();
@@ -216,7 +224,7 @@ internal sealed class CottageParty : IDisposable
         if (keys.Pressed(KeyboardControl.KeyI) || keys.Pressed(KeyboardControl.KeyR) || keys.Pressed(KeyboardControl.KeyX)
             || keys.Pressed(KeyboardControl.KeyZ) || aiming || player.Moving || keys.Pressed(KeyboardControl.KeyF))
             portrait = -1;
-        if (!Door.Active && !Reload.Active && keys.Pressed(KeyboardControl.Digit0))
+        if (!Door.Active && !Reload.Active && !Shot.Active && keys.Pressed(KeyboardControl.Digit0))
         {
             portrait = portrait == cast.Length - 1 ? -1 : portrait + 1;
             Vector3 target = portrait < 0 ? Centre : facts[portrait].Transform.Translation + Vector3.UnitY * (cast[portrait].EyeHeight - .07f);
@@ -265,12 +273,16 @@ internal sealed class CottageParty : IDisposable
         {
             if (use || !ready || !Door.InReach(eyes, player.Forward, following: true)) Door.Cancel();
         }
-        else if (use && !(ready && Door.Begin(eyes, player.Forward)))
+        else if (use && !Shot.Active && !(ready && Door.Begin(eyes, player.Forward)))
             greet = Greet(eyes, player.Forward);
 
-        // Finish withdrawing before switching equipment or taking aim.
-        bool busy = Door.Active || Reload.Active;
-        Transform hold = kit.Pose(busy ? 0 : delta, Paused ? heldAt : seconds, player.Moving, aiming && !busy);
+        bool fire = keys.Pressed(PointerButton.Primary) || keys.Pressed(KeyboardControl.KeyU);
+        if (fire && kit.CanFire && !Door.Active && !Reload.Active && portrait < 0) Shot.Begin();
+
+        // Keep both hands on their current contacts until the action finishes.
+        bool busy = Door.Active || Reload.Active || Shot.Active;
+        Transform carry = kit.Pose(busy ? 0 : delta, Paused ? heldAt : seconds, player.Moving, aiming && !busy);
+        Transform hold = Shot.Active ? Shot.Recoil(carry, kit.ThumbRoll) : carry;
         if (Door.Active) hold = SupportHand.Lower(hold, Door);
         if (Reload.Active) hold = Reload.Hold(hold);
 
@@ -285,9 +297,10 @@ internal sealed class CottageParty : IDisposable
         facts[^1] = new(ChaosCottage.DoorId + 1, false, 0, Door.Lever, latch, true, RenderLayer.Scene);
         engine.Graphics.PublishSnapshot(facts);
         hands ??= engine.Animation.CreateInstance(new(equipment[0], facts[cast.Length].ObjectId));
+        Shot.Present(hands, carry, eyes, player.Forward, player.ViewFov, player.Feet.Y, seconds);
         if (kit.Showing == FieldItem.Carbine)
         {
-            var pose = support.Pose(hold, kit.ThumbRoll, Door, eyes, player.Forward, player.ViewFov);
+            var pose = support.Pose(hold, kit.ThumbRoll, Door, eyes, player.Forward, player.ViewFov, Shot);
             if (!pose.IsEmpty) engine.Animation.SetPose(new(hands, default, pose));
         }
         if (Reload.Active || restorePistol)

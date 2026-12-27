@@ -44,7 +44,8 @@ internal sealed class FieldKit(FieldItem initial = FieldItem.Carbine)
     internal bool Visible => down < 1;
     internal float ThumbRoll => Ease(aim);
     internal bool CanReload => Showing == FieldItem.Pistol && Selected == Showing && !Slung && down == 0;
-    internal bool CanReach => Showing == FieldItem.Carbine && Selected == Showing && !Slung && !Inspecting && down == 0 && inspect == 0 && aim == 0;
+    internal bool CanFire => Showing == FieldItem.Carbine && Selected == Showing && !Slung && down == 0;
+    internal bool CanReach => CanFire && !Inspecting && inspect == 0 && aim == 0;
 
     internal void Cycle(int step)
     {

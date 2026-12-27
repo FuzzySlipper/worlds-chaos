@@ -10,8 +10,10 @@ The same path without the party is **8**. No Studio process is needed to play.
 | 0 | Frame Bruce, Jelena, Zuri, then the group. Walking also exits the portrait lens. |
 | E | Greet a person, or operate the latch while carrying the carbine. Press again to withdraw. |
 | L | Go straight to the porch and reset the latch. |
+| Y | Equip the carbine by the well and clear the study's powder smoke. |
+| Left click or U | Fire the drawn carbine once. |
 | K | Equip the revolver by the well. With the revolver drawn, reload or interrupt the reload. |
-| J / N | Pause or resume the latch or reload. Advance the paused action by 1/30 second. |
+| J / N | Pause or resume the hand and weapon animation. Advance the paused action by 1/30 second. |
 | X / Z | Cycle forward or back through the carbine, pistol, pickaxe and sword. |
 | I | Turn the item to inspect it. Cycle while inspecting to compare details. |
 | Hold right mouse or Q | Sight the carbine or pistol, brace the pick, or raise the sabre into guard. Release to carry. |
@@ -22,9 +24,31 @@ The same path without the party is **8**. No Studio process is needed to play.
 | 1–8, F2 | Leave the study for another destination or town mode. |
 
 This is a visual study. The figures have collision, an idle pose, blinking and
-a greeting. They have no jobs or combat behaviour. The holds demonstrate
-equipment without firing, digging or attacking. The sleeves and skirt use bone weights fitted for
-these poses. Check new poses at the elbow, hem and shoulder before using them.
+a greeting. They have no jobs or combat behaviour. The sleeves and skirt use
+bone weights fitted for these poses. Check new poses at the elbow, hem and
+shoulder before using them.
+
+## Try the carbine
+
+Press **Y** in country mode or run `chaos.goto carbine` to face the meadow.
+Left-click or press **U** to fire. Hold **Q** for a braced shot through the
+sights. Press **I** to see the mechanism in profile. To examine the strike,
+pause with **J**, press **U** and tap **N** three times. The smoke, sparks
+and light follow world time even when the pose is paused.
+
+[CarbineShot](../src/Chaos/Field/CarbineShot.cs) pulls the trigger with the
+index finger. The hammer swings on the lockplate screw and drives the pin
+into its socket. At the strike the shot takes the muzzle position and barrel
+direction from the pose before recoil, compensating for the two camera
+lenses. Both gloves stay on the stock as it kicks back and rises. The
+hammer returns automatically for another take after 0.82 seconds. There
+is no projectile, damage, ammunition count or carbine reload.
+
+The flash and sparks use the Engine's Skirmish effects tuned for a close
+view. A point light catches the grass and smoke. The same pulse lights the
+carbine's painted surfaces. The denser plume belongs to `PowderSmoke` and
+drifts in the scene wind after you turn away. This open-air smoke can pass
+through walls. Resetting the study or leaving it clears the plume.
 
 ## Try the revolver
 

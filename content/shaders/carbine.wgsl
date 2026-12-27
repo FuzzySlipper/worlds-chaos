@@ -66,5 +66,16 @@ fn shade(s: Surface) -> vec4<f32> {
     let dye = textureLoad(product_map_a, vec2<i32>(slot,row),0).rgb;
     let light = standard_shade(s);
     let accent = clamp(light.rgb / max(s.base.rgb,vec3<f32>(.025)),vec3<f32>(.2),vec3<f32>(1.65));
-    return vec4<f32>(light_nearest(dye) * mix(vec3<f32>(1.),accent,.18),light.a);
+    var rgb = light_nearest(dye) * mix(vec3<f32>(1.),accent,.18);
+    // Catch the muzzle light on the painted facets. The carbine's first
+    // texture coordinate runs along the barrel in centimetres.
+    let flash = s.instance_parameter;
+    if flash.w > 0. {
+        let along = clamp((s.uv.x + 10.) / 66., 0., 1.);
+        let facing = max(0., dot(n,flash.xyz));
+        let glint = select(0., 1.6 * pow(max(0.,dot(reflected,flash.xyz)), 8.), metal);
+        let wash = (.14 + 1.4 * along * along) * (.36 + 1.5 * facing + glint);
+        rgb += (dye + vec3<f32>(.12)) * vec3<f32>(1.55,.58,.12) * (round(wash * 8.) / 8.) * flash.w;
+    }
+    return vec4<f32>(rgb,light.a);
 }

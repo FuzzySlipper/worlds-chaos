@@ -94,6 +94,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     internal bool Flying => flying;
     internal CottageLatch? Latch => party?.Door;
     internal RevolverReload? Reload => party?.Reload;
+    internal CarbineShot? Shot => party?.Shot;
 
     public void Start()
     {
@@ -216,11 +217,11 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         player.LookAt(party.Centre);
     }
 
-    private void VisitStudy(bool revolver = false)
+    private void VisitStudy(FieldStudy study)
     {
         if (party is null) VisitParty();
         flying = false;
-        party!.AtStudy(player, revolver);
+        party!.AtStudy(player, study);
         flyEyes = player.Eyes;
         countryHudDirty = true;
     }
@@ -378,14 +379,20 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return Inspect();
     }
 
-    [DebugCommand("chaos.goto", Description = "Jumps to a named country site (redgate, northbank, millford, stonebridge, ashvale, highwatch, coast, cottage, party, latch, reload).")]
+    [DebugCommand("chaos.goto", Description = "Jumps to a named country site (redgate, northbank, millford, stonebridge, ashvale, highwatch, coast, cottage, party, latch, reload, carbine).")]
     public string GoTo(string siteName)
     {
         if (mode != ChaosMode.Country || country is null) return "Switch to 'country' mode first.";
-        bool revolver = siteName.Equals("reload", StringComparison.OrdinalIgnoreCase);
-        if (revolver || siteName.Equals("latch", StringComparison.OrdinalIgnoreCase))
+        FieldStudy? study = siteName.ToLowerInvariant() switch
         {
-            VisitStudy(revolver);
+            "reload" => FieldStudy.Reload,
+            "latch" => FieldStudy.Latch,
+            "carbine" => FieldStudy.Carbine,
+            _ => null,
+        };
+        if (study is not null)
+        {
+            VisitStudy(study.Value);
             PublishUi();
             return Inspect();
         }
@@ -416,7 +423,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 return Inspect();
             }
         }
-        return $"Unknown site '{siteName}'. Sites: {string.Join(", ", country.Land.Sites.Select(s => s.Name))}, Coast, Cottage, Party, Latch, Reload.";
+        return $"Unknown site '{siteName}'. Sites: {string.Join(", ", country.Land.Sites.Select(s => s.Name))}, Coast, Cottage, Party, Latch, Reload, Carbine.";
     }
 
     [DebugCommand("chaos.cottage", Description = "Reports the wilderness cottage world position, chunk count, voxels, and half-cube relief materials.")]
@@ -576,8 +583,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (keys.Pressed(KeyboardControl.Digit7)) { JumpToSite(country.CoastSite, country.CoastYawDegrees); countryHudDirty = true; }
         if (keys.Pressed(KeyboardControl.Digit8)) { JumpToSite(country.CottageSite, country.CottageYawDegrees); countryHudDirty = true; }
         if (keys.Pressed(KeyboardControl.Digit9)) { VisitParty(); countryHudDirty = true; }
-        if (keys.Pressed(KeyboardControl.KeyL)) VisitStudy();
-        if (keys.Pressed(KeyboardControl.KeyK) && party?.Selected != FieldItem.Pistol) VisitStudy(revolver: true);
+        if (keys.Pressed(KeyboardControl.KeyL)) VisitStudy(FieldStudy.Latch);
+        if (keys.Pressed(KeyboardControl.KeyY)) VisitStudy(FieldStudy.Carbine);
+        if (keys.Pressed(KeyboardControl.KeyK) && party?.Selected != FieldItem.Pistol) VisitStudy(FieldStudy.Reload);
         if (party is not null && (keys.Pressed(KeyboardControl.KeyH) || keys.Pressed(KeyboardControl.KeyX) || keys.Pressed(KeyboardControl.KeyZ)))
             countryHudDirty = true;
 
@@ -623,6 +631,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private void ShiftLocalViewer(Vector3 delta)
     {
         player.MoveOrigin(delta);
+        party?.Shot.Shift(delta);
         if (party is null) country!.Cottage.ShowClosedDoor(country.OriginX, country.OriginZ);
         else party.Place();
         flyEyes += delta;
@@ -648,11 +657,13 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
         if (party is not null)
         {
-            bool porch = party.Door.Active || party.Paused || Vector3.Distance(player.Feet, party.Door.Approach) < 2;
+            bool porch = party.Door.Active || Vector3.Distance(player.Feet, party.Door.Approach) < 2;
             string help = !party.Help ? "" : (party.Selected == FieldItem.Pistol || party.Reload.Active)
                 ? $"Revolver   ·   K reload / cancel   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips   ·   L porch"
                 : porch
                 ? $"{party.Selected}   ·   {(party.CarryingCarbine ? "E latch / cancel   ·   L reset" : "L equip carbine and reset")}   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   H tips   ·   9 path"
+                : party.Selected == FieldItem.Carbine
+                ? $"Carbine   ·   LMB / U fire   ·   RMB / Q aim   ·   Y reset   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   0 portraits   ·   E greet   ·   L porch   ·   H tips"
                 : $"{party.Selected}   ·   Z / X cycle   ·   I inspect   ·   RMB ready   ·   R stow   ·   0 portraits   ·   E greet   ·   K revolver   ·   L porch   ·   V weather   ·   H tips   ·   8 leave";
             if (lastCountryHud.Header == "party" && lastCountryHud.Notice == help) return;
             lastCountryHud = ("party", "", "", help);
@@ -683,6 +694,6 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             ("convoy", values.String(worldLine)),
             ("notice", values.String(countryNotice)),
             ("prompt", values.String("")),
-            ("controls", values.String("WASD move · F fly · V weather · M max/classic gfx · P post-FX · G grass · T trees · B blast · 1-8 sites/coast/cottage · 9 party · K revolver · L porch · ` console · F2 town"))));
+            ("controls", values.String("WASD move · F fly · V weather · M max/classic gfx · P post-FX · G grass · T trees · B blast · 1-8 sites/coast/cottage · 9 party · Y carbine · K revolver · L porch · ` console · F2 town"))));
     }
 }

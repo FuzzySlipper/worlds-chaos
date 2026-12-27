@@ -4,6 +4,11 @@ import { supportGlove } from './support-glove.mjs';
 import { workshop, skeleton, writeRamps, X, Y, Z } from './workshop.mjs';
 const tools = workshop();
 const { vert, plate, rings, lathe, rod, slab, ribbon, tube, badge, band, fold, finger, pts, save } = tools;
+const rig = skeleton();
+const { pivot } = rig;
+function rigid(start, joint) {
+  for (let i = start; i < pts.length; i++) rig.weights[i] = [joint];
+}
 const { PI, cos, sin } = Math;
 const blend = (a, b, t) => a + (b - a) * t;
 // Walnut furniture with a raised comb and a channel underneath the barrel.
@@ -210,9 +215,19 @@ ribbon(
 for (const z of [-0.69, 6.78]) badge(-2.55, -1.47, z, 0.35, 'steel');
 for (let j = 0; j < 3; j++) badge(-2.5, -1.28, 4.11 + j * 0.64, j === 1 ? 0.315 : 0.154, 'gold', false);
 rod([-1.2, 0.38, 5.0], [-2.75, 0.38, 5.0], 0.68, 'steel', 12);
-rod([-2.33, 0.76, 5], [-2.33, 1.22, 5], 0.49, 'bronze', 10);
-rod([-2.33, 1.22, 5], [-2.33, 1.69, 5], 0.287, 'gold', 10, 1);
+rod([-2.33, 0.76, 5], [-2.33, 1.12, 5], 0.53, 'bronze', 10);
+rod([-2.33, 1.12, 5], [-2.33, 1.21, 5], 0.47, 'iron', 10);
+// A bright collar rides with the exposed pin. The dark socket stays put.
+const pinStart = pts.length;
+rod([-2.33, 0.94, 5], [-2.33, 1.83, 5], 0.275, 'steel', 10, 1);
+rod([-2.33, 1.71, 5], [-2.33, 1.89, 5], 0.425, 'gold', 12, 1);
+rod([-2.33, 1.89, 5], [-2.33, 1.97, 5], 0.395, 'bronze', 12, 0, 0.32);
+rigid(pinStart, pivot('Firing pin', [-2.33, 1.97, 5]));
 // High swept hammer. Thick forged spine with facet planes and inset cheek.
+badge(-2.57, -1.23, 1.5, 1.12, 'iron', false);
+badge(-3.82, -1.16, 1.5, 0.77, 'bronze', false);
+badge(-3.96, -1.16, 1.5, 0.48, 'steel');
+const hammerStart = pts.length;
 const neck = [
   [-2.92, -1.08, 1.54],
   [-2.97, -0.41, 1.5],
@@ -225,9 +240,6 @@ const neck = [
   [-2.45, 3.16, 2.86],
 ];
 tube(neck, [0.95, 0.79, 0.56, 0.49, 0.5, 0.58, 0.75, 0.72, 0.58], 'steel', 9);
-badge(-2.57, -1.23, 1.5, 1.12, 'iron', false);
-badge(-3.82, -1.16, 1.5, 0.77, 'bronze', false);
-badge(-3.96, -1.16, 1.5, 0.48, 'steel');
 badge(-3.06, 3.6, 1.43, 0.49, 'gold', false);
 badge(-3.22, 3.6, 1.43, 0.27, 'iron');
 rod([-2.52, 3.45, 2.44], [-2.34, 2.74, 3.48], 0.64, 'iron', 10, 0, 0.75);
@@ -254,6 +266,7 @@ for (let i = 0; i < 5; i++)
     6,
     0.3,
   );
+rigid(hammerStart, pivot('Hammer', [-2.92, -1.16, 1.5]));
 // Trigger guard.
 tube(
   [
@@ -271,6 +284,7 @@ tube(
   'bronze',
   9,
 );
+const triggerStart = pts.length;
 tube(
   [
     [0, -3.9, 0.73],
@@ -281,8 +295,7 @@ tube(
   [0.28, 0.22, 0.19, 0.1],
   'iron',
 );
-const rig = skeleton();
-const { pivot } = rig;
+rigid(triggerStart, pivot('Trigger', [0, -3.9, 0.73]));
 supportGlove(tools, rig);
 // Grip hand. The thumb hooks over the stock, three fingers below the guard.
 sleeve(tools, [6.74, -7.48, -9.7], [0.7, -0.34, -0.63], Y, 2.65);
@@ -299,17 +312,23 @@ fold(
   'leather',
   -0.61,
 );
+const indexStart = pts.length;
 finger(
   [
     [4, -3.1, -3.12],
     [3.58, -3.61, -1.73],
-    [3.24, -3.46, 0.64],
-    [2.62, -3.09, 2.84],
-    [2.35, -2.81, 4.31],
+    [3.12, -4.16, -0.18],
+    [2.62, -4.57, 1.35],
+    [1.74, -4.93, 1.95],
+    [0.76, -5.06, 1.95],
+    [0.1, -5.12, 1.72],
   ],
-  [1.12, 1.06, 1, 0.92, 0.84],
+  [1.12, 1.06, 1, 0.97, 0.94, 0.87, 0.81],
   'leather',
 );
+const index = pivot('Shooting index', [2.62, -4.57, 1.35]);
+for (let i = indexStart; i < pts.length; i++)
+  rig.weights[i] = [0, index, Math.min(1, Math.max(0, (pts[i][2] + 0.18) / 1.53))];
 for (let i = 0; i < 3; i++) {
   const z = -4.02 - 2.26 * i,
     b = -i * 0.53;
@@ -398,8 +417,7 @@ for (let i = 0; i < 4; i++) {
   );
 }
 
-const rightThumb = pivot('Shooting thumb', [0, -2.54, -7.4]);
-for (let i = thumbStart; i < pts.length; i++) rig.weights[i] = [rightThumb];
+rigid(thumbStart, pivot('Shooting thumb', [0, -2.54, -7.4]));
 // A pair of scrolls on the lock and a brass wire inlay.
 for (const side of [-1, 1]) {
   tube(
