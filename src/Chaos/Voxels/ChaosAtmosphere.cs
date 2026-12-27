@@ -66,6 +66,7 @@ internal sealed class ChaosAtmosphere : IDisposable
     private bool probesEnabled;
     private bool indoors;
     private bool underRoof;
+    private Vector3? sunDirectionOverride;
     private int activeCloudLights;
     private (long X, long Y, long Z) lastIndirectCell = (long.MinValue, 0, 0);
     private (double At, double Rate) syncedClock = (double.NaN, 0);
@@ -117,6 +118,18 @@ internal sealed class ChaosAtmosphere : IDisposable
         lastShown = (double.NaN, -1, enabled);
         lastIndirectCell = (long.MinValue, 0, 0);
     }
+
+    internal void SetSunDirectionOverride(Vector3? directionToSky)
+    {
+        if (disposed) return;
+        sunDirectionOverride = directionToSky is Vector3 v && v.LengthSquared() > 1e-6f
+            ? Vector3.Normalize(v)
+            : null;
+        lastShown = (double.NaN, -1, maxGraphics);
+        ApplyAirVisuals(lastAir);
+    }
+
+    private Vector3 ActiveSunToSky => sunDirectionOverride ?? SunDirectionToSky;
 
     internal void SetPostEnabled(bool enabled)
     {
@@ -274,7 +287,7 @@ internal sealed class ChaosAtmosphere : IDisposable
         engine.CameraView.SetAtmosphere(new AtmosphereRequest(0, 180f, hazeColor, 8f, 0.90f, 0.45f * (1f - 0.75f * dull))
         {
             SunRadiance = float.Lerp(58f, 14f, dull),
-            SkySunDirection = SunDirectionToSky,
+            SkySunDirection = ActiveSunToSky,
             SkySunColor = new Color(sunColor.X, sunColor.Y, sunColor.Z, 1f),
             SkySunIntensity = sunIntensity,
         });
@@ -535,11 +548,11 @@ internal sealed class ChaosAtmosphere : IDisposable
             new Vector4(0.85f, 0.55f, 0.32f, 0.65f)) { Parameter1 = new Vector4(fieldStudy ? 1 : 0, 0, 0, 0) });
     }
 
-    private static LightRequest BuildSun(Vector3 color, float intensity) => new(
+    private LightRequest BuildSun(Vector3 color, float intensity) => new(
         SunLightId, false, 0,
         new LightDescriptor(
             LightKind.Directional, color, intensity, true,
-            Vector3.Zero, -SunDirectionToSky, true, 240f, 0, 0, 0,
+            Vector3.Zero, -ActiveSunToSky, true, 240f, 0, 0, 0,
             LightShadowIntent.Requested) with
         {
             ShadowResolution = 2048,

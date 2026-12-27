@@ -27,20 +27,9 @@ internal sealed class ChaosLand
     /// <summary>Beach band height above sea level, in metres.</summary>
     internal const double SandBand = 1.4;
 
-    private const double HummockWave = 28, HummockAmp = 1.1, LumpWave = 9, LumpAmp = .28;
-    private const ulong HummockSalt = 0xA24BAED4963EE407UL, LumpSalt = 0x9FB21C651E98DF25UL;
     private const double RouteSpacingMetres = 16.0;
     private const double BridgeClearanceMetres = 1.0;
     internal const double BridgeDeckThicknessMetres = 0.5;
-
-    private static readonly WalkedSettings GroundSettings = new()
-    {
-        Layers =
-        [
-            new(HummockWave, HummockAmp) { Salt = HummockSalt },
-            new(LumpWave, LumpAmp) { Salt = LumpSalt },
-        ],
-    };
 
     private static readonly RoadRules PrimaryRoadRules = new()
     {
@@ -51,10 +40,11 @@ internal sealed class ChaosLand
         FordTo = 0.0,
     };
 
-    private const int MaxCachedSeeds = 4;
+    private const int MaxCachedSeeds = 8;
     private const double WagonMinPassableStripMetres = 1.25; // 10 × 12.5 cm cubes (wagon width is 1.2 m)
 
     private sealed record CachedSeedData(
+        ChaosGroundDetail Detail,
         LandFields Fields,
         LandMap Map,
         WalkedGround Walked,
@@ -74,8 +64,8 @@ internal sealed class ChaosLand
         ChaosStructures Structures);
 
     private static readonly object SeedCacheLock = new();
-    private static readonly Dictionary<ulong, CachedSeedData> SeedCache = [];
-    private static readonly Queue<ulong> SeedCacheOrder = [];
+    private static readonly Dictionary<(ulong Seed, ChaosGroundDetail Detail), CachedSeedData> SeedCache = [];
+    private static readonly Queue<(ulong Seed, ChaosGroundDetail Detail)> SeedCacheOrder = [];
 
     private readonly WalkedGround walked;
     private readonly Dictionary<string, ChaosSitePad> padsByName;
@@ -98,11 +88,12 @@ internal sealed class ChaosLand
     private volatile bool hasVoxelEdits;
     private long editVersion;
 
-    private ChaosLand(ulong seed, LandFields fields)
+    private ChaosLand(ulong seed, LandFields fields, ChaosGroundDetail detail = ChaosGroundDetail.Base)
     {
         Seed = seed;
+        Detail = detail;
         Fields = fields;
-        CachedSeedData built = BuildSeedData(seed, fields);
+        CachedSeedData built = BuildSeedData(seed, fields, detail);
         Map = built.Map;
         walked = built.Walked;
         padsByName = built.PadsByName;
@@ -124,6 +115,7 @@ internal sealed class ChaosLand
     private ChaosLand(ulong seed, CachedSeedData cached)
     {
         Seed = seed;
+        Detail = cached.Detail;
         Fields = cached.Fields;
         Map = cached.Map;
         walked = cached.Walked;
@@ -143,7 +135,7 @@ internal sealed class ChaosLand
         structures = cached.Structures.CloneForInstance();
     }
 
-    private static CachedSeedData BuildSeedData(ulong seed, LandFields f)
+    private static CachedSeedData BuildSeedData(ulong seed, LandFields f, ChaosGroundDetail detail)
     {
         LandMap m = ChaosLandRecipe.MakeMap(f, seed);
         ChaosSite[] st = ChooseSites(m, seed);
@@ -156,41 +148,52 @@ internal sealed class ChaosLand
             places[i] = LevelPlace.Round(pd[i].Id, pd[i].X, pd[i].Z, pd[i].Radius, pd[i].Elevation, pd[i].BlendWidth);
         }
 
-        WalkedGround wg = new(m, seed, GroundSettings, places);
+        WalkedGround wg = new(m, seed, ChaosGroundDetailRecipes.For(detail), places);
         (Vector3[] pts, ChaosRoadSegment[] rds, ChaosBridgeCrossing[] br, Dictionary<RoadCrossing, int> crossMap, double len, double grade, int redQ, int northQ, double wgOut, double wgBack) =
             BuildRoutedPrimaryRoad(m, wg, st, pd, seed);
         ChaosStructures str = BuildStructures(wg, st, redQ, northQ, rds);
-        return new CachedSeedData(f, m, wg, padMap, crossMap, st, pd, pts, rds, br, len, grade, redQ, northQ, wgOut, wgBack, str);
+        return new CachedSeedData(detail, f, m, wg, padMap, crossMap, st, pd, pts, rds, br, len, grade, redQ, northQ, wgOut, wgBack, str);
     }
 
     /// <summary>Generates a fresh country from <paramref name="seed"/> (reusing bounded cached fields/ground/routing/structures per seed; mutable cube edits are per instance).</summary>
-    internal static ChaosLand Generate(ulong seed)
+    internal static ChaosLand Generate(ulong seed, ChaosGroundDetail detail = ChaosGroundDetail.Base)
     {
+        (ulong, ChaosGroundDetail) key = (seed, detail);
+        LandFields? existingFields = null;
         lock (SeedCacheLock)
         {
-            if (SeedCache.TryGetValue(seed, out CachedSeedData? hit))
+            if (SeedCache.TryGetValue(key, out CachedSeedData? hit))
                 return new ChaosLand(seed, hit);
+            foreach (var entry in SeedCache)
+            {
+                if (entry.Key.Seed == seed)
+                {
+                    existingFields = entry.Value.Fields;
+                    break;
+                }
+            }
         }
 
-        LandFields f = ChaosLandRecipe.MakeFields(seed);
-        CachedSeedData built = BuildSeedData(seed, f);
+        LandFields f = existingFields ?? ChaosLandRecipe.MakeFields(seed);
+        CachedSeedData built = BuildSeedData(seed, f, detail);
 
         lock (SeedCacheLock)
         {
-            if (SeedCache.TryGetValue(seed, out CachedSeedData? existing))
+            if (SeedCache.TryGetValue(key, out CachedSeedData? existing))
                 return new ChaosLand(seed, existing);
-            while (SeedCache.Count >= MaxCachedSeeds && SeedCacheOrder.TryDequeue(out ulong oldest))
+            while (SeedCache.Count >= MaxCachedSeeds && SeedCacheOrder.TryDequeue(out (ulong Seed, ChaosGroundDetail Detail) oldest))
                 SeedCache.Remove(oldest);
-            SeedCache[seed] = built;
-            SeedCacheOrder.Enqueue(seed);
+            SeedCache[key] = built;
+            SeedCacheOrder.Enqueue(key);
         }
         return new ChaosLand(seed, built);
     }
 
     /// <summary>Restores the exact same country from saved <see cref="LandFields"/>.</summary>
-    internal static ChaosLand FromFields(ulong seed, LandFields fields) => new(seed, fields);
+    internal static ChaosLand FromFields(ulong seed, LandFields fields, ChaosGroundDetail detail = ChaosGroundDetail.Base) => new(seed, fields, detail);
 
     internal ulong Seed { get; }
+    internal ChaosGroundDetail Detail { get; }
     internal LandFields Fields { get; }
     internal LandMap Map { get; }
     internal WalkedGround Ground => walked;

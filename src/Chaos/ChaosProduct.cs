@@ -46,6 +46,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private CottageParty? party;
     private PlayerBody player = null!;
     private bool flying;
+    private bool hideViewmodel;
+    private Vector3? sunOverride;
+    private ChaosGroundDetail groundDetail = ChaosGroundDetail.Base;
     private Vector3 flyEyes;
     private double played;
     private int defaultLoadsIn = 1;
@@ -503,6 +506,70 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return Inspect();
     }
 
+    [DebugCommand("chaos.grounddetail", Description = "Switches ground relief detail trial preset: base, clear, or strong (optional seed).")]
+    public string SetGroundDetail(string preset, ulong seed = 0)
+    {
+        if (!ChaosGroundDetailRecipes.TryParse(preset, out ChaosGroundDetail parsed))
+            return $"Unknown ground detail preset '{preset}'. Use: base, clear, or strong.";
+
+        ulong targetSeed = seed != 0 ? seed : world!.Land.Seed;
+        bool sameSeed = targetSeed == world!.Land.Seed;
+        (double wx, double wy, double wz) = country!.WorldFromLocal(flying ? flyEyes : player.Eyes);
+        float yaw = player.YawDegrees;
+        float pitch = player.PitchDegrees;
+        bool wasFlying = flying;
+        double priorGroundY = world.Land.HeightAt(wx, wz);
+        float heightAboveGround = MathF.Max(1.65f, (float)(wy - priorGroundY));
+
+        groundDetail = parsed;
+        DisposeAll();
+        EnterWorld(targetSeed, countryIncludeTrees, loadsIn: defaultLoadsIn, pace: defaultPace, bramSchedule: defaultBramSchedule, grainTuning: defaultGrainTuning, detail: parsed);
+        if (sunOverride is Vector3 sunDir)
+            country!.Atmosphere.SetSunDirectionOverride(sunDir);
+
+        if (sameSeed)
+        {
+            Vector3 feet = country!.JumpToWorld(wx, wz, ShiftLocalViewer);
+            flying = wasFlying || heightAboveGround > 2.0f;
+            player.Place(feet, yaw, onFloor: !flying);
+            if (MathF.Abs(pitch) > 0.01f) player.LookBy(0, pitch);
+            flyEyes = new Vector3(feet.X, feet.Y + heightAboveGround, feet.Z);
+            world!.SyncCubeGroundAfterJump(country, flying ? flyEyes : feet, player.Looks.YawRadians);
+            if (flying) player.PublishAt(flyEyes, 0);
+            else player.Publish(0);
+        }
+
+        notice = $"Ground detail: {parsed} (seed {targetSeed})";
+        hudDirty = true;
+        PublishUi();
+        return $"{parsed} (seed {targetSeed}): {ChaosGroundDetailRecipes.Describe(parsed)}";
+    }
+
+    [DebugCommand("chaos.sun", Description = "Overrides sun direction (azimuthDeg 0=N/90=E/180=S/270=W, elevationDeg; negative resets default).")]
+    public string SetSun(float azimuthDegrees, float elevationDegrees)
+    {
+        if (elevationDegrees < 0f)
+        {
+            sunOverride = null;
+            country!.Atmosphere.SetSunDirectionOverride(null);
+            return "Sun reset to default.";
+        }
+        float az = azimuthDegrees * MathF.PI / 180f;
+        float el = Math.Clamp(elevationDegrees, 2f, 88f) * MathF.PI / 180f;
+        float cosEl = MathF.Cos(el);
+        Vector3 dir = Vector3.Normalize(new Vector3(MathF.Sin(az) * cosEl, MathF.Sin(el), -MathF.Cos(az) * cosEl));
+        sunOverride = dir;
+        country!.Atmosphere.SetSunDirectionOverride(dir);
+        return FormattableString.Invariant($"Sun set to az={azimuthDegrees:0.#} deg, el={elevationDegrees:0.#} deg ({dir.X:0.00},{dir.Y:0.00},{dir.Z:0.00})");
+    }
+
+    [DebugCommand("chaos.gun", Description = "Shows or hides the first-person weapon viewmodel (true/false).")]
+    public string SetGunVisible(bool visible)
+    {
+        hideViewmodel = !visible;
+        return $"gunVisible={!hideViewmodel}";
+    }
+
     [DebugCommand("chaos.view", Description = "Places the viewer at world (x, z), heightAboveGround metres up, looking at (yaw, pitch) degrees.")]
     public string SetView(double worldX, double worldZ, float heightAboveGround, float yawDegrees, float pitchDegrees)
     {
@@ -867,14 +934,20 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         double pace = ChaosWorld.ClockPace,
         GateTimes gateTimes = default,
         BramSchedule bramSchedule = default,
-        ChaosGrainTuning? grainTuning = null)
+        ChaosGrainTuning? grainTuning = null,
+        ChaosGroundDetail? detail = null)
     {
         DisposeWorldView();
         flying = false;
         hudDirty = true;
         lastHud = default;
 
-        world = new ChaosWorld(engine, tuning, savedWorld, loadsIn, pace, gateTimes, bramSchedule, grainTuning, seed: seed)
+        ChaosGroundDetail effectiveDetail = detail ?? groundDetail;
+        ChaosLand? customLand = savedWorld is null && effectiveDetail != ChaosGroundDetail.Base
+            ? ChaosLand.Generate(seed, effectiveDetail)
+            : null;
+
+        world = new ChaosWorld(engine, tuning, savedWorld, loadsIn, pace, gateTimes, bramSchedule, grainTuning, land: customLand, seed: seed)
         {
             OnAutosaveReason = reason => saves.Autosave.Ask(reason),
             OnBeforeTimePass = reason => saves.Before(reason),
@@ -1114,7 +1187,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         else
         {
             world.Look(player.Gaze);
-            ReadOnlySpan<AppearanceFact> armFacts = countryArms is not null
+            ReadOnlySpan<AppearanceFact> armFacts = countryArms is not null && !hideViewmodel
                 ? countryArms.BuildFacts(world.Armory, keys, player, flying ? flyEyes : player.Eyes, sampleTime, (float)facts.HostElapsedSeconds, flying)
                 : [];
             world.Publish(world.IsOnValley ? country.Cottage.ClosedDoorFact(country.OriginX, country.OriginZ) : null, armFacts);
