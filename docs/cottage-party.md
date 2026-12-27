@@ -14,17 +14,18 @@ material and motion choices. For gameplay wiring, see
 | E | Greet a person, or operate the latch while carrying the carbine. Press again to withdraw. |
 | L | Go straight to the porch and reset the latch. |
 | Shift+L | Raise both fists by the well. |
-| Hold G | Guard with the current equipment or both fists. Outside the study G cycles grass. |
+| Shift+9 | Equip the casting gloves by the well. |
+| Hold G | Guard with a weapon or both fists. Outside the study G cycles grass. |
 | Y | Equip the carbine by the well and clear the study's powder smoke. |
 | Shift+K / Shift+Y | Equip the flintlock pistol or rifle by the well. |
-| O | Fix or remove the sword bayonet on the carbine or flintlock rifle. |
-| Middle click or Enter | Throw a hook, thrust with the sabre or fixed bayonet, bash with a bare rifle or strike with either pistol grip. |
-| Left click or U | Jab or cross, fire the drawn gun, cut with the sabre or swing the pickaxe. Hold to repeat pickaxe swings. |
+| O | Change casting hands or fix or remove the bayonet on a rifle. |
+| Middle click or Enter | Long cast, hook, sabre or bayonet thrust, buttstock bash or pistol whip. |
+| Left click or U | Quick cast, jab or cross, fire the drawn gun, cut with the sabre or swing the pickaxe. Hold to repeat pickaxe swings. |
 | K | Equip the revolver by the well. With the revolver drawn, reload or interrupt the reload. |
 | J / N | Pause or resume the hand and weapon animation. Advance the paused action by 1/30 second. |
-| X / Z | Cycle through the carbine, revolver, pickaxe, flintlock pistol, flintlock rifle, fists and sabre. |
+| X / Z | Cycle through the carbine, revolver, pickaxe, flintlock pistol, flintlock rifle, casting gloves, fists and sabre. |
 | I | Turn the item to inspect it. Cycle while inspecting to compare details. |
-| Hold right mouse or Q | Sight a gun, brace the pick, or guard with the sabre or both fists. |
+| Hold right mouse or Q | Channel a spell, sight a gun, brace the pick, or guard with the sabre or both fists. |
 | R | Stow or draw the selected item. |
 | V | Cycle fine weather, mist, rain and storm. |
 | T | Compare cube and hybrid sprite trees. |
@@ -36,6 +37,36 @@ This is a visual study. The figures have collision, an idle pose, blinking and
 a greeting. They have no jobs or combat behaviour. The sleeves and skirt use
 bone weights fitted for these poses. Check new poses at the elbow, hem and
 shoulder before using them.
+
+## Try spellcasting
+
+Press **Shift+9** or run `chaos.goto spell`. Start with both hands, then
+tap **O** between casts to try left, right and both again. Repeat the same
+gesture to compare the silhouettes. **J** pauses and **N** steps the hands
+and light together. For a paused channel, hold **Q** as you step, then
+release **Q** and keep stepping to see the exit.
+
+| Input | Gesture | Timing |
+| --- | --- | --- |
+| Left click / U | Pinch, then flick two fingers forward. | Release at 0.20 s, ready at 0.52 s. |
+| Middle click / Enter | Turn the palms up, gather the light and press forward. | Release at 1.10 s, ready at 1.56 s. |
+| Hold right mouse / Q | Sustain a pulse. Let go at any point, including during the lift. | 0.15 s in, 1.20 s per cycle, up to 0.17 s out. |
+
+![The two casting gloves drawing together around the amber light](art/casting.jpg)
+
+The [casting rig](../scripts/atelier/casting.mjs) has a root for each arm,
+individual finger joints and the same sleeve construction as the fists.
+The [controller](../src/Chaos/Field/SpellCast.cs) reflects a single gesture
+for either hand. With both hands active, the left leads and the wrists pulse
+slightly out of phase. One-handed casts hide the unused arm completely.
+
+For gameplay, call `Select(CastHands)` while idle, then `Begin(CastMotion)`
+once. Step on admitted game time with `Step(seconds, held)`. For quick and
+long casts use the crossing of `Release` as the visual cue. For a channel,
+keep passing the held state until release and continue stepping while it
+eases out. Its `Time` wraps each cycle. The hand choice stays fixed for the
+action. Submit `Pose(hold)` and its resulting `Light` on the same instance.
+The spark is visual only. Spell costs, targeting and hits belong to combat.
 
 ## Try the punches and guards
 
@@ -370,11 +401,11 @@ so the fingertips keep their contacts.
 ## Rebuild the art
 
 The game consumes the checked-in files in `content/atelier/`. Run these commands
-from the game root with Node 24 to replace them. The equipment and fists build
+from the game root with Node 24 to replace them. The first-person models build
 independently of Studio. Rebuild the carbine when changing the shared palette.
 The pistol command also writes `loader.glb`. After a change to the shared left
 glove, rebuild the carbine, pistol, pickaxe and flintlocks. A sleeve
-change needs all six held models and the fists rebuilt. The carbine and flintlock
+change needs all six weapons, the fists and the casting gloves rebuilt. The carbine and flintlock
 rifle share the [stock grip](../scripts/atelier/longarm.mjs).
 The [flintlock builder](../scripts/atelier/flintlocks.mjs) writes both
 `flint-pistol.glb` and `flint-rifle.glb`.
@@ -388,6 +419,7 @@ node scripts/atelier/pistol.mjs
 node scripts/atelier/pickaxe.mjs
 node scripts/atelier/sword.mjs
 node scripts/atelier/fists.mjs
+node scripts/atelier/casting.mjs
 node scripts/atelier/cast.mjs "$STUDIO"
 ```
 

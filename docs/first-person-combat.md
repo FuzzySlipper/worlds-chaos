@@ -10,6 +10,11 @@ This describes the code at `5cedce4`. The integration steps below are
 recommendations. Damage, reach, guard coverage and interruption costs
 are gameplay decisions still to make.
 
+For the later [spellcasting study](cottage-party.md#try-spellcasting), see
+[SpellCast](../src/Chaos/Field/SpellCast.cs). A single motion can drive
+either arm or the pair. A channel keeps a wrapping visual phase, so
+measure gameplay duration and costs independently of that phase.
+
 | Where to look | What it owns today |
 | --- | --- |
 | [CottageParty](../src/Chaos/Field/CottageParty.cs) | Visual reference. `Advance` steps the actions. `Present` handles study controls, root transforms, hands and effects. |

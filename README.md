@@ -41,11 +41,14 @@ Early playable slice on pinned Rusty Worlds (`0.1.70-dev`) and Rusty Engine rele
   doors, signposts, levers, wagons, and speak).
 - **[Cottage party](docs/cottage-party.md)** — press `9` for
   three animated figures in painted uniforms. Use `X` and `Z` to cycle through
-  six weapons and an unarmed stance, `I` to inspect, `0` for portraits
+  six weapons, fists and casting gloves, `I` to inspect, `0` for portraits
   and `8` for the empty path. See the illustrated [art direction guide](docs/art-direction.md).
+  Press `Shift+9` for [spellcasting](docs/cottage-party.md#try-spellcasting).
+  Use `O` to choose both hands, left or right. Left-click for a quick cast,
+  middle-click for a longer cast or hold right-click to channel.
   Try `Shift+L` for fists. Left-click to alternate a jab and a cross,
   middle-click to hook and hold right-click to cover. Hold `G` to guard
-  with any item in the study.
+  with fists or a weapon in the study.
   Press `Y` for the carbine by the well and
   left-click or press `U` to fire. On either rifle, press `O` to fix or remove the bayonet.
   Middle-click or press `Enter` for a bayonet thrust, a buttstock bash or a
