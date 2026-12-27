@@ -78,8 +78,15 @@ With the bare carbine drawn, middle-click or press **Enter**. The muzzle
 swings left and the brass heel of the stock sweeps in from the right.
 The stock drops on the return. Fix the blade with **O**, then use the
 same control to draw back and drive the point toward the centre of the
-view. The thrust takes 0.90 seconds and the bash takes 1.10 seconds,
-including recovery. Try either from the sights or inspection view.
+view. Try either from the sights or inspection view.
+
+| Stroke | Wind-up | Strike | Centre of view | Ready again |
+| --- | ---: | ---: | ---: | ---: |
+| Bayonet thrust | 240 ms | 60 ms | 300 ms | 0.90 s |
+| Buttstock bash | 320 ms | 80 ms | 400 ms | 1.10 s |
+
+The last two columns give elapsed time from the start of the animation.
+The weapon accelerates into contact and slows on the return.
 
 [CarbineMelee](../src/Chaos/Field/CarbineMelee.cs) keeps the shooting
 hand on the stock while the fore-end turns in the left palm. Both elbows

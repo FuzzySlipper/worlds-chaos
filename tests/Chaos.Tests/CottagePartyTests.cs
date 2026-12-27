@@ -328,8 +328,9 @@ public sealed class CottagePartyTests
                 if (inspect) kit.ToggleInspect();
                 Transform ready = kit.Pose(1, 0, false, aim, mounted);
                 Quaternion[] previous = arms.Select(_ => ready.Rotation).ToArray();
-                bool centred = false;
                 stroke.Begin(mounted);
+                int contactFrame = (int)MathF.Round(stroke.Contact * 60);
+                bool reachedContact = false;
                 for (int frame = 0; stroke.Active; frame++)
                 {
                     Transform hold = stroke.Hold(ready);
@@ -349,10 +350,19 @@ public sealed class CottagePartyTests
                         previous[i] = turn;
                     }
                     Vector3 tip = World(mounted ? CarbineMelee.Point : CarbineMelee.Heel);
-                    if (tip.Z < (mounted ? -1.50f : -.55f) && new Vector2(tip.X, tip.Y).Length() < .02f) centred = true;
+                    // At 60 Hz the point must still be drawn back four frames
+                    // before contact, or the heel well to the right five frames out.
+                    if (frame == contactFrame - (mounted ? 4 : 5))
+                        Assert.True(mounted ? tip.Z > -1.25f : tip.X > .30f);
+                    if (frame == contactFrame)
+                    {
+                        Assert.True(tip.Z < (mounted ? -1.50f : -.55f));
+                        Assert.True(new Vector2(tip.X, tip.Y).Length() < .001f);
+                        reachedContact = true;
+                    }
                     stroke.Step(1f / 60);
                 }
-                Assert.True(centred);
+                Assert.True(reachedContact);
                 Transform recovered = stroke.Hold(ready);
                 Assert.True(Vector3.Distance(ready.Translation, recovered.Translation) < .0001f);
                 Assert.Equal(1, MathF.Abs(Quaternion.Dot(ready.Rotation, recovered.Rotation)), .0001f);

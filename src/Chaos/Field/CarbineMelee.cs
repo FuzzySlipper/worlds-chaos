@@ -22,7 +22,9 @@ internal sealed class CarbineMelee(ReadOnlyMemory<AnimationJointInfo> rig)
     internal bool Thrust { get; private set; }
     internal float Time { get; private set; }
     internal float Duration => Thrust ? .90f : 1.10f;
-    internal float Drive => Smooth(0, Thrust ? .18f : .28f, Time) * (1 - Smooth(Thrust ? .57f : .72f, Duration, Time));
+    private float Release => Thrust ? .24f : .32f;
+    internal float Contact => Thrust ? .30f : .40f;
+    internal float Drive => Smooth(0, Release, Time) * (1 - Smooth(Thrust ? .57f : .72f, Duration, Time));
 
     internal void Begin(bool mounted)
     {
@@ -52,6 +54,10 @@ internal sealed class CarbineMelee(ReadOnlyMemory<AnimationJointInfo> rig)
         // Build the full extension around the leading end. A long blade
         // magnifies even a small change of wrist angle at the breech.
         float t = Time;
+        // Accelerate out of the wind-up. Keep speed through the last frame
+        // before contact, then check the weapon sharply at the reticle.
+        float u = Math.Clamp((t - Release) / (Contact - Release), 0, 1);
+        float strike = u * u * (2 - u);
         if (Thrust)
         {
             Transform gather = At(new(.192f, -.092f, -.196f), .363f, .105f, .71f);
@@ -59,10 +65,10 @@ internal sealed class CarbineMelee(ReadOnlyMemory<AnimationJointInfo> rig)
             Transform outstretched = new(-Vector3.UnitZ * 1.56f - Vector3.Transform(Point, reach), reach, Vector3.One);
             Transform check = At(new(.149f, -.119f, -.45f), .19f, .084f, .29f);
             Transform withdraw = At(new(.206f, -.143f, -.258f), .30f, .043f, .085f);
-            Transform pose = Mix(ready, gather, Smooth(0, .212f, t));
-            pose = Mix(pose, outstretched, Smooth(.171f, .328f, t));
-            pose = Mix(pose, check, Smooth(.33f, .427f, t));
-            pose = Mix(pose, withdraw, Smooth(.46f, .704f, t));
+            Transform pose = Mix(ready, gather, Smooth(0, Release, t));
+            pose = Mix(pose, outstretched, strike);
+            pose = Mix(pose, check, Smooth(Contact, .38f, t));
+            pose = Mix(pose, withdraw, Smooth(.405f, .704f, t));
             return Mix(pose, ready, Smooth(.619f, Duration, t));
         }
 
@@ -70,22 +76,22 @@ internal sealed class CarbineMelee(ReadOnlyMemory<AnimationJointInfo> rig)
         // right edge. Let the heel follow through and drop on the way back.
         Transform wind = At(new(.112f, -.104f, -.327f), .91f, .169f, -.55f);
         Transform across = At(new(-.062f, -.091f, -.414f), 1.48f, -.228f, -.688f);
-        Quaternion strike = Quaternion.CreateFromYawPitchRoll(2.13f, -.38f, -.76f);
-        Transform contact = new(new Vector3(.006f, .006f, -.582f) - Vector3.Transform(Heel, strike), strike, Vector3.One);
+        Quaternion turn = Quaternion.CreateFromYawPitchRoll(2.13f, -.38f, -.76f);
+        Transform contact = new(-Vector3.UnitZ * .582f - Vector3.Transform(Heel, turn), turn, Vector3.One);
         Transform follow = At(new(-.348f, -.138f, -.383f), 2.32f, -.28f, -1.005f);
         Transform low = At(new(.014f, -.143f, -.381f), 1.28f, -.014f, -.38f);
-        Transform swing = Mix(ready, wind, Smooth(0, .235f, t));
-        swing = Mix(swing, across, Smooth(.152f, .353f, t));
-        swing = Mix(swing, contact, Smooth(.264f, .438f, t));
-        swing = Mix(swing, follow, Smooth(.439f, .585f, t));
-        swing = Mix(swing, low, Smooth(.591f, .891f, t));
+        Transform swing = Mix(ready, wind, Smooth(0, .268f, t));
+        swing = Mix(swing, across, Smooth(.21f, .385f, t));
+        swing = Mix(swing, contact, strike);
+        swing = Mix(swing, follow, Smooth(Contact, .522f, t));
+        swing = Mix(swing, low, Smooth(.555f, .891f, t));
         return Mix(swing, ready, Smooth(.782f, Duration, t));
     }
 
     internal void Pose(Span<JointOverride> joints, SupportGlove glove, Transform hold)
     {
-        float swing = Thrust ? 0 : Smooth(.09f, .411f, Time) * (1 - Smooth(.598f, .94f, Time));
-        float lunge = Thrust ? Smooth(.16f, .323f, Time) * (1 - Smooth(.46f, .69f, Time)) : 0;
+        float swing = Thrust ? 0 : Smooth(.155f, Contact, Time) * (1 - Smooth(.56f, .94f, Time));
+        float lunge = Thrust ? Smooth(Release - .018f, Contact, Time) * (1 - Smooth(.405f, .69f, Time)) : 0;
         // Let the fore-end roll in the left palm while the right shoulder
         // comes across. The wrist of the stock stays in the shooting hand.
         Quaternion slip = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, .624f * swing);
