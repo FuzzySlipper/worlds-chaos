@@ -1185,7 +1185,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         public Readiness Look()
         {
             if (remaining > 0) remaining--;
-            bool ready = world.ground.PrepareCubeArrival(valleyFeet, fillNow: remaining == 0);
+            bool ready = world.ground.PrepareCubeArrival(valleyFeet, fillNow: false);
             return ready && remaining == 0 ? Readiness.Ready : Readiness.NotYet;
         }
 

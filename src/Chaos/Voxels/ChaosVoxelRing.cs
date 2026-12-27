@@ -31,266 +31,121 @@ internal readonly record struct ChaosVoxelRingStats(
     bool Settled);
 
 /// <summary>
-/// Streams a concentric small-cube <see cref="SpatialSession"/> around the viewer from <see cref="ChaosLand"/>.
-/// Workers sample pure C# terrain columns concurrently via <see cref="PreparationJobs"/>; the update thread applies
-/// bounded deferred residency transactions and refreshes the <see cref="VoxelScenePresentation"/>.
-/// Optionally records persistent voxel edits (craters, trenches) so player changes survive chunk eviction and return.
+/// Streams a concentric small-cube <see cref="SpatialSession"/> around the viewer from <see cref="ChaosLand"/>
+/// using the Engine's shared <see cref="VoxelStreamer"/> and an <see cref="IVoxelChunkSampler"/>.
+/// Preserves persistent voxel edits (craters, trenches, bridge cuts) across chunk evictions and reloads.
 /// </summary>
 internal sealed class ChaosVoxelRing : IDisposable
 {
     internal const int ChunkEdge = 32;
     internal const int ChunkVolume = ChunkEdge * ChunkEdge * ChunkEdge;
-    private const int SlackChunks = 1;
-
-    private readonly record struct ColumnKey(int X, int Z);
-    private sealed record PreparedColumn(ColumnKey At, int LowChunkY, int HighChunkY, uint[] Materials);
 
     private readonly IEngineContext engine;
-    private readonly PreparationJobs? jobs;
     private readonly ChaosLand land;
     private readonly ChaosVoxelRingSpec spec;
     private readonly SpatialSession session;
     private readonly VoxelScenePresentation presentation;
-    private readonly List<ColumnKey> spiralOrder;
+    private readonly ChaosChunkSampler sampler;
+    private readonly VoxelStreamer streamer;
     private readonly double chunkMetres;
+    private readonly double reachMetres;
+    private readonly bool ownsSession;
 
-    private readonly Dictionary<ColumnKey, (int Low, int High, ulong Revision)> resident = [];
-    private readonly HashSet<ColumnKey> asked = [];
-    private readonly List<PreparationJob<PreparedColumn[]>> running = [];
-    private readonly List<PreparedColumn> ready = [];
-    private readonly List<ColumnKey> evictScratch = [];
-
-    private ColumnKey centre;
-    private bool ringComplete;
-    private ulong lastPresentedMeshRevision;
-    private ulong lastEditRevision;
-    private int deferredWatchUpdates;
-    private volatile bool voxelGrassEnabled;
+    private long evictedChunks;
     private bool disposed;
 
-    internal bool VoxelGrassEnabled => voxelGrassEnabled;
+    internal ChaosVoxelRing(
+        IEngineContext engine,
+        PreparationJobs? jobs,
+        ChaosLand land,
+        ChaosVoxelPalette palette,
+        ChaosVoxelRingSpec spec,
+        SpatialSession? sharedSession = null)
+    {
+        _ = jobs; // VoxelStreamer owns its own EngineWorker pool across both live and headless hosts.
+        this.engine = engine;
+        this.land = land;
+        this.spec = spec;
+        chunkMetres = ChunkEdge * (double)spec.VoxelSize;
+        reachMetres = spec.RadiusChunks * chunkMetres;
+
+        ownsSession = sharedSession is null;
+        session = sharedSession ?? engine.Spatial.CreateSession(new SpatialSessionConfig(spec.VoxelSize, ChunkEdge, VoxelSurfaceMode.GreedyCubes));
+        ChaosVoxelPalette.ConfigureSession(engine, session, spec.Collides);
+        presentation = engine.VoxelScenePresentation.ProjectScene(new(session, palette.Bindings));
+        sampler = new ChaosChunkSampler(land, spec, chunkMetres);
+        streamer = new VoxelStreamer(engine.Voxel, session, sampler, chunksPerUpdate: spec.OperationsPerUpdate);
+    }
+
+    internal bool OwnsSession => ownsSession;
+    internal SpatialSession Session => session;
+    internal VoxelScenePresentation Presentation => presentation;
+    internal ChaosVoxelRingSpec Spec => spec;
+    internal bool VoxelGrassEnabled => sampler.VoxelGrassEnabled;
+    internal long AdmittedChunks => streamer.Committed;
+    internal long EvictedChunks => evictedChunks;
+    internal int ResidentChunks => streamer.Resident;
+    internal int ResidentColumns => ResidentChunks;
+    internal bool Settled => streamer.AllIsIn;
+    internal double SampleMilliseconds => streamer.SampleMilliseconds;
 
     /// <summary>Toggles real small-cube grass blades in this ring and synchronously rebuilds all resident chunks.</summary>
     internal void SetVoxelGrass(bool enabled, double worldX, double worldZ)
     {
-        if (voxelGrassEnabled == enabled) return;
-        voxelGrassEnabled = enabled;
+        if (sampler.VoxelGrassEnabled == enabled) return;
+        sampler.SetVoxelGrass(enabled);
         RebuildAll(worldX, worldZ);
     }
 
     /// <summary>Evicts all resident chunks and synchronously refills around (worldX, worldZ).</summary>
     internal void RebuildAll(double worldX, double worldZ)
     {
-        DropPending();
-        List<ColumnKey> existing = [.. resident.Keys];
-        if (existing.Count > 0) Apply([], existing, deferred: false);
+        streamer.SetCentres([]);
+        streamer.FillNow();
+        evictedChunks += streamer.Went.Count;
         Fill(worldX, worldZ);
     }
 
-    internal ChaosVoxelRing(IEngineContext engine, PreparationJobs? jobs, ChaosLand land, ChaosVoxelPalette palette, ChaosVoxelRingSpec spec, SpatialSession? sharedSession = null)
-    {
-        this.engine = engine;
-        this.jobs = jobs;
-        this.land = land;
-        this.spec = spec;
-        chunkMetres = ChunkEdge * (double)spec.VoxelSize;
-
-        ownsSession = sharedSession is null;
-        session = sharedSession ?? engine.Spatial.CreateSession(new SpatialSessionConfig(spec.VoxelSize, ChunkEdge, VoxelSurfaceMode.GreedyCubes));
-        ChaosVoxelPalette.ConfigureSession(engine, session, spec.Collides);
-        presentation = engine.VoxelScenePresentation.ProjectScene(new(session, palette.Bindings));
-        spiralOrder = BuildSpiralOrder(spec.RadiusChunks);
-    }
-
-    private readonly bool ownsSession;
-
-    internal bool OwnsSession => ownsSession;
-    internal SpatialSession Session => session;
-    internal VoxelScenePresentation Presentation => presentation;
-    internal ChaosVoxelRingSpec Spec => spec;
-    internal long AdmittedChunks { get; private set; }
-    internal long EvictedChunks { get; private set; }
-    internal int ResidentColumns => resident.Count;
-    internal int ResidentChunks => resident.Values.Sum(range => range.High - range.Low + 1);
-
     /// <summary>
-    /// True only once every chunk column within <paramref name="radiusMetres"/> of global (worldX, worldZ) is resident
+    /// True only once every chunk within <paramref name="radiusMetres"/> of global (worldX, worldZ) is resident
     /// AND <see cref="VoxelSceneReadout.CollisionRevision"/> has caught up to their accepted residency and edit revisions.
+    /// Note: <see cref="VoxelStreamer.GroundIsIn"/> is true over a pit too, so callers always check solid ground separately.
     /// </summary>
-    internal bool CollidersReadyAround(double worldX, double worldZ, double radiusMetres)
-    {
-        int cMinX = (int)Math.Floor((worldX - radiusMetres) / chunkMetres);
-        int cMaxX = (int)Math.Floor((worldX + radiusMetres) / chunkMetres);
-        int cMinZ = (int)Math.Floor((worldZ - radiusMetres) / chunkMetres);
-        int cMaxZ = (int)Math.Floor((worldZ + radiusMetres) / chunkMetres);
-        double rSq = (radiusMetres + chunkMetres * 0.5) * (radiusMetres + chunkMetres * 0.5);
-        ulong needRev = lastEditRevision;
-        for (int cz = cMinZ; cz <= cMaxZ; cz++)
-        for (int cx = cMinX; cx <= cMaxX; cx++)
-        {
-            double mx = (cx + 0.5) * chunkMetres - worldX;
-            double mz = (cz + 0.5) * chunkMetres - worldZ;
-            if (mx * mx + mz * mz > rSq) continue;
-            if (!resident.TryGetValue(new ColumnKey(cx, cz), out (int Low, int High, ulong Revision) entry))
-                return false;
-            if (entry.Revision > needRev) needRev = entry.Revision;
-        }
-        VoxelSceneReadout scene = engine.Voxel.ReadScene(new VoxelSceneReadRequest(session));
-        return scene.CollisionRevision >= needRev;
-    }
-
-    internal void NoteEditRevision(ulong revision)
-    {
-        if (revision > lastEditRevision) lastEditRevision = revision;
-    }
-
-    internal bool Settled
-    {
-        get
-        {
-            foreach (ColumnKey offset in spiralOrder)
-            {
-                ColumnKey key = new(centre.X + offset.X, centre.Z + offset.Z);
-                if (IsInsideInnerSkip(key, centre)) continue;
-                if (!resident.ContainsKey(key)) return false;
-            }
-            return true;
-        }
-    }
+    internal bool CollidersReadyAround(double worldX, double worldZ, double radiusMetres) =>
+        streamer.GroundIsIn(worldX, land.HeightAt(worldX, worldZ), worldZ, radiusMetres);
 
     /// <summary>Synchronously fills every column in the ring around global world (x, z) and evicts anything out of range.</summary>
     internal void Fill(double worldX, double worldZ)
     {
-        centre = ColumnAt(worldX, worldZ);
-        DropPending();
-
-        List<ColumnKey> missing = [];
-        foreach (ColumnKey offset in spiralOrder)
-        {
-            ColumnKey key = new(centre.X + offset.X, centre.Z + offset.Z);
-            if (IsInsideInnerSkip(key, centre) || resident.ContainsKey(key)) continue;
-            missing.Add(key);
-        }
-
-        PreparedColumn[] prepared = new PreparedColumn[missing.Count];
-        Parallel.For(0, missing.Count, i => prepared[i] = PrepareColumn(missing[i]));
-
-        List<ColumnKey> evict = [];
-        foreach (ColumnKey existing in resident.Keys)
-        {
-            if (!WithinRadius(existing, spec.RadiusChunks + SlackChunks) || IsInsideInnerSkip(existing, centre))
-                evict.Add(existing);
-        }
-
-        ApplyBatched(prepared, evict, deferred: false);
+        double wy = land.HeightAt(worldX, worldZ);
+        streamer.SetCentres([new VoxelStreamCentre(worldX, wy, worldZ, reachMetres)]);
+        streamer.FillNow();
+        evictedChunks += streamer.Went.Count;
         engine.VoxelScenePresentation.RefreshScene(presentation);
-        MarkPresented();
-        ringComplete = true;
+    }
+
+    /// <summary>Makes what is missing within <paramref name="radiusMetres"/> of (worldX, worldZ) synchronously, drawn and solid when it returns.</summary>
+    internal bool MakeNow(double worldX, double worldZ, double radiusMetres)
+    {
+        double wy = land.HeightAt(worldX, worldZ);
+        streamer.SetCentres([new VoxelStreamCentre(worldX, wy, worldZ, reachMetres)]);
+        bool reached = streamer.MakeNow(worldX, worldZ, radiusMetres);
+        evictedChunks += streamer.Went.Count;
+        engine.VoxelScenePresentation.RefreshScene(presentation);
+        return reached;
     }
 
     /// <summary>
-    /// Streams one frame's bounded share of columns around global world (x, z).
-    /// Returns <see langword="true"/> only when evictions removed visible chunks or an asynchronous
-    /// deferred mesh batch finished installing (so the caller can issue a single shared <c>RefreshScene</c>).
+    /// Advances one frame's bounded share of deferred chunk admission/eviction around global (worldX, worldZ).
+    /// Returns <see langword="true"/> when meshes or colliders changed since the previous call.
     /// </summary>
-    internal bool Follow(double worldX, double worldZ, bool allowApply = true) => Follow(worldX, worldZ, allowApply, out _);
-
-    internal bool Follow(double worldX, double worldZ, bool allowApply, out bool didApply)
+    internal bool Follow(double worldX, double worldZ)
     {
-        didApply = false;
-        ColumnKey nextCentre = ColumnAt(worldX, worldZ);
-        if (nextCentre != centre)
-        {
-            centre = nextCentre;
-            ringComplete = false;
-        }
-
-        // Harvest completed worker batches.
-        for (int i = running.Count - 1; i >= 0; i--)
-        {
-            if (!running[i].TryTake(out PreparedColumn[]? done)) continue;
-            ready.AddRange(done);
-            running[i].Dispose();
-            running.RemoveAt(i);
-            ringComplete = false;
-        }
-
-        if (!ringComplete)
-        {
-            bool scheduledAny = ScheduleWorkers();
-
-            // Drop stale prepared columns that fell outside the ring or into the inner skip hole while in flight.
-            for (int i = ready.Count - 1; i >= 0; i--)
-            {
-                ColumnKey key = ready[i].At;
-                if (!WithinRadius(key, spec.RadiusChunks) || IsInsideInnerSkip(key, centre))
-                {
-                    asked.Remove(key);
-                    ready.RemoveAt(i);
-                }
-            }
-
-            if (allowApply)
-            {
-                if (ready.Count > 1)
-                    ready.Sort((a, b) => DistanceSq(a.At).CompareTo(DistanceSq(b.At)));
-
-                int budget = spec.OperationsPerUpdate;
-                int take = 0;
-                while (take < ready.Count && budget > 0)
-                {
-                    budget -= ready[take].HighChunkY - ready[take].LowChunkY + 1;
-                    take++;
-                }
-
-                evictScratch.Clear();
-                foreach ((ColumnKey key, (int low, int high, _)) in resident)
-                {
-                    if (budget <= 0) break;
-                    if (WithinRadius(key, spec.RadiusChunks + SlackChunks) && !IsInsideInnerSkip(key, centre)) continue;
-                    evictScratch.Add(key);
-                    budget -= high - low + 1;
-                }
-
-                if (take > 0 || evictScratch.Count > 0)
-                {
-                    List<PreparedColumn> arriving = ready.GetRange(0, take);
-                    ready.RemoveRange(0, take);
-                    Apply(arriving, evictScratch, deferred: jobs is not null);
-                    didApply = true;
-                    deferredWatchUpdates = 45;
-                    return true;
-                }
-
-                if (!scheduledAny && running.Count == 0 && ready.Count == 0)
-                    ringComplete = true;
-            }
-        }
-
-        if (deferredWatchUpdates > 0)
-        {
-            VoxelSceneReadout scene = engine.Voxel.ReadScene(new VoxelSceneReadRequest(session));
-            if (scene.MeshRevision != lastPresentedMeshRevision)
-            {
-                lastPresentedMeshRevision = scene.MeshRevision;
-                deferredWatchUpdates = scene.DirtyChunkCount > 0 || scene.CollisionRevision < scene.SourceRevision ? 20 : 0;
-                return true;
-            }
-            if (scene.DirtyChunkCount > 0 || scene.CollisionRevision < scene.SourceRevision)
-            {
-                deferredWatchUpdates--;
-                return true;
-            }
-            deferredWatchUpdates = 0;
-        }
-
-        return false;
-    }
-
-    /// <summary>Records that the current scene mesh revision has been projected to the renderer.</summary>
-    internal void MarkPresented()
-    {
-        lastPresentedMeshRevision = engine.Voxel.ReadScene(new VoxelSceneReadRequest(session)).MeshRevision;
+        double wy = land.HeightAt(worldX, worldZ);
+        streamer.SetCentres([new VoxelStreamCentre(worldX, wy, worldZ, reachMetres)]);
+        bool changed = streamer.Update();
+        evictedChunks += streamer.Went.Count;
+        return changed;
     }
 
     /// <summary>Rebases this ring's <see cref="SpatialSession"/> to whole-metre world origin (originX, 0, originZ).</summary>
@@ -300,84 +155,82 @@ internal sealed class ChaosVoxelRing : IDisposable
             new WorldOriginPrepareRequest(session, originX, 0, originZ, ReadOnlyMemory<WorldOriginEntityRow>.Empty));
         engine.WorldOrigin.Commit(new WorldOriginCommitRequest(prepared));
         if (refresh)
-        {
             engine.VoxelScenePresentation.RefreshScene(presentation);
-            MarkPresented();
-        }
     }
 
     /// <summary>Records persistent edits (global 12.5 cm voxel coordinates) in the single <see cref="ChaosLand"/> store.</summary>
     internal void RecordEdits(ReadOnlySpan<(int X, int Y, int Z, ushort Slot)> edits)
     {
-        if (edits.IsEmpty) return;
-        if (spec.VoxelSize <= 0.13f) land.SetVoxelEdits(edits);
+        if (spec.VoxelSize <= 0.13f && !edits.IsEmpty)
+            land.SetVoxelEdits(edits);
+    }
+
+    /// <summary>Records persistent edits (global 12.5 cm voxel coordinates) in <see cref="ChaosLand"/> and applies them to resident chunks via <see cref="VoxelStreamer.Edit"/>.</summary>
+    internal VoxelStreamEdit ApplyAndRecordEdits(
+        ReadOnlySpan<(int X, int Y, int Z, ushort Slot)> recorded,
+        ReadOnlyMemory<VoxelEdit> edits)
+    {
+        if (spec.VoxelSize <= 0.13f && !recorded.IsEmpty)
+            land.SetVoxelEdits(recorded);
+        VoxelStreamEdit result = streamer.Edit(edits);
+        if (result.Applied > 0)
+            engine.VoxelScenePresentation.RefreshScene(presentation);
+        return result;
     }
 
     /// <summary>Records external 12.5 cm edits (e.g. bridge destruction) and immediately updates any resident chunks.</summary>
     internal void ApplyLiveEdits(ReadOnlySpan<(int X, int Y, int Z, ushort Slot)> edits)
     {
         if (edits.IsEmpty) return;
-        RecordEdits(edits);
-        List<VoxelEdit> live = [];
-        foreach ((int vx, int vy, int vz, ushort slot) in edits)
+        VoxelEdit[] voxelEdits = new VoxelEdit[edits.Length];
+        for (int i = 0; i < edits.Length; i++)
         {
-            ColumnKey col = new(FloorDiv(vx, ChunkEdge), FloorDiv(vz, ChunkEdge));
-            int cy = FloorDiv(vy, ChunkEdge);
-            if (!resident.TryGetValue(col, out (int low, int high, ulong _) range) || cy < range.low || cy > range.high) continue;
-            live.Add(slot == 0
+            (int vx, int vy, int vz, ushort slot) = edits[i];
+            voxelEdits[i] = slot == 0
                 ? new VoxelEdit(VoxelEditKind.Clear, new VoxelAddress(vx, vy, vz), 0)
-                : new VoxelEdit(VoxelEditKind.Set, new VoxelAddress(vx, vy, vz), slot));
+                : new VoxelEdit(VoxelEditKind.Set, new VoxelAddress(vx, vy, vz), slot);
         }
-        if (live.Count > 0)
-        {
-            VoxelEditReceipt receipt = engine.Voxel.ApplyEdits(new VoxelEditTransaction(session, live.ToArray()));
-            NoteEditRevision(receipt.AcceptedRevision);
-            engine.VoxelScenePresentation.RefreshScene(presentation);
-            MarkPresented();
-        }
+        ApplyAndRecordEdits(edits, voxelEdits);
     }
 
-    /// <summary>Removes recorded edits (e.g. restoring a bridge) and synchronously rebuilds any resident affected columns.</summary>
+    /// <summary>Removes recorded edits (e.g. restoring a bridge) and synchronously re-samples affected resident chunks.</summary>
     internal void ClearRecordedEdits(ReadOnlySpan<(int X, int Y, int Z)> coords)
     {
         if (coords.IsEmpty) return;
         if (spec.VoxelSize <= 0.13f) land.ClearVoxelEdits(coords);
-        HashSet<ColumnKey> dirtyCols = [];
-        foreach ((int vx, _, int vz) in coords)
-            dirtyCols.Add(new ColumnKey(FloorDiv(vx, ChunkEdge), FloorDiv(vz, ChunkEdge)));
-        RebuildResidentColumns(dirtyCols);
+
+        int minX = int.MaxValue, minY = int.MaxValue, minZ = int.MaxValue;
+        int maxX = int.MinValue, maxY = int.MinValue, maxZ = int.MinValue;
+        foreach ((int vx, int vy, int vz) in coords)
+        {
+            if (vx < minX) minX = vx;
+            if (vx > maxX) maxX = vx;
+            if (vy < minY) minY = vy;
+            if (vy > maxY) maxY = vy;
+            if (vz < minZ) minZ = vz;
+            if (vz > maxZ) maxZ = vz;
+        }
+        VoxelBodySceneRegion region = new(new VoxelAddress(minX, minY, minZ), new VoxelAddress(maxX, maxY, maxZ));
+        streamer.AskAgain(region);
+        double midX = ((minX + maxX) * 0.5) * spec.VoxelSize;
+        double midZ = ((minZ + maxZ) * 0.5) * spec.VoxelSize;
+        double half = Math.Max(maxX - minX, maxZ - minZ) * 0.5 * spec.VoxelSize + chunkMetres;
+        streamer.MakeNow(midX, midZ, half);
+        evictedChunks += streamer.Went.Count;
+        engine.VoxelScenePresentation.RefreshScene(presentation);
     }
 
-    /// <summary>Rebuilds any currently resident columns overlapping the world area [minX..maxX] × [minZ..maxZ] (used for mid/far sync after bridge changes).</summary>
+    /// <summary>Requests re-sampling for any resident coarse chunks overlapping [minX..maxX] × [minZ..maxZ] after craters or bridge changes.</summary>
     internal void RebuildResidentInArea(double minX, double maxX, double minZ, double maxZ)
     {
-        int cMinX = (int)Math.Floor(minX / chunkMetres);
-        int cMaxX = (int)Math.Floor(maxX / chunkMetres);
-        int cMinZ = (int)Math.Floor(minZ / chunkMetres);
-        int cMaxZ = (int)Math.Floor(maxZ / chunkMetres);
-        HashSet<ColumnKey> dirty = [];
-        for (int cz = cMinZ; cz <= cMaxZ; cz++)
-        for (int cx = cMinX; cx <= cMaxX; cx++)
-        {
-            ColumnKey k = new(cx, cz);
-            if (resident.ContainsKey(k)) dirty.Add(k);
-        }
-        RebuildResidentColumns(dirty);
-    }
-
-    private void RebuildResidentColumns(HashSet<ColumnKey> cols)
-    {
-        List<ColumnKey> toRebuild = [];
-        foreach (ColumnKey col in cols)
-            if (resident.ContainsKey(col)) toRebuild.Add(col);
-        if (toRebuild.Count == 0) return;
-
-        PreparedColumn[] prepared = new PreparedColumn[toRebuild.Count];
-        Parallel.For(0, toRebuild.Count, i => prepared[i] = PrepareColumn(toRebuild[i]));
-        Apply([], toRebuild, deferred: false);
-        ApplyBatched(prepared, [], deferred: false);
-        engine.VoxelScenePresentation.RefreshScene(presentation);
-        MarkPresented();
+        int vx0 = (int)Math.Floor(minX / spec.VoxelSize);
+        int vx1 = (int)Math.Ceiling(maxX / spec.VoxelSize);
+        int vz0 = (int)Math.Floor(minZ / spec.VoxelSize);
+        int vz1 = (int)Math.Ceiling(maxZ / spec.VoxelSize);
+        // Span a generous vertical band covering terrain and bridges.
+        int vy0 = (int)Math.Floor(-32.0 / spec.VoxelSize);
+        int vy1 = (int)Math.Ceiling(128.0 / spec.VoxelSize);
+        streamer.AskAgain(new VoxelBodySceneRegion(new VoxelAddress(vx0, vy0, vz0), new VoxelAddress(vx1, vy1, vz1)));
     }
 
     internal int RecordedEditCount => land.RecordedEditCount;
@@ -405,285 +258,89 @@ internal sealed class ChaosVoxelRing : IDisposable
     {
         if (disposed) return;
         disposed = true;
-        DropPending();
-        if (!ownsSession && resident.Count > 0)
-            Apply([], [.. resident.Keys], deferred: false);
+        if (!ownsSession)
+        {
+            streamer.SetCentres([]);
+            streamer.FillNow();
+        }
+        streamer.Dispose();
         presentation.Dispose();
         if (ownsSession) session.Dispose();
     }
 
-    private bool ScheduleWorkers()
+    /// <summary>
+    /// Returns the highest solid voxel index <c>vy</c> such that the top face <c>(vy + 1) * voxelSize</c>
+    /// equals <see cref="ChaosVoxelPitch.Snap(double, float)"/> of <paramref name="elevationMetres"/>.
+    /// </summary>
+    internal static int TopVoxelIndex(double elevationMetres, float voxelSize) =>
+        ChaosVoxelPitch.ToVoxelY(elevationMetres, voxelSize) - 1;
+
+    internal static int FloorDiv(int value, int divisor) =>
+        value >= 0 ? value / divisor : (value - divisor + 1) / divisor;
+
+    /// <summary>
+    /// Thread-safe <see cref="IVoxelChunkSampler"/> implementing Chaos's terrain, water, voxel grass, town structures,
+    /// hollow bridges, and persistent craters/breaches. Uses a per-thread 1-column cache so <see cref="Extent"/> and
+    /// consecutive <see cref="Fill"/> calls for the same column sample <see cref="ChaosLand"/> only once.
+    /// </summary>
+    private sealed class ChaosChunkSampler(ChaosLand land, ChaosVoxelRingSpec spec, double chunkMetres) : IVoxelChunkSampler
     {
-        if (jobs is null)
+        [ThreadStatic]
+        private static ColumnCache? threadCache;
+
+        private volatile bool voxelGrassEnabled;
+        private int recipeVersion;
+
+        internal bool VoxelGrassEnabled => voxelGrassEnabled;
+
+        internal void SetVoxelGrass(bool enabled)
         {
-            // Headless / synchronous fallback when no PreparationJobs runner is supplied.
-            int added = 0;
-            foreach (ColumnKey offset in spiralOrder)
-            {
-                if (added >= spec.ColumnsPerJob) break;
-                ColumnKey key = new(centre.X + offset.X, centre.Z + offset.Z);
-                if (IsInsideInnerSkip(key, centre) || resident.ContainsKey(key) || !asked.Add(key)) continue;
-                ready.Add(PrepareColumn(key));
-                added++;
-            }
-            return added > 0;
+            voxelGrassEnabled = enabled;
+            Interlocked.Increment(ref recipeVersion);
         }
 
-        bool scheduled = false;
-        List<ColumnKey> batch = [];
-        foreach (ColumnKey offset in spiralOrder)
+        public VoxelColumnExtent Extent(long x, long z)
         {
-            if (running.Count >= spec.JobsAtOnce) return true;
-            ColumnKey key = new(centre.X + offset.X, centre.Z + offset.Z);
-            if (IsInsideInnerSkip(key, centre) || resident.ContainsKey(key) || !asked.Add(key)) continue;
-            batch.Add(key);
-            if (batch.Count == spec.ColumnsPerJob) Send();
-        }
-        if (batch.Count > 0) Send();
-        return scheduled;
-
-        void Send()
-        {
-            ColumnKey[] slice = [.. batch];
-            running.Add(jobs.Run(_ => Array.ConvertAll(slice, PrepareColumn)));
-            batch.Clear();
-            scheduled = true;
-        }
-    }
-
-    private void DropPending()
-    {
-        foreach (PreparationJob<PreparedColumn[]> job in running) job.Dispose();
-        running.Clear();
-        ready.Clear();
-        asked.Clear();
-        ringComplete = false;
-    }
-
-    private void ApplyBatched(PreparedColumn[] arriving, List<ColumnKey> evict, bool deferred)
-    {
-        const int maxChunksPerTx = 192;
-        if (evict.Count > 0) Apply([], evict, deferred);
-
-        List<PreparedColumn> batch = [];
-        int chunksInBatch = 0;
-        foreach (PreparedColumn col in arriving)
-        {
-            int count = col.HighChunkY - col.LowChunkY + 1;
-            if (batch.Count > 0 && chunksInBatch + count > maxChunksPerTx)
-            {
-                Apply(batch, [], deferred);
-                batch.Clear();
-                chunksInBatch = 0;
-            }
-            batch.Add(col);
-            chunksInBatch += count;
-        }
-        if (batch.Count > 0) Apply(batch, [], deferred);
-    }
-
-    private void Apply(List<PreparedColumn> arriving, List<ColumnKey> evict, bool deferred)
-    {
-        int totalMaterials = 0;
-        foreach (PreparedColumn col in arriving) totalMaterials += col.Materials.Length;
-
-        uint[] materials = totalMaterials > 0 ? new uint[totalMaterials] : [];
-        List<VoxelResidencyOperation> ops = new(arriving.Count * 2 + evict.Count * 2);
-
-        int next = 0;
-        foreach (PreparedColumn col in arriving)
-        {
-            col.Materials.CopyTo(materials, next);
-            for (int cy = col.LowChunkY; cy <= col.HighChunkY; cy++, next += ChunkVolume)
-            {
-                ops.Add(new VoxelResidencyOperation(
-                    VoxelResidencyOperationKind.Admit,
-                    new VoxelChunkIdentity(col.At.X, cy, col.At.Z),
-                    (uint)next,
-                    ChunkVolume));
-            }
-            resident[col.At] = (col.LowChunkY, col.HighChunkY, 0);
-            asked.Remove(col.At);
-            AdmittedChunks += col.HighChunkY - col.LowChunkY + 1;
+            ColumnCache cache = GetOrPrepareColumn((int)x, (int)z);
+            return new VoxelColumnExtent(cache.LowChunkY, cache.HighChunkY);
         }
 
-        foreach (ColumnKey col in evict)
+        public void Fill(VoxelChunkSamples chunk)
         {
-            if (!resident.Remove(col, out (int low, int high, ulong _) range)) continue;
-            for (int cy = range.low; cy <= range.high; cy++)
-            {
-                ops.Add(new VoxelResidencyOperation(
-                    VoxelResidencyOperationKind.Evict,
-                    new VoxelChunkIdentity(col.X, cy, col.Z),
-                    0,
-                    0));
-            }
-            EvictedChunks += range.high - range.low + 1;
-        }
+            int colX = (int)chunk.Chunk.X;
+            int cy = (int)chunk.Chunk.Y;
+            int colZ = (int)chunk.Chunk.Z;
+            ColumnCache cache = GetOrPrepareColumn(colX, colZ);
+            if (cy < cache.LowChunkY || cy > cache.HighChunkY) return;
 
-        if (ops.Count == 0) return;
-
-        VoxelResidencyReceipt receipt = engine.Voxel.ApplyResidency(new VoxelResidencyTransaction(
-            ReadOnlyMemory<uint>.Empty,
-            session,
-            ops.ToArray(),
-            materials,
-            ReadOnlyMemory<float>.Empty,
-            deferred));
-
-        foreach (PreparedColumn col in arriving)
-            resident[col.At] = (col.LowChunkY, col.HighChunkY, receipt.AcceptedRevision);
-    }
-
-    private PreparedColumn PrepareColumn(ColumnKey col)
-    {
-        float voxelSize = spec.VoxelSize;
-        int stride = Math.Max(1, spec.SampleStride);
-        int sampleCount = ChunkEdge / stride;
-        double sampleStep = voxelSize * stride;
-        double originX = (col.X * ChunkEdge + stride * 0.5) * voxelSize;
-        double originZ = (col.Z * ChunkEdge + stride * 0.5) * voxelSize;
-
-        ChaosColumn[] sampled = new ChaosColumn[sampleCount * sampleCount];
-        land.SampleChunkColumns(originX, originZ, sampleStep, sampleCount, sampled, out double minHaloY);
-
-        int[] topVoxels = new int[ChunkEdge * ChunkEdge];
-        int[] waterVoxels = new int[ChunkEdge * ChunkEdge];
-        byte[] topMat = new byte[ChunkEdge * ChunkEdge];
-        byte[] subMat = new byte[ChunkEdge * ChunkEdge];
-        byte[] bedMat = new byte[ChunkEdge * ChunkEdge];
-        int[] crustVoxels = new int[ChunkEdge * ChunkEdge];
-        int[] soilVoxels = new int[ChunkEdge * ChunkEdge];
-        byte[] grassHeights = new byte[ChunkEdge * ChunkEdge];
-        byte[] flowerSlots = new byte[ChunkEdge * ChunkEdge];
-        bool growGrass = voxelGrassEnabled && spec.VoxelSize <= 0.13f;
-
-        int minSurfaceVoxel = int.MaxValue;
-        int maxTopVoxel = int.MinValue;
-        int minHaloVoxel = TopVoxelIndex(minHaloY + spec.YBiasMetres, voxelSize);
-
-        for (int lz = 0; lz < ChunkEdge; lz++)
-        {
-            int sz = Math.Min(sampleCount - 1, lz / stride);
-            int sz1 = Math.Min(sampleCount - 1, sz + 1);
-            double fz = stride > 1 ? (lz - sz * stride) / (double)stride : 0;
-
-            int row = lz * ChunkEdge;
-            for (int lx = 0; lx < ChunkEdge; lx++)
-            {
-                int sx = Math.Min(sampleCount - 1, lx / stride);
-                int sx1 = Math.Min(sampleCount - 1, sx + 1);
-                double fx = stride > 1 ? (lx - sx * stride) / (double)stride : 0;
-
-                ref readonly ChaosColumn c00 = ref sampled[sz * sampleCount + sx];
-                double surfaceY;
-                if (stride == 1 || (c00.IsOnSitePad && !c00.IsOnRoad))
-                {
-                    surfaceY = c00.SurfaceY;
-                }
-                else
-                {
-                    double h00 = c00.SurfaceY;
-                    double h10 = sampled[sz * sampleCount + sx1].SurfaceY;
-                    double h01 = sampled[sz1 * sampleCount + sx].SurfaceY;
-                    double h11 = sampled[sz1 * sampleCount + sx1].SurfaceY;
-                    double hx0 = h00 + (h10 - h00) * fx;
-                    double hx1 = h01 + (h11 - h01) * fx;
-                    surfaceY = hx0 + (hx1 - hx0) * fz;
-                }
-
-                int topY = TopVoxelIndex(surfaceY + spec.YBiasMetres, voxelSize);
-                // Real 3D engine.Ocean renders open sea waves at SeaLevel; keep voxel water for all inland rivers & lakes (including underneath hollow bridges).
-                int waterY = (c00.IsUnderWater && c00.WaterKind != ChaosWaterKind.Sea)
-                    ? TopVoxelIndex(c00.WaterY + spec.YBiasMetres, voxelSize)
-                    : int.MinValue;
-
-                int idx = row + lx;
-                topVoxels[idx] = topY;
-                waterVoxels[idx] = waterY;
-                topMat[idx] = (byte)c00.TopMaterial;
-                subMat[idx] = (byte)c00.SubsurfaceMaterial;
-                bedMat[idx] = (byte)c00.BedrockMaterial;
-                crustVoxels[idx] = Math.Max(1, (int)Math.Ceiling(Math.Max(voxelSize, 0.25) / voxelSize));
-                soilVoxels[idx] = Math.Max(crustVoxels[idx], (int)Math.Ceiling(c00.SoilDepth / voxelSize));
-
-                int highest = waterY > topY ? waterY : topY;
-                if (growGrass && !c00.IsUnderWater && !c00.IsOnSitePad && !c00.IsOnRoad && c00.Slope < 0.58
-                    && c00.TopMaterial is ChaosTerrainMaterial.Grass or ChaosTerrainMaterial.Meadow or ChaosTerrainMaterial.ForestFloor)
-                {
-                    int wxCell = col.X * ChunkEdge + lx;
-                    int wzCell = col.Z * ChunkEdge + lz;
-                    (byte bladeH, byte flower) = SampleVoxelGrassBlade(wxCell, wzCell, c00.TopMaterial);
-                    grassHeights[idx] = bladeH;
-                    flowerSlots[idx] = flower;
-                    int grassTop = topY + bladeH + (flower != 0 ? 1 : 0);
-                    if (grassTop > highest) highest = grassTop;
-                }
-
-                if (topY < minSurfaceVoxel) minSurfaceVoxel = topY;
-                if (highest > maxTopVoxel) maxTopVoxel = highest;
-            }
-        }
-
-        int padUnder = Math.Max(2, (int)Math.Ceiling(spec.PadUnderMetres / voxelSize));
-        int floorVoxel = Math.Min(minSurfaceVoxel - padUnder, minHaloVoxel - 2);
-        int lowChunkY = FloorDiv(floorVoxel, ChunkEdge);
-        int highChunkY = FloorDiv(maxTopVoxel, ChunkEdge);
-
-        // Collect overlapping town buildings and hollow bridges for ALL THREE rings (12.5 cm, 50 cm, 2 m).
-        double chunkMinX = col.X * chunkMetres;
-        double chunkMaxX = chunkMinX + chunkMetres;
-        double chunkMinZ = col.Z * chunkMetres;
-        double chunkMaxZ = chunkMinZ + chunkMetres;
-        bool hasStructures = land.Structures.CollectForColumn(
-            chunkMinX, chunkMaxX, chunkMinZ, chunkMaxZ,
-            out List<ChaosStructureBox>? colBoxes,
-            out List<ChaosBridgeSpan>? colSpans,
-            out double structMinY,
-            out double structMaxY);
-        if (hasStructures)
-        {
-            int sMinVy = ChaosVoxelPitch.ToVoxelY(structMinY + spec.YBiasMetres, voxelSize) - 1;
-            int sMaxVy = ChaosVoxelPitch.ToVoxelY(structMaxY + spec.YBiasMetres, voxelSize) + 1;
-            lowChunkY = Math.Min(lowChunkY, FloorDiv(sMinVy, ChunkEdge));
-            highChunkY = Math.Max(highChunkY, FloorDiv(sMaxVy, ChunkEdge));
-        }
-
-        // Expand vertical range if any persistent 12.5 cm edits exist in this column.
-        if (spec.VoxelSize <= 0.13f)
-            land.ExpandColumnEditYBounds(col.X, col.Z, ref lowChunkY, ref highChunkY);
-
-        int chunkCount = highChunkY - lowChunkY + 1;
-        uint[] materials = new uint[chunkCount * ChunkVolume];
-
-        for (int cy = lowChunkY; cy <= highChunkY; cy++)
-        {
-            int chunkOffset = (cy - lowChunkY) * ChunkVolume;
+            uint[] materials = chunk.Materials;
             int chunkBaseY = cy * ChunkEdge;
             int chunkTopY = chunkBaseY + ChunkEdge - 1;
+            int floorVoxel = cache.FloorVoxel;
+            float voxelSize = spec.VoxelSize;
 
             for (int lz = 0; lz < ChunkEdge; lz++)
             {
                 int row = lz * ChunkEdge;
-                int zBase = chunkOffset + lz * ChunkEdge * ChunkEdge;
+                int zBase = lz * ChunkEdge * ChunkEdge;
                 for (int lx = 0; lx < ChunkEdge; lx++)
                 {
                     int idx = row + lx;
-                    int topY = topVoxels[idx];
-                    int waterY = waterVoxels[idx];
-                    byte bladeH = grassHeights[idx];
-                    byte flower = flowerSlots[idx];
+                    int topY = cache.TopVoxels[idx];
+                    int waterY = cache.WaterVoxels[idx];
+                    byte bladeH = cache.GrassHeights[idx];
+                    byte flower = cache.FlowerSlots[idx];
                     int grassTop = bladeH > 0 ? topY + bladeH + (flower != 0 ? 1 : 0) : topY;
                     int highest = Math.Max(waterY > topY ? waterY : topY, grassTop);
                     if (highest < chunkBaseY) continue;
 
                     int yMin = Math.Max(chunkBaseY, floorVoxel);
                     int yMax = Math.Min(chunkTopY, highest);
-                    int crust = crustVoxels[idx];
-                    int soil = soilVoxels[idx];
-                    uint tMat = topMat[idx];
-                    uint sMat = subMat[idx];
-                    uint bMat = bedMat[idx];
+                    int crust = cache.CrustVoxels[idx];
+                    int soil = cache.SoilVoxels[idx];
+                    uint tMat = cache.TopMat[idx];
+                    uint sMat = cache.SubMat[idx];
+                    uint bMat = cache.BedMat[idx];
 
                     for (int vy = yMin; vy <= yMax; vy++)
                     {
@@ -715,33 +372,27 @@ internal sealed class ChaosVoxelRing : IDisposable
                     }
                 }
             }
-        }
 
-        // Stamp town walls, buildings, and hollow bridges AFTER ground/water and BEFORE blasted craters/breaches.
-        if (hasStructures)
-        {
-            ChaosStructures.StampColumn(
-                colBoxes, colSpans,
-                col.X, col.Z, lowChunkY, highChunkY,
-                ChunkEdge, voxelSize, spec.YBiasMetres, materials);
-        }
-
-        // Replay persistent craters, wall breaches, and bridge cuts.
-        if (spec.VoxelSize <= 0.13f)
-        {
-            land.ApplyChunkEditsToColumn(col.X, col.Z, lowChunkY, highChunkY, ChunkEdge, materials);
-        }
-        else if (hasStructures && land.HasEditsInArea(chunkMinX, chunkMaxX, chunkMinZ, chunkMaxZ))
-        {
-            // Keep coarser mid/far rings in sync with breached walls and collapsed bridge spans.
-            for (int cy = lowChunkY; cy <= highChunkY; cy++)
+            // Stamp town walls, buildings, and hollow bridges AFTER ground/water and BEFORE blasted craters/breaches.
+            if (cache.HasStructures)
             {
-                int chunkOffset = (cy - lowChunkY) * ChunkVolume;
-                int chunkBaseY = cy * ChunkEdge;
+                ChaosStructures.StampColumn(
+                    cache.ColBoxes, cache.ColSpans,
+                    colX, colZ, cy, cy,
+                    ChunkEdge, voxelSize, spec.YBiasMetres, materials);
+            }
+
+            // Replay persistent craters, wall breaches, and bridge cuts.
+            if (voxelSize <= 0.13f)
+            {
+                land.ApplyChunkEditsToColumn(colX, colZ, cy, cy, ChunkEdge, materials);
+            }
+            else if (land.HasEditsInArea(cache.ChunkMinX, cache.ChunkMaxX, cache.ChunkMinZ, cache.ChunkMaxZ))
+            {
                 for (int lz = 0; lz < ChunkEdge; lz++)
                 {
-                    double wz = chunkMinZ + (lz + 0.5) * voxelSize;
-                    int zBase = chunkOffset + lz * ChunkEdge * ChunkEdge;
+                    double wz = cache.ChunkMinZ + (lz + 0.5) * voxelSize;
+                    int zBase = lz * ChunkEdge * ChunkEdge;
                     for (int ly = 0; ly < ChunkEdge; ly++)
                     {
                         double wy = (chunkBaseY + ly + 0.5) * voxelSize - spec.YBiasMetres;
@@ -749,7 +400,7 @@ internal sealed class ChaosVoxelRing : IDisposable
                         for (int lx = 0; lx < ChunkEdge; lx++)
                         {
                             if (materials[yBase + lx] == 0) continue;
-                            double wx = chunkMinX + (lx + 0.5) * voxelSize;
+                            double wx = cache.ChunkMinX + (lx + 0.5) * voxelSize;
                             if (land.IsCoarseCellCleared(wx, wy, wz))
                                 materials[yBase + lx] = 0;
                         }
@@ -758,93 +409,194 @@ internal sealed class ChaosVoxelRing : IDisposable
             }
         }
 
-        return new PreparedColumn(col, lowChunkY, highChunkY, materials);
-    }
+        private ColumnCache GetOrPrepareColumn(int colX, int colZ)
+        {
+            int curRecipe = Volatile.Read(ref recipeVersion);
+            long curEdits = land.EditVersion;
+            ColumnCache? c = threadCache;
+            if (c is not null && ReferenceEquals(c.Owner, this) && c.ColX == colX && c.ColZ == colZ
+                && c.RecipeVersion == curRecipe && c.EditVersion == curEdits)
+            {
+                return c;
+            }
 
-    /// <summary>
-    /// Returns the highest solid voxel index <c>vy</c> such that the top face <c>(vy + 1) * voxelSize</c>
-    /// equals <see cref="ChaosVoxelPitch.Snap(double, float)"/> of <paramref name="elevationMetres"/>.
-    /// </summary>
-    internal static int TopVoxelIndex(double elevationMetres, float voxelSize) =>
-        ChaosVoxelPitch.ToVoxelY(elevationMetres, voxelSize) - 1;
+            c ??= new ColumnCache();
+            threadCache = c;
+            c.Owner = this;
+            c.ColX = colX;
+            c.ColZ = colZ;
+            c.RecipeVersion = curRecipe;
+            c.EditVersion = curEdits;
 
-    internal static int FloorDiv(int value, int divisor) =>
-        value >= 0 ? value / divisor : (value - divisor + 1) / divisor;
+            float voxelSize = spec.VoxelSize;
+            int stride = Math.Max(1, spec.SampleStride);
+            int sampleCount = ChunkEdge / stride;
+            double sampleStep = voxelSize * stride;
+            double originX = (colX * ChunkEdge + stride * 0.5) * voxelSize;
+            double originZ = (colZ * ChunkEdge + stride * 0.5) * voxelSize;
 
-    private ColumnKey ColumnAt(double worldX, double worldZ) =>
-        new((int)Math.Floor(worldX / chunkMetres), (int)Math.Floor(worldZ / chunkMetres));
+            if (c.Sampled.Length < sampleCount * sampleCount)
+                c.Sampled = new ChaosColumn[sampleCount * sampleCount];
+            land.SampleChunkColumns(originX, originZ, sampleStep, sampleCount, c.Sampled, out double minHaloY);
 
-    private int DistanceSq(ColumnKey col)
-    {
-        int dx = col.X - centre.X, dz = col.Z - centre.Z;
-        return dx * dx + dz * dz;
-    }
+            bool growGrass = voxelGrassEnabled && voxelSize <= 0.13f;
+            int minSurfaceVoxel = int.MaxValue;
+            int maxTopVoxel = int.MinValue;
+            int minHaloVoxel = TopVoxelIndex(minHaloY + spec.YBiasMetres, voxelSize);
 
-    private bool WithinRadius(ColumnKey col, int radius) => DistanceSq(col) <= radius * radius;
+            for (int lz = 0; lz < ChunkEdge; lz++)
+            {
+                int sz = Math.Min(sampleCount - 1, lz / stride);
+                int sz1 = Math.Min(sampleCount - 1, sz + 1);
+                double fz = stride > 1 ? (lz - sz * stride) / (double)stride : 0;
 
-    private bool IsInsideInnerSkip(ColumnKey col, ColumnKey around)
-    {
-        if (spec.InnerSkipMetres <= 0) return false;
-        // Skip only if the entire chunk (all 4 corners) lies inside InnerSkipMetres of the viewer's centre chunk.
-        double centreX = (around.X + 0.5) * chunkMetres;
-        double centreZ = (around.Z + 0.5) * chunkMetres;
-        double minX = col.X * chunkMetres, maxX = minX + chunkMetres;
-        double minZ = col.Z * chunkMetres, maxZ = minZ + chunkMetres;
-        double farX = Math.Max(Math.Abs(minX - centreX), Math.Abs(maxX - centreX));
-        double farZ = Math.Max(Math.Abs(minZ - centreZ), Math.Abs(maxZ - centreZ));
-        return farX * farX + farZ * farZ < (double)spec.InnerSkipMetres * spec.InnerSkipMetres;
+                int row = lz * ChunkEdge;
+                for (int lx = 0; lx < ChunkEdge; lx++)
+                {
+                    int sx = Math.Min(sampleCount - 1, lx / stride);
+                    int sx1 = Math.Min(sampleCount - 1, sx + 1);
+                    double fx = stride > 1 ? (lx - sx * stride) / (double)stride : 0;
+
+                    ref readonly ChaosColumn c00 = ref c.Sampled[sz * sampleCount + sx];
+                    double surfaceY;
+                    if (stride == 1 || (c00.IsOnSitePad && !c00.IsOnRoad))
+                    {
+                        surfaceY = c00.SurfaceY;
+                    }
+                    else
+                    {
+                        double h00 = c00.SurfaceY;
+                        double h10 = c.Sampled[sz * sampleCount + sx1].SurfaceY;
+                        double h01 = c.Sampled[sz1 * sampleCount + sx].SurfaceY;
+                        double h11 = c.Sampled[sz1 * sampleCount + sx1].SurfaceY;
+                        double hx0 = h00 + (h10 - h00) * fx;
+                        double hx1 = h01 + (h11 - h01) * fx;
+                        surfaceY = hx0 + (hx1 - hx0) * fz;
+                    }
+
+                    int topY = TopVoxelIndex(surfaceY + spec.YBiasMetres, voxelSize);
+                    int waterY = (c00.IsUnderWater && c00.WaterKind != ChaosWaterKind.Sea)
+                        ? TopVoxelIndex(c00.WaterY + spec.YBiasMetres, voxelSize)
+                        : int.MinValue;
+
+                    int idx = row + lx;
+                    c.TopVoxels[idx] = topY;
+                    c.WaterVoxels[idx] = waterY;
+                    c.TopMat[idx] = (byte)c00.TopMaterial;
+                    c.SubMat[idx] = (byte)c00.SubsurfaceMaterial;
+                    c.BedMat[idx] = (byte)c00.BedrockMaterial;
+                    c.CrustVoxels[idx] = Math.Max(1, (int)Math.Ceiling(Math.Max(voxelSize, 0.25) / voxelSize));
+                    c.SoilVoxels[idx] = Math.Max(c.CrustVoxels[idx], (int)Math.Ceiling(c00.SoilDepth / voxelSize));
+
+                    int highest = waterY > topY ? waterY : topY;
+                    if (growGrass && !c00.IsUnderWater && !c00.IsOnSitePad && !c00.IsOnRoad && c00.Slope < 0.58
+                        && c00.TopMaterial is ChaosTerrainMaterial.Grass or ChaosTerrainMaterial.Meadow or ChaosTerrainMaterial.ForestFloor)
+                    {
+                        int wxCell = colX * ChunkEdge + lx;
+                        int wzCell = colZ * ChunkEdge + lz;
+                        (byte bladeH, byte flower) = SampleVoxelGrassBlade(wxCell, wzCell, c00.TopMaterial);
+                        c.GrassHeights[idx] = bladeH;
+                        c.FlowerSlots[idx] = flower;
+                        int grassTop = topY + bladeH + (flower != 0 ? 1 : 0);
+                        if (grassTop > highest) highest = grassTop;
+                    }
+                    else
+                    {
+                        c.GrassHeights[idx] = 0;
+                        c.FlowerSlots[idx] = 0;
+                    }
+
+                    if (topY < minSurfaceVoxel) minSurfaceVoxel = topY;
+                    if (highest > maxTopVoxel) maxTopVoxel = highest;
+                }
+            }
+
+            int padUnder = Math.Max(2, (int)Math.Ceiling(spec.PadUnderMetres / voxelSize));
+            int floorVoxel = Math.Min(minSurfaceVoxel - padUnder, minHaloVoxel - 2);
+            int lowChunkY = FloorDiv(floorVoxel, ChunkEdge);
+            int highChunkY = FloorDiv(maxTopVoxel, ChunkEdge);
+
+            double chunkMinX = colX * chunkMetres;
+            double chunkMaxX = chunkMinX + chunkMetres;
+            double chunkMinZ = colZ * chunkMetres;
+            double chunkMaxZ = chunkMinZ + chunkMetres;
+            bool hasStructures = land.Structures.CollectForColumn(
+                chunkMinX, chunkMaxX, chunkMinZ, chunkMaxZ,
+                out List<ChaosStructureBox>? colBoxes,
+                out List<ChaosBridgeSpan>? colSpans,
+                out double structMinY,
+                out double structMaxY);
+            if (hasStructures)
+            {
+                int sMinVy = ChaosVoxelPitch.ToVoxelY(structMinY + spec.YBiasMetres, voxelSize) - 1;
+                int sMaxVy = ChaosVoxelPitch.ToVoxelY(structMaxY + spec.YBiasMetres, voxelSize) + 1;
+                lowChunkY = Math.Min(lowChunkY, FloorDiv(sMinVy, ChunkEdge));
+                highChunkY = Math.Max(highChunkY, FloorDiv(sMaxVy, ChunkEdge));
+            }
+
+            if (voxelSize <= 0.13f)
+                land.ExpandColumnEditYBounds(colX, colZ, ref lowChunkY, ref highChunkY);
+
+            c.FloorVoxel = floorVoxel;
+            c.LowChunkY = lowChunkY;
+            c.HighChunkY = highChunkY;
+            c.ChunkMinX = chunkMinX;
+            c.ChunkMaxX = chunkMaxX;
+            c.ChunkMinZ = chunkMinZ;
+            c.ChunkMaxZ = chunkMaxZ;
+            c.HasStructures = hasStructures;
+            c.ColBoxes = colBoxes;
+            c.ColSpans = colSpans;
+            return c;
+        }
+
+        private sealed class ColumnCache
+        {
+            internal ChaosChunkSampler? Owner;
+            internal int ColX, ColZ, RecipeVersion;
+            internal long EditVersion;
+            internal int FloorVoxel, LowChunkY, HighChunkY;
+            internal double ChunkMinX, ChunkMaxX, ChunkMinZ, ChunkMaxZ;
+            internal bool HasStructures;
+            internal List<ChaosStructureBox>? ColBoxes;
+            internal List<ChaosBridgeSpan>? ColSpans;
+            internal ChaosColumn[] Sampled = [];
+            internal readonly int[] TopVoxels = new int[ChunkEdge * ChunkEdge];
+            internal readonly int[] WaterVoxels = new int[ChunkEdge * ChunkEdge];
+            internal readonly byte[] TopMat = new byte[ChunkEdge * ChunkEdge];
+            internal readonly byte[] SubMat = new byte[ChunkEdge * ChunkEdge];
+            internal readonly byte[] BedMat = new byte[ChunkEdge * ChunkEdge];
+            internal readonly int[] CrustVoxels = new int[ChunkEdge * ChunkEdge];
+            internal readonly int[] SoilVoxels = new int[ChunkEdge * ChunkEdge];
+            internal readonly byte[] GrassHeights = new byte[ChunkEdge * ChunkEdge];
+            internal readonly byte[] FlowerSlots = new byte[ChunkEdge * ChunkEdge];
+        }
     }
 
     private static (byte BladeHeight, byte FlowerSlot) SampleVoxelGrassBlade(int wx, int wz, ChaosTerrainMaterial mat)
     {
-        // Clump field over ~2 m patches so meadows have dense knee-high tufts separated by short turf paths (Cottage Shot 1 style).
-        float clump = SmoothCellNoise(wx / 14f, wz / 14f, 371u);
-        float density = mat switch
-        {
-            ChaosTerrainMaterial.Meadow => 0.44f,
-            ChaosTerrainMaterial.Grass => 0.36f,
-            _ => 0.24f,
-        };
-        float threshold = density * (0.45f + 1.10f * clump);
-        float roll = CellHash01(wx, wz, 113u);
+        uint clump = Hash2D(FloorDiv(wx, 14), FloorDiv(wz, 14));
+        if ((clump & 7u) == 0u) return (0, 0);
+
+        uint h = Hash2D(wx, wz);
+        uint roll = h & 255u;
+        uint threshold = mat == ChaosTerrainMaterial.Meadow ? 155u : mat == ChaosTerrainMaterial.Grass ? 130u : 75u;
         if (roll >= threshold) return (0, 0);
 
-        float tallRoll = CellHash01(wx, wz, 229u);
-        int maxH = clump > 0.65f ? 4 : clump > 0.40f ? 3 : 2;
-        byte h = (byte)Math.Clamp(1 + (int)(tallRoll * maxH), 1, 4);
-
+        byte height = (byte)(1 + ((h >> 8) % 4u));
         byte flower = 0;
-        if (h >= 2 && mat != ChaosTerrainMaterial.ForestFloor && CellHash01(wx, wz, 375u) < 0.055f && SmoothCellNoise(wx / 22f, wz / 22f, 377u) > 0.52f)
-            flower = (byte)(SmoothCellNoise(wx / 44f, wz / 44f, 379u) > 0.5f ? ChaosTreeSlot.WildflowerGold : ChaosTreeSlot.WildflowerBlue);
-        return (h, flower);
+        if (mat == ChaosTerrainMaterial.Meadow && ((h >> 16) & 63u) == 0u)
+            flower = ((h >> 22) & 1u) == 0u ? (byte)ChaosTreeSlot.WildflowerGold : (byte)ChaosTreeSlot.WildflowerBlue;
+        else if (mat == ChaosTerrainMaterial.Grass && ((h >> 16) & 127u) == 0u)
+            flower = (byte)ChaosTreeSlot.WildflowerGold;
+        return (height, flower);
     }
 
-    private static float CellHash01(int x, int z, uint salt)
+    private static uint Hash2D(int x, int z)
     {
-        uint h = (uint)x * 0x9E3779B1u ^ (uint)z * 0x85EBCA77u ^ salt * 0xC2B2AE3Du;
+        uint h = (uint)x * 0x9E3779B1u ^ (uint)z * 0x85EBCA77u;
         h = (h ^ (h >> 15)) * 0x2C1B3C6Du;
         h = (h ^ (h >> 12)) * 0x297A2D39u;
-        return ((h ^ (h >> 15)) & 0xFFFFFFu) / 16777216f;
-    }
-
-    private static float SmoothCellNoise(float x, float z, uint salt)
-    {
-        int x0 = (int)MathF.Floor(x), z0 = (int)MathF.Floor(z);
-        float fx = x - x0, fz = z - z0;
-        float ux = fx * fx * (3f - 2f * fx), uz = fz * fz * (3f - 2f * fz);
-        float a = CellHash01(x0, z0, salt), b = CellHash01(x0 + 1, z0, salt);
-        float c = CellHash01(x0, z0 + 1, salt), d = CellHash01(x0 + 1, z0 + 1, salt);
-        return (a + (b - a) * ux) * (1f - uz) + (c + (d - c) * ux) * uz;
-    }
-
-    private static List<ColumnKey> BuildSpiralOrder(int radius)
-    {
-        List<ColumnKey> list = [];
-        int rSq = radius * radius;
-        for (int z = -radius; z <= radius; z++)
-        for (int x = -radius; x <= radius; x++)
-            if (x * x + z * z <= rSq) list.Add(new ColumnKey(x, z));
-        list.Sort((a, b) => (a.X * a.X + a.Z * a.Z).CompareTo(b.X * b.X + b.Z * b.Z));
-        return list;
+        return h ^ (h >> 15);
     }
 }

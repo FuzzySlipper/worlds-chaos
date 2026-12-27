@@ -914,13 +914,76 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
             Assert.True(w.Clock.Now - clockBefore >= w.Layout.SignpostTravelSeconds - 1.0,
                 $"Expected signpost travel to take ~{w.Layout.SignpostTravelSeconds:0}s, took {w.Clock.Now - clockBefore:0.0}s");
             Assert.True(w.CubeGroundReady);
-            Assert.True(country.NearRing.CollidersReadyAround(country.Land.Northbank.X, country.Land.Northbank.Z, ChaosGround.CubeCarryRadius));
+            (double landX, _, double landZ) = country.WorldFromLocal(game.Player.Feet);
+            Assert.True(country.NearRing.CollidersReadyAround(landX, landZ, ChaosGround.CubeCarryRadius));
             Assert.Equal(Presence.Awake, w.Roster.PresenceOf(w.People.Bram));
             Assert.Equal(Presence.Away, w.Roster.PresenceOf(w.People.Mercer));
 
             for (int i = 0; i < 30; i++) game.Step(Still, 1f / 60);
             Assert.True(game.Player.Grounded, "Player must land grounded on Northbank 12.5 cm cubes after signpost arrival.");
             Assert.Empty(w.Warned);
+        });
+    }
+
+    [Fact]
+    public void Streaming_walk_and_signpost_metrics()
+    {
+        using EngineTestHost host = CreateHostWithContent();
+        host.Call(engine =>
+        {
+            PreparationJobs realWorkers = new();
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, jobs: realWorkers, includeTrees: false, loadsIn: 3);
+            ChaosWorld w = game.World;
+            ChaosVoxelCountry country = game.Country;
+
+            // 1) Measure a steady 180-step walk heading out of Redgate (~20 m+ crossing multiple 4 m near chunks).
+            FpsInputFrame walkForward = Still with { Movement = new Vector2(0f, 1f) };
+            List<double> walkMs = new(180);
+            long walkStart = Stopwatch.GetTimestamp();
+            for (int i = 0; i < 180; i++)
+            {
+                long t0 = Stopwatch.GetTimestamp();
+                game.Step(walkForward, 1f / 60f);
+                country.Step(game.Player.Feet, playSeconds: 1f / 60f, underRoof: w.IsUnderRoof);
+                walkMs.Add(Stopwatch.GetElapsedTime(t0).TotalMilliseconds);
+            }
+            double walkTotalMs = Stopwatch.GetElapsedTime(walkStart).TotalMilliseconds;
+            walkMs.Sort();
+            double walkMaxMs = walkMs[^1];
+            double walkMedianMs = walkMs[walkMs.Count / 2];
+
+            // 2) Measure the Redgate -> Northbank signpost trip: longest single update & total time until colliders are ready.
+            Vector3 postInFront = w.Layout.NorthbankPost.At.Feet + Facing.Forward(w.Layout.NorthbankPost.At.Yaw) * 1.3f;
+            game.Player.Place(w.Roster.InScene(ChaosMap.Redgate, postInFront), yawDegrees: 0, onFloor: true);
+            game.Step(Still, 1f / 60f);
+            country.Step(game.Player.Feet, playSeconds: 1f / 60f, underRoof: w.IsUnderRoof);
+
+            Assert.Null(w.UseThing(w.Layout.NorthbankPost.Id));
+            Assert.True(w.Crossings.HoldsWorld);
+
+            long signStart = Stopwatch.GetTimestamp();
+            double signMaxMs = 0;
+            int signUpdates = 0;
+            while (w.Crossings.HoldsWorld && signUpdates < 600)
+            {
+                signUpdates++;
+                long t0 = Stopwatch.GetTimestamp();
+                game.Step(Still, 1f / 60f);
+                if (!w.Crossings.HoldsWorld)
+                    country.Step(game.Player.Feet, playSeconds: 1f / 60f, underRoof: w.IsUnderRoof);
+                double dt = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
+                if (dt > signMaxMs) signMaxMs = dt;
+                if (w.Crossings.HoldsWorld) Thread.Sleep(4);
+            }
+            double signCollidersMs = Stopwatch.GetElapsedTime(signStart).TotalMilliseconds;
+
+            Assert.False(w.Crossings.HoldsWorld);
+            Assert.True(w.CubeGroundReady);
+            (double landX, _, double landZ) = country.WorldFromLocal(game.Player.Feet);
+            Assert.True(country.NearRing.CollidersReadyAround(landX, landZ, ChaosGround.CubeCarryRadius));
+
+            output.WriteLine(FormattableString.Invariant(
+                $"STREAM_BENCH walkMaxMs={walkMaxMs:F2} walkMedianMs={walkMedianMs:F2} walkTotalMs={walkTotalMs:F1} | signpostMaxUpdateMs={signMaxMs:F2} signpostUntilCollidersMs={signCollidersMs:F1} signpostUpdates={signUpdates}"));
         });
     }
 }

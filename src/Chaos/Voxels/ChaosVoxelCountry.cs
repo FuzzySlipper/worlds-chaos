@@ -66,7 +66,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         YBiasMetres: 0f,
         Collides: true,
         PadUnderMetres: 3.0f,
-        OperationsPerUpdate: 8,
+        OperationsPerUpdate: 24,
         JobsAtOnce: 4,
         ColumnsPerJob: 4,
         SampleStride: 2);
@@ -75,11 +75,11 @@ internal sealed class ChaosVoxelCountry : IDisposable
         Name: "mid",
         VoxelSize: ChaosVoxelPitch.Coarse, // 0.5 m (50 cm) -> 16 m chunks
         RadiusChunks: 11,                  // 176 m radius (352 m x 352 m)
-        InnerSkipMetres: 30f,              // 10 m overlap tucked below Ring 0
+        InnerSkipMetres: 0f,               // Tucked -0.18 m below Ring 0; craters cleared via IsCoarseCellCleared
         YBiasMetres: -0.18f,
         Collides: false,
         PadUnderMetres: 2.5f,
-        OperationsPerUpdate: 6,
+        OperationsPerUpdate: 16,
         JobsAtOnce: 3,
         ColumnsPerJob: 4,
         SampleStride: 1);
@@ -88,11 +88,11 @@ internal sealed class ChaosVoxelCountry : IDisposable
         Name: "far",
         VoxelSize: 2.0f,                   // 2.0 m cubes -> 64 m chunks
         RadiusChunks: 11,                  // 704 m radius (~1.4 km wide horizon)
-        InnerSkipMetres: 148f,             // 28 m overlap tucked below Ring 1
+        InnerSkipMetres: 0f,               // Tucked -0.65 m below Ring 1
         YBiasMetres: -0.65f,
         Collides: false,
         PadUnderMetres: 6.0f,
-        OperationsPerUpdate: 4,
+        OperationsPerUpdate: 12,
         JobsAtOnce: 2,
         ColumnsPerJob: 4,
         SampleStride: 1);
@@ -124,7 +124,6 @@ internal sealed class ChaosVoxelCountry : IDisposable
     private int originRebases;
     private double lastStreamMs;
     private double peakNearMs, peakMidMs, peakFarMs, peakRefreshMs, peakWeatherMs;
-    private bool pendingRefresh;
     private bool disposed;
 
     internal string StepPeakSummary => FormattableString.Invariant(
@@ -333,25 +332,14 @@ internal sealed class ChaosVoxelCountry : IDisposable
         bool rebased = followOrigin(worldX, worldZ);
         Vector3 shiftedViewer = rebased ? LocalFromWorld(worldX, localViewer.Y, worldZ) : localViewer;
         long tNear = Stopwatch.GetTimestamp();
-        bool needsRefresh = near.Follow(worldX, worldZ, allowApply: true, out bool applied);
+        bool changed = near.Follow(worldX, worldZ);
         long tMid = Stopwatch.GetTimestamp();
-        needsRefresh |= mid.Follow(worldX, worldZ, allowApply: !applied, out bool midApplied);
-        applied |= midApplied;
+        changed |= mid.Follow(worldX, worldZ);
         long tFar = Stopwatch.GetTimestamp();
-        needsRefresh |= far.Follow(worldX, worldZ, allowApply: !applied, out bool farApplied);
-        applied |= farApplied;
+        changed |= far.Follow(worldX, worldZ);
         long tRef = Stopwatch.GetTimestamp();
-        if (needsRefresh) pendingRefresh = true;
-        // Spread presentation refresh off residency-apply frames so residency + projection never stack on one update.
-        if (pendingRefresh && !applied)
-        {
-            pendingRefresh = false;
-            // A single RefreshScene projects all 4 voxel presentations together in the Engine.
+        if (changed)
             engine.VoxelScenePresentation.RefreshScene(near.Presentation);
-            near.MarkPresented();
-            mid.MarkPresented();
-            far.MarkPresented();
-        }
         long tW = Stopwatch.GetTimestamp();
 
         if (includeTrees && trees is null) AttachCamera(null, worldX, worldZ);
@@ -399,22 +387,18 @@ internal sealed class ChaosVoxelCountry : IDisposable
         {
             if (fillNow)
             {
-                FillAll(worldX, worldZ);
+                // Make only the immediate collider ring solid now; remaining near/mid/far chunks stream smoothly in the background.
+                near.MakeNow(worldX, worldZ, carryRadius);
+                mid.Follow(worldX, worldZ);
+                far.Follow(worldX, worldZ);
             }
             else
             {
-                bool changed = near.Follow(worldX, worldZ, allowApply: true);
-                changed |= mid.Follow(worldX, worldZ, allowApply: true);
-                changed |= far.Follow(worldX, worldZ, allowApply: true);
+                bool changed = near.Follow(worldX, worldZ);
+                changed |= mid.Follow(worldX, worldZ);
+                changed |= far.Follow(worldX, worldZ);
                 if (changed)
-                {
-                    engine.VoxelScenePresentation.RefreshScene(far.Presentation);
-                    engine.VoxelScenePresentation.RefreshScene(mid.Presentation);
                     engine.VoxelScenePresentation.RefreshScene(near.Presentation);
-                    near.MarkPresented();
-                    mid.MarkPresented();
-                    far.MarkPresented();
-                }
             }
         }
         trees?.Step();
@@ -522,12 +506,8 @@ internal sealed class ChaosVoxelCountry : IDisposable
 
         if (edits.Count == 0) return new ChaosBlastResult(true, 0, new Vector3((float)gx, (float)gy, (float)gz), ChaosTerrainMaterial.Air);
 
-        VoxelEditReceipt editReceipt = engine.Voxel.ApplyEdits(new VoxelEditTransaction(near.Session, edits.ToArray()));
-        near.NoteEditRevision(editReceipt.AcceptedRevision);
         var recordedArray = recorded.ToArray();
-        near.RecordEdits(recordedArray);
-        engine.VoxelScenePresentation.RefreshScene(near.Presentation);
-        near.MarkPresented();
+        near.ApplyAndRecordEdits(recordedArray, edits.ToArray());
         ComputeBounds(recordedArray, out double minX, out double maxX, out double minZ, out double maxZ);
         mid.RebuildResidentInArea(minX, maxX, minZ, maxZ);
         far.RebuildResidentInArea(minX, maxX, minZ, maxZ);
@@ -679,9 +659,6 @@ internal sealed class ChaosVoxelCountry : IDisposable
         engine.VoxelScenePresentation.SetScatterExclusions(new VoxelSceneScatterExclusionRequest(near.Presentation, exclusions));
         engine.VoxelScenePresentation.SetScatterExclusions(new VoxelSceneScatterExclusionRequest(mid.Presentation, exclusions));
         engine.VoxelScenePresentation.RefreshScene(near.Presentation);
-        near.MarkPresented();
-        mid.MarkPresented();
-        far.MarkPresented();
         originX = targetX;
         originZ = targetZ;
         if (countAsRebase) originRebases++;
