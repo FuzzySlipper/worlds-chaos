@@ -16,6 +16,10 @@ together as the light changes. Look to classic Westwood and Sierra portraits
 for how a few connected marks describe the planes of a face. Carry that
 economy into a moving camera, changing light and physical scenery.
 
+For the landscape and buildings, see [Environment art](environment-art.md).
+It follows the light from the meadow into the woods and up to the cottage
+door, with the in-game views and starting colours for each material.
+
 ## Compose in colour
 
 - **Block in three distances.** Give the thing in the hand a strong silhouette,

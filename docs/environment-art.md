@@ -83,7 +83,62 @@ and grass fans. Change their shapes and colour steps there. Run
 `npm ci --prefix scripts/atelier` and `node scripts/atelier/foliage.mjs`
 from the repository root to rebuild them.
 
+## From the gate to the doorstep
+
+| Earlier cottage | Material study |
+| --- | --- |
+| [![The earlier roof, tower and pale path in fine weather](art/cottage-before.webp)](art/cottage-before.webp) | [![Limewashed gables, coursed stone, fired clay and a cooler path](art/cottage-path.webp)](art/cottage-path.webp) |
+
+*The same 6.25 cm cubes carry both treatments. Start at the well. Follow
+the line of its roof back to the dormer, then come down the wall to the
+lit panes. Look at how little green the main roof needs once the trees
+and shutters frame the clay.*
+
+[Watch the approach from the garden path](art/cottage-approach.mp4).
+This four-second camera move uses one frame every three simulation steps
+at 60 Hz. Look along the turret edge as the sun comes into view.
+
+**Paint in the units the builder handled.** Start with the span of a
+beam, the run of a course or the face of a paving stone. A step can be
+one cube high without needing a new colour on every cube. On a round
+wall let the light turn across several steps together. Keep a deep
+reveal around a window and a narrow edge of light on its sill.
+
+[![Staggered clay tiles on the main pitch, dormer, turret and well](art/cottage-tiles.webp)](art/cottage-tiles.webp)
+
+*Look along the eaves. The joints change places from row to row, and
+the rows shorten up the cone. Give the moss a damp place to start,
+then let it cross a few tiles. Leave stretches of clean roof where
+the sun and wind can dry it.*
+
+**Give the house an interior.** Carry the warmth of a room low in
+the glass. Let the top panes sit back under the lintel. A little dormer
+seen across a roof may have room for just one warm mark. Save a stronger
+light for the lantern. The darker grain on the door and the ironwork
+should still separate when the player reaches for the latch.
+
+[![Wood grain, a shaded upper row of panes and warm glass behind a window box](art/cottage-window.webp)](art/cottage-window.webp)
+
+The following are starting colours in the [cottage palette](../src/Chaos/Voxels/ChaosCottagePalette.cs).
+Judge them in the light of the scene. The
+[cottage builder](../src/Chaos/Voxels/ChaosCottage.cs) places the materials
+and the [surface shader](../content/shaders/cubes.wgsl) shapes the light
+across them.
+
+| Material | Starting sRGB colours | Keep at play distance |
+| --- | --- | --- |
+| Fired clay | `#844834` tile, `#693C32` darker firing, `#585633` moss | One roof plane, a darker eave and a few irregular runs of colour |
+| Stone | `#928C82` fieldstone, `#AEA28A` dressed edge, `#726D6C` darker course | Weight at the foot of the building and a clear shape around the opening |
+| Limewash and oak | `#DBCAAB` plaster, `#54332B` timber, `#39242A` deep framing | Broad pale bays between beams, small marks at the joints |
+| Window | `#3E5D51` shutter, `#5E5D65` upper glass, `#D7954C` warm glass | A cool frame around the local light |
+| Paving | `#827D78` worn flag, `#625F67` slate | Whole slabs leading the eye to the steps, even after rain |
+
 ## Review at walking height
+
+[![Rain softens the woodland behind the cottage while the window and path remain visible](art/cottage-rain.webp)](art/cottage-rain.webp)
+
+*Check the wet flags against the grass and follow the trees back into
+the weather. The view should still tell you where to take shelter.*
 
 Use the same camera, weather and post setting for each pair of captures.
 The party has its own exposure range and treatment of greens. Judge
@@ -103,3 +158,9 @@ For the seed 7 woodland frames above use `chaos.weather fine`,
 `chaos.view -1908 75 1.7 123 12` for the oaks or
 `chaos.view 2607 -827 1.7 109 8` for the pine. These are starting views
 for a walk. The light and weather can change while you look.
+
+For the roof, use `chaos.view -1925 70 6 157 -8`. For the window, use
+`chaos.view -1923.6 74.9 1.7 153 9`. Return to the path with **8**, then
+walk to the porch and turn past the well. Watch for a bright seam that
+walks across the tower or a row of tiles that sparkles more than the
+glass. Try **L** and **E** to check the hand against the working door.

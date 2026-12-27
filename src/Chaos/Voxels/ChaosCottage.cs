@@ -35,6 +35,11 @@ internal sealed class ChaosCottage : IDisposable
     internal const int DoorWidth = 19;
     internal const int DoorHeight = 33;
     internal const int DoorDepth = 3;
+    internal const int TurretX = 54, TurretZ = -32, TurretRadius = 26;
+    internal const int WellX = -76, WellZ = -98, WellRadius = 14;
+    private const int DormerX = -26;
+    private const int DormerHalfWidth = 14;
+    private const int TileCourse = 3;
 
     /// <summary>Radius around the cottage anchor kept clear of generated forest trees so oaks frame the yard cleanly.</summary>
     internal const double TreeClearRadiusMetres = 14.5;
@@ -70,11 +75,11 @@ internal sealed class ChaosCottage : IDisposable
         floorVy = (int)Math.Round(cy * PerMetre);
         originVz = (int)Math.Round(cz * PerMetre);
 
-        // Approach site along the garden path facing south (+Z, yaw 180) so Golden Hour sun (+X, +Y, -Z) rakes across the facade.
+        // Approach along the garden path looking south (+Z, yaw 180).
         Site = new ChaosSite("cottage", "Wilderness Cottage", ChaosSiteKind.Outpost, 0, cx - 0.5, cz - 14.5, land.HeightAt(cx - 0.5, cz - 14.5), 1.0);
         ApproachYawDegrees = 178f;
 
-        palette = Keep(new ChaosCottagePalette(engine));
+        palette = Keep(new ChaosCottagePalette(engine, originVx, originVz));
         session = Keep(engine.Spatial.CreateSession(new SpatialSessionConfig(VoxelSize, ChunkEdge, VoxelSurfaceMode.GreedyCubes)));
         engine.Voxel.ConfigureVertexOcclusion(new VoxelVertexOcclusionRequest(session, ChaosCottagePalette.CornerShade));
         presentation = Keep(engine.VoxelScenePresentation.ProjectScene(new(session, palette.Bindings)));
@@ -285,7 +290,7 @@ internal sealed class ChaosCottage : IDisposable
         BuildPitchedRoof(c, x0, x1, z0, z1, upperTop, ridgeY);
 
         // 4. Front roof dormer poking out over the right-hand bay.
-        BuildFrontDormer(c, centerX: -26, baseZ: z0 - 2, baseY: upperTop - 4);
+        BuildFrontDormer(c, centerX: DormerX, baseZ: z0 - 2, baseY: upperTop - 4);
 
         // 5. Recessed mullioned bay windows with stone sills, oak lintels, sage shutters & flower boxes.
         // Front right ground window (facing -Z, directly sunlit & warm!).
@@ -302,7 +307,7 @@ internal sealed class ChaosCottage : IDisposable
         BuildPorchAndDoorway(c, centerX: -2, wallZ: z0);
 
         // 7. Round fieldstone turret on the front-left (+X, -Z) with uneven coursed stones, arched lancets & conical spire.
-        BuildStoneTurret(c, cx: 54, cz: -32, radius: 26, wallTop: 76, spireTop: 144);
+        BuildStoneTurret(c, TurretX, TurretZ, TurretRadius, wallTop: 76, spireTop: 144);
 
         // 8. Tall stepped stone & Flemish-brick chimney on the right gable (-X).
         BuildSteppedChimney(c, wallX: x0, centerZ: 8, topY: 132);
@@ -312,7 +317,7 @@ internal sealed class ChaosCottage : IDisposable
 
         // 10. Living wilderness yard: winding flagstones, roofed stone well, fenced kitchen garden, firewood shelter, barrel, bench & climbing ivy!
         BuildFlagstonePath(c);
-        BuildWishingWell(c, cx: -76, cz: -98);
+        BuildWishingWell(c, WellX, WellZ);
         BuildKitchenGardenAndFence(c, xStart: 28, xEnd: 108, zNear: -80, zFar: -156);
         BuildFirewoodAndBarrel(c, wallX: x0, wallZ: z0);
         BuildGardenBench(c, cx: -42, cz: -96);
@@ -363,8 +368,8 @@ internal sealed class ChaosCottage : IDisposable
                     int block = ((x + z) + (course % 2) * 4) / 7;
                     float h = Hash01(block, course, (x == x0 || x == x1) ? 1 : 2, 31);
                     if (y < groundY + 6 && h < 0.14f) slot = ChaosCottageSlot.StoneMoss;
-                    else if (h < 0.24f) slot = ChaosCottageSlot.StoneDark;
-                    else if (h > 0.88f) slot = ChaosCottageSlot.StoneQuoin;
+                    else if (h < 0.12f) slot = ChaosCottageSlot.StoneDark;
+                    else if (h > 0.94f) slot = ChaosCottageSlot.StoneQuoin;
                     else slot = ChaosCottageSlot.Stone;
                 }
                 c.Set(x, y, z, slot);
@@ -500,6 +505,19 @@ internal sealed class ChaosCottage : IDisposable
         }
     }
 
+    // Offset alternate courses. The colour varies by tile, while damp marks
+    // cross several courses at the eaves and on the sheltered pitch.
+    private static uint RoofTile(int along, int rise, bool sheltered, int seed)
+    {
+        int course = rise / TileCourse;
+        int tile = (int)MathF.Floor((along + (course & 1) * 2) / 4f);
+        float kiln = Hash01(tile, course, 0, seed);
+        float damp = Hash01((int)MathF.Floor(along / 17f), course / 3, 1, seed);
+        float moss = (sheltered ? .19f : .045f) + (course < 2 ? .14f : 0f);
+        if (damp < moss && kiln < .76f) return ChaosCottageSlot.ShingleMoss;
+        return course == 0 || kiln < .16f ? ChaosCottageSlot.ShingleDark : ChaosCottageSlot.Shingle;
+    }
+
     private static void BuildPitchedRoof(CubeCanvas c, int x0, int x1, int z0, int z1, int upperTop, int ridgeY)
     {
         int rx0 = x0 - 10, rx1 = x1 + 10; // generous 62.5 cm gable overhang
@@ -519,7 +537,7 @@ internal sealed class ChaosCottage : IDisposable
             }
         }
 
-        // Main pitched roof slopes (4 cubes thick) with weathered shingle variation, dark eaves, and mossy ridge/north patches.
+        // Four cubes thick. Keep damp tiles in runs where the dormer meets the slope.
         for (int x = rx0; x <= rx1; x++)
         {
             bool isBargeboard = x <= rx0 + 1 || x >= rx1 - 1;
@@ -537,37 +555,22 @@ internal sealed class ChaosCottage : IDisposable
 
                 foreach (int z in (int[])[zFront, zBack])
                 {
-                    bool isNorthShaded = z > zMid;
+                    bool sheltered = z > zMid || (Math.Abs(x - DormerX) < DormerHalfWidth + 6 && step < 18);
+                    uint tile = RoofTile(x, step, sheltered, z > zMid ? 77 : 79);
                     for (int t = 0; t < 4; t++)
                     {
-                        uint slot;
-                        if (isBargeboard && t < 3)
-                        {
-                            slot = ChaosCottageSlot.TimberDark;
-                        }
-                        else if (t == 0)
-                        {
-                            slot = ChaosCottageSlot.TimberDark; // dark underside rafters/soffit
-                        }
-                        else
-                        {
-                            float n = Hash01(x / 4, step / 3, z > zMid ? 1 : 2, 79);
-                            float mossBias = (isNorthShaded ? 0.16f : 0.06f) + (step > eaveReach - 10 ? 0.12f : 0f);
-                            if (n < mossBias) slot = ChaosCottageSlot.ShingleMoss;
-                            else if (step < 5 || n > 0.72f) slot = ChaosCottageSlot.ShingleDark;
-                            else slot = ChaosCottageSlot.Shingle;
-                        }
-                        c.Set(x, yBase + t, z, slot);
+                        bool trim = t == 0 || (isBargeboard && t < 3);
+                        c.Set(x, yBase + t, z, trim ? ChaosCottageSlot.TimberDark : tile);
                     }
                 }
             }
         }
 
-        // Heavy mossy stone/terracotta ridge cap beam + decorative gable oak finials at both ends.
+        // The exposed ridge dries first.
         int capY = (upperTop - 10) + eaveReach;
         for (int x = rx0; x <= rx1; x++)
         {
-            uint capSlot = Hash01(x / 4, 0, 0, 83) < 0.32f ? ChaosCottageSlot.ShingleMoss : ChaosCottageSlot.ShingleDark;
+            uint capSlot = Hash01(x / 6, 0, 0, 83) < .2f ? ChaosCottageSlot.Shingle : ChaosCottageSlot.ShingleDark;
             c.Box(x, capY + 2, zMid - 2, x + 1, capY + 6, zMid + 3, capSlot);
         }
         foreach (int endX in (int[])[rx0, rx1 - 1])
@@ -580,7 +583,7 @@ internal sealed class ChaosCottage : IDisposable
 
     private static void BuildFrontDormer(CubeCanvas c, int centerX, int baseZ, int baseY)
     {
-        const int halfW = 14;
+        const int halfW = DormerHalfWidth;
         const int height = 18;
         int zFront = baseZ - 2;
         int zBack = baseZ + 22;
@@ -608,7 +611,7 @@ internal sealed class ChaosCottage : IDisposable
                 {
                     uint slot = isTrim && t < 2
                         ? ChaosCottageSlot.TimberDark
-                        : (Hash01((centerX + dx) / 3, z / 3, t, 91) < 0.28f ? ChaosCottageSlot.ShingleDark : ChaosCottageSlot.Shingle);
+                        : RoofTile(z, rise, dx > 0, 91);
                     c.Set(centerX + dx, y + t, z, slot);
                 }
                 // Fill recessed plaster gable triangle under the dormer roof.
@@ -654,8 +657,10 @@ internal sealed class ChaosCottage : IDisposable
                 else
                     c.Set(x, y, wallZ + inwardDirZ * 2, 0);
 
-                // Glowing leaded glass pane set 3 cubes deep!
-                c.Set(x, y, wallZ + inwardDirZ * 3, ChaosCottageSlot.WindowGlow);
+                // Keep the window head in shade and the firelight down near the sill.
+                // The short dormer has just one visible row from the path.
+                bool upper = height >= 16 && y > baseY + 2 * height / 3;
+                c.Set(x, y, wallZ + inwardDirZ * 3, upper ? ChaosCottageSlot.UpperGlass : ChaosCottageSlot.WindowGlow);
                 c.Set(x, y, wallZ + inwardDirZ * 4, ChaosCottageSlot.TimberDark);
             }
         }
@@ -748,7 +753,7 @@ internal sealed class ChaosCottage : IDisposable
             {
                 bool bar = z == centerZ || y == baseY + height / 2;
                 c.Set(wallX + inwardDirX * 2, y, z, bar ? ChaosCottageSlot.WindowLead : 0);
-                c.Set(wallX + inwardDirX * 3, y, z, ChaosCottageSlot.WindowGlow);
+                c.Set(wallX + inwardDirX * 3, y, z, y > baseY + height / 2 ? ChaosCottageSlot.UpperGlass : ChaosCottageSlot.WindowGlow);
             }
         }
         // Timber sill & header.
@@ -860,7 +865,7 @@ internal sealed class ChaosCottage : IDisposable
                 {
                     uint slot = isTrim && t < 2
                         ? ChaosCottageSlot.TimberDark
-                        : (Hash01((centerX + dx) / 3, z / 3, t, 131) < 0.25f ? ChaosCottageSlot.ShingleDark : ChaosCottageSlot.Shingle);
+                        : RoofTile(z, rise, dx > 0, 131);
                     c.Set(centerX + dx, y + t, z, slot);
                 }
                 // Fill gable triangle on porch front with recessed inset PlasterWarm + king-post.
@@ -926,8 +931,8 @@ internal sealed class ChaosCottage : IDisposable
                 uint slot;
                 if (y == 8) slot = ChaosCottageSlot.StoneQuoin;
                 else if (y <= groundY + 5 && Hash01(x / 3, y / 2, z / 3, 157) < 0.30f) slot = ChaosCottageSlot.StoneMoss;
-                else if (h < 0.22f) slot = ChaosCottageSlot.StoneDark;
-                else if (h > 0.84f) slot = ChaosCottageSlot.StoneQuoin;
+                else if (h < .12f || (y <= 7 && h < .75f)) slot = ChaosCottageSlot.StoneDark;
+                else if (h > .94f) slot = ChaosCottageSlot.StoneQuoin;
                 else slot = ChaosCottageSlot.Stone;
 
                 c.Set(x, y, z, slot);
@@ -964,6 +969,10 @@ internal sealed class ChaosCottage : IDisposable
             float outerR = eaveR * curve + 0.8f;
             float innerR = MathF.Max(0f, outerR - 3.6f);
             int span = (int)MathF.Ceiling(outerR) + 1;
+            // Use the radius at the foot of each course around the narrowing cone.
+            int rise = y - spireBaseY;
+            float rowT = (rise - rise % TileCourse) / (float)spireHeight;
+            float courseRadius = eaveR * MathF.Pow(1 - rowT, 1.18f);
 
             for (int dz = -span; dz <= span; dz++)
             for (int dx = -span; dx <= span; dx++)
@@ -973,12 +982,9 @@ internal sealed class ChaosCottage : IDisposable
                 // Organic staggered shingle eaves at the bottom row.
                 if (y == spireBaseY && Hash01(dx / 2, dz / 2, 0, 163) < 0.35f) continue;
 
-                float n = Hash01((cx + dx) / 3, y / 3, (cz + dz) / 3, 167);
-                uint slot;
-                if (dist < outerR - 2.3f) slot = ChaosCottageSlot.TimberDark;
-                else if (dz > 4 && n < 0.22f) slot = ChaosCottageSlot.ShingleMoss;
-                else if (y < spireBaseY + 4 || n > 0.72f) slot = ChaosCottageSlot.ShingleDark;
-                else slot = ChaosCottageSlot.Shingle;
+                int along = (int)MathF.Round(MathF.Atan2(dz, dx) * courseRadius);
+                uint slot = dist < outerR - 2.3f ? ChaosCottageSlot.TimberDark
+                    : RoofTile(along, rise, dz > 4, 167);
                 c.Set(cx + dx, y, cz + dz, slot);
             }
         }
@@ -1034,7 +1040,7 @@ internal sealed class ChaosCottage : IDisposable
                 }
                 else if (rOff == -3)
                 {
-                    c.Set(x, y, z, ChaosCottageSlot.WindowGlow);
+                    c.Set(x, y, z, dy > height / 2 ? ChaosCottageSlot.UpperGlass : ChaosCottageSlot.WindowGlow);
                 }
                 else
                 {
@@ -1130,6 +1136,7 @@ internal sealed class ChaosCottage : IDisposable
                 int rz = 3;
 
                 int gy = GroundLocalY(sx, sz);
+                uint stone = Hash01(step, s, 0, 213) < .32f ? ChaosCottageSlot.SlateFlag : ChaosCottageSlot.Flagstone;
                 for (int dz = -rz; dz <= rz; dz++)
                 for (int dx = -rx; dx <= rx; dx++)
                 {
@@ -1139,7 +1146,7 @@ internal sealed class ChaosCottage : IDisposable
                     int localG = GroundLocalY(x, z);
                     int topY = Math.Max(gy, localG) + 1;
                     for (int y = localG - 2; y <= topY; y++)
-                        c.Set(x, y, z, y == topY ? ChaosCottageSlot.Flagstone : ChaosCottageSlot.StoneDark);
+                        c.Set(x, y, z, y == topY ? stone : ChaosCottageSlot.StoneDark);
                 }
             }
         }
@@ -1149,12 +1156,12 @@ internal sealed class ChaosCottage : IDisposable
     {
         int baseY = GroundLocalY(cx, cz);
 
-        // Circular stone curb (outer radius 14 = 0.875 m) with recessed interior & coping rim.
-        for (int dz = -15; dz <= 15; dz++)
-        for (int dx = -15; dx <= 15; dx++)
+        // Circular stone curb with recessed interior and coping rim.
+        for (int dz = -WellRadius - 1; dz <= WellRadius + 1; dz++)
+        for (int dx = -WellRadius - 1; dx <= WellRadius + 1; dx++)
         {
             float dist = MathF.Sqrt(dx * dx + dz * dz);
-            if (dist > 14.5f) continue;
+            if (dist > WellRadius + .5f) continue;
 
             int x = cx + dx, z = cz + dz;
             int localG = GroundLocalY(x, z);
@@ -1204,7 +1211,7 @@ internal sealed class ChaosCottage : IDisposable
                 {
                     uint slot = isTrim && t == 0
                         ? ChaosCottageSlot.TimberDark
-                        : (Hash01(x / 3, dz / 3, t, 229) < 0.25f ? ChaosCottageSlot.ShingleMoss : ChaosCottageSlot.Shingle);
+                        : RoofTile(x, rise, dz > 0, 229);
                     c.Set(x, y + t, cz + dz, slot);
                 }
             }
