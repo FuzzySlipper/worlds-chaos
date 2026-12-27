@@ -365,6 +365,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         long tW = Stopwatch.GetTimestamp();
 
         if (includeTrees && trees is null) AttachCamera(null, worldX, worldZ);
+        cottage.PlantIvy();
         trees?.Step();
         atmosphere.SyncWeather(weather, shiftedViewer, originX, originZ, clock.Now, clock.Pace, playSeconds, forceRefresh: rebased, underRoofNow: underRoof);
         long tEnd = Stopwatch.GetTimestamp();

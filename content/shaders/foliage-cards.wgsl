@@ -66,13 +66,16 @@ fn shade(surface: Surface) -> vec4<f32> {
     // its lighter marks without bleaching the entire plane at once.
     var leaves = surface;
 #ifdef GARDEN
-    // A flower opens to the sky. Passing the plane of a stem mustn't
-    // flip a whole spray from sun to shade.
+    // Plants take light from above on both faces. Ivy catches less glare
+    // against the pale stone than a flower out in the open.
     leaves.normal = select(-leaves.normal, leaves.normal, leaves.normal.y > 0.);
 #endif
     leaves.roughness = max(.78, leaves.roughness);
     let lit = standard_shade(leaves);
-    let shoulder = leaves.base.rgb * vec3<f32>(1.85, 1.63, 1.45) + .023;
+    var shoulder = leaves.base.rgb * vec3<f32>(1.85, 1.63, 1.45) + .023;
+#ifdef GARDEN
+    shoulder *= 1. - material.parameters[1].x;
+#endif
     let excess = max(lit.rgb - shoulder, vec3<f32>(0.));
     return vec4<f32>(min(lit.rgb, shoulder) + excess / (1. + 27. * excess), lit.a);
 }

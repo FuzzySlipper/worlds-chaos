@@ -7,33 +7,40 @@ internal sealed partial class ChaosCottage
 {
     private readonly List<uint> plantedSlots = [];
 
-    private void PlantFlowers()
+    private Material? GardenCutout(string name, int tileSize, float bend, float glareReduction = 0)
     {
         RenderResource atlas, shader;
         try
         {
             atlas = Keep(engine.Graphics.OpenResource(new RenderResourceRequest(
-                "textures/foliage/garden.png", TextureFilter.NearestMipmapped, TextureWrap.Clamp)).Handle);
+                $"textures/foliage/{name}.png", TextureFilter.NearestMipmapped, TextureWrap.Clamp)).Handle);
             shader = Keep(engine.Graphics.OpenResource(new RenderResourceRequest(
                 "shaders/foliage-cards.wgsl") { ShaderKeywords = "GARDEN" }).Handle);
         }
         catch (Exception ex)
         {
-            Console.Error.WriteLine($"chaos: leaving cottage beds unplanted: {ex.Message}");
-            return;
+            Console.Error.WriteLine($"chaos: omitting cottage {name}: {ex.Message}");
+            return null;
         }
 
         Color white = new(1, 1, 1, 1);
-        Material material = Keep(engine.Graphics.CreateMaterial(
+        return Keep(engine.Graphics.CreateMaterial(
             new MaterialRequest(white, new RenderResourceReference(atlas), .94f, white, Vector3.Zero, 0, true)
             {
                 AlphaMode = MaterialAlphaMode.Mask,
                 AlphaCutoff = .42f,
-                WindBend = .06f,
+                WindBend = bend,
                 WindFlutter = .008f,
                 Foliage = new(true, new(.06f, .07f, .03f)),
-                Shader = new MaterialShader(shader, new Vector4(.045f, .12f, 64, 4)),
+                Shader = new MaterialShader(shader, new Vector4(.045f, .12f, tileSize, 4),
+                    new Vector4(glareReduction, 0, 0, 0), default, default),
             }));
+    }
+
+    private void PlantFlowers()
+    {
+        Material? material = GardenCutout("garden", 64, bend: .06f);
+        if (material is null) return;
 
         Appearance geranium = Spray(0, .39f, .36f);
         Plant(ChaosCottageSlot.GeraniumSoil, geranium);

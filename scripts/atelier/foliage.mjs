@@ -164,6 +164,56 @@ await atlas('garden', 64, 64, [
   head(56, 10, 5, false);
 });
 
+// Ivy. Paint each folded blade from its stem at the bottom to its tip.
+// The fourth cell is a strip of ridged brown wood for the climbing stems.
+await atlas('ivy', 32, 32, [
+  '102927', '17392f', '254a33', '376039', '526f39', '738847', '9ea85e',
+  '32282a', '563d2d', '755538', '95764b',
+], (tile, rand, dab) => {
+  if (tile === 3) {
+    for (let y = 0; y < 32; y++)
+      for (let x = 1; x < 31; x++)
+        dab(x, y, x < 6 || x > 25 ? 7 : x < 11 ? 9 : x < 16 && rand() > .3 ? 10 : 8);
+    return;
+  }
+
+  // Five lobes on the old growth, three on the runner and a narrow new leaf.
+  const outline = [
+    [[17, 2], [22, 10], [30, 9], [26, 17], [29, 22], [23, 25],
+      [16, 23], [9, 26], [3, 23], [6, 18], [2, 11], [10, 12]],
+    [[14, 3], [21, 11], [29, 10], [28, 19], [22, 25],
+      [16, 23], [11, 26], [5, 22], [3, 12], [9, 13]],
+    [[18, 3], [23, 12], [26, 14], [24, 23], [19, 25],
+      [16, 23], [12, 25], [6, 18], [10, 11]],
+  ][tile];
+  // Fan triangular planes out from the fold. Keep the veins close in
+  // value so that at a distance the whole blade is a single mark.
+  const shades = [3, 2, 3, 1, 2, 1, 2, 3, 2, 4, 3, 4];
+  for (let i = 0; i < outline.length; i++) {
+    const [ax, ay] = outline[i];
+    const [bx, by] = outline[(i + 1) % outline.length];
+    for (let j = 0; j <= 24; j++) {
+      const x = ax + (bx - ax) * j / 24;
+      const y = ay + (by - ay) * j / 24;
+      for (let k = 0; k <= 36; k++) {
+        const t = k / 36;
+        const ink = shades[i] + (tile === 2) + (t > .82 && y < 17) - (t < .32);
+        dab(16 + (x - 16) * t, 21 + (y - 21) * t, ink);
+      }
+    }
+  }
+  for (const [x, y] of [outline.at(-2), outline[2], outline[0]]) {
+    for (let i = 0; i <= 17; i++) {
+      const t = i / 21;
+      dab(16 + (x - 16) * t, 22 + (y - 22) * t, 3 + (y < 5) + (tile === 2));
+    }
+  }
+  for (let y = 22; y < 32; y++) {
+    dab(15, y, 2);
+    dab(16, y, 8);
+  }
+});
+
 // Oak ends. Each spray has a dense heart and separate stair-stepped tips.
 // Vary the edge and the holes more than the interior of each cluster.
 await atlas('oak-sprays', 64, 64,

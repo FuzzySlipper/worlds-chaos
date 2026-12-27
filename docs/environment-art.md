@@ -79,7 +79,7 @@ Watch for a whole card turning white, a flat slice cutting across the
 view or a row of highlights crawling along a branch.
 
 The [atlas source](../scripts/atelier/foliage.mjs) paints the oak sprays,
-grass fans and garden flowers. Change their shapes and colour steps there. Run
+grass fans, flowers and ivy. Change their shapes and colour steps there. Run
 `npm ci --prefix scripts/atelier` and `node scripts/atelier/foliage.mjs`
 from the repository root to rebuild them.
 
@@ -164,6 +164,31 @@ the window box a second straight rim, so the leaves meet the soil directly.
 These flowers are scenery. Something the player can pick needs its own
 interaction and persistent state.
 
+## Ivy on stone
+
+| The corner by the woodpile | The turret |
+| --- | --- |
+| [![An ivy shoot turns past the shutter onto the gable](art/ivy-corner.webp)](art/ivy-corner.webp) | [![Uneven patches of ivy beside a clear arched window](art/ivy-turret.webp)](art/ivy-turret.webp) |
+
+**Give a climber a route.** Follow the old stem up from the damp foot
+of the wall. It turns at a projecting block, splits under the sill and
+sends a thin shoot around the corner. Leave enough stem bare for the
+eye to follow it. Let one side of the arch grow heavy. Keep the glass
+clear and leave stretches of bare stone where the courses can be read.
+
+Use broad, dark leaves in overlapping groups. A handful of new leaves
+can show a pale fold against the shutter. Check the sunny face of the
+house too. If every vein catches the light, the whole plant can turn
+chalky against the stone.
+
+[Watch the turn past the woodpile and around the turret](art/ivy-turn.mp4).
+The shoot above the woodpile comes into view as the leaves beside the
+shutter turn edge on. The [ivy study](../src/Chaos/Voxels/ChaosCottageIvy.cs)
+uses thin painted stems and angled leaf cutouts. It samples the finished
+voxel walls when the cottage is built. The plant is scenery fixed to that
+shape. A wall that can lose stones during play will also need to shed
+unsupported growth.
+
 ## Review at walking height
 
 [![Rain softens the woodland behind the cottage while the window and path remain visible](art/cottage-rain.webp)](art/cottage-rain.webp)
@@ -200,3 +225,7 @@ glass. Try **L** and **E** to check the hand against the working door.
 See the window box at `chaos.view -1922.65 75.5 1.7 161 -14`. Start the
 garden turn at `chaos.view -1919 73.6 1.7 85 -25` and look down at the
 bed from `chaos.view -1916.7 72.9 1.7 151 -48`.
+
+Look along the ivy at `chaos.view -1924.75 76.1 1.7 127 -2`, then face
+the turret at `chaos.view -1917.1 73.55 1.7 173 9`. For direct sun on
+the rear wall try `chaos.view -1916.4 85.4 1.7 -15 1`.

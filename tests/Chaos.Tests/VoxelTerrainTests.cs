@@ -22,7 +22,8 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
     private static EngineTestHost CreateHostWithContent(bool withFoliage = false)
     {
         string content = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "content"));
-        List<string> files = ["shaders/cubes.wgsl", "shaders/foliage-cards.wgsl", "textures/foliage/garden.png"];
+        List<string> files = ["shaders/cubes.wgsl", "shaders/foliage-cards.wgsl",
+            "textures/foliage/garden.png", "textures/foliage/ivy.png"];
         if (withFoliage)
         {
             files.AddRange(["shaders/meadow.wgsl", "shaders/bark.wgsl",
@@ -294,6 +295,10 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
             // The primary camera takes effect between host calls.
             ulong near = host.Call(engine =>
             {
+                // The house straddles a vegetation tile boundary in this clearing.
+                // Plant its wall mesh once, independently of the forest setting.
+                game.Country.Step(game.Player.Feet);
+                Assert.True(game.Country.Cottage.IvyPlanted);
                 var garden = engine.VoxelScenePresentation.RefreshScene(game.Country.Cottage.Presentation);
                 Assert.True(garden.ScatterInstanceCount > 0);
                 Assert.Equal(0u, garden.ScatterOverBudgetCount);

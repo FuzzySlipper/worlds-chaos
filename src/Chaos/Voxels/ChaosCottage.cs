@@ -324,7 +324,7 @@ internal sealed partial class ChaosCottage : IDisposable
         BuildKitchenGardenAndFence(c, xStart: 28, xEnd: 108, zNear: -80, zFar: -156);
         BuildFirewoodAndBarrel(c, wallX: x0, wallZ: z0);
         BuildGardenBench(c, cx: -42, cz: -96);
-        BuildClimbingIvy(c, x0, x1, z0);
+        BuildClimbingIvy(c);
     }
 
     private void BuildFoundationAndGroundWalls(CubeCanvas c, int x0, int x1, int z0, int z1, int thick, int topY)
@@ -1356,37 +1356,6 @@ internal sealed partial class ChaosCottage : IDisposable
         c.Box(cx - 10, gy + 9, cz + 3, cx - 8, gy + 18, cz + 5, ChaosCottageSlot.TimberDark);
         c.Box(cx + 9, gy + 9, cz + 3, cx + 11, gy + 18, cz + 5, ChaosCottageSlot.TimberDark);
         c.Box(cx - 12, gy + 13, cz + 3, cx + 13, gy + 17, cz + 4, ChaosCottageSlot.Planks);
-    }
-
-    private void BuildClimbingIvy(CubeCanvas c, int x0, int x1, int z0)
-    {
-        // Climbing ivy clusters hugging the round stone turret (front-left) and front stone corner!
-        GrowVineStrand(c, startX: 44, startZ: -56, startY: GroundLocalY(44, -56), topY: 54, driftX: -0.18f, driftZ: 0.14f, seed: 307);
-        GrowVineStrand(c, startX: 68, startZ: -52, startY: GroundLocalY(68, -52), topY: 44, driftX: -0.25f, driftZ: -0.12f, seed: 311);
-        GrowVineStrand(c, startX: x0 - 1, startZ: z0 - 1, startY: GroundLocalY(x0, z0), topY: 36, driftX: 0.22f, driftZ: 0f, seed: 313);
-        GrowVineStrand(c, startX: x1 - 4, startZ: z0 + 82, startY: GroundLocalY(x1, z0 + 82), topY: 42, driftX: -0.15f, driftZ: 0f, seed: 317);
-    }
-
-    private static void GrowVineStrand(CubeCanvas c, int startX, int startZ, int startY, int topY, float driftX, float driftZ, int seed)
-    {
-        float x = startX, z = startZ;
-        for (int y = startY; y <= topY; y++)
-        {
-            x += driftX + (Hash01(y, 1, seed, 331) - 0.5f) * 0.7f;
-            z += driftZ + (Hash01(y, 2, seed, 331) - 0.5f) * 0.4f;
-            int ix = (int)MathF.Round(x), iz = (int)MathF.Round(z);
-            int rad = y < startY + 12 ? 3 : 2;
-            for (int dz = -rad; dz <= rad; dz++)
-            for (int dx = -rad; dx <= rad; dx++)
-            {
-                if (dx * dx + dz * dz > rad * rad) continue;
-                float h = Hash01(ix + dx, y, iz + dz, seed);
-                if (h < 0.42f) continue;
-                // Only place ivy into empty air cells hugging the wall so we never overwrite windows or stone!
-                if (c.Get(ix + dx, y, iz + dz) == 0)
-                    c.Set(ix + dx, y, iz + dz, h > 0.68f ? ChaosCottageSlot.IvyLeaf : ChaosCottageSlot.IvyDark);
-            }
-        }
     }
 
     // =========================================================================

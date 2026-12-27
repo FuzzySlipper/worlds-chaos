@@ -9,8 +9,8 @@ Opportunity** live here and are surfaced in
 - [art-direction.md](art-direction.md) — illustrated field guide to colour, pixel
   scale, materials, figures, first-person animation and effects.
 - [environment-art.md](environment-art.md) — the broken-sun study, painted
-  turf, oak and pine silhouettes, cottage materials, sprite flowers in voxel
-  beds and views to check in motion.
+  turf, oak and pine silhouettes, cottage materials, flowers, climbing ivy
+  and views to check in motion.
 - [cottage-party.md](cottage-party.md) — playable visual study, costume and carbine
   sources, Studio Brushwork recipe, shaders and instructions for rebuilding the art.
 - [first-person-combat.md](first-person-combat.md) — integration guide for procedural
