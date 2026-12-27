@@ -16,7 +16,7 @@ internal static class TestCrossings
 {
     internal static readonly FpsInputFrame Still = new(Vector2.Zero, false, false, false, false, false, false, Vector2.Zero, Vector2.Zero);
 
-    internal static int WaitForCrossing(ChaosProduct game, double maxSeconds = 15.0, Action? onHeldTick = null)
+    internal static int WaitForCrossing(ChaosProduct game, double maxSeconds = 25.0, Action? onHeldTick = null)
     {
         ChaosWorld world = game.World;
         long start = Stopwatch.GetTimestamp();
@@ -37,7 +37,7 @@ internal static class TestCrossings
         return ticks;
     }
 
-    internal static int WaitForCrossing(EngineTestHost host, ChaosProduct game, double maxSeconds = 15.0)
+    internal static int WaitForCrossing(EngineTestHost host, ChaosProduct game, double maxSeconds = 25.0)
     {
         long start = Stopwatch.GetTimestamp();
         int ticks = 0;

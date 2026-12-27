@@ -1179,7 +1179,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
     private sealed class CubeValleyMaking(ChaosWorld world, Spot to, double travelSeconds, int minUpdates) : IGetsReady
     {
-        private const double ArrivalTimeoutSeconds = 12.0;
+        private const double ArrivalTimeoutSeconds = 18.0;
         private readonly Vector3 valleyFeet = world.Atlas.In(ChaosMap.Valley, to).Feet;
         private readonly double carryRadius = travelSeconds > 0 ? ChaosGround.ArrivalCarryRadius : ChaosGround.CubeCarryRadius;
         private int remaining = Math.Max(1, minUpdates);
