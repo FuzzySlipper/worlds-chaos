@@ -201,15 +201,45 @@ public sealed class CottagePartyTests
             using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
             using ContentReference source = engine.Content.OpenReference(new("atelier/carbine.glb"));
             using RenderResource model = engine.Animation.OpenAnimatedMeshFromContent(new(source));
+            using Appearance appearance = engine.Animation.CreateAnimatedMeshAppearance(new(model));
+            using AnimationInstance instance = engine.Animation.CreateInstance(new(appearance, 1));
             var rig = engine.Animation.ReadJoints(model);
             var hand = new SupportHand(rig);
             uint palm = AnimationJoints.IndexOf(rig.Span, "Support palm");
             uint finger = AnimationJoints.IndexOf(rig.Span, "Finger 3");
+            uint little = AnimationJoints.IndexOf(rig.Span, "Finger 0");
+            uint thumb = AnimationJoints.IndexOf(rig.Span, "Support thumb");
+            uint thumbTip = AnimationJoints.IndexOf(rig.Span, "Thumb tip");
+            uint elbow = AnimationJoints.IndexOf(rig.Span, "Elbow");
             uint shootingThumb = AnimationJoints.IndexOf(rig.Span, "Shooting thumb");
             var door = new CottageLatch(game.Country);
             var kit = new FieldKit();
 
-            foreach (var (offset, fov) in new[] { (new Vector3(-.25f, 1.65f, 0), 75f), (new Vector3(.22f, .95f, .14f), 93f) })
+            void CheckGrip(Transform hold, ReadOnlyMemory<JointOverride> overrides, int frame)
+            {
+                engine.Animation.SetPose(new(instance, default, overrides));
+                var pose = engine.Animation.SampleJointPose(AnimationPoseSampleRequest.OfClip(instance, "", 0, hold));
+                Vector3 At(uint joint) => pose.Span[(int)joint].World.Translation;
+                Vector3 first = At(finger), last = At(little);
+                Assert.True(Vector3.Distance(At(thumb), first) < Vector3.Distance(At(thumb), last));
+                if (frame is 32 or 112) // Open palm on the way out and back.
+                    Assert.True(ScreenX(At(thumbTip)) < ScreenX(first));
+                if (frame is < 53 or > 92) return;
+
+                // The thumb and index wrap the upper end of the wooden spindle.
+                Assert.True(first.Y > last.Y && At(thumbTip).Y > last.Y);
+                // Measure the actual bend from the knuckles and elbow in the posed mesh.
+                Vector3 wrist = At(palm) + Vector3.Transform(WristOffset, pose.Span[(int)palm].World.Rotation);
+                Vector3 along = Vector3.Normalize((first + last) / 2 - wrist);
+                Vector3 inward = Vector3.Normalize(Vector3.Cross(along, first - last));
+                Vector3 arm = Vector3.Normalize(At(elbow) - wrist);
+                // Leave a few degrees for refitting the wrist to the handle after the turn.
+                Assert.InRange(Vector3.Dot(arm, inward), -.42f, .70f); // 25° back, 44° toward the palm
+                Assert.InRange(Vector3.Dot(arm, Vector3.Cross(inward, along)), -.27f, .27f); // 16° sideways
+            }
+
+            foreach (var (offset, fov) in new[] { (new Vector3(0, 1.65f, 0), 75f),
+                (new Vector3(-.25f, 1.65f, 0), 75f), (new Vector3(.22f, .95f, .14f), 93f) })
             {
                 Vector3 eye = door.Approach + offset;
                 Vector3 look = Vector3.Normalize(door.Handle - eye + new Vector3(-.12f, .09f, 0));
@@ -220,7 +250,10 @@ public sealed class CottagePartyTests
                     Transform hold = SupportHand.Lower(kit.Pose(1f / 60, frame / 60d, true, false), door);
                     var pose = hand.Pose(hold, 0, door, eye, look, fov);
                     if (door.Active)
+                    {
                         CheckArm(pose.Span[1..], hold, frame is >= 53 and <= 92);
+                        CheckGrip(hold, pose, frame);
+                    }
                     if (frame == 24)
                         Assert.True(MathF.Abs(pose.ToArray().Single(p => p.Joint == finger).Rotation.Z) > .15f);
                     if (frame is >= 53 and <= 92)
@@ -245,11 +278,14 @@ public sealed class CottagePartyTests
         });
     }
 
+    private static readonly Vector3 WristOffset = new(-.021f, -.065f, .0298f);
+    private static float ScreenX(Vector3 p) => p.X / -p.Z;
+
     // Reconstruct the wrist from the fitted grasp and the shoulder from
     // the upper sleeve independently of the hand placement code.
     private static float CheckArm(ReadOnlySpan<JointOverride> arm, Transform hold, bool planted)
     {
-        Vector3 wrist = arm[0].Translation + Vector3.Transform(new Vector3(-.021f, -.065f, .0298f), arm[0].Rotation);
+        Vector3 wrist = arm[0].Translation + Vector3.Transform(WristOffset, arm[0].Rotation);
         Vector3 elbow = arm[2].Translation;
         Assert.Equal(elbow, arm[3].Translation);
         Assert.Equal(elbow, arm[4].Translation);
@@ -283,7 +319,6 @@ public sealed class CottagePartyTests
             int index = Joint("Finger 3"), little = Joint("Finger 0");
             var reload = new RevolverReload(engine.Animation.ReadJoints(gun), rig);
 
-            static float ScreenX(Vector3 p) => p.X / -p.Z;
             void CheckGrip(Transform hold, int frame)
             {
                 engine.Animation.SetPose(new(hand, default, reload.Left));

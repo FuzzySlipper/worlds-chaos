@@ -131,10 +131,15 @@ vertex colours carry the amount of polish. [FieldKit](../src/Chaos/Field/FieldKi
 places each hold relative to the eye and lowers it before swapping models.
 
 The carbine and loader share a [left glove rig](../scripts/atelier/support-glove.mjs)
-and [wrist and finger controls](../src/Chaos/Field/SupportGlove.cs). Each grip
-has its own palm and thumb fit. On the loader, the index finger curls over
-the wood next to the cap and the little finger sits by the brass collar. On this
-glove and the revolver's right hand, the [leather surface](../scripts/atelier/leather.mjs)
+and [wrist and finger controls](../src/Chaos/Field/SupportGlove.cs). The exporter
+builds one glove into each model. The latch uses the carbine's glove throughout
+the reach and return. Only the thumb's resting curl differs between models.
+Keep the thumb root beside the index finger (finger 3, toward +Z in the
+workshop). Check it with the palm facing the player, where the thumb should
+appear on the left. On the loader the index finger curls over the wood next
+to the cap and the little finger sits by the brass collar.
+
+On this glove and the revolver's right hand, the [leather surface](../scripts/atelier/leather.mjs)
 blends the finger roots into the palm before meshing. Leave space between the
 tips of adjacent digits so they can move independently. The distance field
 is only used during export. The game loads ordinary skinned meshes.
@@ -151,6 +156,15 @@ roll with the hand, and a separate joint supports the fabric in the crook
 of the elbow. For a distant handle, ease the glove closer to the camera
 along the same viewing ray to preserve contact on screen. Check the bend
 with **J** and **N** as the loader lines up and the latch starts to turn.
+
+For a new reach, start with the wrist in line with the middle knuckles.
+Roll the forearm so the wrist can bend toward the palm. On a round
+handle, let the grasp turn around the handle before asking the wrist to
+bend back. Tune `SupportGlove.Reach` in hand space. Its starting guides
+allow 37° toward the palm, 19° back and 11° sideways. These are animation
+preferences. At oblique angles the fingers still need to surround the wood.
+For a rigid hold like the speedloader, turn the object and glove together
+so the fingertips keep their contacts.
 
 ## Rebuild the art
 

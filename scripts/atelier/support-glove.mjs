@@ -1,4 +1,5 @@
-// The glove shares a rig and sleeve, with a separate fit for each grip.
+// One left hand. The wrist, palm, thumb root and fingers stay the same
+// whether the thumb lies along the stock or wraps over the loader cap.
 import { X } from './workshop.mjs';
 import { sleeve } from './sleeve.mjs';
 import { leather } from './leather.mjs';
@@ -52,25 +53,25 @@ export function supportGlove(tools, rig, grip = 'stock') {
       ],
     });
   }
-  // On the loader the thumb grows out of the index side of the palm
-  // (+Z in atelier space) and reaches around the end onto the cap.
-  const thumb = loading
-    ? [
-        [-2.54, -6.93, 17.78],
-        [-3.36, -5.0, 20.12],
-        [-3.06, -3.16, 21.9],
-        [-2.15, -1.82, 23.2],
-        [-0.46, -1.35, 23.71],
-        [1.01, -1.26, 23.64],
-      ]
-    : [
-        [-2.81, -6.56, 15.3],
-        [-3.53, -5.14, 14.98],
-        [-3.4, -3.84, 15.72],
-        [-3.1, -2.4, 17.19],
-        [-2.98, -1.8, 18.39],
-        [-2.76, -1.43, 19.77],
-      ];
+  // Finger 3 is the index. Keep the thumb on that side (+Z here, -Z
+  // after export) through every grasp, even when the palm turns away.
+  const thumb = [
+    [-2.54, -6.93, 17.78],
+    [-3.36, -5, 20.12],
+    ...(loading
+      ? [
+          [-3.06, -3.16, 21.9],
+          [-2.15, -1.82, 23.2],
+          [-0.46, -1.35, 23.71],
+          [1.01, -1.26, 23.64],
+        ]
+      : [
+          [-3.22, -3.53, 21.77],
+          [-3.04, -2.43, 22.94],
+          [-2.89, -1.61, 24.19],
+          [-2.74, -1.38, 25.38],
+        ]),
+  ];
   const base = pivot('Support thumb', thumb[1], palm);
   const end = pivot('Thumb tip', thumb[3], base);
   digits.push({
@@ -85,25 +86,17 @@ export function supportGlove(tools, rig, grip = 'stock') {
   leather(
     tools,
     rig,
-    loading ? [0, -4.4, 18.55] : [0, -4.8, 17.5],
+    [0, -4.4, 18.55],
     palm,
     [
       [-2.05, -8.85, 15.4, 3.25, 2.9, 3.39],
       [-1.56, -7.03, 16.68, 3.24, 2.64, 3.87],
-      ...(loading
-        ? [
-            [-0.58, -5.91, 17.88, 3.47, 2.11, 4.48],
-            [0.91, -5.57, 18.15, 2.35, 1.6, 4.52],
-            [-2.26, -5.38, 19.43, 2.15, 2.09, 2.43],
-          ]
-        : [
-            [-0.48, -5.82, 17.92, 3.57, 2.2, 4.65],
-            [0.81, -5.35, 18.01, 2.39, 1.7, 4.53],
-            [-2.48, -5.49, 15.72, 2.01, 2.37, 2.29],
-          ]),
+      [-0.58, -5.91, 17.88, 3.47, 2.11, 4.48],
+      [0.91, -5.57, 18.15, 2.35, 1.6, 4.52],
+      [-2.26, -5.38, 19.43, 2.15, 2.09, 2.43],
     ],
     digits,
-    loading ? 17.55 : 15.6,
+    17.55,
   );
   for (let i = skin; i < pts.length; i++) {
     const [, y] = pts[i];

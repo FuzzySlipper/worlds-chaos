@@ -37,15 +37,14 @@ internal sealed class SupportHand
         Vector3 Camera(Vector3 v) => new(Vector3.Dot(v, right), Vector3.Dot(v, up), -Vector3.Dot(v, forward));
         float lens = MathF.Tan(FieldKit.VerticalFieldOfView * MathF.PI / 360) / MathF.Tan(fieldOfView * MathF.PI / 360);
         Vector3 centre = Camera(door.Handle - eye) * new Vector3(lens, lens, 1);
-        // Thumb to the front, index at the top of the wooden spindle.
+        // The index and thumb meet at the upper end of the spindle.
         Quaternion turn = door.Lever.Rotation;
         Vector3 x = Camera(Vector3.Transform(Vector3.UnitZ, turn));
         Vector3 y = Camera(Vector3.Transform(-Vector3.UnitX, turn));
         Vector3 z = Camera(Vector3.Transform(-Vector3.UnitY, turn));
         Quaternion rotation = Quaternion.CreateFromRotationMatrix(new(
             x.X, x.Y, x.Z, 0, y.X, y.Y, y.Z, 0, z.X, z.Y, z.Z, 0, 0, 0, 0, 1));
-        rotation *= Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -.52f);
-        return new(SupportGlove.Reach(centre * .86f, rotation), rotation, Vector3.One);
+        return SupportGlove.Reach(centre * .86f, rotation);
     }
 
     internal ReadOnlyMemory<JointOverride> Pose(Transform hold, float roll, CottageLatch door,
@@ -69,7 +68,7 @@ internal sealed class SupportHand
         Vector3 at = Vector3.Lerp(SupportGlove.Grip, Model(target.Translation), reach) + Vector3.Transform(arc, inverse);
         // Roll the wrist through a consistent intermediate pose. An extreme
         // look angle can otherwise flip which way the hand turns.
-        Quaternion midway = Quaternion.CreateFromYawPitchRoll(1.13f, .76f, -.24f);
+        Quaternion midway = Quaternion.CreateFromYawPitchRoll(.70f, .84f, .03f);
         Quaternion turn = Quaternion.Slerp(Quaternion.Identity, inverse * midway, Smooth(0, .69f, reach));
         turn = Quaternion.Slerp(turn, inverse * target.Rotation, Smooth(.33f, 1, reach));
         Span<JointOverride> support = joints.AsSpan(1);
@@ -83,15 +82,16 @@ internal sealed class SupportHand
             return MathF.Max(away + back, withdraw) * (1 - Smooth(.64f, 1, door.ReturnBlend));
         }
 
-        // Uncurl from the little finger to the index. The thumb peels
-        // independently, on the opposite side of each grip.
+        // Clear the stock, then let the outer fingers curl a little in
+        // transit. The thumb closes across the handle once the palm lands.
+        float loose = MathF.Sin(MathF.PI * reach);
         for (int i = 0; i < 4; i++)
         {
             float open = Open(t - i * .013f);
             float close = reach * (1 - open);
-            glove.Finger(support, i, open, close);
+            glove.Finger(support, i, open * (1 - (.32f - .07f * i) * loose), close);
         }
-        glove.Thumb(support, Open(t), reach);
+        glove.LatchThumb(support, Open(t), reach);
         return joints;
     }
 }

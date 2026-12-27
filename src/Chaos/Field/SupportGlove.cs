@@ -18,6 +18,17 @@ internal sealed class SupportGlove
     // First-person shoulder and the direction the left elbow prefers in camera space.
     private static readonly Vector3 Shoulder = new(-.306f, -.198f, -.127f);
     private static readonly Vector3 Pole = new(-.56f, -1, 0);
+    // The wrist-to-knuckle line and the row of knuckles define the glove's
+    // axes. The stock itself is already held with the wrist bent back.
+    private static readonly Vector3 Along = Vector3.Normalize(new Vector3(.0268f, -.0525f, -.1796f) - Wrist);
+    private static readonly Vector3 PalmNormal = Vector3.Normalize(Vector3.Cross(Along, -Vector3.UnitZ));
+    private static readonly Vector3 ThumbSide = Vector3.Cross(PalmNormal, Along);
+    // Artist's guide for a loose reach. These are projections of the
+    // forearm on the glove axes. Let the forearm roll before bending sideways.
+    private const float Degree = MathF.PI / 180;
+    private static readonly float PalmBend = MathF.Sin(37 * Degree);
+    private static readonly float BackBend = MathF.Sin(19 * Degree);
+    private static readonly float SideBend = MathF.Sin(11 * Degree);
     private readonly uint palm, cuff, elbow, upper, fold, thumb, thumbTip;
     private readonly (uint Base, uint Middle, uint Tip)[] fingers = new (uint, uint, uint)[4];
 
@@ -35,9 +46,42 @@ internal sealed class SupportGlove
             fingers[i] = (Joint($"Finger {i}"), Joint($"Knuckle {i}"), Joint($"Tip {i}"));
     }
 
+    // A round handle lets the hand settle at an angle that suits the arm.
+    // Estimate the elbow, then roll the whole grip about the contact point.
+    // A rigid grasp such as the loader already specifies this orientation.
+    internal static Transform Reach(Vector3 contact, Quaternion turn)
+    {
+        Vector3 ArmInHand(Quaternion rotation)
+        {
+            Vector3 wrist = OnRay(contact, rotation) + Vector3.Transform(Wrist - Grip, rotation);
+            return Vector3.Transform(ToElbow(Shoulder - wrist), Quaternion.Conjugate(rotation));
+        }
+
+        // Reaching up from below can fold the wrist far back. Take that
+        // turn around the spindle first, keeping the fingers on the wood.
+        Vector3 lower = ArmInHand(turn);
+        float roll = Math.Clamp(-Vector3.Dot(lower, PalmNormal), 0, 37 * Degree);
+        if (roll > 0)
+        {
+            turn *= Quaternion.CreateFromAxisAngle(Vector3.UnitZ, roll);
+            lower = ArmInHand(turn);
+        }
+
+        float flex = Math.Clamp(Vector3.Dot(lower, PalmNormal), -BackBend, PalmBend);
+        float side = Math.Clamp(Vector3.Dot(lower, ThumbSide), -SideBend, SideBend);
+        Vector3 guided = PalmNormal * flex + ThumbSide * side - Along * MathF.Sqrt(1 - flex * flex - side * side);
+        Quaternion adjust = Align(guided, lower);
+        // At oblique views keep the fingers around the spindle.
+        const float maxTurn = 30 * Degree;
+        if (adjust.W < MathF.Cos(maxTurn * .5f))
+            adjust = Quaternion.Slerp(Quaternion.Identity, adjust, maxTurn / (2 * MathF.Acos(adjust.W)));
+        turn *= adjust;
+        return new(OnRay(contact, turn), turn, Vector3.One);
+    }
+
     // Keep the centre on the same screen ray even as the lever swings past
     // full reach. Ease into extension so the elbow never snaps straight.
-    internal static Vector3 Reach(Vector3 contact, Quaternion turn)
+    private static Vector3 OnRay(Vector3 contact, Quaternion turn)
     {
         Vector3 ray = Vector3.Normalize(contact);
         Vector3 offset = Shoulder - Vector3.Transform(Wrist - Grip, turn);
@@ -60,26 +104,30 @@ internal sealed class SupportGlove
         return Quaternion.Normalize(new Quaternion(Vector3.Cross(from, to), 1 + dot));
     }
 
-    internal void Place(Span<JointOverride> joints, Vector3 at, Quaternion turn, Transform hold, float follow)
+    // Unit direction from wrist to elbow, given wrist to shoulder in camera space.
+    private static Vector3 ToElbow(Vector3 toward)
     {
-        joints[0] = JointOverride.Place(palm, PoseSpace.Model, at, turn);
-        Vector3 wrist = at + Vector3.Transform(Wrist - Grip, turn);
-        Quaternion inverse = Quaternion.Conjugate(hold.Rotation);
-        Vector3 shoulder = Vector3.Transform(Shoulder - hold.Translation, inverse);
-        Vector3 toward = shoulder - wrist;
         float distance = toward.Length();
-        Vector3 line = distance > .0001f ? toward / distance : Vector3.Transform(Vector3.UnitZ, inverse);
-        Vector3 pole = Vector3.Transform(Pole, inverse);
-        Vector3 down = pole - line * Vector3.Dot(pole, line);
-        if (down.LengthSquared() < .0001f) down = Vector3.Transform(Vector3.UnitZ, inverse);
+        Vector3 line = distance > .0001f ? toward / distance : Vector3.UnitZ;
+        Vector3 down = Pole - line * Vector3.Dot(Pole, line);
+        if (down.LengthSquared() < .0001f) down = Vector3.UnitZ;
         down = Vector3.Normalize(down);
 
         // The elbow lies on the circle shared by two fixed-length links.
         distance = Math.Clamp(distance, UpperArm - Forearm, UpperArm + Forearm);
         float across = (distance * distance + Forearm * Forearm - UpperArm * UpperArm) / (2 * distance);
         float drop = MathF.Sqrt(MathF.Max(0, Forearm * Forearm - across * across));
-        Vector3 lower = (across * line + drop * down) / Forearm;
-        Vector3 upperDirection = Vector3.Normalize(toward - lower * Forearm);
+        return (across * line + drop * down) / Forearm;
+    }
+
+    internal void Place(Span<JointOverride> joints, Vector3 at, Quaternion turn, Transform hold, float follow)
+    {
+        joints[0] = JointOverride.Place(palm, PoseSpace.Model, at, turn);
+        Vector3 wrist = at + Vector3.Transform(Wrist - Grip, turn);
+        Quaternion inverse = Quaternion.Conjugate(hold.Rotation);
+        Vector3 toward = Shoulder - (hold.Translation + Vector3.Transform(wrist, hold.Rotation));
+        Vector3 lower = Vector3.Transform(ToElbow(toward), inverse);
+        Vector3 upperDirection = Vector3.Normalize(Vector3.Transform(toward, inverse) - lower * Forearm);
 
         // Blend directions as the glove leaves the stock. Blending the
         // positions instead would shorten the arm on the way out.
@@ -115,11 +163,12 @@ internal sealed class SupportGlove
         joints[18] = JointOverride.AddLocalRotation(thumbTip, Quaternion.CreateFromAxisAngle(Vector3.UnitY, -.035f * push));
     }
 
-    internal void Thumb(Span<JointOverride> joints, float peel, float reach)
+    internal void LatchThumb(Span<JointOverride> joints, float peel, float reach)
     {
+        float grip = reach * (1 - peel);
         joints[17] = JointOverride.AddLocalRotation(thumb,
-            Quaternion.CreateFromYawPitchRoll(.20f * peel, -.35f * reach, .63f * peel - .14f * reach));
+            Quaternion.CreateFromYawPitchRoll(.04f * grip, .22f * peel + .54f * grip, .27f * peel - .04f * grip));
         joints[18] = JointOverride.AddLocalRotation(thumbTip,
-            Quaternion.CreateFromYawPitchRoll(.12f * peel, .41f * reach, 0));
+            Quaternion.CreateFromYawPitchRoll(-.53f * grip - .16f * peel, .63f * grip + .17f * peel, -.56f * grip));
     }
 }
