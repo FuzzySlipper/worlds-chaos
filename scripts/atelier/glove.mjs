@@ -1,14 +1,17 @@
 // The same right gauntlet in three holds. The thumb and trigger finger take
 // different paths round a raked pistol stock and a nearly vertical shaft.
 import { leather } from './leather.mjs';
-import { X, Y, add, mul, unit, cross } from './workshop.mjs';
+import { X, Y, cross, add, mul, unit } from './workshop.mjs';
+import { sleeve } from './sleeve.mjs';
 
 export function gauntlet(tools, hold, rig) {
-  const { finger, fold, rod, tube, lathe } = tools;
+  const { finger, fold, tube } = tools;
   const pistol = hold === 'pistol',
     sword = hold === 'sword';
   const size = hold === 'pickaxe' ? 1.06 : sword ? 0.94 : 1;
   const grip = ([x, y, z]) => [x * size, y, z * size + (pistol ? 0.35 * y : 0)];
+  const wrist = grip([2.14, -1.84, -4.1]);
+  const axis = unit(sword ? [0.37, -0.92, -0.21] : pistol ? [0.42, -0.48, -0.87] : [0.31, -0.66, -0.67]);
   const digits = [];
   const digit = (p, r, name) => {
     const path = p.map(grip);
@@ -106,14 +109,16 @@ export function gauntlet(tools, hold, rig) {
       [0.6, 0, 1],
       0,
       [
-        [2.29, -1.66, -4.9, 2.94, 3.5, 2.89],
+        // Carry the leather over the heel of the hand to meet the keeper.
+        [...add(wrist, mul(axis, 1.62)), 2.97, 2.75, 3.47],
+        [2.29, -1.66, -4.9, 2.94, 3.28, 2.89],
         [2.21, 0.12, -3.42, 2.99, 4.17, 2.43],
         [3.09, 0.04, -1.51, 2.14, 4.43, 2.64],
         [3.54, -0.18, 0.13, 1.49, 4.16, 2.11],
         [0.11, 1.42, -3.68, 2.06, 1.78, 1.56],
       ],
       digits,
-      21,
+      22,
     );
   } else {
     digit(
@@ -153,92 +158,7 @@ export function gauntlet(tools, hold, rig) {
         0.063,
       );
     }
-  // Cuff falls toward the elbow. A separate roll of dark leather meets
-  // the wool, with a brass stud and a double row of saddle stitching.
-  const wrist = grip([2.14, -1.84, -4.1]);
-  const axis = unit(sword ? [0.37, -0.92, -0.21] : pistol ? [0.42, -0.48, -0.87] : [0.31, -0.66, -0.67]);
-  const outside = unit(cross(axis, Y)),
-    top = unit(cross(axis, outside));
-  const cuff = (profile, m) => lathe(wrist, axis, outside, profile, 16, m);
-  cuff(
-    [
-      [-1, 3.72, 4.11],
-      [0.5, 3.88, 4.09],
-      [2.11, 3.61, 3.84],
-      [3.2, 3.95, 4.02],
-      [4.56, 3.81, 4.1],
-      [5.83, 4.6, 4.43],
-      [6.48, 4.8, 4.59],
-    ],
-    'leather',
-  );
-  cuff(
-    [
-      [2.42, 3.94, 4.11],
-      [2.66, 4.21, 4.25],
-      [4.3, 4.22, 4.45],
-      [4.48, 4, 4.2],
-    ],
-    'seam',
-  );
-  cuff(
-    [
-      [4.9, 4.66, 4.48],
-      [5.16, 4.91, 4.81],
-      [5.59, 4.87, 4.61],
-    ],
-    'ivory',
-  );
-  cuff(
-    [
-      [5.37, 4.98],
-      [5.69, 5.29],
-      [7.01, 5.04],
-      [9.11, 5.29],
-      [9.76, 5.57],
-      [10.5, 5.05],
-      [11.51, 5.92],
-      [12.3, 6.13],
-      [13, 5.44],
-      [15.11, 6.51],
-      [18.95, 6.2],
-      [21.3, 6.8],
-      [27.4, 7.3],
-      [35.2, 7.21],
-    ],
-    'cloth',
-  );
-  cuff(
-    [
-      [5.69, 5.33],
-      [6.31, 5.25],
-    ],
-    'red',
-  );
-  cuff(
-    [
-      [6.3, 5.28],
-      [6.49, 5.24],
-    ],
-    'gold',
-  );
-  cuff(
-    [
-      [8.87, 5.35],
-      [9.16, 5.41],
-    ],
-    'bronze',
-  );
-  function radial(a) {
-    return add(mul(outside, Math.cos(a)), mul(top, Math.sin(a)));
-  }
-  function point(a, y, r) {
-    return add(add(wrist, mul(axis, y)), mul(radial(a), r));
-  }
-  for (let h of [3.02, 4.01])
-    for (let i = 0; i < 30; i++) rod(point(i * 0.21, h, 4.33), point(i * 0.21 + 0.104, h, 4.33), 0.06, 'wood', 5);
-  for (const a of [2.23, 3.01, 4.0]) {
-    rod(point(a, 3.52, 4.05), point(a, 3.52, 4.51), 0.47, 'bronze', 10);
-    rod(point(a, 3.52, 4.49), point(a, 3.52, 4.61), 0.28, 'gold', 9, 0.37);
-  }
+  // Roll the cuff with the wrist. On the upright haft and hilt the
+  // broad plane of the forearm runs up the grip.
+  sleeve(tools, wrist, axis, pistol ? cross(axis, Y) : Y, 4.9);
 }

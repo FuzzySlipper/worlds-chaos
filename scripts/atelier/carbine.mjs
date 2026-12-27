@@ -1,4 +1,5 @@
 // Dimensions in centimetres from the breech. +Z points toward the muzzle.
+import { sleeve } from './sleeve.mjs';
 import { supportGlove } from './support-glove.mjs';
 import { workshop, skeleton, writeRamps, X, Y, Z } from './workshop.mjs';
 const tools = workshop();
@@ -284,29 +285,7 @@ const rig = skeleton();
 const { pivot } = rig;
 supportGlove(tools, rig);
 // Grip hand. The thumb hooks over the stock, three fingers below the guard.
-fold(
-  [
-    [14, -11, -16, 5.8],
-    [10.6, -9.57, -12, 5.81],
-    [7.92, -8.36, -10.05, 4.57],
-  ],
-  Y,
-  [0.64, 0, -0.78],
-  'cloth',
-  -0.8,
-);
-fold(
-  [
-    [10.6, -8.7, -11.96, 4.16],
-    [8.4, -7.66, -10.75, 4.03],
-    [7.7, -7.4, -10.28, 4.1],
-    [5.76, -6.23, -9.5, 3.58],
-  ],
-  Y,
-  [0.64, 0, -0.78],
-  'seam',
-  -0.1,
-);
+sleeve(tools, [6.74, -7.48, -9.7], [0.7, -0.34, -0.63], Y, 2.65);
 fold(
   [
     [7.41, -7.81, -10.41, 3.78, 3.4],

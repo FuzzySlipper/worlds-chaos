@@ -136,13 +136,20 @@ blends the finger roots into the palm before meshing. Leave space between the
 tips of adjacent digits so they can move independently. The distance field
 is only used during export. The game loads ordinary skinned meshes.
 
+Both first-person arms use the same [wool sleeve](../scripts/atelier/sleeve.mjs).
+The oval cuff fits closely around the leather wrist. Let the fabric widen
+gradually toward the elbow, with shallow creases where it bends. The narrow
+braid and flat brass buttons carry the uniform detail. Check the cut during
+the reload and the door reach, when the player sees the whole forearm.
+
 ## Rebuild the art
 
 The game consumes the checked-in files in `content/atelier/`. Run these commands
 from the game root with Node 24 to replace them. The four held models build
 independently of Studio. Rebuild the carbine when changing the shared palette.
 The pistol command also writes `loader.glb`. After a change to the shared left
-glove, rebuild both the carbine and the pistol.
+glove, rebuild both the carbine and the pistol. A sleeve change needs all
+four held models rebuilt.
 
 ```sh
 npm ci --prefix scripts/atelier
