@@ -59,6 +59,7 @@ internal sealed class RevolverShot(ReadOnlyMemory<AnimationJointInfo> rig, Revol
     internal float Time { get; private set; }
     internal bool Active { get; private set; }
     internal bool Discharge { get; private set; }
+    internal PistolWhip Whip { get; } = new(rig, flintlock: false);
 
     internal void Begin()
     {
@@ -86,8 +87,19 @@ internal sealed class RevolverShot(ReadOnlyMemory<AnimationJointInfo> rig, Revol
 
     internal void Reset()
     {
+        Whip.Reset();
         Active = Discharge = kicked = false;
         Time = 0;
+    }
+
+    internal ReadOnlyMemory<JointOverride> WhipPose(Transform hold)
+    {
+        // Keep the current chamber and the brass state even after a dry pull
+        // or an interrupted reload. The index stays alongside the frame.
+        joints[0] = JointOverride.AddLocalRotation(cylinder, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, drum.Angle));
+        joints[1] = JointOverride.LocalScale(contents, drum.HasCases ? 1 : 0);
+        Whip.Pose(joints.AsSpan(2), hold);
+        return joints.AsMemory(0, 5);
     }
 
     internal ReadOnlyMemory<JointOverride> Pose()

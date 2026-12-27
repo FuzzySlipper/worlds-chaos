@@ -3,6 +3,7 @@
 import { workshop, skeleton, X, Y, Z } from './workshop.mjs';
 import { paperCartridge, rifleHands } from './longarm.mjs';
 import { gauntlet } from './glove.mjs';
+import { swordBayonet } from './bayonet.mjs';
 import { supportGlove } from './support-glove.mjs';
 import { ShapeUtils, Vector2 } from 'three';
 
@@ -370,7 +371,9 @@ function pistolGrip(t, rig) {
   const start = pts.length,
     bone = rig.bones.length;
   gauntlet(t, 'pistol', rig);
-  for (const p of [...pts.slice(start), ...rig.bones.slice(bone).map((b) => b.centre)]) {
+  // The forearm, upper sleeve and fold share one elbow pivot. Translate
+  // each point once, including any shared between a joint and the mesh.
+  for (const p of new Set([...pts.slice(start), ...rig.bones.slice(bone).map((b) => b.centre)])) {
     p[1] -= 7.7;
     p[2] -= 3.6;
   }
@@ -674,7 +677,10 @@ async function build(pistol) {
   paperCartridge(t, rig);
   primer(t, rig);
   if (pistol) pistolGrip(t, rig);
-  else rifleHands(t, rig);
+  else {
+    rifleHands(t, rig);
+    swordBayonet(t, rig, length);
+  }
   await t.save(pistol ? 'flint-pistol' : 'flint-rifle', { rig, brushed: true });
 }
 

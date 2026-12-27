@@ -4,14 +4,15 @@ using static Chaos.Field.FieldKit;
 
 namespace Chaos.Field;
 
-/// <summary>Two-handed strokes with the Redgate carbine. Both grips stay
+/// <summary>Two-handed strokes with either rifle. Both grips stay
 /// on the wood. The stock and the point have different paths to the centre.</summary>
-internal sealed class CarbineMelee(ReadOnlyMemory<AnimationJointInfo> rig)
+internal sealed class RifleMelee(ReadOnlyMemory<AnimationJointInfo> rig, Vector3 muzzle, Vector3 heel)
 {
     internal const int JointCount = 5 + 3;
     // Ends of the fitted model in camera convention, +Z toward the eye.
-    internal static readonly Vector3 Point = new(.0632f, 0, -1.0821f);
-    internal static readonly Vector3 Heel = new(0, -.068f, .3812f);
+    private const float Projection = .5179f;
+    internal Vector3 Point { get; } = muzzle + new Vector3(.0632f, 0, -Projection);
+    internal Vector3 Heel { get; } = heel;
     private static readonly Vector3 Wrist = new(.0674f, -.0748f, .097f);
     private static readonly Vector3 Forearm = Vector3.Normalize(new Vector3(.7f, -.34f, .63f)) * .236f;
     private readonly Sleeve sleeve = new(AnimationJoints.IndexOf(rig.Span, "Shooting forearm"),
@@ -61,8 +62,13 @@ internal sealed class CarbineMelee(ReadOnlyMemory<AnimationJointInfo> rig)
         if (Thrust)
         {
             Transform gather = At(new(.192f, -.092f, -.196f), .363f, .105f, .71f);
-            Quaternion reach = Quaternion.CreateFromYawPitchRoll(.195f, .089f, .44f);
-            Transform outstretched = new(-Vector3.UnitZ * 1.56f - Vector3.Transform(Point, reach), reach, Vector3.One);
+            // Keep the same hand extension. The longer barrel reaches
+            // farther, with a slightly shallower angle to the sight line.
+            float reference = Projection - CarbineShot.Muzzle.Z;
+            float extra = -Point.Z - reference;
+            float slope = reference / -Point.Z;
+            Quaternion reach = Quaternion.CreateFromYawPitchRoll(.195f * slope, .089f * slope, .44f);
+            Transform outstretched = new(-Vector3.UnitZ * (1.56f + extra) - Vector3.Transform(Point, reach), reach, Vector3.One);
             Transform check = At(new(.149f, -.119f, -.45f), .19f, .084f, .29f);
             Transform withdraw = At(new(.206f, -.143f, -.258f), .30f, .043f, .085f);
             Transform pose = Mix(ready, gather, Smooth(0, Release, t));

@@ -56,6 +56,8 @@ internal sealed class FieldKit(FieldItem initial = FieldItem.Carbine)
     internal bool CanSwing => Drawn && Showing == FieldItem.Sword;
     internal bool CanPick => Drawn && Showing == FieldItem.Pickaxe;
     internal bool CanFireFlintlock => Drawn && Showing is FieldItem.FlintPistol or FieldItem.FlintRifle;
+    internal bool CanUseRifle => Drawn && Showing is FieldItem.Carbine or FieldItem.FlintRifle;
+    internal bool CanWhip => Drawn && Showing is FieldItem.Pistol or FieldItem.FlintPistol;
     internal bool CanReach => CanFire && !Inspecting && inspect == 0 && aim == 0;
 
     internal void Cycle(int step)
@@ -89,14 +91,16 @@ internal sealed class FieldKit(FieldItem initial = FieldItem.Carbine)
         stride = (stride + delta * walk * 10) % MathF.Tau;
 
         Poses item = Holds[(int)Showing];
-        if (Showing == FieldItem.Carbine && bayonet)
+        if (Showing is FieldItem.Carbine or FieldItem.FlintRifle && bayonet)
         {
             // Turn the bar and the broad face of the blade into the light.
             // The sight picture is the same with or without the blade.
             item = item with
             {
                 Carry = new(new(.199f, -.108f, -.27f), new(.046f, .245f, .19f)),
-                Inspect = new(new(.20f, -.091f, -.442f), new(.124f, 1.136f, .54f))
+                Inspect = Showing == FieldItem.FlintRifle
+                    ? new(new(.193f, -.088f, -.453f), new(.122f, 1.025f, .52f))
+                    : new(new(.20f, -.091f, -.442f), new(.124f, 1.136f, .54f))
             };
         }
         float turn = Ease(inspect), raise = Ease(aim), lower = Ease(down);

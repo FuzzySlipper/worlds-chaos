@@ -6,6 +6,8 @@ Opportunity** live here and are surfaced in
 
 ## Documents
 
+- [art-direction.md](art-direction.md) — illustrated field guide to colour, pixel
+  scale, materials, figures, first-person animation and effects.
 - [cottage-party.md](cottage-party.md) — playable visual study, costume and carbine
   sources, Studio Brushwork recipe, shaders and instructions for rebuilding the art.
 - [land-and-voxels.md](land-and-voxels.md) — `RustyWorlds.Land` country recipe,

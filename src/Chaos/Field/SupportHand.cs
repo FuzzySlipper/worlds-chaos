@@ -15,15 +15,15 @@ internal sealed class SupportHand
     private float lastRoll = -1;
     private bool lastMounted;
     private Transform target;
-    internal CarbineBayonet Bayonet { get; }
-    internal CarbineMelee Melee { get; }
+    private readonly RifleHandling rifle;
+    internal RifleBayonet Bayonet => rifle.Bayonet;
+    internal RifleMelee Melee => rifle.Melee;
 
     internal SupportHand(ReadOnlyMemory<AnimationJointInfo> rig)
     {
         shootingThumb = AnimationJoints.IndexOf(rig.Span, "Shooting thumb");
         glove = new(rig);
-        Bayonet = new(rig);
-        Melee = new(rig);
+        rifle = new(rig, flintlock: false);
     }
 
     internal static Transform Lower(Transform hold, CottageLatch door)
@@ -58,22 +58,10 @@ internal sealed class SupportHand
         if (!door.Active && !Bayonet.Active && !Melee.Active && shot?.Active != true && lastRoll == roll && lastMounted == Bayonet.Mounted)
             return default;
         lastRoll = -1;
-        float thumb = roll;
-        if (Bayonet.Active) thumb *= 1 - Bayonet.Reach;
-        else if (Melee.Active) thumb *= 1 - Melee.Drive;
-        else if (shot is { Active: true }) thumb *= 1 - CarbineReload.Release(shot.Time);
+        float thumb = shot is { Active: true } ? roll * (1 - CarbineReload.Release(shot.Time)) : rifle.Thumb(roll);
         joints[0] = JointOverride.AddLocalRotation(shootingThumb, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -1.66f), thumb);
-        if (Bayonet.Active)
-        {
-            Bayonet.Pose(joints.AsSpan(1), glove, hold);
-            return joints.AsMemory(0, 3 + SupportGlove.Count);
-        }
-        joints[1] = Bayonet.Rest;
-        if (Melee.Active)
-        {
-            Melee.Pose(joints.AsSpan(2), glove, hold);
-            return joints.AsMemory(0, 2 + CarbineMelee.JointCount);
-        }
+        int count = rifle.Pose(joints.AsSpan(1), glove, hold);
+        if (Bayonet.Active || Melee.Active) return joints.AsMemory(0, 1 + count);
         if (shot is { Active: true })
         {
             shot.Pose(joints.AsSpan(2), glove, hold);

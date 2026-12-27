@@ -167,8 +167,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     internal RevolverShot? PistolShot => party?.PistolShot;
     internal ShotEffects? Effects => party?.Effects;
     internal CarbineShot? Shot => party?.Shot;
-    internal CarbineBayonet? Bayonet => party?.Bayonet;
-    internal CarbineMelee? Melee => party?.Melee;
+    internal RifleBayonet? Bayonet => party?.Bayonet;
+    internal RifleMelee? Melee => party?.Melee;
+    internal PistolWhip? Whip => party?.Whip;
     internal Sabre? Sabre => party?.Sabre;
     internal PickaxeSwing? Pick => party?.Pick;
 
@@ -1051,9 +1052,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             bool porch = party.Door.Active || Vector3.Distance(player.Feet, party.Door.Approach) < 2;
             string blade = party.Bayonet.Mounted ? "MMB / Enter thrust   ·   O remove bayonet" : "MMB / Enter bash   ·   O fix bayonet";
             string help = !party.Help ? "" : (party.Selected == FieldItem.Pistol || party.Reload.Active)
-                ? $"Revolver   {party.Reload.Drum.Rounds} / 6   ·   LMB / U fire   ·   RMB / Q aim   ·   K reload / cancel   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips"
+                ? $"Revolver   {party.Reload.Drum.Rounds} / 6   ·   LMB / U fire   ·   RMB / Q aim   ·   MMB / Enter whip   ·   K reload / cancel   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips"
                 : party.Selected is FieldItem.FlintPistol or FieldItem.FlintRifle
-                ? $"Flintlock {(party.Selected == FieldItem.FlintPistol ? "pistol" : "rifle")}   ·   LMB / U fire   ·   RMB / Q aim   ·   Shift+K pistol   ·   Shift+Y rifle   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips"
+                ? $"Flintlock {(party.Selected == FieldItem.FlintPistol ? "pistol" : "rifle")}   ·   LMB / U fire   ·   RMB / Q aim   ·   {(party.Selected == FieldItem.FlintPistol ? "MMB / Enter whip" : blade)}   ·   Shift+K pistol   ·   Shift+Y rifle   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips"
                 : party.Selected == FieldItem.Pickaxe
                 ? $"Pickaxe   ·   LMB / U swing or hold to repeat   ·   RMB / Q brace   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips"
                 : party.Selected == FieldItem.Sword

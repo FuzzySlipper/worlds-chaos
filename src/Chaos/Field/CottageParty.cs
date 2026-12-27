@@ -34,12 +34,13 @@ internal sealed class CottageParty : IDisposable
     internal RevolverShot PistolShot { get; }
     internal ShotEffects Effects { get; }
     internal CarbineShot Shot { get; }
-    internal CarbineBayonet Bayonet => support.Bayonet;
-    internal CarbineMelee Melee => support.Melee;
+    internal RifleBayonet Bayonet => Flint?.Rifle?.Bayonet ?? support.Bayonet;
+    internal RifleMelee Melee => Flint?.Rifle?.Melee ?? support.Melee;
+    internal PistolWhip Whip => Flint?.Whip ?? PistolShot.Whip;
     internal Sabre Sabre { get; }
     internal PickaxeSwing Pick { get; }
     internal bool Busy => Door.Active || Reload.Active || PistolShot.Active || Shot.Active || Bayonet.Active ||
-        Melee.Active || Sabre.Active || Pick.Active || Flint?.Active == true;
+        Melee.Active || Whip.Active || Sabre.Active || Pick.Active || Flint?.Active == true;
     private bool restorePistol, restoreSword, restorePick;
     private double heldAt;
     internal CottageLatch Door { get; }
@@ -209,8 +210,8 @@ internal sealed class CottageParty : IDisposable
         flintRifle.Reset();
         Shot.Reset();
         Effects.Reset();
-        Bayonet.Reset();
-        Melee.Reset();
+        support.Bayonet.Reset();
+        support.Melee.Reset();
         Sabre.Reset();
         Pick.Reset();
         portrait = -1;
@@ -244,6 +245,7 @@ internal sealed class CottageParty : IDisposable
         Flint?.Step(delta);
         Bayonet.Step(delta);
         Melee.Step(delta);
+        Whip.Step(delta);
         Sabre.Step(delta);
         Pick.Step(delta);
         Reload.Step(delta);
@@ -325,18 +327,19 @@ internal sealed class CottageParty : IDisposable
 
         bool primary = keys.Pressed(PointerButton.Primary) || keys.Pressed(KeyboardControl.KeyU);
         bool melee = keys.Pressed(PointerButton.Middle) || keys.Pressed(KeyboardControl.Enter);
-        if (primary && kit.CanReload && !Busy && portrait < 0) PistolShot.Begin();
-        if (primary && kit.CanFireFlintlock && !Busy && portrait < 0) Flint!.Begin();
         if (!kit.CanSwing) Sabre.ClearQueue();
         else if (portrait < 0 && (primary || melee)) Sabre.Begin(thrust: melee);
         if (kit.CanPick && portrait < 0)
             Pick.Input(primary, keys.Held(PointerButton.Primary) || keys.Held(KeyboardControl.KeyU));
         else Pick.StopRepeating();
-        if (kit.CanFire && !Busy && portrait < 0)
+        if (!Busy && portrait < 0)
         {
-            if (keys.Pressed(KeyboardControl.KeyO)) Bayonet.Begin();
-            else if (melee) Melee.Begin(Bayonet.Mounted);
-            else if (primary) Shot.Begin(Bayonet.Mounted);
+            if (kit.CanUseRifle && keys.Pressed(KeyboardControl.KeyO)) Bayonet.Begin();
+            else if (melee && kit.CanUseRifle) Melee.Begin(Bayonet.Mounted);
+            else if (melee && kit.CanWhip) Whip.Begin();
+            else if (primary && kit.CanReload) PistolShot.Begin();
+            else if (primary && kit.CanFireFlintlock) Flint!.Begin();
+            else if (primary && kit.CanFire) Shot.Begin(Bayonet.Mounted);
         }
 
         // Keep both hands on their current contacts until the action finishes.
@@ -346,6 +349,7 @@ internal sealed class CottageParty : IDisposable
         if (Flint is { Active: true } firing) hold = firing.Hold(carry, kit.ThumbRoll);
         if (Bayonet.Active) hold = Bayonet.Hold(carry);
         if (Melee.Active) hold = Melee.Hold(carry);
+        if (Whip.Active) hold = Whip.Hold(carry);
         if (Sabre.Active) hold = Sabre.Hold(carry);
         if (Pick.Active) hold = Pick.Hold(carry);
         if (Door.Active) hold = SupportHand.Lower(hold, Door);
@@ -397,7 +401,7 @@ internal sealed class CottageParty : IDisposable
             engine.Animation.SetPose(new(pickArms, default, Pick.Pose(hold)));
             restorePick = Pick.Active;
         }
-        if (Reload.Active || PistolShot.Active || PistolShot.Discharge || restorePistol)
+        if (Reload.Active || PistolShot.Active || PistolShot.Whip.Active || PistolShot.Discharge || restorePistol)
         {
             const int pistol = (int)FieldItem.Pistol;
             pistolGrip ??= engine.Animation.CreateInstance(new(equipment[pistol], facts[cast.Length + pistol].ObjectId));
@@ -406,7 +410,9 @@ internal sealed class CottageParty : IDisposable
                 Effects.Fire(pistolGrip, carry, eyes, player, seconds, FieldItem.Pistol);
                 PistolShot.Presented();
             }
-            if (PistolShot.Active)
+            if (PistolShot.Whip.Active)
+                engine.Animation.SetPose(new(pistolGrip, default, PistolShot.WhipPose(hold)));
+            else if (PistolShot.Active)
                 engine.Animation.SetPose(new(pistolGrip, default, PistolShot.Pose()));
             else
             {
@@ -418,7 +424,7 @@ internal sealed class CottageParty : IDisposable
                 loadHand ??= engine.Animation.CreateInstance(new(loader, facts[^3].ObjectId));
                 engine.Animation.SetPose(new(loadHand, default, Reload.Left));
             }
-            restorePistol = Reload.Active || PistolShot.Active;
+            restorePistol = Reload.Active || PistolShot.Active || PistolShot.Whip.Active;
         }
         Effects.Present(hold, seconds);
         Animate(greet, seconds);

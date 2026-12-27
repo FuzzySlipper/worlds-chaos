@@ -166,7 +166,7 @@ public sealed class CottagePartyTests
         using EngineTestHost host = AtCottage();
         host.Call(engine =>
         {
-            foreach (bool pistol in new[] { true, false })
+            foreach (var (pistol, mounted) in new[] { (true, false), (false, false), (false, true) })
             {
                 string path = pistol ? "atelier/flint-pistol.glb" : "atelier/flint-rifle.glb";
                 using ContentReference source = engine.Content.OpenReference(new(path));
@@ -175,6 +175,11 @@ public sealed class CottagePartyTests
                 using AnimationInstance instance = engine.Animation.CreateInstance(new(look, 1));
                 var rig = engine.Animation.ReadJoints(model);
                 var shot = new FlintlockShot(rig, pistol);
+                if (mounted)
+                {
+                    shot.Rifle!.Bayonet.Begin();
+                    shot.Rifle.Bayonet.Step(RifleBayonet.Duration);
+                }
                 int Joint(string name) => (int)AnimationJoints.IndexOf(rig.Span, name);
                 int cock = Joint("Cock"), steel = Joint("Frizzen"), flask = Joint("Priming flask");
                 int rod = Joint("Ramrod"), dust = Joint("Priming dust"), palm = Joint("Support palm");
@@ -182,7 +187,7 @@ public sealed class CottagePartyTests
                 {
                     var kit = new FieldKit(pistol ? FieldItem.FlintPistol : FieldItem.FlintRifle);
                     if (inspect) kit.ToggleInspect();
-                    Transform ready = kit.Pose(1, 0, false, aim);
+                    Transform ready = kit.Pose(1, 0, false, aim, mounted);
                     Quaternion? previous = null;
                     int priming = 0;
                     shot.Begin();
@@ -192,6 +197,7 @@ public sealed class CottagePartyTests
                         var pose = shot.Pose(hold, kit.ThumbRoll);
                         engine.Animation.SetPose(new(instance, default, pose));
                         var joints = engine.Animation.SampleJointPose(AnimationPoseSampleRequest.OfClip(instance, "", 0, hold)).Span;
+                        if (!pistol) Assert.Equal(mounted ? 1 : 0, joints[Joint("Sword bayonet")].World.Scale.X, .001f);
                         if (frame == 8)
                         {
                             Assert.Equal(ready, hold);
@@ -327,7 +333,7 @@ public sealed class CottagePartyTests
             Update(KeyboardControl.KeyL);
             Update(KeyboardControl.KeyE);
             Update(KeyboardControl.KeyO);
-            CarbineBayonet blade = game.Bayonet!;
+            RifleBayonet blade = game.Bayonet!;
             Assert.True(game.Latch!.Active);
             Assert.False(blade.Active);
 
@@ -610,7 +616,7 @@ public sealed class CottagePartyTests
             }
 
             Press(KeyboardControl.KeyY);
-            CarbineMelee stroke = game.Melee!;
+            RifleMelee stroke = game.Melee!;
             Press(KeyboardControl.KeyJ);
             Press(KeyboardControl.Enter);
             Run(stroke.Duration);
@@ -628,7 +634,7 @@ public sealed class CottagePartyTests
             Press(KeyboardControl.KeyO);
             Press(KeyboardControl.Enter);
             Assert.False(stroke.Active);
-            Run(CarbineBayonet.Duration);
+            Run(RifleBayonet.Duration);
             Press(KeyboardControl.Enter);
             Assert.True(stroke.Active && stroke.Thrust);
             Run(stroke.Duration);
@@ -648,14 +654,16 @@ public sealed class CottagePartyTests
         });
     }
 
-    [Fact]
-    public void Carbine_melee_centres_the_striking_end_and_keeps_the_grips_through_recovery()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Rifle_melee_centres_the_striking_end_and_keeps_the_grips_through_recovery(bool flintlock)
     {
         using EngineTestHost host = AtCottage();
         host.Call(engine =>
         {
             using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
-            using ContentReference source = engine.Content.OpenReference(new("atelier/carbine.glb"));
+            using ContentReference source = engine.Content.OpenReference(new(flintlock ? "atelier/flint-rifle.glb" : "atelier/carbine.glb"));
             using RenderResource model = engine.Animation.OpenAnimatedMeshFromContent(new(source));
             using Appearance look = engine.Animation.CreateAnimatedMeshAppearance(new(model));
             using AnimationInstance instance = engine.Animation.CreateInstance(new(look, 1));
@@ -663,30 +671,33 @@ public sealed class CottagePartyTests
             int Joint(string name) => (int)AnimationJoints.IndexOf(rig.Span, name);
             int support = Joint("Support palm"), right = Joint("Shooting forearm"), blade = Joint("Sword bayonet");
             int[] arms = [Joint("Elbow"), Joint("Upper sleeve"), right, Joint("Shooting upper sleeve")];
-            var hand = new SupportHand(rig);
+            var hand = flintlock ? null : new SupportHand(rig);
+            var flint = flintlock ? new FlintlockShot(rig, pistol: false) : null;
             var door = new CottageLatch(game.Country);
-            var stroke = hand.Melee;
+            var stroke = flint?.Rifle?.Melee ?? hand!.Melee;
+            var bayonet = flint?.Rifle?.Bayonet ?? hand!.Bayonet;
 
             foreach (bool mounted in new[] { false, true })
             foreach (var (inspect, aim) in new[] { (false, false), (true, false), (false, true) })
             {
-                if (mounted != hand.Bayonet.Mounted)
+                if (mounted != bayonet.Mounted)
                 {
-                    hand.Bayonet.Begin();
-                    hand.Bayonet.Step(CarbineBayonet.Duration);
+                    bayonet.Begin();
+                    bayonet.Step(RifleBayonet.Duration);
                 }
-                var kit = new FieldKit();
+                var kit = new FieldKit(flintlock ? FieldItem.FlintRifle : FieldItem.Carbine);
                 if (inspect) kit.ToggleInspect();
                 Transform ready = kit.Pose(1, 0, false, aim, mounted);
                 Quaternion[] previous = arms.Select(_ => ready.Rotation).ToArray();
                 stroke.Begin(mounted);
                 int contactFrame = (int)MathF.Round(stroke.Contact * 60);
+                float extra = flintlock ? .2258f : 0;
                 bool reachedContact = false;
                 for (int frame = 0; stroke.Active; frame++)
                 {
                     Transform hold = stroke.Hold(ready);
-                    var pose = hand.Pose(hold, kit.ThumbRoll, door, Vector3.Zero, -Vector3.UnitZ, 75);
-                    CheckArm(pose.Span[2..], hold, planted: false);
+                    var pose = flint?.Pose(hold, kit.ThumbRoll) ?? hand!.Pose(hold, kit.ThumbRoll, door, Vector3.Zero, -Vector3.UnitZ, 75);
+                    CheckArm(pose.Span[^RifleMelee.JointCount..], hold, planted: false);
                     engine.Animation.SetPose(new(instance, default, pose));
                     var joints = engine.Animation.SampleJointPose(AnimationPoseSampleRequest.OfClip(instance, "", 0, hold)).Span;
                     Vector3 World(Vector3 local) => hold.Translation + Vector3.Transform(local, hold.Rotation);
@@ -700,14 +711,14 @@ public sealed class CottagePartyTests
                         Assert.True(dot > .95f, $"Arm joint {i} snapped on frame {frame} ({dot}, thrust={mounted}, inspect={inspect}, aim={aim})");
                         previous[i] = turn;
                     }
-                    Vector3 tip = World(mounted ? CarbineMelee.Point : CarbineMelee.Heel);
+                    Vector3 tip = World(mounted ? stroke.Point : stroke.Heel);
                     // At 60 Hz the point must still be drawn back four frames
                     // before contact, or the heel well to the right five frames out.
                     if (frame == contactFrame - (mounted ? 4 : 5))
-                        Assert.True(mounted ? tip.Z > -1.25f : tip.X > .30f);
+                        Assert.True(mounted ? tip.Z > -1.25f - extra : tip.X > .30f);
                     if (frame == contactFrame)
                     {
-                        Assert.True(tip.Z < (mounted ? -1.50f : -.55f));
+                        Assert.True(tip.Z < (mounted ? -1.50f - extra : -.55f));
                         Assert.True(new Vector2(tip.X, tip.Y).Length() < .001f);
                         reachedContact = true;
                     }
@@ -717,32 +728,35 @@ public sealed class CottagePartyTests
                 Transform recovered = stroke.Hold(ready);
                 Assert.True(Vector3.Distance(ready.Translation, recovered.Translation) < .0001f);
                 Assert.Equal(1, MathF.Abs(Quaternion.Dot(ready.Rotation, recovered.Rotation)), .0001f);
-                var rest = hand.Pose(ready, kit.ThumbRoll, door, Vector3.Zero, -Vector3.UnitZ, 75);
-                Assert.Equal(2, rest.Length);
+                var rest = flint?.Pose(ready, kit.ThumbRoll) ?? hand!.Pose(ready, kit.ThumbRoll, door, Vector3.Zero, -Vector3.UnitZ, 75);
+                Assert.Equal(flintlock ? 10 + SupportGlove.Count : 2, rest.Length);
             }
         });
     }
 
-    [Fact]
-    public void Carbine_bayonet_follows_the_glove_then_the_barrel_in_both_directions()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Rifle_bayonet_follows_the_glove_then_the_barrel_in_both_directions(bool flintlock)
     {
         using EngineTestHost host = AtCottage();
         host.Call(engine =>
         {
             using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
-            using ContentReference source = engine.Content.OpenReference(new("atelier/carbine.glb"));
+            using ContentReference source = engine.Content.OpenReference(new(flintlock ? "atelier/flint-rifle.glb" : "atelier/carbine.glb"));
             using RenderResource model = engine.Animation.OpenAnimatedMeshFromContent(new(source));
             using Appearance appearance = engine.Animation.CreateAnimatedMeshAppearance(new(model));
             using AnimationInstance instance = engine.Animation.CreateInstance(new(appearance, 1));
             var rig = engine.Animation.ReadJoints(model);
             int Joint(string name) => (int)AnimationJoints.IndexOf(rig.Span, name);
             int blade = Joint("Sword bayonet"), catchStud = Joint("Bayonet catch"), palm = Joint("Support palm");
-            var hand = new SupportHand(rig);
+            var hand = flintlock ? null : new SupportHand(rig);
+            var flint = flintlock ? new FlintlockShot(rig, pistol: false) : null;
             var door = new CottageLatch(game.Country);
-            var bayonet = hand.Bayonet;
+            var bayonet = flint?.Rifle?.Bayonet ?? hand!.Bayonet;
             foreach (var (inspect, aim) in new[] { (false, false), (false, true), (true, false) })
             {
-                var kit = new FieldKit();
+                var kit = new FieldKit(flintlock ? FieldItem.FlintRifle : FieldItem.Carbine);
                 if (inspect) kit.ToggleInspect();
                 Transform Carry() => kit.Pose(1, 0, false, aim, bayonet.Mounted);
                 Transform start = Carry();
@@ -754,7 +768,7 @@ public sealed class CottagePartyTests
                     for (int frame = 0; bayonet.Active; frame++)
                     {
                         Transform hold = bayonet.Hold(Carry());
-                        var pose = hand.Pose(hold, kit.ThumbRoll, door, Vector3.Zero, -Vector3.UnitZ, 75);
+                        var pose = flint?.Pose(hold, kit.ThumbRoll) ?? hand!.Pose(hold, kit.ThumbRoll, door, Vector3.Zero, -Vector3.UnitZ, 75);
                         CheckArm(pose.Span[^SupportGlove.Count..], hold, bayonet.Reach == 1);
                         engine.Animation.SetPose(new(instance, default, pose));
                         var joints = engine.Animation.SampleJointPose(AnimationPoseSampleRequest.OfClip(instance, "", 0, hold)).Span;
@@ -767,7 +781,7 @@ public sealed class CottagePartyTests
                         {
                             // Ring centre, measured from the hilt in bayonet.mjs.
                             Vector3 ring = hilt.Translation + Vector3.Transform(new Vector3(-.052f, 0, -.0724f), hilt.Rotation);
-                            Vector3 barrel = hold.Translation + Vector3.Transform(new Vector3(0, 0, -.5569f), hold.Rotation);
+                            Vector3 barrel = hold.Translation + Vector3.Transform(new Vector3(0, 0, flintlock ? -.7827f : -.5569f), hold.Rotation);
                             Assert.True(Vector3.Distance(ring, barrel) < .0001f);
                         }
                         else if (hilt.Scale.X > 0 && bayonet.Reach == 1)
@@ -782,8 +796,8 @@ public sealed class CottagePartyTests
                     Assert.True(carried && pressed);
                     Assert.Equal(fixing, bayonet.Mounted);
                     if (aim) Assert.Equal(start, Carry());
-                    var rest = hand.Pose(Carry(), kit.ThumbRoll, door, Vector3.Zero, -Vector3.UnitZ, 75);
-                    Assert.Equal(JointOverride.LocalScale((uint)blade, fixing ? 1 : 0), rest.Span[1]);
+                    var rest = flint?.Pose(Carry(), kit.ThumbRoll) ?? hand!.Pose(Carry(), kit.ThumbRoll, door, Vector3.Zero, -Vector3.UnitZ, 75);
+                    Assert.Equal(JointOverride.LocalScale((uint)blade, fixing ? 1 : 0), rest.Span[flintlock ? 9 : 1]);
                 }
                 Assert.Equal(start, Carry());
             }
@@ -855,7 +869,7 @@ public sealed class CottagePartyTests
                 if (mounted && !hand.Bayonet.Mounted)
                 {
                     hand.Bayonet.Begin();
-                    hand.Bayonet.Step(CarbineBayonet.Duration);
+                    hand.Bayonet.Step(RifleBayonet.Duration);
                 }
                 carry = kit.Pose(1, 0, false, aim, mounted);
                 Quaternion previous = carry.Rotation;
@@ -1095,6 +1109,181 @@ public sealed class CottagePartyTests
             Assert.True(Vector3.Distance(shoulder, new(-.306f, -.198f, -.127f)) < .0001f);
         }
         return Vector3.Dot(Vector3.Normalize(elbow - wrist), up);
+    }
+
+    [Fact]
+    public void Rifle_fittings_are_independent_and_the_flintlock_reserves_both_hands()
+    {
+        using EngineTestHost host = AtCottage();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            game.Start();
+            ulong tick = 0;
+            void Press(KeyboardControl key) => UpdateStudy(game, ref tick, key);
+            void Run(float seconds)
+            {
+                int steps = (int)MathF.Ceiling(seconds * 60) + 1;
+                for (int i = 0; i < steps; i++) game.Step(default, 1f / 60);
+                tick += (ulong)steps;
+                Press(KeyboardControl.None);
+            }
+
+            game.GoTo("flint-rifle");
+            var blade = game.Bayonet!;
+            var stroke = game.Melee!;
+            Press(KeyboardControl.Enter);
+            Assert.True(stroke.Active && !stroke.Thrust);
+            Press(KeyboardControl.KeyO);
+            Assert.False(blade.Active);
+            Run(stroke.Duration);
+            Press(KeyboardControl.KeyO);
+            Press(KeyboardControl.KeyU);
+            Assert.True(blade.Active && !game.Flint!.Active);
+            Run(RifleBayonet.Duration);
+            game.GoTo("carbine");
+            Assert.False(game.Bayonet!.Mounted);
+            game.GoTo("flint-rifle");
+            Assert.True(blade.Mounted);
+            Press(KeyboardControl.Enter);
+            Press(KeyboardControl.KeyU);
+            Assert.True(stroke.Active && stroke.Thrust && !game.Flint!.Active);
+            Run(stroke.Duration);
+            Press(KeyboardControl.KeyU);
+            Press(KeyboardControl.Enter);
+            Press(KeyboardControl.KeyO);
+            Assert.True(game.Flint!.Active && !stroke.Active && !blade.Active);
+            Run(game.Flint.Duration);
+            Assert.True(blade.Mounted);
+        });
+    }
+
+    [Fact]
+    public void Pistol_whips_leave_both_locks_alone_and_exclude_firing_and_reload()
+    {
+        using EngineTestHost host = AtCottage();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            game.Start();
+            ulong tick = 0;
+            void Press(KeyboardControl key) => UpdateStudy(game, ref tick, key);
+            void Run(float seconds)
+            {
+                int steps = (int)MathF.Ceiling(seconds * 60) + 1;
+                for (int i = 0; i < steps; i++) game.Step(default, 1f / 60);
+                tick += (ulong)steps;
+                Press(KeyboardControl.None);
+            }
+
+            game.GoTo("reload");
+            var drum = game.Reload!.Drum;
+            Press(KeyboardControl.KeyU);
+            Run(RevolverShot.Duration);
+            Assert.Equal(5, drum.Rounds);
+            float angle = drum.Angle;
+            foreach (string site in new[] { "reload", "flint-pistol" })
+            {
+                game.GoTo(site);
+                var strike = game.Whip!;
+                Press(KeyboardControl.KeyJ);
+                Press(KeyboardControl.Enter);
+                Run(1);
+                Assert.True(strike.Active);
+                Assert.Equal(0, strike.Time);
+                Press(KeyboardControl.KeyN);
+                Press(KeyboardControl.Enter);
+                Press(KeyboardControl.KeyU);
+                if (site == "reload") Press(KeyboardControl.KeyK);
+                Assert.Equal(1f / 30, strike.Time);
+                Assert.False(game.PistolShot!.Active || game.Reload.Active || game.Flint?.Active == true);
+                Press(KeyboardControl.KeyJ);
+                Run(strike.Duration);
+                Assert.False(strike.Active);
+                Assert.Equal(5, drum.Rounds);
+                Assert.Equal(angle, drum.Angle);
+                Assert.True(engine.PowderSmoke.Read().IsEmpty);
+                Press(KeyboardControl.KeyU);
+                Press(KeyboardControl.Enter);
+                Assert.False(strike.Active);
+                Assert.True(game.PistolShot.Active || game.Flint?.Active == true);
+            }
+        });
+    }
+
+    [Fact]
+    public void Pistol_whip_drives_the_heel_through_centre_and_returns_without_stretching()
+    {
+        using EngineTestHost host = AtCottage();
+        host.Call(engine =>
+        {
+            foreach (bool flintlock in new[] { false, true })
+            {
+                using ContentReference source = engine.Content.OpenReference(new(flintlock ? "atelier/flint-pistol.glb" : "atelier/pistol.glb"));
+                using RenderResource model = engine.Animation.OpenAnimatedMeshFromContent(new(source));
+                using Appearance look = engine.Animation.CreateAnimatedMeshAppearance(new(model));
+                using AnimationInstance instance = engine.Animation.CreateInstance(new(look, 1));
+                var rig = engine.Animation.ReadJoints(model);
+                int Joint(string name) => (int)AnimationJoints.IndexOf(rig.Span, name);
+                int elbow = Joint("Shooting forearm"), sleeve = Joint("Shooting upper sleeve");
+                var flint = flintlock ? new FlintlockShot(rig, pistol: true) : null;
+                var drum = new RevolverCylinder();
+                drum.Strike();
+                var revolver = flintlock ? null : new RevolverShot(rig, drum);
+                var strike = flint?.Whip ?? revolver!.Whip;
+                Vector3 wrist = flintlock ? new(.0214f, -.0954f, .08344f) : new(.0214f, -.0184f, .04744f);
+                // A misplaced bind pivot separates the animated cuff from the
+                // glove even if the runtime elbow lands in the right place.
+                Transform origin = new(Vector3.Zero, Quaternion.Identity, Vector3.One);
+                var bind = engine.Animation.SampleJointPose(AnimationPoseSampleRequest.OfClip(instance, "", 0, origin)).Span;
+                Vector3 pivot = wrist + Vector3.Normalize(new Vector3(.42f, -.48f, .87f)) * .236f;
+                foreach (int joint in new[] { elbow, sleeve, Joint("Shooting elbow fold") })
+                    Assert.True(Vector3.Distance(pivot, bind[joint].World.Translation) < .0001f);
+                foreach (var (inspect, aim) in new[] { (false, false), (true, false), (false, true) })
+                {
+                    FieldKit kit = new(flintlock ? FieldItem.FlintPistol : FieldItem.Pistol);
+                    if (inspect) kit.ToggleInspect();
+                    Transform ready = kit.Pose(1, 0, false, aim);
+                    int contact = (int)MathF.Round(strike.Contact * 60);
+                    if (inspect) drum.Eject();
+                    Quaternion previous = ready.Rotation;
+                    strike.Begin();
+                    for (int frame = 0; strike.Active; frame++)
+                    {
+                        Transform hold = strike.Hold(ready);
+                        Vector3 World(Vector3 local) => hold.Translation + Vector3.Transform(local, hold.Rotation);
+                        var pose = flint?.Pose(hold, kit.ThumbRoll) ?? revolver!.WhipPose(hold);
+                        if (flintlock)
+                        {
+                            Assert.Equal(Quaternion.Identity, pose.Span[0].Rotation);
+                            Assert.Equal(Quaternion.Identity, pose.Span[1].Rotation);
+                            Assert.Equal(Quaternion.Identity, pose.Span[2].Rotation);
+                        }
+                        else
+                        {
+                            Assert.Equal(Quaternion.CreateFromAxisAngle(Vector3.UnitZ, drum.Angle), pose.Span[0].Rotation);
+                            Assert.Equal(drum.HasCases ? 1f : 0, pose.Span[1].Scale);
+                        }
+                        engine.Animation.SetPose(new(instance, default, pose));
+                        var joints = engine.Animation.SampleJointPose(AnimationPoseSampleRequest.OfClip(instance, "", 0, hold)).Span;
+                        Assert.Equal(.236f, Vector3.Distance(World(wrist), joints[elbow].World.Translation), .0001f);
+                        Quaternion now = joints[sleeve].World.Rotation;
+                        Assert.True(MathF.Abs(Quaternion.Dot(previous, now)) > .95f,
+                            $"Sleeve snapped on frame {frame}, flint={flintlock}, inspect={inspect}, aim={aim}");
+                        previous = now;
+                        if (frame == contact - 4) Assert.True(World(strike.Heel).X > .18f);
+                        if (frame == contact)
+                        {
+                            Vector3 heel = World(strike.Heel);
+                            Assert.True(heel.Z < -.55f && new Vector2(heel.X, heel.Y).Length() < .001f);
+                            Assert.True(World(wrist).Y > heel.Y);
+                        }
+                        strike.Step(1f / 60);
+                    }
+                    Assert.Equal(ready, strike.Hold(ready));
+                }
+            }
+        });
     }
 
     [Fact]

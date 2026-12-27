@@ -1,8 +1,10 @@
 # The cottage party
 
-Run `rusty dev` and press **9** in country mode. The three people stand on the
+Run `rusty dev` and press **9**. The three people stand on the
 path at the wilderness cottage. The dev console command is `chaos.goto party`.
 The same path without the party is **8**. No Studio process is needed to play.
+See [Art direction](art-direction.md) for visual references and drawing,
+material and motion choices.
 
 | Control | Effect |
 | --- | --- |
@@ -12,8 +14,8 @@ The same path without the party is **8**. No Studio process is needed to play.
 | L | Go straight to the porch and reset the latch. |
 | Y | Equip the carbine by the well and clear the study's powder smoke. |
 | Shift+K / Shift+Y | Equip the flintlock pistol or rifle by the well. |
-| O | Fix or remove the sword bayonet with the carbine drawn. |
-| Middle click or Enter | Thrust with the sabre or fixed bayonet. Bash with the buttstock when the bayonet is off. |
+| O | Fix or remove the sword bayonet on the carbine or flintlock rifle. |
+| Middle click or Enter | Thrust with the sabre or fixed bayonet, bash with a bare rifle or strike with either pistol grip. |
 | Left click or U | Fire the drawn gun, cut with the sabre or swing the pickaxe. Hold to repeat pickaxe swings. |
 | K | Equip the revolver by the well. With the revolver drawn, reload or interrupt the reload. |
 | J / N | Pause or resume the hand and weapon animation. Advance the paused action by 1/30 second. |
@@ -21,10 +23,11 @@ The same path without the party is **8**. No Studio process is needed to play.
 | I | Turn the item to inspect it. Cycle while inspecting to compare details. |
 | Hold right mouse or Q | Sight a gun, brace the pick, or raise the sabre into guard. Release to carry. |
 | R | Stow or draw the selected item. |
-| V | Cycle golden hour, noon, mist and storm. |
+| V | Cycle fine weather, mist, rain and storm. |
+| T | Compare cube and hybrid sprite trees. |
 | P | Toggle the final pixel sampling and grade. The paint stays on the models. |
 | H | Hide or restore the control hints. |
-| 1–8, F2 | Leave the study for another destination or town mode. |
+| 1–8 | Leave the study for another destination. |
 
 This is a visual study. The figures have collision, an idle pose, blinking and
 a greeting. They have no jobs or combat behaviour. The sleeves and skirt use
@@ -33,7 +36,7 @@ shoulder before using them.
 
 ## Try the carbine
 
-Press **Y** in country mode or run `chaos.goto carbine` to face the meadow.
+Press **Y** or run `chaos.goto carbine` to face the meadow.
 Left-click or press **U** to fire. Hold **Q** for a braced shot through the
 sights. Press **I** to see the mechanism in profile. To examine the strike,
 pause with **J**, press **U** and tap **N** three times. The smoke, sparks
@@ -90,35 +93,45 @@ shortcut again resets the pose and clears the smoke.
 
 ## Try the bayonet
 
-Press **Y**, then **O**. The left hand lets go of the stock and draws
-the bayonet from below the frame. The right hand rolls the carbine to
+Press **Y** for the carbine or **Shift+Y** for the flintlock rifle,
+then **O**. The left hand lets go of the stock and draws
+the bayonet from below the frame. The right hand rolls the rifle to
 bring the side bar within reach. The ring slips over the muzzle and the
 catch seats on the bar. Press **I** to see the curved blade in profile.
 Press **O** again to release the catch and return the blade to the belt.
 Use **J** to pause either action and **N** to step through it.
 
-The [bayonet](../src/Chaos/Field/CarbineBayonet.cs) stays on the carbine
-when you stow it or switch equipment during the visit. Try aiming with
+Each [rifle](../src/Chaos/Field/RifleHandling.cs) keeps its own
+[bayonet](../src/Chaos/Field/RifleBayonet.cs) state when you stow it or
+switch equipment during the visit. Try aiming with
 **Q** and firing with **U**. The sights stay aligned and the right hand
 turns the stock to keep the blade clear of the ramrod during the reload.
 
-## Try the two carbine strikes
+## Try the rifle and pistol strikes
 
-With the bare carbine drawn, middle-click or press **Enter**. The muzzle
+With either rifle drawn and its bayonet off, middle-click or press **Enter**. The muzzle
 swings left and the brass heel of the stock sweeps in from the right.
 The stock drops on the return. Fix the blade with **O**, then use the
 same control to draw back and drive the point toward the centre of the
 view. Try either from the sights or inspection view.
 
+Equip the revolver with **K** or the flintlock pistol with **Shift+K**.
+The same input delivers a [pistol whip](../src/Chaos/Field/PistolWhip.cs).
+The grip rises on the right, strikes through the centre and returns low.
+The flintlock takes longer to lift and recover. The finger stays clear of
+the trigger and the revolver keeps the same chamber under the hammer.
+
 | Stroke | Wind-up | Strike | Centre of view | Ready again |
 | --- | ---: | ---: | ---: | ---: |
 | Bayonet thrust | 240 ms | 60 ms | 300 ms | 0.90 s |
 | Buttstock bash | 320 ms | 80 ms | 400 ms | 1.10 s |
+| Revolver whip | 202 ms | 65 ms | 267 ms | 0.76 s |
+| Flintlock pistol whip | 268 ms | 65 ms | 333 ms | 0.88 s |
 
 The last two columns give elapsed time from the start of the animation.
 The weapon accelerates into contact and slows on the return.
 
-[CarbineMelee](../src/Chaos/Field/CarbineMelee.cs) keeps the shooting
+[RifleMelee](../src/Chaos/Field/RifleMelee.cs) keeps the shooting
 hand on the stock while the fore-end turns in the left palm. Both elbows
 move with the shoulders. **J** pauses and **N** steps through the stroke.
 Each press starts one stroke when the hands are free. These are handling
@@ -163,7 +176,7 @@ and the swing does not change the terrain.
 
 ## Try the revolver
 
-Press **K** in country mode or run `chaos.goto reload`. Left-click or
+Press **K** or run `chaos.goto reload`. Left-click or
 press **U** for one shot. Hold **Q** or the right mouse button to aim.
 Press **I** to watch the hammer and the brass diamond on the cylinder.
 Press **K** again to reload where you stand, including after drawing the
@@ -208,7 +221,7 @@ on the ground.
 
 ## Try the latch
 
-In country mode press **L** or run `chaos.goto latch`. This puts the carbine
+Press **L** or run `chaos.goto latch`. This puts the carbine
 in your hands on the porch. Press **E** and keep looking at the latch. When
 the door swings clear, **W** takes you inside. The door waits for you to come
 back out before closing. Press **L** at any time to reset the test.
@@ -267,8 +280,9 @@ own joint so it rolls clear as the sights line up. Each finish has an eleven-
 colour ramp. [The shader](../content/shaders/carbine.wgsl) draws the grain
 along the entire length of the walnut, with the figure of the wood bending
 around a knot at the wrist. The barrel bands, screws, wire and lock are mesh
-detail. The [sword bayonet](../scripts/atelier/bayonet.mjs) shares the
-carbine's rig. The hilt is the pivot for the curved blade and guard.
+detail. Both rifle rigs include the [sword bayonet](../scripts/atelier/bayonet.mjs).
+The muzzle position sets the location of the ring and side bar.
+The hilt is the pivot for the curved blade and guard.
 The release button has its own joint. The red-tipped front sight sits
 above the barrel, separate from the bar on the right. The viewmodel
 uses its own vertical field of view.

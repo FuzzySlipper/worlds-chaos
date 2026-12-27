@@ -17,7 +17,7 @@ internal sealed class FlintlockShot
     private static readonly Vector3 CockAxis = new(-.0292f, -.0096f, -.0045f);
     private static readonly Vector3 LidAxis = new(-.0292f, .0035f, -.0762f);
     private readonly uint cock, steel, trigger, index, knuckleOrThumb, flask, powder, lower;
-    private readonly JointOverride[] joints = new JointOverride[10 + SupportGlove.Count];
+    private readonly JointOverride[] joints = new JointOverride[11 + SupportGlove.Count];
     private readonly SupportGlove glove;
     private readonly MuzzleWork work;
 
@@ -32,12 +32,20 @@ internal sealed class FlintlockShot
         knuckleOrThumb = Joint(pistol ? "Dispatch knuckle" : "Shooting thumb");
         flask = Joint("Priming flask");
         powder = Joint("Priming dust");
-        if (pistol) lower = Joint("Lower hand");
+        if (pistol)
+        {
+            lower = Joint("Lower hand");
+            Whip = new(rig, flintlock: true);
+        }
+        else Rifle = new(rig, flintlock: true);
         glove = new(rig);
         work = new(rig, Muzzle, new(0, -.0218f, -.04f), pistol ? .32f : .79f, pistol);
     }
 
     internal bool Pistol { get; }
+    internal RifleHandling? Rifle { get; }
+    internal PistolWhip? Whip { get; }
+    private bool Mounted => Rifle?.Bayonet.Mounted == true;
     internal Vector3 Muzzle => Pistol ? PistolMuzzle : RifleMuzzle;
     internal float PrimeAt => Pistol ? 5.85f : 7.48f;
     internal float Duration => PrimeAt + 3.82f;
@@ -70,6 +78,9 @@ internal sealed class FlintlockShot
 
     internal void Reset()
     {
+        Rifle?.Bayonet.Reset();
+        Rifle?.Melee.Reset();
+        Whip?.Reset();
         Active = false;
         Time = 0;
         Presented();
@@ -93,7 +104,7 @@ internal sealed class FlintlockShot
     internal Transform Hold(Transform ready, float aim)
     {
         if (!Active) return ready;
-        Transform pose = MuzzleWork.Hold(Recoil(ready, aim), Muzzle, WorkTime);
+        Transform pose = MuzzleWork.Hold(Recoil(ready, aim), Muzzle, WorkTime, Mounted);
         float t = Time - PrimeAt;
         if (t < 0) return pose;
         float present = Smooth(0, .73f, t);
@@ -127,9 +138,9 @@ internal sealed class FlintlockShot
             : Quaternion.CreateFromAxisAngle(Vector3.UnitY, .19f * pull));
         joints[4] = JointOverride.AddLocalRotation(knuckleOrThumb, Pistol
             ? Quaternion.CreateFromAxisAngle(Vector3.UnitY, 1.17f * finger + .32f * pull)
-            : Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -1.66f * aim * (1 - release)));
+            : Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -1.66f * Rifle!.Thumb(aim) * (1 - release)));
 
-        var (hand, turn, curl, open) = work.Pose(joints.AsSpan(5), hold, stage);
+        var (hand, turn, curl, open) = work.Pose(joints.AsSpan(5), hold, stage, Mounted);
         Quaternion inverse = Quaternion.Conjugate(hold.Rotation);
         Vector3 Model(Vector3 v) => Vector3.Transform(v, inverse);
         Vector3 pocket = Model(MuzzleWork.Pocket - hold.Translation);
@@ -168,11 +179,18 @@ internal sealed class FlintlockShot
         if (Pistol)
         {
             joints[9] = JointOverride.LocalScale(lower, release > 0 ? 1 : 0);
+            if (Whip!.Active)
+            {
+                Whip.Pose(joints.AsSpan(10), hold);
+                return joints.AsMemory(0, 13);
+            }
             if (release == 0) return joints.AsMemory(0, 10);
             hand = Vector3.Lerp(pocket, hand, release);
         }
         else
         {
+            int count = Rifle!.Pose(joints.AsSpan(9), glove, hold);
+            if (Rifle.Melee.Active || Rifle.Bayonet.Active) return joints.AsMemory(0, 9 + count);
             if (t > 3.18f)
             {
                 turn = Quaternion.Slerp(inverse * MuzzleWork.Fetch, turn, Smooth(.32f, 1, release));
@@ -182,11 +200,11 @@ internal sealed class FlintlockShot
             hand = Vector3.Lerp(SupportGlove.Grip, hand, release);
         }
         hand += Model(new(-.11f, -.038f, .048f)) * MathF.Sin(release * MathF.PI);
-        var fingers = joints.AsSpan(Pistol ? 10 : 9);
+        var fingers = joints.AsSpan(10);
         glove.Place(fingers, hand, turn, hold, Pistol ? 1 : release);
         for (int i = 0; i < 4; i++)
             glove.Finger(fingers, i, open * (.7f + .09f * i), release * (1 - open) * (i == 3 ? curl - 2.18f * pinch : curl));
         glove.ReloadThumb(fingers, open, release, pinch);
-        return joints.AsMemory(0, (Pistol ? 10 : 9) + SupportGlove.Count);
+        return joints.AsMemory(0, 10 + SupportGlove.Count);
     }
 }

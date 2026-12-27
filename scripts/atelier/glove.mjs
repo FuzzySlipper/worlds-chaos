@@ -2,7 +2,7 @@
 // different paths round a raked pistol stock and a nearly vertical shaft.
 import { leather } from './leather.mjs';
 import { X, Y, cross, add, mul, unit } from './workshop.mjs';
-import { rightSleeve, sleeve } from './sleeve.mjs';
+import { rightSleeve } from './sleeve.mjs';
 
 export function gauntlet(tools, hold, rig) {
   const { finger, fold, tube } = tools;
@@ -170,6 +170,5 @@ export function gauntlet(tools, hold, rig) {
     const grip = rig.pivot('Sliding grip', [0, 0, 0]);
     for (let i = start; i < tools.pts.length; i++) rig.weights[i] = [grip];
   }
-  if (pistol) sleeve(tools, wrist, axis, cross(axis, Y), 4.9);
-  else rightSleeve(tools, rig, wrist, axis, Y, 2.35);
+  rightSleeve(tools, rig, wrist, axis, pistol ? cross(axis, Y) : Y, 2.35);
 }

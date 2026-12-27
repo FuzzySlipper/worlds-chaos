@@ -34,9 +34,11 @@ Early playable slice on pinned Rusty Worlds (`0.1.44-dev`) and Rusty Engine rele
 - **[Cottage party](docs/cottage-party.md)** — press `9` in country mode for
   three animated figures in painted uniforms. Use `X` and `Z` to cycle through
   the six held items, `I` to inspect, `0` for portraits
-  and `8` for the empty path. Press `Y` for the carbine by the well and
-  left-click or press `U` to fire. Press `O` to fix or remove the sword bayonet.
-  Middle-click or press `Enter` for a bayonet thrust or a buttstock bash.
+  and `8` for the empty path. See the illustrated [art direction guide](docs/art-direction.md).
+  Press `Y` for the carbine by the well and
+  left-click or press `U` to fire. On either rifle, press `O` to fix or remove the bayonet.
+  Middle-click or press `Enter` for a bayonet thrust, a buttstock bash or a
+  pistol whip with either handgun.
   From the carbine, press `Z` for the sabre. Left-click to alternate
   forehand and backhand cuts, or middle-click to thrust.
   Use `I` to see the blade and lock in profile.

@@ -1,22 +1,25 @@
-// Redgate's artillery-pattern sword bayonet. Like the carbine, +Z runs
+// Redgate's artillery-pattern sword bayonet. On both rifles, +Z runs
 // toward the muzzle. The grip centre is the pivot for the travelling prop.
 import { X, Z } from './workshop.mjs';
 
-export function swordBayonet(tools, rig) {
+export function swordBayonet(tools, rig, muzzle = 56.42) {
   const { pts, rod, lathe, tube, slab, vert, plate } = tools;
   const x = 5.2;
-  const z = 48.45;
-  const guard = 55.69;
+  const extension = muzzle - 56.42;
+  const bore = extension ? 1.46 : 1.38;
+  const z = 48.45 + extension;
+  const guard = 55.69 + extension;
   const bind = (start, joint) => {
     for (let i = start; i < pts.length; i++) rig.weights[i] = [joint];
   };
 
   // The stud stays on the right of the stock. The front sight and ramrod
   // are independent of the fitting.
-  slab(1.72, -0.32, 42.95, 0.55, 1.6, 5.05, 'iron');
-  slab(2.4, -0.14, 42.85, 1.25, 0.78, 3.35, 'bronze');
-  slab(3.17, -0.14, 42.88, 0.57, 1.12, 3.68, 'steel', 0.75);
-  for (const k of [41.21, 44.6]) rod([1.91, -0.33, k], [2.07, -0.33, k], 0.22, 'gold', 8);
+  slab(1.72, -0.32, 42.95 + extension, 0.55, 1.6, 5.05, 'iron');
+  if (extension) slab(1.36, -0.41, 42.95 + extension, 0.49, 1.38, 4.88, 'bronze');
+  slab(2.4, -0.14, 42.85 + extension, 1.25, 0.78, 3.35, 'bronze');
+  slab(3.17, -0.14, 42.88 + extension, 0.57, 1.12, 3.68, 'steel', 0.75);
+  for (const k of [41.21, 44.6]) rod([1.91, -0.33, k + extension], [2.07, -0.33, k + extension], 0.22, 'gold', 8);
 
   const start = pts.length;
   const blade = rig.pivot('Sword bayonet', [x, 0, z]);
@@ -94,13 +97,13 @@ export function swordBayonet(tools, rig) {
   const collar = (profile, m, polish = 0) => lathe([0, 0, guard], Z, X, profile, 24, m, polish, Math.PI / 24, false);
   collar(
     [
-      [-0.57, 1.38],
+      [-0.57, bore],
       [-0.58, 1.79],
       [-0.47, 1.89],
       [0.42, 1.89],
       [0.53, 1.76],
-      [0.53, 1.38],
-      [-0.57, 1.38],
+      [0.53, bore],
+      [-0.57, bore],
     ],
     'steel',
     0.7,
