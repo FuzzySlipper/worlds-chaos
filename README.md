@@ -60,6 +60,9 @@ Early playable slice on pinned Rusty Worlds (`0.1.70-dev`) and Rusty Engine rele
   Fire in inspect view to see the sparks and pan flare before recoil.
   From the revolver, press `X` for the pickaxe. Left-click for a two-handed
   swing or hold to repeat.
+- **[First-person combat](docs/first-person-combat.md)** — use `chaos.goto range`
+  to test weapon hits. The integration guide maps the cottage animations to
+  country combat and covers the remaining work on punches, guards and reloads.
 
 Distant-battle handoffs and rival seats will follow once `rusty-worlds #12740`
 settles the cross-game contract.

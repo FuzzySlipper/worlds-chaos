@@ -4,7 +4,8 @@ Run `rusty dev` and press **9**. The three people stand on the
 path at the wilderness cottage. The dev console command is `chaos.goto party`.
 The same path without the party is **8**. No Studio process is needed to play.
 See [Art direction](art-direction.md) for visual references and drawing,
-material and motion choices.
+material and motion choices. For gameplay wiring, see
+[Integrating procedural first-person animation with combat](first-person-combat.md).
 
 | Control | Effect |
 | --- | --- |

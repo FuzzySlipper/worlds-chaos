@@ -10,6 +10,8 @@ Opportunity** live here and are surfaced in
   scale, materials, figures, first-person animation and effects.
 - [cottage-party.md](cottage-party.md) — playable visual study, costume and carbine
   sources, Studio Brushwork recipe, shaders and instructions for rebuilding the art.
+- [first-person-combat.md](first-person-combat.md) — integration guide for procedural
+  arms, attack timing, guards, reloads and effects in country combat.
 - [land-and-voxels.md](land-and-voxels.md) — `RustyWorlds.Land` country recipe,
   stratified terrain columns, and how they feed the upcoming small-cube voxel
   terrain stage.
