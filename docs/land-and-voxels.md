@@ -48,16 +48,18 @@ destructible resolution, `ChaosVoxelCountry` runs three concentric
   close-up micro-grain, vertex-occlusion corner grime (`CornerShade = 0.42`),
   and odd-cube accents while respecting `surface.cube_width` for Engine cube
   levels (`SmallestCube = 2`).
-- **Planted forests (`ChaosCubeTrees`, toggle with `T` or `chaos.trees cubes|hybrid`)**:
+- **Planted forests (`ChaosCubeTrees`, cycle with `T` or `chaos.trees cubes|hybrid|painted`)**:
   4 oak + 4 pine templates sharing the exact same 12.5 cm gnarled small-cube
   root/trunk/limb skeleton, streamed lazily in 64 m tiles through
   `engine.Vegetation` bound to Ring 0's `SpatialSession` (reaching `480 m`):
   - **`cubes`**: full tiny-cube trunks, limbs, and multi-lobe leaf clusters (4 cube-mesh LOD steps `1, 2, 4, 8`).
   - **`hybrid`**: identical small-cube trunks & branches paired with VGA pixel-art alpha-cutout sprite leaf cards (`content/textures/foliage/oak-leaves.png` & `pine-bough.png`, `NearestMipmapped`, wind flutter).
-- **Grass methods (`ChaosGrassSystem` + Ring 0 voxel grass, cycle with `G` or `chaos.grass none|voxels|cube-flora|dagger-flora`)**:
+  - **`painted`** uses the same limbs with tiered oak sprays, drooping pine forks, quieter bark and less flutter.
+- **Grass methods (`ChaosGrassSystem` + Ring 0 voxel grass, cycle with `G` or `chaos.grass none|voxels|cube-flora|dagger-flora|painted`)**:
   - **`voxels`**: actual non-collidable 12.5 cm grass & wildflower cubes baked directly into Ring 0's `SpatialSession` (no wind sway, 40 m Ring 0 reach).
   - **`cube-flora`**: fake 6.25 cm square cube-stalk clumps & cube wildflower buds scattered via `VoxelScenePresentation.SetScatter` across Ring 0 & Ring 1 (78 m reach, swaying in wind, zero alpha overdraw).
   - **`dagger-flora`**: rusty-dagger style perturbed fake-voxel jagged blade prisms + crossed pixel-art `dagger-tuft.png` cards via `SetScatter` across Ring 0 & Ring 1 (78 m reach, swaying in wind).
+  - **`painted`** uses a matte turf material on grass, meadow and forest floor in all three rings. Two sizes of wind-bent fans grow in patches. Short grass fades by 32 m and the taller tufts by 56 m. Switching treatments changes the presentation of the ground without editing the voxels.
 
 ## Measured Vulkan Performance (1280×720, AMD Radeon RX 9070 XT)
 
@@ -83,13 +85,13 @@ destructible resolution, `ChaosVoxelCountry` runs three concentric
 
 ## Full Engine Graphics Suite ("Cranked to 11", `ChaosAtmosphere`)
 
-`ChaosVoxelCountry` defaults to **`DaggerFlora` grass** + **`HybridSprites` trees** (upgraded with outward-facing domed leaf facets + grazing-angle Bayer dissolve in `content/shaders/foliage-cards.wgsl` so edge-on slivers vanish without billboard spinning) and turns on every major Rusty Engine visual system so Patch can evaluate them and later dial back or crunchify individual effects:
+Fresh games in the [foliage study](art-direction.md#foliage-study) start with painted grass and trees. Saves remember both choices. The following renderer settings are shared across the treatments.
 
 - **Hardware Ray Tracing** (`Chaos.csproj` manifest + `RendererSettings`): `RayTracedShadows`, `RayTracedDirectLight`, and `RayTracedReflections` (active on ray-query GPUs such as RX 9070 XT).
-- **Volumetrics & Atmosphere**: `VolumetricCloudsQuality.High` (3D raymarched cumulus), `VolumetricFogQuality.High` (crepuscular sunlit forest god-rays), blended `noon.png`/`sunset.png` sky dome, `SetAutoExposure`, `SetBloom`, and 4 live weather presets (`V` / `chaos.weather golden|noon|misty|storm`) including storm precipitation streaks and gleaming surface wetness (`SetWetness`).
+- **Volumetrics & Atmosphere**: `VolumetricCloudsQuality.High` (3D raymarched cumulus), `VolumetricFogQuality.High` (crepuscular sunlit forest god-rays), blended `noon.png`/`sunset.png` sky dome, `SetAutoExposure`, `SetBloom`, and 4 live weather presets (`V` / `chaos.weather fine|mist|rain|storm`) including storm precipitation streaks and gleaming surface wetness (`SetWetness`).
 - **Real 3D Ocean & Reflective River Water**: `engine.Ocean` (`OceanWater.Temperate`, bound to Ring 0's `SpatialSession` at `SeaLevel` so waves rebase automatically) paired with animated `MaterialWater` (`foam.png` + `ripples.png`) on inland rivers & lakes and `ScreenReflectionsQuality.High`.
 - **Multi-Bounce Indirect GI**: 3-bounce `IndirectLightRequest` probe volume following the viewer in 16 m strides.
-- **Live Wind**: `CameraView.SetWind` drives both `DaggerFlora` meadow ripples and `HybridSprites` leaf flutter (with gentle trunk sway).
+- **Live Wind**: `CameraView.SetWind` drives the meadow and the canopies. The painted tufts bend at the root and flutter at the tips. The trunks sway more slowly.
 - **Custom Post-Process (`content/shaders/atmosphere-grade.wgsl`)**: filmic warm/cool split-tone grade, non-sky micro-contrast, and soft vignette (`P` / `chaos.post true|false`).
 
 ### Measured 11/11 GPU Pass Breakdown (1280×720, AMD RX 9070 XT)
@@ -115,9 +117,10 @@ Launching via `rusty dev --live-debug` opens directly on Redgate's 12.5 cm cobbl
 - `V`: cycle weather (`Fine` → `Mist` → `Rain` → `Storm`)
 - `M`: toggle graphics preset (`MAX 11/11` ↔ `Classic crisp`)
 - `P`: toggle custom filmic post-process image effect
-- `G`: cycle grass mode (`None` → `Voxels` → `CubeFlora` → `DaggerFlora`)
-- `T`: toggle tree mode (`Cubes` ↔ `HybridSprites`)
+- **G** cycles grass outside the party (`None` → `Voxels` → `CubeFlora` → `DaggerFlora` → `Painted`).
+- **T** cycles trees (`Cubes` → `HybridSprites` → `Painted`).
+- **Shift+T** compares the painted pair with `DaggerFlora` and `HybridSprites`, including in the party.
 - `B`: blast a stratified crater at the crosshair
 - `1`–`6`: jump between Redgate, Northbank, Millford, Stonebridge, Ashvale, and Highwatch (`7`: scenic coastal headland, `8`: 6.25 cm wilderness cottage, `9`: cottage party)
 - `` ` `` (backquote): toggle the in-game live-debug developer shell (Developer menu, Console, Renderer metrics, Scene tree) when running `rusty dev --live-debug`
-- Live debug commands: `chaos.inspect`, `chaos.weather fine|mist|rain|storm`, `chaos.forecast`, `chaos.storm`, `chaos.push`, `chaos.tracks`, `chaos.graphics max|classic`, `chaos.post true|false`, `chaos.grass none|voxels|cube-flora|dagger-flora`, `chaos.trees cubes|hybrid`, `chaos.goto <site|coast|cottage|range>`, `chaos.fly true|false`, `chaos.blast [radius]`, `chaos.view <x> <z> <height> <yaw> <pitch>`
+- Live debug commands: `chaos.inspect`, `chaos.weather fine|mist|rain|storm`, `chaos.forecast`, `chaos.storm`, `chaos.push`, `chaos.tracks`, `chaos.graphics max|classic`, `chaos.post true|false`, `chaos.grass none|voxels|cube-flora|dagger-flora|painted`, `chaos.trees cubes|hybrid|painted`, `chaos.goto <site|coast|cottage|range>`, `chaos.fly true|false`, `chaos.blast [radius]`, `chaos.view <x> <z> <height> <yaw> <pitch>`

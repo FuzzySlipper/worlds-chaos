@@ -466,7 +466,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return $"probes={country.ProbesEnabled}";
     }
 
-    [DebugCommand("chaos.grass", Description = "Switches grass mode: none, voxels (real 12.5 cm cubes), cube-flora (6.25 cm fake cube scatter), or dagger-flora (perturbed voxel blades + dagger tufts).")]
+    [DebugCommand("chaos.grass", Description = "Switches grass mode: none, voxels, cube-flora, dagger-flora or painted.")]
     public string SetGrass(string name)
     {
         ChaosGrassMode? parsed = name.ToLowerInvariant() switch
@@ -475,25 +475,27 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             "voxels" or "voxel" or "cubes" => ChaosGrassMode.Voxels,
             "cube-flora" or "cubeflora" or "fake-cubes" => ChaosGrassMode.CubeFlora,
             "dagger-flora" or "daggerflora" or "dagger" => ChaosGrassMode.DaggerFlora,
+            "painted" => ChaosGrassMode.Painted,
             _ => null,
         };
-        if (parsed is null) return $"Unknown grass mode '{name}'. Use: none, voxels, cube-flora, dagger-flora.";
+        if (parsed is null) return $"Unknown grass mode '{name}'. Use: none, voxels, cube-flora, dagger-flora, painted.";
         country!.SetGrassMode(parsed.Value, flying ? flyEyes : player.Feet);
         notice = $"Grass mode: {parsed.Value}";
         PublishUi();
         return Inspect();
     }
 
-    [DebugCommand("chaos.trees", Description = "Switches tree mode: cubes (full tiny-cube trees) or hybrid (cube trunks & branches + VGA pixel-art sprite leaves).")]
+    [DebugCommand("chaos.trees", Description = "Switches tree mode: cubes, hybrid or painted.")]
     public string SetTrees(string name)
     {
         ChaosTreeMode? parsed = name.ToLowerInvariant() switch
         {
             "cubes" or "cube" or "voxels" => ChaosTreeMode.Cubes,
             "hybrid" or "sprites" or "hybrid-sprites" => ChaosTreeMode.HybridSprites,
+            "painted" => ChaosTreeMode.Painted,
             _ => null,
         };
-        if (parsed is null) return $"Unknown tree mode '{name}'. Use: cubes or hybrid.";
+        if (parsed is null) return $"Unknown tree mode '{name}'. Use: cubes, hybrid or painted.";
         country!.SetTreeMode(parsed.Value);
         notice = $"Tree mode: {parsed.Value} (cube mesh {country.TreeCubeMeshMs:0} ms, hybrid mesh {country.TreeHybridMeshMs:0} ms, avg {country.TreeHybridAvgTris} tris)";
         PublishUi();
@@ -951,17 +953,11 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 ChaosGrassMode.None => ChaosGrassMode.Voxels,
                 ChaosGrassMode.Voxels => ChaosGrassMode.CubeFlora,
                 ChaosGrassMode.CubeFlora => ChaosGrassMode.DaggerFlora,
+                ChaosGrassMode.DaggerFlora => ChaosGrassMode.Painted,
                 _ => ChaosGrassMode.None,
             };
             country.SetGrassMode(next, flying ? flyEyes : player.Feet);
             notice = $"Grass mode: {next}";
-            hudDirty = true;
-        }
-        if (keys.Pressed(KeyboardControl.KeyT))
-        {
-            ChaosTreeMode next = country!.TreeMode == ChaosTreeMode.Cubes ? ChaosTreeMode.HybridSprites : ChaosTreeMode.Cubes;
-            country.SetTreeMode(next);
-            notice = $"Tree mode: {next}";
             hudDirty = true;
         }
         if (keys.Pressed(KeyboardControl.KeyV))
@@ -1012,6 +1008,26 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (keys.Pressed(KeyboardControl.KeyY)) VisitStudy(shift ? FieldStudy.FlintRifle : FieldStudy.Carbine);
         if (keys.Pressed(KeyboardControl.KeyK) && (shift || party?.Selected != FieldItem.Pistol))
             VisitStudy(shift ? FieldStudy.FlintPistol : FieldStudy.Reload);
+        if (keys.Pressed(KeyboardControl.KeyT))
+        {
+            if (shift)
+            {
+                bool paint = country!.TreeMode != ChaosTreeMode.Painted || country.GrassMode != ChaosGrassMode.Painted;
+                country.SetGrassMode(paint ? ChaosGrassMode.Painted : ChaosGrassMode.DaggerFlora, flying ? flyEyes : player.Feet);
+                country.SetTreeMode(paint ? ChaosTreeMode.Painted : ChaosTreeMode.HybridSprites);
+            }
+            else
+            {
+                country!.SetTreeMode(country.TreeMode switch
+                {
+                    ChaosTreeMode.Cubes => ChaosTreeMode.HybridSprites,
+                    ChaosTreeMode.HybridSprites => ChaosTreeMode.Painted,
+                    _ => ChaosTreeMode.Cubes,
+                });
+            }
+            notice = $"Trees: {country.TreeMode} · grass: {country.GrassMode}";
+            hudDirty = true;
+        }
         if (party is not null && (keys.Pressed(KeyboardControl.KeyH) || keys.Pressed(KeyboardControl.KeyX) || keys.Pressed(KeyboardControl.KeyZ)))
             hudDirty = true;
 

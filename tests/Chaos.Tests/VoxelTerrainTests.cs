@@ -19,16 +19,19 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
     private static readonly FpsInputFrame Still = default;
     private static readonly FpsInputFrame WalkForward = new(new Vector2(0, 1), false, false, false, false, false, false, Vector2.Zero, Vector2.Zero);
 
-    private static EngineTestHost CreateHostWithContent()
+    private static EngineTestHost CreateHostWithContent(bool withFoliage = false)
     {
-        string shaderPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "content", "shaders", "cubes.wgsl"));
-        Assert.True(File.Exists(shaderPath), $"Expected cubes.wgsl at {shaderPath}");
+        string content = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "content"));
+        List<string> files = ["shaders/cubes.wgsl"];
+        if (withFoliage)
+        {
+            files.AddRange(["shaders/meadow.wgsl", "shaders/foliage-cards.wgsl",
+                "textures/foliage/verge.png", "textures/foliage/oak-sprays.png", "textures/foliage/pine-bough.png",
+                "textures/foliage/oak-leaves.png", "textures/foliage/dagger-tuft.png"]);
+        }
         return EngineTestHost.Create(new EngineTestHostOptions
         {
-            Content = new Dictionary<string, ReadOnlyMemory<byte>>
-            {
-                ["shaders/cubes.wgsl"] = File.ReadAllBytes(shaderPath),
-            },
+            Content = files.ToDictionary(path => path, path => (ReadOnlyMemory<byte>)File.ReadAllBytes(Path.Combine(content, path))),
         });
     }
 
@@ -176,15 +179,22 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
     [Fact]
     public void Grass_and_tree_modes_switch_live_and_voxel_grass_adds_non_collidable_small_cubes()
     {
-        using EngineTestHost host = CreateHostWithContent();
+        using EngineTestHost host = CreateHostWithContent(withFoliage: true);
+        ChaosProduct ashvaleGame = host.Call(engine =>
+        {
+            var started = ChaosProduct.CreateCountry(engine, includeTrees: true);
+            // Scatter follows the primary view after the host submits a frame.
+            ChaosSite ashvale = started.Country.Land.Sites.First(s => s.Id == "ashvale");
+            started.JumpToSite(ashvale);
+            started.Player.Publish(0);
+            return started;
+        });
         host.Call(engine =>
         {
-            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: true);
+            using ChaosProduct game = ashvaleGame;
             ChaosVoxelCountry country = game.Country;
-
-            // Move off Redgate's stone pad onto surrounding grassy terrain so voxel grass grows inside Ring 0.
-            ChaosSite ashvale = country.Land.Sites.First(s => s.Id == "ashvale");
-            game.JumpToSite(ashvale);
+            Assert.Equal(ChaosGrassMode.Painted, country.GrassMode);
+            Assert.Equal(ChaosTreeMode.Painted, country.TreeMode);
 
             string noneOut = game.SetGrass("none");
             Assert.Contains("grass=None", noneOut);
@@ -210,6 +220,17 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
             string cubeTreesOut = game.SetTrees("cubes");
             Assert.Contains("trees=Cubes:", cubeTreesOut);
             Assert.Equal(ChaosTreeMode.Cubes, country.TreeMode);
+
+            Assert.Contains("grass=Painted", game.SetGrass("painted"));
+            Assert.Contains("trees=Painted:", game.SetTrees("painted"));
+            Assert.Equal(solidNone, country.NearRing.ReadStats().SolidVoxels);
+            var painted = engine.VoxelScenePresentation.RefreshScene(country.NearRing.Presentation);
+            Assert.True(painted.ScatterInstanceCount > 0, "Expected grass around the Ashvale camera.");
+            Assert.Equal(0u, painted.ScatterOverBudgetCount);
+            game.SetGrass("none");
+            Assert.Equal(0u, engine.VoxelScenePresentation.RefreshScene(country.NearRing.Presentation).ScatterInstanceCount);
+            game.SetGrass("painted");
+            Assert.Equal(painted.ScatterInstanceCount, engine.VoxelScenePresentation.RefreshScene(country.NearRing.Presentation).ScatterInstanceCount);
 
             // Verify land weather overrides (fine/mist/rain/storm), graphics toggle (max <-> classic), post-FX toggle, and coastal jump work cleanly.
             Assert.Contains("weather=Fine", game.SetWeather("fine"));
