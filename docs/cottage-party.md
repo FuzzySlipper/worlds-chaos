@@ -33,9 +33,11 @@ to start the reload. If you've already drawn the pistol with **X** or **Z**,
 you can reload where you stand. **R** still stows or draws the weapon.
 
 The right thumb works the catch and the top of the revolver tips down.
-The extractor lifts the cases and each one tumbles away. The left hand brings
-in a six-round speedloader, turns the release and withdraws. The right wrist
-snaps the frame closed. The full action takes 3.48 seconds.
+The extractor lifts the cases and each one tumbles away. The left hand lifts
+the speedloader from low in the centre of the view and tips it down onto
+the cylinder. The thumb rests on the cap to the left of the index finger.
+The hand turns the release and withdraws. The right wrist snaps the frame
+closed. The full action takes 3.48 seconds.
 
 To test an interruption, press **K** while the hand is approaching. Aiming,
 inspecting or switching items also withdraws the tool before changing the
@@ -128,8 +130,10 @@ On brushed metal the two texture coordinates follow the workpiece and
 vertex colours carry the amount of polish. [FieldKit](../src/Chaos/Field/FieldKit.cs)
 places each hold relative to the eye and lowers it before swapping models.
 
-The carbine and loader use the same [left glove](../scripts/atelier/support-glove.mjs)
-and [wrist and finger controls](../src/Chaos/Field/SupportGlove.cs). On this
+The carbine and loader share a [left glove rig](../scripts/atelier/support-glove.mjs)
+and [wrist and finger controls](../src/Chaos/Field/SupportGlove.cs). Each grip
+has its own palm and thumb fit. On the loader, the index finger curls over
+the wood next to the cap and the little finger sits by the brass collar. On this
 glove and the revolver's right hand, the [leather surface](../scripts/atelier/leather.mjs)
 blends the finger roots into the palm before meshing. Leave space between the
 tips of adjacent digits so they can move independently. The distance field

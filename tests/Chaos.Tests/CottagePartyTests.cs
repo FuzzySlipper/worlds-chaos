@@ -266,7 +266,7 @@ public sealed class CottagePartyTests
     }
 
     [Fact]
-    public void Reload_bends_the_elbow_without_stretching_the_sleeve_even_when_interrupted()
+    public void Reload_keeps_a_left_handed_grip_and_fixed_arm_lengths_even_when_interrupted()
     {
         using EngineTestHost host = AtCottage();
         host.Call(engine =>
@@ -275,9 +275,37 @@ public sealed class CottagePartyTests
             using ContentReference toolSource = engine.Content.OpenReference(new("atelier/loader.glb"));
             using RenderResource gun = engine.Animation.OpenAnimatedMeshFromContent(new(gunSource));
             using RenderResource tool = engine.Animation.OpenAnimatedMeshFromContent(new(toolSource));
-            var reload = new RevolverReload(engine.Animation.ReadJoints(gun), engine.Animation.ReadJoints(tool));
+            using Appearance look = engine.Animation.CreateAnimatedMeshAppearance(new(tool));
+            using AnimationInstance hand = engine.Animation.CreateInstance(new(look, 1));
+            var rig = engine.Animation.ReadJoints(tool);
+            int Joint(string name) => (int)AnimationJoints.IndexOf(rig.Span, name);
+            int palm = Joint("Support palm"), thumb = Joint("Support thumb"), tip = Joint("Thumb tip");
+            int index = Joint("Finger 3"), little = Joint("Finger 0");
+            var reload = new RevolverReload(engine.Animation.ReadJoints(gun), rig);
+
+            static float ScreenX(Vector3 p) => p.X / -p.Z;
+            void CheckGrip(Transform hold, int frame)
+            {
+                engine.Animation.SetPose(new(hand, default, reload.Left));
+                var pose = engine.Animation.SampleJointPose(AnimationPoseSampleRequest.OfClip(hand, "", 0, hold));
+                Transform At(int joint) => pose.Span[joint].World;
+                Vector3 centre = At(palm).Translation;
+                if (frame == 70) // Enter from low centre before turning onto the cylinder.
+                {
+                    Assert.InRange(ScreenX(centre), -.4f, .15f);
+                    Assert.True(centre.Y < -.08f);
+                }
+
+                // Check both the thumb's root on the glove and the order seen by the player.
+                Vector3 root = At(thumb).Translation, first = At(index).Translation, last = At(little).Translation;
+                Assert.True(Vector3.Distance(root, first) < Vector3.Distance(root, last));
+                Vector3 normal = Vector3.Transform(Vector3.UnitY, At(palm).Rotation);
+                Assert.True(Vector3.Dot(normal, Vector3.Normalize(-centre)) > .45f);
+                Assert.True(ScreenX(At(tip).Translation) < ScreenX(first) && ScreenX(first) < ScreenX(last));
+            }
+
             FieldKit kit = new(FieldItem.Pistol);
-            foreach (int cancelAt in new[] { -1, 100, 124 })
+            foreach (int cancelAt in new[] { -1, 76, 100, 124 })
             {
                 reload.Begin();
                 int visible = 0;
@@ -290,6 +318,7 @@ public sealed class CottagePartyTests
                     {
                         float alignment = CheckArm(reload.Left.Span[2..], hold, true);
                         if (frame == 92) Assert.InRange(alignment, -.4f, .7f);
+                        CheckGrip(hold, frame);
                         visible++;
                     }
                     reload.Step(1f / 60);

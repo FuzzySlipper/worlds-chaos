@@ -109,6 +109,12 @@ internal sealed class SupportGlove
         joints[7 + 3 * i] = JointOverride.AddLocalRotation(finger.Tip, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -.35f * curl + .23f * close));
     }
 
+    internal void LoaderThumb(Span<JointOverride> joints, float push)
+    {
+        joints[17] = JointOverride.AddLocalRotation(thumb, Quaternion.CreateFromAxisAngle(Vector3.UnitY, -.03f * push));
+        joints[18] = JointOverride.AddLocalRotation(thumbTip, Quaternion.CreateFromAxisAngle(Vector3.UnitY, -.035f * push));
+    }
+
     internal void Thumb(Span<JointOverride> joints, float peel, float reach)
     {
         joints[17] = JointOverride.AddLocalRotation(thumb,

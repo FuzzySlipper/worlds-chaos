@@ -358,6 +358,6 @@ await save('pistol', { rig, woodAxis: Y, brushed: true });
 
 const offhand = workshop(),
   support = skeleton();
-supportGlove(offhand, support);
+supportGlove(offhand, support, 'loader');
 speedloader(offhand, support);
 await offhand.save('loader', { rig: support, brushed: true });

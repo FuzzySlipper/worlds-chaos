@@ -155,25 +155,30 @@ internal sealed class RevolverReload
     private void Load(Transform hold, Vector3 rear, Vector3 axis, Quaternion tilt)
     {
         float t = Time;
-        float approach = Smooth(.95f, 1.56f, t) * (1 - Smooth(2.39f, 2.94f, t)) * (1 - Smooth(.12f, .47f, withdrawal));
+        float approach = Smooth(.90f, 1.56f, t) * (1 - Smooth(2.39f, 2.94f, t)) * (1 - Smooth(.12f, .47f, withdrawal));
         float push = Smooth(1.55f, Seat, t) * (1 - Smooth(2.12f, 2.43f, t)) * (1 - Smooth(0, .17f, withdrawal));
-        float twist = Smooth(Seat, 2.12f, t) * -.29f;
+        float twist = Smooth(Seat, 2.12f, t) * -.24f * approach;
         Quaternion inverse = Quaternion.Conjugate(hold.Rotation);
         Vector3 Model(Vector3 p) => Vector3.Transform(p - hold.Translation, inverse);
-        Vector3 tool = Vector3.Lerp(Model(new(-.38f, -.328f, -.355f)), rear + axis * (.075f * (1 - push)), approach);
-        tool += Vector3.Transform(new Vector3(-.026f, .137f, -.023f), inverse) * MathF.Sin(approach * MathF.PI);
-        Quaternion leading = inverse * Quaternion.CreateFromYawPitchRoll(-.97f, -.22f, .31f);
-        Quaternion turn = Quaternion.Slerp(leading, tilt, approach);
+
+        // Lift from the belt in front of the body. Turn into line on the
+        // way up and finish the travel along the axis of the cylinder.
+        Vector3 tool = Vector3.Lerp(Model(new(.028f, -.31f, -.346f)), rear + axis * (.075f * (1 - push)), approach);
+        tool += Vector3.Transform(new Vector3(-.052f, .062f, .01f), inverse) * MathF.Sin(approach * MathF.PI);
+        // Keep the palm facing in toward the player throughout the lift.
+        Quaternion leading = inverse * Quaternion.CreateFromYawPitchRoll(-1.35f, -.06f, 1.17f);
+        Quaternion turn = Quaternion.Slerp(leading, tilt, Smooth(.1f, 1, approach));
         Quaternion lockTurn = turn * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, twist);
         left[0] = JointOverride.Place(loader, PoseSpace.Model, tool, lockTurn);
         left[1] = JointOverride.Place(rounds, PoseSpace.Model, t < Seat ? tool : rear, t < Seat ? turn : tilt);
 
         Span<JointOverride> fingers = left.AsSpan(2);
+        // Thumb and index at the cap, little finger at the cartridge collar.
         Quaternion hand = lockTurn * Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI)
-            * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 2.27f);
-        glove.Place(fingers, tool + Vector3.Transform(Vector3.UnitZ * .068f, turn), hand, hold, 1);
+            * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 2.48f);
+        glove.Place(fingers, tool + Vector3.Transform(Vector3.UnitZ * .0565f, turn), hand, hold, 1);
         for (int i = 0; i < 4; i++)
-            glove.Finger(fingers, i, (.105f - i * .03f) * (1 - push), 1.1f + push * .24f);
-        glove.Thumb(fingers, .07f * (1 - push), .22f + .35f * push);
+            glove.Finger(fingers, i, (.072f - i * .02f) * (1 - push), .96f + push * .18f);
+        glove.LoaderThumb(fingers, push);
     }
 }
