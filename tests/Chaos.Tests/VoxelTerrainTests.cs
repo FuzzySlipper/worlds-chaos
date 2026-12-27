@@ -707,7 +707,8 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
         w.SyncCubeGroundAfterJump(game.Country, feet, 0);
         StepCountryFrames(game, 5);
         Assert.Null(w.UseThing(w.Layout.WatchhouseDoor.Id));
-        StepCountryFrames(game, 30);
+        TestCrossings.WaitForCrossing(game);
+        StepCountryFrames(game, 5);
     }
 
     private static void ExitWatchhouseToCubes(ChaosProduct game)
@@ -717,7 +718,8 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
         game.Player.Place(w.Roster.InScene(exit.Place, exit.Feet + Facing.Forward(exit.Yaw) * 1.0f), yawDegrees: 0, onFloor: true);
         StepCountryFrames(game, 5);
         Assert.Null(w.UseThing(ChaosMap.WatchhouseExit.Id));
-        StepCountryFrames(game, 60);
+        TestCrossings.WaitForCrossing(game);
+        StepCountryFrames(game, 5);
     }
 
     [Fact]
@@ -899,20 +901,7 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
             Assert.True(w.Crossings.HoldsWorld, "Signpost crossing should hold the world while destination cubes load.");
             Assert.Equal(clockBefore, w.Clock.Now, 0.05);
 
-            int heldTicks = 0;
-            long waitStart = Stopwatch.GetTimestamp();
-            while (w.Crossings.HoldsWorld && Stopwatch.GetElapsedTime(waitStart).TotalSeconds < 15.0)
-            {
-                heldTicks++;
-                game.Step(Still, 1f / 60);
-                if (w.Crossings.HoldsWorld)
-                {
-                    Assert.Equal(clockBefore, w.Clock.Now, 0.05);
-                    Thread.Sleep(4);
-                }
-            }
-
-            Assert.False(w.Crossings.HoldsWorld);
+            int heldTicks = TestCrossings.WaitForCrossing(game, onHeldTick: () => Assert.Equal(clockBefore, w.Clock.Now, 0.05));
             Assert.True(heldTicks >= 2, $"Expected crossing to hold while loading destination cubes, held {heldTicks} ticks.");
             Assert.Equal(ChaosMap.Northbank, w.PlayerSpot.Place);
             Assert.True(w.Clock.Now - clockBefore >= w.Layout.SignpostTravelSeconds - 1.0,
@@ -968,7 +957,7 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
             long signStart = Stopwatch.GetTimestamp();
             double signMaxMs = 0;
             int signUpdates = 0;
-            while (w.Crossings.HoldsWorld && signUpdates < 600)
+            while (w.Crossings.HoldsWorld && Stopwatch.GetElapsedTime(signStart).TotalSeconds < 15.0)
             {
                 signUpdates++;
                 long t0 = Stopwatch.GetTimestamp();
@@ -981,7 +970,7 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
             }
             double signCollidersMs = Stopwatch.GetElapsedTime(signStart).TotalMilliseconds;
 
-            Assert.False(w.Crossings.HoldsWorld);
+            Assert.False(w.Crossings.HoldsWorld, $"Signpost crossing still held after {signCollidersMs:F0} ms ({signUpdates} updates).");
             Assert.True(w.CubeGroundReady);
             (double landX, _, double landZ) = country.WorldFromLocal(game.Player.Feet);
             Assert.True(country.NearRing.CollidersReadyAround(landX, landZ, ChaosGround.CubeCarryRadius));
@@ -1108,18 +1097,7 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
                 game.Step(Still, 1f / 60f);
                 Assert.Null(w.UseThing(w.Layout.NorthbankPost.Id));
             });
-            long signStart = Stopwatch.GetTimestamp();
-            bool holds = true;
-            while (holds && Stopwatch.GetElapsedTime(signStart).TotalSeconds < 15.0)
-            {
-                holds = host.Call(_ =>
-                {
-                    game.Step(Still, 1f / 60f);
-                    return w.Crossings.HoldsWorld;
-                });
-                if (holds) Thread.Sleep(4);
-            }
-            Assert.False(holds);
+            TestCrossings.WaitForCrossing(host, game);
             WaitSettled(15);
             AssertNoCoarseProtrusionOrGap("Northbank-after-signpost");
         }

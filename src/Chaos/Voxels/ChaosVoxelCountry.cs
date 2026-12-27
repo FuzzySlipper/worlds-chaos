@@ -392,18 +392,12 @@ internal sealed class ChaosVoxelCountry : IDisposable
             {
                 // Make only the immediate collider ring solid now; remaining near/mid/far chunks stream smoothly in the background.
                 near.MakeNow(worldX, worldZ, carryRadius);
-                mid.UpdateInnerHole(worldX, worldZ, snapMetres: 4.0, (hx, hz) => near.AreaIsIn(hx, hz, 33.0));
-                if (mid.Follow(worldX, worldZ)) engine.VoxelScenePresentation.RefreshScene(mid.Presentation);
-                far.UpdateInnerHole(worldX, worldZ, snapMetres: 16.0, (hx, hz) => near.AreaIsIn(worldX, worldZ, 33.0) && mid.AreaIsIn(hx, hz, 150.0));
-                if (far.Follow(worldX, worldZ)) engine.VoxelScenePresentation.RefreshScene(far.Presentation);
             }
             else
             {
-                if (near.Follow(worldX, worldZ)) engine.VoxelScenePresentation.RefreshScene(near.Presentation);
-                mid.UpdateInnerHole(worldX, worldZ, snapMetres: 4.0, (hx, hz) => near.AreaIsIn(hx, hz, 33.0));
-                if (mid.Follow(worldX, worldZ)) engine.VoxelScenePresentation.RefreshScene(mid.Presentation);
-                far.UpdateInnerHole(worldX, worldZ, snapMetres: 16.0, (hx, hz) => near.AreaIsIn(worldX, worldZ, 33.0) && mid.AreaIsIn(hx, hz, 150.0));
-                if (far.Follow(worldX, worldZ)) engine.VoxelScenePresentation.RefreshScene(far.Presentation);
+                // Keep EngineWorker threads focused on Ring 0 arrival colliders; Mid and Far catch up smoothly once the crossing lets go.
+                if (near.Follow(worldX, worldZ))
+                    engine.VoxelScenePresentation.RefreshScene(near.Presentation);
             }
         }
         trees?.Step();

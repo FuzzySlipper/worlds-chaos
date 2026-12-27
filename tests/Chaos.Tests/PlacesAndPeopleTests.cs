@@ -79,7 +79,7 @@ public sealed class PlacesAndPeopleTests
             Assert.True(world.Crossings.HoldsWorld);
 
             double clockBefore = game.Clock.Now;
-            for (int i = 0; i < 10 && world.Crossings.HoldsWorld; i++) game.Step(Still, 1f / 60);
+            TestCrossings.WaitForCrossing(game);
 
             Assert.False(world.Crossings.HoldsWorld);
             Assert.Equal(clockBefore, game.Clock.Now, .001);
@@ -105,7 +105,7 @@ public sealed class PlacesAndPeopleTests
             game.Player.Place(exitFeet + new Vector3(0, 0, 1.0f), yawDegrees: 0, onFloor: true);
             game.Step(Still, 1f / 60);
             Assert.Null(world.UseThing(ChaosMap.WatchhouseExit.Id));
-            for (int i = 0; i < 10 && world.Crossings.HoldsWorld; i++) game.Step(Still, 1f / 60);
+            TestCrossings.WaitForCrossing(game);
             game.Step(Still, 1f / 60);
 
             Assert.Equal(ChaosMap.Redgate, world.PlayerSpot.Place);
@@ -134,7 +134,7 @@ public sealed class PlacesAndPeopleTests
 
             double clockBeforeNorthbank = game.Clock.Now;
             Assert.Null(world.UsePointed());
-            for (int i = 0; i < 10 && world.Crossings.HoldsWorld; i++) game.Step(Still, 1f / 60);
+            TestCrossings.WaitForCrossing(game);
             game.Step(Still, 1f / 60);
 
             Assert.Equal(ChaosMap.Northbank, world.PlayerSpot.Place);
@@ -174,7 +174,7 @@ public sealed class PlacesAndPeopleTests
             game.Player.Place(world.Roster.InScene(ChaosMap.Northbank, postInFront), yawDegrees: lookRgPostYaw, onFloor: true);
             game.Step(Still, 1f / 60);
             Assert.Null(world.UseThing(world.Layout.RedgatePost.Id));
-            for (int i = 0; i < 10 && world.Crossings.HoldsWorld; i++) game.Step(Still, 1f / 60);
+            TestCrossings.WaitForCrossing(game);
             game.Step(Still, 1f / 60);
 
             Assert.Equal(ChaosMap.Redgate, world.PlayerSpot.Place);
@@ -210,7 +210,7 @@ public sealed class PlacesAndPeopleTests
                 game.Player.Place(world.Roster.InScene(ChaosMap.Redgate, nbPostInFront), yawDegrees: lookNbPostYaw, onFloor: true);
                 game.Step(Still, 1f / 60);
                 Assert.Null(world.UseThing(world.Layout.NorthbankPost.Id));
-                for (int i = 0; i < 10 && world.Crossings.HoldsWorld; i++) game.Step(Still, 1f / 60);
+                TestCrossings.WaitForCrossing(game);
                 world.Rest(24 * 3600);
                 Assert.Equal(1, game.Days);
 

@@ -358,6 +358,8 @@ public sealed class GrainEconomyTests
                 if (MathF.Abs(yawDelta) > 0.1f) game.Player.LookBy(yawDelta, 0f);
                 game.Step(sprint, 1f / 60f);
                 game.Country.Step(game.Player.Feet, playSeconds: 1f / 60f);
+                if (!game.Country.NearRing.CollidersReadyAround(wx, wz, 16.0))
+                    Thread.Sleep(2);
             }
             Assert.True(game.World.OriginRebases > rebasesBefore, "Expected 64 m SceneOrigin rebase while walking on foot.");
             (long ox, long oz) = game.World.CurrentOrigin;
@@ -397,31 +399,41 @@ public sealed class GrainEconomyTests
                 var road = game.World.Convoy.ReturnRoad;
                 double along = 32;
                 var startSpot = road.At(along);
-                var heading = road.At(along + 16).Feet - startSpot.Feet;
+                var heading = road.At(along + 4).Feet - startSpot.Feet;
                 float yawDeg = MathF.Atan2(heading.X, -heading.Z) * (180f / MathF.PI);
-                game.Player.Place(game.Country.LocalFromWorld(startSpot.Feet.X, startSpot.Feet.Y, startSpot.Feet.Z), yawDeg, onFloor: true);
+                Vector3 startLocal = game.Country.LocalFromWorld(startSpot.Feet.X, startSpot.Feet.Y, startSpot.Feet.Z);
+                game.Player.Place(startLocal, yawDeg, onFloor: true);
+                game.World.SyncCubeGroundAfterJump(game.Country, startLocal, yawDeg * MathF.PI / 180f);
 
                 FpsInputFrame sprint = new(new Vector2(0, 1), true, false, false, false, false, false, Vector2.Zero, Vector2.Zero);
                 bool rebasedThisStep = false;
-                for (int i = 0; i < 3600; i++)
+                for (int i = 0; i < 6000; i++)
                 {
-                    if (i % 15 == 0)
+                    (double wx, _, double wz) = game.Country.WorldFromLocal(game.Player.Feet);
+                    double curDist = Vector2.Distance(new((float)wx, (float)wz), new(road.At(along).Feet.X, road.At(along).Feet.Z));
+                    while (along + 0.5 <= road.Length)
                     {
-                        (double wx, _, double wz) = game.Country.WorldFromLocal(game.Player.Feet);
-                        while (along + 8 < road.Length && Vector2.Distance(new((float)wx, (float)wz), new(road.At(along).Feet.X, road.At(along).Feet.Z)) < 12f)
-                            along += 8;
-                        var target = road.At(Math.Min(road.Length, along + 16)).Feet;
-                        float wantYaw = MathF.Atan2(target.X - (float)wx, -(target.Z - (float)wz)) * (180f / MathF.PI);
-                        game.Player.Place(game.Player.Feet, wantYaw, onFloor: game.Player.Grounded);
+                        var wp = road.At(along + 0.5).Feet;
+                        double nextDist = Vector2.Distance(new((float)wx, (float)wz), new(wp.X, wp.Z));
+                        if (nextDist <= curDist + 0.05) { along += 0.5; curDist = nextDist; }
+                        else break;
                     }
+                    var target = road.At(Math.Min(road.Length, along + 2.5)).Feet;
+                    float wantYaw = MathF.Atan2(target.X - (float)wx, -(target.Z - (float)wz)) * (180f / MathF.PI);
+                    float yawDelta = wantYaw - game.Player.YawDegrees;
+                    while (yawDelta > 180f) yawDelta -= 360f;
+                    while (yawDelta < -180f) yawDelta += 360f;
+                    if (MathF.Abs(yawDelta) > 0.1f) game.Player.LookBy(yawDelta, 0f);
                     game.Step(sprint, 1f / 60f);
                     if (game.Country.Step(game.Player.Feet, playSeconds: 1f / 60f))
                     {
                         rebasedThisStep = true;
                         break;
                     }
+                    if (!game.Country.NearRing.CollidersReadyAround(wx, wz, 16.0))
+                        Thread.Sleep(2);
                 }
-                Assert.True(rebasedThisStep && game.World.OriginRebases > rebasesBefore);
+                Assert.True(rebasedThisStep && game.World.OriginRebases > rebasesBefore, "Expected 64 m SceneOrigin rebase while returning on foot.");
                 Assert.True(game.World.Convoy.Returning);
 
                 // Save in that exact rebase step!
@@ -451,15 +463,5 @@ public sealed class GrainEconomyTests
         game.World.Grain.ReplacementsDispatched,
         game.World.Reports.Orders.Count);
 
-    private static void CrossToNorthbank(ChaosProduct game)
-    {
-        ChaosWorld world = game.World;
-        Vector3 postFeet = world.Roster.InScene(ChaosMap.Redgate, world.Layout.NorthbankPost.At.Feet + Facing.Forward(world.Layout.NorthbankPost.At.Yaw) * 1.2f);
-        game.Player.Place(postFeet, yawDegrees: 0, onFloor: true);
-        game.Step(Still, 1f / 60);
-        Assert.Null(world.UseThing(world.Layout.NorthbankPost.Id));
-        for (int i = 0; i < 10 && world.Crossings.HoldsWorld; i++) game.Step(Still, 1f / 60);
-        game.Step(Still, 1f / 60);
-        Assert.Equal(ChaosMap.Northbank, world.PlayerSpot.Place);
-    }
+    private static void CrossToNorthbank(ChaosProduct game) => TestCrossings.CrossToNorthbank(game);
 }

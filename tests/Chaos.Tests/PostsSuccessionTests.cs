@@ -214,7 +214,7 @@ public sealed class PostsSuccessionTests
             game.Player.Place(doorFeet, yawDegrees: 0, onFloor: true);
             game.Step(Still, 1f / 60);
             Assert.Null(world.UseThing(world.Layout.WatchhouseDoor.Id));
-            for (int i = 0; i < 10 && world.Crossings.HoldsWorld; i++) game.Step(Still, 1f / 60);
+            TestCrossings.WaitForCrossing(game);
             game.Step(Still, 1f / 60);
             world.Harm.Hurt(world.People.Hale, Blow.Everything("raid"));
 
@@ -279,27 +279,7 @@ public sealed class PostsSuccessionTests
         world.People.HolderOriginName(ChaosPeople.ValleyEscortPost),
         world.People.HolderOriginName(ChaosPeople.RedgateWatchPost));
 
-    private static void CrossToNorthbank(ChaosProduct game)
-    {
-        ChaosWorld world = game.World;
-        Vector3 postFeet = world.Roster.InScene(ChaosMap.Redgate, world.Layout.NorthbankPost.At.Feet + Facing.Forward(world.Layout.NorthbankPost.At.Yaw) * 1.2f);
-        game.Player.Place(postFeet, yawDegrees: 0, onFloor: true);
-        game.Step(Still, 1f / 60);
-        Assert.Null(world.UseThing(world.Layout.NorthbankPost.Id));
-        for (int i = 0; i < 10 && world.Crossings.HoldsWorld; i++) game.Step(Still, 1f / 60);
-        game.Step(Still, 1f / 60);
-        Assert.Equal(ChaosMap.Northbank, world.PlayerSpot.Place);
-    }
+    private static void CrossToNorthbank(ChaosProduct game) => TestCrossings.CrossToNorthbank(game);
 
-    private static void CrossToRedgate(ChaosProduct game)
-    {
-        ChaosWorld world = game.World;
-        Vector3 postFeet = world.Roster.InScene(ChaosMap.Northbank, world.Layout.RedgatePost.At.Feet + Facing.Forward(world.Layout.RedgatePost.At.Yaw) * 1.2f);
-        game.Player.Place(postFeet, yawDegrees: 0, onFloor: true);
-        game.Step(Still, 1f / 60);
-        Assert.Null(world.UseThing(world.Layout.RedgatePost.Id));
-        for (int i = 0; i < 10 && world.Crossings.HoldsWorld; i++) game.Step(Still, 1f / 60);
-        game.Step(Still, 1f / 60);
-        Assert.Equal(ChaosMap.Redgate, world.PlayerSpot.Place);
-    }
+    private static void CrossToRedgate(ChaosProduct game) => TestCrossings.CrossToRedgate(game);
 }

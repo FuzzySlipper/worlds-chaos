@@ -142,7 +142,7 @@ public sealed class WagonRoadTests
                 reloaded.Player.Place(postFeet, yawDegrees: 0, onFloor: true);
                 reloaded.Step(Still, 1f / 60);
                 Assert.Null(world.UseThing(world.Layout.RedgatePost.Id));
-                for (int i = 0; i < 10 && world.Crossings.HoldsWorld; i++) reloaded.Step(Still, 1f / 60);
+                TestCrossings.WaitForCrossing(reloaded);
                 reloaded.Step(Still, 1f / 60);
 
                 Assert.Equal(ChaosMap.Redgate, world.PlayerSpot.Place);

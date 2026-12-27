@@ -309,7 +309,7 @@ public sealed class WeatherTests
             game.Player.Place(world.Roster.InScene(ChaosMap.Redgate, doorInFront), yawDegrees: 0, onFloor: true);
             game.Step(still, 1f / 60f);
             Assert.Null(world.UseThing(world.Layout.WatchhouseDoor.Id));
-            for (int i = 0; i < 10 && world.Crossings.HoldsWorld; i++) game.Step(still, 1f / 60f);
+            TestCrossings.WaitForCrossing(game);
             game.Step(still, 1f / 60f);
             Assert.Equal(ChaosMap.Watchhouse, world.PlayerSpot.Place);
             Assert.True(country.Atmosphere.IsIndoors);
@@ -318,7 +318,7 @@ public sealed class WeatherTests
             game.Player.Place(exitFeet + new Vector3(0, 0, 1.0f), yawDegrees: 0, onFloor: true);
             game.Step(still, 1f / 60f);
             Assert.Null(world.UseThing(ChaosMap.WatchhouseExit.Id));
-            for (int i = 0; i < 10 && world.Crossings.HoldsWorld; i++) game.Step(still, 1f / 60f);
+            TestCrossings.WaitForCrossing(game);
             game.Step(still, 1f / 60f);
             country.Step(game.Player.Feet, playSeconds: 1f / 60f, underRoof: world.IsUnderRoof);
             Assert.Equal(ChaosMap.Redgate, world.PlayerSpot.Place);
