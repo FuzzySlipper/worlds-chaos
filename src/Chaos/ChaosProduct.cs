@@ -1759,7 +1759,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (!world.IsPackOrHotbarOpen && prompt.Length == 0) prompt = world.Armory.ResumeHint;
 
         HotbarHudSlot[] barSlots = world.OnHotbarHud();
-        string hotbarSig = string.Join('|', barSlots.Select(s => $"{s.KeyLabel}:{s.Text}:{s.Badge}:{s.WhyNot}:{(s.Chosen ? 1 : 0)}"));
+        string hotbarSig = string.Join('|', barSlots.Select(s => $"{s.KeyLabel}:{s.Text}:{s.Badge}:{s.Picture}:{s.WhyNot}:{(s.Chosen ? 1 : 0)}"));
         (string, string, string, string, string, string, string) nextHud = (header, placeLine, convoyLine, activeNotice, prompt, saves.Sign, hotbarSig);
         if (!world.IsPackOrHotbarOpen && nextHud == lastHud) return;
         lastHud = nextHud;
@@ -1781,6 +1781,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 ("key", values.String(slot.KeyLabel)),
                 ("text", values.String(slot.Text)),
                 ("badge", values.String(slot.Badge)),
+                ("picture", values.String(slot.Picture)),
                 ("whyNot", values.String(slot.WhyNot)),
                 ("chosen", values.Boolean(slot.Chosen)),
                 ("empty", values.Boolean(slot.Empty)));

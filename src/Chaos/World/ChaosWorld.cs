@@ -53,7 +53,7 @@ internal sealed record ChaosSave(
     CaseState[]? LooseCases = null,
     bool RockHasShape = false,
     HotbarState? Hotbar = null,
-    ThrownBombState[]? ThrownBombs = null);
+    LitState[]? LitBombs = null);
 
 /// <summary>
 /// Owns the Chaos world simulation: single world clock, places, loaded ground pieces, residents,
@@ -179,10 +179,12 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Cargo = new LooseCargo(engine, Session, Land, saved?.LooseCases);
         Melee = new MeleeContacts(this);
         Bombs = new ThrownBombs(this);
-        Bombs.Restore(saved?.ThrownBombs, Vector3.Zero);
         Powder = new PowderShots(this, engine.Voxel);
         Blows = new ChaosStrikeLog();
         Strikes = new Strikes(Ledger, Roster, Harm, Walk.Barriers, this);
+        Blasts = new Blasts(Strikes, Bombs);
+        Bombs.Bind(Blasts);
+        Bombs.Restore(saved?.LitBombs);
 
         Things = new Things(store, this, warned.Add) { Floor = Walk, Makes = MakeDroppedBag };
         if (saved is not null) Things.Restore(saved.Things);
@@ -249,6 +251,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         {
             Search = Search,
             Call = ChaosInventory.CallHotbar,
+            Picture = ChaosInventory.PictureOf,
         };
         PackWords = new ChaosPackWords(this);
         Play.Screen("your pack", () => IsPackOrHotbarOpen, () => Behind.GoesOn);
@@ -335,7 +338,6 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             {
                 Cargo.Rebase(moved);
                 Melee.Rebase(moved.LocalDelta);
-                Bombs.Rebase(moved.LocalDelta);
                 originRebases++;
                 onOriginMoved?.Invoke(moved);
             }),
@@ -431,6 +433,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal LooseCargo Cargo { get; }
     internal MeleeContacts Melee { get; }
     internal ThrownBombs Bombs { get; }
+    internal Blasts Blasts { get; }
     internal PowderShots Powder { get; }
     internal ChaosStrikeLog Blows { get; }
     internal Strikes Strikes { get; }
@@ -479,21 +482,6 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             edit.Publish();
         }
         return true;
-    }
-
-    internal void ApplyBlastPush(ActorId who, Vector3 push)
-    {
-        if (push.LengthSquared() <= 1e-8f) return;
-        if (who == Player)
-        {
-            pendingPlayerPush += push;
-            return;
-        }
-        if (Roster.PresenceOf(who) != Presence.Awake) return;
-        Standing cur = Roster.StandingOf(who);
-        Vector3 next = MoveActorStoppingAtWalls(who, cur.Feet, push);
-        if (Vector3.DistanceSquared(next, cur.Feet) > 1e-8f)
-            Roster.Walk(who, next, cur.Yaw);
     }
 
     internal void ResetWharf(bool melee, bool door)
@@ -689,6 +677,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
                 ChaosInventory.KeyLabelOf(slot),
                 empty ? "" : ChaosInventory.ShortHotbarLabel(place.Asks, place.Lot),
                 empty ? "" : ChaosInventory.BadgeFor(this, place.Asks, place.Lot),
+                empty ? "" : Pictures.AddressOf(ChaosInventory.PictureOf(place.Asks, place.Lot)),
                 empty ? "" : place.WhyNot?.Why ?? "",
                 chosen,
                 empty);
@@ -904,8 +893,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Vector3 sceneOrigin = new(curOx, 0, curOz);
         Cargo.Step(seconds, playerSceneFeet, sceneOrigin, onValley && ready ? ground.Country : null);
         Melee.Prepare(seconds, sceneOrigin);
-        Bombs.Step(seconds, sceneOrigin);
         Strikes.Step(seconds);
+        Bombs.StepSparks(seconds);
         Powder.Finish();
         Melee.Finish();
         ApplyNonLungingPushes();
@@ -1301,11 +1290,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         else boxes.Publish(extra, more);
     }
 
-    internal ChaosSave Save()
-    {
-        (long ox, long oz) = CurrentOrigin;
-        return new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.HasVoxelEdits ? Land.ExportChunkEdits() : null, Armory.Save(), Cargo.Save(), RockHasShape: true, Hotbar: Hotbar.Save(), ThrownBombs: Bombs.Save(new(ox, 0, oz)));
-    }
+    internal ChaosSave Save() =>
+        new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.HasVoxelEdits ? Land.ExportChunkEdits() : null, Armory.Save(), Cargo.Save(), RockHasShape: true, Hotbar: Hotbar.Save(), LitBombs: Bombs.Save());
 
     internal string SaveJson() => JsonSerializer.Serialize(Save(), JsonOptions);
 
@@ -1621,7 +1607,6 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             target = Strikes.Ahead(Player, attack, aim);
         }
         Melee.Aim(eyes, aim);
-        Bombs.Aim(eyes, aim);
         return Strikes.Begin(Player, deed, aim, target);
     }
 
@@ -1629,7 +1614,6 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal void AimPlayerAttack(Vector3 aim, Vector3 eyes)
     {
         Melee.Aim(eyes, aim);
-        Bombs.Aim(eyes, aim);
         Strikes.Aim(Player, aim);
     }
 
@@ -1696,9 +1680,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             // The camera is a fixed distance below the crown. Using the same
             // percentage of standing and crouched height can miss by half a cell.
             var attack = spec.ToAttack();
-            if (WeaponIds.IsBomb(deed))
-                return attack with { Reach = 0.05f, HalfArc = 0f };
-            return spec.IsShot
+            return spec.IsShot || attack.Throws is not null
                 ? attack with { Starts = 1 - eyeBelowTop / Roster.StandingOf(who).Body.Height }
                 : attack;
         }
@@ -1714,14 +1696,17 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         if (who == Player && Weapons.TryGet(attack.Name, out WeaponSpec spec))
         {
             Armory.OnAttackBegan(attack.Name, spec);
-            if (WeaponIds.IsBomb(attack.Name))
-                Bombs.BeginThrow(spec, shortLob: attack.Name == WeaponIds.BombLob);
+            if (attack.Throws is not null)
+                Bombs.NoteThrowBegan();
             else
                 Melee.Begin(attack);
             if (spec.IsShot) Powder.Begin();
             OnPlayerAttackBegan?.Invoke(attack.Name);
         }
     }
+
+    public bool LetsGo(ActorId who, Actor actor, Attack attack) =>
+        attack.Throws is null || Bombs.ReleaseFromPack(who, attack);
 
     public Blow? BlowOf(ActorId who, Attack attack, ActorId met, out string? why)
     {

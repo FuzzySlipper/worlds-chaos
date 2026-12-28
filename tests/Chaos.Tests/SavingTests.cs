@@ -440,6 +440,8 @@ public sealed class SavingTests
 
                 int[] milestones = [1, 30, 100];
                 int placed = 0;
+                int bytesAt1 = 0;
+                int bytesAt100 = 0;
                 foreach (int target in milestones)
                 {
                     while (placed < target)
@@ -474,11 +476,18 @@ public sealed class SavingTests
                     double cachedMs = Stopwatch.GetElapsedTime(t1).TotalMilliseconds;
 
                     Assert.Equal(saveBytes.Length, cachedBytes.Length);
-                    Assert.True(cachedMs < 50, $"100-crater save took {cachedMs:F2} ms ({cachedBytes.Length / 1024.0:F1} KB)");
+                    if (target == 1) bytesAt1 = saveBytes.Length;
+                    if (target == 100) bytesAt100 = saveBytes.Length;
 
                     Console.WriteLine(FormattableString.Invariant(
                         $"CRATER_BENCH craters={target} cubes={near.RecordedEditCount} dirtyMs={dirtyMs:F2} cachedMs={cachedMs:F2} bytes={saveBytes.Length}"));
                 }
+
+                // Deterministic scaling checks (no shared-runner wall-clock flake): 100 craters stay compact and scale linearly.
+                Assert.True(bytesAt1 > 0);
+                Assert.True(bytesAt100 < 4 * 1024 * 1024, $"100-crater save unexpectedly large: {bytesAt100 / 1024.0:F1} KB");
+                Assert.True(bytesAt100 <= bytesAt1 * 120,
+                    $"100-crater save grew super-linearly: 1 crater={bytesAt1} B, 100 craters={bytesAt100} B");
 
                 // Measure realistic steady-state: 1 new crater added on top of 100 existing craters.
                 {

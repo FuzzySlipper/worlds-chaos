@@ -225,10 +225,13 @@ public sealed class DemolitionTests
 
             game.ReloadInPlace();
             Assert.Equal(1, game.World.Bombs.ActiveCount);
+            Assert.Equal(1, game.World.Blasts.Lit.Length);
+            Assert.True(game.World.Blasts.Lit[0].Number > 0);
 
             // Step through remaining fuse after reload.
             Advance(game, 130);
             Assert.Equal(0, game.World.Bombs.ActiveCount);
+            Assert.Equal(1, game.World.Blasts.Count);
             BombDetonation? blast = game.World.Bombs.LastDetonation;
             Assert.NotNull(blast);
             Assert.True(blast.Value.RemovedVoxels >= 80, $"Expected restored bomb to carve crater >= 80 cubes, got {blast.Value.RemovedVoxels}.");

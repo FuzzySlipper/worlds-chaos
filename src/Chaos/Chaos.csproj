@@ -28,6 +28,7 @@
     <EmbeddedResource Include="Voxels/Audio/*.ogg" LogicalName="%(Filename)%(Extension)" />
     <RustyEngineProductInputIntent Include="worlds.pack" Value="payload:worlds.pack.v1" />
     <RustyEngineProductInputIntent Include="worlds.hotbar" Value="payload:worlds.hotbar.v1" />
+    <RustyEngineProductUiContent Include="pictures" />
     <RustyEngineProductUiInput Include="$(Root)/package-lock.json" />
   </ItemGroup>
   <Target Name="InstallTypeScript" BeforeTargets="BuildRustyEngineProductUi" Inputs="$(Root)/package-lock.json" Outputs="$(Root)/node_modules/.package-lock.json">

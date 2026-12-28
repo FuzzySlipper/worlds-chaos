@@ -21,7 +21,7 @@ studies are also previews.
 | [CottageParty](../src/Chaos/Field/CottageParty.cs) | Visual reference. `Advance` steps the actions. `Present` handles study controls, root transforms, hands and effects. |
 | [ChaosProduct](../src/Chaos/ChaosProduct.cs) | `HandleCountryWeaponInput`, `StepWorld` and the choice between the study and normal play. Entering the study disposes the country arms. |
 | [ChaosWorld](../src/Chaos/World/ChaosWorld.cs) | `BeginPlayerAttack`, live aim, Rusty Worlds `Strikes` and `Harm`, actor and breakable outcomes. |
-| [ThrownBombs](../src/Chaos/World/ThrownBombs.cs) | Thrown cast-iron bombs: wind-up consumption from pack, substepped ballistic flight & bounce, fuse countdown, persistent voxel blasts, crate shattering, and save persistence. |
+| [ThrownBombs](../src/Chaos/World/ThrownBombs.cs) | `IBlastRules` adapter over Rusty Worlds `Blasts` (`#13077`): pack debit at `LetsGo`, loose-cargo `Bumps`, 12.5 cm voxel craters and crate shattering in `WentOff`, fuse sparks, and explosion VFX while Worlds owns 120 Hz ballistic flight, bounce, 3-ray cover-attenuated harm/push, mind warnings, and `LitState` saves. |
 | [ChaosArmory](../src/Chaos/Range/ChaosArmory.cs) | Selected item, ammunition, reserves, reload progress, sabre alternation and each rifle's bayonet state. |
 | [WeaponHandling](../src/Chaos/Range/WeaponHandling.cs) | Which item is visible, draw progress, the pending attack press, recovery and regrip. |
 | [GunReload](../src/Chaos/Range/GunReload.cs) | One gun's elapsed work and duration, with the mapping to the authored motion, transfer cues and HUD stage. |

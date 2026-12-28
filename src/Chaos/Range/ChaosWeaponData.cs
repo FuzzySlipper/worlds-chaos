@@ -56,27 +56,75 @@ internal sealed record WeaponSpec(
     float BlastRadius = 0,
     float Power = 0)
 {
-    internal Attack ToAttack() => new(Id, Reach, WindUp, Recovery)
+    internal const float FullBombSpeed = 14.5f;
+    internal const float FullBombLift = 3.2f;
+    internal const float FullBombFuse = 2.0f;
+    internal const float ShortBombSpeed = 4.8f;
+    internal const float ShortBombLift = 1.1f;
+    internal const float ShortBombFuse = 1.5f;
+
+    internal Charge ToCharge()
     {
-        Starts = StartsHeight,
-        Lasts = Lasts,
-        HalfArc = HalfArcDegrees * MathF.PI / 180f,
-        Most = 1,
-        Speed = IsShot ? Speed : 0f,
-        Girth = Girth,
-        As = Reaching.Blow,
-        Push = IsShot ? Impulse * .016f : Id switch
+        bool shortLob = Id == WeaponIds.BombLob;
+        float blastRadius = BlastRadius > 0f ? BlastRadius : 2.6f;
+        float damageReach = blastRadius * 1.85f;
+        return new Charge(new Attack(Id, damageReach, 0f, 0f)
         {
-            WeaponIds.Sledgehammer => 0.55f,
-            WeaponIds.SledgehammerSweep => 0.50f,
-            WeaponIds.Pickaxe or WeaponIds.CarbineBayonet or WeaponIds.FlintRifleBayonet => 0.30f,
-            WeaponIds.CarbineStock or WeaponIds.FlintRifleStock => 0.35f,
-            _ => 0.20f,
-        },
-        // Worlds turns this relative direction with the actor and applies
-        // its own guard, weight and horizontal movement rules.
-        Way = IsShot || Id is WeaponIds.BombThrow or WeaponIds.BombLob ? default : MeleeStroke.For(Id).Way,
-    };
+            Push = 0.85f,
+            Heavy = true,
+            As = Reaching.Blow,
+        })
+        {
+            Fuse = shortLob ? ShortBombFuse : FullBombFuse,
+            Radius = 0.065f,
+            Bounces = 0.24f,
+            Slides = 0.48f,
+            Falls = 9.81f,
+            Slows = 2.8f,
+            StaggersFrom = 0.45f,
+        };
+    }
+
+    internal Attack ToAttack()
+    {
+        if (WeaponIds.IsBomb(Id))
+        {
+            bool shortLob = Id == WeaponIds.BombLob;
+            return new(Id, Reach, WindUp, Recovery)
+            {
+                Starts = StartsHeight,
+                Lasts = 0f,
+                HalfArc = 0f,
+                Most = 1,
+                Speed = shortLob ? ShortBombSpeed : FullBombSpeed,
+                Lift = shortLob ? ShortBombLift : FullBombLift,
+                Settles = 0f,
+                Throws = ToCharge(),
+                As = Reaching.Blow,
+            };
+        }
+        return new(Id, Reach, WindUp, Recovery)
+        {
+            Starts = StartsHeight,
+            Lasts = Lasts,
+            HalfArc = HalfArcDegrees * MathF.PI / 180f,
+            Most = 1,
+            Speed = IsShot ? Speed : 0f,
+            Girth = Girth,
+            As = Reaching.Blow,
+            Push = IsShot ? Impulse * .016f : Id switch
+            {
+                WeaponIds.Sledgehammer => 0.55f,
+                WeaponIds.SledgehammerSweep => 0.50f,
+                WeaponIds.Pickaxe or WeaponIds.CarbineBayonet or WeaponIds.FlintRifleBayonet => 0.30f,
+                WeaponIds.CarbineStock or WeaponIds.FlintRifleStock => 0.35f,
+                _ => 0.20f,
+            },
+            // Worlds turns this relative direction with the actor and applies
+            // its own guard, weight and horizontal movement rules.
+            Way = IsShot ? default : MeleeStroke.For(Id).Way,
+        };
+    }
 }
 
 /// <summary>

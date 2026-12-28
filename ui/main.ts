@@ -10,6 +10,7 @@ import { mountDeveloperMenu, type DeveloperMenu } from './worlds/worlds-develope
 import { HOTBAR_CONTRACT, HOTBAR_INTENT, mountHotbar, type HotbarFacts } from './worlds/worlds-hotbar.js';
 import { worldsNotice, type WorldsNoticeFacts } from './worlds/worlds-notice.js';
 import { mountPack, PACK_CONTRACT, PACK_INTENT, type PackFacts } from './worlds/worlds-pack.js';
+import { makePicture, type ShownPicture } from './worlds/worlds-pictures.js';
 
 const DEVELOPER_KEY = 'Backquote';
 
@@ -18,6 +19,7 @@ interface HotbarHudSlot {
   readonly key: string;
   readonly text: string;
   readonly badge: string;
+  readonly picture: string;
   readonly whyNot: string;
   readonly chosen: boolean;
   readonly empty: boolean;
@@ -63,7 +65,8 @@ const STYLE = `
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    min-height: 48px;
+    gap: 2px;
+    min-height: 70px;
     padding: 4px 6px;
     box-sizing: border-box;
     border-radius: 5px;
@@ -71,6 +74,19 @@ const STYLE = `
     border: 1.5px solid rgb(74 88 100 / 0.55);
     overflow: hidden;
   }
+  .chaos-hotbar .slot-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 32px;
+  }
+  .chaos-hotbar .slot-icon .picture {
+    width: 30px;
+    height: 30px;
+    object-fit: contain;
+    image-rendering: pixelated;
+  }
+  .chaos-hotbar .slot.empty .slot-icon { opacity: 0.25; }
   .chaos-hotbar .slot.empty {
     background: rgb(18 24 30 / 0.62);
     border-color: rgb(60 70 80 / 0.38);
@@ -169,9 +185,9 @@ const STYLE = `
   .worlds-pack .place {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    gap: 2px 6px;
+    gap: 3px 6px;
     align-content: start;
-    min-height: 5.4em;
+    min-height: 6.8em;
     padding: 6px 8px;
     box-sizing: border-box;
     overflow: hidden;
@@ -181,9 +197,29 @@ const STYLE = `
     cursor: pointer;
   }
   .worlds-pack .list .place { min-height: 0; }
-  .worlds-pack .place .text { font-weight: 600; color: #f2eee4; font-size: 0.88em; min-width: 0; overflow-wrap: break-word; }
-  .worlds-pack .place .count { color: #f5d996; font-weight: 700; font-size: 0.85em; white-space: nowrap; font-variant-numeric: tabular-nums; }
-  .worlds-pack .place .about { grid-column: 1 / -1; font-size: 0.76em; color: #a9b4bd; min-width: 0; overflow-wrap: break-word; }
+  .worlds-pack .place .picture {
+    grid-column: 1;
+    grid-row: 1;
+    width: 38px;
+    height: 38px;
+    align-self: center;
+    object-fit: contain;
+    image-rendering: pixelated;
+  }
+  .worlds-pack .place .count {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: start;
+    color: #f5d996;
+    font-weight: 700;
+    font-size: 0.88em;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .worlds-pack .place .text { grid-column: 1 / -1; grid-row: 2; font-weight: 600; color: #f2eee4; font-size: 0.85em; line-height: 1.25; min-width: 0; overflow-wrap: break-word; }
+  .worlds-pack .place .about { grid-column: 1 / -1; grid-row: 3; font-size: 0.74em; color: #a9b4bd; line-height: 1.25; min-width: 0; overflow-wrap: break-word; }
+  .worlds-pack .place:not(.pictured) .text { grid-column: 1; grid-row: 1; }
+  .worlds-pack .place:not(.pictured) .about { grid-row: 2; }
   .worlds-pack .place .mark { grid-column: 1 / -1; min-height: 1.1em; color: #d8a657; font-size: 0.78em; line-height: 1.2; }
   .worlds-pack .place .mark:empty { display: none; }
   .worlds-pack .place .about.why { color: #e8b9a0; }
@@ -218,6 +254,9 @@ const STYLE = `
   .worlds-pack .use.cannot { color: #9099a1; opacity: 0.6; }
   .worlds-pack .close { grid-column: 3; }
   .worlds-pack .in-hand, .worlds-hotbar .in-hand {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     transform: translate(12px, 12px);
     padding: 4px 9px;
     background: #d8a657;
@@ -225,6 +264,12 @@ const STYLE = `
     font-weight: 600;
     border-radius: 4px;
     box-shadow: 0 3px 10px rgb(0 0 0 / 0.45);
+  }
+  .worlds-pack .in-hand .picture, .worlds-hotbar .in-hand .picture {
+    width: 24px;
+    height: 24px;
+    object-fit: contain;
+    image-rendering: pixelated;
   }
   .worlds-pack .in-hand .why:not(:empty) { display: block; color: #6e1a0c; font-size: 0.85em; font-weight: 400; }
 
@@ -263,7 +308,11 @@ const STYLE = `
     gap: 5px;
   }
   .worlds-hotbar .place {
-    min-height: 3.6em;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 2px 4px;
+    align-content: start;
+    min-height: 4.5em;
     padding: 4px 6px;
     box-sizing: border-box;
     overflow: hidden;
@@ -271,10 +320,20 @@ const STYLE = `
     border: 2px solid transparent;
     border-radius: 5px;
     cursor: pointer;
-    font-size: 0.82em;
-    line-height: 1.25;
+    font-size: 0.78em;
+    line-height: 1.2;
   }
-  .worlds-hotbar .label { display: block; color: #d8a657; font-size: 0.85em; font-weight: 700; }
+  .worlds-hotbar .place .label { grid-column: 1; grid-row: 1; display: block; color: #d8a657; font-size: 0.9em; font-weight: 700; }
+  .worlds-hotbar .place .picture {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: center;
+    width: 24px;
+    height: 24px;
+    object-fit: contain;
+    image-rendering: pixelated;
+  }
+  .worlds-hotbar .place .text { grid-column: 1 / -1; grid-row: 2; min-width: 0; overflow-wrap: break-word; }
   .worlds-hotbar .place.empty { background: #181f26; }
   .worlds-hotbar .place.takes { border-color: #5d8a5a; }
   .worlds-hotbar .place.cannot { opacity: 0.45; }
@@ -335,6 +394,39 @@ export const mountProductUi: RustyApplicationUiMount = (root, context) => {
   const hudHotbar = document.createElement('div');
   hudHotbar.className = 'chaos-hotbar';
   hudHotbar.hidden = true;
+  interface HudSlotCell {
+    readonly cell: HTMLElement;
+    readonly key: HTMLElement;
+    readonly badge: HTMLElement;
+    readonly picture: ShownPicture;
+    readonly name: HTMLElement;
+  }
+  const hudCells: HudSlotCell[] = [];
+  const ensureHudCells = (count: number): void => {
+    while (hudCells.length < count) {
+      const cell = document.createElement('div');
+      cell.className = 'slot';
+      const top = document.createElement('div');
+      top.className = 'slot-top';
+      const key = document.createElement('span');
+      key.className = 'slot-key';
+      const badge = document.createElement('span');
+      badge.className = 'slot-badge';
+      top.append(key, badge);
+      const iconWrap = document.createElement('div');
+      iconWrap.className = 'slot-icon';
+      const picture = makePicture(iconWrap);
+      const name = document.createElement('div');
+      name.className = 'slot-name';
+      cell.append(top, iconWrap, name);
+      hudHotbar.append(cell);
+      hudCells.push({ cell, key, badge, picture, name });
+    }
+    for (let i = 0; i < hudCells.length; i++) {
+      const ui = hudCells[i];
+      if (ui) ui.cell.hidden = i >= count;
+    }
+  };
   let lastHotbarJson = '';
 
   root.append(style, panel, controls, reticle, prompt, saveSign, hudHotbar);
@@ -434,33 +526,21 @@ export const mountProductUi: RustyApplicationUiMount = (root, context) => {
       const json = JSON.stringify(slots);
       if (json !== lastHotbarJson) {
         lastHotbarJson = json;
-        hudHotbar.replaceChildren(
-          ...slots.map((slot) => {
-            const cell = document.createElement('div');
-            cell.className = 'slot';
-            cell.classList.toggle('empty', slot.empty);
-            cell.classList.toggle('chosen', slot.chosen);
-            cell.classList.toggle('cannot', !slot.empty && slot.whyNot !== '');
-            if (slot.whyNot !== '') cell.title = slot.whyNot;
-
-            const top = document.createElement('div');
-            top.className = 'slot-top';
-            const key = document.createElement('span');
-            key.className = 'slot-key';
-            key.textContent = slot.key;
-            const badge = document.createElement('span');
-            badge.className = 'slot-badge';
-            badge.textContent = slot.badge;
-            top.append(key, badge);
-
-            const name = document.createElement('div');
-            name.className = 'slot-name';
-            name.textContent = slot.empty ? '—' : slot.text;
-
-            cell.append(top, name);
-            return cell;
-          }),
-        );
+        ensureHudCells(slots.length);
+        for (let i = 0; i < slots.length; i++) {
+          const slot = slots[i];
+          const ui = hudCells[i];
+          if (!slot || !ui) continue;
+          ui.cell.classList.toggle('empty', slot.empty);
+          ui.cell.classList.toggle('chosen', slot.chosen);
+          ui.cell.classList.toggle('cannot', !slot.empty && slot.whyNot !== '');
+          if (slot.whyNot !== '') ui.cell.title = slot.whyNot;
+          else ui.cell.removeAttribute('title');
+          ui.key.textContent = slot.key;
+          ui.badge.textContent = slot.badge;
+          ui.picture.show(slot.empty ? '' : (slot.picture ?? ''));
+          ui.name.textContent = slot.empty ? '—' : slot.text;
+        }
       }
     }
   });

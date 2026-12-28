@@ -322,4 +322,43 @@ public sealed class PackAndHotbarTests
             Assert.Null(game.Player.PortraitFov);
         });
     }
+
+    [Fact]
+    public void Every_real_item_has_a_picture_wired_for_pack_and_hotbar()
+    {
+        using EngineTestHost host = EngineTestHost.Create();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = new(engine);
+            game.Start();
+            ChaosWorld world = game.World;
+            string picturesDir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../content/pictures"));
+
+            string[] itemIds =
+            [
+                "carbine", "revolver", "flint-pistol", "flint-rifle", "sabre", "pickaxe", "sledgehammer",
+                "bomb", "carbine-ammo", "revolver-ammo", "flint-ammo", "bandage", "hardtack", "grain",
+            ];
+            foreach (string id in itemIds)
+            {
+                Assert.True(ChaosGoods.TryGet(id, out var def));
+                string? rel = ChaosInventory.PictureOf(def.Id);
+                Assert.Equal($"pictures/{id}.svg", rel);
+                Assert.True(File.Exists(Path.Combine(picturesDir, $"{id}.svg")), $"Missing icon file for {id}.");
+            }
+
+            // Pack and hotbar rows resolve picture paths cleanly.
+            HotbarHudSlot[] bar = world.OnHotbarHud();
+            Assert.Equal(ChaosGoods.HotbarSlots, bar.Length);
+            foreach (HotbarHudSlot slot in bar)
+                Assert.Contains("pictures/", slot.Picture, StringComparison.Ordinal);
+
+            world.TogglePack();
+            Assert.True(world.Search.IsOpen);
+            foreach (SearchLine? maybeLine in world.Search.Mine.Places)
+                if (maybeLine is SearchLine line)
+                    Assert.NotNull(world.PackWords.Picture(line));
+            world.ClosePackAndHotbar();
+        });
+    }
 }

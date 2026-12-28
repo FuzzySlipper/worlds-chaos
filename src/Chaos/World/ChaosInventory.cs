@@ -12,7 +12,7 @@ using RustyWorlds.Presentation;
 namespace Chaos.World;
 
 /// <summary>HUD snapshot of one hotbar slot for the on-screen bottom bar.</summary>
-internal readonly record struct HotbarHudSlot(int Place, string KeyLabel, string Text, string Badge, string WhyNot, bool Chosen, bool Empty);
+internal readonly record struct HotbarHudSlot(int Place, string KeyLabel, string Text, string Badge, string Picture, string WhyNot, bool Chosen, bool Empty);
 
 /// <summary>
 /// Shared pack verbs, item presentation words, hotbar defaults, and armory-container bridge for Chaos and Opportunity.
@@ -87,6 +87,12 @@ internal static class ChaosInventory
         id = default!;
         return false;
     }
+
+    internal static string? PictureOf(ItemDefinitionId id) =>
+        ChaosGoods.TryGet(id.Value, out _) ? $"pictures/{id.Value}.svg" : null;
+
+    internal static string? PictureOf(Asked? asked, Lot? lot) =>
+        TryResolveItemId(asked, lot, out ItemDefinitionId id) ? PictureOf(id) : null;
 
     internal static string ShortHotbarLabel(Asked? asked, Lot? lot)
     {
@@ -177,6 +183,8 @@ internal sealed class ChaosPackWords(ChaosWorld world) : IPackWords
     public string Title(Search search, bool own) => own ? "Your Pack" : ChaosInventory.TitleOf(search.Showing!);
 
     public string Call(in SearchLine line) => ChaosGoods.Label(line.Lot.Item);
+
+    public string? Picture(in SearchLine line) => ChaosInventory.PictureOf(line.Lot.Item);
 
     public string About(in SearchLine line)
     {

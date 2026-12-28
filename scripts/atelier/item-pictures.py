@@ -1,0 +1,437 @@
+#!/usr/bin/env python3
+"""Generates crisp 128x128 pixel-art SVG item icons for Chaos and Opportunity's real inventory items
+into content/pictures/<item-id>.svg using the atelier 19th-century palette (iron, steel, walnut, brass, red, linen)."""
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+OUT = ROOT / "content" / "pictures"
+GRID = 24
+SIZE = 128
+
+# Palette tuned to match carbine-ramps.png (dark outline, cool forged iron/steel, warm walnut/oak, antique brass/gold, scarlet, linen).
+P = {
+    ".": None,
+    "k": "#15191e",  # deep ink outline
+    "i": "#39424c",  # forged dark iron
+    "I": "#556270",  # mid iron
+    "s": "#8a99a8",  # brushed steel
+    "S": "#c9d4de",  # bright steel highlight
+    "w": "#593722",  # dark walnut
+    "W": "#845333",  # mid walnut / ash
+    "a": "#ad7749",  # light ash / wood highlight
+    "b": "#8f692b",  # dark bronze / antique brass
+    "B": "#c99b44",  # brass / bronze
+    "g": "#f0cd70",  # gold highlight
+    "r": "#8e2420",  # dark crimson
+    "R": "#cf3c2d",  # vermilion / red accent
+    "o": "#f28c28",  # hot ember orange
+    "y": "#ffe478",  # bright spark yellow
+    "c": "#9c917e",  # shaded linen / canvas
+    "C": "#d8cfbd",  # mid linen / parchment
+    "L": "#efe9dc",  # bright linen highlight
+    "d": "#6e5332",  # dark burlap / leather
+    "D": "#a6824e",  # mid burlap / hardtack
+    "t": "#cfb072",  # warm biscuit / wheat
+    "h": "#3e2a1b",  # tarred fuse / leather seam
+}
+
+# Every icon is a crisp 24x24 pixel grid, auto-outlined with subtle dark ink only where helpful.
+ICONS = {
+    "carbine": [
+        "........................",
+        "........................",
+        "..................S.....",
+        ".................sSS....",
+        "................sSSk....",
+        "...............sSSk.....",
+        "..............bBgk......",
+        ".............sSSw.......",
+        "............sSSW........",
+        "...........sSSW.........",
+        "..........bBgW..........",
+        ".........sSSW...........",
+        "........sSSW............",
+        ".......kISW.............",
+        "......kIbgW.............",
+        ".....kWWwBk.............",
+        "....kWaWw...............",
+        "...kWaWw................",
+        "..kWaWw.................",
+        ".kWaWw..................",
+        ".kWWw...................",
+        ".kww....................",
+        "........................",
+        "........................",
+    ],
+    "revolver": [
+        "........................",
+        "........................",
+        "........................",
+        "........................",
+        "..................S.....",
+        ".........ksssssSSSk.....",
+        "........kISSSSSSSSk.....",
+        ".......kIiiiiiiiii......",
+        "......kIIbbBBBBik.......",
+        ".....kIIbIisIsIbk.......",
+        "....kWwbIisIsIbBk.......",
+        "...kWaWbBBBBBBBk........",
+        "...kWaWWk...kbk.........",
+        "..kWaWWk....kbbk........",
+        "..kWaWk......kk.........",
+        ".kWaWWk.................",
+        ".kWWWk..................",
+        ".kBBk...................",
+        "..kk....................",
+        "........................",
+        "........................",
+        "........................",
+        "........................",
+        "........................",
+    ],
+    "flint-pistol": [
+        "........................",
+        "........................",
+        "........................",
+        "........................",
+        "................kSS.....",
+        ".............kssSSSk....",
+        "..........kssSSbBik.....",
+        "........kssSSWWkk.......",
+        "......kIBbSWWWk.........",
+        ".....kIgbSWWWk..........",
+        ".....kIBSWWWk...........",
+        "....kWaWWbBk............",
+        "...kWaWWk.kbk...........",
+        "..kWaWWk...kk...........",
+        "..kWaWk.................",
+        ".kWaWWk.................",
+        ".kWWBk..................",
+        ".kBBgk..................",
+        "..kkk...................",
+        "........................",
+        "........................",
+        "........................",
+        "........................",
+        "........................",
+    ],
+    "flint-rifle": [
+        "........................",
+        ".....................S..",
+        "....................sSS.",
+        "...................sSSk.",
+        "..................bBgW..",
+        ".................sSSW...",
+        "................sSSW....",
+        "...............sSSW.....",
+        "..............bBgW......",
+        ".............sSSW.......",
+        "............sSSW........",
+        "...........bBgW.........",
+        "..........sSSW..........",
+        ".........kISW...........",
+        "........kBgW............",
+        ".......kISW.............",
+        "......kWaWW.............",
+        ".....kWaWw..............",
+        "....kWaWw...............",
+        "...kWaWw................",
+        "..kWaWw.................",
+        ".kWWBk..................",
+        ".kBBk...................",
+        "........................",
+    ],
+    "sabre": [
+        "........................",
+        "...................kS...",
+        "..................kSSk..",
+        ".................kSSsk..",
+        "................kSSsk...",
+        "...............kSSsk....",
+        "..............kSSsk.....",
+        ".............kSSsk......",
+        "............kSSsk.......",
+        "...........kSSsk........",
+        "..........kSSsk.........",
+        ".........kSSsk..........",
+        "........kSSsk...........",
+        ".......kSSsk............",
+        "......kSSsk..kB.........",
+        ".....kBBgk..kBgk........",
+        "....kBggBk.kBgk.........",
+        "....kWWBkkBgk...........",
+        "...kWaWWBgk.............",
+        "..kWaWWBk...............",
+        ".kBBgWk.................",
+        ".kBBk...................",
+        "........................",
+        "........................",
+    ],
+    "pickaxe": [
+        "........................",
+        "........................",
+        ".........kkkkkk.........",
+        ".......kkISSSSIkk.......",
+        ".....kkISSSSSSSSIkk.....",
+        "....kISSIkkBBkkISSIk....",
+        "...kISIk..kWWk..kISIk...",
+        "..kISk....kWaW....kISk..",
+        "..kIk.....kWaW.....kIk..",
+        "..........kWaW..........",
+        "..........kWaW..........",
+        "..........kWaW..........",
+        "..........kWaW..........",
+        "..........kWaW..........",
+        "..........kWaW..........",
+        "..........kWaW..........",
+        "..........kWaW..........",
+        "..........kWRW..........",
+        "..........kWaW..........",
+        "..........kWWk..........",
+        "..........kBBk..........",
+        "..........kkkk..........",
+        "........................",
+        "........................",
+    ],
+    "sledgehammer": [
+        "........................",
+        "........................",
+        ".....kkkkkkkkkkkkkk.....",
+        "....kISSSSSSSSSSSSIk....",
+        "...kISSSIIIbbIIISSSIk...",
+        "...kISSIiibggbiiISSIk...",
+        "...kISSIiibggbiiISSIk...",
+        "...kIIIiiiibbiiiiIIIk...",
+        "....kiiiiiiiiiiiiiiik...",
+        ".....kkkkkISSskkkkk.....",
+        ".........kIWsIk.........",
+        ".........kIBsIk.........",
+        ".........kIWsIk.........",
+        ".........kIBsIk.........",
+        ".........kWaWWk.........",
+        ".........kWaWWk.........",
+        ".........kWaWWk.........",
+        ".........kRRRRk.........",
+        ".........kWaWWk.........",
+        ".........kWaWWk.........",
+        ".........kWWBBk.........",
+        "..........kkkk..........",
+        "........................",
+        "........................",
+    ],
+    "bomb": [
+        "........................",
+        "..................y.....",
+        "................yoRy....",
+        "...............kRoR.....",
+        "..............khkk......",
+        "............kkhh........",
+        "..........kkBBBBk.......",
+        ".........kBggggBBk......",
+        ".........kbbbbbbbk......",
+        ".......kkIISSSSSIIkk....",
+        "......kISSSSSSSSSSSIk...",
+        ".....kISSSIIIIIIISSSIk..",
+        ".....kIISIIIIIIIIISIIk..",
+        "....kIBiiiiiIBiiiiiIBIk.",
+        "....kIiiiiiiiIiiiiiiiIk.",
+        "....kIIIIIIIIIIIIIIIIIk.",
+        ".....kIIIIiiiiiiiIIIIk..",
+        ".....kiiiIIIIIIIIIiiik..",
+        "......kiiiiiiiiiiiiik...",
+        ".......kkiiiiiiiiiikk...",
+        ".........kkkkkkkkkk.....",
+        "........................",
+        "........................",
+        "........................",
+    ],
+    "carbine-ammo": [
+        "........................",
+        "........................",
+        "........................",
+        ".......kk....kk....kk...",
+        "......kSSk..kSSk..kSSk..",
+        "......kISk..kISk..kISk..",
+        "......kCCk..kCCk..kCCk..",
+        "......kLCk..kLCk..kLCk..",
+        "......kLCk..kLCk..kLCk..",
+        "......kLCk..kLCk..kLCk..",
+        "......kRRk..kRRk..kRRk..",
+        "......kLCk..kLCk..kLCk..",
+        "......kLCk..kLCk..kLCk..",
+        "......kCCk..kCCk..kCCk..",
+        "......kcck..kcck..kcck..",
+        ".......kk....kk....kk...",
+        "....kkkk..........kkkk..",
+        "...kBggBk........kBggBk.",
+        "...kBbbBk........kBbbBk.",
+        "....kkkk..........kkkk..",
+        "........................",
+        "........................",
+        "........................",
+        "........................",
+    ],
+    "revolver-ammo": [
+        "........................",
+        "........................",
+        "........................",
+        "........................",
+        "....kk...kk...kk...kk...",
+        "...kSSk.kSSk.kSSk.kSSk..",
+        "...kISk.kISk.kISk.kISk..",
+        "...kBgk.kBgk.kBgk.kBgk..",
+        "...kBgk.kBgk.kBgk.kBgk..",
+        "...kBBk.kBBk.kBBk.kBBk..",
+        "...kBBk.kBBk.kBBk.kBBk..",
+        "...kBBk.kBBk.kBBk.kBBk..",
+        "...kBBk.kBBk.kBBk.kBBk..",
+        "...kBBk.kBBk.kBBk.kBBk..",
+        "...kbbk.kbbk.kbbk.kbbk..",
+        "..kBBBBkBBBBkBBBBkBBBBk.",
+        "..kkkkkkkkkkkkkkkkkkkkk.",
+        "........................",
+        "........................",
+        "........................",
+        "........................",
+        "........................",
+        "........................",
+        "........................",
+    ],
+    "flint-ammo": [
+        "........................",
+        "........................",
+        "...............kkk......",
+        "..............kBggk.....",
+        ".............kBbbBk.....",
+        "............kWaaWWk.....",
+        "...........kWaWWWk......",
+        "..........kWaWWWk.......",
+        ".........kWaWWWk........",
+        "........kWaWWWk.........",
+        ".......kWaWWWk..........",
+        "......kWaWWBk...........",
+        ".....kWaWWBBk.....kkk...",
+        ".....kWWWBBk.....kISSk..",
+        ".....kWWBBk......kISIk..",
+        "......kBBk........kkk...",
+        ".......kk....kkk........",
+        "............kISSk..kkk..",
+        "............kISIk.kISSk.",
+        ".............kkk..kISIk.",
+        "...................kkk..",
+        "........................",
+        "........................",
+        "........................",
+    ],
+    "bandage": [
+        "........................",
+        "........................",
+        "........................",
+        "........kkkkkkkk........",
+        "......kkLLLLLLLLkk......",
+        ".....kLLCCCCCCLLLLk.....",
+        ".....kLCCkkkkCCLLLk.....",
+        ".....kLLLLLLLLLLLLk.....",
+        ".....kLLCCLLLLCCLLk.....",
+        ".....kLLLLLRRLLLLLk.....",
+        ".....kLLLLLRRLLLLLk.....",
+        ".....kLLLRRRRRRLLLk.....",
+        ".....kLLLRRRRRRLLLk.....",
+        ".....kLLLLLRRLLLLLk.....",
+        ".....kLLLLLRRLLLLLk.....",
+        ".....kLLCCCCCCCCLLk.....",
+        ".....kCCCCCCCCCCCCk.....",
+        ".....kcccccccccccck.....",
+        "......kkcccccccckk......",
+        "........kkkkkkkk........",
+        "........................",
+        "........................",
+        "........................",
+        "........................",
+    ],
+    "hardtack": [
+        "........................",
+        "........................",
+        "........................",
+        "....kkkkkkkkkkkkkkkk....",
+        "...kttttttttttttttttk...",
+        "...ktDDDDDDDDDDDDDDtk...",
+        "...ktDDdDDdDDdDDdDDtk...",
+        "...ktDDDDDDDDDDDDDDtk...",
+        "...ktDDDDDDDDDDDDDDtk...",
+        "...ktDDdDDdDDdDDdDDtk...",
+        "...ktDDDDDDDDDDDDDDtk...",
+        "...ktDDDDDDDDDDDDDDtk...",
+        "...ktDDdDDdDDdDDdDDtk...",
+        "...ktDDDDDDDDDDDDDDtk...",
+        "...ktDDDDDDDDDDDDDDtk...",
+        "...ktDDdDDdDDdDDdDDtk...",
+        "...ktDDDDDDDDDDDDDDtk...",
+        "...kDDDDDDDDDDDDDDDDk...",
+        "...kddddddddddddddddk...",
+        "....kkkkkkkkkkkkkkkk....",
+        "........................",
+        "........................",
+        "........................",
+        "........................",
+    ],
+    "grain": [
+        "........................",
+        "........................",
+        ".........kk..kk.........",
+        "........kttkkttk........",
+        "........kDDttDDk........",
+        ".........kRRRRk.........",
+        "........kttDDttk........",
+        ".......kttttttttk.......",
+        "......kttDDDDDDttk......",
+        ".....kttDDggDDggttk.....",
+        ".....ktDDtggDDggDtk.....",
+        ".....ktDDggDDggDDtk.....",
+        ".....ktDDDDggDDDDtk.....",
+        ".....ktDDggDDggDDtk.....",
+        ".....ktDDDDggDDDDtk.....",
+        ".....ktDDDDDDDDDDtk.....",
+        ".....kDDDDDDDDDDDDk.....",
+        "......kDDDDDDDDDDk......",
+        "......kddddddddddk......",
+        ".......kkkkkkkkkk.......",
+        "........................",
+        "........................",
+        "........................",
+        "........................",
+    ],
+}
+
+
+def render_svg(rows: list[str]) -> str:
+    assert len(rows) == GRID and all(len(r) == GRID for r in rows), "Every icon must be 24x24"
+    rects = []
+    for y, row in enumerate(rows):
+        x = 0
+        while x < GRID:
+            ch = row[x]
+            color = P[ch]
+            x1 = x + 1
+            while x1 < GRID and row[x1] == ch:
+                x1 += 1
+            if color is not None:
+                rects.append(f'<rect x="{x}" y="{y}" width="{x1 - x}" height="1" fill="{color}"/>')
+            x = x1
+    body = "\n".join(rects)
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{SIZE}" height="{SIZE}" '
+        f'viewBox="0 0 {GRID} {GRID}" shape-rendering="crispEdges">\n'
+        f"{body}\n</svg>\n"
+    )
+
+
+def main() -> None:
+    OUT.mkdir(parents=True, exist_ok=True)
+    for name, rows in ICONS.items():
+        (OUT / f"{name}.svg").write_text(render_svg(rows), encoding="utf-8")
+    print(f"Generated {len(ICONS)} item icons in {OUT}")
+
+
+if __name__ == "__main__":
+    main()
