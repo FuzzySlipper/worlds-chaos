@@ -15,6 +15,7 @@ internal enum ChaosStrikeOutcome
 {
     HitActor,
     HitTarget,
+    Guarded,
     Wall,
     BeyondReadyGround,
     OutOfReach,
@@ -76,6 +77,13 @@ internal sealed class ChaosStrikeLog
     {
         activeHit = true;
         Add(clockNow, weapon, isShot, ChaosStrikeOutcome.HitTarget, $"hit {targetName}");
+    }
+
+    internal void RecordGuarded(double clockNow, string weapon, string defenderName, bool parried)
+    {
+        activeHit = true;
+        Add(clockNow, weapon, false, ChaosStrikeOutcome.Guarded,
+            parried ? $"parried by {defenderName} (striker open)" : $"guarded by {defenderName}");
     }
 
     internal void RecordShotEnd(double clockNow, in ShotEnd end)
@@ -189,6 +197,31 @@ internal sealed class ChaosRangeDebugModule(
         page.Button("Write weapons.json", "range.write", "Writes the current weapon data table to content/tuning/weapons.json.");
         page.Button("Reset weapon defaults", "range.defaults", "Restores built-in default weapon numbers.");
 
+        page.Under("Sabre duel (1 soldier)");
+        page.Switch("Duel soldier active", range.DuelActive, "range.duel true", "range.duel false", "Close Range Soldier steps in and attacks with sabre-from-right through shared Strikes, Guard, and Pressure.");
+        page.Switch("Soldier guards swings", range.DuelSoldierGuards, "range.duel.guard true", "range.duel.guard false", "Close Range Soldier raises the shared Guard against your melee swings.");
+        page.Button("Start sabre duel", "range.duel.start", "Jumps to the range, equips the sabre, heals both fighters, and activates the duel.");
+        page.Button("That was wrong", "range.wrong", "Captures a snapshot of the current duel state and last blow for tuning feedback.");
+
+        Doing? yourDoing = world.TryDoingOf(world.Player);
+        Doing? hisDoing = world.TryDoingOf(range.CloseSoldier);
+        page.Says(string.Create(CultureInfo.InvariantCulture,
+            $"You: {world.PlayerHealth:0.#} hp · breath {world.PlayerBreath:0} · guard {world.PlayerGuardHeight:0.2} · {yourDoing?.Is} | Soldier: {world.HealthOf(range.CloseSoldier):0.#} hp · breath {world.BreathOf(range.CloseSoldier):0} · {hisDoing?.Is}{(hisDoing?.IsOpen == true ? " (OPEN)" : "")}"));
+
+        SoldierBlowSpec blow = world.SoldierBlows.Get(SoldierBlowIds.SabreFromRight);
+        page.Slider("Soldier back", $"range.blow.set {blow.Id} back {PageLines.Value}", blow.Back, 0.1, 1.0, 0.02, "s");
+        page.Slider("Soldier holds", $"range.blow.set {blow.Id} holds {PageLines.Value}", blow.Holds, 0.0, 1.0, 0.02, "s");
+        page.Slider("Soldier strike", $"range.blow.set {blow.Id} strike {PageLines.Value}", blow.Strike, 0.05, 0.4, 0.01, "s");
+        page.Slider("Soldier recovery", $"range.blow.set {blow.Id} recovery {PageLines.Value}", blow.Recovery, 0.2, 1.5, 0.05, "s");
+        page.Slider("Soldier comes to", $"range.blow.set {blow.Id} comesto {PageLines.Value}", blow.ComesTo, 1.0, 3.0, 0.05, "m");
+        page.Slider("Soldier damage", $"range.blow.set {blow.Id} damage {PageLines.Value}", blow.Damage, 0.5, 5.0, 0.5, "hp");
+        page.Button("Write soldier-blows.json", "range.blow.write", "Writes the soldier blow tuning table to content/tuning/soldier-blows.json.");
+        if (range.WrongNotes.Count > 0)
+        {
+            DuelWrongNote lastWrong = range.WrongNotes[^1];
+            page.Row($"Note #{lastWrong.Number}", $"{lastWrong.Note}: {lastWrong.Summary}", false);
+        }
+
         page.Under("Shots & misses");
         page.Switch("Record why shots & blows miss", log.IsOn, "range.blows true", "range.blows false", "Logs every shot and melee blow with exact miss reasons (wall, beyond ready ground, out of reach, refused).");
         if (log.IsOn)
@@ -212,8 +245,62 @@ internal sealed class ChaosRangeDebugModule(
     {
         ChaosWorld world = getWorld();
         world.Range.ResetTargetsAndSoldiers(world.Harm);
+        world.Harm.Heal(world.Player, 100, "range-reset");
+        world.ResetDuelState(world.Player);
+        world.ResetDuelState(world.Range.CloseSoldier);
         world.Roster.Step(world.Clock.Now);
         return DebugCommandResult.Success("Range targets and soldiers reset.");
+    }
+
+    [DebugCommand("range.duel", Description = "Turns the one-soldier sabre duel on or off (true/false).")]
+    public DebugCommandResult SetDuel(bool active)
+    {
+        ChaosWorld world = getWorld();
+        world.Range.SetDuelActive(active, world);
+        notify?.Invoke(active ? "Sabre duel active — hold RMB/Q to guard, tap as blow comes to parry." : "Sabre duel paused.");
+        return DebugCommandResult.Success($"Duel={(active ? "ON" : "OFF")}");
+    }
+
+    [DebugCommand("range.duel.start", Description = "Jumps to the range, equips the sabre, and starts a one-soldier duel.")]
+    public DebugCommandResult StartDuel()
+    {
+        jumpToRange();
+        ChaosWorld world = getWorld();
+        world.Armory.Select("sword");
+        world.Range.SetDuelActive(true, world);
+        notify?.Invoke("Sabre duel started (RMB/Q to guard, LMB to cut, MMB/Enter to thrust).");
+        return DebugCommandResult.Success("Sabre duel started at Firing Range.");
+    }
+
+    [DebugCommand("range.duel.guard", Description = "Sets whether the duelling soldier raises the shared Guard against your swings (true/false).")]
+    public DebugCommandResult SetDuelGuard(bool guards)
+    {
+        getWorld().Range.DuelSoldierGuards = guards;
+        return DebugCommandResult.Success($"DuelSoldierGuards={(guards ? "ON" : "OFF")}");
+    }
+
+    [DebugCommand("range.blow.set", Description = "Changes one soldier blow number live: range.blow.set <id> <field> <value>.")]
+    public DebugCommandResult SetSoldierBlowField(string blowId, string field, double value)
+    {
+        string reply = getWorld().SoldierBlows.SetField(blowId, field, value);
+        if (reply.StartsWith("Unknown", StringComparison.Ordinal))
+            return DebugCommandResult.Failure(DebugCommandStatus.InvalidArguments, reply);
+        return DebugCommandResult.Success(reply);
+    }
+
+    [DebugCommand("range.blow.write", Description = "Writes soldier blow data to content/tuning/soldier-blows.json.")]
+    public DebugCommandResult WriteSoldierBlows()
+    {
+        string written = getWorld().SoldierBlows.WriteToFile();
+        return DebugCommandResult.Success($"Wrote soldier blow data to {written}.");
+    }
+
+    [DebugCommand("range.wrong", Description = "Logs a 'that was wrong' snapshot of the current duel exchange.")]
+    public DebugCommandResult RecordWrong(string note = "")
+    {
+        DuelWrongNote entry = getWorld().Range.RecordWrongNote(getWorld(), note);
+        notify?.Invoke($"Logged #{entry.Number}: {entry.Note}");
+        return DebugCommandResult.Success($"#{entry.Number} ({entry.Note}): {entry.Summary}");
     }
 
     [DebugCommand("range.wall", Description = "Toggles a 16 m stone wall on a firing lane (east or diagonal, true/false).")]

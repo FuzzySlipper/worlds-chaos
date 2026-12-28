@@ -87,7 +87,17 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     private readonly List<Thing> drawnThings = [];
     private readonly List<CharacterObstacle> obstaclesBuffer = [];
     private readonly List<ActorId> leavingActors = [];
+    private readonly List<ActorId> awakeBuffer = [];
     private readonly List<InteractionCandidate> strikeReachBuffer = [];
+    private readonly HitSteps<BlowAt> strikeSteps = new();
+    private readonly GuardValues guardValues = new();
+    private readonly ReelValues personReels = new() { Flinches = 0.3f, Staggers = 0.9f };
+    private readonly PressureValues duelPressure = new() { Pause = 2f, AtOnce = 2, Knows = 5f, UnknownLast = true, FirstMisses = true };
+    private readonly Dictionary<ActorId, float> actorBreath = [];
+    private const float MaxBreath = 100f;
+    private const float BreathRegenPerSecond = 20f;
+    private bool playerGuardHeld;
+    private Vector3 pendingPlayerPush;
     private readonly List<string> warned = [];
     private readonly BodySize crouchedSize;
     private readonly double pace;
@@ -146,6 +156,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Harm = new Harm(Ledger, Roster, this);
         Player = Ledger.Know(ActorOrigin.Named("player"));
         Weapons = new ChaosWeaponTable(engine);
+        SoldierBlows = new ChaosSoldierBlowTable(engine);
+        SoldierMoves = new ChaosSoldierMoveTable(engine);
         Armory = new ChaosArmory(saved?.Armory);
         Range = new ChaosRange(Land, boxes, Ledger, Roster);
         Blows = new ChaosStrikeLog();
@@ -364,10 +376,16 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal Roster Roster { get; }
     internal Harm Harm { get; }
     internal ChaosWeaponTable Weapons { get; }
+    internal ChaosSoldierBlowTable SoldierBlows { get; }
+    internal ChaosSoldierMoveTable SoldierMoves { get; }
     internal ChaosArmory Armory { get; }
     internal ChaosRange Range { get; }
     internal ChaosStrikeLog Blows { get; }
     internal Strikes Strikes { get; }
+    internal GuardValues Guarding => guardValues;
+    internal float PlayerGuardHeight => TryDoingOf(Player)?.Guard?.Height ?? 0f;
+    internal float PlayerBreath => BreathOf(Player);
+    internal double PlayerHealth => HealthOf(Player);
     internal ChaosPeople People { get; }
     internal ChaosReports Reports { get; }
     internal ChaosGrainEconomy Grain { get; }
@@ -570,7 +588,11 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         }
         Roster.Step(Clock.Now);
         Armory.Step(seconds);
+        StepGuards(seconds);
         Strikes.Step(seconds);
+        ApplyNonLungingPushes();
+        if (onValley && ready && Range.DuelActive)
+            Range.StepDuel(seconds, this);
         Convoy.StepAfterClock(seconds, step);
         People.Step(seconds, playerSceneFeet, step);
         Things.Step(seconds);
@@ -578,6 +600,136 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Uses.Step(seconds);
         Contents.Step();
         edges.Step();
+    }
+
+    internal Doing? TryDoingOf(ActorId who) =>
+        Roster.TryGet(who, out Actor? actor) && actor.TryGet(out Doing? doing) ? doing : null;
+
+    internal Doing DoingOf(ActorId who) =>
+        TryDoingOf(who) ?? throw new InvalidOperationException($"Actor {who} has no Doing component.");
+
+    internal float BreathOf(ActorId who) =>
+        actorBreath.TryGetValue(who, out float breath) ? breath : MaxBreath;
+
+    internal double HealthOf(ActorId who) =>
+        Roster.TryGet(who, out Actor? actor) && actor.TryGet(out StatsComponent? stats) ? stats.GetTrack(Health).Current : 0.0;
+
+    internal void ResetDuelState(ActorId who)
+    {
+        actorBreath[who] = MaxBreath;
+        if (TryDoingOf(who) is Doing d && d.Guard is Guard g)
+        {
+            g.Release();
+            g.Drops();
+        }
+    }
+
+    /// <summary>Drives the player's shared <see cref="Guard"/> from input edges (forbidden while holding a firearm).</summary>
+    internal void SetPlayerGuard(bool held)
+    {
+        bool allowed = held && Armory.Selected is "sword" or "fists";
+        if (allowed == playerGuardHeld) return;
+        playerGuardHeld = allowed;
+        if (TryDoingOf(Player)?.Guard is not Guard guard) return;
+        if (allowed) guard.Press();
+        else guard.Release();
+    }
+
+    internal Vector3 ConsumePlayerPush()
+    {
+        Vector3 p = pendingPlayerPush;
+        pendingPlayerPush = Vector3.Zero;
+        return p;
+    }
+
+    internal Vector3 MoveActorStoppingAtWalls(ActorId who, Vector3 feet, Vector3 delta)
+    {
+        delta.Y = 0f;
+        float dist = delta.Length();
+        if (dist <= 1e-6f) return feet;
+
+        Vector3 next = feet + delta;
+        Vector3 waistFrom = feet + Vector3.UnitY * 0.6f;
+        Vector3 waistTo = next + Vector3.UnitY * 0.6f;
+        if (Walk.Barriers.Stops(Reaching.Body, waistFrom, waistTo))
+            return feet;
+
+        const float minBodySpacing = 0.62f;
+        float minSpacingSq = minBodySpacing * minBodySpacing;
+        foreach (ActorId other in Roster.Awake)
+        {
+            if (other == who || Ledger.FateOf(other) != Fate.Alive) continue;
+            Vector3 otherFeet = Roster.StandingOf(other).Feet;
+            Vector2 sep = new(next.X - otherFeet.X, next.Z - otherFeet.Z);
+            if (sep.LengthSquared() < minSpacingSq)
+            {
+                Vector2 curSep = new(feet.X - otherFeet.X, feet.Z - otherFeet.Z);
+                if (sep.LengthSquared() < curSep.LengthSquared())
+                    return feet;
+            }
+        }
+
+        if (IsOnValley)
+        {
+            (long ox, long oz) = CurrentOrigin;
+            double standY = Land.StandHeightAt(next.X + ox, next.Z + oz);
+            next.Y = (float)Chaos.Land.ChaosVoxelPitch.Snap(standY, Chaos.Land.ChaosVoxelPitch.Medium);
+        }
+        return next;
+    }
+
+    private void StepGuards(float seconds)
+    {
+        if (seconds <= 0f) return;
+        awakeBuffer.Clear();
+        foreach (ActorId who in Roster.Awake) awakeBuffer.Add(who);
+        foreach (ActorId who in awakeBuffer)
+        {
+            if (!Roster.TryGet(who, out Actor? actor) || !actor.TryGet(out Doing? doing)) continue;
+            GuardNow now = GuardNowOf(who, actor);
+            GuardStep gs = doing.Guards(seconds, now);
+            float breath = BreathOf(who);
+            if (gs.Spends > 0f)
+                breath = MathF.Max(0f, breath - gs.Spends);
+            else if (!doing.IsUnderWay && doing.Is is not (DoingIs.Stagger or DoingIs.Down))
+                breath = MathF.Min(MaxBreath, breath + BreathRegenPerSecond * seconds);
+            actorBreath[who] = breath;
+        }
+    }
+
+    private void ApplyNonLungingPushes()
+    {
+        awakeBuffer.Clear();
+        foreach (ActorId who in Roster.Awake) awakeBuffer.Add(who);
+        foreach (ActorId who in awakeBuffer)
+        {
+            if (!Roster.TryGet(who, out Actor? actor) || !actor.TryGet(out Doing? doing)) continue;
+            if (doing.IsComing) continue;
+            Vector3 push = doing.Goes();
+            if (push.LengthSquared() <= 1e-8f) continue;
+            if (who == Player)
+            {
+                pendingPlayerPush += push;
+                continue;
+            }
+            Standing cur = Roster.StandingOf(who);
+            Vector3 next = MoveActorStoppingAtWalls(who, cur.Feet, push);
+            if (Vector3.DistanceSquared(next, cur.Feet) > 1e-8f)
+                Roster.Walk(who, next, cur.Yaw);
+        }
+    }
+
+    private GuardNow GuardNowOf(ActorId who, Actor actor)
+    {
+        Doing? doing = actor.TryGet(out Doing? d) ? d : null;
+        bool forbidden = who == Player && Armory.Selected is not ("sword" or "fists");
+        return new GuardNow
+        {
+            Values = guardValues,
+            Breath = BreathOf(who),
+            Hands = doing is { IsUnderWay: true } ? GuardHands.Taken : GuardHands.Free,
+            Forbidden = forbidden,
+        };
     }
 
     /// <summary>
@@ -774,7 +926,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         ulong id = 1;
         People.Draw(boxes, ref id);
         Convoy.Draw(boxes, ref id);
-        if (IsOnValley) Range.Draw(boxes, ref id);
+        if (IsOnValley) Range.Draw(boxes, ref id, this);
         drawnThings.Clear();
         if (Roster.Where(Player) is Spot at) Things.About(drawnThings, at.Place);
         foreach (Thing thing in drawnThings)
@@ -858,8 +1010,10 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     {
         actor.Add(new Body(origin.Name == "player" && PlayerCrouches ? crouchedSize : ChaosPeople.PersonSize));
         actor.Add(new Side(ChaosPeople.SideOf(origin.Name)));
+        actor.Add(new Doing { Guard = new Guard() });
+        actorBreath[who] = MaxBreath;
         StatsComponent stats = new();
-        Stat full = new(2);
+        Stat full = new(origin.Name == "player" ? 20 : 2);
         stats.AddStat(FullHealth, full);
         stats.AddTrack(Health, new Track(full));
         actor.Add(stats);
@@ -967,7 +1121,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     public Fate WithoutHealth(ActorId who, Actor actor, Fate was, in Blow blow)
     {
         string name = Ledger.OriginOf(who).Name;
-        return name.StartsWith("range-soldier-", StringComparison.Ordinal) || ChaosPeople.IsNamedTownsfolk(name)
+        return name == "player" || name.StartsWith("range-soldier-", StringComparison.Ordinal) || ChaosPeople.IsNamedTownsfolk(name)
             ? Fate.Down
             : Fate.Dead;
     }
@@ -990,6 +1144,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     {
         if (blow.By == Player && Weapons.TryGet(blow.Cause, out WeaponSpec spec))
             Blows.RecordHitActor(Clock.Now, spec.Id, spec.IsShot, ChaosPeople.DisplayName(Ledger.OriginOf(who).Name), lost, Ledger.FateOf(who));
+        else if (who == Player && SoldierBlows.TryGet(blow.Cause, out SoldierBlowSpec? soldierBlow))
+            Blows.RecordHitActor(Clock.Now, soldierBlow.Id, isShot: false, "you", lost, Ledger.FateOf(who));
     }
     public void FateChanged(in FateChange change, Actor actor)
     {
@@ -1026,12 +1182,61 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     /// <summary>Updates live aim for an in-progress wind-up (e.g. flintlock pan-to-bore delay so the shot leaves along the current barrel line).</summary>
     internal void AimPlayerAttack(Vector3 aim) => Strikes.Aim(Player, aim);
 
+    public HitSteps<BlowAt>? Steps => strikeSteps;
+
+    public ReelValues ReelsOf(ActorId who, Actor actor) => personReels;
+
+    public StruckAt HowStruck(ActorId who, Actor actor) =>
+        who == Player ? StruckAt.SeenFromInside : StruckAt.SeenFromOutside;
+
+    public PressureValues? PressureOn(ActorId who, Actor actor) =>
+        who == Player ? duelPressure : null;
+
+    public void Comes(ActorId who, Actor actor, in LungeStep step, float seconds)
+    {
+        Vector3 push = actor.TryGet(out Doing? doing) ? doing.Goes() : Vector3.Zero;
+        Standing cur = Roster.StandingOf(who);
+        Vector3 nextFeet = MoveActorStoppingAtWalls(who, cur.Feet, step.By + push);
+        Roster.Walk(who, nextFeet, step.Yaw);
+    }
+
+    public float? GuardsIn(ActorId who, Actor actor, ActorId by) =>
+        actor.TryGet(out Doing? doing) && doing.Guard is Guard guard && !guard.Counts(guardValues)
+            ? (guardValues.CountsFrom - guard.Height) * guardValues.Rises
+            : null;
+
+    public void Guards(ref Impact<BlowAt> hit, Actor actor, Doing struck)
+    {
+        if (struck.Guard is not Guard guard) return;
+        Standing met = Roster.StandingOf(hit.Of.Met), by = Roster.StandingOf(hit.Of.By);
+        GuardNow now = GuardNowOf(hit.Of.Met, actor);
+        float costs = SoldierBlows.TryGet(hit.Of.With.Name, out SoldierBlowSpec? soldierBlow) ? soldierBlow.Costs : 20f;
+        GuardedBlow blow = guard.Meets(now, Guard.Off(met.Feet, Facing.Forward(met.Yaw), by.Feet), costs: costs);
+        bool parried = blow.Stops > 0f && blow.Fresh && blow.Up <= 0.25f;
+        if (parried && Roster.TryGet(hit.Of.By, out Actor? striker) && striker.TryGet(out Doing? strikerDoing))
+            strikerDoing.Opens(1.2f);
+        guard.Takes(now, ref blow);
+        actorBreath[hit.Of.Met] = MathF.Max(0f, BreathOf(hit.Of.Met) - blow.Spends);
+        hit.Stops = blow.Stops;
+        if (blow.Stops > 0f)
+        {
+            hit.Why = parried ? "parried" : "guarded";
+            string targetName = hit.Of.Met == Player ? "you" : ChaosPeople.DisplayName(Ledger.OriginOf(hit.Of.Met).Name);
+            Blows.RecordGuarded(Clock.Now, hit.Of.With.Name, targetName, parried);
+        }
+    }
+
     public Attack? AttackOf(ActorId who, Actor actor, string deed, out string? refusal)
     {
         refusal = null;
-        if (!Weapons.TryGet(deed, out WeaponSpec spec)) return null;
-        if (who == Player && !Armory.CanBegin(deed, out refusal)) return null;
-        return spec.ToAttack();
+        if (Weapons.TryGet(deed, out WeaponSpec spec))
+        {
+            if (who == Player && !Armory.CanBegin(deed, out refusal)) return null;
+            return spec.ToAttack();
+        }
+        if (SoldierBlows.TryGet(deed, out SoldierBlowSpec? soldierBlow))
+            return soldierBlow.ToAttack();
+        return null;
     }
 
     public void Began(ActorId who, Actor actor, Attack attack)
@@ -1051,7 +1256,9 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             return null;
         }
         why = null;
-        double dmg = Weapons.TryGet(attack.Name, out WeaponSpec spec) ? spec.Damage : 1.0;
+        double dmg = Weapons.TryGet(attack.Name, out WeaponSpec spec)
+            ? spec.Damage
+            : SoldierBlows.TryGet(attack.Name, out SoldierBlowSpec? sb) ? sb.Damage : 1.0;
         return new Blow(dmg, attack.Name, who);
     }
 

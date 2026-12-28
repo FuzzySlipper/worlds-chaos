@@ -1131,7 +1131,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         {
             world.Look(player.Gaze);
             ReadOnlySpan<AppearanceFact> armFacts = countryArms is not null
-                ? countryArms.BuildFacts(world.Armory, keys, player, flying ? flyEyes : player.Eyes, sampleTime, (float)facts.HostElapsedSeconds, flying)
+                ? countryArms.BuildFacts(world.Armory, keys, player, flying ? flyEyes : player.Eyes, sampleTime, (float)facts.HostElapsedSeconds, flying, world.PlayerGuardHeight)
                 : [];
             world.Publish(world.IsOnValley ? country.Cottage.ClosedDoorFact(country.OriginX, country.OriginZ) : null, armFacts);
         }
@@ -1171,6 +1171,13 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             countryArms?.Step(seconds, world.Armory);
         }
         world.StepCubeGround(seconds, player.Feet, player.Looks.YawRadians, flying: false);
+        Vector3 push = world.ConsumePlayerPush();
+        if (push.LengthSquared() > 1e-8f)
+        {
+            Vector3 pushed = world.MoveActorStoppingAtWalls(world.Player, player.Feet, push);
+            if (Vector3.DistanceSquared(pushed, player.Feet) > 1e-8f)
+                player.Place(pushed, player.YawDegrees, onFloor: true, crouched: player.Crouched);
+        }
         countryArms?.SyncFromArmory(world.Armory);
     }
 
@@ -1204,6 +1211,10 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             }
             hudDirty = true;
         }
+
+        bool guardHeld = (keys.Held(PointerButton.Secondary) || keys.Held(KeyboardControl.KeyQ))
+            && world!.Armory.Selected is "sword" or "fists";
+        world!.SetPlayerGuard(guardHeld);
 
         bool primary = keys.Pressed(PointerButton.Primary) || keys.Pressed(KeyboardControl.KeyU);
         bool melee = keys.Pressed(PointerButton.Middle) || keys.Pressed(KeyboardControl.Enter);
