@@ -694,6 +694,50 @@ internal sealed class ChaosLand
     [ThreadStatic]
     private static WalkedSpot[]? threadSpotScratch;
 
+    internal ChaosRock BareRock => rock;
+    [ThreadStatic] private static bool isRockNear;
+    [ThreadStatic] private static WalkedSpot[]? wideSpots;
+
+    /// <summary>
+    /// The rock of one 4 m piece, cube by cube, right after <see cref="SampleChunkColumns"/> has taken every second cube of it on this
+    /// thread. Those spots are used again: only a rim around them is new. False where no rock is near.
+    /// </summary>
+    internal bool TryShapeRock(int colX, int colZ, ChaosRockPatch into)
+    {
+        if (!rock.IsShaped || !isRockNear) return false;
+        const double step = 2 * ChaosVoxelPitch.Medium;
+        const int inner = ChaosRockPatch.Edge / 2, rim = ChaosRockPatch.Pad / 2, side = inner + 2 * rim + 1;
+        WalkedSpot[] wide = wideSpots ??= new WalkedSpot[side * side];
+        double west = (colX * ChaosRockPatch.Edge + 1) * (double)ChaosVoxelPitch.Medium, north = (colZ * ChaosRockPatch.Edge + 1) * (double)ChaosVoxelPitch.Medium;
+        for (int z = 0; z < inner; z++) threadSpotScratch.AsSpan(z * inner, inner).CopyTo(wide.AsSpan((z + rim) * side + rim));
+        WalkedSpot[] rest = restSpots ??= new WalkedSpot[side * (rim + 1)];
+        Take(0, 0, side, rim);
+        Take(0, rim + inner, side, rim + 1);
+        Take(0, rim, rim, inner);
+        Take(rim + inner, rim, rim + 1, inner);
+        rock.Shape(colX, colZ, wide, side, SeaLevel, into);
+        return into.HasRock;
+
+        void Take(int x, int z, int width, int depth)
+        {
+            walked.Fill(new GroundPatch(west + (x - rim) * step, north + (z - rim) * step, step, width, depth), rest.AsSpan(0, width * depth), slopes: true);
+            for (int row = 0; row < depth; row++) rest.AsSpan(row * width, width).CopyTo(wide.AsSpan((z + row) * side + x));
+        }
+    }
+
+    [ThreadStatic] private static WalkedSpot[]? restSpots;
+    [ThreadStatic] private static ChaosColumn[]? pieceColumns;
+
+    /// <summary>The same for a caller that has not sampled the piece before.</summary>
+    internal bool TryShapeRockAt(int colX, int colZ, ChaosRockPatch into)
+    {
+        const double step = 2 * ChaosVoxelPitch.Medium;
+        const int size = ChaosRockPatch.Edge / 2;
+        SampleChunkColumns((colX * ChaosRockPatch.Edge + 1) * (double)ChaosVoxelPitch.Medium, (colZ * ChaosRockPatch.Edge + 1) * (double)ChaosVoxelPitch.Medium,
+            step, size, pieceColumns ??= new ChaosColumn[size * size], out _);
+        return TryShapeRock(colX, colZ, into);
+    }
+
     /// <summary>
     /// Fast chunk-grid sampler backed by <see cref="WalkedGround.Fill"/>: every cell matches <see cref="ColumnAt"/>
     /// to the last digit so terrain chunks, colliders, grass, trees, and walkers never disagree.
@@ -718,7 +762,7 @@ internal sealed class ChaosLand
                 ref readonly WalkedSpot spot = ref spots[row + x];
                 if (z == 0 || z == size - 1 || x == 0 || x == size - 1)
                     haloMin = Math.Min(haloMin, spot.Height);
-                columns[row + x] = ColumnFromSpot(spot, wx, wz, fine: step < .2);
+                columns[row + x] = ColumnFromSpot(spot, wx, wz, fine: false);
             }
         }
         // Sample the 4 corners one step outside the patch so cliff skirts never crack at chunk borders.
@@ -727,7 +771,8 @@ internal sealed class ChaosLand
         haloMin = Math.Min(haloMin, walked.HeightAt(farX, originZ - step));
         haloMin = Math.Min(haloMin, walked.HeightAt(originX - step, farZ));
         haloMin = Math.Min(haloMin, walked.HeightAt(farX, farZ));
-        minHaloY = haloMin - (ChaosRock.IsNear(spots.AsSpan(0, count)) ? rock.Reach : 0);
+        isRockNear = ChaosRock.IsNear(spots.AsSpan(0, count));
+        minHaloY = haloMin - (isRockNear ? rock.Reach : 0);
     }
 
     /// <summary>
@@ -938,7 +983,7 @@ internal sealed class ChaosLand
         return new Road(name, place, pts, gates);
     }
 
-    private static ChaosTerrainMaterial BedrockFor(RockKind kind) => kind switch
+    internal static ChaosTerrainMaterial BedrockFor(RockKind kind) => kind switch
     {
         RockKind.Shale => ChaosTerrainMaterial.Shale,
         RockKind.Sandstone => ChaosTerrainMaterial.Sandstone,

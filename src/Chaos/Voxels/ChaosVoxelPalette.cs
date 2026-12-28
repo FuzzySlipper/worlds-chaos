@@ -26,7 +26,7 @@ internal static class ChaosTreeSlot
 /// Uses <c>shaders/cubes.wgsl</c> for per-cube tone, brick-like strata patches, landscape stretches,
 /// corner grime, and odd-cube accents with no external texture files required.
 /// </summary>
-internal sealed class ChaosVoxelPalette : IDisposable
+internal sealed partial class ChaosVoxelPalette : IDisposable
 {
     internal const float CornerShade = 0.42f;
     private static readonly Color White = new(1, 1, 1, 1);
@@ -218,7 +218,7 @@ internal sealed class ChaosVoxelPalette : IDisposable
         ####.#######.#######.###
         """;
 
-    private static readonly IReadOnlyDictionary<uint, Look> Looks = new Dictionary<uint, Look>
+    private static readonly IReadOnlyDictionary<uint, Look> Looks = WithBrokenRock(new Dictionary<uint, Look>
     {
         [(uint)ChaosTerrainMaterial.Water] = new(0x2F6682)
         {
@@ -794,7 +794,7 @@ internal sealed class ChaosVoxelPalette : IDisposable
             Strength = 1.9f,
             Relief = new(BrickRelief, Border: 0, Wear: 0.34f),
         },
-    };
+    });
 
     private static readonly VoxelMaterialCollision[] PlayableCollision =
         [.. Looks.Where(entry => entry.Value.NonCollidable).Select(entry => new VoxelMaterialCollision(entry.Key, false))];

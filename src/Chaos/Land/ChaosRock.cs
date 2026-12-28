@@ -20,6 +20,9 @@ internal enum ChaosRockWay : byte
     /// <summary>C: broken places in the Engine's relief of half cubes.</summary>
     Relief,
 
+    /// <summary>B once more with cubes half as wide (3 cm), to see whether that is worth anything.</summary>
+    FinerPieces,
+
     /// <summary>A with B on top, and A with C on top.</summary>
     Both,
     CubesRelief,
@@ -41,6 +44,13 @@ internal sealed class ChaosRock(ChaosRockWay way, ulong seed, WalkedGround walke
 
     private readonly ulong slabSeed = seed ^ 0x5AB5_0F40_C713_021DUL;
 
+    internal ulong BreakSeed => slabSeed;
+    internal bool IsShaped => way != ChaosRockWay.Today;
+    internal bool BreaksCubes => way is ChaosRockWay.Cubes or ChaosRockWay.Both or ChaosRockWay.CubesRelief;
+    internal bool HasRelief => way is ChaosRockWay.Relief or ChaosRockWay.CubesRelief;
+    internal bool HasPieces => way is ChaosRockWay.Pieces or ChaosRockWay.FinerPieces or ChaosRockWay.Both;
+    internal int PieceCubes => way == ChaosRockWay.FinerPieces ? 4 : 2;
+
     /// <summary>A block with what the ground is like in its middle.</summary>
     private struct Known
     {
@@ -49,6 +59,7 @@ internal sealed class ChaosRock(ChaosRockWay way, ulong seed, WalkedGround walke
         internal double Top;
         internal bool Bare;
         internal RockKind Kind;
+        internal double Foot;
     }
 
     // The blocks met last on this thread. A piece of land meets some tens of them, each for many columns.
@@ -102,12 +113,15 @@ internal sealed class ChaosRock(ChaosRockWay way, ulong seed, WalkedGround walke
         (cx, cz) = RockSlabs.Bend(slabSeed, cx, cz, Settings);
         ref Known same = ref all[last];
         if (ReferenceEquals(same.Owner, this) && same.Slab.Has(cx, cz)) return ref same;
-
         Slab slab = RockSlabs.Find(slabSeed, cx, cz, Settings);
         last = (int)(slab.Id % Kept);
-        ref Known known = ref all[last];
-        if (ReferenceEquals(known.Owner, this) && known.Slab == slab) return ref known;
+        return ref Know(slab);
+    }
 
+    private ref Known Know(Slab slab)
+    {
+        ref Known known = ref kept![(int)(slab.Id % Kept)];
+        if (ReferenceEquals(known.Owner, this) && known.Slab == slab) return ref known;
         double x = slab.MiddleX * Cube, z = slab.MiddleZ * Cube;
         WalkedSpot middle = walked.At(x, z);
         known = new()
@@ -117,8 +131,56 @@ internal sealed class ChaosRock(ChaosRockWay way, ulong seed, WalkedGround walke
             Top = RockSlabs.Top(slabSeed, slab, middle.Height / Cube, middle.Slope, Settings),
             Bare = IsBare(middle.Land, middle.Slope),
             Kind = KindAt(x, z),
+            Foot = double.NaN,
         };
         return ref known;
+    }
+
+    /// <summary>The lowest of the blocks around this one: what its walls stand on.</summary>
+    private double FootOf(Slab slab)
+    {
+        double foot = Know(slab).Foot;
+        if (!double.IsNaN(foot)) return foot;
+        foot = Know(slab).Top;
+        foot = Math.Min(foot, Know(RockSlabs.Find(slabSeed, slab.West - 1, slab.North + slab.Depth / 2, Settings)).Top);
+        foot = Math.Min(foot, Know(RockSlabs.Find(slabSeed, slab.West + slab.Width, slab.North + slab.Depth / 2, Settings)).Top);
+        foot = Math.Min(foot, Know(RockSlabs.Find(slabSeed, slab.West + slab.Width / 2, slab.North - 1, Settings)).Top);
+        foot = Math.Min(foot, Know(RockSlabs.Find(slabSeed, slab.West + slab.Width / 2, slab.North + slab.Depth, Settings)).Top);
+        Know(slab).Foot = foot;
+        return foot;
+    }
+
+    /// <summary>Works out one 4 m piece cube by cube, with its border. <paramref name="spots"/> are taken every second cube, from two before the border on.</summary>
+    internal void Shape(int colX, int colZ, ReadOnlySpan<WalkedSpot> spots, int spotSide, double seaLevel, ChaosRockPatch into)
+    {
+        const int side = ChaosRockPatch.Side, pad = ChaosRockPatch.Pad;
+        into.West = colX * ChaosRockPatch.Edge;
+        into.North = colZ * ChaosRockPatch.Edge;
+        into.HasRock = false;
+        for (int z = 0; z < side; z++)
+        for (int x = 0; x < side; x++)
+        {
+            int i = z * side + x, at = z / 2 * spotSide + x / 2;
+            WalkedSpot spot = spots[at];
+            double alongX = (x & 1) * .5, alongZ = (z & 1) * .5;
+            double north = spot.Height + (spots[at + 1].Height - spot.Height) * alongX;
+            double south = spots[at + spotSide].Height + (spots[at + spotSide + 1].Height - spots[at + spotSide].Height) * alongX;
+            spot = spot with { Height = north + (south - north) * alongZ };
+            double slope = double.IsNaN(spot.Slope) ? 0 : spot.Slope;
+            double water = spot.Water != WaterKind.None ? spot.WaterSurface : Math.Max(seaLevel, Math.Max(spot.Land.RiverSurface, spot.Land.LakeSurface));
+            int cx = into.West - pad + x, cz = into.North - pad + z;
+            bool isRock = TryShape(spot, (cx + .5) * Cube, (cz + .5) * Cube, slope, water, true, out double height, out RockKind kind);
+            into.Tops[i] = ChaosVoxelPitch.ToVoxelY(height, ChaosVoxelPitch.Medium) - 1;
+            into.Rocks[i] = isRock ? ChaosLand.BedrockFor(kind) : ChaosTerrainMaterial.Air;
+            into.Open[i] = spot.RoadShare <= 0 && spot.PlaceShare <= 0 && spot.Water == WaterKind.None;
+            into.Foots[i] = into.Tops[i];
+            into.AtEdge[i] = false;
+            if (!isRock) continue;
+            into.HasRock = true;
+            Slab slab = Find(ref cx, ref cz).Slab;
+            into.Foots[i] = (int)Math.Min(FootOf(slab), into.Tops[i]);
+            into.AtEdge[i] = Math.Min(cx - slab.West, slab.West + slab.Width - 1 - cx) < 7 && Math.Min(cz - slab.North, slab.North + slab.Depth - 1 - cz) < 7;
+        }
     }
 
     private RockKind KindAt(double x, double z) =>

@@ -316,6 +316,9 @@ internal sealed class ChaosVoxelRing : IDisposable
         return result;
     }
 
+    /// <summary>The cubes of one chunk as the land has them now, with what was blasted out of it.</summary>
+    internal uint[] CubesOf(int chunkX, int chunkY, int chunkZ) => sampler.SampleRawChunk(chunkX, chunkY, chunkZ);
+
     /// <summary>Records external 12.5 cm edits (e.g. bridge destruction) and immediately updates any resident chunks.</summary>
     internal void ApplyLiveEdits(ReadOnlySpan<(int X, int Y, int Z, ushort Slot)> edits)
     {
@@ -461,7 +464,7 @@ internal sealed class ChaosVoxelRing : IDisposable
     /// hollow bridges, and persistent craters/breaches. Uses a per-thread 1-column cache so <see cref="Extent"/> and
     /// consecutive <see cref="Fill"/> calls for the same column sample <see cref="ChaosLand"/> only once.
     /// </summary>
-    private sealed class ChaosChunkSampler(ChaosLand land, ChaosVoxelRingSpec spec, double chunkMetres) : IVoxelChunkSampler
+    internal sealed class ChaosChunkSampler(ChaosLand land, ChaosVoxelRingSpec spec, double chunkMetres) : IVoxelChunkSampler
     {
         [ThreadStatic]
         private static ColumnCache? threadCache;
@@ -632,6 +635,12 @@ internal sealed class ChaosVoxelRing : IDisposable
                 }
             }
 
+            if (cache.HasRock && !straddlesHole)
+            {
+                if (land.BareRock.BreaksCubes) cache.Rock.Break(land.BareRock.BreakSeed, chunkBaseY, materials);
+                if (land.BareRock.HasRelief) cache.Rock.Mark(land.BareRock.BreakSeed, chunkBaseY, materials);
+            }
+
             // Stamp town walls, buildings, and hollow bridges AFTER ground/water and BEFORE blasted craters/breaches.
             if (cache.HasStructures)
             {
@@ -714,6 +723,8 @@ internal sealed class ChaosVoxelRing : IDisposable
                 c.Sampled = new ChaosColumn[sampleCount * sampleCount];
             land.SampleChunkColumns(originX, originZ, sampleStep, sampleCount, c.Sampled, out double minHaloY);
 
+            c.HasRock = voxelSize <= 0.13f && stride == 2 && land.TryShapeRock(colX, colZ, c.Rock);
+
             bool growGrass = voxelGrassEnabled && voxelSize <= 0.13f;
             int minSurfaceVoxel = int.MaxValue;
             int maxTopVoxel = int.MinValue;
@@ -755,6 +766,14 @@ internal sealed class ChaosVoxelRing : IDisposable
                         : int.MinValue;
 
                     int idx = row + lx;
+                    ChaosTerrainMaterial rockMat = ChaosTerrainMaterial.Air;
+                    if (c.HasRock)
+                    {
+                        int at = (lz + ChaosRockPatch.Pad) * ChaosRockPatch.Side + lx + ChaosRockPatch.Pad;
+                        rockMat = c.Rock.Rocks[at];
+                        // Roads, places and water keep the height they have without rock.
+                        if (c.Rock.Open[at]) topY = c.Rock.Tops[at];
+                    }
                     c.TopVoxels[idx] = topY;
                     c.WaterVoxels[idx] = waterY;
                     c.TopMat[idx] = (byte)c00.TopMaterial;
@@ -763,8 +782,13 @@ internal sealed class ChaosVoxelRing : IDisposable
                     c.CrustVoxels[idx] = Math.Max(1, (int)Math.Ceiling(Math.Max(voxelSize, 0.25) / voxelSize));
                     c.SoilVoxels[idx] = Math.Max(c.CrustVoxels[idx], (int)Math.Ceiling(c00.SoilDepth / voxelSize));
 
+                    if (rockMat != ChaosTerrainMaterial.Air)
+                    {
+                        c.TopMat[idx] = c.SubMat[idx] = c.BedMat[idx] = (byte)rockMat;
+                    }
+
                     int highest = waterY > topY ? waterY : topY;
-                    if (growGrass && !c00.IsUnderWater && !c00.IsOnSitePad && !c00.IsOnRoad && c00.Slope < 0.58
+                    if (growGrass && rockMat == ChaosTerrainMaterial.Air && !c00.IsUnderWater && !c00.IsOnSitePad && !c00.IsOnRoad && c00.Slope < 0.58
                         && c00.TopMaterial is ChaosTerrainMaterial.Grass or ChaosTerrainMaterial.Meadow or ChaosTerrainMaterial.ForestFloor)
                     {
                         int wxCell = colX * ChunkEdge + lx;
@@ -785,6 +809,14 @@ internal sealed class ChaosVoxelRing : IDisposable
                     if (highest > maxTopVoxel) maxTopVoxel = highest;
                 }
             }
+
+            if (c.HasRock)
+                foreach (int top in c.Rock.Tops)
+                {
+                    // The border counts too: its walls reach down to the lowest, and its blocks stand out as high as the highest.
+                    minHaloVoxel = Math.Min(minHaloVoxel, top);
+                    maxTopVoxel = Math.Max(maxTopVoxel, top);
+                }
 
             int padUnder = Math.Max(2, (int)Math.Ceiling(spec.PadUnderMetres / voxelSize));
             int floorVoxel = Math.Min(minSurfaceVoxel - padUnder, minHaloVoxel - 2);
@@ -836,6 +868,8 @@ internal sealed class ChaosVoxelRing : IDisposable
             internal List<ChaosStructureBox>? ColBoxes;
             internal List<ChaosBridgeSpan>? ColSpans;
             internal ChaosColumn[] Sampled = [];
+            internal bool HasRock;
+            internal readonly ChaosRockPatch Rock = new();
             internal readonly int[] TopVoxels = new int[ChunkEdge * ChunkEdge];
             internal readonly int[] WaterVoxels = new int[ChunkEdge * ChunkEdge];
             internal readonly byte[] TopMat = new byte[ChunkEdge * ChunkEdge];
