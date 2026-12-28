@@ -266,6 +266,126 @@ public sealed class RockTrialTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// Every column of every road, building plot and bridge end on 25 lands, as cubes from a little below the ground up: the same with
+    /// slabs, and with their broken faces, as today. Beside them the rock may differ, but no block may stand over them.
+    /// </summary>
+    [Fact]
+    public void Roads_plots_and_bridge_ends_are_the_same_as_today()
+    {
+        string[] what = ["roads", "building plots", "bridge ends (6 m round, on the way)", "beside them, up to 1 m"];
+        long[] looked = new long[what.Length];
+        long[,] other = new long[what.Length, 2];
+        int[] things = new int[3];
+        long[] raised = new long[2];
+        List<string> found = [];
+        object gate = new();
+        ChaosLand[] today = new ChaosLand[25], slabs = new ChaosLand[25], cubes = new ChaosLand[25];
+        for (int i = 0; i < 25; i++) (today[i], slabs[i], cubes[i]) = (Make(ChaosRockWay.Today, (ulong)i + 1), Make(ChaosRockWay.Slabs, (ulong)i + 1), Make(ChaosRockWay.Cubes, (ulong)i + 1));
+        Parallel.For(0, 25, new ParallelOptions { MaxDegreeOfParallelism = 8 }, n =>
+        {
+            ChaosLand land = today[n];
+            HashSet<(int X, int Z)> pieces = [];
+            foreach (ChaosRoadSegment road in land.RoadSegments)
+            {
+                double length = double.Hypot(road.X1 - road.X0, road.Z1 - road.Z0), reach = road.HalfWidth + 1.5;
+                for (double at = 0; at <= length; at += 2)
+                for (double aside = -reach; aside <= reach; aside += reach / 2)
+                {
+                    double t = length > 0 ? at / length : 0, ux = length > 0 ? (road.X1 - road.X0) / length : 0, uz = length > 0 ? (road.Z1 - road.Z0) / length : 0;
+                    pieces.Add(((int)Math.Floor((road.X0 + (road.X1 - road.X0) * t - uz * aside) / Metres), (int)Math.Floor((road.Z0 + (road.Z1 - road.Z0) * t + ux * aside) / Metres)));
+                }
+            }
+            foreach (ChaosSitePad pad in land.SitePads)
+                for (int z = (int)Math.Floor((pad.Z - pad.Radius) / Metres); z <= (int)Math.Floor((pad.Z + pad.Radius) / Metres); z++)
+                for (int x = (int)Math.Floor((pad.X - pad.Radius) / Metres); x <= (int)Math.Floor((pad.X + pad.Radius) / Metres); x++)
+                    pieces.Add((x, z));
+            // Where each bridge begins and ends, along the road.
+            List<(double X, double Z)> ends = [];
+            foreach (ChaosBridgeCrossing bridge in land.Bridges)
+            {
+                double gone = 0;
+                IReadOnlyList<Vector3> road = land.PrimaryRoadPoints;
+                for (int k = 0; k + 1 < road.Count; k++)
+                {
+                    double length = double.Hypot(road[k + 1].X - road[k].X, road[k + 1].Z - road[k].Z);
+                    foreach (double end in new[] { bridge.StartAlongRoad, bridge.EndAlongRoad })
+                        if (end >= gone && end < gone + length)
+                            ends.Add((road[k].X + (road[k + 1].X - road[k].X) * (end - gone) / length, road[k].Z + (road[k + 1].Z - road[k].Z) * (end - gone) / length));
+                    gone += length;
+                }
+            }
+            foreach ((double x, double z) in ends)
+                for (int dz = -2; dz <= 2; dz++)
+                for (int dx = -2; dx <= 2; dx++)
+                    pieces.Add(((int)Math.Floor(x / Metres) + dx, (int)Math.Floor(z / Metres) + dz));
+
+            ChaosVoxelRing.ChaosChunkSampler was = Sampler(land);
+            ChaosVoxelRing.ChaosChunkSampler[] now = [Sampler(slabs[n]), Sampler(cubes[n])];
+            ChaosColumn[] columns = new ChaosColumn[Edge * Edge];
+            long[] ownLooked = new long[what.Length];
+            long[,] ownOther = new long[what.Length, 2];
+            long[] filled = new long[2];
+            List<string> own = [];
+            foreach ((int px, int pz) in pieces)
+            {
+                land.SampleChunkColumns((px * Edge + .5) * .125, (pz * Edge + .5) * .125, .125, Edge, columns, out _);
+                (int low, int high) = Reach(was, px, pz, 1);
+                foreach (var sampler in now) { (int l, int h) = Reach(sampler, px, pz, 1); (low, high) = (Math.Min(low, l), Math.Max(high, h)); }
+                int tall = (high - low + 1) * Edge;
+                uint[] a = Cells(was, px, pz, 1, low, high);
+                uint[][] b = [Cells(now[0], px, pz, 1, low, high), Cells(now[1], px, pz, 1, low, high)];
+                for (int z = 0; z < Edge; z++)
+                for (int x = 0; x < Edge; x++)
+                {
+                    ref ChaosColumn column = ref columns[z * Edge + x];
+                    double wx = (px * Edge + x + .5) * .125, wz = (pz * Edge + z + .5) * .125;
+                    bool onWay = column.IsOnRoad || column.IsOnBridge || column.IsOnSitePad;
+                    bool atEnd = onWay && ends.Exists(e => double.Hypot(e.X - wx, e.Z - wz) < 6);
+                    int kind = atEnd ? 2 : column.IsOnSitePad ? 1 : onWay ? 0 : 3;
+                    if (kind == 3)
+                    {
+                        bool beside = false;
+                        for (int dz = Math.Max(0, z - 8); dz <= Math.Min(Edge - 1, z + 8) && !beside; dz += 4)
+                        for (int dx = Math.Max(0, x - 8); dx <= Math.Min(Edge - 1, x + 8) && !beside; dx += 4)
+                            beside = columns[dz * Edge + dx].IsOnRoad || columns[dz * Edge + dx].IsOnSitePad;
+                        if (!beside) continue;
+                    }
+                    ownLooked[kind]++;
+                    int from = Math.Max(0, (int)Math.Floor(column.SurfaceY / .125) - low * Edge - 4);
+                    for (int w = 0; w < 2; w++)
+                        for (int y = from; y < tall; y++)
+                        {
+                            int i = (z * tall + y) * Edge + x;
+                            if ((a[i] == 0) == (b[w][i] == 0)) continue;
+                            // Today's cubes come from heights averaged between every second one, and can end below the ground they stand for.
+                            // Rock is worked out cube by cube, so beside it they reach it.
+                            if (a[i] == 0 && (y + low * Edge + 1) * .125 <= column.SurfaceY + .0626) { filled[w]++; continue; }
+                            ownOther[kind, w]++;
+                            if (kind < 3 && own.Count < 4) own.Add(FormattableString.Invariant($"land {n + 1}, {what[kind]}, {(w == 0 ? "slabs" : "cubes")}: {wx:0.0} {wz:0.0}, {(y + low * Edge) * .125 - column.SurfaceY:0.00} m over the ground, {a[i]} is now {b[w][i]}"));
+                            break;
+                        }
+                }
+            }
+            lock (gate)
+            {
+                raised[0] += filled[0]; raised[1] += filled[1];
+                things[0] += land.RoadSegments.Count; things[1] += land.SitePads.Count; things[2] += ends.Count;
+                found.AddRange(own);
+                for (int k = 0; k < what.Length; k++) { looked[k] += ownLooked[k]; other[k, 0] += ownOther[k, 0]; other[k, 1] += ownOther[k, 1]; }
+            }
+        });
+        output.WriteLine($"{things[0]} pieces of road, {things[1]} building plots, {things[2]} bridge ends on 25 lands");
+        for (int k = 0; k < what.Length; k++) output.WriteLine($"{what[k]}: {looked[k]} columns, different with slabs {other[k, 0]}, with broken faces {other[k, 1]}");
+        output.WriteLine($"cubes filled in up to the ground's own height: slabs {raised[0]}, broken faces {raised[1]}");
+        foreach (string line in found.Take(20)) output.WriteLine(line);
+        for (int k = 0; k < 3; k++)
+        {
+            Assert.True(looked[k] > 0);
+            Assert.Equal((0L, 0L), (other[k, 0], other[k, 1]));
+        }
+    }
+
+    /// <summary>
     /// How much of the land one can walk, on the cubes themselves: floors with room for a body over them, joined where the step is low
     /// enough. The same places in every way, on 25 lands: twelve anywhere on dry land, six in bare rock, each of 32 m.
     /// </summary>
