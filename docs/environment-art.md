@@ -161,6 +161,41 @@ shapes without the close surface cuts.
 
 [Reproduce the veranda studies](building-editor.md#compare-the-verandas).
 
+## Railway Cut
+
+Four studies for the European utilitarian set. The stone under the steps,
+the height of the first window sill and the spacing of the iron bars tie
+the houses together. Each change in the roof has a job. The warehouse
+takes goods straight up from the quay. The upright panes on the workshop
+bring daylight deep into the hall.
+
+[![The station, lodgings, warehouse and northlight workshop together in the clearing](art/quay/railway-row.webp)](art/quay/railway-row.webp)
+
+Keep the mapmaker on the left and the double gallery on the right to judge
+the middle building. These are views from the same two camera positions in
+the game. Open a frame to see the brick courses, sill projections and
+recesses in the doors.
+
+| Study | From the meadow | On the approach |
+| --- | --- | --- |
+| **Railway lodgings** · a steep slate mansard, three dormers and narrow iron guards. One window box gives the street a domestic scale. | [![Lodgings with a pale upper floor between the two reference houses](art/quay/lodgings-wide.webp)](art/quay/lodgings-wide.webp) | [![A timber door, geraniums against the iron and the cellar grilles](art/quay/lodgings-close.webp)](art/quay/lodgings-close.webp) |
+| **Canal warehouse** · a stepped gable, hoist and two loading doors. Repeat this upright shape along a working waterfront. | [![A dark red stepped gable between the rural and veranda houses](art/quay/warehouse-wide.webp)](art/quay/warehouse-wide.webp) | [![Banded cases on the platform below the jib and hook](art/quay/warehouse-close.webp)](art/quay/warehouse-close.webp) |
+| **Station house** · a brick clock dormer, chimney pots, a pressed metal canopy and a cool stone band. Use the clock sparingly. | [![The smaller station clock and low slate roof in the three-house view](art/quay/station-wide.webp)](art/quay/station-wide.webp) | [![The canopy and brackets above the station door](art/quay/station-close.webp)](art/quay/station-close.webp) |
+| **Northlight works** · three glazed roof spans and a tapering stack. At street height, look for the low canopy and red valve on the riser. | [![The sawtooth roof and banded stack against the trees](art/quay/works-wide.webp)](art/quay/works-wide.webp) | [![The valve, iron windows and upright glazing](art/quay/works-close.webp)](art/quay/works-close.webp) |
+
+The strongest clue at a distance is the succession of roof profiles.
+Try the lodgings for the everyday street and keep the tower, clock and
+stack far enough apart that each marks a particular place. The common
+sill line still reads across the block when rain takes the colour out of
+the brick. In a final town, vary the entrances and paving further.
+
+| Looking along the row | The same view in rain |
+| --- | --- |
+| [![Dormers in sun above an iron rail and a loading platform](art/quay/railway-below.webp)](art/quay/railway-below.webp) | [![Cool rain and warm panes along the row](art/quay/railway-rain-near.webp)](art/quay/railway-rain-near.webp) |
+
+[See the whole row in rain](art/quay/railway-rain.webp) or
+[reproduce the comparison](building-editor.md#compare-the-utilitarian-houses).
+
 ## From the gate to the doorstep
 
 | Earlier cottage | Material study |

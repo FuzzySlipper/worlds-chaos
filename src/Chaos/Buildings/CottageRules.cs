@@ -11,7 +11,11 @@ internal sealed record CottageHousehold(string Trade, string Means, string Texti
 
 internal sealed record CottageForm(string Name, int EastBays, int RearBays, bool Turret,
     bool Dormer, bool Porch, bool Shutters, bool FlowerBox, string Upkeep, string Household,
-    string? Veranda = null);
+    string? Veranda = null, string? Urban = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsStudy => !string.IsNullOrEmpty(Veranda) || !string.IsNullOrEmpty(Urban);
+}
 
 // Work from the door and chimney corner. A bay adds half a metre. The
 // room, its colliders, the fittings and their light all use these offsets.
@@ -28,7 +32,8 @@ internal sealed record CottagePlan(string Id, CottageForm Form, CottageHousehold
     public int EastWindow => 18 + East;
     public int BackWall => 42 + Rear;
     public bool HasVeranda => !string.IsNullOrEmpty(Form.Veranda);
-    public bool Ivy => !HasVeranda && Form.Upkeep != "kept";
+    public bool IsUrban => !string.IsNullOrEmpty(Form.Urban);
+    public bool Ivy => !Form.IsStudy && Form.Upkeep != "kept";
     public float Weathering => Form.Upkeep switch { "kept" => .18f, "overgrown" => 1.85f, _ => 1f };
 }
 
@@ -65,6 +70,9 @@ internal sealed record CottageRules(string Reference, Dictionary<string, Cottage
                 throw new InvalidDataException($"Unknown upkeep for '{id}'.");
             if (home.Veranda is not (null or "" or "bungalow" or "gallery" or "portico"))
                 throw new InvalidDataException($"Unknown veranda design on '{id}'.");
+            if (home.Urban is not (null or "" or "station" or "warehouse" or "works" or "lodgings") ||
+                !string.IsNullOrEmpty(home.Urban) && !string.IsNullOrEmpty(home.Veranda))
+                throw new InvalidDataException($"Choose one known exterior for '{id}' so its roof and floor agree.");
         }
         return rules;
     }
@@ -72,6 +80,8 @@ internal sealed record CottageRules(string Reference, Dictionary<string, Cottage
     internal CottagePlan Plan(string id)
     {
         CottageForm form = Homes[id];
+        if (!string.IsNullOrEmpty(form.Urban))
+            form = form with { Turret = false, Porch = false, Dormer = false };
         return new(id, form, Households[form.Household]);
     }
 
@@ -88,8 +98,8 @@ internal sealed record CottageRules(string Reference, Dictionary<string, Cottage
             h = (h ^ (h >> 27)) * 0x94d049bb133111ebUL;
             return h ^ (h >> 31);
         }
-        // The veranda studies are explicit visits until a design is chosen.
-        var settled = Homes.Keys.Where(id => string.IsNullOrEmpty(Homes[id].Veranda)).Order(StringComparer.Ordinal);
+        // The comparison houses are explicit visits, outside the seeded rural catalogue.
+        var settled = Homes.Keys.Where(id => !Homes[id].IsStudy).Order(StringComparer.Ordinal);
         return Plan(settled.MaxBy(Score) ?? Reference);
     }
 }

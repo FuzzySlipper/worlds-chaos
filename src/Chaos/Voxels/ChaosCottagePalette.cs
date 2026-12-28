@@ -41,6 +41,10 @@ internal static class ChaosCottageSlot
     internal const uint WindowBoxSoil = 33;
     internal const uint Weatherboard = 70, Ivory = 71, Louver = 72, DeepGreen = 73,
         Teak = 74, Deck = 75, Zinc = 76, Seam = 77, Sash = 78, Sand = 79;
+    internal const uint RedStock = 80, PurpleStock = 81, BuffStock = 82, ArchBrick = 83,
+        Freestone = 84, Bluestone = 85, RoofSlate = 86, RidgeSlate = 87, CastIron = 88,
+        Enamel = 89, GoodsDoor = 90, SkyGlass = 91, SmokedGlass = 92, ClockFace = 93,
+        OchreWash = 94, LamplitGlass = 95;
 }
 
 /// <summary>
@@ -279,6 +283,16 @@ internal sealed partial class ChaosCottagePalette : IDisposable
         Grime = (0x24261E, .66f),
         Grain = .09f,
         Relief = new(FlagstoneRelief, Border: 2, Wear: .22f),
+    };
+
+    // The fired colour changes in groups of bricks. Keep the faces quiet
+    // enough to read the punched openings from the other end of the street.
+    private static Look Stock(uint colour, uint burnt) => new(colour)
+    {
+        Relief = new(BrickRelief, 0, .04f),
+        Tones = (.04f, .13f, .09f), Patch = new(4, 2), Stretch = 25,
+        Lean = (0x725059, 0xF9C48A), Odd = (burnt, .055f, .6f),
+        Grime = (0x403034, .47f), Grain = .08f,
     };
 
     private static readonly IReadOnlyDictionary<uint, Look> Looks = new Dictionary<uint, Look>
@@ -601,6 +615,45 @@ internal sealed partial class ChaosCottagePalette : IDisposable
         {
             Emission = new(.12f, .045f, .01f), Tones = (.04f,.06f,.06f), Patch = new(6, 7)
         },
+        [ChaosCottageSlot.RedStock] = Stock(0x89493A, 0x734739),
+        [ChaosCottageSlot.PurpleStock] = Stock(0x6F3F38, 0x583537),
+        [ChaosCottageSlot.BuffStock] = Stock(0xA6815D, 0x957453),
+        [ChaosCottageSlot.ArchBrick] = Stock(0xB96442, 0x9C5038),
+        [ChaosCottageSlot.Freestone] = new(0xC9B595)
+        {
+            Tones = (.045f,.095f,.065f), Patch = new(10,4), Grime = (0x403731,.51f),
+            Relief = new(QuoinFrameRelief, 2, .08f),
+        },
+        [ChaosCottageSlot.Bluestone] = new(0x625F60)
+        {
+            Tones = (.055f,.13f,.1f), Patch = new(10,4), Grime = (0x23242B,.65f),
+            Relief = new(StoneCourseRelief, 0, .12f),
+        },
+        [ChaosCottageSlot.RoofSlate] = new(0x465364)
+        {
+            Tones = (.06f,.15f,.08f), Patch = new(5,3), Grime = (0x1C2132,.54f),
+            Relief = new(ShingleRelief, 0, .07f),
+        },
+        [ChaosCottageSlot.RidgeSlate] = new(0x2D3845) { Patch = new(7,2), Tones = (.07f,.1f,.06f) },
+        [ChaosCottageSlot.CastIron] = new(0x253033) { Roughness = .67f, Metalness = .25f, Tones = (.04f,.08f,.06f) },
+        [ChaosCottageSlot.Enamel] = new(0x3C5956) { Roughness = .64f, Metalness = .15f, Tones = (.05f,.08f,.08f) },
+        [ChaosCottageSlot.GoodsDoor] = new(0x475645)
+        {
+            Patch = new(3,18), Tones = (.06f,.12f,.07f), Grime = (0x221F20,.6f),
+            Relief = new(".#####\n.#####", 0, .07f),
+        },
+        [ChaosCottageSlot.SkyGlass] = new(0x77868D) { Roughness = .35f, Tones = (.035f,.08f,.05f), Patch = new(5,6) },
+        [ChaosCottageSlot.SmokedGlass] = new(0x3C4B53) { Roughness = .48f, Tones = (.04f,.12f,.06f), Patch = new(5,6) },
+        [ChaosCottageSlot.ClockFace] = new(0xC4A87B) { Tones = (.025f,.035f,.02f) },
+        [ChaosCottageSlot.OchreWash] = new(0xAF916E)
+        {
+            Tones = (.045f,.10f,.08f), Patch = new(12,6), Grime = (0x493934,.54f),
+            Lean = (0x786469,0xF3CB8C), Grain = .075f,
+        },
+        [ChaosCottageSlot.LamplitGlass] = new(0xBE8452)
+        {
+            Tones = (.025f,.14f,.03f), Patch = new(5,6), Emission = new(.31f,.155f,.055f),
+        },
         [ChaosCottageSlot.Firewood] = new(0xA6845C)
         {
             Roughness = 0.92f,
@@ -619,8 +672,13 @@ internal sealed partial class ChaosCottagePalette : IDisposable
     private enum Finish { Plain, Stone, Tile, Flagstone, Joinery }
 
     internal ChaosCottagePalette(IEngineContext engine, int originVx, int floorVy, int originVz, CottagePlan plan,
-        int? neighbourTurret = null)
+        CottageComparison? comparison = null)
     {
+        var neighbours = comparison?.Neighbours ?? [];
+        var tower = neighbours.FirstOrDefault(p => p.Home.Form.Turret);
+        int? neighbourTurret = tower == null ? null : tower.X + tower.Home.East;
+        bool includeVeranda = plan.HasVeranda || neighbours.Any(p => p.Home.HasVeranda);
+        bool includeUrban = plan.IsUrban || neighbours.Any(p => p.Home.IsUrban);
         RenderResource? plain = TryOpenCubeShader(engine);
         RenderResource? cottage = plain is null ? null : TryOpenCubeShader(engine, "COTTAGE");
         // Centres run through the middle of the column at dx = dz = 0.
@@ -632,7 +690,8 @@ internal sealed partial class ChaosCottagePalette : IDisposable
 
         foreach ((uint slot, Look look) in Looks)
         {
-            if (slot >= ChaosCottageSlot.Weatherboard && !plan.HasVeranda) continue;
+            if (slot >= ChaosCottageSlot.RedStock && !includeUrban) continue;
+            if (slot is >= ChaosCottageSlot.Weatherboard and < ChaosCottageSlot.RedStock && !includeVeranda) continue;
             MaterialRequest request = new MaterialRequest(
                 ChaosVoxelPalette.Opaque(look.BaseColor),
                 default,
@@ -649,12 +708,14 @@ internal sealed partial class ChaosCottagePalette : IDisposable
             {
                 ChaosCottageSlot.Stone or ChaosCottageSlot.StoneDark or ChaosCottageSlot.StoneQuoin
                     or ChaosCottageSlot.StoneMoss => Finish.Stone,
-                ChaosCottageSlot.Shingle or ChaosCottageSlot.ShingleDark or ChaosCottageSlot.ShingleMoss => Finish.Tile,
+                ChaosCottageSlot.Shingle or ChaosCottageSlot.ShingleDark or ChaosCottageSlot.ShingleMoss
+                    or ChaosCottageSlot.RoofSlate or ChaosCottageSlot.RidgeSlate => Finish.Tile,
                 ChaosCottageSlot.Flagstone or ChaosCottageSlot.SlateFlag => Finish.Flagstone,
                 ChaosCottageSlot.Timber or ChaosCottageSlot.TimberDark or ChaosCottageSlot.Planks
                     or ChaosCottageSlot.DoorWood or ChaosCottageSlot.ShutterGreen
                     or ChaosCottageSlot.Weatherboard or ChaosCottageSlot.Ivory or ChaosCottageSlot.Louver
-                    or ChaosCottageSlot.Teak or ChaosCottageSlot.DeepGreen or ChaosCottageSlot.Deck => Finish.Joinery,
+                    or ChaosCottageSlot.Teak or ChaosCottageSlot.DeepGreen or ChaosCottageSlot.Deck
+                    or ChaosCottageSlot.GoodsDoor => Finish.Joinery,
                 _ => Finish.Plain,
             };
             bool detailed = finish != Finish.Plain && cottage is not null;

@@ -73,6 +73,34 @@ public sealed class CottageRulesTests
     }
 
     [Fact]
+    public void Railway_cut_uses_the_authored_order_with_clear_gaps_and_four_distinct_profiles()
+    {
+        var rules = Rules();
+        var styles = BuildingStyles.Read(Path.Combine(ChaosBuildingLibrary.Default.RootDirectory, BuildingStyles.FileName));
+        var cut = CottageComparison.Frontage(styles, rules, "railway_cut", out var active);
+        Assert.NotNull(cut);
+        Assert.NotNull(active);
+        var row = cut.Neighbours.Append(new CottageNeighbour(active, 0)).OrderByDescending(p => p.X).ToArray();
+        Assert.Equal(styles.Blocks["railway_cut"].Frontage, row.Select(p => "home/" + p.Home.Id));
+        var profiles = new HashSet<int>();
+        int last = int.MaxValue;
+        foreach (var house in row)
+        {
+            var proof = ChaosCottage.Prove(house.Home);
+            int left = house.X - proof.ZeroX;
+            Assert.True(left + proof.Model.SizeX < last);
+            last = left;
+            Assert.True(house.Home.IsUrban);
+            Assert.Empty(proof.Problems);
+            Assert.Equal("north", proof.Model.Meta.Front);
+            Assert.Equal(-11, proof.Model.Meta.Doors.Single().X - proof.ZeroX);
+            profiles.Add(proof.Model.SizeY);
+        }
+        Assert.Equal(4, profiles.Count);
+        Assert.Null(CottageComparison.Frontage(styles, rules, "mill_lane", out _));
+    }
+
+    [Fact]
     public void Veranda_studies_share_the_entry_but_keep_their_profile_and_open_galleries()
     {
         var rules = Rules();
@@ -126,7 +154,7 @@ public sealed class CottageRulesTests
         var reordered = rules with { Homes = rules.Homes.Reverse().ToDictionary() };
         string[] samples = [.. Enumerable.Range(0, 80).Select(i => rules.Pick(91, i).Id)];
         Assert.Equal(samples, Enumerable.Range(0, 80).Select(i => reordered.Pick(91, i).Id));
-        Assert.Equal(rules.Homes.Keys.Where(id => !rules.Plan(id).HasVeranda).Order(), samples.Distinct().Order());
+        Assert.Equal(rules.Homes.Keys.Where(id => !rules.Homes[id].IsStudy).Order(), samples.Distinct().Order());
         var first = rules.Plan("mapmaker");
         var second = rules.Plan("fieldoffice");
         Assert.Same(first.Household, second.Household);

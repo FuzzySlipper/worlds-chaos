@@ -625,9 +625,34 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (!rules.Homes.ContainsKey(id) || !rules.Plan(id).HasVeranda)
             return "Studies: " + string.Join(", ", rules.Homes.Keys.Where(key => rules.Plan(key).HasVeranda));
         LeaveParty();
-        country!.PreviewCottage(rules.Plan(id), rules.Plan(rules.Reference));
+        country!.PreviewCottage(rules.Plan(id), CottageComparison.Pair(rules.Plan(rules.Reference)));
         GoTo("cottage");
         return $"comparison={rules.Reference}/{id} {InspectCottage()}";
+    }
+
+    [DebugCommand("chaos.row", Description = "Compare an urban house with the cottage and gallery, or view a utilitarian block such as railway_cut.")]
+    public string CompareQuayHouse(string id)
+    {
+        var rules = CottageRules.Load(ChaosBuildingLibrary.Default.RootDirectory);
+        CottagePlan? study;
+        CottageComparison? comparison;
+        if (rules.Homes.ContainsKey(id) && rules.Plan(id).IsUrban)
+        {
+            if (!rules.Homes.ContainsKey("gallery")) return "The double gallery is missing from this catalogue.";
+            study = rules.Plan(id);
+            comparison = CottageComparison.Row(rules.Plan(rules.Reference), rules.Plan("gallery"));
+        }
+        else
+        {
+            var styles = BuildingStyles.Read(Path.Combine(ChaosBuildingLibrary.Default.RootDirectory, BuildingStyles.FileName));
+            comparison = CottageComparison.Frontage(styles, rules, id, out study);
+            if (comparison == null || study == null)
+                return "Use a utilitarian block ID or one of " + string.Join(", ", rules.Homes.Keys.Where(k => rules.Plan(k).IsUrban));
+        }
+        LeaveParty();
+        country!.PreviewCottage(study, comparison);
+        GoTo("cottage");
+        return $"row={id} entrance={study.Id} houses={comparison.Neighbours.Length+1} {InspectCottage()}";
     }
 
     [DebugCommand("chaos.home", Description = "Try a furnished cottage at the clearing. Use list, seeded or a home id.")]

@@ -15,7 +15,13 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
     internal const float Click = 1.24f;
     internal const float Released = 1.57f;
     internal const float Regrip = 2.52f;
-    internal int ObstacleCount => country.Cottage.Plan.HasVeranda ? 25 : country.Cottage.Plan.Form.Turret ? 19 : 17;
+    internal int ObstacleCount => country.Cottage.Plan switch
+    {
+        { HasVeranda: true } => 25,
+        { IsUrban: true } plan => 19 + country.Cottage.StreetSteps + (plan.Form.Urban == "warehouse" ? 1 : 0),
+        { Form.Turret: true } => 19,
+        _ => 17
+    };
     private const float ShutAt = 4.8f;
     private const float End = 6.1f;
     private float spring;
@@ -162,6 +168,19 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
             boxes[22] = Furniture(32, new(left,3,front+7), new(left+7,36,back));
             boxes[23] = Furniture(33, new(right-7,3,front+7), new(right,36,back));
             boxes[24] = Furniture(34, new(-81,3,-57), new(-57,21,-47));
+            return;
+        }
+        if (plan.IsUrban)
+        {
+            boxes[17] = Furniture(27, new(-19,3,-60), new(-17,19,-42));
+            boxes[18] = Furniture(28, new(15,3,-60), new(17,19,-42));
+            for (int i=0; i<country.Cottage.StreetSteps; i++)
+            {
+                var (top, back) = ChaosCottage.StreetTread(i);
+                boxes[19+i] = Furniture((ulong)(40+i), new(-15,top-12,back-4), new(12,top,back));
+            }
+            if (plan.Form.Urban == "warehouse")
+                boxes[^1] = Furniture(29, new(21+plan.East,-25,-63), new(55+plan.East,25,-42));
             return;
         }
         // The round tower occupies the front corner.

@@ -181,6 +181,59 @@ chaos.gun true
 chaos.home seeded
 ```
 
+## Compare the utilitarian houses
+
+Under **European utilitarian** in [Cottage rules](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=cottages),
+choose a house type. The [four designs](environment-art.md#railway-cut)
+use the existing 6.25 cm grid with relief on the brickwork, ashlar, boards
+and slate. The arches, window bars, ironwork and changing roof shapes have
+real depth in the [builder](../src/Chaos/Voxels/ChaosQuayHouses.cs).
+
+| ID | Exterior | Household |
+| --- | --- | --- |
+| `lodgings` | Railway lodgings | Clerk |
+| `warehouse` | Canal warehouse | Archivist |
+| `station` | Station house | Clerk |
+| `works` | Northlight works | Clerk |
+
+- `chaos.row warehouse` places the selected study between the mapmaker’s
+  cottage and the double gallery. Substitute any of the four IDs.
+- `chaos.home warehouse` shows the house alone. As with the verandas, these
+  studies stay outside the six seeded rural choices.
+- `chaos.row railway_cut` loads the ordered frontage from
+  [Town blocks](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=blocks).
+  This works with a saved row made entirely of utilitarian houses. The
+  [comparison](../src/Chaos/Voxels/CottageComparison.cs) uses the Worlds
+  plot centres across the block, turns the row toward the camera, aligns
+  the thresholds and continues each stair down to the ground. Keep the
+  strip within the clearing. There is no generated street surface or
+  adjoining town in this view.
+
+One door is live. In a mixed comparison it belongs to the middle house.
+On a saved frontage it belongs to the house nearest the centre, currently
+the warehouse. The console reports its ID. Use **L**, **E** and **W** to
+walk into the furnished ground floor. The neighbours, upper storeys,
+clock, hoist and valve are scenery.
+
+Use seed 7 and repeat the first two views after each change of house.
+
+```text
+chaos.gun false
+chaos.weather fine
+chaos.sun 66 37
+chaos.row warehouse
+chaos.view -1921.1 60.35 3.95 180 2.4
+chaos.view -1915.5 67.95 4.05 -160 2.5
+chaos.row railway_cut
+chaos.view -1920 59.6 4.45 180 2
+chaos.view -1912.55 67.5 2.34 -151 5
+chaos.weather rain
+chaos.weather fine
+chaos.sun 0 -1
+chaos.gun true
+chaos.home seeded
+```
+
 ## Structural checks and cost
 
 [BuildingCheck](../authoring/tools/buildings/BuildingCheck/Program.cs) compiles

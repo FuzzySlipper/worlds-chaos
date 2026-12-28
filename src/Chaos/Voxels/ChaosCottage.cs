@@ -62,13 +62,10 @@ internal sealed partial class ChaosCottage : IDisposable
     private readonly int chunkCount;
     private bool disposed;
 
-    // In a comparison the furnished study is on the right and the mapmaker's
-    // shell is 13 m to its east. The primary door stays on the latch grid.
-    private const int NeighbourX = 13 * PerMetre;
-    private readonly CottagePlan? neighbour;
+    private readonly CottageComparison? comparison;
 
     internal ChaosCottage(IEngineContext engine, ChaosLand land, long initialOriginX, long initialOriginZ,
-        CottagePlan? plan = null, CottagePlan? neighbour = null)
+        CottagePlan? plan = null, CottageComparison? comparison = null)
     {
         this.engine = engine;
         this.land = land;
@@ -76,8 +73,8 @@ internal sealed partial class ChaosCottage : IDisposable
 
         long started = Stopwatch.GetTimestamp();
         (double cx, double cy, double cz) = FindWildernessClearing(land);
-        this.neighbour = neighbour;
-        WorldX = neighbour == null ? cx : cx - NeighbourX * VoxelSize / 2;
+        this.comparison = comparison;
+        WorldX = cx - (comparison?.CentreOffset ?? 0);
         FloorY = cy;
         WorldZ = cz;
         originVx = (int)Math.Round(WorldX * PerMetre);
@@ -85,12 +82,11 @@ internal sealed partial class ChaosCottage : IDisposable
         originVz = (int)Math.Round(cz * PerMetre);
 
         // Approach along the garden path looking south (+Z, yaw 180).
-        double approach = neighbour == null ? 14.5 : 21.5;
+        double approach = comparison?.Approach ?? 14.5;
         Site = new ChaosSite("cottage", Plan.Form.Name, ChaosSiteKind.Outpost, 0, cx - 0.5, cz - approach, land.HeightAt(cx - 0.5, cz - approach), 1.0);
-        ApproachYawDegrees = neighbour == null ? 178f : 180f;
+        ApproachYawDegrees = comparison == null ? 178f : 180f;
 
-        palette = Keep(new ChaosCottagePalette(engine, originVx, floorVy, originVz, Plan,
-            neighbour?.Form.Turret == true ? NeighbourX + neighbour.East : null));
+        palette = Keep(new ChaosCottagePalette(engine, originVx, floorVy, originVz, Plan, comparison));
         session = Keep(engine.Spatial.CreateSession(new SpatialSessionConfig(VoxelSize, ChunkEdge, VoxelSurfaceMode.GreedyCubes)));
         engine.Voxel.ConfigureVertexOcclusion(new VoxelVertexOcclusionRequest(session, ChaosCottagePalette.CornerShade));
         presentation = Keep(engine.VoxelScenePresentation.ProjectScene(new(session, palette.Bindings)));
@@ -143,8 +139,9 @@ internal sealed partial class ChaosCottage : IDisposable
     /// <summary>Returns true if a candidate forest tree at world (wx, wz) should be skipped to preserve the cottage clearing and path sightline.</summary>
     internal bool ExcludesTree(double wx, double wz)
     {
-        double dx = wx - WorldX - (neighbour == null ? 0 : NeighbourX * VoxelSize / 2);
+        double dx = wx - WorldX - (comparison?.CentreOffset ?? 0);
         double dz = wz - WorldZ;
+        if (comparison?.Neighbours.Length > 1 && dz is > -20 and < 8 && Math.Abs(dx) < 19) return true;
         if (dx * dx + dz * dz < TreeClearRadiusMetres * TreeClearRadiusMetres) return true;
         // Keep the front meadow approach path open for an unobstructed establishing view of the cottage.
         if (dz < -6.0 && dz > -24.0 && Math.Abs(dx) < 7.5) return true;
@@ -220,7 +217,7 @@ internal sealed partial class ChaosCottage : IDisposable
 
         foreach (PointLightSpec spec in specs)
         {
-            if ((spec.Id == 5202 && Plan.HasVeranda)
+            if ((spec.Id == 5202 && Plan.Form.IsStudy)
                 || (spec.Id == 5203 && !Plan.Form.Turret) || (spec.Id == 5204 && !Plan.Form.Dormer)
                 || (spec.Id == 5201 && !Plan.Form.Porch)) continue;
             Light handle = Keep(engine.Graphics.CreateLight(BuildPointLight(spec, originX, originZ)));
@@ -246,14 +243,22 @@ internal sealed partial class ChaosCottage : IDisposable
     private void BuildScatterExclusions()
     {
         // Main cottage + porch + chimney + woodpile footprint.
-        AddExclusionBox(-6.0f, -3.0f, -4.4f, 6.4f + Plan.East * VoxelSize, 8.0f, 3.6f + Plan.Rear * VoxelSize);
-        // Round stone turret.
-        if (neighbour != null)
-            AddExclusionBox(8.8f,-3,-4.3f,18.1f,8,3.4f);
+        if (Plan.IsUrban)
+            AddExclusionBox(-3.7f, -3, -2.95f, 3.65f + Plan.East * VoxelSize, 10, 2.84f + Plan.Rear * VoxelSize);
+        else
+            AddExclusionBox(-6.0f, -3.0f, -4.4f, 6.4f + Plan.East * VoxelSize, 8.0f, 3.6f + Plan.Rear * VoxelSize);
+        foreach (var next in comparison?.Neighbours ?? [])
+        {
+            float dx = next.X * VoxelSize;
+            if (next.Home.HasVeranda) AddExclusionBox(dx - 5.65f, -3, -5.1f, dx + 5.6f, 10, 4.2f);
+            else if (next.Home.IsUrban)
+                AddExclusionBox(dx-3.7f,-3,-2.95f,dx+3.65f+next.Home.East*VoxelSize,10,2.84f+next.Home.Rear*VoxelSize);
+            else AddExclusionBox(dx - 4.2f, -3, -4.3f, dx + 5.1f, 8, 3.4f);
+        }
         if (Plan.Form.Turret) AddExclusionBox(1.8f, -3.0f, -4.6f, 5.8f + Plan.East * VoxelSize, 8.0f, -0.4f);
         if (Plan.HasVeranda)
             AddExclusionBox(-5.65f, -3, -5.05f, 5.6f + Plan.East * VoxelSize, 8, 3.1f + Plan.Rear * VoxelSize);
-        else
+        else if (!Plan.IsUrban)
         {
             // Wishing well curb and kitchen garden.
             AddExclusionBox(-6.0f, -3.0f, -7.4f, -3.5f, 4.0f, -5.0f);
@@ -299,6 +304,7 @@ internal sealed partial class ChaosCottage : IDisposable
     private static uint[] BuildHouse(CubeCanvas c)
     {
         var plan = c.Plan;
+        if (plan.IsUrban) return BuildQuayHouse(c);
         if (plan.HasVeranda) return BuildVerandaHouse(c);
         const int x0 = -56, z0 = -42;
         int x1 = TurretX + plan.East, z1 = plan.BackWall;
@@ -357,13 +363,26 @@ internal sealed partial class ChaosCottage : IDisposable
 
         // 10. Living wilderness yard: winding flagstones, roofed stone well, fenced kitchen garden, firewood shelter, barrel, bench & climbing ivy!
         BuildFlagstonePath(c);
-        if (neighbour != null)
+        if (Plan.IsUrban) StreetSteps = ExtendSteps(c);
+        foreach (var next in comparison?.Neighbours ?? []) Neighbour(next.Home, next.X);
+        if (!Plan.Form.IsStudy)
         {
-            var other = new CubeCanvas(originVx + NeighbourX, floorVy, originVz, neighbour,
-                (x,z) => GroundLocalY(x + NeighbourX, z)) { Chunks = c.Chunks };
+            BuildWishingWell(c, WellX, WellZ);
+            BuildKitchenGardenAndFence(c, xStart: 28, xEnd: 108, zNear: -80, zFar: -156);
+            BuildFirewoodAndBarrel(c, wallX: -56, wallZ: -42);
+            BuildGardenBench(c, cx: -42, cz: -96);
+            if (Plan.Ivy) BuildClimbingIvy(c);
+        }
+        BuildRoomDetails();
+        RegisterDetails();
+
+        void Neighbour(CottagePlan neighbour, int dx)
+        {
+            var other = new CubeCanvas(originVx + dx, floorVy, originVz, neighbour,
+                (x,z) => GroundLocalY(x + dx, z)) { Chunks = c.Chunks };
             uint[] leaf = BuildHouse(other);
-            // This second house is a facade study. Bake its closed leaf into
-            // the comparison rather than publishing a second moving door.
+            // Only the visited house has a live latch. The neighbouring
+            // facades include their closed leaves on the same cube grid.
             for (int z = 0; z < DoorDepth; z++)
             for (int y = 0; y < DoorHeight; y++)
             for (int x = 0; x < DoorWidth; x++)
@@ -372,21 +391,9 @@ internal sealed partial class ChaosCottage : IDisposable
                 if (slot != 0) other.Set(x-11, y+3, z-40, slot);
             }
             BuildFlagstonePath(other);
-            if (neighbour.Ivy) BuildClimbingIvy(other, NeighbourX);
+            if (neighbour.IsUrban) ExtendSteps(other);
+            if (neighbour.Ivy) BuildClimbingIvy(other, dx);
         }
-        if (Plan.HasVeranda)
-        {
-            BuildRoomDetails();
-            RegisterDetails();
-            return;
-        }
-        BuildWishingWell(c, WellX, WellZ);
-        BuildKitchenGardenAndFence(c, xStart: 28, xEnd: 108, zNear: -80, zFar: -156);
-        BuildFirewoodAndBarrel(c, wallX: -56, wallZ: -42);
-        BuildGardenBench(c, cx: -42, cz: -96);
-        if (Plan.Ivy) BuildClimbingIvy(c);
-        BuildRoomDetails();
-        RegisterDetails();
     }
 
     private static void BuildFoundationAndGroundWalls(CubeCanvas c, int x0, int x1, int z0, int z1, int thick, int topY)

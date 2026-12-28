@@ -24,12 +24,13 @@
       "skyline": "Tight brick frontages, tall stacks and a stepped warehouse end. Keep the vertical rhythm deliberate.",
       "inside": "Fitted storage and serviceable timber. Reserve small colour accents for ledgers, bindings and working brass.",
       "palette": "rich_quarter",
-      "buildings": ["model/townhouse_0625/tall", "model/townhouse_0625/narrow", "model/townhouse_0625/wide_merchant", "model/redgate_granary"],
+      "buildings": ["home/station", "home/lodgings", "home/warehouse", "home/works", "model/townhouse_0625/tall", "model/townhouse_0625/narrow", "model/townhouse_0625/wide_merchant", "model/redgate_granary"],
       "interiors": ["household/clerk", "household/archivist", "room/redgate_granary/grain_hall"],
-      "blocks": ["warehouse_quay"]
+      "blocks": ["railway_cut", "warehouse_quay"]
     }
   },
   "blocks": {
+    "railway_cut": { "name": "Railway Cut", "frontage": ["home/station", "home/lodgings", "home/warehouse", "home/works"] },
     "river_pair": { "name": "River & cottage", "frontage": ["home/mapmaker", "home/bungalow"] },
     "gallery_pair": { "name": "Gallery & cottage", "frontage": ["home/mapmaker", "home/gallery"] },
     "customs_pair": { "name": "Customs & cottage", "frontage": ["home/mapmaker", "home/portico"] },
