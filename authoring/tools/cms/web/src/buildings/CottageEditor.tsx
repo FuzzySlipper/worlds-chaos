@@ -5,6 +5,7 @@ import type { BuildingMetrics, BuildingProblem, ChaosEditableMeta, StructureBox 
 
 interface Form {
   name: string;
+  veranda?: string;
   eastBays: number;
   rearBays: number;
   turret: boolean;
@@ -155,7 +156,7 @@ export function CottageEditor({active, api, locked, atlas, onMembership, onSaved
         {Object.entries(rules.homes).map(([key, h]) => (
           <button type="button" key={key} class="cr-item" aria-pressed={key===id} onClick={()=>setId(key)}>
             <strong>{h.name}</strong>
-            <span>{rules.households[h.household].trade}{rules.reference===key ? ' · reference' : ''}</span>
+            <span>{rules.households[h.household].trade}{rules.reference===key ? ' · reference' : h.veranda ? ' · study' : ''}</span>
           </button>
         ))}
       </div>
@@ -169,6 +170,7 @@ export function CottageEditor({active, api, locked, atlas, onMembership, onSaved
       <div class="cb-card">
         <h4>In the game</h4>
         <code>chaos.home {id}</code>
+        {home.veranda && <code>chaos.pair {id}</code>}
         <small>Save first. Press L, then E, to open the door. Walk inside with W.</small>
       </div>
     </aside>
@@ -209,6 +211,14 @@ export function CottageEditor({active, api, locked, atlas, onMembership, onSaved
       <fieldset disabled={saving} class="cb-card">
         <h4>Architecture</h4>
         <label>Name<input class="cb-input" value={home.name} onInput={e=>form({name:e.currentTarget.value})}/></label>
+        <label>House type<select class="cb-select" value={home.veranda ?? ''}
+          onChange={e=>form(e.currentTarget.value ? {veranda:e.currentTarget.value, porch:true, turret:false, dormer:false} : {veranda:undefined})}>
+          <option value="">European cottage</option>
+          <option value="bungalow">River bungalow</option>
+          <option value="gallery">Double gallery</option>
+          <option value="portico">Customs residence</option>
+        </select></label>
+        {home.veranda && <small>Study only · compare with <code>chaos.pair {id}</code></small>}
         <div class="cb-grid-2">
           {(['eastBays','rearBays'] as const).map(k=><label key={k}>{k==='eastBays'?'East':'Rear'} bays
             <select class="cb-select" value={home[k]} onChange={e=>form({[k]:Number(e.currentTarget.value)})}>
@@ -216,11 +226,11 @@ export function CottageEditor({active, api, locked, atlas, onMembership, onSaved
             </select></label>)}
         </div>
         <div class="cb-grid-2 cr-elements">
-          {(Object.keys(elements) as (keyof typeof elements)[]).map(k=><label key={k}>
-            <input type="checkbox" checked={home[k]} onChange={e=>form({[k]:e.currentTarget.checked})}/> {elements[k]}
+          {(Object.keys(elements) as (keyof typeof elements)[]).filter(k=>!home.veranda || k==='shutters' || k==='flowerBox').map(k=><label key={k}>
+            <input type="checkbox" checked={home[k]} onChange={e=>form({[k]:e.currentTarget.checked})}/> {home.veranda && k==='flowerBox' ? 'Flower pots' : elements[k]}
           </label>)}
         </div>
-        <label>Upkeep<select class="cb-select" value={home.upkeep} onChange={e=>form({upkeep:e.currentTarget.value})}>{options(['kept','lived-in','overgrown'])}</select></label>
+        {(!home.veranda || home.veranda==='gallery') && <label>Upkeep<select class="cb-select" value={home.upkeep} onChange={e=>form({upkeep:e.currentTarget.value})}>{options(['kept','lived-in','overgrown'])}</select></label>}
       </fieldset>
       <fieldset class="cb-card" disabled={saving}>
         <h4>Household</h4>

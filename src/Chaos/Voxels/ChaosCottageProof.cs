@@ -120,16 +120,16 @@ internal sealed partial class ChaosCottage
     {
         StoneQuoin or ChimneyCap => "quoin",
         Stone or StoneDark or StoneMoss or ChaosRoomSlot.Fieldstone => "wall",
-        Plaster or PlasterWarm or ChaosRoomSlot.Lime => "wall_upper",
-        Shingle or ShingleDark or ShingleMoss => "roof",
+        Plaster or PlasterWarm or Weatherboard or Sand or ChaosRoomSlot.Lime => "wall_upper",
+        Shingle or ShingleDark or ShingleMoss or Zinc or Seam => "roof",
         Timber or TimberDark or ChaosRoomSlot.Joist => "beam",
-        DoorWood => "door",
-        WindowGlow or LanternGlow or UpperGlass => "window_glass",
+        DoorWood or Teak => "door",
+        WindowGlow or LanternGlow or UpperGlass or Sash => "window_glass",
         WindowLead => "window_frame",
-        ShutterGreen => "shutter",
+        ShutterGreen or Louver or DeepGreen => "shutter",
         ChimneyBrick or ChaosRoomSlot.Brick or ChaosRoomSlot.Soot => "chimney",
-        Flagstone or SlateFlag or ChaosRoomSlot.Floor or ChaosRoomSlot.Slate => "floor",
-        Iron or ChaosRoomSlot.Frame or ChaosRoomSlot.Brass => "trim",
+        Flagstone or SlateFlag or Deck or ChaosRoomSlot.Floor or ChaosRoomSlot.Slate => "floor",
+        Iron or Ivory or ChaosRoomSlot.Frame or ChaosRoomSlot.Brass => "trim",
         _ => "crate",
     };
 }

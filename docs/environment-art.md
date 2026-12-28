@@ -115,6 +115,52 @@ the rural tower loses its point at 2 m. The paired low wings on Survey Row
 and the tight spacing on Warehouse Quay still read. Try changing a whole
 roof span or leaving a courtyard open before adding another small ornament.
 
+## Three veranda houses
+
+The mapmaker’s cottage is the friendly rural reference. For a different
+family on the same road, take the shelter out to the edge of the house.
+Leave air between the posts and daylight through the railings. A pale
+cornice should run the length of the building above a band of cool shade.
+Look for the dark shutters behind that band. Keep the lamp small enough
+to see the front door in daylight.
+
+These are exploratory designs for the colonial set. All three use the
+same surveyor's room. Each comparison puts the two buildings 13 m apart
+in the running game with the same sun direction and camera.
+
+| Study | Beside the mapmaker’s cottage | From the path |
+| --- | --- | --- |
+| **River bungalow** · long zinc hip, crossed green rails and a low line against the trees. Try this for a quieter house out of town. | [![The low blue roof beside the tower](art/veranda/bungalow-row.webp)](art/veranda/bungalow-row.webp) | [![The porch turns both front corners](art/veranda/bungalow-house.webp)](art/veranda/bungalow-house.webp) |
+| **Double gallery** · two open bands of shade, red tiles and a pair of flower boxes. Try this silhouette where the street should identify the town. | [![Red roofs shared by the two houses, with a very different shape below each](art/veranda/gallery-row.webp)](art/veranda/gallery-row.webp) | [![Two levels of square posts and railings over a slatted skirt](art/veranda/gallery-full.webp)](art/veranda/gallery-full.webp) |
+| **Customs residence** · a projecting pediment, heavy piers and a fan vent. Try this for a house with a public duty. | [![Ochre and ivory portico beside the timber gable](art/veranda/portico-row.webp)](art/veranda/portico-row.webp) | [![The shadow under the pediment marks the entry](art/veranda/portico-house.webp)](art/veranda/portico-house.webp) |
+
+### What the surface relief buys
+
+| Relief off | Relief on |
+| --- | --- |
+| [![The porch with flat shutter panels and floor](art/veranda/detail-off.webp)](art/veranda/detail-off.webp) | [![Louvres, edge cuts and seams appear at the same viewing position](art/veranda/detail-on.webp)](art/veranda/detail-on.webp) |
+
+Both bungalow frames have 528,087 solid cells in 128 live chunks, including
+the footings and path. The [building palette](../src/Chaos/Voxels/ChaosCottagePalette.cs)
+registers `CubeReliefRequest` with `IGraphicsService.SetCubeRelief` before
+the scene takes its materials. In a picture, a dot cuts half a cube and a
+hash stays proud. Preserve the border of the patch and repeat its middle.
+On our 6.25 cm structure the cuts are 3.125 cm deep. This costs extra
+render geometry close up. The collision, damage and saved grid still work
+on whole cubes.
+
+The [Tales of Rust surface set](https://github.com/FuzzySlipper/tales-rust/blob/6972313/modules/rust-art/relief.json#L1914)
+names patterns for materials. Its [renderer](https://github.com/FuzzySlipper/rusty-tales/blob/5e47273f/src/RustyTales.Game/Presentation/Scene/VoxelSurfaceMaterials.cs#L190-L193)
+registers the same Engine requests. Chaos keeps its patterns with the
+materials in C#. Use this for louvres, weatherboard courses and dressed
+wood. Keep structural gaps, brackets, roof edges and anything you can walk
+through in the [solid model](../src/Chaos/Voxels/ChaosVeranda.cs). Small
+round objects like the candle and bottle use separate 1.5625 cm cube meshes.
+Use the game for this comparison. Studio's box preview shows the structural
+shapes without the close surface cuts.
+
+[Reproduce the veranda studies](building-editor.md#compare-the-verandas).
+
 ## From the gate to the doorstep
 
 | Earlier cottage | Material study |

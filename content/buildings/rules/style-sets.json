@@ -15,9 +15,9 @@
       "skyline": "Long, low rooflines and a measured pace of openings. Try deep covered galleries against pale plaster.",
       "inside": "Keep the window bays airy. Look for dark joinery, linen, survey tables and sun-faded maps.",
       "palette": "redgate",
-      "buildings": ["model/townhouse_0625/cottage_one", "home/fieldoffice", "model/townhouse_0625/standard"],
+      "buildings": ["home/bungalow", "home/gallery", "home/portico", "model/townhouse_0625/cottage_one", "home/fieldoffice", "model/townhouse_0625/standard"],
       "interiors": ["household/surveyor", "room/townhouse_0625/parlour"],
-      "blocks": ["survey_row"]
+      "blocks": ["survey_row", "river_pair", "gallery_pair", "customs_pair"]
     },
     "utilitarian": {
       "name": "European utilitarian",
@@ -30,6 +30,9 @@
     }
   },
   "blocks": {
+    "river_pair": { "name": "River & cottage", "frontage": ["home/mapmaker", "home/bungalow"] },
+    "gallery_pair": { "name": "Gallery & cottage", "frontage": ["home/mapmaker", "home/gallery"] },
+    "customs_pair": { "name": "Customs & cottage", "frontage": ["home/mapmaker", "home/portico"] },
     "mill_lane": {
       "name": "Mill Lane",
       "frontage": ["home/mapmaker", "home/kiln", "home/stillroom"]

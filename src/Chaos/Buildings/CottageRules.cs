@@ -10,7 +10,8 @@ internal sealed record CottageHousehold(string Trade, string Means, string Texti
 }
 
 internal sealed record CottageForm(string Name, int EastBays, int RearBays, bool Turret,
-    bool Dormer, bool Porch, bool Shutters, bool FlowerBox, string Upkeep, string Household);
+    bool Dormer, bool Porch, bool Shutters, bool FlowerBox, string Upkeep, string Household,
+    string? Veranda = null);
 
 // Work from the door and chimney corner. A bay adds half a metre. The
 // room, its colliders, the fittings and their light all use these offsets.
@@ -26,7 +27,8 @@ internal sealed record CottagePlan(string Id, CottageForm Form, CottageHousehold
     public Vector3 Tower => new(East, 0, 0);
     public int EastWindow => 18 + East;
     public int BackWall => 42 + Rear;
-    public bool Ivy => Form.Upkeep != "kept";
+    public bool HasVeranda => !string.IsNullOrEmpty(Form.Veranda);
+    public bool Ivy => !HasVeranda && Form.Upkeep != "kept";
     public float Weathering => Form.Upkeep switch { "kept" => .18f, "overgrown" => 1.85f, _ => 1f };
 }
 
@@ -61,6 +63,8 @@ internal sealed record CottageRules(string Reference, Dictionary<string, Cottage
                 throw new InvalidDataException($"Home '{id}' supports 0–3 extra bays per side.");
             if (home.Upkeep is not ("kept" or "lived-in" or "overgrown"))
                 throw new InvalidDataException($"Unknown upkeep for '{id}'.");
+            if (home.Veranda is not (null or "" or "bungalow" or "gallery" or "portico"))
+                throw new InvalidDataException($"Unknown veranda design on '{id}'.");
         }
         return rules;
     }
@@ -84,6 +88,8 @@ internal sealed record CottageRules(string Reference, Dictionary<string, Cottage
             h = (h ^ (h >> 27)) * 0x94d049bb133111ebUL;
             return h ^ (h >> 31);
         }
-        return Plan(Homes.Keys.Order(StringComparer.Ordinal).MaxBy(Score)!);
+        // The veranda studies are explicit visits until a design is chosen.
+        var settled = Homes.Keys.Where(id => string.IsNullOrEmpty(Homes[id].Veranda)).Order(StringComparer.Ordinal);
+        return Plan(settled.MaxBy(Score) ?? Reference);
     }
 }

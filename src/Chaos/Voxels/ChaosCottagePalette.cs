@@ -39,6 +39,8 @@ internal static class ChaosCottageSlot
     internal const uint UpperGlass = 31;
     internal const uint SlateFlag = 32;
     internal const uint WindowBoxSoil = 33;
+    internal const uint Weatherboard = 70, Ivory = 71, Louver = 72, DeepGreen = 73,
+        Teak = 74, Deck = 75, Zinc = 76, Seam = 77, Sash = 78, Sand = 79;
 }
 
 /// <summary>
@@ -551,6 +553,54 @@ internal sealed partial class ChaosCottagePalette : IDisposable
             Lean = (0x983C16, 0xF4A848),
             Grime = (0x421E08, 0.52f),
         },
+        // One shadow course every 15.6 cm. These are surface cuts in a
+        // continuous wall. Reserve real gaps for the gallery and its rails.
+        [ChaosCottageSlot.Weatherboard] = new(0xB69F7C)
+        {
+            Relief = new("########\n########\n########\n########\n........", 0, .03f),
+            Tones = (.05f, .07f, .06f), Patch = new(18, 3), Grime = (0x53423A,.41f),
+        },
+        [ChaosCottageSlot.Sand] = new(0xBF8051)
+        {
+            Relief = new(InsetPlasterRelief, 4, .08f),
+            Tones = (.06f, .1f, .09f), Patch = new(9, 8), Grime = (0x5D3727,.45f),
+        },
+        [ChaosCottageSlot.Ivory] = new(0xD0C3A4)
+        {
+            Relief = new("########\n########\n##....##\n##....##\n##....##\n##....##\n########\n########", 2, .03f),
+            Tones = (.05f,.07f,.07f), Patch = new(4, 18), Grime = (0x533E35, .4f),
+        },
+        [ChaosCottageSlot.Louver] = new(0x315B55)
+        {
+            Relief = new("############\n############\n##........##\n############\n############\n##........##\n############\n############", 2, .06f),
+            Patch = new(7, 2), Tones = (.075f,.12f,.08f), Grime = (0x1B242A, .65f),
+        },
+        [ChaosCottageSlot.DeepGreen] = new(0x213E3D)
+        {
+            Patch = new(5, 18), Tones = (.08f,.14f,.08f), Grime = (0x161826,.6f),
+        },
+        [ChaosCottageSlot.Teak] = new(0x70422D)
+        {
+            Relief = new(DoorPanelRelief, 4, .08f),
+            Patch = new(3,16), Tones = (.08f,.10f,.11f), Grime = (0x342025,.6f),
+        },
+        [ChaosCottageSlot.Deck] = new(0x805540)
+        {
+            Relief = new(PlanksRelief, 0, .07f),
+            Patch = new(4, 24), Tones = (.08f,.11f,.09f), Grime = (0x362423,.5f),
+        },
+        [ChaosCottageSlot.Zinc] = new(0x53666C)
+        {
+            Patch = new(7, 16), Tones = (.05f,.11f,.07f), Grime = (0x202732,.44f), Metalness = .09f,
+        },
+        [ChaosCottageSlot.Seam] = new(0x354852)
+        {
+            Patch = new(6, 12), Tones = (.06f,.09f,.08f), Grime = (0x202832,.46f),
+        },
+        [ChaosCottageSlot.Sash] = new(0x684C38)
+        {
+            Emission = new(.12f, .045f, .01f), Tones = (.04f,.06f,.06f), Patch = new(6, 7)
+        },
         [ChaosCottageSlot.Firewood] = new(0xA6845C)
         {
             Roughness = 0.92f,
@@ -568,19 +618,21 @@ internal sealed partial class ChaosCottagePalette : IDisposable
     // Matches the finish numbers in the COTTAGE variant of cubes.wgsl.
     private enum Finish { Plain, Stone, Tile, Flagstone, Joinery }
 
-    internal ChaosCottagePalette(IEngineContext engine, int originVx, int floorVy, int originVz, CottagePlan plan)
+    internal ChaosCottagePalette(IEngineContext engine, int originVx, int floorVy, int originVz, CottagePlan plan,
+        int? neighbourTurret = null)
     {
         RenderResource? plain = TryOpenCubeShader(engine);
         RenderResource? cottage = plain is null ? null : TryOpenCubeShader(engine, "COTTAGE");
         // Centres run through the middle of the column at dx = dz = 0.
         Vector4 centres = new Vector4(
-            originVx + plan.East + ChaosCottage.TurretX + .5f, originVz + ChaosCottage.TurretZ + .5f,
+            originVx + (neighbourTurret ?? plan.East) + ChaosCottage.TurretX + .5f, originVz + ChaosCottage.TurretZ + .5f,
             originVx + ChaosCottage.WellX + .5f, originVz + ChaosCottage.WellZ + .5f) * ChaosCottage.VoxelSize;
         List<VoxelSceneMaterialBinding> bindings = new(Looks.Count);
         int reliefCount = 0;
 
         foreach ((uint slot, Look look) in Looks)
         {
+            if (slot >= ChaosCottageSlot.Weatherboard && !plan.HasVeranda) continue;
             MaterialRequest request = new MaterialRequest(
                 ChaosVoxelPalette.Opaque(look.BaseColor),
                 default,
@@ -600,7 +652,9 @@ internal sealed partial class ChaosCottagePalette : IDisposable
                 ChaosCottageSlot.Shingle or ChaosCottageSlot.ShingleDark or ChaosCottageSlot.ShingleMoss => Finish.Tile,
                 ChaosCottageSlot.Flagstone or ChaosCottageSlot.SlateFlag => Finish.Flagstone,
                 ChaosCottageSlot.Timber or ChaosCottageSlot.TimberDark or ChaosCottageSlot.Planks
-                    or ChaosCottageSlot.DoorWood or ChaosCottageSlot.ShutterGreen => Finish.Joinery,
+                    or ChaosCottageSlot.DoorWood or ChaosCottageSlot.ShutterGreen
+                    or ChaosCottageSlot.Weatherboard or ChaosCottageSlot.Ivory or ChaosCottageSlot.Louver
+                    or ChaosCottageSlot.Teak or ChaosCottageSlot.DeepGreen or ChaosCottageSlot.Deck => Finish.Joinery,
                 _ => Finish.Plain,
             };
             bool detailed = finish != Finish.Plain && cottage is not null;
@@ -616,7 +670,7 @@ internal sealed partial class ChaosCottagePalette : IDisposable
                         new Vector4(ChaosVoxelPalette.Linear(look.Grime.Color), look.Grime.Amount)) with
                     {
                         Parameter4 = detailed
-                            ? new Vector4(plan.Form.Turret ? ChaosCottage.TurretRadius * ChaosCottage.VoxelSize : -10f, ChaosCottage.WellRadius * ChaosCottage.VoxelSize,
+                            ? new Vector4(plan.Form.Turret || neighbourTurret.HasValue ? ChaosCottage.TurretRadius * ChaosCottage.VoxelSize : -10f, ChaosCottage.WellRadius * ChaosCottage.VoxelSize,
                                 ChaosVoxelCountry.RebaseQuantum, (float)finish)
                             : new Vector4(ChaosVoxelPalette.Linear(look.Odd.Color), look.Odd.Share),
                         Parameter5 = new Vector4(look.Patch, look.Stretch, look.Odd.Clump),

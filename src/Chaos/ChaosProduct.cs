@@ -523,6 +523,14 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return FormattableString.Invariant($"Sun set to az={azimuthDegrees:0.#} deg, el={elevationDegrees:0.#} deg ({dir.X:0.00},{dir.Y:0.00},{dir.Z:0.00})");
     }
 
+    [DebugCommand("chaos.relief", Description = "Compare near surface relief off/on without rebuilding or editing any cubes.")]
+    public string ShowSurfaceRelief(bool on)
+    {
+        var settings = engine.RendererSettings.Read().Requested;
+        engine.RendererSettings.Set(settings with { SurfaceRelief = on });
+        return $"surfaceRelief={on} {InspectCottage()}";
+    }
+
     [DebugCommand("chaos.gun", Description = "Shows or hides the first-person weapon viewmodel (true/false).")]
     public string SetGunVisible(bool visible)
     {
@@ -608,6 +616,18 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             }
         }
         return $"Unknown site '{siteName}'. Sites: {string.Join(", ", country.Land.Sites.Select(s => s.Name))}, Range, Coast, Cottage, Party, Latch, Reload, Carbine, Sword, Pickaxe, Flint-pistol, Flint-rifle, Fists, Spell, Hands.";
+    }
+
+    [DebugCommand("chaos.pair", Description = "Place a veranda study beside the reference cottage in the clearing.")]
+    public string CompareVeranda(string id)
+    {
+        var rules = CottageRules.Load(ChaosBuildingLibrary.Default.RootDirectory);
+        if (!rules.Homes.ContainsKey(id) || !rules.Plan(id).HasVeranda)
+            return "Studies: " + string.Join(", ", rules.Homes.Keys.Where(key => rules.Plan(key).HasVeranda));
+        LeaveParty();
+        country!.PreviewCottage(rules.Plan(id), rules.Plan(rules.Reference));
+        GoTo("cottage");
+        return $"comparison={rules.Reference}/{id} {InspectCottage()}";
     }
 
     [DebugCommand("chaos.home", Description = "Try a furnished cottage at the clearing. Use list, seeded or a home id.")]

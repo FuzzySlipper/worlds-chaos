@@ -73,6 +73,37 @@ public sealed class CottageRulesTests
     }
 
     [Fact]
+    public void Veranda_studies_share_the_entry_but_keep_their_profile_and_open_galleries()
+    {
+        var rules = Rules();
+        foreach (string id in new[] { "bungalow", "gallery", "portico" })
+        {
+            var plan = rules.Plan(id);
+            Assert.True(plan.HasVeranda);
+            var p = ChaosCottage.Prove(plan);
+            var b = p.Model;
+            byte At(int x, int y, int z) => b.At(x+p.ZeroX, y, z+p.ZeroZ);
+            Assert.Empty(p.Problems);
+            Assert.Equal(ChaosCottage.VoxelSize, b.CubeSize);
+            Assert.InRange(b.SizeX, 180, 256);
+            Assert.InRange(b.SizeZ, 128, 256);
+            Assert.Equal(id == "gallery", b.HeightMetres > 8);
+            Assert.Equal(id == "portico", At(-2, 58, -92) != 0 || At(-2, 58, -88) != 0);
+            Assert.NotEqual(0, At(-17, 24, -76)); // post
+            Assert.Equal(0, At(-34, 24, -76)); // open air between posts
+            for (int z = ChaosCottage.VerandaFront; z < -42; z++)
+            {
+                Assert.NotEqual(0, At(2, 2, z));
+                Assert.NotEqual(0, At(2, 47, z));
+                for (int y = 3; y < 31; y++) Assert.Equal(0, At(2,y,z));
+            }
+        }
+        Assert.Equal("mapmaker", rules.Pick(7,133).Id);
+        Assert.Equal("fieldoffice", rules.Pick(7,134).Id);
+        Assert.Equal("kiln", rules.Pick(7,135).Id);
+    }
+
+    [Fact]
     public void A_clear_spot_behind_a_barrier_fails_the_aisle_check()
     {
         var p = ChaosCottage.Prove(Rules().Pick(7));
@@ -95,7 +126,7 @@ public sealed class CottageRulesTests
         var reordered = rules with { Homes = rules.Homes.Reverse().ToDictionary() };
         string[] samples = [.. Enumerable.Range(0, 80).Select(i => rules.Pick(91, i).Id)];
         Assert.Equal(samples, Enumerable.Range(0, 80).Select(i => reordered.Pick(91, i).Id));
-        Assert.Equal(rules.Homes.Count, samples.Distinct().Count());
+        Assert.Equal(rules.Homes.Keys.Where(id => !rules.Plan(id).HasVeranda).Order(), samples.Distinct().Order());
         var first = rules.Plan("mapmaker");
         var second = rules.Plan("fieldoffice");
         Assert.Same(first.Household, second.Household);

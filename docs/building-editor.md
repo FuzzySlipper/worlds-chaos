@@ -140,6 +140,47 @@ independently of file order and cosmetic rolls. Adding a home can change which
 one wins. This proves one furnished ground floor in the clearing. Town plots,
 persistent assignment to residents and an accessible upper floor are future work.
 
+## Compare the verandas
+
+Open the [colonial set in Style sets](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=styles)
+or choose **House type** under [Cottage rules](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=cottages).
+The three studies share the ground floor, desk, door and latch. Their
+verandas are about 2.4 m deep. The upper gallery is an exterior study with
+no stair or furnished upper floor. The veranda designs are left out of
+seeded picks while the reference remains the mapmaker.
+
+| ID | House | Width × depth × height in cells | Above-ground solid cells |
+| --- | --- | --- | ---: |
+| `bungalow` | River bungalow | 191 × 160 × 92 | 437,089 |
+| `gallery` | Double gallery | 191 × 160 × 141 | 638,281 |
+| `portico` | Customs residence | 191 × 166 × 88 | 460,952 |
+
+Try each ID with `chaos.pair` for the [side-by-side views](environment-art.md#three-veranda-houses).
+The left house is a static reference with its own ivy and a closed door.
+Use `chaos.home` for a single house and the regular **L**, **E**, **W** walk.
+The comparison blocks in Studio include the rural reference as a borrowed
+building. Changing its tags is unnecessary.
+
+The seed 7 camera positions below are in world coordinates. After each
+`chaos.pair` repeat the first `chaos.view` for the same framing. On the porch,
+toggle relief without moving. This changes the renderer setting for the scene.
+
+```text
+chaos.gun false
+chaos.weather fine
+chaos.sun 66 37
+chaos.pair gallery
+chaos.view -1920 63.15 3.35 180 3
+chaos.home bungalow
+chaos.sun 69 38
+chaos.view -1923.05 75.7 2.44 130 -3
+chaos.relief false
+chaos.relief true
+chaos.sun 0 -1
+chaos.gun true
+chaos.home seeded
+```
+
 ## Structural checks and cost
 
 [BuildingCheck](../authoring/tools/buildings/BuildingCheck/Program.cs) compiles

@@ -227,11 +227,11 @@ internal sealed class ChaosVoxelCountry : IDisposable
     internal float CoastYawDegrees => coastYawDegrees;
     internal ChaosCottage Cottage => cottage;
 
-    internal void PreviewCottage(Buildings.CottagePlan plan)
+    internal void PreviewCottage(Buildings.CottagePlan plan, Buildings.CottagePlan? neighbour = null)
     {
         engine.Graphics.PublishSnapshot([]);
         cottage.Dispose();
-        cottage = new ChaosCottage(engine, land, originX, originZ, plan);
+        cottage = new ChaosCottage(engine, land, originX, originZ, plan, neighbour);
         cottage.ShowClosedDoor(originX, originZ);
         RefreshGrassExclusions(originX, originZ);
     }
