@@ -6,8 +6,42 @@ using Rusty.Engine.Testing;
 
 namespace Chaos.Tests;
 
-public sealed class CottagePartyTests
+public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture readOnly)
+    : IClassFixture<CottagePartyTests.ReadOnlyCottageFixture>
 {
+    public sealed class ReadOnlyCottageFixture : IDisposable
+    {
+        private static readonly Lazy<IReadOnlyDictionary<string, ReadOnlyMemory<byte>>> CachedContent = new(() =>
+        {
+            string content = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../content"));
+            return Directory.EnumerateFiles(content, "*", SearchOption.AllDirectories)
+                .ToDictionary(file => Path.GetRelativePath(content, file).Replace('\\', '/'), file => (ReadOnlyMemory<byte>)File.ReadAllBytes(file));
+        });
+
+        internal static EngineTestHost CreateHost() =>
+            EngineTestHost.Create(new EngineTestHostOptions
+            {
+                Content = new Dictionary<string, ReadOnlyMemory<byte>>(CachedContent.Value),
+            });
+
+        private readonly EngineTestHost host;
+        private readonly ChaosProduct game;
+
+        public ReadOnlyCottageFixture()
+        {
+            host = CreateHost();
+            game = host.Call(engine => ChaosProduct.CreateCountry(engine, includeTrees: false));
+        }
+
+        internal EngineTestHost Host => host;
+        internal Chaos.Voxels.ChaosVoxelCountry Country => game.Country;
+
+        public void Dispose()
+        {
+            host.Call(_ => game.Dispose());
+            host.Dispose();
+        }
+    }
     [Fact]
     public void Raising_the_inspected_rifle_clears_the_thumb_and_keeps_both_sights_on_axis()
     {
@@ -69,15 +103,7 @@ public sealed class CottagePartyTests
         Assert.Equal(FieldItem.Sword, kit.Showing);
     }
 
-    private static EngineTestHost AtCottage()
-    {
-        string content = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../content"));
-        return EngineTestHost.Create(new EngineTestHostOptions
-        {
-            Content = Directory.EnumerateFiles(content, "*", SearchOption.AllDirectories)
-                .ToDictionary(file => Path.GetRelativePath(content, file).Replace('\\', '/'), file => (ReadOnlyMemory<byte>)File.ReadAllBytes(file)),
-        });
-    }
+    private static EngineTestHost AtCottage() => ReadOnlyCottageFixture.CreateHost();
 
     [Fact]
     public void Guard_covers_each_grip_pauses_and_leaves_guns_ready_on_release()
@@ -230,8 +256,7 @@ public sealed class CottagePartyTests
     [Fact]
     public void Hand_action_grip_follows_either_palm_and_hands_off_once_even_across_a_long_step()
     {
-        using EngineTestHost host = AtCottage();
-        host.Call(engine =>
+        readOnly.Host.Call(engine =>
         {
             using ContentReference source = engine.Content.OpenReference(new("atelier/casting.glb"));
             using RenderResource model = engine.Animation.OpenAnimatedMeshFromContent(new(source));
@@ -335,8 +360,7 @@ public sealed class CottagePartyTests
     [Fact]
     public void Spell_gestures_preserve_handedness_and_channel_seamlessly_with_either_or_both_hands()
     {
-        using EngineTestHost host = AtCottage();
-        host.Call(engine =>
+        readOnly.Host.Call(engine =>
         {
             using ContentReference source = engine.Content.OpenReference(new("atelier/casting.glb"));
             using RenderResource model = engine.Animation.OpenAnimatedMeshFromContent(new(source));
@@ -455,8 +479,7 @@ public sealed class CottagePartyTests
     [Fact]
     public void Fists_alternate_centre_the_knuckles_and_return_to_cover()
     {
-        using EngineTestHost host = AtCottage();
-        host.Call(engine =>
+        readOnly.Host.Call(engine =>
         {
             using ContentReference source = engine.Content.OpenReference(new("atelier/fists.glb"));
             using RenderResource model = engine.Animation.OpenAnimatedMeshFromContent(new(source));
@@ -620,8 +643,7 @@ public sealed class CottagePartyTests
     [Fact]
     public void Flintlocks_prime_with_the_flask_and_recover_the_original_grasp()
     {
-        using EngineTestHost host = AtCottage();
-        host.Call(engine =>
+        readOnly.Host.Call(engine =>
         {
             foreach (var (pistol, mounted) in new[] { (true, false), (false, false), (false, true) })
             {
@@ -856,8 +878,7 @@ public sealed class CottagePartyTests
     [Fact]
     public void Pickaxe_grips_the_haft_drives_the_point_and_levers_it_out_before_recovery()
     {
-        using EngineTestHost host = AtCottage();
-        host.Call(engine =>
+        readOnly.Host.Call(engine =>
         {
             using ContentReference source = engine.Content.OpenReference(new("atelier/pickaxe.glb"));
             using RenderResource model = engine.Animation.OpenAnimatedMeshFromContent(new(source));
@@ -1017,8 +1038,7 @@ public sealed class CottagePartyTests
     [Fact]
     public void Sabre_passes_the_edge_through_centre_and_extends_the_point_without_losing_the_grip()
     {
-        using EngineTestHost host = AtCottage();
-        host.Call(engine =>
+        readOnly.Host.Call(engine =>
         {
             using ContentReference source = engine.Content.OpenReference(new("atelier/sword.glb"));
             using RenderResource model = engine.Animation.OpenAnimatedMeshFromContent(new(source));
@@ -1147,10 +1167,8 @@ public sealed class CottagePartyTests
     [InlineData(true)]
     public void Rifle_melee_centres_the_striking_end_and_keeps_the_grips_through_recovery(bool flintlock)
     {
-        using EngineTestHost host = AtCottage();
-        host.Call(engine =>
+        readOnly.Host.Call(engine =>
         {
-            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
             using ContentReference source = engine.Content.OpenReference(new(flintlock ? "atelier/flint-rifle.glb" : "atelier/carbine.glb"));
             using RenderResource model = engine.Animation.OpenAnimatedMeshFromContent(new(source));
             using Appearance look = engine.Animation.CreateAnimatedMeshAppearance(new(model));
@@ -1161,7 +1179,7 @@ public sealed class CottagePartyTests
             int[] arms = [Joint("Elbow"), Joint("Upper sleeve"), right, Joint("Shooting upper sleeve")];
             var hand = flintlock ? null : new SupportHand(rig);
             var flint = flintlock ? new FlintlockShot(rig, pistol: false) : null;
-            var door = new CottageLatch(game.Country);
+            var door = new CottageLatch(readOnly.Country);
             var stroke = flint?.Rifle?.Melee ?? hand!.Melee;
             var bayonet = flint?.Rifle?.Bayonet ?? hand!.Bayonet;
 
@@ -1227,10 +1245,8 @@ public sealed class CottagePartyTests
     [InlineData(true)]
     public void Rifle_bayonet_follows_the_glove_then_the_barrel_in_both_directions(bool flintlock)
     {
-        using EngineTestHost host = AtCottage();
-        host.Call(engine =>
+        readOnly.Host.Call(engine =>
         {
-            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
             using ContentReference source = engine.Content.OpenReference(new(flintlock ? "atelier/flint-rifle.glb" : "atelier/carbine.glb"));
             using RenderResource model = engine.Animation.OpenAnimatedMeshFromContent(new(source));
             using Appearance appearance = engine.Animation.CreateAnimatedMeshAppearance(new(model));
@@ -1240,7 +1256,7 @@ public sealed class CottagePartyTests
             int blade = Joint("Sword bayonet"), catchStud = Joint("Bayonet catch"), palm = Joint("Support palm");
             var hand = flintlock ? null : new SupportHand(rig);
             var flint = flintlock ? new FlintlockShot(rig, pistol: false) : null;
-            var door = new CottageLatch(game.Country);
+            var door = new CottageLatch(readOnly.Country);
             var bayonet = flint?.Rifle?.Bayonet ?? hand!.Bayonet;
             foreach (var (inspect, aim) in new[] { (false, false), (false, true), (true, false) })
             {
@@ -1295,10 +1311,8 @@ public sealed class CottagePartyTests
     [Fact]
     public void Carbine_reload_moves_the_props_with_the_left_hand_and_returns_to_the_stock()
     {
-        using EngineTestHost host = AtCottage();
-        host.Call(engine =>
+        readOnly.Host.Call(engine =>
         {
-            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
             using ContentReference source = engine.Content.OpenReference(new("atelier/carbine.glb"));
             using RenderResource model = engine.Animation.OpenAnimatedMeshFromContent(new(source));
             using Appearance appearance = engine.Animation.CreateAnimatedMeshAppearance(new(model));
@@ -1307,7 +1321,7 @@ public sealed class CottagePartyTests
             int Joint(string name) => (int)AnimationJoints.IndexOf(rig.Span, name);
             int rod = Joint("Ramrod"), cap = Joint("Copper cap"), paper = Joint("Paper cartridge");
             int palm = Joint("Support palm"), pin = Joint("Firing pin");
-            var door = new CottageLatch(game.Country);
+            var door = new CottageLatch(readOnly.Country);
             var hand = new SupportHand(rig);
             var shot = new CarbineShot(rig);
             Transform carry = new FieldKit().Pose(1, 0, false, false);
@@ -1658,10 +1672,8 @@ public sealed class CottagePartyTests
     [Fact]
     public void Glove_tracks_the_moving_handle_across_both_lenses_and_leaves_no_overrides_on_the_support_hand()
     {
-        using EngineTestHost host = AtCottage();
-        host.Call(engine =>
+        readOnly.Host.Call(engine =>
         {
-            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
             using ContentReference source = engine.Content.OpenReference(new("atelier/carbine.glb"));
             using RenderResource model = engine.Animation.OpenAnimatedMeshFromContent(new(source));
             using Appearance appearance = engine.Animation.CreateAnimatedMeshAppearance(new(model));
@@ -1675,7 +1687,7 @@ public sealed class CottagePartyTests
             uint thumbTip = AnimationJoints.IndexOf(rig.Span, "Thumb tip");
             uint elbow = AnimationJoints.IndexOf(rig.Span, "Elbow");
             uint shootingThumb = AnimationJoints.IndexOf(rig.Span, "Shooting thumb");
-            var door = new CottageLatch(game.Country);
+            var door = new CottageLatch(readOnly.Country);
             var kit = new FieldKit();
 
             void CheckGrip(Transform hold, ReadOnlyMemory<JointOverride> overrides, int frame)
@@ -1868,8 +1880,7 @@ public sealed class CottagePartyTests
     [Fact]
     public void Pistol_whip_drives_the_heel_through_centre_and_returns_without_stretching()
     {
-        using EngineTestHost host = AtCottage();
-        host.Call(engine =>
+        readOnly.Host.Call(engine =>
         {
             foreach (bool flintlock in new[] { false, true })
             {
@@ -2024,8 +2035,7 @@ public sealed class CottagePartyTests
     [Fact]
     public void Revolver_locks_the_next_chamber_before_the_hammer_falls_and_carries_the_brass()
     {
-        using EngineTestHost host = AtCottage();
-        host.Call(engine =>
+        readOnly.Host.Call(engine =>
         {
             using ContentReference source = engine.Content.OpenReference(new("atelier/pistol.glb"));
             using ContentReference tool = engine.Content.OpenReference(new("atelier/loader.glb"));
@@ -2085,8 +2095,7 @@ public sealed class CottagePartyTests
     [Fact]
     public void Reload_keeps_a_left_handed_grip_and_fixed_arm_lengths_even_when_interrupted()
     {
-        using EngineTestHost host = AtCottage();
-        host.Call(engine =>
+        readOnly.Host.Call(engine =>
         {
             using ContentReference gunSource = engine.Content.OpenReference(new("atelier/pistol.glb"));
             using ContentReference toolSource = engine.Content.OpenReference(new("atelier/loader.glb"));
