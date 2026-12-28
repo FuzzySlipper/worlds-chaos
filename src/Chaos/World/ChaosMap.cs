@@ -98,6 +98,8 @@ internal sealed class ChaosValleyLayout
 
         GrainRoad = land.BuildPrimaryRoad(ChaosMap.GrainRoadName, ChaosMap.Valley, reverse: false, outGates);
         GrainRoadReturn = land.BuildPrimaryRoad(ChaosMap.GrainRoadReturnName, ChaosMap.Valley, reverse: true, backGates);
+        PorteOrigin = land.WinterPorte.Origin;
+        PorteRoad = land.WinterPorte.BuildIncomingRoad(ChaosMap.PorteRoadName, ChaosMap.Valley);
 
         string kmLabel = string.Format(CultureInfo.InvariantCulture, "{0:0.0} km", GrainRoad.Length / 1000.0);
         WatchhouseDoor = ChaosMap.WatchhouseDoor with
@@ -128,6 +130,7 @@ internal sealed class ChaosValleyLayout
     internal ChaosLand Land { get; }
     internal Vector3 RedgateOrigin { get; }
     internal Vector3 NorthbankOrigin { get; }
+    internal Vector3 PorteOrigin { get; }
     internal int RedgateQuarterTurns { get; }
     internal int NorthbankQuarterTurns { get; }
     internal Spot PlayerStart { get; }
@@ -139,6 +142,7 @@ internal sealed class ChaosValleyLayout
     internal Part WatchhousePart { get; }
     internal Road GrainRoad { get; }
     internal Road GrainRoadReturn { get; }
+    internal Road PorteRoad { get; }
     internal double SignpostTravelSeconds => Math.Round(GrainRoad.Length / SignpostWalkSpeed, 3);
     internal DoorSide WatchhouseDoor { get; }
     internal DoorSide NorthbankPost { get; }
@@ -195,8 +199,8 @@ internal sealed class ChaosValleyLayout
         return WatchhousePart;
     }
 
-    /// <summary>Builds the Atlas with quarter-turn-aligned Redgate and Northbank joined at their real <see cref="ChaosLand"/> coordinates.</summary>
-    internal Atlas BuildAtlas() => ChaosMap.BuildAtlas(RedgateOrigin, RedgateQuarterTurns, NorthbankOrigin, NorthbankQuarterTurns, WatchhouseDoor.At.Feet);
+    /// <summary>Builds the Atlas with quarter-turn-aligned Redgate, Northbank, and Winter Porte joined at their real <see cref="ChaosLand"/> coordinates.</summary>
+    internal Atlas BuildAtlas() => ChaosMap.BuildAtlas(RedgateOrigin, RedgateQuarterTurns, NorthbankOrigin, NorthbankQuarterTurns, WatchhouseDoor.At.Feet, Land.WinterPorte);
 
     private static Vector3 WholeMetres(ChaosSite site) =>
         new((float)Math.Round(site.X, MidpointRounding.AwayFromZero),
@@ -213,11 +217,12 @@ internal sealed class ChaosValleyLayout
 /// </summary>
 internal static class ChaosMap
 {
-    internal const string Valley = "valley", Redgate = "redgate", Granary = "granary", Watchhouse = "watchhouse", Northbank = "northbank";
+    internal const string Valley = "valley", Redgate = "redgate", Granary = "granary", Watchhouse = "watchhouse", Northbank = "northbank", WinterPorte = "winter-porte";
     internal const string GrainWagonId = "grain-wagon", WestGateId = "west-gate", WestGateLeverId = "west-gate-lever", GranaryBinId = "granary-bin",
         RedgateChestId = "redgate-chest", RangeChestId = "range-chest";
     internal const string GrainRoadName = "northbank-to-redgate";
     internal const string GrainRoadReturnName = "redgate-to-northbank";
+    internal const string PorteRoadName = "porte-approach";
 
     /// <summary>Side length of one valley memory square, in metres.</summary>
     internal const int SquareSide = 32;
@@ -330,7 +335,7 @@ internal static class ChaosMap
         IsSignpost: true);
 
     /// <summary>Builds the Atlas with quarter-turn-aligned joined and apart places positioned on the generated valley land.</summary>
-    internal static Atlas BuildAtlas(Vector3 redgateOrigin, int redgateQuarterTurns, Vector3 northbankOrigin, int northbankQuarterTurns, Vector3 watchhouseDoorFeet)
+    internal static Atlas BuildAtlas(Vector3 redgateOrigin, int redgateQuarterTurns, Vector3 northbankOrigin, int northbankQuarterTurns, Vector3 watchhouseDoorFeet, ChaosPorteSite? porte = null)
     {
         Atlas atlas = new();
         Place valley = atlas.Outermost(Valley, SquareSide)
@@ -363,6 +368,21 @@ internal static class ChaosMap
             .Says(Called, "Northbank")
             .Says(Law, "the Guild")
             .Says(Camp, false);
+
+        if (porte is not null)
+        {
+            float width = porte.Columns * porte.Side;
+            float depth = porte.Rows * porte.Side;
+            Vector3 porteAt = new(
+                MathF.Round(porte.Origin.X, MidpointRounding.AwayFromZero),
+                MathF.Round(porte.Origin.Y, MidpointRounding.AwayFromZero),
+                MathF.Round(porte.Origin.Z, MidpointRounding.AwayFromZero));
+            // Extend 42 m north of OriginZ (= AnchorZ - 52 m) so the 42.25 m seaward ferry pier lies inside Winter Porte.
+            atlas.Joined(WinterPorte, valley, new Bounds(new(-4, -8, -42), new(width + 4, 28, depth + 6)), porteAt)
+                .Says(Called, ChaosPorteSite.SiteName)
+                .Says(Law, null)
+                .Says(Camp, false);
+        }
 
         return atlas;
     }

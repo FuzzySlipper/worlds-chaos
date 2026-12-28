@@ -49,6 +49,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private ChaosRangeDebugModule? rangeDebug;
     private CottageParty? party;
     internal TownWalk? BlockWalk { get; private set; }
+    private CharacterObstacle[] combinedObstacles = [];
     private PackPage? packPage;
     private HotbarPage? hotbarPage;
     private PlayerBody player = null!;
@@ -451,6 +452,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         page.Under("Travel");
         page.Switch("Free flight", flying, "chaos.fly true", "chaos.fly false", "Space rises, C descends and Shift flies faster.");
         foreach (var site in land.Land.Sites) page.Button(site.Name, PageLines.Command("chaos.goto", site.Id));
+        page.Button("Winter Porte road", "chaos.goto porte-road");
+        page.Button("Winter Porte quay", "chaos.goto porte-quay");
         page.Button("Coast", "chaos.goto coast");
         page.Button("Cottage path", "chaos.goto cottage");
         page.Under("Atmosphere");
@@ -695,9 +698,39 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return Inspect();
     }
 
-    [DebugCommand("chaos.goto", Description = "Jumps to a named country site (redgate, northbank, millford, stonebridge, ashvale, highwatch, range, impacts, powder, penetration, coast, cottage, party, latch, reload, carbine, sword, pickaxe, sledgehammer, bomb, flint-pistol, flint-rifle, fists, spell, hands).")]
+    [DebugCommand("chaos.goto", Description = "Jumps to a named country site (redgate, northbank, millford, stonebridge, ashvale, highwatch, porte, porte-road, porte-quay, range, impacts, powder, penetration, coast, cottage, party, latch, reload, carbine, sword, pickaxe, sledgehammer, bomb, flint-pistol, flint-rifle, fists, spell, hands).")]
     public string GoTo(string siteName)
     {
+        if (siteName.Equals("porte-road", StringComparison.OrdinalIgnoreCase))
+        {
+            var road = world!.Layout.PorteRoad;
+            double atMetres = Math.Max(0, road.Length - 240.0);
+            var spot = road.At(atMetres);
+            var ahead = road.At(Math.Min(road.Length, atMetres + 16.0));
+            float yaw = MathF.Atan2(ahead.Feet.X - spot.Feet.X, -(ahead.Feet.Z - spot.Feet.Z)) * (180f / MathF.PI);
+            JumpToSite(country!.Land.PorteSite with { Name = "Winter Porte road", X = spot.Feet.X, Z = spot.Feet.Z, Elevation = spot.Feet.Y }, yaw);
+            PublishUi();
+            return Inspect();
+        }
+        if (siteName.Equals("porte-quay", StringComparison.OrdinalIgnoreCase))
+        {
+            ChaosPorteSite p = country!.Land.WinterPorte;
+            JumpToSite(country.Land.PorteSite with { Name = "Winter Porte quay", X = p.AnchorX, Z = p.AnchorZ - 2.0, Elevation = p.QuayFloor }, 180f);
+            Vector3 quayFeet = country.LocalFromWorld(p.AnchorX, p.QuayFloor, p.AnchorZ - 2.0);
+            player.Place(quayFeet, 180f, onFloor: true);
+            flyEyes = player.Eyes;
+            world!.SyncCubeGroundAfterJump(country, quayFeet, player.Looks.YawRadians);
+            PublishUi();
+            return Inspect();
+        }
+        if (siteName.Equals("porte", StringComparison.OrdinalIgnoreCase)
+            || siteName.Equals("winter-porte", StringComparison.OrdinalIgnoreCase)
+            || siteName.Equals("winter porte", StringComparison.OrdinalIgnoreCase))
+        {
+            JumpToSite(country!.Land.PorteSite, yawDegrees: 0f);
+            PublishUi();
+            return Inspect();
+        }
         if (siteName.ToLowerInvariant() is "impacts" or "powder" or "penetration")
         {
             bool melee = siteName.Equals("impacts", StringComparison.OrdinalIgnoreCase);
@@ -826,6 +859,19 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         study.Present();
         PublishUi();
         return $"town={set} seed={seed} blocks={plan.Town.Shape.Cells.Count} houses={plan.Town.Houses.Count} stairs={plan.Town.Steps.Count} base={study.Base} start={start}";
+    }
+
+    [DebugCommand("chaos.porte.status", Description = "Reports Winter Porte site coordinates, road details, and non-blocking coarse/fine streaming status.")]
+    public string InspectPorte()
+    {
+        ChaosPorteSite s = country!.Land.WinterPorte;
+        ChaosValleyTownStats st = country.ValleyTown.ReadStats();
+        return FormattableString.Invariant(
+            $"state={st.State} dist={st.DistanceMetres:F1}m meshes={st.CoarseMeshesReady}c/{st.FineMeshesReady}f/{st.TotalMeshes} inst={st.ActiveInstances} ")
+            + FormattableString.Invariant(
+            $"blocks={st.BlockCount} buildings={st.BuildingCount} uploadMs={st.LastUploadMs:F2}(peak={st.PeakUploadMs:F2}) prepMs={st.BackgroundPrepMs:F1} ")
+            + FormattableString.Invariant(
+            $"anchor=({s.AnchorX:F0},{s.AnchorZ:F0}) floors=[{s.RowFloors[0]:F2},{s.RowFloors[1]:F2},{s.RowFloors[2]:F2}] road={s.NearestSiteName}({s.RoadLength:F0}m,{s.RoadBridges.Length}br)");
     }
 
     [DebugCommand("chaos.porte", Description = "Visit the Winter Porte in ferry season (summer) or on the ice road (winter).")]
@@ -1518,7 +1564,22 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (world!.Play.HeldBy is null && (world.CubeGroundReady || !world.IsOnValley))
         {
             float fall = player.Grounded ? 0 : player.FallSpeed;
-            player.Step(frame, seconds, world.Obstacles);
+            ReadOnlyMemory<CharacterObstacle> activeObstacles = world.Obstacles;
+            if (world.IsOnValley && country is not null)
+            {
+                (double wx, _, double wz) = country.WorldFromLocal(player.Feet);
+                ReadOnlySpan<CharacterObstacle> townObstacles = country.ValleyTown.ActiveObstacles(wx, wz, country.OriginX, country.OriginZ);
+                if (!townObstacles.IsEmpty)
+                {
+                    int worldCount = world.Obstacles.Length;
+                    int total = worldCount + townObstacles.Length;
+                    if (combinedObstacles.Length < total) combinedObstacles = new CharacterObstacle[total];
+                    world.Obstacles.Span.CopyTo(combinedObstacles);
+                    townObstacles.CopyTo(combinedObstacles.AsSpan(worldCount));
+                    activeObstacles = combinedObstacles.AsMemory(0, total);
+                }
+            }
+            player.Step(frame, seconds, activeObstacles);
             if (player.Grounded && !player.Swims) landing = fall;
             if (player.Crouched != world.PlayerCrouches) world.ReshapePlayer(player.Size);
             world.AimPlayerAttack(player.Forward, player.Eyes);

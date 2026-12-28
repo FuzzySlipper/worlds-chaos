@@ -112,6 +112,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
     private readonly ChaosInlandWater water;
     private readonly ChaosWeather weather;
     private readonly ChaosAtmosphere atmosphere;
+    private readonly ChaosValleyTown valleyTown;
     private ChaosCottage cottage;
     private (Vector3 Min, Vector3 Max)[] townPlots = [];
     private readonly ChaosBuildingShowcase buildingShowcase;
@@ -171,6 +172,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         grass = new ChaosGrassSystem(engine, near.Presentation, mid.Presentation);
         weather = new ChaosWeather(engine, land, land.Seed, savedView?.Weather);
         atmosphere = new ChaosAtmosphere(engine, near.Session, land.Seed, land.SeaLevel);
+        valleyTown = new ChaosValleyTown(engine, land, palette, StreetOak);
 
         long started = Stopwatch.GetTimestamp();
         double startX = initialValleyWorld.X;
@@ -234,6 +236,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
     internal ChaosSite CoastSite => coastSite;
     internal float CoastYawDegrees => coastYawDegrees;
     internal ChaosCottage Cottage => cottage;
+    internal ChaosValleyTown ValleyTown => valleyTown;
 
     internal void PreviewCottage(Buildings.CottagePlan plan, CottageComparison? comparison = null)
     {
@@ -244,6 +247,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         cottage.Dispose();
         cottage = new ChaosCottage(engine, land, originX, originZ, plan, comparison);
         atmosphere.Harbour = cottage.Harbour;
+        valleyTown.Suppressed = cottage.Harbour != null || townPlots.Length > 0;
         // The comparison uses the same clearing centre even when the
         // active house moves. Resample the planted plots in both directions.
         if (priorX != cottage.ClearingX || priorZ != cottage.ClearingZ)
@@ -269,7 +273,8 @@ internal sealed class ChaosVoxelCountry : IDisposable
     internal ReadOnlySpan<AppearanceFact> WithScenery(ReadOnlySpan<AppearanceFact> facts, double time)
     {
         water.SetWeather(atmosphere.LastAir);
-        return water.WithWater(cottage.WithShift(facts, time, originX, originZ), originX, originZ);
+        ReadOnlySpan<AppearanceFact> withWater = water.WithWater(cottage.WithShift(facts, time, originX, originZ), originX, originZ);
+        return valleyTown.WithFacts(withWater, time, originX, originZ);
     }
 
     internal long OriginX => originX;
@@ -359,6 +364,8 @@ internal sealed class ChaosVoxelCountry : IDisposable
 
     private bool InTown(double x, double z)
     {
+        foreach (var a in valleyTown.DefaultClearingStrips())
+            if (x >= a.Min.X && x <= a.Max.X && z >= a.Min.Z && z <= a.Max.Z) return true;
         foreach (var a in townPlots)
             if (x >= a.Min.X && x <= a.Max.X && z >= a.Min.Z && z <= a.Max.Z) return true;
         return false;
@@ -371,6 +378,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         // Leave trees and grass in the unbuilt parts of the outline.
         var prior = townPlots;
         townPlots = study == null ? [] : study.ClearingStrips();
+        valleyTown.Suppressed = cottage.Harbour != null || study != null;
         foreach (var strip in prior) trees?.RefreshTown(strip.Min, strip.Max);
         foreach (var strip in townPlots) trees?.RefreshTown(strip.Min, strip.Max);
         RefreshGrassExclusions(originX, originZ);
@@ -425,6 +433,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
 
         if (includeTrees && trees is null) AttachCamera(null, worldX, worldZ);
         water.Follow(worldX, worldZ);
+        valleyTown.Step(worldX, worldZ, originX, originZ);
         cottage.PlaceDetails();
         trees?.Step();
         atmosphere.SyncWeather(weather, shiftedViewer, originX, originZ, clock.Now, clock.Pace, playSeconds, forceRefresh: rebased, underRoofNow: underRoof);
@@ -451,6 +460,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
     {
         prepareOrigin(worldX, worldZ);
         FillAll(worldX, worldZ);
+        valleyTown.Step(worldX, worldZ, originX, originZ);
         trees?.Step();
         double surface = ChaosVoxelPitch.Snap(land.HeightAt(worldX, worldZ), ChaosVoxelPitch.Medium);
         Vector3 local = LocalFromWorld(worldX, surface, worldZ);
@@ -837,6 +847,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         if (disposed) return;
         disposed = true;
         trees?.Dispose();
+        valleyTown.Dispose();
         water.Dispose();
         grass.Dispose();
         buildingShowcase.Dispose();
@@ -893,6 +904,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         mid.RebaseOrigin(targetX, targetZ, refresh: false);
         far.RebaseOrigin(targetX, targetZ, refresh: false);
         cottage.RebaseOrigin(targetX, targetZ, refresh: false);
+        valleyTown.Rebase(targetX, targetZ);
         buildingShowcase.RebaseOrigin(targetX, targetZ, refresh: false);
         RefreshGrassExclusions(targetX, targetZ);
         if (palette.Rock is { } rock)
@@ -908,12 +920,12 @@ internal sealed class ChaosVoxelCountry : IDisposable
 
     private void RefreshGrassExclusions(long x, long z)
     {
+        var origin = new Vector3(x, 0, z);
         var exclusions = cottage.LocalScatterExclusions(x, z);
+        var porteStrips = valleyTown.DefaultClearingStrips();
+        exclusions = [.. exclusions, .. porteStrips.Select(a => new VoxelSceneScatterExclusion(a.Min - origin, a.Max - origin))];
         if (townPlots.Length != 0)
-        {
-            var origin = new Vector3(x, 0, z);
             exclusions = [.. exclusions, .. townPlots.Select(a => new VoxelSceneScatterExclusion(a.Min - origin, a.Max - origin))];
-        }
         engine.VoxelScenePresentation.SetScatterExclusions(new(near.Presentation, exclusions));
         engine.VoxelScenePresentation.SetScatterExclusions(new(mid.Presentation, exclusions));
     }

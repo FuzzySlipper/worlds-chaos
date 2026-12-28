@@ -1,0 +1,518 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Numerics;
+using Chaos.Buildings;
+using Chaos.Land;
+using Rusty.Engine;
+
+namespace Chaos.Voxels;
+
+/// <summary>Snapshot of <see cref="ChaosValleyTown"/> streaming progress and upload timing.</summary>
+internal readonly record struct ChaosValleyTownStats(
+    string State,
+    double DistanceMetres,
+    int TotalMeshes,
+    int CoarseMeshesReady,
+    int FineMeshesReady,
+    int ActiveInstances,
+    int BuildingCount,
+    int BlockCount,
+    double LastUploadMs,
+    double PeakUploadMs,
+    double BackgroundPrepMs);
+
+/// <summary>
+/// Non-blocking, distance-tiered runtime loader for Winter Porte in the live valley:
+/// - Dormant beyond <see cref="CoarseShowRadiusMetres"/> (zero startup cost when spawning far away).
+/// - Runs <see cref="PorteTownFactory.Build"/>, fine 6.25 cm voxel grid construction, and coarse 50 cm LOD
+///   downsampling entirely on a background worker thread so approaching on the road never freezes the main thread.
+/// - Uploads GPU <c>CubeMesh</c>es within a strict per-frame budget (<see cref="MaxUploadMsPerFrame"/>),
+///   showing coarse silhouettes from afar and swapping seamlessly to full 6.25 cm detail as the player
+///   approaches along the incoming road.
+/// - Supplies rebased <see cref="CharacterObstacle"/> colliders (including the 42.25 m seaward ferry pier)
+///   and automatically suppresses itself whenever a Winter Porte or market study is active.
+/// </summary>
+internal sealed class ChaosValleyTown : IDisposable
+{
+    private const ulong StaticFactIdBase = 48_000_000UL;
+    private const ulong TreeFactIdBase = 48_200_000UL;
+    private const ulong MotionFactIdBase = 48_300_000UL;
+    private const ulong ObstacleIdBase = 940_000UL;
+
+    /// <summary>Distance from the town bounding box where background prep starts and coarse silhouettes show.</summary>
+    internal const double CoarseShowRadiusMetres = 640.0;
+
+    /// <summary>Distance from the town bounding box where fine 6.25 cm GPU uploads begin.</summary>
+    internal const double FineUploadRadiusMetres = 280.0;
+
+    /// <summary>Distance from the town bounding box where rendered instances switch from coarse LOD to fine 6.25 cm.</summary>
+    internal const double FineDisplayEnterMetres = 175.0;
+    internal const double FineDisplayLeaveMetres = 205.0;
+
+    /// <summary>Distance from the town bounding box where live <see cref="CharacterObstacle"/> colliders activate.</summary>
+    internal const double ColliderRadiusMetres = 160.0;
+
+    private const double MaxUploadMsPerFrame = 2.5;
+    private const int MaxCoarseUploadsPerFrame = 4;
+    private const int MaxFineUploadsPerFrame = 2;
+
+    private sealed record PreparedBlueprint(PorteTownBlueprint Blueprint, CottagePlan ReferenceHome);
+
+    private readonly IEngineContext engine;
+    private readonly ChaosLand land;
+    private readonly ChaosVoxelPalette terrainPalette;
+    private readonly Func<int, Appearance?> resolveStreetOak;
+    private readonly CancellationTokenSource cancel = new();
+
+    private readonly List<IDisposable> owned = [];
+    private readonly Dictionary<string, Appearance> coarseLooks = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Appearance> fineLooks = new(StringComparer.Ordinal);
+    private readonly Dictionary<ShiftMesh, Appearance> motionLooks = [];
+    private readonly ConcurrentQueue<(string Key, PorteVoxelGrid Grid)> readyCoarse = new();
+    private readonly ConcurrentQueue<(string Key, PorteVoxelGrid Grid)> readyFine = new();
+
+    private volatile PreparedBlueprint? readyBlueprint;
+    private volatile Exception? prepError;
+    private PorteTownBlueprint? blueprint;
+    private ChaosCottagePalette? cottagePalette;
+    private Task? prepTask;
+    private bool prepStarted;
+    private CharacterObstacle[] obstacles = [];
+    private AppearanceFact[] combinedFacts = [];
+    private long obstacleOriginX = long.MinValue;
+    private long obstacleOriginZ = long.MinValue;
+    private bool inFineDisplayBand;
+    private bool suppressed;
+    private double lastDistance = double.PositiveInfinity;
+    private double lastUploadMs;
+    private double peakUploadMs;
+    private double backgroundPrepMs;
+    private int lastActiveInstances;
+    private bool disposed;
+
+    internal ChaosValleyTown(
+        IEngineContext engine,
+        ChaosLand land,
+        ChaosVoxelPalette terrainPalette,
+        Func<int, Appearance?> resolveStreetOak)
+    {
+        this.engine = engine;
+        this.land = land;
+        this.terrainPalette = terrainPalette;
+        this.resolveStreetOak = resolveStreetOak;
+    }
+
+    internal ChaosPorteSite Site => land.WinterPorte;
+    internal PorteTownBlueprint? Blueprint => blueprint;
+    internal bool IsStarted => prepStarted;
+    internal bool IsPrepared => blueprint is not null;
+    internal bool IsFineComplete => blueprint is not null && fineLooks.Count >= blueprint.Meshes.Count;
+    internal bool IsCoarseReady => blueprint is not null && coarseLooks.Count > 0;
+    internal bool Suppressed
+    {
+        get => suppressed;
+        set => suppressed = value;
+    }
+
+    /// <summary>Horizontal distance from global (worldX, worldZ) to Winter Porte's full bounding box (including the 42.25 m seaward pier).</summary>
+    internal double DistanceToTown(double worldX, double worldZ)
+    {
+        ChaosPorteSite s = land.WinterPorte;
+        double minX = blueprint is { } bp ? bp.Origin.X + bp.BoundsMinFromOrigin.X : s.WestEdgeX - 4.0;
+        double maxX = blueprint is { } bp2 ? bp2.Origin.X + bp2.BoundsMaxFromOrigin.X : s.EastEdgeX + 4.0;
+        double minZ = blueprint is { } bp3 ? bp3.Origin.Z + bp3.BoundsMinFromOrigin.Z : s.NorthEdgeZ - 36.0;
+        double maxZ = blueprint is { } bp4 ? bp4.Origin.Z + bp4.BoundsMaxFromOrigin.Z : s.SouthEdgeZ + 6.0;
+        double dx = worldX < minX ? minX - worldX : worldX > maxX ? worldX - maxX : 0.0;
+        double dz = worldZ < minZ ? minZ - worldZ : worldZ > maxZ ? worldZ - maxZ : 0.0;
+        return Math.Sqrt(dx * dx + dz * dz);
+    }
+
+    /// <summary>Tree and grass clearing boxes derived directly from <see cref="ChaosPorteSite"/> (always active from startup).</summary>
+    internal (Vector3 Min, Vector3 Max)[] DefaultClearingStrips()
+    {
+        if (blueprint is { } bp && bp.ClearingStrips.Count > 0)
+            return [.. bp.ClearingStrips];
+        ChaosPorteSite s = land.WinterPorte;
+        return
+        [
+            (new Vector3((float)(s.WestEdgeX - 4.0), -20f, (float)(s.NorthEdgeZ - 4.0)),
+             new Vector3((float)(s.EastEdgeX + 4.0), 80f, (float)(s.SouthEdgeZ + 6.0))),
+        ];
+    }
+
+    /// <summary>
+    /// Advances non-blocking preparation and budgeted GPU uploads around global (<paramref name="worldX"/>, <paramref name="worldZ"/>).
+    /// Safe to call every frame with near-zero cost when far away or already settled.
+    /// </summary>
+    internal void Step(double worldX, double worldZ, long originX, long originZ)
+    {
+        if (disposed) return;
+        double dist = DistanceToTown(worldX, worldZ);
+        lastDistance = dist;
+
+        if (suppressed) return;
+
+        if (dist <= CoarseShowRadiusMetres && !prepStarted)
+            StartPreparation();
+
+        AdoptReadyBlueprint(originX, originZ, dist);
+        if (blueprint is null) return;
+
+        // Hysteresis for switching displayed instances between coarse silhouettes and fine 6.25 cm detail.
+        if (inFineDisplayBand)
+        {
+            if (dist > FineDisplayLeaveMetres) inFineDisplayBand = false;
+        }
+        else if (dist <= FineDisplayEnterMetres)
+        {
+            inFineDisplayBand = true;
+        }
+
+        // Budgeted main-thread GPU mesh uploads: coarse silhouettes first, then fine 6.25 cm meshes within FineUploadRadiusMetres.
+        long uploadStart = Stopwatch.GetTimestamp();
+        int uploaded = 0;
+        int uploadedCoarse = 0;
+        while (uploadedCoarse < MaxCoarseUploadsPerFrame && readyCoarse.TryDequeue(out var coarse))
+        {
+            UploadMesh(coarseLooks, coarse.Key, coarse.Grid);
+            uploadedCoarse++;
+            uploaded++;
+            if (Stopwatch.GetElapsedTime(uploadStart).TotalMilliseconds >= MaxUploadMsPerFrame) break;
+        }
+
+        if (dist <= FineUploadRadiusMetres && Stopwatch.GetElapsedTime(uploadStart).TotalMilliseconds < MaxUploadMsPerFrame)
+        {
+            int uploadedFine = 0;
+            while (uploadedFine < MaxFineUploadsPerFrame && readyFine.TryDequeue(out var fine))
+            {
+                UploadMesh(fineLooks, fine.Key, fine.Grid);
+                uploadedFine++;
+                uploaded++;
+                if (Stopwatch.GetElapsedTime(uploadStart).TotalMilliseconds >= MaxUploadMsPerFrame) break;
+            }
+        }
+
+        double elapsedMs = Stopwatch.GetElapsedTime(uploadStart).TotalMilliseconds;
+        lastUploadMs = elapsedMs;
+        if (uploaded > 0)
+            peakUploadMs = Math.Max(peakUploadMs, elapsedMs);
+
+        if (dist <= ColliderRadiusMetres)
+            EnsureObstaclesRebased(originX, originZ);
+    }
+
+    /// <summary>
+    /// Synchronously finishes background preparation and uploads all pending meshes (used by headless tests
+    /// that need immediate full collision/visual state without waiting for real-time frames).
+    /// </summary>
+    internal void FillNow(long originX, long originZ)
+    {
+        if (disposed) return;
+        if (!prepStarted) StartPreparation();
+        prepTask?.GetAwaiter().GetResult();
+        AdoptReadyBlueprint(originX, originZ, dist: 0);
+        if (blueprint is null) return;
+        while (readyCoarse.TryDequeue(out var coarse)) UploadMesh(coarseLooks, coarse.Key, coarse.Grid);
+        while (readyFine.TryDequeue(out var fine)) UploadMesh(fineLooks, fine.Key, fine.Grid);
+        inFineDisplayBand = true;
+        EnsureObstaclesRebased(originX, originZ);
+    }
+
+    /// <summary>Rebases cached obstacles whenever the shared 64 m world origin moves.</summary>
+    internal void Rebase(long originX, long originZ)
+    {
+        if (disposed || blueprint is null) return;
+        if (lastDistance <= ColliderRadiusMetres)
+            EnsureObstaclesRebased(originX, originZ);
+    }
+
+    /// <summary>Returns active town collision obstacles when the viewer is near Winter Porte (otherwise empty).</summary>
+    internal ReadOnlySpan<CharacterObstacle> ActiveObstacles(double worldX, double worldZ, long originX, long originZ)
+    {
+        if (disposed || suppressed) return [];
+        double dist = DistanceToTown(worldX, worldZ);
+        if (dist > ColliderRadiusMetres) return [];
+        AdoptReadyBlueprint(originX, originZ, dist);
+        if (blueprint is null) return [];
+        EnsureObstaclesRebased(originX, originZ);
+        return obstacles;
+    }
+
+    /// <summary>Appends active Winter Porte scene appearances (coarse or fine, trees, and animated fittings) onto <paramref name="facts"/>.</summary>
+    internal ReadOnlySpan<AppearanceFact> WithFacts(ReadOnlySpan<AppearanceFact> facts, double timeSeconds, long originX, long originZ)
+    {
+        if (disposed || suppressed || blueprint is null || lastDistance > CoarseShowRadiusMetres)
+        {
+            lastActiveInstances = 0;
+            return facts;
+        }
+
+        PorteTownBlueprint bp = blueprint;
+        Vector3 anchor = bp.Origin - new Vector3(originX, 0, originZ);
+        bool preferFine = inFineDisplayBand;
+
+        int maxMotionParts = 0;
+        bool showMotions = lastDistance <= 360.0 && bp.Motions.Count > 0;
+        if (showMotions) maxMotionParts = bp.Motions.Count * 64;
+        int capacity = facts.Length + bp.Instances.Count + bp.StreetTrees.Count + maxMotionParts;
+        if (combinedFacts.Length < capacity)
+            combinedFacts = new AppearanceFact[Math.Max(capacity, combinedFacts.Length * 2)];
+
+        facts.CopyTo(combinedFacts);
+        int count = facts.Length;
+        int townShown = 0;
+
+        for (int i = 0; i < bp.Instances.Count; i++)
+        {
+            PorteInstance inst = bp.Instances[i];
+            Appearance? look = null;
+            if (preferFine && fineLooks.TryGetValue(inst.MeshKey, out var fine))
+                look = fine;
+            else if (inst.ShowInCoarse && coarseLooks.TryGetValue(inst.MeshKey, out var coarse))
+                look = coarse;
+            else if (fineLooks.TryGetValue(inst.MeshKey, out var fallbackFine))
+                look = fallbackFine;
+
+            if (look is null) continue;
+            EnsureCapacity(count + 1);
+            combinedFacts[count++] = new AppearanceFact(
+                StaticFactIdBase + (ulong)i,
+                false,
+                0,
+                new Transform(anchor + inst.PositionFromOrigin, inst.Turn, inst.Scale),
+                look,
+                true,
+                RenderLayer.Scene);
+            townShown++;
+        }
+
+        if (lastDistance <= 360.0)
+        {
+            for (int i = 0; i < bp.StreetTrees.Count; i++)
+            {
+                PorteStreetTree tree = bp.StreetTrees[i];
+                if (resolveStreetOak(tree.Kind) is not { } oak) continue;
+                EnsureCapacity(count + 1);
+                combinedFacts[count++] = new AppearanceFact(
+                    TreeFactIdBase + (ulong)i,
+                    false,
+                    0,
+                    new Transform(anchor + tree.PositionFromOrigin, tree.Turn, new Vector3(tree.Scale)),
+                    oak,
+                    true,
+                    RenderLayer.Scene);
+                townShown++;
+            }
+        }
+
+        if (showMotions && cottagePalette is not null)
+        {
+            ulong motionId = MotionFactIdBase;
+            for (int i = 0; i < bp.Motions.Count; i++)
+            {
+                PorteMotionSite site = bp.Motions[i];
+                IReadOnlyList<ShiftPart> parts = site.Motion.Pose(timeSeconds);
+                for (int j = 0; j < parts.Count; j++)
+                {
+                    ShiftPart part = parts[j];
+                    if (!motionLooks.TryGetValue(part.Mesh, out Appearance? look))
+                    {
+                        MeshResource mesh = Keep(engine.Graphics.CreateCubeMesh(new CubeMeshRequest(
+                            new((uint)part.Mesh.Width, (uint)part.Mesh.Height, (uint)part.Mesh.Depth),
+                            part.Mesh.PitchCells * ChaosCottage.VoxelSize,
+                            default,
+                            part.Mesh.Cells,
+                            cottagePalette.Bindings)
+                        {
+                            CornerOcclusion = ChaosCottagePalette.CornerShade,
+                            Relief = true,
+                        }));
+                        look = Keep(engine.Graphics.CreateMeshAppearance(mesh));
+                        motionLooks[part.Mesh] = look;
+                    }
+                    Vector3 at = anchor + site.PositionFromOrigin + Vector3.Transform(part.Corner * ChaosCottage.VoxelSize, site.Turn);
+                    EnsureCapacity(count + 1);
+                    combinedFacts[count++] = new AppearanceFact(
+                        motionId++,
+                        false,
+                        0,
+                        new Transform(at, site.Turn * part.Turn, part.Scale),
+                        look,
+                        true,
+                        RenderLayer.Scene);
+                    townShown++;
+                }
+            }
+        }
+
+        lastActiveInstances = townShown;
+        return combinedFacts.AsSpan(0, count);
+
+        void EnsureCapacity(int needed)
+        {
+            if (combinedFacts.Length < needed)
+                Array.Resize(ref combinedFacts, Math.Max(needed, combinedFacts.Length * 2));
+        }
+    }
+
+    internal ChaosValleyTownStats ReadStats()
+    {
+        string state = !prepStarted ? "Dormant"
+            : suppressed ? "Suppressed"
+            : blueprint is null ? "BuildingBlueprint"
+            : IsFineComplete ? (inFineDisplayBand ? "FineReady" : "CoarseHold")
+            : fineLooks.Count > 0 ? "StreamingFine"
+            : coarseLooks.Count > 0 ? "Coarse"
+            : "Preparing";
+
+        return new ChaosValleyTownStats(
+            State: state,
+            DistanceMetres: double.IsInfinity(lastDistance) ? -1 : lastDistance,
+            TotalMeshes: blueprint?.Meshes.Count ?? 0,
+            CoarseMeshesReady: coarseLooks.Count,
+            FineMeshesReady: fineLooks.Count,
+            ActiveInstances: lastActiveInstances,
+            BuildingCount: blueprint?.BuildingCount ?? 0,
+            BlockCount: blueprint?.BlockCount ?? 0,
+            LastUploadMs: lastUploadMs,
+            PeakUploadMs: peakUploadMs,
+            BackgroundPrepMs: backgroundPrepMs);
+    }
+
+    public void Dispose()
+    {
+        if (disposed) return;
+        disposed = true;
+        cancel.Cancel();
+        try { prepTask?.Wait(TimeSpan.FromSeconds(2)); }
+        catch { /* cancellation on shutdown */ }
+        cancel.Dispose();
+        for (int i = owned.Count - 1; i >= 0; i--) owned[i].Dispose();
+        owned.Clear();
+    }
+
+    private void StartPreparation()
+    {
+        prepStarted = true;
+        ChaosPorteSite site = land.WinterPorte;
+        ulong seed = land.Seed;
+        CancellationToken token = cancel.Token;
+        prepTask = Task.Run(() => PrepareOnWorker(site, seed, token), token);
+    }
+
+    private void AdoptReadyBlueprint(long originX, long originZ, double dist)
+    {
+        if (prepError is { } err) throw new InvalidOperationException("Winter Porte background preparation failed.", err);
+        if (blueprint is not null || readyBlueprint is not { } prepared) return;
+        PorteTownBlueprint bp = prepared.Blueprint;
+        blueprint = bp;
+
+        cottagePalette = Keep(new ChaosCottagePalette(
+            engine,
+            (int)Math.Round(bp.Origin.X * ChaosCottage.PerMetre),
+            (int)Math.Round(bp.Origin.Y * ChaosCottage.PerMetre),
+            (int)Math.Round(bp.Origin.Z * ChaosCottage.PerMetre),
+            prepared.ReferenceHome,
+            new CottageComparison(0, 0, bp.PaletteNeighbours)));
+
+        obstacles = new CharacterObstacle[bp.Solids.Count];
+        obstacleOriginX = long.MinValue;
+        obstacleOriginZ = long.MinValue;
+        if (dist <= ColliderRadiusMetres)
+            EnsureObstaclesRebased(originX, originZ);
+    }
+
+    private void PrepareOnWorker(ChaosPorteSite site, ulong seed, CancellationToken token)
+    {
+        long started = Stopwatch.GetTimestamp();
+        try
+        {
+            if (token.IsCancellationRequested) return;
+
+            ChaosBuildingLibrary lib = ChaosBuildingLibrary.Default;
+            CottageRules cottages = CottageRules.Load(lib.RootDirectory);
+            BuildingStyles styles = BuildingStyles.Read(Path.Combine(lib.RootDirectory, BuildingStyles.FileName));
+            if (token.IsCancellationRequested) return;
+
+            PorteTownBlueprint bp = PorteTownFactory.Build(site, seed, lib, cottages, styles);
+            if (token.IsCancellationRequested) return;
+
+            readyBlueprint = new PreparedBlueprint(bp, cottages.Plan(cottages.Reference));
+
+            // Sort sources by descending Priority so landmarks (customs tower, quay, walls, gate) appear first on approach.
+            PorteMeshSource[] ordered = [.. bp.Meshes.OrderByDescending(m => m.Priority)];
+            foreach (PorteMeshSource source in ordered)
+            {
+                if (token.IsCancellationRequested) return;
+                PorteVoxelGrid fine = source.BuildFine();
+                if (token.IsCancellationRequested) return;
+
+                if (source.BuildCoarse is { } customCoarse)
+                {
+                    readyCoarse.Enqueue((source.Key, customCoarse()));
+                }
+                else if (source.GenerateCoarseLod)
+                {
+                    PorteVoxelGrid coarse = PorteTownFactory.DownsampleGrid(fine, source.CoarseTargetPitch);
+                    readyCoarse.Enqueue((source.Key, coarse));
+                }
+                else
+                {
+                    readyCoarse.Enqueue((source.Key, fine));
+                }
+
+                readyFine.Enqueue((source.Key, fine));
+            }
+            backgroundPrepMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        }
+        catch (Exception ex) when (!token.IsCancellationRequested)
+        {
+            prepError = ex;
+        }
+    }
+
+    private void UploadMesh(Dictionary<string, Appearance> target, string key, PorteVoxelGrid grid)
+    {
+        if (target.ContainsKey(key) || cottagePalette is null) return;
+        VoxelSceneMaterialBinding[] bindings = grid.Palette == PortePaletteKind.Terrain
+            ? terrainPalette.Bindings
+            : cottagePalette.Bindings;
+        MeshResource mesh = Keep(engine.Graphics.CreateCubeMesh(new CubeMeshRequest(
+            new((uint)grid.SizeX, (uint)grid.SizeY, (uint)grid.SizeZ),
+            grid.Pitch,
+            default,
+            grid.Cells,
+            bindings)
+        {
+            CornerOcclusion = ChaosCottagePalette.CornerShade,
+            Relief = grid.Relief,
+        }));
+        target[key] = Keep(engine.Graphics.CreateMeshAppearance(mesh));
+    }
+
+    private void EnsureObstaclesRebased(long originX, long originZ)
+    {
+        if (blueprint is null || (obstacleOriginX == originX && obstacleOriginZ == originZ)) return;
+        obstacleOriginX = originX;
+        obstacleOriginZ = originZ;
+        Vector3 anchor = blueprint.Origin - new Vector3(originX, 0, originZ);
+        for (int i = 0; i < blueprint.Solids.Count; i++)
+        {
+            PorteSolid s = blueprint.Solids[i];
+            obstacles[i] = new CharacterObstacle(
+                ObstacleIdBase + (ulong)i,
+                new Transform(anchor, Quaternion.Identity, Vector3.One),
+                s.Low,
+                s.High,
+                true,
+                Vector3.Zero,
+                Vector3.Zero);
+        }
+    }
+
+    private T Keep<T>(T item) where T : IDisposable
+    {
+        owned.Add(item);
+        return item;
+    }
+}

@@ -12,6 +12,7 @@ internal enum ChaosSiteKind : byte
     Stronghold,
     TradeTown,
     Outpost,
+    Port,
 }
 
 /// <summary>A chosen settlement location on the generated country.</summary>
@@ -62,6 +63,7 @@ internal sealed class ChaosLand
         int NorthbankQuarterTurns,
         double WestGateOutboundMetres,
         double WestGateReturnMetres,
+        ChaosPorteSite WinterPorte,
         ChaosStructures Structures);
 
     private static readonly object SeedCacheLock = new();
@@ -115,6 +117,7 @@ internal sealed class ChaosLand
         NorthbankQuarterTurns = built.NorthbankQuarterTurns;
         WestGateOutboundMetres = built.WestGateOutboundMetres;
         WestGateReturnMetres = built.WestGateReturnMetres;
+        WinterPorte = built.WinterPorte;
         structures = built.Structures;
     }
 
@@ -140,6 +143,7 @@ internal sealed class ChaosLand
         NorthbankQuarterTurns = cached.NorthbankQuarterTurns;
         WestGateOutboundMetres = cached.WestGateOutboundMetres;
         WestGateReturnMetres = cached.WestGateReturnMetres;
+        WinterPorte = cached.WinterPorte;
         structures = cached.Structures.CloneForInstance();
     }
 
@@ -160,10 +164,25 @@ internal sealed class ChaosLand
         }
 
         WalkedGround wg = new(m, seed, GroundSettings, places);
+        TrailGround trailGround = BuildTrailGround(m);
+        TrailRouter router = new(trailGround, new TrailSettings { Trodden = 1 });
         (Vector3[] pts, ChaosRoadSegment[] rds, ChaosBridgeCrossing[] br, Dictionary<RoadCrossing, int> crossMap, double len, double grade, int redQ, int northQ, double wgOut, double wgBack) =
-            BuildRoutedPrimaryRoad(m, wg, st, pd, seed);
-        ChaosStructures str = BuildStructures(wg, st, redQ, northQ, rds);
-        return new CachedSeedData(f, m, wg, padMap, crossMap, st, pd, pts, rds, br, len, grade, redQ, northQ, wgOut, wgBack, str);
+            BuildRoutedPrimaryRoad(m, wg, router, st, pd, seed);
+
+        ChaosPorteSite porte = BuildWinterPorte(m, wg, router, st, pd, redQ, northQ, crossMap, br.Length, padMap, seed);
+        ChaosSite porteSite = new(
+            ChaosPorteSite.SiteId,
+            ChaosPorteSite.SiteName,
+            ChaosSiteKind.Port,
+            Node: 0,
+            X: porte.AnchorX,
+            Z: porte.SouthEdgeZ + 4.0,
+            Elevation: porte.RowFloors[2],
+            Suitability: 1.0);
+        ChaosSite[] allSites = [.. st, porteSite];
+        ChaosRoadSegment[] allRoadsForBridges = porte.RoadSegments.Length > 0 ? [.. rds, .. porte.RoadSegments] : rds;
+        ChaosStructures str = BuildStructures(wg, st, redQ, northQ, allRoadsForBridges);
+        return new CachedSeedData(f, m, wg, padMap, crossMap, allSites, pd, pts, rds, br, len, grade, redQ, northQ, wgOut, wgBack, porte, str);
     }
 
     /// <summary>Generates a fresh country from <paramref name="seed"/> (reusing bounded cached fields/ground/routing/structures per seed; mutable cube edits are per instance).</summary>
@@ -215,6 +234,8 @@ internal sealed class ChaosLand
 
     internal ChaosSite Redgate => sites[0];
     internal ChaosSite Northbank => sites[1];
+    internal ChaosPorteSite WinterPorte { get; }
+    internal ChaosSite PorteSite => sites[^1];
     internal bool HasVoxelEdits => hasVoxelEdits;
     internal long EditVersion => Volatile.Read(ref editVersion);
 
@@ -1117,23 +1138,9 @@ internal sealed class ChaosLand
         return result;
     }
 
-    private static (
-        Vector3[] Points,
-        ChaosRoadSegment[] Segments,
-        ChaosBridgeCrossing[] Bridges,
-        Dictionary<RoadCrossing, int> BridgesByCrossing,
-        double Length,
-        double MaxGrade,
-        int RedgateQuarterTurns,
-        int NorthbankQuarterTurns,
-        double WestGateOutboundMetres,
-        double WestGateReturnMetres) BuildRoutedPrimaryRoad(LandMap map, WalkedGround walked, ChaosSite[] sites, ChaosSitePad[] pads, ulong seed)
+    private static TrailGround BuildTrailGround(LandMap map)
     {
-        if (sites.Length < 2) return ([], [], [], [], 0, 0, 0, 0, 0, 0);
-        ChaosSite redgate = sites[0], northbank = sites[1];
         double sea = map.Heights.WaterLevel;
-
-        // 1. Route along a 16 m TrailGround grid avoiding seas, lakes, and steep cliffs while bridging rivers.
         LandGrid grid = LandGrid.For(ChaosLandRecipe.Size, RouteSpacingMetres, most: int.MaxValue);
         float[] heights = new float[grid.Count];
         TrailGround ground = new(grid, heights);
@@ -1155,10 +1162,27 @@ internal sealed class ChaosLand
             }
             heights[i] = (float)g.Elevation;
         });
+        return ground;
+    }
 
+    private static (
+        Vector3[] Points,
+        ChaosRoadSegment[] Segments,
+        ChaosBridgeCrossing[] Bridges,
+        Dictionary<RoadCrossing, int> BridgesByCrossing,
+        double Length,
+        double MaxGrade,
+        int RedgateQuarterTurns,
+        int NorthbankQuarterTurns,
+        double WestGateOutboundMetres,
+        double WestGateReturnMetres) BuildRoutedPrimaryRoad(LandMap map, WalkedGround walked, TrailRouter router, ChaosSite[] sites, ChaosSitePad[] pads, ulong seed)
+    {
+        if (sites.Length < 2) return ([], [], [], [], 0, 0, 0, 0, 0, 0);
+        ChaosSite redgate = sites[0], northbank = sites[1];
+
+        // 1. Route along the shared 16 m TrailGround grid avoiding seas, lakes, and steep cliffs while bridging rivers.
         TrailPlace from = new("Northbank", northbank.X, northbank.Z);
         TrailPlace to = new("Redgate", redgate.X, redgate.Z);
-        TrailRouter router = new(ground, new TrailSettings { Trodden = 1 });
         TrailRoute? route = router.Link(from, to);
 
         int northQ = 0, redQ = 0;
@@ -1390,6 +1414,297 @@ internal sealed class ChaosLand
             {
                 (double px, double pz) = list[^1];
                 if ((x - px) * (x - px) + (z - pz) * (z - pz) < 4.0) return;
+            }
+            list.Add((x, z));
+        }
+    }
+
+    private static ChaosPorteSite BuildWinterPorte(
+        LandMap map,
+        WalkedGround walked,
+        TrailRouter router,
+        ChaosSite[] baseSites,
+        ChaosSitePad[] basePads,
+        int redQ,
+        int northQ,
+        Dictionary<RoadCrossing, int> crossingToBridge,
+        int existingBridgeCount,
+        Dictionary<string, ChaosSitePad> padMap,
+        ulong seed)
+    {
+        (double anchorX, double anchorZ, double quayFloor, float[] rowFloors, bool fallback) =
+            ChaosPorteSite.FindShore(map, walked, baseSites);
+
+        ChaosPorteSite bare = new(
+            AnchorX: anchorX,
+            AnchorZ: anchorZ,
+            QuayFloor: quayFloor,
+            Columns: ChaosPorteSite.DefaultColumns,
+            Rows: ChaosPorteSite.DefaultRows,
+            Side: ChaosPorteSite.DefaultSide,
+            RowFloors: rowFloors,
+            GateWorld: new((float)anchorX, rowFloors[2], (float)(anchorZ + ChaosPorteSite.Row0LocalNorth + ChaosPorteSite.DefaultRows * ChaosPorteSite.DefaultSide)),
+            GateWidth: ChaosPorteSite.DefaultGateWidth,
+            NearestSiteId: baseSites.Length > 0 ? baseSites[0].Id : "redgate",
+            NearestSiteName: baseSites.Length > 0 ? baseSites[0].Name : "Redgate",
+            UsedFallback: fallback,
+            RoadPoints: [],
+            RoadSegments: [],
+            RoadBridges: [],
+            RoadLength: 0,
+            RoadMaxGrade: 0);
+
+        // Register terraced LevelPlaces (highest-to-lowest) + flush South Gate apron on WalkedGround.
+        LevelPlace[] terracePlaces = bare.BuildTerracePlaces();
+        foreach (LevelPlace place in terracePlaces)
+        {
+            walked.Add(place);
+            bool isGateApron = place.Name == ChaosPorteSite.GateApronPlaceName;
+            padMap[place.Name] = new ChaosSitePad(
+                place.Name,
+                place.X,
+                place.Z,
+                Math.Max(place.HalfLength, place.HalfWidth),
+                place.Skirt,
+                place.Height,
+                Surface: isGateApron ? ChaosTerrainMaterial.RoadCobble : ChaosTerrainMaterial.RoadDirt,
+                SuppressesRoad: !isGateApron);
+        }
+
+        if (baseSites.Length == 0) return bare;
+
+        // Pick the nearest reachable settlement to Winter Porte's South Gate.
+        double gateX = bare.AnchorX;
+        double gateZ = bare.SouthEdgeZ;
+        double approachZ = gateZ + 18.0;
+
+        int[] siteOrder = [.. Enumerable.Range(0, baseSites.Length)
+            .OrderBy(i =>
+            {
+                double dx = baseSites[i].X - gateX, dz = baseSites[i].Z - gateZ;
+                return dx * dx + dz * dz;
+            })];
+
+        ChaosSite chosen = baseSites[siteOrder[0]];
+        ChaosSitePad chosenPad = basePads[siteOrder[0]];
+        (double startX, double startZ) = DeparturePointFor(chosen, redQ, northQ);
+        TrailRoute? chosenRoute = null;
+
+        foreach (int idx in siteOrder)
+        {
+            ChaosSite cand = baseSites[idx];
+            (double sx, double sz) = DeparturePointFor(cand, redQ, northQ);
+            TrailRoute? r = router.Link(new(cand.Name, sx, sz), new("WinterPorteApproach", gateX, approachZ));
+            if (r is not null)
+            {
+                chosen = cand;
+                chosenPad = basePads[idx];
+                startX = sx;
+                startZ = sz;
+                chosenRoute = r;
+                break;
+            }
+        }
+
+        List<(double X, double Z)> plan = [(startX, startZ)];
+        if (chosenRoute is not null)
+        {
+            (double X, double Z)[] smoothed = new TrailPaths(router.Network, seed ^ 0x504F_5254_4552UL, new TrailPathSettings { Strays = 3 }).Along(chosenRoute.Nodes);
+            int firstOut = 0;
+            double startClear = chosen.Kind == ChaosSiteKind.Outpost ? chosenPad.Radius + 8.0 : 12.0;
+            while (firstOut < smoothed.Length && FlatDist(smoothed[firstOut].X, smoothed[firstOut].Z, startX, startZ) <= startClear)
+                firstOut++;
+
+            // Trim any trailing points that venture inside the town wall envelope or closer than 12 m to the approach point.
+            int lastOut = smoothed.Length - 1;
+            while (lastOut >= firstOut && (InsideTownEnvelope(smoothed[lastOut].X, smoothed[lastOut].Z, bare)
+                || FlatDist(smoothed[lastOut].X, smoothed[lastOut].Z, gateX, approachZ) < 12.0))
+            {
+                lastOut--;
+            }
+
+            // Also ensure no intermediate point clips the east/west town perimeter before swinging south of the gate.
+            for (int i = firstOut; i <= lastOut; i++)
+            {
+                (double px, double pz) = smoothed[i];
+                if (InsideTownEnvelope(px, pz, bare)) continue;
+                AppendPointDistinct(plan, px, pz, 4.0);
+            }
+
+            // If approaching from east/west north of gateZ + 12, add a smooth corner south of the town wall so the road enters straight north.
+            if (plan.Count > 0)
+            {
+                (double lx, double lz) = plan[^1];
+                if (lz < gateZ + 12.0 && Math.Abs(lx - gateX) > 20.0)
+                {
+                    double cornerX = lx < gateX ? bare.WestEdgeX - 18.0 : bare.EastEdgeX + 18.0;
+                    AppendPointDistinct(plan, cornerX, gateZ + 22.0, 4.0);
+                }
+            }
+        }
+        else
+        {
+            double dx = gateX - startX, dz = approachZ - startZ;
+            int steps = Math.Max(4, (int)Math.Ceiling(Math.Sqrt(dx * dx + dz * dz) / 32.0));
+            for (int i = 1; i < steps; i++)
+                plan.Add((startX + dx * i / steps, startZ + dz * i / steps));
+        }
+
+        // Straight north approach into the South Gate on level RowFloors[2].
+        AppendPointDistinct(plan, gateX, approachZ, 1.0);
+        AppendPointDistinct(plan, gateX, gateZ + 6.0, 1.0);
+        AppendPointDistinct(plan, gateX, gateZ + 1.5, 0.25);
+        AppendPointDistinct(plan, gateX, gateZ, 0.25);
+
+        LevelRoad planned = walked.Plan(ChaosPorteSite.RoadName, plan, PrimaryRoadRules);
+        walked.Add(planned);
+
+        // Index wet river crossings on the ferry road into hollow voxel bridges (continuing bridge indices after primary bridges).
+        Dictionary<RoadCrossing, int> porteCrossings = [];
+        List<ChaosBridgeCrossing> bridgeList = [];
+        foreach (RoadCrossing crossing in planned.Crossings)
+        {
+            if (crossing.Ford || double.IsNegativeInfinity(crossing.WaterSurface)) continue;
+            int id = existingBridgeCount + bridgeList.Count + 1;
+            crossingToBridge[crossing] = id;
+            porteCrossings[crossing] = id;
+            double span = Math.Max(0.5, crossing.To.Along - crossing.From.Along);
+            double deckY = ChaosVoxelPitch.Snap(Math.Max(crossing.From.Height, crossing.To.Height), ChaosVoxelPitch.Medium);
+            bridgeList.Add(new ChaosBridgeCrossing(
+                Index: id,
+                X: 0.5 * (crossing.From.X + crossing.To.X),
+                Z: 0.5 * (crossing.From.Z + crossing.To.Z),
+                DeckY: deckY,
+                RiverSurfaceY: crossing.WaterSurface,
+                WidthMetres: span,
+                DistanceAlongRoad: crossing.From.Along + span * 0.5,
+                StartAlongRoad: crossing.From.Along,
+                EndAlongRoad: crossing.To.Along));
+        }
+
+        IReadOnlyList<RoadPoint> line = planned.Line;
+        List<RoadPoint> kept = new(line.Count);
+        for (int i = 0; i < line.Count; i++)
+        {
+            RoadPoint pt = line[i];
+            bool mustKeep = i == 0 || i == line.Count - 1;
+            if (!mustKeep)
+            {
+                foreach (RoadCrossing c in porteCrossings.Keys)
+                {
+                    if (Math.Abs(pt.Along - c.From.Along) < 0.75 || Math.Abs(pt.Along - c.To.Along) < 0.75)
+                    {
+                        mustKeep = true;
+                        break;
+                    }
+                }
+            }
+            if (!mustKeep && kept.Count > 0)
+            {
+                RoadPoint prev = kept[^1];
+                RoadPoint next = line[i + 1];
+                double dPrev = pt.Along - prev.Along;
+                if (dPrev >= 6.0)
+                {
+                    mustKeep = true;
+                }
+                else
+                {
+                    double ax = pt.X - prev.X, az = pt.Z - prev.Z;
+                    double bx = next.X - pt.X, bz = next.Z - pt.Z;
+                    double la = Math.Sqrt(ax * ax + az * az), lb = Math.Sqrt(bx * bx + bz * bz);
+                    if (la > 1e-4 && lb > 1e-4)
+                    {
+                        double dot = (ax * bx + az * bz) / (la * lb);
+                        double gA = (pt.Height - prev.Height) / la, gB = (next.Height - pt.Height) / lb;
+                        if (dot < 0.999 || Math.Abs(gA - gB) > 0.015) mustKeep = true;
+                    }
+                }
+            }
+            if (mustKeep) kept.Add(pt);
+        }
+
+        Vector3[] points = new Vector3[kept.Count];
+        for (int i = 0; i < kept.Count; i++)
+        {
+            RoadPoint p = kept[i];
+            double y = i == kept.Count - 1
+                ? rowFloors[2]
+                : ChaosVoxelPitch.Snap(p.Height, ChaosVoxelPitch.Medium);
+            points[i] = new Vector3((float)p.X, (float)y, (float)p.Z);
+        }
+
+        ChaosRoadSegment[] segments = new ChaosRoadSegment[Math.Max(0, kept.Count - 1)];
+        double totalLength = 0;
+        double maxGrade = 0;
+        for (int i = 0; i < kept.Count - 1; i++)
+        {
+            Vector3 a = points[i], b = points[i + 1];
+            double horiz = Math.Sqrt((double)(b.X - a.X) * (b.X - a.X) + (double)(b.Z - a.Z) * (b.Z - a.Z));
+            double grade = horiz > 1e-3 ? Math.Abs(b.Y - a.Y) / horiz : 0;
+            if (grade > maxGrade) maxGrade = grade;
+
+            double midAlong = 0.5 * (kept[i].Along + kept[i + 1].Along);
+            int bridgeId = 0;
+            foreach ((RoadCrossing c, int id) in porteCrossings)
+            {
+                if (midAlong >= c.From.Along - 0.1 && midAlong <= c.To.Along + 0.1)
+                {
+                    bridgeId = id;
+                    break;
+                }
+            }
+            bool isBridge = bridgeId > 0;
+            segments[i] = new ChaosRoadSegment(
+                a.X, a.Z, a.Y,
+                b.X, b.Z, b.Y,
+                HalfWidth: isBridge ? 2.6 : 2.5,
+                BlendWidth: isBridge ? 1.5 : 4.0,
+                Surface: isBridge ? ChaosTerrainMaterial.RoadCobble : ChaosTerrainMaterial.RoadDirt,
+                IsBridge: isBridge,
+                BridgeIndex: bridgeId);
+            totalLength += horiz;
+        }
+
+        return bare with
+        {
+            NearestSiteId = chosen.Id,
+            NearestSiteName = chosen.Name,
+            RoadPoints = points,
+            RoadSegments = segments,
+            RoadBridges = [.. bridgeList],
+            RoadLength = totalLength,
+            RoadMaxGrade = maxGrade,
+        };
+
+        static (double X, double Z) DeparturePointFor(ChaosSite site, int redQ, int northQ)
+        {
+            if (site.Kind == ChaosSiteKind.TradeTown)
+            {
+                Vector3 w = ChaosStructures.RotateQuarter(new(0, 0, 30), northQ);
+                return (site.X + w.X, site.Z + w.Z);
+            }
+            if (site.Kind == ChaosSiteKind.Stronghold)
+            {
+                Vector3 w = ChaosStructures.RotateQuarter(new(-42, 0, 0), redQ);
+                return (site.X + w.X, site.Z + w.Z);
+            }
+            return (site.X, site.Z);
+        }
+
+        static bool InsideTownEnvelope(double x, double z, ChaosPorteSite site) =>
+            x >= site.WestEdgeX - 14.0 && x <= site.EastEdgeX + 14.0
+            && z >= site.NorthEdgeZ - 14.0 && z <= site.SouthEdgeZ + 10.0;
+
+        static double FlatDist(double ax, double az, double bx, double bz) =>
+            Math.Sqrt((ax - bx) * (ax - bx) + (az - bz) * (az - bz));
+
+        static void AppendPointDistinct(List<(double X, double Z)> list, double x, double z, double minDistSq)
+        {
+            if (list.Count > 0)
+            {
+                (double px, double pz) = list[^1];
+                if ((x - px) * (x - px) + (z - pz) * (z - pz) < minDistSq) return;
             }
             list.Add((x, z));
         }
