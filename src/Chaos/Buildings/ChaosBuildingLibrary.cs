@@ -69,6 +69,8 @@ internal sealed class ChaosBuildingLibrary
         string[] starts = [AppContext.BaseDirectory, Directory.GetCurrentDirectory()];
         foreach (string start in starts)
         {
+            // The native product host can leave BaseDirectory empty.
+            if (string.IsNullOrEmpty(start)) continue;
             DirectoryInfo? dir = new(start);
             while (dir is not null)
             {
