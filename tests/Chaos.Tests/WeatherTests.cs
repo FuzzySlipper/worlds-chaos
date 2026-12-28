@@ -209,22 +209,25 @@ public sealed class WeatherTests
     public void Land_weather_generates_deterministic_fronts_from_seed_across_days()
     {
         using EngineTestHost host = CreateHostWithContent();
+        double startClock = 12 * ChaosWeather.HourSeconds;
 
         string[] firstRun = null!;
         host.Call(engine =>
         {
-            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
-            ChaosSite redgate = game.Country.Land.Redgate;
-            IReadOnlyList<Stay> stays = game.Country.WeatherSystem.Forecast(redgate.X, redgate.Z, game.Clock.Now, 72 * ChaosWeather.HourSeconds, covers: 0.1);
+            ChaosLand land = ChaosLand.Generate(ChaosVoxelCountry.DefaultSeed);
+            ChaosSite redgate = land.Redgate;
+            ChaosWeather weather = new(engine, land, ChaosVoxelCountry.DefaultSeed);
+            IReadOnlyList<Stay> stays = weather.Forecast(redgate.X, redgate.Z, startClock, 72 * ChaosWeather.HourSeconds, covers: 0.1);
             Assert.NotEmpty(stays);
             firstRun = [.. stays.Select(s => $"{s.Front.Id}@{s.From:F1}..{s.Until:F1}")];
         });
 
         host.Call(engine =>
         {
-            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
-            ChaosSite redgate = game.Country.Land.Redgate;
-            IReadOnlyList<Stay> stays = game.Country.WeatherSystem.Forecast(redgate.X, redgate.Z, game.Clock.Now, 72 * ChaosWeather.HourSeconds, covers: 0.1);
+            ChaosLand land = ChaosLand.Generate(ChaosVoxelCountry.DefaultSeed);
+            ChaosSite redgate = land.Redgate;
+            ChaosWeather weather = new(engine, land, ChaosVoxelCountry.DefaultSeed);
+            IReadOnlyList<Stay> stays = weather.Forecast(redgate.X, redgate.Z, startClock, 72 * ChaosWeather.HourSeconds, covers: 0.1);
             string[] secondRun = [.. stays.Select(s => $"{s.Front.Id}@{s.From:F1}..{s.Until:F1}")];
             Assert.Equal(firstRun, secondRun);
         });
