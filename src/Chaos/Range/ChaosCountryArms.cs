@@ -351,6 +351,17 @@ internal sealed class ChaosCountryArms : IDisposable
         if (ActiveMelee!.Active) hold = ActiveMelee.Hold(carry);
         if (ActiveWhip!.Active) hold = ActiveWhip.Hold(carry);
         if (sabre!.Active) hold = sabre.Hold(carry);
+        else if (kit.Showing == FieldItem.Sword && guardHeight > 0.001f)
+        {
+            // Raise and angle the sabre blade into a diagonal ward without the sleeve obscuring the opponent.
+            float g = Math.Clamp(guardHeight, 0f, 1f);
+            Vector3 guardOffset = new(-0.12f * g, -0.03f * g, -0.04f * g);
+            Quaternion guardTilt = Quaternion.CreateFromYawPitchRoll(0.14f * g, -0.08f * g, 0.58f * g);
+            hold = new Transform(
+                hold.Translation + Vector3.Transform(guardOffset, hold.Rotation),
+                hold.Rotation * guardTilt,
+                hold.Scale);
+        }
         if (pick!.Active) hold = pick.Hold(carry);
         if (revolverReload!.Active) hold = revolverReload.Hold(hold);
 

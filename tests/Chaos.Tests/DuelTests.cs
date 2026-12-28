@@ -234,8 +234,7 @@ public sealed class DuelTests
             Assert.True(world.Range.DuelActive);
             Assert.Equal("sword", world.Armory.Selected);
 
-            // Stand still facing north: CloseSoldier starts 3.2 m away, walks into reach, and lands sabre-from-right.
-            game.Player.Place(game.Player.Feet, yawDegrees: 0f, onFloor: true);
+            // Stand still facing east (GoTo("range") default yaw 90 deg): CloseSoldier starts 3.2 m due east facing west, walks into reach, and lands sabre-from-right.
             double startHp = world.PlayerHealth;
             StepFor(game, 3.5f);
 

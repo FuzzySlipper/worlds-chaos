@@ -210,15 +210,16 @@ internal sealed class ChaosRange : IDisposable
         world.ResetDuelState(world.Player);
         world.ResetDuelState(CloseSoldier);
 
-        // Place CloseSoldier 3.2 m due north of the firing point facing south toward the firing line.
-        Vector3 startWorld = GroundAt(FiringPoint.X, FiringPoint.Z - 3.2);
-        Spot duelSpot = new(ChaosMap.Valley, startWorld, MathF.PI);
+        // Place CloseSoldier 3.2 m due east of the firing point facing west (-X) straight toward the player's GoTo("range") view.
+        Vector3 startWorld = GroundAt(FiringPoint.X + 3.2, FiringPoint.Z);
+        float facePlayerYaw = -MathF.PI / 2f;
+        Spot duelSpot = new(ChaosMap.Valley, startWorld, facePlayerYaw);
         roster.Send(CloseSoldier, Whereabouts.At(duelSpot));
         roster.Step(world.Clock.Now);
         if (roster.PresenceOf(CloseSoldier) == Presence.Awake)
         {
             Vector3 sceneFeet = roster.InScene(ChaosMap.Valley, startWorld);
-            roster.Walk(CloseSoldier, sceneFeet, MathF.PI);
+            roster.Walk(CloseSoldier, sceneFeet, facePlayerYaw);
         }
         world.Strikes.IsAfter(CloseSoldier, world.Player);
     }
@@ -369,43 +370,43 @@ internal sealed class ChaosRange : IDisposable
         switch (doing.Is)
         {
             case DoingIs.Warning:
-                // Wind-up to his right so the incoming side is unmistakable.
-                sideOffset = 0.36f + 0.32f * doing.Over;
-                aheadOffset = 0.20f - 0.30f * doing.Over;
-                height = 1.15f + 0.28f * doing.Over;
-                bladeYaw = s.Yaw - 0.65f * doing.Over;
+                // Wind-up clearly to his right (clockwise = +yaw) so the incoming side is unmistakable.
+                sideOffset = 0.36f + 0.34f * doing.Over;
+                aheadOffset = 0.20f - 0.32f * doing.Over;
+                height = 1.15f + 0.30f * doing.Over;
+                bladeYaw = s.Yaw + 0.70f * doing.Over;
                 break;
             case DoingIs.Committed:
-                sideOffset = 0.68f;
-                aheadOffset = -0.10f;
-                height = 1.43f;
-                bladeYaw = s.Yaw - 0.65f;
+                sideOffset = 0.70f;
+                aheadOffset = -0.12f;
+                height = 1.45f;
+                bladeYaw = s.Yaw + 0.70f;
                 break;
             case DoingIs.Strike:
-                // Fast cut sweeping from right across front to left.
-                sideOffset = 0.68f - 0.92f * doing.Over;
-                aheadOffset = -0.10f + 0.72f * MathF.Sin(doing.Over * MathF.PI * 0.75f + 0.2f);
-                height = 1.43f - 0.20f * doing.Over;
-                bladeYaw = s.Yaw - 0.65f + 1.85f * doing.Over;
+                // Fast cut sweeping from his right (+yaw) across front to his left (-yaw).
+                sideOffset = 0.70f - 0.98f * doing.Over;
+                aheadOffset = -0.12f + 0.74f * MathF.Sin(doing.Over * MathF.PI * 0.75f + 0.2f);
+                height = 1.45f - 0.22f * doing.Over;
+                bladeYaw = s.Yaw + 0.70f - 1.90f * doing.Over;
                 break;
             case DoingIs.Recovery:
-                sideOffset = -0.24f + 0.60f * doing.Over;
+                sideOffset = -0.28f + 0.64f * doing.Over;
                 aheadOffset = 0.45f - 0.17f * doing.Over;
                 height = 1.23f - 0.08f * doing.Over;
-                bladeYaw = s.Yaw + 1.20f * (1f - doing.Over);
+                bladeYaw = s.Yaw - 1.20f * (1f - doing.Over);
                 break;
             case DoingIs.Guard:
-                sideOffset = 0.06f;
-                aheadOffset = 0.44f;
-                height = 1.12f + 0.16f * (doing.Guard?.Height ?? 1f);
+                sideOffset = 0.04f;
+                aheadOffset = 0.48f;
+                height = 1.12f + 0.18f * (doing.Guard?.Height ?? 1f);
                 horizontalGuard = true;
                 break;
             case DoingIs.Flinch:
             case DoingIs.Stagger:
-                sideOffset = 0.58f;
-                aheadOffset = -0.12f;
-                height = 1.00f;
-                bladeYaw = s.Yaw - 0.9f;
+                sideOffset = 0.62f;
+                aheadOffset = -0.16f;
+                height = 0.96f;
+                bladeYaw = s.Yaw + 0.95f;
                 break;
         }
 
@@ -413,12 +414,13 @@ internal sealed class ChaosRange : IDisposable
         drawBoxes.Draw(id++, new Box(hand, new Vector3(0.12f, 0.12f, 0.14f), SabreHilt), bladeYaw);
         if (horizontalGuard)
         {
-            drawBoxes.Draw(id++, new Box(hand + Vector3.UnitY * 0.08f, new Vector3(0.95f, 0.06f, 0.05f), SabreSteel), s.Yaw);
+            // Diagonal/horizontal sabre guard across the chest so his ward is unmistakable.
+            drawBoxes.Draw(id++, new Box(hand + Vector3.UnitY * 0.06f, new Vector3(0.95f, 0.07f, 0.06f), SabreSteel), s.Yaw);
         }
         else
         {
             Vector3 bladeDir = RustyWorlds.Walking.Facing.Forward(bladeYaw);
-            drawBoxes.Draw(id++, new Box(hand + bladeDir * 0.46f, new Vector3(0.05f, 0.07f, 0.92f), SabreSteel), bladeYaw);
+            drawBoxes.Draw(id++, new Box(hand + bladeDir * 0.48f, new Vector3(0.06f, 0.08f, 0.96f), SabreSteel), bladeYaw);
         }
     }
 
