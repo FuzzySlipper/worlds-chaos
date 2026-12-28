@@ -48,6 +48,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private ChaosCountryArms? countryArms;
     private ChaosRangeDebugModule? rangeDebug;
     private CottageParty? party;
+    internal TownWalk? BlockWalk { get; private set; }
     private PackPage? packPage;
     private HotbarPage? hotbarPage;
     private PlayerBody player = null!;
@@ -367,6 +368,13 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
     private void LeaveParty(bool restoreArms = true)
     {
+        if (BlockWalk is { } study)
+        {
+            BlockWalk = null;
+            engine.Graphics.PublishSnapshot([]);
+            country!.ClearForTown(null);
+            study.Dispose();
+        }
         if (party is null) return;
         player.PortraitFov = null;
         party.Dispose();
@@ -480,6 +488,10 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         page.Button("Ferry season", "chaos.porte summer");
         page.Button("Ice road", "chaos.porte winter");
         page.Button("Return to the seeded cottage", "chaos.home seeded");
+        page.Under("Town blocks");
+        page.Button("Winter Porte · seed 7", "chaos.town 7");
+        page.Button("Winter Porte · seed 19", "chaos.town 19");
+        page.Button("Terraces · seed 30", "chaos.town.plan 30 winter_porte 3 true auto 0");
     });
 
     [DebugCommand("chaos.foliage", Description = "Compare the painted pair with Dagger grass and hybrid trees.")]
@@ -658,7 +670,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     [DebugCommand("chaos.view", Description = "Places the viewer at world (x, z), heightAboveGround metres up, looking at (yaw, pitch) degrees.")]
     public string SetView(double worldX, double worldZ, float heightAboveGround, float yawDegrees, float pitchDegrees)
     {
-        LeaveParty();
+        if (BlockWalk == null) LeaveParty();
         if (!world!.IsOnValley)
         {
             world.LoadedGround.LeaveApart(world.Roster);
@@ -759,6 +771,43 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         country!.PreviewCottage(rules.Plan(id), CottageComparison.Pair(rules.Plan(rules.Reference)));
         GoTo("cottage");
         return $"comparison={rules.Reference}/{id} {InspectCottage()}";
+    }
+
+    [DebugCommand("chaos.town", Description = "Walk the Winter Porte town assembled from saved blocks for this seed.")]
+    public string VisitWinterTown(int seed) => VisitBlocks(seed);
+
+    [DebugCommand("chaos.town.plan", Description = "Walk a Studio plan. Seed, set, rows (2 or 3), tiers, centre block (or auto) and turn (0 to 7).")]
+    public string VisitBlocks(int seed = 7, string set = "winter_porte", int rows = 3, bool tiers = false, string pin = "", int turn = 0)
+    {
+        var lib = ChaosBuildingLibrary.Default;
+        string dir = lib.RootDirectory;
+        var homes = CottageRules.Load(dir);
+        var styles = BuildingStyles.Read(Path.Combine(dir, BuildingStyles.FileName));
+        var inv = StyleInventory.Collect(lib, homes);
+        var errors = styles.Check(inv, lib.Palettes);
+        if (errors.Count > 0) return $"{errors[0].Where} · {errors[0].Message}";
+        var plan = TownSketch.Make(styles, inv, set, seed, rows, tiers, out string problem, pin == "auto" ? null : pin, turn);
+        if (plan == null) return problem;
+        var shore = PorteLanding.Find(country!.Land, false);
+        var where = shore == null ? country.CottageSite : country.CottageSite with { X = shore.X, Z = shore.Z, Elevation = shore.Floor };
+        LeaveParty();
+        if (country.Cottage.Harbour != null || shore == null)
+            country.PreviewCottage(homes.Pick(country.Land.Seed));
+        var origin = new Vector3((float)where.X - plan.Side * 1.5f, (float)where.Elevation,
+            (float)where.Z + (shore == null ? 70 : -6));
+        var study = new TownWalk(engine, country, plan, lib, homes, styles, origin);
+        var start = study.Entry;
+        JumpToSite(where with { X = start.X, Z = start.Z, Elevation = start.Y }, 180);
+        BlockWalk = study;
+        country.ClearForTown(study);
+        var feet = country.LocalFromWorld(start.X, start.Y, start.Z);
+        player.Place(feet, 180, onFloor: true);
+        world!.SyncCubeGroundAfterJump(country, feet, player.Looks.YawRadians);
+        flyEyes = player.Eyes;
+        player.Publish(0);
+        study.Present();
+        PublishUi();
+        return $"town={set} seed={seed} blocks={plan.Town.Shape.Cells.Count} houses={plan.Town.Houses.Count} stairs={plan.Town.Steps.Count} base={study.Base} start={start}";
     }
 
     [DebugCommand("chaos.porte", Description = "Visit the Winter Porte in ferry season (summer) or on the ice road (winter).")]
@@ -1134,6 +1183,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         autosave.NotWhile("a jump or a fall", () => player is not null && player.InTheAir && !flying);
         autosave.NotWhile("ground that is loading", () => world?.Crossings.HoldsWorld == true || (world?.IsOnValley == true && !world.CubeGroundReady));
         autosave.NotWhile("a cottage action", () => party?.Busy == true);
+        // The study platform is temporary. Those saved feet could otherwise
+        // reload in the sea, or in mid-air above the original terrain.
+        autosave.NotWhile("a town block preview", () => BlockWalk != null);
     }
 
     private ChaosSavedGame TakeSnapshot(string slot, IReadOnlyList<string> reasons, long saveNumber)
@@ -1363,7 +1415,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         {
             if (frame.JumpPressed) player.Jump();
             player.Crouch(frame.CrouchHeld);
-            if (frame.UsePressed && party is null)
+            if (frame.UsePressed && party is null && BlockWalk == null)
             {
                 world.UsePointed();
                 if (world.IsPackOrHotbarOpen)
@@ -1373,7 +1425,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                     hudDirty = true;
                 }
             }
-            if (party is null && !world.IsPackOrHotbarOpen) HandleCountryWeaponInput(keys);
+            if (party is null && BlockWalk == null && !world.IsPackOrHotbarOpen) HandleCountryWeaponInput(keys);
         }
 
         for (uint i = 0; i < facts.AdmittedStepCount; i++) Step(frame, (float)facts.FixedDeltaSeconds);
@@ -1386,7 +1438,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             country!.Step(viewer, ShiftLocalViewer, (float)(facts.AdmittedStepCount * facts.FixedDeltaSeconds), underRoof: world.IsUnderRoof);
 
         double sampleTime = (facts.SimulationStep + facts.AdmittedStepCount) * facts.FixedDeltaSeconds;
-        if (party is not null)
+        if (BlockWalk is { } town) town.Present(sampleTime);
+        else if (party is not null)
         {
             party.Present(keys, player, flying ? flyEyes : player.Eyes, sampleTime, (float)facts.HostElapsedSeconds);
         }
@@ -1408,6 +1461,14 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
     private void StepWorld(FpsInputFrame frame, float seconds)
     {
+        if (BlockWalk is { } town)
+        {
+            world!.StepBackground(seconds);
+            town.Rebase();
+            if (flying) StepFlyCamera(frame, seconds);
+            else player.Step(frame, seconds, town.Obstacles);
+            return;
+        }
         if (party is not null)
         {
             world!.StepBackground(seconds);

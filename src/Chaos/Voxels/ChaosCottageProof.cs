@@ -7,14 +7,14 @@ namespace Chaos.Voxels;
 // in the clearing. Its buried footings, detached garden and moving door
 // are deliberately outside the sculptable, above-grade volume.
 internal sealed record CottageProof(ChaosBuilding Model, ChaosBuildingPalette Paint, int ZeroX, int ZeroZ,
-    IReadOnlyList<ChaosBuildingProblem> Problems);
+    IReadOnlyList<ChaosBuildingProblem> Problems, uint[] Leaf);
 
 internal sealed partial class ChaosCottage
 {
     internal static CottageProof Prove(CottagePlan plan)
     {
         CubeCanvas c = new(0, 0, 0, plan, (_, _) => 0);
-        BuildHouse(c);
+        uint[] leaf = BuildHouse(c);
         int minX = 0, minZ = 0, maxX = 0, maxZ = 0, maxY = 0;
         SortedSet<uint> slots = [];
         Visit((x, y, z, slot) =>
@@ -56,7 +56,7 @@ internal sealed partial class ChaosCottage
             alphabet[..slots.Count].ToCharArray(), grid, meta);
         List<ChaosBuildingProblem> problems = ChaosBuildingValidator.Check(building, palettes);
         CheckAisles(building, -2 - minX, -32 - minZ, problems);
-        return new(building, paint, -minX, -minZ, problems);
+        return new(building, paint, -minX, -minZ, problems, leaf);
 
         void Visit(Action<int, int, int, uint> emit)
         {

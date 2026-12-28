@@ -178,6 +178,13 @@ internal sealed class ChaosCubeTrees : IDisposable
 
     internal VegetationReadout ReadStatus() => engine.Vegetation.Read(field);
 
+    // A planted street oak uses the same wood, leaf cards and wind as
+    // the trees on the approach. The forest field owns these appearances.
+    internal Appearance StreetOak(int kind) => paintedLayers[kind % OakKinds].Near;
+
+    internal void RefreshTown(Vector3 from, Vector3 to) =>
+        engine.Vegetation.Invalidate(new(field, from.X, from.Z, to.X, to.Z));
+
     internal void RefreshWideClearing(double x, double z) =>
         engine.Vegetation.Invalidate(new(field, x - 36, z - 54, x + 36, z + 36));
 

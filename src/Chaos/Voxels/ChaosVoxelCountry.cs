@@ -113,6 +113,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
     private readonly ChaosWeather weather;
     private readonly ChaosAtmosphere atmosphere;
     private ChaosCottage cottage;
+    private (Vector3 Min, Vector3 Max)? townOutline;
     private readonly ChaosBuildingShowcase buildingShowcase;
     private readonly ChaosSite coastSite;
     private readonly float coastYawDegrees;
@@ -350,7 +351,19 @@ internal sealed class ChaosVoxelCountry : IDisposable
     {
         if (!includeTrees || trees is not null || disposed) return;
         trees = new ChaosCubeTrees(engine, near.Session, land, palette, camera, viewerX, viewerZ, treeMode,
-            (x, z) => cottage.ExcludesTree(x, z));
+            (x, z) => cottage.ExcludesTree(x, z) || townOutline is { } a &&
+                x >= a.Min.X && x <= a.Max.X && z >= a.Min.Z && z <= a.Max.Z);
+    }
+
+    internal Appearance? StreetOak(int kind) => trees?.StreetOak(kind);
+
+    internal void ClearForTown(TownWalk? study)
+    {
+        var prior = townOutline;
+        townOutline = study == null ? null : (study.Base - new Vector3(2, 40, 2), study.Base + study.Extent + new Vector3(2, 40, 2));
+        if (prior is { } old) trees?.RefreshTown(old.Min, old.Max);
+        if (townOutline is { } next) trees?.RefreshTown(next.Min, next.Max);
+        RefreshGrassExclusions(originX, originZ);
     }
 
     internal void AttachCamera(Camera? camera) => AttachCamera(camera, land.Redgate.X, land.Redgate.Z);
@@ -812,6 +825,11 @@ internal sealed class ChaosVoxelCountry : IDisposable
     private void RefreshGrassExclusions(long x, long z)
     {
         var exclusions = cottage.LocalScatterExclusions(x, z);
+        if (townOutline is { } a)
+        {
+            var origin = new Vector3(x, 0, z);
+            exclusions = [.. exclusions, new VoxelSceneScatterExclusion(a.Min - origin, a.Max - origin)];
+        }
         engine.VoxelScenePresentation.SetScatterExclusions(new(near.Presentation, exclusions));
         engine.VoxelScenePresentation.SetScatterExclusions(new(mid.Presentation, exclusions));
     }
