@@ -1500,6 +1500,9 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
             game.Start();
             var country = game.Country;
             var original = country.Cottage.HingeWorld;
+            var valleyHarbour = country.Atmosphere.Harbour;
+            Assert.NotNull(valleyHarbour);
+            Assert.False(valleyHarbour.Frozen);
             Vector3? customs = null;
             foreach (string season in (string[])["summer", "winter"])
             {
@@ -1507,6 +1510,7 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
                 var quay = country.Cottage;
                 Assert.NotNull(quay.Harbour);
                 Assert.Equal(season == "winter", quay.Harbour.Frozen);
+                Assert.Equal(quay.Harbour, country.Atmosphere.Harbour);
                 customs ??= quay.HingeWorld;
                 Assert.Equal(customs.Value, quay.HingeWorld);
                 var door = game.Latch!;
@@ -1522,7 +1526,8 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
             Assert.Contains("home=mapmaker", game.PreviewHome("seeded"));
             Assert.Equal(original, country.Cottage.HingeWorld);
             Assert.Empty(country.Cottage.SiteBounds);
-            Assert.Null(country.Atmosphere.Harbour);
+            Assert.Null(country.Cottage.Harbour);
+            Assert.Equal(valleyHarbour, country.Atmosphere.Harbour);
         });
     }
 
