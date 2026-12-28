@@ -11,18 +11,7 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
 {
     public sealed class ReadOnlyCottageFixture : IDisposable
     {
-        private static readonly Lazy<IReadOnlyDictionary<string, ReadOnlyMemory<byte>>> CachedContent = new(() =>
-        {
-            string content = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../content"));
-            return Directory.EnumerateFiles(content, "*", SearchOption.AllDirectories)
-                .ToDictionary(file => Path.GetRelativePath(content, file).Replace('\\', '/'), file => (ReadOnlyMemory<byte>)File.ReadAllBytes(file));
-        });
-
-        internal static EngineTestHost CreateHost() =>
-            EngineTestHost.Create(new EngineTestHostOptions
-            {
-                Content = new Dictionary<string, ReadOnlyMemory<byte>>(CachedContent.Value),
-            });
+        internal static EngineTestHost CreateHost() => CountryWeaponInput.CreateHost();
 
         private readonly EngineTestHost host;
         private readonly ChaosProduct game;
