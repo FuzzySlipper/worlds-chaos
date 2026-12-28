@@ -153,6 +153,39 @@ public sealed class RockTrialTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>What has to be kept and drawn grows with the open sides of the cubes, and with where one run of the same cube ends.</summary>
+    [Fact]
+    public void How_many_open_sides_a_piece_of_rock_has()
+    {
+        List<(int X, int Z)> pieces = RockyPieces(Make(ChaosRockWay.Today, 7), 60, 2);
+        foreach (ChaosRockWay way in new[] { ChaosRockWay.Today, ChaosRockWay.Slabs, ChaosRockWay.Cubes, ChaosRockWay.Relief, ChaosRockWay.CubesRelief })
+        {
+            ChaosVoxelRing.ChaosChunkSampler sampler = Sampler(Make(way, 7));
+            long sides = 0, runs = 0;
+            foreach ((int px, int pz) in pieces)
+            {
+                (int low, int high) = Reach(sampler, px, pz, 2);
+                uint[] cells = Cells(sampler, px, pz, 2, low, high);
+                int side = 2 * Edge, tall = (high - low + 1) * Edge;
+                for (int z = 1; z < side - 1; z++)
+                for (int y = 1; y < tall - 1; y++)
+                for (int x = 1; x < side - 1; x++)
+                {
+                    int i = (z * tall + y) * side + x;
+                    if (cells[i] == 0) continue;
+                    foreach ((int over, int along) in new[] { (1, side), (-1, side), (side, 1), (-side, 1), (side * tall, 1), (-side * tall, 1) })
+                    {
+                        if (cells[i + over] != 0) continue;
+                        sides++;
+                        if (cells[i - along] != cells[i] || cells[i - along + over] != 0) runs++;
+                    }
+                }
+            }
+            double each = pieces.Count * 4;
+            output.WriteLine($"{way}: {sides / each:0} open sides and {runs / each:0} runs of them in a 4 m piece");
+        }
+    }
+
     [Fact]
     public void How_long_a_piece_of_rock_takes()
     {
