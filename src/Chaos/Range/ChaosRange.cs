@@ -132,6 +132,7 @@ internal sealed class ChaosRange : IDisposable
         get => duelSoldierGuards;
         set => duelSoldierGuards = value;
     }
+    internal bool DuelWarningFlash { get; set; } = true;
     internal string? DuelOnlyBlowId
     {
         get => duelOnlyBlowId;
@@ -412,7 +413,7 @@ internal sealed class ChaosRange : IDisposable
 
         Color coat = doing is { IsOpen: true } or { Is: DoingIs.Stagger } ? OpenTint
             : doing is { Is: DoingIs.Flinch } ? FlinchTint
-            : doing is { Is: DoingIs.Warning or DoingIs.Committed } && who == CloseSoldier && duelActive ? WarningFlash
+            : DuelWarningFlash && doing is { Is: DoingIs.Warning or DoingIs.Committed } && who == CloseSoldier && duelActive ? WarningFlash
             : TargetCoat;
 
         float leanBack = doing?.Is switch

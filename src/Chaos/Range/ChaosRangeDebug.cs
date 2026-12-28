@@ -199,8 +199,9 @@ internal sealed class ChaosRangeDebugModule(
         page.Button("Reset weapon defaults", "range.defaults", "Restores built-in default weapon numbers.");
 
         page.Under("Sabre duel (1 soldier)");
-        page.Switch("Duel soldier active", range.DuelActive, "range.duel true", "range.duel false", "Close Range Soldier steps in and attacks with sabre-from-right through shared Strikes, Guard, and Pressure.");
+        page.Switch("Duel soldier active", range.DuelActive, "range.duel true", "range.duel false", "Close Range Soldier steps in and attacks with sabre blows through shared Strikes, Guard, and Pressure.");
         page.Switch("Soldier guards swings", range.DuelSoldierGuards, "range.duel.guard true", "range.duel.guard false", "Close Range Soldier raises the shared Guard against your melee swings.");
+        page.Switch("Warning coat flash", range.DuelWarningFlash, "range.duel.flash true", "range.duel.flash false", "Tints the stand-in coat yellow during wind-up; turn off to judge pure silhouette readability.");
         page.Button("Start sabre duel", "range.duel.start", "Jumps to the range, equips the sabre, heals both fighters, and activates the duel.");
         page.Button("That was wrong", "range.wrong", "Captures a snapshot of the current duel state and last blow for tuning feedback.");
 
@@ -287,6 +288,13 @@ internal sealed class ChaosRangeDebugModule(
     {
         getWorld().Range.DuelSoldierGuards = guards;
         return DebugCommandResult.Success($"DuelSoldierGuards={(guards ? "ON" : "OFF")}");
+    }
+
+    [DebugCommand("range.duel.flash", Description = "Toggles the stand-in warning coat colour flash during wind-up (true/false).")]
+    public DebugCommandResult SetDuelFlash(bool flash)
+    {
+        getWorld().Range.DuelWarningFlash = flash;
+        return DebugCommandResult.Success($"DuelWarningFlash={(flash ? "ON" : "OFF")}");
     }
 
     [DebugCommand("range.duel.blow", Description = "Locks the duelling soldier to one blow id, or 'all' for full variety.")]
