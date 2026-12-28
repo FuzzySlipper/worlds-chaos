@@ -192,9 +192,9 @@ internal sealed class ChaosAtmosphere : IDisposable
         double wx = localViewer.X + originX;
         double wz = localViewer.Z + originZ;
 
-        // Keep the dark, sheltered water local to the port study. Restore
-        // the current regional sea as soon as the viewer leaves the bay.
-        bool nearPort = Harbour is { } quay && Math.Abs(wx - quay.X) < 100 && Math.Abs(wz - quay.Z) < 115;
+        // Keep the dark, sheltered water local to Winter Porte's bay. Restore
+        // the current regional sea as soon as the viewer leaves the harbour.
+        bool nearPort = Harbour is { } quay && Math.Abs(wx - quay.X) < 180 && Math.Abs(wz - quay.Z) < 180;
         if (ocean is not null && nearPort != inHarbour)
         {
             inHarbour = nearPort;

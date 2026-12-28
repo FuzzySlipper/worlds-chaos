@@ -83,27 +83,38 @@ public sealed class FerryTownTests
     public void Valley_town_stays_dormant_far_away_streams_without_blocking_and_is_walkable_from_road_to_quay()
     {
         using var host = CountryWeaponInput.CreateHost();
-        host.Call(engine =>
+        ChaosProduct? game = null;
+        try
         {
-            using var game = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
-            game.Start();
+            host.Call(engine =>
+            {
+                game = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
+                game.Start();
 
-            // 1. Spawning at Redgate (~4.6 km away) leaves Winter Porte completely dormant.
-            ChaosValleyTownStats initial = game.Country.ValleyTown.ReadStats();
-            Assert.Equal("Dormant", initial.State);
-            Assert.Equal(0, initial.TotalMeshes);
+                // 1. Spawning at Redgate (~4.6 km away) leaves Winter Porte completely dormant.
+                ChaosValleyTownStats initial = game.Country.ValleyTown.ReadStats();
+                Assert.Equal("Dormant", initial.State);
+                Assert.Equal(0, initial.TotalMeshes);
 
-            // 2. Jump onto the incoming road 240 m from the gate: triggers non-blocking background preparation.
-            game.GoTo("porte-road");
+                // 2. Jump onto the incoming road ~180 m from the gate: triggers non-blocking background preparation.
+                game.GoTo("porte-road");
+            });
+
+            // Step across separate host calls so Engine-deferred CubeMeshRequest batches advance CompletedBatch
+            // just as they do across live presentation frames.
             bool sawBlueprint = false;
             bool sawFineReady = false;
             var idle = new FpsInputFrame();
-            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(15);
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(30);
             while (DateTime.UtcNow < deadline)
             {
-                game.Step(idle, 1f / 60f);
-                game.Country.Step(game.Player.Feet);
-                ChaosValleyTownStats st = game.Country.ValleyTown.ReadStats();
+                ChaosValleyTownStats st = default;
+                host.Call(_ =>
+                {
+                    game!.Step(idle, 1f / 60f);
+                    game.Country.Step(game.Player.Feet);
+                    st = game.Country.ValleyTown.ReadStats();
+                });
                 if (st.TotalMeshes > 0) sawBlueprint = true;
                 if (st.State is "FineReady" or "CoarseHold" && st.FineMeshesReady == st.TotalMeshes && st.TotalMeshes > 0)
                 {
@@ -112,40 +123,49 @@ public sealed class FerryTownTests
                 }
                 Thread.Sleep(15);
             }
-            Assert.True(sawBlueprint, $"Expected Winter Porte blueprint to prepare on background worker; status: {game.InspectPorte()}");
-            Assert.True(sawFineReady, $"Expected progressive fine upload to complete; status: {game.InspectPorte()}");
 
-            ChaosValleyTownStats ready = game.Country.ValleyTown.ReadStats();
-            Assert.True(ready.BlockCount == 9, $"Expected 9 blocks, got {ready.BlockCount}.");
-            Assert.InRange(ready.BuildingCount, 1, 20);
-            Assert.True(ready.CoarseMeshesReady > 0);
-            Assert.Equal(ready.TotalMeshes, ready.FineMeshesReady);
+            host.Call(_ =>
+            {
+                Assert.True(sawBlueprint, $"Expected Winter Porte blueprint to prepare on background worker; status: {game!.InspectPorte()}");
+                Assert.True(sawFineReady, $"Expected deferred fine upload to complete; status: {game!.InspectPorte()}");
 
-            // 3. Jump right outside the South Gate facing north and walk straight through the 4 m wagon gate into Winter Porte.
-            game.GoTo("porte");
-            game.Country.ValleyTown.FillNow(game.Country.OriginX, game.Country.OriginZ);
-            Vector3 startFeet = game.Player.Feet;
-            var walkNorth = new FpsInputFrame { Movement = new(0, 1) };
-            for (int i = 0; i < 180; i++)
-                game.Step(walkNorth, 1f / 60f);
+                ChaosValleyTownStats ready = game!.Country.ValleyTown.ReadStats();
+                Assert.True(ready.BlockCount == 9, $"Expected 9 blocks, got {ready.BlockCount}.");
+                Assert.Equal(20, ready.BuildingCount);
+                Assert.True(ready.CoarseMeshesReady > 0);
+                Assert.Equal(ready.TotalMeshes, ready.FineMeshesReady);
+                Assert.Equal(0, ready.PendingDeferredMeshes);
 
-            // Player walked north across the South Gate threshold into Winter Porte and remains grounded.
-            Assert.True(startFeet.Z - game.Player.Feet.Z >= 8.0f,
-                $"Expected walking north through the South Gate (>= 8 m), moved {startFeet.Z - game.Player.Feet.Z:F2} m.");
-            Assert.True(game.Player.Grounded);
-            Assert.Equal(ChaosPorteSite.SiteName, game.World.CurrentPlaceName);
+                // 3. Jump right outside the South Gate facing north and walk straight through the 4 m wagon gate into Winter Porte.
+                game.GoTo("porte");
+                Vector3 startFeet = game.Player.Feet;
+                var walkNorth = new FpsInputFrame { Movement = new(0, 1) };
+                for (int i = 0; i < 180; i++)
+                    game.Step(walkNorth, 1f / 60f);
 
-            // 4. Jump down to the waterfront quay and verify solid footing over the water + study suppression round-trip.
-            game.GoTo("porte-quay");
-            game.Step(idle, 1f / 60f);
-            Assert.True(game.Player.Grounded);
-            Assert.InRange(game.Player.Feet.Y, (float)game.Country.Land.WinterPorte.QuayFloor - 0.35f, (float)game.Country.Land.WinterPorte.QuayFloor + 0.35f);
+                // Player walked north across the South Gate threshold into Winter Porte and remains grounded.
+                Assert.True(startFeet.Z - game.Player.Feet.Z >= 8.0f,
+                    $"Expected walking north through the South Gate (>= 8 m), moved {startFeet.Z - game.Player.Feet.Z:F2} m.");
+                Assert.True(game.Player.Grounded);
+                Assert.Equal(ChaosPorteSite.SiteName, game.World.CurrentPlaceName);
 
-            // Opening a Winter Porte study suppresses the live valley town; restoring the cottage brings it back.
-            game.VisitPorte("summer");
-            Assert.True(game.Country.ValleyTown.Suppressed);
-            game.PreviewHome("seeded");
-            Assert.False(game.Country.ValleyTown.Suppressed);
-        });
+                // 4. Jump down to the waterfront quay and verify solid footing over the water + study suppression round-trip.
+                game.GoTo("porte-quay");
+                game.Step(idle, 1f / 60f);
+                Assert.True(game.Player.Grounded);
+                Assert.InRange(game.Player.Feet.Y, (float)game.Country.Land.WinterPorte.QuayFloor - 0.35f, (float)game.Country.Land.WinterPorte.QuayFloor + 0.35f);
+
+                // Opening a Winter Porte study suppresses the live valley town; restoring the cottage brings it back.
+                game.VisitPorte("summer");
+                Assert.True(game.Country.ValleyTown.Suppressed);
+                game.PreviewHome("seeded");
+                Assert.False(game.Country.ValleyTown.Suppressed);
+            });
+        }
+        finally
+        {
+            if (game is not null)
+                host.Call(_ => game.Dispose());
+        }
     }
 }

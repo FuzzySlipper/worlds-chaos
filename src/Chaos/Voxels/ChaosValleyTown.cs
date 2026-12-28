@@ -14,35 +14,40 @@ internal readonly record struct ChaosValleyTownStats(
     int TotalMeshes,
     int CoarseMeshesReady,
     int FineMeshesReady,
+    int PendingDeferredMeshes,
     int ActiveInstances,
     int BuildingCount,
     int BlockCount,
     double LastUploadMs,
     double PeakUploadMs,
+    string PeakUploadKey,
     double BackgroundPrepMs);
 
 /// <summary>
 /// Non-blocking, distance-tiered runtime loader for Winter Porte in the live valley:
 /// - Dormant beyond <see cref="CoarseShowRadiusMetres"/> (zero startup cost when spawning far away).
-/// - Runs <see cref="PorteTownFactory.Build"/>, fine 6.25 cm voxel grid construction, and coarse 50 cm LOD
-///   downsampling entirely on a background worker thread so approaching on the road never freezes the main thread.
-/// - Uploads GPU <c>CubeMesh</c>es within a strict per-frame budget (<see cref="MaxUploadMsPerFrame"/>),
-///   showing coarse silhouettes from afar and swapping seamlessly to full 6.25 cm detail as the player
-///   approaches along the incoming road.
+/// - Runs <see cref="PorteTownFactory.Build"/>, fine 6.25 cm voxel grid construction, tight empty-air
+///   cropping, and coarse 50 cm LOD downsampling on a background worker thread so approaching along
+///   the road never stalls the main thread.
+/// - Submits cube meshes via <see cref="CubeMeshRequest.Deferred"/> (throttled against
+///   <see cref="IGraphicsService.ReadResourcePreparation"/>) so greedy meshing and GPU upload run
+///   on Engine workers rather than blocking gameplay frames. Each building stays on its coarse
+///   silhouette until its deferred fine batch completes (<see cref="ResourcePreparationReadout.CompletedBatch"/>),
+///   then swaps cleanly without popping invisible.
 /// - Supplies rebased <see cref="CharacterObstacle"/> colliders (including the 42.25 m seaward ferry pier)
 ///   and automatically suppresses itself whenever a Winter Porte or market study is active.
 /// </summary>
 internal sealed class ChaosValleyTown : IDisposable
 {
     private const ulong StaticFactIdBase = 48_000_000UL;
-    private const ulong TreeFactIdBase = 48_200_000UL;
-    private const ulong MotionFactIdBase = 48_300_000UL;
+    private const ulong TreeFactIdBase = 48_400_000UL;
+    private const ulong MotionFactIdBase = 48_500_000UL;
     private const ulong ObstacleIdBase = 940_000UL;
 
     /// <summary>Distance from the town bounding box where background prep starts and coarse silhouettes show.</summary>
     internal const double CoarseShowRadiusMetres = 640.0;
 
-    /// <summary>Distance from the town bounding box where fine 6.25 cm GPU uploads begin.</summary>
+    /// <summary>Distance from the town bounding box where fine 6.25 cm deferred mesh submissions begin.</summary>
     internal const double FineUploadRadiusMetres = 280.0;
 
     /// <summary>Distance from the town bounding box where rendered instances switch from coarse LOD to fine 6.25 cm.</summary>
@@ -53,10 +58,14 @@ internal sealed class ChaosValleyTown : IDisposable
     internal const double ColliderRadiusMetres = 160.0;
 
     private const double MaxUploadMsPerFrame = 2.5;
-    private const int MaxCoarseUploadsPerFrame = 4;
-    private const int MaxFineUploadsPerFrame = 2;
+    private const int MaxCoarseSubmissionsPerFrame = 2;
+    private const int MaxFineSubmissionsPerFrame = 1;
+    private const int MaxInFlightDeferredMeshes = 3;
 
     private sealed record PreparedBlueprint(PorteTownBlueprint Blueprint, CottagePlan ReferenceHome);
+    private readonly record struct PreparedMesh(string Key, Vector3 LocalOffset, PorteVoxelGrid Grid, bool SameAsFine);
+    private readonly record struct UploadedMesh(Appearance Look, Vector3 LocalOffset);
+    private readonly record struct PendingMesh(string Key, UploadedMesh Mesh, ulong Batch, bool SameAsFine);
 
     private readonly IEngineContext engine;
     private readonly ChaosLand land;
@@ -65,11 +74,14 @@ internal sealed class ChaosValleyTown : IDisposable
     private readonly CancellationTokenSource cancel = new();
 
     private readonly List<IDisposable> owned = [];
-    private readonly Dictionary<string, Appearance> coarseLooks = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, Appearance> fineLooks = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, UploadedMesh> coarseLooks = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, UploadedMesh> fineLooks = new(StringComparer.Ordinal);
+    private readonly HashSet<string> coarseReadyKeys = new(StringComparer.Ordinal);
+    private readonly List<PendingMesh> pendingCoarse = [];
+    private readonly List<PendingMesh> pendingFine = [];
     private readonly Dictionary<ShiftMesh, Appearance> motionLooks = [];
-    private readonly ConcurrentQueue<(string Key, PorteVoxelGrid Grid)> readyCoarse = new();
-    private readonly ConcurrentQueue<(string Key, PorteVoxelGrid Grid)> readyFine = new();
+    private readonly ConcurrentQueue<PreparedMesh> readyCoarse = new();
+    private readonly ConcurrentQueue<PreparedMesh> readyFine = new();
 
     private volatile PreparedBlueprint? readyBlueprint;
     private volatile Exception? prepError;
@@ -86,6 +98,7 @@ internal sealed class ChaosValleyTown : IDisposable
     private double lastDistance = double.PositiveInfinity;
     private double lastUploadMs;
     private double peakUploadMs;
+    private string peakUploadKey = "";
     private double backgroundPrepMs;
     private int lastActiveInstances;
     private bool disposed;
@@ -107,7 +120,7 @@ internal sealed class ChaosValleyTown : IDisposable
     internal bool IsStarted => prepStarted;
     internal bool IsPrepared => blueprint is not null;
     internal bool IsFineComplete => blueprint is not null && fineLooks.Count >= blueprint.Meshes.Count;
-    internal bool IsCoarseReady => blueprint is not null && coarseLooks.Count > 0;
+    internal bool IsCoarseReady => blueprint is not null && coarseReadyKeys.Count > 0;
     internal bool Suppressed
     {
         get => suppressed;
@@ -141,7 +154,7 @@ internal sealed class ChaosValleyTown : IDisposable
     }
 
     /// <summary>
-    /// Advances non-blocking preparation and budgeted GPU uploads around global (<paramref name="worldX"/>, <paramref name="worldZ"/>).
+    /// Advances non-blocking preparation and Engine-deferred GPU uploads around global (<paramref name="worldX"/>, <paramref name="worldZ"/>).
     /// Safe to call every frame with near-zero cost when far away or already settled.
     /// </summary>
     internal void Step(double worldX, double worldZ, long originX, long originZ)
@@ -158,7 +171,6 @@ internal sealed class ChaosValleyTown : IDisposable
         AdoptReadyBlueprint(originX, originZ, dist);
         if (blueprint is null) return;
 
-        // Hysteresis for switching displayed instances between coarse silhouettes and fine 6.25 cm detail.
         if (inFineDisplayBand)
         {
             if (dist > FineDisplayLeaveMetres) inFineDisplayBand = false;
@@ -168,41 +180,61 @@ internal sealed class ChaosValleyTown : IDisposable
             inFineDisplayBand = true;
         }
 
-        // Budgeted main-thread GPU mesh uploads: coarse silhouettes first, then fine 6.25 cm meshes within FineUploadRadiusMetres.
+        // First promote any Engine-deferred meshes whose preparation batch has now been taken in.
+        ResourcePreparationReadout prep = engine.Graphics.ReadResourcePreparation();
+        PromoteReadyDeferred(prep.CompletedBatch);
+
+        // Submit new deferred meshes within a tight main-thread budget, throttling against BOTH Engine's
+        // renderer-side PendingResources and our own in-flight deferred mesh count so we never spawn
+        // dozens of simultaneous rusty-mesh-made worker threads on a single approach frame.
         long uploadStart = Stopwatch.GetTimestamp();
-        int uploaded = 0;
-        int uploadedCoarse = 0;
-        while (uploadedCoarse < MaxCoarseUploadsPerFrame && readyCoarse.TryDequeue(out var coarse))
+        int submitted = 0;
+        string lastKey = "";
+        int inFlight = Math.Max((int)prep.PendingResources, pendingCoarse.Count + pendingFine.Count);
+
+        int submittedCoarse = 0;
+        while (submittedCoarse < MaxCoarseSubmissionsPerFrame
+            && inFlight < MaxInFlightDeferredMeshes
+            && readyCoarse.TryDequeue(out PreparedMesh coarse))
         {
-            UploadMesh(coarseLooks, coarse.Key, coarse.Grid);
-            uploadedCoarse++;
-            uploaded++;
+            SubmitCoarse(coarse, deferred: true);
+            submittedCoarse++;
+            submitted++;
+            inFlight++;
+            lastKey = coarse.SameAsFine ? coarse.Key : "coarse:" + coarse.Key;
             if (Stopwatch.GetElapsedTime(uploadStart).TotalMilliseconds >= MaxUploadMsPerFrame) break;
         }
 
-        if (dist <= FineUploadRadiusMetres && Stopwatch.GetElapsedTime(uploadStart).TotalMilliseconds < MaxUploadMsPerFrame)
+        if (submittedCoarse == 0 && dist <= FineUploadRadiusMetres)
         {
-            int uploadedFine = 0;
-            while (uploadedFine < MaxFineUploadsPerFrame && readyFine.TryDequeue(out var fine))
+            int submittedFine = 0;
+            while (submittedFine < MaxFineSubmissionsPerFrame
+                && inFlight < MaxInFlightDeferredMeshes
+                && readyFine.TryDequeue(out PreparedMesh fine))
             {
-                UploadMesh(fineLooks, fine.Key, fine.Grid);
-                uploadedFine++;
-                uploaded++;
+                SubmitFine(fine, deferred: true);
+                submittedFine++;
+                submitted++;
+                inFlight++;
+                lastKey = fine.Key;
                 if (Stopwatch.GetElapsedTime(uploadStart).TotalMilliseconds >= MaxUploadMsPerFrame) break;
             }
         }
 
         double elapsedMs = Stopwatch.GetElapsedTime(uploadStart).TotalMilliseconds;
         lastUploadMs = elapsedMs;
-        if (uploaded > 0)
-            peakUploadMs = Math.Max(peakUploadMs, elapsedMs);
+        if (submitted > 0 && elapsedMs > peakUploadMs)
+        {
+            peakUploadMs = elapsedMs;
+            peakUploadKey = lastKey;
+        }
 
         if (dist <= ColliderRadiusMetres)
             EnsureObstaclesRebased(originX, originZ);
     }
 
     /// <summary>
-    /// Synchronously finishes background preparation and uploads all pending meshes (used by headless tests
+    /// Synchronously finishes background preparation and uploads all remaining meshes (used by headless tests
     /// that need immediate full collision/visual state without waiting for real-time frames).
     /// </summary>
     internal void FillNow(long originX, long originZ)
@@ -212,8 +244,11 @@ internal sealed class ChaosValleyTown : IDisposable
         prepTask?.GetAwaiter().GetResult();
         AdoptReadyBlueprint(originX, originZ, dist: 0);
         if (blueprint is null) return;
-        while (readyCoarse.TryDequeue(out var coarse)) UploadMesh(coarseLooks, coarse.Key, coarse.Grid);
-        while (readyFine.TryDequeue(out var fine)) UploadMesh(fineLooks, fine.Key, fine.Grid);
+
+        // Promote any already-submitted deferred entries and synchronously create the rest.
+        PromoteReadyDeferred(ulong.MaxValue);
+        while (readyCoarse.TryDequeue(out PreparedMesh coarse)) SubmitCoarse(coarse, deferred: false);
+        while (readyFine.TryDequeue(out PreparedMesh fine)) SubmitFine(fine, deferred: false);
         inFineDisplayBand = true;
         EnsureObstaclesRebased(originX, originZ);
     }
@@ -265,22 +300,24 @@ internal sealed class ChaosValleyTown : IDisposable
         for (int i = 0; i < bp.Instances.Count; i++)
         {
             PorteInstance inst = bp.Instances[i];
-            Appearance? look = null;
-            if (preferFine && fineLooks.TryGetValue(inst.MeshKey, out var fine))
-                look = fine;
-            else if (inst.ShowInCoarse && coarseLooks.TryGetValue(inst.MeshKey, out var coarse))
-                look = coarse;
-            else if (fineLooks.TryGetValue(inst.MeshKey, out var fallbackFine))
-                look = fallbackFine;
+            UploadedMesh chosen;
+            if (preferFine && fineLooks.TryGetValue(inst.MeshKey, out UploadedMesh fine))
+                chosen = fine;
+            else if (inst.ShowInCoarse && coarseLooks.TryGetValue(inst.MeshKey, out UploadedMesh coarse))
+                chosen = coarse;
+            else if (fineLooks.TryGetValue(inst.MeshKey, out UploadedMesh fallbackFine))
+                chosen = fallbackFine;
+            else
+                continue;
 
-            if (look is null) continue;
+            Vector3 pos = anchor + inst.PositionFromOrigin + Vector3.Transform(chosen.LocalOffset * inst.Scale, inst.Turn);
             EnsureCapacity(count + 1);
             combinedFacts[count++] = new AppearanceFact(
                 StaticFactIdBase + (ulong)i,
                 false,
                 0,
-                new Transform(anchor + inst.PositionFromOrigin, inst.Turn, inst.Scale),
-                look,
+                new Transform(pos, inst.Turn, inst.Scale),
+                chosen.Look,
                 true,
                 RenderLayer.Scene);
             townShown++;
@@ -326,6 +363,7 @@ internal sealed class ChaosValleyTown : IDisposable
                         {
                             CornerOcclusion = ChaosCottagePalette.CornerShade,
                             Relief = true,
+                            Deferred = true,
                         }));
                         look = Keep(engine.Graphics.CreateMeshAppearance(mesh));
                         motionLooks[part.Mesh] = look;
@@ -357,25 +395,28 @@ internal sealed class ChaosValleyTown : IDisposable
 
     internal ChaosValleyTownStats ReadStats()
     {
+        int pending = pendingCoarse.Count + pendingFine.Count;
         string state = !prepStarted ? "Dormant"
             : suppressed ? "Suppressed"
             : blueprint is null ? "BuildingBlueprint"
             : IsFineComplete ? (inFineDisplayBand ? "FineReady" : "CoarseHold")
-            : fineLooks.Count > 0 ? "StreamingFine"
-            : coarseLooks.Count > 0 ? "Coarse"
+            : fineLooks.Count > 0 || pendingFine.Count > 0 ? "StreamingFine"
+            : coarseReadyKeys.Count > 0 ? "Coarse"
             : "Preparing";
 
         return new ChaosValleyTownStats(
             State: state,
             DistanceMetres: double.IsInfinity(lastDistance) ? -1 : lastDistance,
             TotalMeshes: blueprint?.Meshes.Count ?? 0,
-            CoarseMeshesReady: coarseLooks.Count,
+            CoarseMeshesReady: coarseReadyKeys.Count,
             FineMeshesReady: fineLooks.Count,
+            PendingDeferredMeshes: pending,
             ActiveInstances: lastActiveInstances,
             BuildingCount: blueprint?.BuildingCount ?? 0,
             BlockCount: blueprint?.BlockCount ?? 0,
             LastUploadMs: lastUploadMs,
             PeakUploadMs: peakUploadMs,
+            PeakUploadKey: peakUploadKey,
             BackgroundPrepMs: backgroundPrepMs);
     }
 
@@ -439,29 +480,30 @@ internal sealed class ChaosValleyTown : IDisposable
 
             readyBlueprint = new PreparedBlueprint(bp, cottages.Plan(cottages.Reference));
 
-            // Sort sources by descending Priority so landmarks (customs tower, quay, walls, gate) appear first on approach.
             PorteMeshSource[] ordered = [.. bp.Meshes.OrderByDescending(m => m.Priority)];
             foreach (PorteMeshSource source in ordered)
             {
                 if (token.IsCancellationRequested) return;
-                PorteVoxelGrid fine = source.BuildFine();
+                PorteVoxelGrid fineRaw = source.BuildFine();
                 if (token.IsCancellationRequested) return;
+                (PorteVoxelGrid fine, Vector3 fineOff) = TrimGrid(fineRaw);
 
-                if (source.BuildCoarse is { } customCoarse)
+                bool hasSeparateCoarse = source.BuildCoarse is not null
+                    || (source.GenerateCoarseLod && (int)MathF.Round(source.CoarseTargetPitch / fine.Pitch) > 1);
+
+                if (!hasSeparateCoarse)
                 {
-                    readyCoarse.Enqueue((source.Key, customCoarse()));
-                }
-                else if (source.GenerateCoarseLod)
-                {
-                    PorteVoxelGrid coarse = PorteTownFactory.DownsampleGrid(fine, source.CoarseTargetPitch);
-                    readyCoarse.Enqueue((source.Key, coarse));
-                }
-                else
-                {
-                    readyCoarse.Enqueue((source.Key, fine));
+                    // Single mesh serves both coarse and fine — avoid building/uploading it twice.
+                    readyCoarse.Enqueue(new PreparedMesh(source.Key, fineOff, fine, SameAsFine: true));
+                    continue;
                 }
 
-                readyFine.Enqueue((source.Key, fine));
+                PorteVoxelGrid coarseRaw = source.BuildCoarse is { } customCoarse
+                    ? customCoarse()
+                    : PorteTownFactory.DownsampleGrid(fineRaw, source.CoarseTargetPitch);
+                (PorteVoxelGrid coarse, Vector3 coarseOff) = TrimGrid(coarseRaw);
+                readyCoarse.Enqueue(new PreparedMesh(source.Key, coarseOff, coarse, SameAsFine: false));
+                readyFine.Enqueue(new PreparedMesh(source.Key, fineOff, fine, SameAsFine: false));
             }
             backgroundPrepMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         }
@@ -471,12 +513,120 @@ internal sealed class ChaosValleyTown : IDisposable
         }
     }
 
-    private void UploadMesh(Dictionary<string, Appearance> target, string key, PorteVoxelGrid grid)
+    private static (PorteVoxelGrid Grid, Vector3 Offset) TrimGrid(PorteVoxelGrid g)
     {
-        if (target.ContainsKey(key) || cottagePalette is null) return;
+        if (g.SizeX <= 1 && g.SizeY <= 1 && g.SizeZ <= 1) return (g, Vector3.Zero);
+        int minX = g.SizeX, minY = g.SizeY, minZ = g.SizeZ;
+        int maxX = -1, maxY = -1, maxZ = -1;
+        uint[] cells = g.Cells;
+        int sx = g.SizeX, sy = g.SizeY, sz = g.SizeZ;
+        for (int z = 0; z < sz; z++)
+        {
+            int zOff = z * sy;
+            for (int y = 0; y < sy; y++)
+            {
+                int rowOff = (zOff + y) * sx;
+                for (int x = 0; x < sx; x++)
+                {
+                    if (cells[rowOff + x] == 0) continue;
+                    if (x < minX) minX = x;
+                    if (x > maxX) maxX = x;
+                    if (y < minY) minY = y;
+                    if (y > maxY) maxY = y;
+                    if (z < minZ) minZ = z;
+                    if (z > maxZ) maxZ = z;
+                }
+            }
+        }
+        if (maxX < minX) return (new PorteVoxelGrid(1, 1, 1, g.Pitch, [0], g.Palette, g.Relief), Vector3.Zero);
+        if (minX == 0 && minY == 0 && minZ == 0 && maxX == sx - 1 && maxY == sy - 1 && maxZ == sz - 1)
+            return (g, Vector3.Zero);
+
+        int nx = maxX - minX + 1;
+        int ny = maxY - minY + 1;
+        int nz = maxZ - minZ + 1;
+        uint[] dst = new uint[nx * ny * nz];
+        for (int z = 0; z < nz; z++)
+        {
+            int srcZ = (minZ + z) * sy;
+            int dstZ = z * ny;
+            for (int y = 0; y < ny; y++)
+            {
+                int srcRow = (srcZ + minY + y) * sx + minX;
+                int dstRow = (dstZ + y) * nx;
+                Array.Copy(cells, srcRow, dst, dstRow, nx);
+            }
+        }
+        return (new PorteVoxelGrid(nx, ny, nz, g.Pitch, dst, g.Palette, g.Relief),
+            new Vector3(minX * g.Pitch, minY * g.Pitch, minZ * g.Pitch));
+    }
+
+    private void PromoteReadyDeferred(ulong completedBatch)
+    {
+        for (int i = pendingCoarse.Count - 1; i >= 0; i--)
+        {
+            PendingMesh item = pendingCoarse[i];
+            if (item.Batch > completedBatch) continue;
+            coarseReadyKeys.Add(item.Key);
+            if (item.SameAsFine) fineLooks[item.Key] = item.Mesh;
+            pendingCoarse.RemoveAt(i);
+        }
+
+        for (int i = pendingFine.Count - 1; i >= 0; i--)
+        {
+            PendingMesh item = pendingFine[i];
+            if (item.Batch > completedBatch) continue;
+            fineLooks[item.Key] = item.Mesh;
+            pendingFine.RemoveAt(i);
+        }
+    }
+
+    private void SubmitCoarse(in PreparedMesh item, bool deferred)
+    {
+        if (coarseLooks.ContainsKey(item.Key) || cottagePalette is null) return;
+        Appearance look = CreateAppearance(item.Grid, deferred);
+        UploadedMesh uploaded = new(look, item.LocalOffset);
+        coarseLooks[item.Key] = uploaded;
+        if (!deferred)
+        {
+            coarseReadyKeys.Add(item.Key);
+            if (item.SameAsFine) fineLooks[item.Key] = uploaded;
+            return;
+        }
+        ResourcePreparationReadout prep = engine.Graphics.ReadResourcePreparation();
+        if (prep.LastBatch == 0 || prep.CompletedBatch >= prep.LastBatch)
+        {
+            coarseReadyKeys.Add(item.Key);
+            if (item.SameAsFine) fineLooks[item.Key] = uploaded;
+        }
+        else
+        {
+            pendingCoarse.Add(new PendingMesh(item.Key, uploaded, prep.LastBatch, item.SameAsFine));
+        }
+    }
+
+    private void SubmitFine(in PreparedMesh item, bool deferred)
+    {
+        if (fineLooks.ContainsKey(item.Key) || cottagePalette is null) return;
+        Appearance look = CreateAppearance(item.Grid, deferred);
+        UploadedMesh uploaded = new(look, item.LocalOffset);
+        if (!deferred)
+        {
+            fineLooks[item.Key] = uploaded;
+            return;
+        }
+        ResourcePreparationReadout prep = engine.Graphics.ReadResourcePreparation();
+        if (prep.LastBatch == 0 || prep.CompletedBatch >= prep.LastBatch)
+            fineLooks[item.Key] = uploaded;
+        else
+            pendingFine.Add(new PendingMesh(item.Key, uploaded, prep.LastBatch, SameAsFine: false));
+    }
+
+    private Appearance CreateAppearance(PorteVoxelGrid grid, bool deferred)
+    {
         VoxelSceneMaterialBinding[] bindings = grid.Palette == PortePaletteKind.Terrain
             ? terrainPalette.Bindings
-            : cottagePalette.Bindings;
+            : cottagePalette!.Bindings;
         MeshResource mesh = Keep(engine.Graphics.CreateCubeMesh(new CubeMeshRequest(
             new((uint)grid.SizeX, (uint)grid.SizeY, (uint)grid.SizeZ),
             grid.Pitch,
@@ -486,8 +636,9 @@ internal sealed class ChaosValleyTown : IDisposable
         {
             CornerOcclusion = ChaosCottagePalette.CornerShade,
             Relief = grid.Relief,
+            Deferred = deferred,
         }));
-        target[key] = Keep(engine.Graphics.CreateMeshAppearance(mesh));
+        return Keep(engine.Graphics.CreateMeshAppearance(mesh));
     }
 
     private void EnsureObstaclesRebased(long originX, long originZ)

@@ -114,16 +114,17 @@ internal sealed record ChaosPorteSite(
             height: RowFloors[0] - PavingUnderMetres,
             skirt: 10.0);
 
-        // Flush gate threshold apron outside the south gate so the incoming road arrives dead-level at RowFloors[2].
+        // Flush gate threshold apron outside the south gate so the incoming road arrives dead-level at RowFloors[2]
+        // without bleeding a raised skirt deep into Row 2's 0.125 m paving recess.
         LevelPlace gateApron = LevelPlace.Rectangle(
             GateApronPlaceName,
             AnchorX,
-            SouthEdgeZ + 2.0,
+            SouthEdgeZ + 3.0,
             length: 7.0,
-            width: 4.0,
+            width: 5.0,
             turn: 0,
             height: RowFloors[2],
-            skirt: 6.0);
+            skirt: 2.0);
 
         // Added highest-to-lowest for terraces so lower holds at terrace joins; gate apron last so road meets South Gate flush.
         return [row2, row1, row0Rear, gateApron];

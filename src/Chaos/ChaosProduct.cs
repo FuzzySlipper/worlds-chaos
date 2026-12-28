@@ -50,6 +50,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private CottageParty? party;
     internal TownWalk? BlockWalk { get; private set; }
     private CharacterObstacle[] combinedObstacles = [];
+    private List<Vector3>? porteWalkPath;
+    private int porteWalkIndex = -1;
     private PackPage? packPage;
     private HotbarPage? hotbarPage;
     private PlayerBody player = null!;
@@ -354,6 +356,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         world.ClosePackAndHotbar();
         packWasOpen = false;
         LeaveParty();
+        porteWalkPath = null;
+        porteWalkIndex = -1;
         if (!world.IsOnValley)
         {
             world.LoadedGround.LeaveApart(world.Roster);
@@ -867,11 +871,49 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         ChaosPorteSite s = country!.Land.WinterPorte;
         ChaosValleyTownStats st = country.ValleyTown.ReadStats();
         return FormattableString.Invariant(
-            $"state={st.State} dist={st.DistanceMetres:F1}m meshes={st.CoarseMeshesReady}c/{st.FineMeshesReady}f/{st.TotalMeshes} inst={st.ActiveInstances} ")
+            $"state={st.State} dist={st.DistanceMetres:F1}m meshes={st.CoarseMeshesReady}c/{st.FineMeshesReady}f/{st.TotalMeshes}(pend={st.PendingDeferredMeshes}) inst={st.ActiveInstances} ")
             + FormattableString.Invariant(
-            $"blocks={st.BlockCount} buildings={st.BuildingCount} uploadMs={st.LastUploadMs:F2}(peak={st.PeakUploadMs:F2}) prepMs={st.BackgroundPrepMs:F1} ")
+            $"blocks={st.BlockCount} buildings={st.BuildingCount} uploadMs={st.LastUploadMs:F2}(peak={st.PeakUploadMs:F2}@{st.PeakUploadKey}) prepMs={st.BackgroundPrepMs:F1} walking={porteWalkIndex >= 0} ")
             + FormattableString.Invariant(
             $"anchor=({s.AnchorX:F0},{s.AnchorZ:F0}) floors=[{s.RowFloors[0]:F2},{s.RowFloors[1]:F2},{s.RowFloors[2]:F2}] road={s.NearestSiteName}({s.RoadLength:F0}m,{s.RoadBridges.Length}br)");
+    }
+
+    [DebugCommand("chaos.walk.porte", Description = "Walks along the routed ferry road from startBackMetres before the South Gate, through the gate, and down the High Steps to the quay (0 stops).")]
+    public string WalkPorteApproach(double startBackMetres = 260.0)
+    {
+        if (startBackMetres <= 0)
+        {
+            porteWalkPath = null;
+            porteWalkIndex = -1;
+            return "Stopped Winter Porte approach walk.";
+        }
+        var road = world!.Layout.PorteRoad;
+        double startAlong = Math.Max(0, road.Length - startBackMetres);
+        var startSpot = road.At(startAlong);
+        var nextSpot = road.At(Math.Min(road.Length, startAlong + 12.0));
+        float yaw = MathF.Atan2(nextSpot.Feet.X - startSpot.Feet.X, -(nextSpot.Feet.Z - startSpot.Feet.Z)) * (180f / MathF.PI);
+        JumpToSite(country!.Land.PorteSite with { Name = "Winter Porte road", X = startSpot.Feet.X, Z = startSpot.Feet.Z, Elevation = startSpot.Feet.Y }, yaw);
+
+        List<Vector3> path = [];
+        for (double along = startAlong + 8.0; along < road.Length; along += 8.0)
+            path.Add(road.At(along).Feet);
+        ChaosPorteSite p = country.Land.WinterPorte;
+        // Enter through the South Gate, descend upper High Steps, skirt east of the Silk Market pavilion,
+        // descend lower High Steps to the waterfront quay, and walk out onto the ferry pier.
+        path.Add(p.GateWorld);
+        path.Add(new Vector3((float)(p.OriginX + 42.0), p.RowFloors[2], (float)(p.OriginZ + 68.0)));
+        path.Add(new Vector3((float)(p.OriginX + 42.0), p.RowFloors[1], (float)(p.OriginZ + 47.0)));
+        path.Add(new Vector3((float)(p.OriginX + 46.0), p.RowFloors[1], (float)(p.OriginZ + 47.0)));
+        path.Add(new Vector3((float)(p.OriginX + 46.0), p.RowFloors[1], (float)(p.OriginZ + 37.0)));
+        path.Add(new Vector3((float)(p.OriginX + 42.0), p.RowFloors[1], (float)(p.OriginZ + 37.0)));
+        path.Add(new Vector3((float)(p.OriginX + 42.0), p.RowFloors[0], (float)(p.OriginZ + 18.0)));
+        path.Add(new Vector3((float)(p.OriginX + 42.0), p.RowFloors[0], (float)(p.OriginZ + 3.0)));
+        path.Add(new Vector3((float)(p.OriginX + 42.0), p.RowFloors[0], (float)(p.OriginZ - 10.0)));
+        porteWalkPath = path;
+        porteWalkIndex = 0;
+        notice = $"Walking {startBackMetres:F0} m along the ferry road into Winter Porte...";
+        PublishUi();
+        return $"walking waypoints={path.Count} start=({startSpot.Feet.X:F1},{startSpot.Feet.Z:F1}) {InspectPorte()}";
     }
 
     [DebugCommand("chaos.porte", Description = "Visit the Winter Porte in ferry season (summer) or on the ice road (winter).")]
@@ -1563,6 +1605,41 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         float landing = 0;
         if (world!.Play.HeldBy is null && (world.CubeGroundReady || !world.IsOnValley))
         {
+            if (porteWalkIndex >= 0 && porteWalkPath is not null && world.IsOnValley && country is not null)
+            {
+                if (frame.Movement.LengthSquared() > 0.01f)
+                {
+                    porteWalkPath = null;
+                    porteWalkIndex = -1;
+                }
+                else
+                {
+                    (double wx, _, double wz) = country.WorldFromLocal(player.Feet);
+                    while (porteWalkIndex < porteWalkPath.Count)
+                    {
+                        Vector3 wp = porteWalkPath[porteWalkIndex];
+                        double dx = wp.X - wx, dz = wp.Z - wz;
+                        if (dx * dx + dz * dz <= 1.25 * 1.25) porteWalkIndex++;
+                        else break;
+                    }
+                    if (porteWalkIndex >= porteWalkPath.Count)
+                    {
+                        porteWalkPath = null;
+                        porteWalkIndex = -1;
+                    }
+                    else
+                    {
+                        Vector3 wp = porteWalkPath[porteWalkIndex];
+                        float targetYaw = MathF.Atan2(wp.X - (float)wx, -(wp.Z - (float)wz)) * (180f / MathF.PI);
+                        float delta = targetYaw - player.YawDegrees;
+                        while (delta > 180f) delta -= 360f;
+                        while (delta < -180f) delta += 360f;
+                        float maxTurn = 140f * seconds;
+                        player.LookBy(Math.Clamp(delta, -maxTurn, maxTurn), 0f);
+                        frame = frame with { Movement = new(0, 1) };
+                    }
+                }
+            }
             float fall = player.Grounded ? 0 : player.FallSpeed;
             ReadOnlyMemory<CharacterObstacle> activeObstacles = world.Obstacles;
             if (world.IsOnValley && country is not null)

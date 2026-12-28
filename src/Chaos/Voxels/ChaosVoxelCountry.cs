@@ -171,7 +171,10 @@ internal sealed class ChaosVoxelCountry : IDisposable
         water = new ChaosInlandWater(engine, land);
         grass = new ChaosGrassSystem(engine, near.Presentation, mid.Presentation);
         weather = new ChaosWeather(engine, land, land.Seed, savedView?.Weather);
-        atmosphere = new ChaosAtmosphere(engine, near.Session, land.Seed, land.SeaLevel);
+        atmosphere = new ChaosAtmosphere(engine, near.Session, land.Seed, land.SeaLevel)
+        {
+            Harbour = PorteLanding.Find(land, frozen: false),
+        };
         valleyTown = new ChaosValleyTown(engine, land, palette, StreetOak);
 
         long started = Stopwatch.GetTimestamp();
@@ -246,7 +249,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         engine.Graphics.PublishSnapshot([]);
         cottage.Dispose();
         cottage = new ChaosCottage(engine, land, originX, originZ, plan, comparison);
-        atmosphere.Harbour = cottage.Harbour;
+        atmosphere.Harbour = cottage.Harbour ?? PorteLanding.Find(land, frozen: false);
         valleyTown.Suppressed = cottage.Harbour != null || townPlots.Length > 0;
         // The comparison uses the same clearing centre even when the
         // active house moves. Resample the planted plots in both directions.

@@ -185,6 +185,52 @@ and 27–37 FPS walking, leaving out one walk at 16.0 FPS with only 10% idle.
 Reading back and encoding took a median of 16–20 ms per frame, so stream
 FPS says little about the window.
 
+### Winter Porte road approach (1280 × 720 and 2560 × 1440 KWin windows)
+
+Walking into the live terraced coastal port (**Winter Porte**: 9 blocks,
+20 fine 6.25 cm buildings, 42 unique meshes, 335 active instances, south
+wagon gate + enclosure walls, two High Steps flights, Silk Market, waterfront
+quay, and 42.25 m seaward ferry pier) runs through `ChaosValleyTown` without
+the 4.8–8.9 s one-shot freeze of `chaos.street`:
+
+- **Dormant far away (`> 640 m`):** spawning at Redgate (`4.54 km` away) leaves
+  Winter Porte `Dormant` (`0` meshes, `0 ms` startup cost).
+- **Background blueprint + deferred GPU meshing:** entering `640 m` runs
+  `PorteTownFactory.Build`, fine grid construction, tight empty-air cropping,
+  and 50 cm coarse LOD downsampling on a background worker (`2.40–3.04 s` off
+  the main thread). Meshes submit via `CubeMeshRequest.Deferred` (capped at 3
+  in-flight workers, deduplicating `GenerateCoarseLod = false` assets so single
+  paving/prop/revetment meshes upload once). Each building stays on its coarse
+  silhouette until `IGraphicsService.ReadResourcePreparation().CompletedBatch`
+  confirms its fine batch is resident, then swaps atomically on crossing `175 m`.
+
+Each run started a fresh seed 7 game (`chaos.new`, `chaos.weather fine`,
+`chaos.sun 120 48`, carbine visible, maximum graphics, painted grass and
+trees, probe lighting off) on a private 60 Hz KWin Wayland window (`Vulkan on
+AMD Radeon RX 9070 XT`, `60c1fca` + deferred runtime), then walked `360 m`
+along the routed Northbank ferry road (`chaos.walk.porte 360`), through the
+South Wagon Gate, down the upper High Steps, east around the Silk Market
+pavilion, down the lower High Steps, across the quay, and onto the ferry pier
+(`pos = (1468.0, 2.6, -2742.9)`), spanning 3 lockstep 64 m origin rebases.
+
+| Window (actual render) | Host CPU idle | Approach FPS (in-town FPS) | Gap med / p95 / max | Gaps > 100 ms / > 500 ms | Draw med / p95 | GPU passes (gate / pier) | Prep (bg) / Peak upload | Peak RSS |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `1280 × 720` (`1280 × 684`) | 9.5% | 44.0 (49.4) | 18.9 / 48.9 / 150.1 ms | 9 / **0** | 15.6 / 41.3 ms | 10.1 / 5.2 ms | 3.04 s / 21.7 ms (`pier/0`) | 4,879 MiB |
+| `2560 × 1440` (`2560 × 1404`) | 27.3% | 42.9 (48.5) | 20.3 / 46.1 / 168.7 ms | 8 / **0** | 16.7 / 37.2 ms | 12.2 / 11.3 ms | 2.40 s / 23.2 ms (`home/customs`) | 4,252 MiB |
+
+- **No multi-second freeze:** zero gaps over `500 ms` at either resolution. All
+  42 coarse + 42 fine meshes finished deferred preparation in `4.2–4.4 s` while
+  the player was still `262 m` outside the South Gate, well ahead of the `175 m`
+  coarse-to-fine display transition.
+- **GPU headroom at 4× pixel area:** top-level median GPU passes stayed inside
+  a 16.67 ms (60 Hz) budget at both resolutions — at `2560 × 1404`, `ray-direct`
+  rose from `3.15 ms` to `6.24 ms` at the South Gate and `world` (including
+  `ocean-surface` at `2.53 ms`) rose from `1.72 ms` to `4.45 ms` on the pier.
+- **Shared-host CPU contention:** both walks ran on a busy shared machine
+  (9.5–27.3% CPU idle); inside-town FPS (`48.5–49.4 FPS`) matches the earlier
+  busy-host 20-house reading (`48.6 FPS` at 13–58% idle). Terrain streaming
+  `streamMs` stayed `0.1 ms` median (`24.6–31.0 ms` p95 across origin rebases).
+
 ### View A — Meadow & River Valley Hillside (Ashvale, ~15M solid cubes resident across 3 rings)
 
 | Grass | Trees | World GPU | Shadows GPU | AO GPU | Scatter-Select GPU | Ring 0 Voxels |
@@ -241,4 +287,4 @@ Launching via `rusty dev --live-debug` opens directly on Redgate's 12.5 cm cobbl
 - **Range** offers live shooting and melee trials, weapon tuning and **Blast at crosshair**.
 - **Studies** opens the cottage, cast, latch and handling previews.
 
-- Live debug commands: `chaos.inspect`, `chaos.weather fine|mist|rain|storm`, `chaos.forecast`, `chaos.storm`, `chaos.push`, `chaos.tracks`, `chaos.graphics max|classic`, `chaos.post true|false`, `chaos.grass none|voxels|cube-flora|dagger-flora|painted`, `chaos.trees cubes|hybrid|painted`, `chaos.goto <site|coast|cottage|range|powder|penetration|impacts>`, `chaos.fly true|false`, `chaos.blast [radius]`, `chaos.view <x> <z> <height> <yaw> <pitch>`
+- Live debug commands: `chaos.inspect`, `chaos.weather fine|mist|rain|storm`, `chaos.forecast`, `chaos.storm`, `chaos.push`, `chaos.tracks`, `chaos.graphics max|classic`, `chaos.post true|false`, `chaos.grass none|voxels|cube-flora|dagger-flora|painted`, `chaos.trees cubes|hybrid|painted`, `chaos.goto <site|porte|porte-road|porte-quay|coast|cottage|range|powder|penetration|impacts>`, `chaos.porte.status`, `chaos.walk.porte [startBackMetres]`, `chaos.fly true|false`, `chaos.blast [radius]`, `chaos.view <x> <z> <height> <yaw> <pitch>`
