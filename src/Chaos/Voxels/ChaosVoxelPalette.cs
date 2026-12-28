@@ -796,6 +796,9 @@ internal sealed partial class ChaosVoxelPalette : IDisposable
         },
     });
 
+    /// <summary>Whether one walks through it, as through blades of grass.</summary>
+    internal static bool IsPassable(uint slot) => Looks.TryGetValue(slot, out Look look) && look.NonCollidable;
+
     private static readonly VoxelMaterialCollision[] PlayableCollision =
         [.. Looks.Where(entry => entry.Value.NonCollidable).Select(entry => new VoxelMaterialCollision(entry.Key, false))];
 

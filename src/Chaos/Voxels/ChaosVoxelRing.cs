@@ -353,12 +353,23 @@ internal sealed class ChaosVoxelRing : IDisposable
         {
             (int, int, int) key = (x >> 5, y >> 5, z >> 5);
             if (!chunks.TryGetValue(key, out uint[]? cubes)) chunks[key] = cubes = sampler.SampleRawChunk(key.Item1, key.Item2, key.Item3);
-            return cubes[((z & 31) * ChunkEdge + (y & 31)) * ChunkEdge + (x & 31)] is not 0 and not (uint)ChaosTerrainMaterial.Water;
+            uint slot = cubes[((z & 31) * ChunkEdge + (y & 31)) * ChunkEdge + (x & 31)];
+            return slot is not 0 and not (uint)ChaosTerrainMaterial.Water && !ChaosVoxelPalette.IsPassable(slot);
         }
     }
 
-    /// <summary>The lowest cube of the piece of land this column belongs to.</summary>
-    internal int LowestCubeAt(int x, int z) => (int)sampler.Extent(x >> 5, z >> 5).Lowest * ChunkEdge;
+    /// <summary>
+    /// The lowest cube this column may lose. The pieces of land end at different depths, and under each is nothing: where another one begins
+    /// beside the column, that one counts as well.
+    /// </summary>
+    internal int LowestToTakeAt(int x, int z) =>
+        4 + Math.Max(Math.Max(sampler.FloorAt(x - 1, z), sampler.FloorAt(x + 1, z)), Math.Max(sampler.FloorAt(x, z - 1), sampler.FloorAt(x, z + 1)));
+
+    /// <summary>For taking many cubes out at once: the land as it is made, with every change so far.</summary>
+    internal ChaosRockCrater NewCrater() => new(sampler.SlotsAsMade(), sampler.FloorAt);
+
+    /// <summary>For taking out a few: the cubes that are loaded.</summary>
+    internal ChaosRockCrater NewCut() => new((x, y, z) => engine.Voxel.Read(new(session, new(x, y, z))) is { Present: true } cube ? cube.MaterialSlot : 0, sampler.FloorAt);
 
     /// <summary>Records external 12.5 cm edits (e.g. bridge destruction) and immediately updates any resident chunks.</summary>
     internal void ApplyLiveEdits(ReadOnlySpan<(int X, int Y, int Z, ushort Slot)> edits)
@@ -565,6 +576,28 @@ internal sealed class ChaosVoxelRing : IDisposable
                 activeCalls.TryRemove(token, out _);
                 Interlocked.Increment(ref extDone);
             }
+        }
+
+        private readonly ConcurrentDictionary<(int X, int Z), int> floors = new();
+
+        /// <summary>The lowest cube of a column. It is the same for a whole piece of land and never changes.</summary>
+        internal int FloorAt(int x, int z)
+        {
+            (int X, int Z) piece = (x >> 5, z >> 5);
+            if (floors.TryGetValue(piece, out int floor)) return floor;
+            return floors[piece] = GetOrPrepareColumn(piece.X, piece.Z).FloorVoxel;
+        }
+
+        /// <summary>Gives cube after cube of the land as it is made, and keeps the pieces it has been in.</summary>
+        internal Func<int, int, int, uint> SlotsAsMade()
+        {
+            Dictionary<(int, int, int), uint[]> pieces = [];
+            return (x, y, z) =>
+            {
+                (int, int, int) key = (x >> 5, y >> 5, z >> 5);
+                if (!pieces.TryGetValue(key, out uint[]? cubes)) pieces[key] = cubes = SampleRawChunk(key.Item1, key.Item2, key.Item3);
+                return cubes[((z & 31) * ChunkEdge + (y & 31)) * ChunkEdge + (x & 31)];
+            };
         }
 
         internal uint[] SampleRawChunk(long cx, long cy, long cz)

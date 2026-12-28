@@ -4,31 +4,26 @@ using Chaos.Saving;
 namespace Chaos.Voxels;
 
 /// <summary>
-/// The cubes around what is taken out of the ground, so that a blast takes what is really there and nothing is left hanging in the air.
-/// <paramref name="cubesOf"/> gives the cubes of one piece as they are now, as an array that may be written to.
+/// What is taken out of the ground, and what no longer has a hold once it is gone, so that nothing is left hanging in the air.
+/// <paramref name="slotOf"/> gives the material of a cube as it is now, <paramref name="floorOf"/> the lowest cube of a column.
 /// </summary>
-internal sealed class ChaosRockCrater(Func<int, int, int, uint[]> cubesOf)
+internal sealed class ChaosRockCrater(Func<int, int, int, uint> slotOf, Func<int, int, int> floorOf)
 {
-    // What hangs together with so many cubes, some 60 cubic metres, is taken for the ground itself.
-    private const int Most = 30_000;
+    // Only a stop for what never comes to a floor: some 200 cubic metres are taken for the ground itself.
+    private const int Most = 100_000;
 
-    private readonly Dictionary<(int X, int Y, int Z), uint[]> pieces = [];
-    private readonly List<(int X, int Y, int Z)> cleared = [];
+    private readonly HashSet<(int X, int Y, int Z)> cleared = [];
 
-    internal uint At(int x, int y, int z) => PieceOf(x, y, z)[Within(x, y, z)];
+    internal uint At(int x, int y, int z) => cleared.Contains((x, y, z)) ? 0 : slotOf(x, y, z);
 
-    internal void Clear(int x, int y, int z)
-    {
-        PieceOf(x, y, z)[Within(x, y, z)] = 0;
-        cleared.Add((x, y, z));
-    }
+    internal void Clear(int x, int y, int z) => cleared.Add((x, y, z));
 
-    /// <summary>The ground beside the cleared cubes that no longer hangs together with the rest of it.</summary>
+    /// <summary>The ground beside the cleared cubes that no way of cubes joins to the floor of the land any more.</summary>
     internal List<(int X, int Y, int Z)> Hanging()
     {
         List<(int X, int Y, int Z)> hanging = [], lump = [];
         HashSet<(int X, int Y, int Z)> seen = [], held = [];
-        bool touchesHeld = false;
+        Stack<(int X, int Y, int Z)> next = new();
         foreach ((int x, int y, int z) in cleared)
         {
             From(x - 1, y, z);
@@ -42,53 +37,47 @@ internal sealed class ChaosRockCrater(Func<int, int, int, uint[]> cubesOf)
 
         void From(int x, int y, int z)
         {
+            next.Clear();
             lump.Clear();
-            if (!Joins(x, y, z)) return;
-            touchesHeld = false;
-            for (int at = 0; at < lump.Count && !touchesHeld; at++)
+            bool isHeld = false;
+            Join(x, y, z);
+            while (!isHeld && next.TryPop(out (int X, int Y, int Z) cube))
             {
-                (int lx, int ly, int lz) = lump[at];
-                Joins(lx - 1, ly, lz);
-                Joins(lx + 1, ly, lz);
-                Joins(lx, ly - 1, lz);
-                Joins(lx, ly + 1, lz);
-                Joins(lx, ly, lz - 1);
-                Joins(lx, ly, lz + 1);
-                touchesHeld |= lump.Count > Most;
+                (int cx, int cy, int cz) = cube;
+                if (cy <= floorOf(cx, cz) || lump.Count > Most)
+                {
+                    isHeld = true;
+                    break;
+                }
+                Join(cx, cy + 1, cz);
+                Join(cx - 1, cy, cz);
+                Join(cx + 1, cy, cz);
+                Join(cx, cy, cz - 1);
+                Join(cx, cy, cz + 1);
+                // Last, so that it is looked at first: straight down is the shortest way to the floor.
+                Join(cx, cy - 1, cz);
             }
-            if (touchesHeld)
-            {
-                held.UnionWith(lump);
-                return;
-            }
-            foreach ((int X, int Y, int Z) cube in lump)
-                if (IsGround(At(cube.X, cube.Y, cube.Z))) hanging.Add(cube);
-        }
+            if (isHeld) held.UnionWith(lump);
+            else
+                foreach ((int X, int Y, int Z) cube in lump)
+                    if (IsGround(At(cube.X, cube.Y, cube.Z))) hanging.Add(cube);
 
-        bool Joins(int x, int y, int z)
-        {
-            if (At(x, y, z) is 0 or (uint)ChaosTerrainMaterial.Water) return false;
-            if (seen.Add((x, y, z)))
+            void Join(int x, int y, int z)
             {
+                if (!seen.Add((x, y, z)))
+                {
+                    isHeld |= held.Contains((x, y, z));
+                    return;
+                }
+                if (At(x, y, z) is 0 or (uint)ChaosTerrainMaterial.Water) return;
                 lump.Add((x, y, z));
-                return true;
+                next.Push((x, y, z));
             }
-            touchesHeld |= held.Contains((x, y, z));
-            return false;
         }
     }
 
     private static bool IsGround(uint slot) =>
         slot is >= (uint)ChaosTerrainMaterial.Grass and <= (uint)ChaosTerrainMaterial.Granite or >= ChaosRockSlot.Dark and <= ChaosRockSlot.Moss;
-
-    private uint[] PieceOf(int x, int y, int z)
-    {
-        (int, int, int) key = (x >> 5, y >> 5, z >> 5);
-        if (!pieces.TryGetValue(key, out uint[]? cubes)) pieces[key] = cubes = cubesOf(key.Item1, key.Item2, key.Item3);
-        return cubes;
-    }
-
-    private static int Within(int x, int y, int z) => ((z & 31) << 5 | y & 31) << 5 | x & 31;
 
     /// <summary>
     /// Craters from before the rock had its shape were cut out of other ground, and may have left some of the new rock in the air. Takes that away too.
@@ -96,7 +85,7 @@ internal sealed class ChaosRockCrater(Func<int, int, int, uint[]> cubesOf)
     internal static void SettleOld(ChaosLand land)
     {
         ChaosVoxelRing.ChaosChunkSampler sampler = new(land, ChaosVoxelCountry.NearSpec, 32 * ChaosVoxelPitch.Medium);
-        ChaosRockCrater crater = new((x, y, z) => sampler.SampleRawChunk(x, y, z));
+        ChaosRockCrater crater = new(sampler.SlotsAsMade(), sampler.FloorAt);
         foreach (ChunkEditsSave piece in land.ExportChunkEdits())
             for (int i = 0; i < piece.Packed.Length; i += 4)
             {

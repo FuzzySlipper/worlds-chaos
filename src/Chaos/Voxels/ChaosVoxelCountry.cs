@@ -479,9 +479,13 @@ internal sealed class ChaosVoxelCountry : IDisposable
         if (power > 3 && normal.LengthSquared() > .5f && CanCut(-normal, power * .76f, out var behind))
             cut[count++] = behind;
 
-        ApplyExternalEdits(cut[..count]);
+        ChaosRockCrater taken = near.NewCut();
+        foreach ((int cx, int cy, int cz, _) in cut[..count]) taken.Clear(cx, cy, cz);
+        List<(int X, int Y, int Z)> hanging = taken.Hanging();
+        if (hanging.Count == 0) ApplyExternalEdits(cut[..count]);
+        else ApplyExternalEdits([.. cut[..count], .. hanging.Select(cube => (cube.X, cube.Y, cube.Z, (ushort)0))]);
         onVoxelsEdited?.Invoke();
-        return count;
+        return count + hanging.Count;
 
         bool CanCut(Vector3 offset, float force, out (int, int, int, ushort) cell)
         {
@@ -520,7 +524,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         List<(int X, int Y, int Z, ushort Slot)> recorded = [];
         ChaosTerrainMaterial deepest = ChaosTerrainMaterial.Air;
         int lowestClearedY = int.MaxValue;
-        ChaosRockCrater? broken = land.BareRock.IsShaped ? new(near.CubesOf) : null;
+        ChaosRockCrater? broken = land.BareRock.IsShaped ? near.NewCrater() : null;
 
         for (int vz = cz - reach; vz <= cz + reach; vz++)
         for (int vx = cx - reach; vx <= cx + reach; vx++)
@@ -531,7 +535,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
             int topY = ChaosVoxelRing.TopVoxelIndex(col.SurfaceY, pitch);
             int minSafeY = topY - (int)Math.Ceiling((NearSpec.PadUnderMetres - 0.5f) / pitch);
             // The side of a high block is rock down to where its piece of land ends, far below its top.
-            if (broken is not null) minSafeY = Math.Min(minSafeY, near.LowestCubeAt(vx, vz) + 4);
+            if (broken is not null) minSafeY = Math.Min(minSafeY, near.LowestToTakeAt(vx, vz));
             int yStart = Math.Max(cy - reach, minSafeY);
             int yEnd = cy + reach;
             if (yStart > yEnd) continue;
