@@ -357,6 +357,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             (double wx, _, double wz) = country.WorldFromLocal(flyEyes);
             double groundY = ChaosVoxelPitch.Snap(country.Land.HeightAt(wx, wz), ChaosVoxelPitch.Medium);
             float feetY = MathF.Max((float)groundY, flyEyes.Y - (tuning.Height - tuning.EyeBelowTop));
+            feetY = (float)country.NearRing.RoomFrom(wx, feetY, wz, tuning.Radius, tuning.Height, player.StepHeight);
             player.Place(new Vector3(flyEyes.X, feetY, flyEyes.Z), player.YawDegrees, onFloor: feetY <= groundY + 0.05f);
             notice = "Flight disabled — walking on 12.5 cm cubes.";
         }
@@ -1009,6 +1010,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             Vector3 valleyFeet = world.Atlas.In(ChaosMap.Valley, initialSpot).Feet;
             if (savedWorld is null)
                 valleyFeet.Y = (float)ChaosVoxelPitch.Snap(country.Land.HeightAt(valleyFeet.X, valleyFeet.Z), ChaosVoxelPitch.Medium);
+            else
+                valleyFeet.Y = (float)country.NearRing.RoomFrom(valleyFeet.X, valleyFeet.Y, valleyFeet.Z, tuning.Radius, world.PlayerCrouches ? tuning.CrouchedHeight : tuning.Height, player.StepHeight);
             Vector3 localFeet = country.LocalFromWorld(valleyFeet.X, valleyFeet.Y, valleyFeet.Z);
             player.Place(localFeet, initialYawDegrees, onFloor: true, crouched: world.PlayerCrouches);
             if (MathF.Abs(world.PlayerPitchDegrees) > 0.001f) player.LookBy(0, world.PlayerPitchDegrees);

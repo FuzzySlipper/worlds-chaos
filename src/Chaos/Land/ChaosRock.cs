@@ -35,7 +35,15 @@ internal sealed class ChaosRock(ChaosRockWay way, ulong seed, WalkedGround walke
     private const double SoilOnRock = .4;
 
     /// <summary>What the next country is made with. Only the trial's command sets it.</summary>
-    internal static ChaosRockWay Next { get; set; }
+    internal static ChaosRockWay Next
+    {
+        get => Here.Value ?? next;
+        set => next = value;
+    }
+
+    /// <summary>The same for one test alone, because tests run side by side.</summary>
+    internal static AsyncLocal<ChaosRockWay?> Here { get; } = new();
+    private static ChaosRockWay next;
 
     /// <summary>How far a block may lie below the ground it was cut from, in metres. A piece of land reaches so much deeper, or its side would show a hole.</summary>
     internal double Reach => way == ChaosRockWay.Today ? 0 : 8;

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Numerics;
 using Chaos.Land;
 using Chaos.Player;
+using Chaos.Saving;
 using Chaos.Voxels;
 using Rusty.Engine;
 using Rusty.Engine.Testing;
@@ -17,9 +18,9 @@ public sealed class RockTrialTests(ITestOutputHelper output)
 
     private static ChaosLand Make(ChaosRockWay way, ulong seed)
     {
-        ChaosRock.Next = way;
+        ChaosRock.Here.Value = way;
         try { return ChaosLand.Generate(seed); }
-        finally { ChaosRock.Next = ChaosRockWay.Today; }
+        finally { ChaosRock.Here.Value = null; }
     }
 
     private static ChaosVoxelRing.ChaosChunkSampler Sampler(ChaosLand land) => new(land, ChaosVoxelCountry.NearSpec, Metres);
@@ -127,6 +128,55 @@ public sealed class RockTrialTests(ITestOutputHelper output)
         output.WriteLine($"cubes {rock}, dark {dark}, moss {moss}, hanging {hanging}");
         Assert.True(dark > 0);
         Assert.Equal(0, hanging);
+    }
+
+    /// <summary>The land under a saved game can change. Whoever would then be inside rock stands on top of it, and can walk on.</summary>
+    [Theory]
+    [InlineData(nameof(ChaosRockWay.Slabs))]
+    [InlineData(nameof(ChaosRockWay.Cubes))]
+    public void Whoever_was_saved_where_there_is_rock_now_stands_on_top_of_it(string name)
+    {
+        ChaosRockWay way = Enum.Parse<ChaosRockWay>(name);
+        ChaosLand before = Make(ChaosRockWay.Today, ChaosVoxelCountry.DefaultSeed), after = Make(way, ChaosVoxelCountry.DefaultSeed);
+        List<(double X, double Z)> places = [];
+        foreach ((int px, int pz) in RockyPieces(before, 400))
+        {
+            (double x, double z) = ((px + .5) * Metres, (pz + .5) * Metres);
+            double deep = after.HeightAt(x, z) - before.HeightAt(x, z);
+            if (deep is > .8 and < 6 && before.ColumnAt(x, z).Slope < .7) places.Add((x, z));
+            if (places.Count == 4) break;
+        }
+        Assert.Equal(4, places.Count);
+
+        string shader = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "content", "shaders", "cubes.wgsl"));
+        using EngineTestHost host = EngineTestHost.Create(new EngineTestHostOptions
+        {
+            Content = new Dictionary<string, ReadOnlyMemory<byte>> { ["shaders/cubes.wgsl"] = File.ReadAllBytes(shader) },
+        });
+        host.Call(engine =>
+        {
+            foreach ((double x, double z) in places)
+            {
+                using InMemorySaveStore store = new();
+                ChaosRock.Here.Value = ChaosRockWay.Today;
+                using (ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false, saveStore: store))
+                {
+                    game.SetView(x, z, 0, 0, 0);
+                    for (int i = 0; i < 30; i++) game.Step(default, 1f / 60);
+                    game.Shutdown();
+                }
+                ChaosRock.Here.Value = way;
+                using ChaosProduct resumed = ChaosProduct.ResumeFromStore(engine, store, includeTrees: false);
+                for (int i = 0; i < 90; i++) resumed.Step(default, 1f / 60);
+                (double wx, double feet, double wz) = resumed.Country.WorldFromLocal(resumed.Player.Feet);
+                double ground = resumed.Country.Land.HeightAt(wx, wz);
+                output.WriteLine($"{x:0} {z:0}: saved on {before.HeightAt(x, z):0.00}, rock there now {after.HeightAt(x, z):0.00}, stands at {feet:0.00}, grounded {resumed.Player.Grounded}");
+                Assert.True(double.Hypot(wx - x, wz - z) < 1.5);
+                Assert.True(feet > ground - .1, $"feet {feet} below the ground {ground}");
+                Assert.True(resumed.Player.Grounded);
+            }
+            ChaosRock.Here.Value = null;
+        });
     }
 
     [Fact]

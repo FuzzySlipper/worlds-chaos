@@ -320,6 +320,43 @@ internal sealed class ChaosVoxelRing : IDisposable
     /// <summary>The cubes of one chunk as the land has them now, with what was blasted out of it.</summary>
     internal uint[] CubesOf(int chunkX, int chunkY, int chunkZ) => sampler.SampleRawChunk(chunkX, chunkY, chunkZ);
 
+    /// <summary>
+    /// The height at or above <paramref name="worldY"/> where a body has room: its own if nothing solid is in it, otherwise the top of
+    /// what it is inside. The land may have changed since the place was written down. What is no higher than a step doesn't count.
+    /// </summary>
+    internal double RoomFrom(double worldX, double worldY, double worldZ, float radius, float height, float step)
+    {
+        double pitch = spec.VoxelSize, within = radius - .02;
+        int west = (int)Math.Floor((worldX - within) / pitch), east = (int)Math.Floor((worldX + within) / pitch);
+        int north = (int)Math.Floor((worldZ - within) / pitch), south = (int)Math.Floor((worldZ + within) / pitch);
+        int middleX = (int)Math.Floor(worldX / pitch), middleZ = (int)Math.Floor(worldZ / pitch);
+        int steps = (int)Math.Floor(step / pitch + .01), tall = (int)Math.Ceiling(height / pitch);
+        Dictionary<(int, int, int), uint[]> chunks = [];
+        int feet = (int)Math.Floor(worldY / pitch + .01), from = feet;
+        for (int guard = 0; guard < 4096; guard++)
+        {
+            int blocked = int.MinValue;
+            for (int z = north; z <= south; z++)
+            for (int x = west; x <= east; x++)
+            {
+                double dx = Math.Clamp(worldX, x * pitch, (x + 1) * pitch) - worldX, dz = Math.Clamp(worldZ, z * pitch, (z + 1) * pitch) - worldZ;
+                if (dx * dx + dz * dz >= within * within) continue;
+                for (int y = feet + (x == middleX && z == middleZ ? 0 : steps); y < feet + tall; y++)
+                    if (IsSolid(x, y, z)) blocked = Math.Max(blocked, y);
+            }
+            if (blocked == int.MinValue) return feet == from ? worldY : feet * pitch;
+            feet = blocked + 1;
+        }
+        return worldY;
+
+        bool IsSolid(int x, int y, int z)
+        {
+            (int, int, int) key = (x >> 5, y >> 5, z >> 5);
+            if (!chunks.TryGetValue(key, out uint[]? cubes)) chunks[key] = cubes = sampler.SampleRawChunk(key.Item1, key.Item2, key.Item3);
+            return cubes[((z & 31) * ChunkEdge + (y & 31)) * ChunkEdge + (x & 31)] is not 0 and not (uint)ChaosTerrainMaterial.Water;
+        }
+    }
+
     /// <summary>The lowest cube of the piece of land this column belongs to.</summary>
     internal int LowestCubeAt(int x, int z) => (int)sampler.Extent(x >> 5, z >> 5).Lowest * ChunkEdge;
 

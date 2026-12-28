@@ -86,6 +86,8 @@ internal sealed class PlayerBody : IDisposable
     internal bool Swims { get; private set; }
     /// <summary>The steepest slope it can stand on, in radians.</summary>
     internal float Steepest => (float)walking.Surface.MaximumSlopeRadians;
+    /// <summary>How high a step it takes without a jump, in metres.</summary>
+    internal float StepHeight => walking.Surface.MaximumStepHeight;
     internal LookState Looks => look;
     internal bool Crouched => motion.Stance == CharacterStance.Crouched;
 

@@ -503,8 +503,22 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         People.ApplyRestoredPatrolSpots();
         if (Roster.PresenceOf(Player) == Presence.Awake)
             Roster.Walk(Player, playerSceneFeet, playerYawRadians);
+        SetOnTop(country);
         Things.ComeAll();
         Convoy.OnClockStop();
+    }
+
+    /// <summary>Whoever would stand inside solid ground, because the land has changed since the game was saved, is put on top of it.</summary>
+    private void SetOnTop(ChaosVoxelCountry country)
+    {
+        foreach (ActorId who in Roster.Awake.ToArray())
+        {
+            if (who == Player || Roster.Where(who) is not Spot spot || !Atlas.Together(spot.Place, ChaosMap.Valley)) continue;
+            Standing at = Roster.StandingOf(who);
+            (double x, double y, double z) = country.WorldFromLocal(at.Feet);
+            double room = country.NearRing.RoomFrom(x, y, z, ChaosPeople.PersonSize.Radius, ChaosPeople.PersonSize.Height, .4f);
+            if (room > y + .01) Roster.Walk(who, at.Feet + new Vector3(0, (float)(room - y), 0), at.Yaw);
+        }
     }
 
     /// <summary>
