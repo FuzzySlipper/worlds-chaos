@@ -47,7 +47,8 @@ internal sealed record ChaosSave(
     ulong Seed = ChaosVoxelCountry.DefaultSeed,
     IReadOnlyList<ChunkEditsSave>? VoxelEdits = null,
     ArmorySave? Armory = null,
-    CaseState[]? LooseCases = null);
+    CaseState[]? LooseCases = null,
+    bool RockHasShape = false);
 
 /// <summary>
 /// Owns the Chaos world simulation: single world clock, places, loaded ground pieces, residents,
@@ -136,7 +137,10 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         eyeBelowTop = tuning.EyeBelowTop;
         Land = land ?? ChaosLand.Generate(saved?.Seed ?? seed);
         if (saved?.VoxelEdits is { Count: > 0 } savedEdits)
+        {
             Land.ImportChunkEdits(savedEdits);
+            if (!saved.RockHasShape) ChaosRockCrater.SettleOld(Land);
+        }
         Layout = new ChaosValleyLayout(Land);
 
         boxes = new BoxWorld(engine, [], createDefaultLights: false);
@@ -544,8 +548,22 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         People.ApplyRestoredPatrolSpots();
         if (Roster.PresenceOf(Player) == Presence.Awake)
             Roster.Walk(Player, playerSceneFeet, playerYawRadians);
+        SetOnTop(country);
         Things.ComeAll();
         Convoy.OnClockStop();
+    }
+
+    /// <summary>Whoever would stand inside solid ground, because the land has changed since the game was saved, is put on top of it.</summary>
+    private void SetOnTop(ChaosVoxelCountry country)
+    {
+        foreach (ActorId who in Roster.Awake.ToArray())
+        {
+            if (who == Player || Roster.Where(who) is not Spot spot || !Atlas.Together(spot.Place, ChaosMap.Valley)) continue;
+            Standing at = Roster.StandingOf(who);
+            (double x, double y, double z) = country.WorldFromLocal(at.Feet);
+            double room = country.NearRing.RoomFrom(x, y, z, ChaosPeople.PersonSize.Radius, ChaosPeople.PersonSize.Height);
+            if (room > y + .01) Roster.Walk(who, at.Feet + new Vector3(0, (float)(room - y), 0), at.Yaw);
+        }
     }
 
     /// <summary>
@@ -719,6 +737,9 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
         if (IsOnValley)
         {
+            // Broken rock and craters differ from the height the land gives, so the cubes come first, where they are loaded.
+            if (Walk.FloorUnder(next, .5f, 1) is float floor)
+                return next with { Y = floor };
             (long ox, long oz) = CurrentOrigin;
             double standY = Land.StandHeightAt(next.X + ox, next.Z + oz);
             next.Y = (float)Chaos.Land.ChaosVoxelPitch.Snap(standY, Chaos.Land.ChaosVoxelPitch.Medium);
@@ -998,7 +1019,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     }
 
     internal ChaosSave Save() =>
-        new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.HasVoxelEdits ? Land.ExportChunkEdits() : null, Armory.Save(), Cargo.Save());
+        new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.HasVoxelEdits ? Land.ExportChunkEdits() : null, Armory.Save(), Cargo.Save(), RockHasShape: true);
 
     internal string SaveJson() => JsonSerializer.Serialize(Save(), JsonOptions);
 

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Chaos.Land;
 using Chaos.Saving;
 using Chaos.World;
@@ -443,6 +444,26 @@ internal sealed class ChaosVoxelCountry : IDisposable
         far.RebuildResidentInArea(minX, maxX, minZ, maxZ);
     }
 
+    /// <summary>
+    /// Takes a few cubes out of what is loaded, as a stroke or a shot does, and whatever ground no longer has a hold without them. The lowest
+    /// cubes of the land stay, as they do in a blast. Gives how many went.
+    /// </summary>
+    internal int TakeOut(ReadOnlySpan<(int X, int Y, int Z, ushort Slot)> cubes)
+    {
+        ChaosRockCrater crater = near.NewCut();
+        List<(int X, int Y, int Z, ushort Slot)> taken = [];
+        foreach ((int x, int y, int z, _) in cubes)
+        {
+            if (y < near.LowestToTakeAt(x, z)) continue;
+            taken.Add((x, y, z, 0));
+            crater.Clear(x, y, z);
+        }
+        if (taken.Count == 0) return 0;
+        foreach ((int x, int y, int z) in crater.Hanging()) taken.Add((x, y, z, 0));
+        ApplyExternalEdits(CollectionsMarshal.AsSpan(taken));
+        return taken.Count;
+    }
+
     /// <summary>Removes external 12.5 cm cube edits (e.g. from <see cref="ChaosWorld.RestoreBridge"/>) across all loaded rings.</summary>
     internal void ClearExternalEdits(ReadOnlySpan<(int X, int Y, int Z)> coords)
     {
@@ -479,8 +500,8 @@ internal sealed class ChaosVoxelCountry : IDisposable
         if (power > 3 && normal.LengthSquared() > .5f && CanCut(-normal, power * .76f, out var behind))
             cut[count++] = behind;
 
-        ApplyExternalEdits(cut[..count]);
-        onVoxelsEdited?.Invoke();
+        count = TakeOut(cut[..count]);
+        if (count > 0) onVoxelsEdited?.Invoke();
         return count;
 
         bool CanCut(Vector3 offset, float force, out (int, int, int, ushort) cell)
@@ -520,6 +541,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         List<(int X, int Y, int Z, ushort Slot)> recorded = [];
         ChaosTerrainMaterial deepest = ChaosTerrainMaterial.Air;
         int lowestClearedY = int.MaxValue;
+        ChaosRockCrater? broken = land.BareRock.IsShaped ? near.NewCrater() : null;
 
         for (int vz = cz - reach; vz <= cz + reach; vz++)
         for (int vx = cx - reach; vx <= cx + reach; vx++)
@@ -529,6 +551,8 @@ internal sealed class ChaosVoxelCountry : IDisposable
             ChaosColumn col = land.ColumnAt(wx, wz);
             int topY = ChaosVoxelRing.TopVoxelIndex(col.SurfaceY, pitch);
             int minSafeY = topY - (int)Math.Ceiling((NearSpec.PadUnderMetres - 0.5f) / pitch);
+            // The side of a high block is rock down to where its piece of land ends, far below its top.
+            if (broken is not null) minSafeY = Math.Min(minSafeY, near.LowestToTakeAt(vx, vz));
             int yStart = Math.Max(cy - reach, minSafeY);
             int yEnd = cy + reach;
             if (yStart > yEnd) continue;
@@ -546,6 +570,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
                 if (structSlot != 0)
                 {
                     if (ChaosVoxelPalette.Strength(structSlot) > power * (1.28f - dist)) continue;
+                    broken?.Clear(vx, vy, vz);
                     edits.Add(new VoxelEdit(VoxelEditKind.Clear, new VoxelAddress(vx, vy, vz), 0));
                     recorded.Add((vx, vy, vz, 0));
                     if (vy < lowestClearedY)
@@ -556,6 +581,17 @@ internal sealed class ChaosVoxelCountry : IDisposable
                     continue;
                 }
 
+                if (broken is not null)
+                {
+                    // Broken rock isn't one height for each column: what stands there is what goes.
+                    uint slot = broken.At(vx, vy, vz);
+                    if (slot is 0 or (uint)ChaosTerrainMaterial.Water || ChaosVoxelPalette.Strength(slot) > power * (1.28f - dist)) continue;
+                    broken.Clear(vx, vy, vz);
+                    edits.Add(new VoxelEdit(VoxelEditKind.Clear, new VoxelAddress(vx, vy, vz), 0));
+                    recorded.Add((vx, vy, vz, 0));
+                    if (vy < lowestClearedY) (lowestClearedY, deepest) = (vy, col.MaterialAtY((vy - 0.5) * pitch, pitch));
+                    continue;
+                }
                 if (vy > topY) continue;
                 ChaosTerrainMaterial mat = col.MaterialAtY(wy, pitch);
                 if (mat == ChaosTerrainMaterial.Air || mat == ChaosTerrainMaterial.Water) continue;
@@ -570,6 +606,13 @@ internal sealed class ChaosVoxelCountry : IDisposable
                 }
             }
         }
+
+        if (broken is not null && edits.Count > 0)
+            foreach ((int hx, int hy, int hz) in broken.Hanging())
+            {
+                edits.Add(new VoxelEdit(VoxelEditKind.Clear, new VoxelAddress(hx, hy, hz), 0));
+                recorded.Add((hx, hy, hz, 0));
+            }
 
         if (edits.Count == 0) return new ChaosBlastResult(true, 0, new Vector3((float)gx, (float)gy, (float)gz), ChaosTerrainMaterial.Air);
 

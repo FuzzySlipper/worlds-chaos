@@ -316,6 +316,78 @@ internal sealed class ChaosVoxelRing : IDisposable
         return result;
     }
 
+    /// <summary>The cubes of one chunk as the land has them now, with what was blasted out of it.</summary>
+    internal uint[] CubesOf(int chunkX, int chunkY, int chunkZ) => sampler.SampleRawChunk(chunkX, chunkY, chunkZ);
+
+    /// <summary>
+    /// The height at or above <paramref name="worldY"/> where a body has room: its own if it is stuck in nothing, otherwise as high as it
+    /// has to be lifted. The land may have changed since the place was written down. A body is round below, so it stands close beside a
+    /// low cube without touching it.
+    /// </summary>
+    internal double RoomFrom(double worldX, double worldY, double worldZ, float radius, float height)
+    {
+        const double touch = .02;
+        double pitch = spec.VoxelSize, feet = worldY;
+        int west = (int)Math.Floor((worldX - radius) / pitch), east = (int)Math.Floor((worldX + radius) / pitch);
+        int north = (int)Math.Floor((worldZ - radius) / pitch), south = (int)Math.Floor((worldZ + radius) / pitch);
+        Dictionary<(int, int, int), uint[]> chunks = [];
+        for (int guard = 0; guard < 4096; guard++)
+        {
+            double needed = feet;
+            for (int z = north; z <= south; z++)
+            for (int x = west; x <= east; x++)
+            {
+                double dx = Math.Clamp(worldX, x * pitch, (x + 1) * pitch) - worldX, dz = Math.Clamp(worldZ, z * pitch, (z + 1) * pitch) - worldZ;
+                double within = radius * radius - dx * dx - dz * dz;
+                if (within <= touch * radius) continue;
+                double foot = radius - Math.Sqrt(within);
+                for (int y = (int)Math.Floor((feet + foot + touch) / pitch); y * pitch < feet + height; y++)
+                    if (IsSolid(x, y, z)) needed = Math.Max(needed, (y + 1) * pitch - foot);
+            }
+            if (needed <= feet) break;
+            feet = needed;
+        }
+        return feet;
+
+        bool IsSolid(int x, int y, int z)
+        {
+            (int, int, int) key = (x >> 5, y >> 5, z >> 5);
+            if (!chunks.TryGetValue(key, out uint[]? cubes)) chunks[key] = cubes = sampler.SampleRawChunk(key.Item1, key.Item2, key.Item3);
+            uint slot = cubes[((z & 31) * ChunkEdge + (y & 31)) * ChunkEdge + (x & 31)];
+            return slot is not 0 and not (uint)ChaosTerrainMaterial.Water && !ChaosVoxelPalette.IsPassable(slot);
+        }
+    }
+
+    /// <summary>
+    /// The lowest cube this column may lose. The pieces of land end at different depths, and under each is nothing: where another one begins
+    /// beside the column, that one counts as well.
+    /// </summary>
+    internal int LowestToTakeAt(int x, int z) =>
+        4 + Math.Max(Math.Max(sampler.FloorAt(x - 1, z), sampler.FloorAt(x + 1, z)), Math.Max(sampler.FloorAt(x, z - 1), sampler.FloorAt(x, z + 1)));
+
+    /// <summary>For taking many cubes out at once: the land as it is made, with every change so far.</summary>
+    internal ChaosRockCrater NewCrater() => new(sampler.SlotsAsMade(), sampler.FloorAt);
+
+    /// <summary>
+    /// For taking out a few: the cubes that are loaded. Land that isn't loaded reads as air, so it counts as solid and holds whatever touches it.
+    /// </summary>
+    internal ChaosRockCrater NewCut()
+    {
+        Dictionary<(int X, int Z), bool> loaded = [];
+        return new(
+            (x, y, z) => SlotNow(x, y, z) is not 0 and uint slot ? slot : IsLoaded(x, z) ? 0 : (uint)ChaosTerrainMaterial.Granite,
+            (x, z) => IsLoaded(x, z) ? sampler.FloorAt(x, z) : int.MaxValue);
+
+        uint SlotNow(int x, int y, int z) => engine.Voxel.Read(new(session, new(x, y, z))) is { Present: true } cube ? cube.MaterialSlot : 0;
+
+        // Nothing takes the lowest cube of a column away, so where it is missing the column isn't there yet.
+        bool IsLoaded(int x, int z)
+        {
+            if (!loaded.TryGetValue((x, z), out bool isLoaded)) loaded[(x, z)] = isLoaded = SlotNow(x, sampler.FloorAt(x, z), z) != 0;
+            return isLoaded;
+        }
+    }
+
     /// <summary>Records external 12.5 cm edits (e.g. bridge destruction) and immediately updates any resident chunks.</summary>
     internal void ApplyLiveEdits(ReadOnlySpan<(int X, int Y, int Z, ushort Slot)> edits)
     {
@@ -461,7 +533,7 @@ internal sealed class ChaosVoxelRing : IDisposable
     /// hollow bridges, and persistent craters/breaches. Uses a per-thread 1-column cache so <see cref="Extent"/> and
     /// consecutive <see cref="Fill"/> calls for the same column sample <see cref="ChaosLand"/> only once.
     /// </summary>
-    private sealed class ChaosChunkSampler(ChaosLand land, ChaosVoxelRingSpec spec, double chunkMetres) : IVoxelChunkSampler
+    internal sealed class ChaosChunkSampler(ChaosLand land, ChaosVoxelRingSpec spec, double chunkMetres) : IVoxelChunkSampler
     {
         [ThreadStatic]
         private static ColumnCache? threadCache;
@@ -521,6 +593,28 @@ internal sealed class ChaosVoxelRing : IDisposable
                 activeCalls.TryRemove(token, out _);
                 Interlocked.Increment(ref extDone);
             }
+        }
+
+        private readonly ConcurrentDictionary<(int X, int Z), int> floors = new();
+
+        /// <summary>The lowest cube of a column. It is the same for a whole piece of land and never changes.</summary>
+        internal int FloorAt(int x, int z)
+        {
+            (int X, int Z) piece = (x >> 5, z >> 5);
+            if (floors.TryGetValue(piece, out int floor)) return floor;
+            return floors[piece] = GetOrPrepareColumn(piece.X, piece.Z).FloorVoxel;
+        }
+
+        /// <summary>Gives cube after cube of the land as it is made, and keeps the pieces it has been in.</summary>
+        internal Func<int, int, int, uint> SlotsAsMade()
+        {
+            Dictionary<(int, int, int), uint[]> pieces = [];
+            return (x, y, z) =>
+            {
+                (int, int, int) key = (x >> 5, y >> 5, z >> 5);
+                if (!pieces.TryGetValue(key, out uint[]? cubes)) pieces[key] = cubes = SampleRawChunk(key.Item1, key.Item2, key.Item3);
+                return cubes[((z & 31) * ChunkEdge + (y & 31)) * ChunkEdge + (x & 31)];
+            };
         }
 
         internal uint[] SampleRawChunk(long cx, long cy, long cz)
@@ -632,6 +726,8 @@ internal sealed class ChaosVoxelRing : IDisposable
                 }
             }
 
+            if (cache.HasRock && !straddlesHole) cache.Rock.Break(land.BareRock.BreakSeed, chunkBaseY, materials);
+
             // Stamp town walls, buildings, and hollow bridges AFTER ground/water and BEFORE blasted craters/breaches.
             if (cache.HasStructures)
             {
@@ -714,6 +810,8 @@ internal sealed class ChaosVoxelRing : IDisposable
                 c.Sampled = new ChaosColumn[sampleCount * sampleCount];
             land.SampleChunkColumns(originX, originZ, sampleStep, sampleCount, c.Sampled, out double minHaloY);
 
+            c.HasRock = voxelSize <= 0.13f && stride == 2 && land.TryShapeRock(colX, colZ, c.Rock);
+
             bool growGrass = voxelGrassEnabled && voxelSize <= 0.13f;
             int minSurfaceVoxel = int.MaxValue;
             int maxTopVoxel = int.MinValue;
@@ -755,6 +853,14 @@ internal sealed class ChaosVoxelRing : IDisposable
                         : int.MinValue;
 
                     int idx = row + lx;
+                    ChaosTerrainMaterial rockMat = ChaosTerrainMaterial.Air;
+                    if (c.HasRock)
+                    {
+                        int at = (lz + ChaosRockPatch.Pad) * ChaosRockPatch.Side + lx + ChaosRockPatch.Pad;
+                        rockMat = c.Rock.Rocks[at];
+                        // Roads, places and water keep the height they have without rock.
+                        if (c.Rock.Open[at]) topY = c.Rock.Tops[at];
+                    }
                     c.TopVoxels[idx] = topY;
                     c.WaterVoxels[idx] = waterY;
                     c.TopMat[idx] = (byte)c00.TopMaterial;
@@ -763,8 +869,13 @@ internal sealed class ChaosVoxelRing : IDisposable
                     c.CrustVoxels[idx] = Math.Max(1, (int)Math.Ceiling(Math.Max(voxelSize, 0.25) / voxelSize));
                     c.SoilVoxels[idx] = Math.Max(c.CrustVoxels[idx], (int)Math.Ceiling(c00.SoilDepth / voxelSize));
 
+                    if (rockMat != ChaosTerrainMaterial.Air)
+                    {
+                        c.TopMat[idx] = c.SubMat[idx] = c.BedMat[idx] = (byte)rockMat;
+                    }
+
                     int highest = waterY > topY ? waterY : topY;
-                    if (growGrass && !c00.IsUnderWater && !c00.IsOnSitePad && !c00.IsOnRoad && c00.Slope < 0.58
+                    if (growGrass && rockMat == ChaosTerrainMaterial.Air && !c00.IsUnderWater && !c00.IsOnSitePad && !c00.IsOnRoad && c00.Slope < 0.58
                         && c00.TopMaterial is ChaosTerrainMaterial.Grass or ChaosTerrainMaterial.Meadow or ChaosTerrainMaterial.ForestFloor)
                     {
                         int wxCell = colX * ChunkEdge + lx;
@@ -785,6 +896,14 @@ internal sealed class ChaosVoxelRing : IDisposable
                     if (highest > maxTopVoxel) maxTopVoxel = highest;
                 }
             }
+
+            if (c.HasRock)
+                foreach (int top in c.Rock.Tops)
+                {
+                    // The border counts too: its walls reach down to the lowest, and its blocks stand out as high as the highest.
+                    minHaloVoxel = Math.Min(minHaloVoxel, top);
+                    maxTopVoxel = Math.Max(maxTopVoxel, top);
+                }
 
             int padUnder = Math.Max(2, (int)Math.Ceiling(spec.PadUnderMetres / voxelSize));
             int floorVoxel = Math.Min(minSurfaceVoxel - padUnder, minHaloVoxel - 2);
@@ -836,6 +955,8 @@ internal sealed class ChaosVoxelRing : IDisposable
             internal List<ChaosStructureBox>? ColBoxes;
             internal List<ChaosBridgeSpan>? ColSpans;
             internal ChaosColumn[] Sampled = [];
+            internal bool HasRock;
+            internal readonly ChaosRockPatch Rock = new();
             internal readonly int[] TopVoxels = new int[ChunkEdge * ChunkEdge];
             internal readonly int[] WaterVoxels = new int[ChunkEdge * ChunkEdge];
             internal readonly byte[] TopMat = new byte[ChunkEdge * ChunkEdge];

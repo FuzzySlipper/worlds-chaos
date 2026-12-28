@@ -69,6 +69,7 @@ internal sealed class ChaosLand
     private static readonly Queue<ulong> SeedCacheOrder = [];
 
     private readonly WalkedGround walked;
+    private readonly ChaosRock rock;
     private readonly Dictionary<string, ChaosSitePad> padsByName;
     private readonly Dictionary<RoadCrossing, int> bridgesByCrossing;
     private readonly ChaosSite[] sites;
@@ -89,13 +90,14 @@ internal sealed class ChaosLand
     private volatile bool hasVoxelEdits;
     private long editVersion;
 
-    private ChaosLand(ulong seed, LandFields fields)
+    private ChaosLand(ulong seed, LandFields fields, bool shapesRock)
     {
         Seed = seed;
         Fields = fields;
         CachedSeedData built = BuildSeedData(seed, fields);
         Map = built.Map;
         walked = built.Walked;
+        rock = new(seed, walked, shapesRock);
         padsByName = built.PadsByName;
         bridgesByCrossing = built.BridgesByCrossing;
         sites = built.Sites;
@@ -112,12 +114,13 @@ internal sealed class ChaosLand
         structures = built.Structures;
     }
 
-    private ChaosLand(ulong seed, CachedSeedData cached)
+    private ChaosLand(ulong seed, CachedSeedData cached, bool shapesRock)
     {
         Seed = seed;
         Fields = cached.Fields;
         Map = cached.Map;
         walked = cached.Walked;
+        rock = new(seed, walked, shapesRock);
         padsByName = cached.PadsByName;
         bridgesByCrossing = cached.BridgesByCrossing;
         sites = cached.Sites;
@@ -155,12 +158,12 @@ internal sealed class ChaosLand
     }
 
     /// <summary>Generates a fresh country from <paramref name="seed"/> (reusing bounded cached fields/ground/routing/structures per seed; mutable cube edits are per instance).</summary>
-    internal static ChaosLand Generate(ulong seed)
+    internal static ChaosLand Generate(ulong seed, bool shapesRock = true)
     {
         lock (SeedCacheLock)
         {
             if (SeedCache.TryGetValue(seed, out CachedSeedData? hit))
-                return new ChaosLand(seed, hit);
+                return new ChaosLand(seed, hit, shapesRock);
         }
 
         LandFields f = ChaosLandRecipe.MakeFields(seed);
@@ -169,17 +172,17 @@ internal sealed class ChaosLand
         lock (SeedCacheLock)
         {
             if (SeedCache.TryGetValue(seed, out CachedSeedData? existing))
-                return new ChaosLand(seed, existing);
+                return new ChaosLand(seed, existing, shapesRock);
             while (SeedCache.Count >= MaxCachedSeeds && SeedCacheOrder.TryDequeue(out ulong oldest))
                 SeedCache.Remove(oldest);
             SeedCache[seed] = built;
             SeedCacheOrder.Enqueue(seed);
         }
-        return new ChaosLand(seed, built);
+        return new ChaosLand(seed, built, shapesRock);
     }
 
     /// <summary>Restores the exact same country from saved <see cref="LandFields"/>.</summary>
-    internal static ChaosLand FromFields(ulong seed, LandFields fields) => new(seed, fields);
+    internal static ChaosLand FromFields(ulong seed, LandFields fields) => new(seed, fields, shapesRock: true);
 
     internal ulong Seed { get; }
     internal LandFields Fields { get; }
@@ -691,9 +694,42 @@ internal sealed class ChaosLand
     [ThreadStatic]
     private static WalkedSpot[]? threadSpotScratch;
 
+    internal ChaosRock BareRock => rock;
+    [ThreadStatic] private static bool isRockNear;
+    [ThreadStatic] private static WalkedSpot[]? wideSpots;
+
+    /// <summary>
+    /// The rock of one 4 m piece, cube by cube, right after <see cref="SampleChunkColumns"/> has taken every second cube of it on this
+    /// thread. Those spots are used again: only a rim around them is new. False where no rock is near.
+    /// </summary>
+    internal bool TryShapeRock(int colX, int colZ, ChaosRockPatch into)
+    {
+        if (!rock.IsShaped || !isRockNear) return false;
+        const double step = 2 * ChaosVoxelPitch.Medium;
+        const int inner = ChaosRockPatch.Edge / 2, rim = ChaosRockPatch.Pad / 2, side = inner + 2 * rim + 1;
+        WalkedSpot[] wide = wideSpots ??= new WalkedSpot[side * side];
+        double west = (colX * ChaosRockPatch.Edge + 1) * (double)ChaosVoxelPitch.Medium, north = (colZ * ChaosRockPatch.Edge + 1) * (double)ChaosVoxelPitch.Medium;
+        for (int z = 0; z < inner; z++) threadSpotScratch.AsSpan(z * inner, inner).CopyTo(wide.AsSpan((z + rim) * side + rim));
+        WalkedSpot[] rest = restSpots ??= new WalkedSpot[side * (rim + 1)];
+        Take(0, 0, side, rim);
+        Take(0, rim + inner, side, rim + 1);
+        Take(0, rim, rim, inner);
+        Take(rim + inner, rim, rim + 1, inner);
+        rock.Shape(colX, colZ, wide, side, SeaLevel, into);
+        return into.HasRock;
+
+        void Take(int x, int z, int width, int depth)
+        {
+            walked.Fill(new GroundPatch(west + (x - rim) * step, north + (z - rim) * step, step, width, depth), rest.AsSpan(0, width * depth), slopes: true);
+            for (int row = 0; row < depth; row++) rest.AsSpan(row * width, width).CopyTo(wide.AsSpan((z + row) * side + x));
+        }
+    }
+
+    [ThreadStatic] private static WalkedSpot[]? restSpots;
     /// <summary>
     /// Fast chunk-grid sampler backed by <see cref="WalkedGround.Fill"/>: every cell matches <see cref="ColumnAt"/>
-    /// to the last digit so terrain chunks, colliders, grass, trees, and walkers never disagree.
+    /// to the last digit away from rock. In and beside rock the pieces of land differ from it: they take the rock's shape for a whole piece at
+    /// once and break its edges. Whatever has to stand on the cubes there asks for the cubes.
     /// <paramref name="columns"/> must have length <c>size * size</c> (indexed <c>z * size + x</c>).
     /// </summary>
     internal void SampleChunkColumns(double originX, double originZ, double step, int size, Span<ChaosColumn> columns, out double minHaloY)
@@ -715,7 +751,7 @@ internal sealed class ChaosLand
                 ref readonly WalkedSpot spot = ref spots[row + x];
                 if (z == 0 || z == size - 1 || x == 0 || x == size - 1)
                     haloMin = Math.Min(haloMin, spot.Height);
-                columns[row + x] = ColumnFromSpot(spot, wx, wz);
+                columns[row + x] = ColumnFromSpot(spot, wx, wz, fine: false);
             }
         }
         // Sample the 4 corners one step outside the patch so cliff skirts never crack at chunk borders.
@@ -724,12 +760,13 @@ internal sealed class ChaosLand
         haloMin = Math.Min(haloMin, walked.HeightAt(farX, originZ - step));
         haloMin = Math.Min(haloMin, walked.HeightAt(originX - step, farZ));
         haloMin = Math.Min(haloMin, walked.HeightAt(farX, farZ));
-        minHaloY = haloMin;
+        isRockNear = ChaosRock.IsNear(spots.AsSpan(0, count));
+        minHaloY = haloMin - (isRockNear ? rock.Reach : 0);
     }
 
     /// <summary>
     /// Samples the full stratified terrain column at (x, z) from the single <see cref="WalkedGround"/>.
-    /// Thread-safe and identical to <see cref="SampleChunkColumns"/> to the last digit.
+    /// Thread-safe, and the same as <see cref="SampleChunkColumns"/> except in and beside rock, as told there.
     /// </summary>
     internal ChaosColumn ColumnAt(double x, double z)
     {
@@ -737,7 +774,7 @@ internal sealed class ChaosLand
         return ColumnFromSpot(spot, x, z);
     }
 
-    private ChaosColumn ColumnFromSpot(in WalkedSpot spot, double wx, double wz)
+    private ChaosColumn ColumnFromSpot(in WalkedSpot spot, double wx, double wz, bool fine = true)
     {
         Ground g = spot.Land;
         double surface = spot.Height;
@@ -830,6 +867,13 @@ internal sealed class ChaosLand
         else
         {
             (top, subsurface, soilDepth) = BiomeStrata(biome, g.Rock, slope, bedrock);
+        }
+
+        if (overrideTop is null && rock.TryShape(spot, wx, wz, slope, waterY, fine, out surface, out RockKind brokenKind))
+        {
+            rockKind = brokenKind;
+            top = subsurface = bedrock = BedrockFor(brokenKind);
+            soilDepth = 0;
         }
 
         return new ChaosColumn(
@@ -928,7 +972,7 @@ internal sealed class ChaosLand
         return new Road(name, place, pts, gates);
     }
 
-    private static ChaosTerrainMaterial BedrockFor(RockKind kind) => kind switch
+    internal static ChaosTerrainMaterial BedrockFor(RockKind kind) => kind switch
     {
         RockKind.Shale => ChaosTerrainMaterial.Shale,
         RockKind.Sandstone => ChaosTerrainMaterial.Sandstone,
