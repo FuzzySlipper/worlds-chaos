@@ -69,35 +69,7 @@ internal sealed partial class TownWalk : IDisposable
                 {
                     int per = sketch.Side <= 32 ? 8 : 4;
                     int n = sketch.Side * per;
-                    // A stone skirt is separate from the thin top surface.
-                    uint[] top=new uint[n*n];
-                    for(int x=0;x<n;x++)
-                    for(int z=0;z<n;z++)
-                    {
-                        var point=new Vector2((x+.5f)/per,(z+.5f)/per);
-                        char? mark=block.GroundAt(point);
-                        var material=mark switch
-                        {
-                            'r'=>ChaosTerrainMaterial.RoadCobble,'p'=>ChaosTerrainMaterial.Limestone,
-                            'f'=>x%per<per/3?ChaosTerrainMaterial.Grass:ChaosTerrainMaterial.Soil,'g'=>ChaosTerrainMaterial.Grass,
-                            'w'=>ChaosTerrainMaterial.Water,_=>ChaosTerrainMaterial.RoadDirt
-                        };
-                        // A dark stone gutter makes each turn readable on foot.
-                        if(mark=='r')
-                        {
-                            // Three courses per metre, bound with a darker
-                            // transverse stone every few courses.
-                            int row=z/3, sett=(x+row%2*3)/6;
-                            if((sett+row*3)%5==0)material=ChaosTerrainMaterial.Limestone;
-                            if((row%7==0 && z%3==0) || Edge(1,0)||Edge(-1,0)||Edge(0,1)||Edge(0,-1))
-                                material=ChaosTerrainMaterial.Granite;
-                        }
-                        if(mark=='p' && (z%per==0|| (x+(z/per%2)*(per/2))%(per*2)==0))
-                            material=ChaosTerrainMaterial.RoadCobble;
-                        top[z*n+x]=(uint)material;
-                        bool Edge(int u,int v) => x+u>=0&&x+u<n&&z+v>=0&&z+v<n &&
-                            block.GroundAt(point+new Vector2(u,v)/per)!='r';
-                    }
+                    uint[] top = TownPieces.Paving(block, n, per);
                     Mesh(key,n,1,n,1f/per,top,country.Palette.Bindings);
                 }
                 float skin = sketch.Side <= 32 ? .125f : .25f;
@@ -241,23 +213,7 @@ internal sealed partial class TownWalk : IDisposable
 
     private void House(string key, ChaosBuilding b, ChaosBuildingPalette palette, VoxelSceneMaterialBinding[] bindings, CottageProof? cottage)
     {
-        uint[] slots = b.ResolveSlotTable(palette);
-        uint[] cells = new uint[b.Grid.Length];
-        // Building files advance one storey at a time. Engine cube
-        // meshes advance up the column before moving south.
-        for (int z = 0; z < b.SizeZ; z++)
-            for (int y = 0; y < b.SizeY; y++)
-                for (int x = 0; x < b.SizeX; x++) cells[x + b.SizeX * (y + b.SizeY * z)] = slots[b.At(x, y, z)];
-        if (cottage != null)
-        {
-            for (int z = 0; z < ChaosCottage.DoorDepth; z++)
-                for (int y = 0; y < ChaosCottage.DoorHeight; y++)
-                    for (int x = 0; x < ChaosCottage.DoorWidth; x++)
-                    {
-                        uint slot = cottage.Leaf[x + ChaosCottage.DoorWidth * (y + ChaosCottage.DoorHeight * z)];
-                        if (slot != 0) cells[cottage.ZeroX - 11 + x + b.SizeX * (y + 3 + b.SizeY * (cottage.ZeroZ - 40 + z))] = slot;
-                    }
-        }
+        uint[] cells = TownPieces.HouseCells(b, palette, cottage);
         Mesh(key, b.SizeX, b.SizeY, b.SizeZ, b.CubeSize, cells, bindings);
     }
 

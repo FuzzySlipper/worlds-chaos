@@ -257,6 +257,7 @@ export function TownInspect({ b, lib, rules, report, pick, choose, patch, librar
           <option value="market">Market square</option>
           <option value="centre">Market approach</option>
           <option value="edge">Outskirts &amp; ordinary layouts</option>
+          <option value="named">Named layouts only</option>
         </select>
       </label>
       <label>

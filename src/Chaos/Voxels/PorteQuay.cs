@@ -1,3 +1,5 @@
+using System.Numerics;
+using Chaos.Buildings;
 using static Chaos.Voxels.ChaosCottageSlot;
 using static Chaos.Voxels.PorteLanding;
 
@@ -9,7 +11,7 @@ internal sealed partial class ChaosCottage
     // The public quay fronts the existing ocean, with land behind it.
     private void BuildPorteQuay(CubeCanvas c, PorteLanding port)
     {
-        const int edge = 520, apron = -150, foot = apron - 54;
+        const int edge = 520, apron = -150;
         bool winter = port.Frozen;
         void Solid(int x, int y, int z, int end, int high, int back) =>
             SiteBounds.Add((new(x, y, z), new(end, high, back)));
@@ -38,6 +40,77 @@ internal sealed partial class ChaosCottage
                     c.Box(x, 0, z, x + 1, drift, z + 1, Snowcap);
                 }
             }
+
+        DrawLanding(c, winter, SiteBounds);
+        foreach (var n in comparison!.Neighbours)
+            Solid(n.X - 57, n.Y - 10, n.Z - 60, n.X + 55 + n.Home.East, n.Y + 106, n.Z + n.Home.BackWall);
+
+        // Second row: gables in the gaps and larger hipped roofs on the
+        // ends. No interior geometry or simulated occupants in these wings.
+        Wing(-409, 8, 65, 89, SlateBlue, true);
+        Wing(-294, 4, 42, 72, Butter, true);
+        Wing(464, 24, 49, 74, OxbloodBoard, false);
+        for (int i = 0; i < 9; i++)
+        {
+            int x = (i - 4) * 113, z = 155 + (i % 3) * 15;
+            uint field = (i % 4) switch { 0 => Butter, 1 => OxbloodBoard, 2 => SlateBlue, _ => Carmine };
+            Wing(x, z, 51, 85 + (i * 29) % 52, field, i % 3 != 1);
+        }
+        void Wing(int x, int z, int w, int h, uint colour, bool gable)
+        {
+            QuayWing(c.Shift(x, z), w, h, colour, gable, winter);
+            Solid(x - w, -5, z - 45, x + w, h, z + 45);
+        }
+    }
+
+    // Keep pier and cargo geometry in bounded, tightly cropped pieces.
+    // The picture uses local architectural cells about the pier head.
+    internal static IEnumerable<(Vector3 Corner, ShiftMesh Mesh)> LandingPieces(CottagePlan home,
+        List<(Vector3 Min, Vector3 Max)> bounds)
+    {
+        const int shiftX = 128, shiftY = 96;
+        var c = new CubeCanvas(shiftX, shiftY, 0, home, (_, _) => 0);
+        DrawLanding(c, false, bounds);
+        foreach (var group in c.Chunks.GroupBy(p => (p.Key.X >> 3, p.Key.Y >> 3, p.Key.Z >> 3)))
+        {
+            int x0 = int.MaxValue, y0 = int.MaxValue, z0 = int.MaxValue;
+            int x1 = int.MinValue, y1 = int.MinValue, z1 = int.MinValue;
+            foreach (var ((cx, cy, cz), cells) in group)
+            {
+                for (int i = 0; i < cells.Length; i++)
+                {
+                    if (cells[i] == 0) continue;
+                    int x = cx * ChunkEdge + i % ChunkEdge;
+                    int y = cy * ChunkEdge + i / ChunkEdge % ChunkEdge;
+                    int z = cz * ChunkEdge + i / (ChunkEdge * ChunkEdge);
+                    x0 = Math.Min(x0, x); y0 = Math.Min(y0, y); z0 = Math.Min(z0, z);
+                    x1 = Math.Max(x1, x); y1 = Math.Max(y1, y); z1 = Math.Max(z1, z);
+                }
+            }
+            if (x1 < x0) continue;
+            var m = new ShiftMesh(x1 - x0 + 1, y1 - y0 + 1, z1 - z0 + 1, 0, 0, 0, 1);
+            foreach (var ((cx, cy, cz), cells) in group)
+            {
+                int x = cx * ChunkEdge, y = cy * ChunkEdge, z = cz * ChunkEdge;
+                int start = Math.Max(x, x0), end = Math.Min(x + ChunkEdge, x1 + 1);
+                if (end <= start) continue;
+                for (int v = Math.Max(z, z0); v < Math.Min(z + ChunkEdge, z1 + 1); v++)
+                for (int u = Math.Max(y, y0); u < Math.Min(y + ChunkEdge, y1 + 1); u++)
+                    Array.Copy(cells, start - x + ChunkEdge * (u - y + ChunkEdge * (v - z)), m.Cells,
+                        start - x0 + m.Width * (u - y0 + m.Height * (v - z0)), end - start);
+            }
+            yield return (new(x0 - shiftX, y0 - shiftY, z0), m);
+        }
+    }
+
+    // Shared by the harbour study and the permanent town. Only the
+    // standalone study supplies a platform and the twelve background wings.
+    private static void DrawLanding(CubeCanvas c, bool winter, List<(Vector3 Min, Vector3 Max)> bounds)
+    {
+        const int apron = -150, foot = apron - 54;
+        uint cap = winter ? Snowcap : Salt;
+        void Solid(int x, int y, int z, int end, int high, int back) =>
+            bounds.Add((new(x, y, z), new(end, high, back)));
 
         // Iron railings break at the stair and the boarding platforms.
         foreach (int s in (int[])[-1, 1])
@@ -72,7 +145,7 @@ internal sealed partial class ChaosCottage
             c.Box(-36, h - 1, z, 36, h, z + 6, cap);
             Solid(-36, Sea - 18, z, 36, h, z + 6);
         }
-        if (winter) FreezeRoad(c);
+        if (winter) FreezeRoad(c, bounds);
         else
         {
             Pier(c, 0, foot, -676, 28);
@@ -144,25 +217,6 @@ internal sealed partial class ChaosCottage
         }
         FreightDerrick(c.Shift(-377, -126), winter);
         Solid(-397, 0, -143, -357, 82, -107);
-        foreach (var n in comparison!.Neighbours)
-            Solid(n.X - 57, n.Y - 10, n.Z - 60, n.X + 55 + n.Home.East, n.Y + 106, n.Z + n.Home.BackWall);
-
-        // Second row: gables in the gaps and larger hipped roofs on the
-        // ends. No interior geometry or simulated occupants in these wings.
-        Wing(-409, 8, 65, 89, SlateBlue, true);
-        Wing(-294, 4, 42, 72, Butter, true);
-        Wing(464, 24, 49, 74, OxbloodBoard, false);
-        for (int i = 0; i < 9; i++)
-        {
-            int x = (i - 4) * 113, z = 155 + (i % 3) * 15;
-            uint field = (i % 4) switch { 0 => Butter, 1 => OxbloodBoard, 2 => SlateBlue, _ => Carmine };
-            Wing(x, z, 51, 85 + (i * 29) % 52, field, i % 3 != 1);
-        }
-        void Wing(int x, int z, int w, int h, uint colour, bool gable)
-        {
-            QuayWing(c.Shift(x, z), w, h, colour, gable, winter);
-            Solid(x - w, -5, z - 45, x + w, h, z + 45);
-        }
     }
 
     // A timber jib, iron tension rods and a suspended cargo sling. Low
@@ -263,12 +317,12 @@ internal sealed partial class ChaosCottage
         Pot(c, w - 16, 18, h - 6, h + 39, winter);
     }
 
-    private void FreezeRoad(CubeCanvas c)
+    private static void FreezeRoad(CubeCanvas c, List<(Vector3 Min, Vector3 Max)> bounds)
     {
         // The ice is local to the crossing and is lifted above the
         // sheltered swell. Let it break up well beyond the marked route.
         const int half = 735, start = -822, end = -150;
-        SiteBounds.Add((new(-half, Sea - 4, start), new(half, Ice, end)));
+        bounds.Add((new(-half, Sea - 4, start), new(half, Ice, end)));
         for (int x = -half; x <= half; x++)
             for (int z = start; z < end; z++)
             {

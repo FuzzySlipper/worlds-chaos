@@ -73,7 +73,7 @@ export interface Drawing {
 }
 export interface TownLibrary {
   side: number;
-  quarters?: Record<string, { name: string; rows: string[] }>;
+  quarters?: Record<string, { name: string; rows: string[]; choices?: Record<string, string[]> }>;
   blocks: Record<string, Drawing>;
   joins?: string[];
 }

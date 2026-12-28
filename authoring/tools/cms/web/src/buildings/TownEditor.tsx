@@ -75,6 +75,7 @@ export function TownEditor({
   const [seed, setSeed] = useState(7);
   const [area, setArea] = useState(Object.keys(lib.quarters ?? {})[0] ?? '3');
   const quarter = lib.quarters?.[area];
+  const allowed = quarter?.choices && new Set(Object.values(quarter.choices).flat());
   const rows = quarter ? quarter.rows.length : Number(area);
   const [tiers, setTiers] = useState(false),
     [pin, setPin] = useState(false);
@@ -579,7 +580,8 @@ export function TownEditor({
                     </select>
                   </label>
                   <small>
-                    {blocks.filter(([, v]) => v.sets.includes(style) && (quarter ? v.zone : !v.zone || v.zone === 'edge')).length}
+                    {blocks.filter(([k, v]) => v.sets.includes(style) && (allowed ? allowed.has(k)
+                      : quarter ? v.zone && v.zone !== 'named' : !v.zone || v.zone === 'edge')).length}
                     {' '}matching drawings
                   </small>
                   <label>

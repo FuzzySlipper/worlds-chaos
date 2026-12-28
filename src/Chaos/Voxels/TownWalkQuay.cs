@@ -18,44 +18,7 @@ internal sealed partial class TownWalk
             string key = $"revetment/{w}/{h}/{ivy}";
             if (!looks.ContainsKey(key))
             {
-                var m = new ShiftMesh(w, h, 7, 0, 0, 6, 1);
-                m.Fill(0, 0, -2, w, h, 3, WharfStone);
-                for (int row = 0; row < h - 3; row += 5)
-                for (int x = row % 2 == 0 ? 0 : -7; x < w; x += 15)
-                {
-                    int a = Math.Max(0, x);
-                    uint stone = (x + row * 3) % 7 == 0 ? StoneMoss : row < h - 29 ? StoneDark : Stone;
-                    m.Fill(a, row, -3, Math.Min(w, x + 14) - a, 4, 1, stone);
-                }
-                m.Fill(0, h - 6, -3, w, 3, 2, Cinder);
-                m.Fill(0, h - 3, -4, w, 3, 4, Salt);
-                m.Fill(0, h - 1, -4, w, 1, 4, SlateFlag);
-                if (h > 30)
-                {
-                    m.Fill(0, h - 23, -4, w, 5, 2, Jetty);
-                    m.Fill(2, 0, -6, 5, h - 2, 4, Pile);
-                    m.Fill(2, h - 9, -6, 5, 2, 4, Bilge);
-                }
-                else
-                {
-                    m.Fill(1, 0, -4, 6, h - 2, 3, WharfStone);
-                    m.Fill(0, h - 5, -5, 8, 4, 4, Salt);
-                    m.Fill(2, 8, -5, 4, 4, 2, Pile);
-                    m.Fill(3, 9, -6, 2, 2, 1, Locket);
-                }
-                if (ivy)
-                {
-                    for (int x = 12; x < w - 4; x += 3)
-                    {
-                        int fall = (x * 7 % 11) + (x < 31 ? 7 : 1);
-                        for (int y = 1; y < fall; y += 2)
-                        {
-                            int stem = x + y % 3 - 1;
-                            m.Fill(stem, h - y - 1, -5, 3, 2, 3, IvyDark);
-                            if ((x + y) % 5 < 3) m.Fill(stem, h - y, -6, 2, 1, 1, IvyLeaf);
-                        }
-                    }
-                }
+                var m = TownPieces.Revetment(w, h, ivy);
                 Mesh(key, w, h, 7, ChaosCottage.VoxelSize, m.Cells, paint.Bindings);
             }
             Place(key, lip + along * offset - Vector3.UnitY * height +
@@ -70,21 +33,7 @@ internal sealed partial class TownWalk
         string key = $"stair lamp/{h}";
         if (!looks.ContainsKey(key))
         {
-            var m = new ShiftMesh(10, h + 35, 10, 5, 0, 5, 1);
-            m.Fill(-4, 0, -4, 8, h + 4, 8, WharfStone);
-            m.Fill(-5, 0, -5, 10, 5, 10, Salt);
-            m.Fill(-5, h - 1, -5, 10, 4, 10, Salt);
-            m.Fill(-3, h + 3, -3, 6, 5, 6, BottleTin);
-            m.Fill(-1, h + 8, -1, 2, 12, 2, Bilge);
-            m.Fill(-2, h + 14, -2, 4, 2, 4, Locket);
-            m.Fill(-4, h + 19, -4, 8, 2, 8, Pile);
-            m.Fill(-3, h + 21, -3, 6, 8, 6, LanternPane);
-            for (int x = -3; x <= 2; x += 5)
-            for (int z = -3; z <= 2; z += 5)
-                m.Fill(x, h + 21, z, 1, 8, 1, Bilge);
-            for (int i = 0; i < 4; i++)
-                m.Fill(i - 5, h + 29 + i, i - 5, 10 - i * 2, 1, 10 - i * 2, BottleTin);
-            m.Fill(-1, h + 33, -1, 2, 2, 2, Locket);
+            var m = TownPieces.StepLamp(h);
             Mesh(key, 10, h + 35, 10, ChaosCottage.VoxelSize, m.Cells, paint.Bindings);
         }
         var side = new Vector3(forward.Z, 0, -forward.X);

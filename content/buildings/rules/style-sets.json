@@ -112,7 +112,16 @@
     "quarters": {
       "wharf": { "name": "Wharf Street", "rows": [".o+..", "o+M+o", "..+o."] },
       "elbow": { "name": "Elbow", "rows": [".+..", "+M+o", "o+o.", ".o.."] },
-      "steps": { "name": "High Steps", "rows": ["..o.", ".o+o", "o+M+", "..+."] }
+      "steps": { "name": "High Steps", "rows": ["..o.", ".o+o", "o+M+", "..+."] },
+      "ferry": {
+        "name": "Ferry steps",
+        "rows": ["WQE", "cMc", "g+g"],
+        "choices": {
+          "W": ["bale_wharf"], "Q": ["packet_steps"], "E": ["bath_wharf"],
+          "c": ["porters_court", "sail_court"], "M": ["silk_market"],
+          "g": ["wall_garden", "orchard"], "+": ["lantern_row"]
+        }
+      }
     },
     "blocks": {
       "lantern_row": {
@@ -952,6 +961,333 @@
         ],
         "square": false,
         "minimum": 0,
+        "maximum": 1
+      },
+      "bale_wharf": {
+        "name": "Bale wharf",
+        "zone": "named",
+        "sets": ["winter_porte"],
+        "sides": ["open", "open", "open", "open"],
+        "turns": [0],
+        "ground": [
+          "pppppppppppppppppppppppppppp",
+          "pppppppppppppppppppppppppppp",
+          "pppppppppppppppppppppppppppp",
+          "rrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+          "rrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+          "pppppppppppppppppppppppppppp",
+          "pppppppppppppppppppppppppppp",
+          "ppeeeeeeeeeeeepppppppppppppp",
+          "ppeeeeeeeeeeeepppppppppppppp",
+          "ppeeeeeeeeeeeepppppppppppppp",
+          "ppeeeeeeeeeeeepppppppppppppp",
+          "ppeeeeeeeeeeeepppppppppppppp",
+          "ppeeeeeeeeeeeepppppppppppppp",
+          "ppeeeeeeeeeeeepppppppppppppp",
+          "ppeeeeeeeeeeeepppppppppppppp",
+          "ppeeeeeeeeeeeepppppppppppppp",
+          "pppppppppppppppppppppppppppp",
+          "pppppppppppppppppppppppppppp",
+          "gggggggpppgggggggggggggggggg",
+          "gggggggpppgppppppppppppppppp",
+          "gggggggpppgppppppppppppppppp",
+          "gggggggpppgppppppppppppppppp",
+          "gggggggpppggggggggggfffffffg",
+          "gggggggpppggggggggggfffffffg",
+          "gggggggpppggggggggggfffffffg",
+          "gggggggpppggggggggggfffffffg",
+          "gggggggpppggggggggggfffffffg",
+          "gggggggpppggggggggggfffffffg"
+        ],
+        "plots": [
+          {"name": "waterview", "x": 21.75, "z": 9.75, "width": 8.75, "depth": 8.5, "facing": 0, "building": "home/yali"}
+        ],
+        "props": [
+          {"name": "loads", "kind": "crates", "x": 13, "z": 9, "facing": 0},
+          {"name": "yard", "kind": "cart", "x": 9, "z": 12, "facing": 2},
+          {"name": "bales", "kind": "crates", "x": 12, "z": 10.25, "facing": 1},
+          {"name": "rope", "kind": "crates", "x": 2, "z": 14, "facing": 2},
+          {"name": "shade", "kind": "tree", "x": 5, "z": 19.5, "facing": 0},
+          {"name": "merchant", "kind": "tree", "x": 17, "z": 24.75, "facing": 0},
+          {"name": "rail", "kind": "fence", "x": 15, "z": 18, "facing": 0},
+          {"name": "dockpost", "kind": "lamp", "x": 4.5, "z": 5.5, "facing": 2}
+        ],
+        "spots": [
+          {"name": "derrick", "use": "load", "who": "porter", "x": 10.75, "z": 9, "facing": 1},
+          {"name": "view", "use": "wait", "who": "resident", "x": 19, "z": 5, "facing": 0}
+        ],
+        "maximum": 1
+      },
+      "packet_steps": {
+        "name": "Packet steps",
+        "zone": "named",
+        "sets": ["winter_porte"],
+        "sides": ["street", "open", "street", "open"],
+        "turns": [0],
+        "ground": [
+          "ppppppppppp......ppppppppppp",
+          "ppppppppppp......ppppppppppp",
+          "ppppppppppp......ppppppppppp",
+          "rrrrrrrrrrr......rrrrrrrrrrr",
+          "rrrrrrrrrrr......rrrrrrrrrrr",
+          "ppppppppppp......ppppppppppp",
+          "ppppppppppp......ppppppppppp",
+          "ppppppppppp......ppppppppppp",
+          "ppppppppppp......ppppppppppp",
+          "ppppppppppp......ppppppppppp",
+          "ppppppppppp......ppppppppppp",
+          "ppppppppppp......ppppppppppp",
+          "ppppppppppp......ppppppppppp",
+          "ppppppppppp......ppppppppppp",
+          "ppppppppppp......ppppppppppp",
+          "ppppppppppp......ppppppppppp",
+          "ppppppppppp......ppppppppppp",
+          "ggggggggggp......pgggggggggg",
+          "ggggggggggp......pgggggggggg",
+          "ppppppppppp......ppppppppppp",
+          "ppppppppppp......ppppppppppp",
+          "ppppppppppp......ppppppppppp",
+          "ggggggggggp......pgggggggggg",
+          "ggggggggggp......pgggggggggg",
+          "ggggggggggp......pgggggggggg",
+          "ggggggggggp......pgggggggggg",
+          "ggggggggggp......pgggggggggg",
+          "ggggggggggp......pgggggggggg"
+        ],
+        "plots": [
+          {"name": "stamp", "x": 6, "z": 10, "width": 8.75, "depth": 8.5, "facing": 0, "building": "home/customs"},
+          {"name": "ticket", "x": 22.5, "z": 9.75, "width": 9.25, "depth": 8.5, "facing": 0, "building": "home/packet"}
+        ],
+        "props": [
+          {"name": "elm", "kind": "tree", "x": 3, "z": 17, "facing": 0},
+          {"name": "wait", "kind": "bench", "x": 8, "z": 18.25, "facing": 2},
+          {"name": "letter", "kind": "bench", "x": 21, "z": 18.25, "facing": 2},
+          {"name": "lamplighter", "kind": "lamp", "x": 17.25, "z": 17.75, "facing": 0},
+          {"name": "post", "kind": "cart", "x": 25, "z": 16.5, "facing": 3},
+          {"name": "shade", "kind": "tree", "x": 25.5, "z": 25, "facing": 0},
+          {"name": "rail", "kind": "fence", "x": 7.5, "z": 24, "facing": 0}
+        ],
+        "spots": [
+          {"name": "boarding", "use": "wait", "who": "traveller", "x": 21, "z": 5, "facing": 0},
+          {"name": "gauge", "use": "inspect", "who": "inspector", "x": 6, "z": 5, "facing": 2}
+        ],
+        "maximum": 1
+      },
+      "bath_wharf": {
+        "name": "Bath wharf",
+        "zone": "named",
+        "sets": ["winter_porte"],
+        "sides": ["open", "open", "open", "open"],
+        "turns": [0],
+        "ground": [
+          "pppppppppppppppppppppppppppp",
+          "pppppppppppppppppppppppppppp",
+          "pppppppppppppppppppppppppppp",
+          "rrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+          "rrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+          "pppppppppppppppppppppppppppp",
+          "pppppppppppppppeeeeeeeeeeppp",
+          "pppppppppppppppeeeeeeeeeeppp",
+          "pppppppppppppppeeeeeeeeeeppp",
+          "pppppppppppppppeeeeeeeeeeppp",
+          "pppppppppppppppeeeeeeeeeeppp",
+          "pppppppppppppppeeeeeeeeeeppp",
+          "pppppppppppppppeeeeeeeeeeppp",
+          "pppppppppppppppeeeeeeeeeeppp",
+          "ppppppppppppppppppeeeeeeeppp",
+          "ppppppppppppppppppeeeeeeeppp",
+          "ppppppppppppppppppeeeeeeeppp",
+          "gggggggggggggggpppgggggggggg",
+          "gggggggggggggggpppgggggggggg",
+          "ppppppppppppppppppppgggggggg",
+          "ppppppppppppppppppppgggggggg",
+          "ppppppppppppppppppppgggggggg",
+          "gggggggggggggggpppggggfffffg",
+          "gggggggggggggggpppggggfffffg",
+          "gggggggggggggggpppggggfffffg",
+          "gggggggggggggggpppggggfffffg",
+          "gggggggggggggggpppggggfffffg",
+          "gggggggggggggggpppgggggggggg"
+        ],
+        "plots": [
+          {"name": "steam", "x": 7, "z": 10.5, "width": 8, "depth": 8, "facing": 0, "building": "home/baths"}
+        ],
+        "props": [
+          {"name": "firewood", "kind": "crates", "x": 13, "z": 10, "facing": 0},
+          {"name": "timber", "kind": "cart", "x": 18.75, "z": 11.5, "facing": 0},
+          {"name": "posts", "kind": "fence", "x": 23, "z": 15, "facing": 0},
+          {"name": "lamps", "kind": "lamp", "x": 23, "z": 5.25, "facing": 0},
+          {"name": "leaf", "kind": "tree", "x": 21, "z": 18, "facing": 0},
+          {"name": "seat", "kind": "bench", "x": 8, "z": 18.25, "facing": 2},
+          {"name": "shade", "kind": "tree", "x": 3, "z": 24, "facing": 0}
+        ],
+        "spots": [
+          {"name": "dry", "use": "rest", "who": "bather", "x": 8, "z": 19.5, "facing": 0}
+        ],
+        "maximum": 1
+      },
+      "sail_court": {
+        "name": "Sailmakers’ court",
+        "zone": "named",
+        "sets": ["winter_porte"],
+        "sides": ["open", "street", "open", "open"],
+        "turns": [0, 2, 4, 6],
+        "ground": [
+          "gggggggggggggpppgggggggggggg",
+          "gggggggggggggpppgggggggggggg",
+          "gggggggggggggpppgggggggggggg",
+          "gggggggggggggpppgggggggggggg",
+          "gggggggggggggpppgggggggggggg",
+          "gggggggggggggpppgggggggggggg",
+          "gggggggggggggpppgggggggggggg",
+          "gggggggggggggpppgggggggggggg",
+          "gggggggggggggpppgggggggggggg",
+          "ggggpppppppppppppppppppppppp",
+          "ggggpeeeeeeppppppppppppppppp",
+          "ggggpeeeeee..ppp............",
+          "ggggpeeeeee.................",
+          "ggggpeeeeee.................",
+          "ggggpeeeeee.................",
+          "ggggpeeeeee.................",
+          "ggggpeeeeee.................",
+          "ggggpeeeeeeppppppppppppppppp",
+          "ggggpppppppppppppppppppppppp",
+          "gggggggggggggggggggggggggggg",
+          "gggggggggggggggggggggggggggg",
+          "gggggggggggggggggggggggggggg",
+          "ffffffffffgggggggggggggggggg",
+          "ffffffffffgggggggggggggggggg",
+          "ffffffffffgggggggggggggggggg",
+          "ffffffffffgggggggggggggggggg",
+          "gggggggggggggggggggggggggggg",
+          "gggggggggggggggggggggggggggg"
+        ],
+        "plots": [
+          {"name": "loft", "x": 12, "z": 7.75, "width": 7, "depth": 6.5, "facing": 2, "building": "home/mercer"},
+          {"name": "loft_shop", "x": 19, "z": 7.75, "width": 7, "depth": 6.5, "facing": 2, "set": "winter_porte", "choices": ["home/mercer", "home/chandler", "home/coffee"]}
+        ],
+        "props": [
+          {"name": "shade", "kind": "tree", "x": 6, "z": 6, "facing": 0},
+          {"name": "leaf", "kind": "tree", "x": 23, "z": 20, "facing": 0},
+          {"name": "cart", "kind": "cart", "x": 6, "z": 14, "facing": 1},
+          {"name": "hemp", "kind": "crates", "x": 9.5, "z": 12, "facing": 0},
+          {"name": "light", "kind": "lamp", "x": 24.75, "z": 11, "facing": 0},
+          {"name": "chair", "kind": "bench", "x": 10, "z": 19, "facing": 0},
+          {"name": "fence", "kind": "fence", "x": 4, "z": 21, "facing": 0},
+          {"name": "rail", "kind": "fence", "x": 7, "z": 21, "facing": 0}
+        ],
+        "spots": [
+          {"name": "measure", "use": "trade", "who": "merchant", "x": 19, "z": 11.75, "facing": 0}
+        ],
+        "maximum": 1
+      },
+      "porters_court": {
+        "name": "Porters’ court",
+        "zone": "named",
+        "sets": ["winter_porte"],
+        "sides": ["open", "street", "open", "open"],
+        "turns": [0, 2, 4, 6],
+        "ground": [
+          "ggggggpppggggggggggggggggggg",
+          "ggggggpppggggggggggggggggggg",
+          "ggggggpppggggggggggggggggggg",
+          "ggggggpppggggggggggggggggggg",
+          "ggggpppppppppppppppppppggggg",
+          "ggggpppppppppppppppppppggggg",
+          "ggggpppppppppppppppppppggggg",
+          "ggggpppppppppppppppppppggggg",
+          "gggeeeeeeepppppppppppppggggg",
+          "gggeeeeeeepppppppppppppppppp",
+          "gggeeeeeeepppppppppppppppppp",
+          "gggeeeeeeep.................",
+          "gggeeeeeeep.................",
+          "gggeeeeeeep.................",
+          "gggeeeeeeep.................",
+          "ggggppppppp.................",
+          "ggggppppppp.................",
+          "ggggpppppppppppppppppppppppp",
+          "ggggpppppppppppppppppppppppp",
+          "ggggpppppppppppppppppppppppp",
+          "ggggpppppppppppppppppppppppp",
+          "ggggpppppppppppppppppppppppp",
+          "ggggpppppppppppppppppppppppp",
+          "ggggggpppggggggggggggggggggg",
+          "ggggggpppggggggggggggggggggg",
+          "ggggggpppggggggggggggggggggg",
+          "ggggggpppggggggggggggggggggg",
+          "ggggggpppggggggggggggggggggg"
+        ],
+        "plots": [
+          {"name": "factor", "x": 16.5, "z": 6.75, "width": 8.75, "depth": 8.5, "facing": 2, "building": "home/yali"},
+          {"name": "counter", "x": 17, "z": 20.25, "width": 7, "depth": 6.5, "facing": 0, "set": "winter_porte", "choices": ["home/mercer", "home/chandler", "home/coffee"]}
+        ],
+        "props": [
+          {"name": "oak", "kind": "tree", "x": 5, "z": 19, "facing": 0},
+          {"name": "leaf", "kind": "tree", "x": 24, "z": 6, "facing": 0},
+          {"name": "cart", "kind": "cart", "x": 7, "z": 11, "facing": 2},
+          {"name": "crate", "kind": "crates", "x": 5, "z": 10, "facing": 2},
+          {"name": "bundles", "kind": "crates", "x": 9, "z": 11.25, "facing": 0},
+          {"name": "barrow", "kind": "cart", "x": 22.75, "z": 22, "facing": 1},
+          {"name": "post", "kind": "lamp", "x": 22, "z": 16.75, "facing": 0},
+          {"name": "rail", "kind": "fence", "x": 9, "z": 25, "facing": 0}
+        ],
+        "spots": [
+          {"name": "scales", "use": "weigh", "who": "porter", "x": 9.5, "z": 13, "facing": 0}
+        ],
+        "maximum": 1
+      },
+      "wall_garden": {
+        "name": "Gate garden",
+        "zone": "named",
+        "sets": ["winter_porte"],
+        "sides": ["open", "open", "open", "open"],
+        "turns": [0, 4],
+        "ground": [
+          "ggggggggggggpppggggggggggggg",
+          "ggggggggggggpppggggggggggggg",
+          "ggffffffggggpppggggggggggggg",
+          "ggffffffggggpppggffffffffggg",
+          "ggffffffggggpppggffffffffggg",
+          "ggffffffggggpppggffffffffggg",
+          "ggffffffggggpppggffffffffggg",
+          "ggffffffggggpppggggggggggggg",
+          "ggffffffggggpppggggggggggggg",
+          "ggggggggggggpppggggggggggggg",
+          "pppppppppppppppppppppppppppp",
+          "pppppppppppppppppppppppppppp",
+          "pppppppppppppppppppppppppppp",
+          "ggggggggggggpppggggggggggggg",
+          "ggggggggggggpppggggggggggggg",
+          "ggggggggggggpppggggggggggggg",
+          "gggggggggggeeeeeeeeeeeeeeggg",
+          "gggggggggggeeeeeeeeeeeeeeggg",
+          "gggggggggggeeeeeeeeeeeeeeggg",
+          "gggggggggggeeeeeeeeeeeeeeggg",
+          "gggggggggggeeeeeeeeeeeeeeggg",
+          "gggggggggggeeeeeeeeeeeeeeggg",
+          "gggggggggggggggggggggggggggg",
+          "gggggggggggggggggggggggggggg",
+          "gggggggggggggggggggggggggggg",
+          "gggggggggggggggggggggggggggg",
+          "gggggggggggggggggggggggggggg",
+          "gggggggggggggggggggggggggggg"
+        ],
+        "plots": [
+          {"name": "gatekeeper", "x": 16, "z": 17, "width": 7, "depth": 6.5, "facing": 0, "building": "home/chandler"}
+        ],
+        "props": [
+          {"name": "leaf", "kind": "tree", "x": 6, "z": 16, "facing": 0},
+          {"name": "gate", "kind": "tree", "x": 25, "z": 20, "facing": 0},
+          {"name": "lime", "kind": "tree", "x": 9.25, "z": 7, "facing": 0},
+          {"name": "light", "kind": "lamp", "x": 12, "z": 10, "facing": 0},
+          {"name": "rail", "kind": "fence", "x": 5, "z": 20, "facing": 0},
+          {"name": "rail2", "kind": "fence", "x": 8, "z": 20, "facing": 0},
+          {"name": "rest", "kind": "bench", "x": 5, "z": 13.5, "facing": 0},
+          {"name": "wagon", "kind": "cart", "x": 22.75, "z": 16, "facing": 0}
+        ],
+        "spots": [
+          {"name": "keeper", "use": "watch", "who": "watch", "x": 22.5, "z": 12, "facing": 2}
+        ],
         "maximum": 1
       }
     },

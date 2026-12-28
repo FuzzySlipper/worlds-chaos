@@ -25,6 +25,14 @@ internal sealed partial class ShiftMotion
     private readonly Vector3? chimeBeam;
     private Vector3 shift;
 
+    // A working harbour has its own pier origin. The signal arms and
+    // standards travel with their houses when the street shifts.
+    internal ShiftMotion(PorteLanding landing)
+    {
+        harbour = landing;
+        sites = [];
+    }
+
     internal ShiftMotion(CottagePlan plan, CottageComparison? comparison = null, Vector3? chimeBeam = null)
     {
         this.chimeBeam = chimeBeam;

@@ -20,7 +20,8 @@ internal sealed record TownSketch(string Set, int Seed, int Columns, int Rows, b
     internal static int Facing(float yaw) => ((int)MathF.Round(yaw / (MathF.PI / 2)) + 4) % 4;
 
     internal static TownSketch? Make(BuildingStyles styles, StyleInventory inv, string set, int seed, int rows, bool tiers,
-        out string problem, string? pin = null, int turn = 0, string? quarter = null)
+        out string problem, string? pin = null, int turn = 0, string? quarter = null,
+        IReadOnlyList<float>? rowOffsets = null)
     {
         problem = "";
         var cat = styles.Town;
@@ -40,11 +41,17 @@ internal sealed record TownSketch(string Set, int Seed, int Columns, int Rows, b
         int columns = outline?.Rows[0].Length ?? 3;
         int entrance = square?.Column ?? 1;
         rows = outline?.Rows.Length ?? rows;
+        if (rowOffsets != null && rowOffsets.Count != rows)
+        {
+            problem = $"The outline has {rows} rows, but the ground has {rowOffsets.Count} terraces.";
+            return null;
+        }
         // Keep the original draws stable. The old garden and civic blocks
         // can also stand on the edge of a market quarter.
+        var named = outline?.Choices?.Values.SelectMany(a => a).ToHashSet();
         var ids = cat.Blocks.Where(b => b.Value.Sets.Contains(set) && (outline == null
             ? b.Value.Zone is "" or "edge" || b.Key == pin
-            : b.Value.Zone != "")).Select(b => b.Key).ToArray();
+            : named?.Contains(b.Key) ?? b.Value.Zone is "market" or "centre" or "edge")).Select(b => b.Key).ToArray();
         if (ids.Length == 0) { problem = "This set has no town blocks. Assign a drawing to it first."; return null; }
         try
         {
@@ -74,7 +81,7 @@ internal sealed record TownSketch(string Set, int Seed, int Columns, int Rows, b
             for (int z = 0; z < rows; z++)
             for (int x = 0; x < columns; x++)
                 if (outline == null || outline.Rows[z][x] != '.')
-                    cells.Add(new(new(x, z), tiers ? z * 1.5f : 0));
+                    cells.Add(new(new(x, z), rowOffsets?[z] ?? (tiers ? z * 1.5f : 0)));
 
             string draw = $"chaos-{set}-{seed}";
             TownDraws draws = square is { } hub ? new MarketDraws(draw, hub) : new TownDraws(draw);
@@ -91,7 +98,7 @@ internal sealed record TownSketch(string Set, int Seed, int Columns, int Rows, b
                 rules.Add(new Where("Market frontage, centre streets and outer gardens", set, (_, cell, block) =>
                 {
                     char mark = outline.Rows[cell.Row][cell.Column];
-                    if (!candidates[cell].Contains(block) || cat.Blocks[block.Block.Name].Zone != MarketQuarter.Zone(mark)) return false;
+                    if (!candidates[cell].Contains(block) || !outline.Allows(mark, block.Block.Name, cat.Blocks[block.Block.Name])) return false;
                     // The first walk follows the north approach into the square.
                     return cell.Column != entrance || cell.Row > market.Row ||
                         block[BlockSide.North] == "street" && (cell.Row == market.Row || block[BlockSide.South] == "street");
@@ -106,7 +113,7 @@ internal sealed record TownSketch(string Set, int Seed, int Columns, int Rows, b
             var wish = new TownWish("Chaos block study", library, cells)
             {
                 Draws = draws,
-                Arrivals = [BlockSide.North],
+                Arrivals = [quarter == "ferry" ? BlockSide.South : BlockSide.North],
                 Rules = rules,
                 Fixed = fixedBlocks,
                 Middle = new(columns * cat.Side / 2f, 0, rows * cat.Side / 2f),
