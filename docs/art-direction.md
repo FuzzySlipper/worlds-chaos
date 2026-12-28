@@ -72,9 +72,9 @@ skyline, while the cubes give the clumps a more solid underside.*
 | --- | --- |
 | [![Tall grass at the party's feet](art/party-dagger.png)](art/party-dagger.png) | [![Low turf across the path and shaded oak branches](art/party-painted.png)](art/party-painted.png) |
 
-Try **8** for the path or **9** for the party, then **Shift+T**. This
-switches between the Dagger grass with hybrid trees and the painted
-treatment. Give the trees a moment to load. Compare each pair from the
+Visit **World → Cottage path** or **Studies → Cottage party** in the
+tilde menu. Under **World → Vegetation**, compare Dagger grass and
+hybrid trees with the painted pair. Give the trees a moment to load. Compare each pair from the
 same spot. The party has its own exposure range and green balance.
 
 Look for a low verge beside the flagstones and taller, wind-bent fans in
@@ -85,9 +85,9 @@ the edge of the heavier masses. Walk under a branch and turn slowly to
 check the [cutouts](../content/shaders/foliage-cards.wgsl) edge-on.
 
 The [environment guide](environment-art.md) follows this study into the
-woods, including the new forked oak trunks and the atlas rebuild. Press
-**T** to compare all three treatments at the same tree positions. Outside
-the party, **G** lets you compare just the grass.
+woods, including the new forked oak trunks and the atlas rebuild. Use
+**World → Trees** to compare all three treatments at the same tree positions.
+**World → Grass** lets you compare just the grass.
 
 ## Keep the person under the paint
 
@@ -185,9 +185,9 @@ so the two silhouettes stay distinct.
 ## Review a new piece
 
 Run the [cottage study](cottage-party.md) and compare at normal game size.
-Press **9** for the group, **0** for faces and **I** to inspect equipment.
-Toggle **P** to isolate what the paint and the final sampling each contribute.
-Cycle **V** from fine weather into mist and rain. Look for lost eyes, a
+Choose **~ → Studies → Cottage party** for the group, **0** for faces and **I** to inspect equipment.
+Toggle **World → Post processing** to isolate what the paint and the final sampling each contribute.
+Change **World → Weather** from fine weather into mist and rain. Look for lost eyes, a
 vanishing edge, repeating marks or a sparkling silhouette.
 
 Then walk, turn, aim and use the item. **J** pauses the hands and **N** steps

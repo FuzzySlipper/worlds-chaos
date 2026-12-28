@@ -101,6 +101,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     private Vector3 pendingPlayerPush;
     private readonly List<string> warned = [];
     private readonly BodySize crouchedSize;
+    private readonly float eyeBelowTop;
     private readonly double pace;
     private Placing[]? redgateLivingCache;
     private Placing[]? northbankLivingCache;
@@ -132,6 +133,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         this.engine = engine;
         this.pace = pace;
         crouchedSize = new(tuning.Radius, tuning.CrouchedHeight);
+        eyeBelowTop = tuning.EyeBelowTop;
         Land = land ?? ChaosLand.Generate(saved?.Seed ?? seed);
         if (saved?.VoxelEdits is { Count: > 0 } savedEdits)
             Land.ImportChunkEdits(savedEdits);
@@ -163,6 +165,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Range = new ChaosRange(Land, boxes, Ledger, Roster);
         Cargo = new LooseCargo(engine, Session, Land, saved?.LooseCases);
         Melee = new MeleeContacts(this);
+        Powder = new PowderShots(this, engine.Voxel);
         Blows = new ChaosStrikeLog();
         Strikes = new Strikes(Ledger, Roster, Harm, Walk.Barriers, this);
 
@@ -387,6 +390,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal ChaosRange Range { get; }
     internal LooseCargo Cargo { get; }
     internal MeleeContacts Melee { get; }
+    internal PowderShots Powder { get; }
     internal ChaosStrikeLog Blows { get; }
     internal Strikes Strikes { get; }
     internal GuardValues Guarding => guardValues;
@@ -408,13 +412,36 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal float PlayerPitchDegrees { get; private set; }
     internal string LastNotice { get; private set; } = "";
 
-    internal void ResetWharf()
+    internal void ResetWharf(bool melee, bool door)
     {
-        Cargo.ResetWharf();
-        Armory.Select("sword");
-        LastNotice = "Northbank wharf · U cut · Enter thrust · Shift+B reset cases";
+        Cargo.ResetWharf(door);
+        Armory.Select(melee ? "sword" : "carbine");
+        LastNotice = melee ? "Northbank wharf · U cut · Enter thrust · ~ Range to reset cases"
+            : door ? "Northbank depot · Fire through the oak at the crate · ~ Range"
+            : "Northbank wharf · U fire · R reload · ~ Range to reset cases";
     }
+
     internal IReadOnlyList<string> Warned => warned;
+
+    internal int RepairLoadingDoor()
+    {
+        if (ground.Country is not { } country) return 0;
+        const float pitch = ChaosVoxelPitch.Medium;
+        List<(int X, int Y, int Z)> restore = [];
+        foreach (var box in ChaosStructures.LoadingDoor(Layout.NorthbankOrigin, Land.NorthbankQuarterTurns))
+        {
+            for (int x = (int)MathF.Floor(box.Min.X / pitch); x < box.Max.X / pitch; x++)
+            for (int y = (int)MathF.Floor(box.Min.Y / pitch); y < box.Max.Y / pitch; y++)
+            for (int z = (int)MathF.Floor(box.Min.Z / pitch); z < box.Max.Z / pitch; z++)
+                if (Land.IsVoxelCleared(x, y, z)) restore.Add((x, y, z));
+        }
+        if (restore.Count == 0) return 0;
+        country.ClearExternalEdits(restore.ToArray());
+        NotifyVoxelsEdited();
+        OnAutosaveReason?.Invoke(ChaosSaves.Impact);
+        return restore.Count;
+    }
+
     internal Action<string>? OnAutosaveReason { get; set; }
     internal Action<string>? OnBeforeTimePass { get; set; }
     internal Action<string>? OnPlayerAttackBegan { get; set; }
@@ -605,9 +632,10 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Armory.Step(seconds);
         StepGuards(seconds);
         Vector3 sceneOrigin = new(curOx, 0, curOz);
-        Cargo.Step(seconds, playerSceneFeet, sceneOrigin, onValley && ready);
+        Cargo.Step(seconds, playerSceneFeet, sceneOrigin, onValley && ready ? ground.Country : null);
         Melee.Prepare(seconds, sceneOrigin);
         Strikes.Step(seconds);
+        Powder.Finish();
         Melee.Finish();
         ApplyNonLungingPushes();
         if (onValley && ready && Range.DuelActive)
@@ -1275,7 +1303,12 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         if (who == Player && Weapons.TryGet(deed, out WeaponSpec spec))
         {
             if (!Armory.CanBegin(deed, out refusal)) return null;
-            return spec.ToAttack();
+            // The camera is a fixed distance below the crown. Using the same
+            // percentage of standing and crouched height can miss by half a cell.
+            var attack = spec.ToAttack();
+            return spec.IsShot
+                ? attack with { Starts = 1 - eyeBelowTop / Roster.StandingOf(who).Body.Height }
+                : attack;
         }
         if (who != Player && SoldierBlows.TryGet(deed, out SoldierBlowSpec? soldierBlow))
             return soldierBlow.ToAttack();
@@ -1290,6 +1323,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         {
             Armory.OnAttackBegan(attack.Name, spec);
             Melee.Begin(attack);
+            if (spec.IsShot) Powder.Begin();
             OnPlayerAttackBegan?.Invoke(attack.Name);
         }
     }
@@ -1312,13 +1346,16 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             : SoldierBlows.TryGet(attack.Name, out SoldierBlowSpec? sb)
                 ? sb.Damage
                 : Weapons.TryGet(attack.Name, out WeaponSpec fallback) ? fallback.Damage : 1.0;
-        return new Blow(dmg, attack.Name, who);
+        return new Blow(dmg * attack.Force, attack.Name, who);
     }
+
+    public GoesOn? Through(in ShotEnd met) => Powder.Through(met);
 
     public void Ended(in ShotEnd end)
     {
-        if (end.Shot.By == Player)
-            Blows.RecordShotEnd(Clock.Now, end);
+        if (end.Shot.By != Player) return;
+        Powder.End(end);
+        Blows.RecordShotEnd(Clock.Now, end);
     }
 
     public bool Spares(ActorId who, ActorId met) =>
@@ -1326,8 +1363,9 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
     public void Breakables(string place, Vector3 at, float reach, List<Breakable> into)
     {
-        if (Atlas.Together(place, ChaosMap.Valley))
-            Range.CollectBreakables(at, reach, into);
+        if (!Atlas.Together(place, ChaosMap.Valley)) return;
+        Range.CollectBreakables(at, reach, into);
+        Cargo.CollectBreakables(at, reach, into);
     }
 
     public void Struck(ActorId who, Attack attack, Breakable met)

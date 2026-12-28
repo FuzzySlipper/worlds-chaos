@@ -105,6 +105,7 @@ internal sealed class ChaosCountryArms : IDisposable
         }
     }
 
+    internal BallEffects? Ball => effects?.Ball;
     internal HandResponse Response { get; } = new();
     internal bool HasVisuals { get; }
     internal string? LoadWarning { get; }
@@ -224,11 +225,16 @@ internal sealed class ChaosCountryArms : IDisposable
         restorePistol = restorePick = restoreSword = true;
     }
 
-    internal void TriggerAttack(string deed, ChaosArmory armory)
+    internal void TriggerAttack(string deed, ChaosArmory armory, float smokeScale)
     {
         if (!HasVisuals) return;
         SyncFromArmory(armory);
         if (!kit.Drawn) return;
+        if (deed is WeaponIds.Carbine or WeaponIds.Revolver or WeaponIds.FlintPistol or WeaponIds.FlintRifle)
+        {
+            effects!.SmokeScale = smokeScale;
+            effects.Ball.Begin();
+        }
         if (ActiveBayonet!.Active)
             ActiveBayonet.SetMounted(kit.Showing == FieldItem.FlintRifle ? armory.FlintRifleBayonet : armory.CarbineBayonet);
         switch (deed)

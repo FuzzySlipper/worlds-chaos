@@ -15,6 +15,8 @@ internal sealed class ShotEffects : IDisposable
     private Vector3 lamp;
     private double litUntil;
     private ulong seed;
+    internal BallEffects Ball { get; }
+    internal float SmokeScale { get; set; } = 1;
     private FieldItem weapon;
     private bool panLight;
     private float FlashSeconds => panLight ? .107f : weapon == FieldItem.Pistol ? .073f : .105f;
@@ -22,6 +24,7 @@ internal sealed class ShotEffects : IDisposable
     internal ShotEffects(IEngineContext engine)
     {
         this.engine = engine;
+        Ball = new BallEffects(engine);
         engine.PowderSmoke.SetLook(new(new(.76f, .81f, .87f), .42f, 1, false));
         light = engine.Graphics.CreateLight(Flash(0));
     }
@@ -97,7 +100,9 @@ internal sealed class ShotEffects : IDisposable
         weapon = item;
         var (muzzle, direction, vent, across) = Barrel(carry, eyes, player.Forward, player.ViewFov, item);
         float plume = item switch { FieldItem.Pistol => 1.15f, FieldItem.FlintPistol => 2.7f, FieldItem.FlintRifle => 7.2f, _ => 6 };
-        engine.PowderSmoke.Fire(muzzle, direction, plume, MathF.Max(0, muzzle.Y - player.Feet.Y));
+        Ball.Muzzle(muzzle);
+        if (SmokeScale > 0)
+            engine.PowderSmoke.Fire(muzzle, direction, plume * SmokeScale, MathF.Max(0, muzzle.Y - player.Feet.Y));
         Burst(muzzle, direction);
         if (item == FieldItem.Pistol) CylinderGap(vent, across);
         else if (item == FieldItem.Carbine) CapFlash(vent, player.Forward);
@@ -211,6 +216,7 @@ internal sealed class ShotEffects : IDisposable
         engine.PowderSmoke.Shift(delta);
         engine.Presentation.ShiftParticles(delta);
         lamp += delta;
+        Ball.Shift(delta);
     }
 
     internal void Reset()

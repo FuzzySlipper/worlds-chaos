@@ -283,11 +283,11 @@ public sealed class ReloadTests
             Assert.False(hands.CarbineReloading);
             input.Advance(106);
             Assert.Equal(a.ReloadElapsed, hands.CarbineTime);
-            input.Press(KeyF);
+            game.ToggleFly(true);
             input.Advance(390);
             Assert.True(a.CarbineLoaded);
             Assert.False(hands.CarbineReloading || hands.CarbineSpent);
-            input.Press(KeyF);
+            game.ToggleFly(false);
             input.Advance(3);
             input.Press(KeyU);
             Assert.True(hands.CarbineFiring);

@@ -5,7 +5,7 @@
     "IsShot": true,
     "Damage": 1.5,
     "Reach": 36,
-    "Speed": 320,
+    "Speed": 900,
     "Girth": 0.04,
     "WindUp": 0.095,
     "Lasts": 0,
@@ -14,7 +14,9 @@
     "StartsHeight": 0.92,
     "Capacity": 1,
     "ReloadSeconds": 6.95,
-    "AmmoKind": "carbine"
+    "AmmoKind": "carbine",
+    "Penetration": 6,
+    "Impulse": 26
   },
   {
     "Id": "carbine-bayonet",
@@ -56,7 +58,7 @@
     "IsShot": true,
     "Damage": 1.1,
     "Reach": 34,
-    "Speed": 240,
+    "Speed": 720,
     "Girth": 0.04,
     "WindUp": 0.13333334,
     "Lasts": 0,
@@ -65,7 +67,9 @@
     "StartsHeight": 0.92,
     "Capacity": 6,
     "ReloadSeconds": 2.6,
-    "AmmoKind": "revolver"
+    "AmmoKind": "revolver",
+    "Penetration": 3,
+    "Impulse": 16
   },
   {
     "Id": "revolver-whip",
@@ -90,7 +94,7 @@
     "IsShot": true,
     "Damage": 1.3,
     "Reach": 34,
-    "Speed": 220,
+    "Speed": 680,
     "Girth": 0.04,
     "WindUp": 0.2,
     "Lasts": 0,
@@ -99,7 +103,9 @@
     "StartsHeight": 0.92,
     "Capacity": 1,
     "ReloadSeconds": 9.47,
-    "AmmoKind": "flintlock"
+    "AmmoKind": "flintlock",
+    "Penetration": 4,
+    "Impulse": 21
   },
   {
     "Id": "flint-pistol-whip",
@@ -124,7 +130,7 @@
     "IsShot": true,
     "Damage": 1.8,
     "Reach": 36,
-    "Speed": 340,
+    "Speed": 900,
     "Girth": 0.04,
     "WindUp": 0.2,
     "Lasts": 0,
@@ -133,7 +139,9 @@
     "StartsHeight": 0.92,
     "Capacity": 1,
     "ReloadSeconds": 11.1,
-    "AmmoKind": "flintlock"
+    "AmmoKind": "flintlock",
+    "Penetration": 7,
+    "Impulse": 30
   },
   {
     "Id": "flint-rifle-bayonet",

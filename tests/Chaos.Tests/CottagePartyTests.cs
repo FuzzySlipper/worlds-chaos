@@ -247,7 +247,8 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
             Press(KeyboardControl.Enter);
             Run(46);
             Assert.True(ball.Flying);
-            Press(KeyboardControl.KeyY);
+            game.GoTo("carbine");
+            Press(KeyboardControl.None);
             Assert.False(hand.Active || ball.Flying);
             Assert.Equal(before, game.World.Armory.Save());
         });
@@ -746,7 +747,8 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
             ulong tick = 0;
             void Update(KeyboardControl key = KeyboardControl.None) => UpdateStudy(game, ref tick, key);
 
-            Update(KeyboardControl.KeyY);
+            game.GoTo("carbine");
+            Update(KeyboardControl.None);
             CarbineShot shot = game.Shot!;
             using ContentReference source = engine.Content.OpenReference(new("atelier/carbine.glb"));
             using RenderResource model = engine.Animation.OpenAnimatedMeshFromContent(new(source));
@@ -812,7 +814,8 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
             Vector3 shift = new(64, 0, -64);
             game.Effects!.Shift(shift);
             Assert.True(Vector3.Distance(smoke[0].At + shift, engine.PowderSmoke.Read().Span[0].At) < .0001f);
-            Update(KeyboardControl.KeyL);
+            game.GoTo("latch");
+            Update(KeyboardControl.None);
             Assert.True(engine.PowderSmoke.Read().IsEmpty);
             Update(KeyboardControl.KeyE);
             Update(KeyboardControl.KeyU);
@@ -840,14 +843,16 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
                 Update();
             }
 
-            Update(KeyboardControl.KeyL);
+            game.GoTo("latch");
+            Update(KeyboardControl.None);
             Update(KeyboardControl.KeyE);
             Update(KeyboardControl.KeyO);
             RifleBayonet blade = game.Bayonet!;
             Assert.True(game.Latch!.Active);
             Assert.False(blade.Active);
 
-            Update(KeyboardControl.KeyY);
+            game.GoTo("carbine");
+            Update(KeyboardControl.None);
             Update(KeyboardControl.KeyJ);
             Update(KeyboardControl.KeyO);
             Run(160);
@@ -1123,7 +1128,8 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
                 Press(KeyboardControl.None);
             }
 
-            Press(KeyboardControl.KeyY);
+            game.GoTo("carbine");
+            Press(KeyboardControl.None);
             RifleMelee stroke = game.Melee!;
             Press(KeyboardControl.KeyJ);
             Press(KeyboardControl.Enter);
@@ -1151,10 +1157,12 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
             Press(KeyboardControl.KeyU);
             Press(KeyboardControl.Enter);
             Assert.True(game.Shot.Active && !stroke.Active);
-            Press(KeyboardControl.KeyY);
+            game.GoTo("carbine");
+            Press(KeyboardControl.None);
             Press(KeyboardControl.Enter);
             Assert.True(stroke.Active);
-            Press(KeyboardControl.KeyL);
+            game.GoTo("latch");
+            Press(KeyboardControl.None);
             Assert.False(stroke.Active);
             Press(KeyboardControl.KeyE);
             Press(KeyboardControl.Enter);
@@ -1421,7 +1429,8 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
                 new ProductInputEvent { Kind = InputEventKind.Key, Keyboard = key, Edge = InputEdge.Pressed },
                 new ProductInputEvent { Kind = InputEventKind.Key, Keyboard = key, Edge = InputEdge.Released }
             ]);
-            Press(KeyboardControl.Digit9);
+            game.GoTo("party");
+            Press(KeyboardControl.None);
             Press(KeyboardControl.Digit0);
             Assert.InRange(game.Player.PortraitFov!.Value, 14, 19);
             Press(KeyboardControl.KeyE);
@@ -1434,7 +1443,8 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
             Press(KeyboardControl.KeyZ);
             for (int i = 0; i < 36; i++) Frame([]);
             Press(KeyboardControl.Digit0);
-            Press(KeyboardControl.Digit8);
+            game.GoTo("cottage");
+            Press(KeyboardControl.None);
             Assert.Null(game.Player.PortraitFov);
             Assert.True(game.World.IsOnValley);
         });
@@ -1449,7 +1459,8 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
             using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
             game.Start();
             ulong tick = 0;
-            UpdateStudy(game, ref tick, KeyboardControl.KeyL);
+            game.GoTo("latch");
+            UpdateStudy(game, ref tick, KeyboardControl.None);
             var country = game.Country;
             var house = country.Cottage;
             Vector3 floor = country.LocalFromWorld(house.WorldX, house.FloorY + .125, house.WorldZ);
@@ -1645,13 +1656,15 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
                 tick += (ulong)steps;
             }
 
-            Press(KeyboardControl.KeyL);
+            game.GoTo("latch");
+            Press(KeyboardControl.None);
             CottageLatch door = game.Latch!;
             float start = game.Player.Feet.Z;
             Run(32, 1);
             Assert.InRange(game.Player.Feet.Z - start, .35f, .60f);
 
-            Press(KeyboardControl.KeyL);
+            game.GoTo("latch");
+            Press(KeyboardControl.None);
             Press(KeyboardControl.KeyE);
             Run(66);
             Assert.True(door.Active);
@@ -1679,7 +1692,8 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
             Run(150);
             Assert.True(game.Player.Feet.Z < start + .4f);
             Assert.Equal(0f, door.Angle);
-            Press(KeyboardControl.KeyL);
+            game.GoTo("latch");
+            Press(KeyboardControl.None);
             Press(KeyboardControl.KeyJ);
             Press(KeyboardControl.KeyE);
             Run(30);
@@ -1996,7 +2010,8 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
                 Press(KeyboardControl.None);
             }
 
-            Press(KeyboardControl.KeyK);
+            game.GoTo("reload");
+            Press(KeyboardControl.None);
             var reload = game.Reload!;
             var shot = game.PistolShot!;
             Press(KeyboardControl.KeyJ);
@@ -2207,7 +2222,8 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
             }
 
             const KeyboardControl reload = KeyboardControl.KeyK;
-            Update(reload);
+            game.GoTo("reload");
+            Update();
             RevolverReload action = game.Reload!;
             Assert.False(action.Active);
             Update(KeyboardControl.KeyJ);
@@ -2266,7 +2282,8 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
             Assert.False(action.Active);
             Assert.True(action.Loaded);
             Assert.Equal(Quaternion.Identity, action.Gun.Span[0].Rotation);
-            Update(KeyboardControl.KeyL);
+            game.GoTo("latch");
+            Update(KeyboardControl.None);
             Assert.False(action.ShowLoader);
             Assert.False(game.Latch!.Active);
         });

@@ -124,10 +124,10 @@ the copy leaves the rules unchanged.
 ## Six homes in the clearing
 
 In `rusty dev --live-debug`, open the console with the backtick key. Use
-`chaos.home list`, then `chaos.home mapmaker` or another ID below. Close the
-console, press **L** to go to the latch, **E** to open the door, then walk
-with **W**. **8** returns to the path. Each command reloads the saved rules
-and replaces the current study in the same clearing.
+`chaos.home list`, then `chaos.home mapmaker` or another ID below. Switch to
+**Menu → Studies → Door latch**. Press **E** to open the door and walk
+with **W**. Choose **World → Cottage path** to return. Each command
+reloads the saved rules and replaces the study in the same clearing.
 
 The captures below come from the running game. Select a view for full size.
 
@@ -163,7 +163,8 @@ seeded picks while the reference remains the mapmaker.
 
 Try each ID with `chaos.pair` for the [side-by-side views](environment-art.md#three-veranda-houses).
 The left house is a static reference with its own ivy and a closed door.
-Use `chaos.home` for a single house and the regular **L**, **E**, **W** walk.
+Use `chaos.home` for a single house. Select **Studies → Door latch**,
+then press **E** and walk forward with **W**.
 The comparison blocks in Studio include the rural reference as a borrowed
 building. Changing its tags is unnecessary.
 
@@ -217,8 +218,8 @@ real depth in the [builder](../src/Chaos/Voxels/ChaosQuayHouses.cs).
 
 One door is live. In a mixed comparison it belongs to the middle house.
 On a saved frontage it belongs to the house nearest the centre, currently
-the warehouse. The console reports its ID. Use **L**, **E** and **W** to
-walk into the furnished ground floor. The neighbours, upper storeys,
+the warehouse. The console reports its ID. Choose **Studies → Door latch**,
+then use **E** and **W** to walk into the furnished ground floor. The neighbours, upper storeys,
 clock, hoist and valve are scenery.
 
 Use seed 7 and repeat the first two views after each change of house.
@@ -258,7 +259,7 @@ Use the [in-game views](environment-art.md#night-shift) for motion and light.
 On seed 7 the first view below is the whole street. The next three move
 from the pump hand to the hoist and the telegraph desk. In the block the
 middle door opens into the [registrar’s office](art/night-shift/office.webp).
-Press **L**, **E**, then walk forward with **W**. Use `chaos.home exchange`
+Choose **~ → Studies → Door latch**, press **E**, then walk forward with **W**. Use `chaos.home exchange`
 to visit that office alone or `chaos.row lift` to see the lift between
 the cottage and double gallery.
 
@@ -301,7 +302,7 @@ binder, mapmaker and potter.
 | [`chaos.row ember`](art/court/ember-mixed.webp) | Lampmaker | 137 × 126 × 192 | 537,419 |
 
 On seed 7 use the following views for the complete row, then the lamps,
-brass instrument and fire. The middle door works with **L**, **E**, **W**.
+brass instrument and fire. Select **Studies → Door latch** to try the middle door.
 Use `chaos.home lodge` or `chaos.home ember` for the other ground floors.
 The upper chambers are exterior studies. All three are opt-in.
 
@@ -351,7 +352,7 @@ mixed street keeps the individual stairs. The walk is part of the game
 preview, outside each model and the Studio plot widths.
 
 On seed 7 use the views below for the row, the shuttle, the mail rail,
-the water lift and the pouring tea. Press **L**, **E** and walk with **W**
+the water lift and the pouring tea. Choose **~ → Studies → Door latch**, press **E** and walk with **W**
 to enter the letter house. Try `chaos.home teahouse` to enter the tea
 merchant’s room. Use the same command with the other IDs. Only the
 selected ground floor opens. These visits leave the seeded choices alone.
@@ -384,7 +385,7 @@ change the supply of goods in the economic simulation.
 
 Run `chaos.fort 7` in the valley. Hold **W** from the foot of the
 approach. Go through the gate and up two flights to the signal house.
-**L** puts you at its latch. Press **E** and walk in with **W**. The
+**~ → Studies → Door latch** puts you at its latch. Press **E** and walk in with **W**. The
 side buildings are closed on this walk. To enter a particular workroom
 use `chaos.home` with its house ID, for example `chaos.home dyeworks`.
 Return to the normal clearing with `chaos.home seeded`.

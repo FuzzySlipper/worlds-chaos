@@ -594,7 +594,7 @@ household. The chart is decorative and the small props have no inventory
 or use actions.
 
 [Move from the threshold to the map and turn towards the fire](art/mapmakers-room.mp4).
-For the [view with the carbine](art/mapmakers-player.webp), press **L**
+For the [view with the carbine](art/mapmakers-player.webp), choose **~ → Studies → Door latch**
 to stand at the latch, **E** to work it and **W** once the opening is
 clear. Back out with **S**. Check that the room still reads with a hand
 and weapon in the foreground.
@@ -621,11 +621,11 @@ normal-speed turn or walk with the stills.
 
 | View | Look for |
 | --- | --- |
-| **8** on the path | The route to the door reads through the grass. The roof stays distinct from the trees behind it. |
+| **~ → World → Cottage path** on the path | The route to the door reads through the grass. The roof stays distinct from the trees behind it. |
 | Through the garden gate | The plants stay put as you turn. Look down for a flower collapsing to a line or a leaf poking through a board. |
-| **9** with the party | The coats, faces and carbine hold attention. The turf leaves space around the feet. |
-| **Shift+T** in either view | Compare painted grass and trees with Dagger grass and hybrid trees. Let the crowns finish loading. **T** cycles trees alone. **G** cycles grass outside the party. |
-| **V** through mist and rain | The far tree line recedes. A wet stone catches light while the field keeps its colour. |
+| **~ → Studies → Cottage party** with the party | The coats, faces and carbine hold attention. The turf leaves space around the feet. |
+| **~ → World → Vegetation** in either view | Compare painted grass and trees with Dagger grass and hybrid trees. Let the crowns finish loading. Use **Trees** or **Grass** to vary one at a time. |
+| **World → Weather** through mist and rain | The far tree line recedes. A wet stone catches light while the field keeps its colour. |
 | Walk towards a sunlit edge, turn and retrace the route | Tall clumps settle into the colour of the ground at distance. Painted marks stay with their surfaces. |
 
 For the seed 7 woodland frames above use `chaos.weather fine`,
@@ -635,10 +635,10 @@ For the seed 7 woodland frames above use `chaos.weather fine`,
 for a walk. The light and weather can change while you look.
 
 For the roof, use `chaos.view -1925 70 6 157 -8`. For the window, use
-`chaos.view -1923.6 74.9 1.7 153 9`. Return to the path with **8**, then
+`chaos.view -1923.6 74.9 1.7 153 9`. Return to the path with **~ → World → Cottage path**, then
 walk to the porch and turn past the well. Watch for a bright seam that
 walks across the tower or a row of tiles that sparkles more than the
-glass. Try **L** and **E** to check the hand against the working door.
+glass. Try **~ → Studies → Door latch** and **E** to check the hand against the working door.
 
 See the window box at `chaos.view -1922.65 75.5 1.7 161 -14`. Start the
 garden turn at `chaos.view -1919 73.6 1.7 85 -25` and look down at the

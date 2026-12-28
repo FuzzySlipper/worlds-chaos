@@ -6,7 +6,7 @@ Use middle mouse or **Enter** for the second blow, including a bash or
 pistol whip during a reload. With a rifle, **O** toggles the bayonet.
 Right mouse or **Q** aims a gun or guards with fists or sabre.
 
-Try this at `chaos.goto range`. Fire once, start reloading and pause
+Try this at **~ → Range → Jump to firing range** (`chaos.goto range`). Fire once, start reloading and pause
 when the ramrod comes out. Switch to the revolver, fire, then return
 to the carbine. Press **R** as it comes up. Watch for the rod to return
 to the interrupted stroke and the reserve to stay unchanged.
@@ -141,11 +141,83 @@ aim ray and collision results independent of that cosmetic offset.
 The same response checks a swing more sharply against an immovable
 surface than against a loose object.
 
+## Firearms and cover
+
+Open the developer menu with the backquote key (**~**). The **Range**
+page has the following repeatable trials. Use **Restock ammo** if you want
+to try another shot without waiting for a reload.
+
+| Range control | What to look for |
+| --- | --- |
+| Shoot through oak | The carbine points through the closed half of the Northbank loading door at a blue case. One shot punches through the leaf and hits the case with less force. The other half of the doorway stays open. |
+| Repair loading door | Restore just the missing cells in the oak, braces and handle. The case, walls and ground retain their damage. Visiting the station again resets the case and leaves the door alone. |
+| Shoot loose cases | Fire at the red case, then reset and try a glancing hit. The point of impact affects the spin. Lower impulse to zero to try repeated hits on one case and see the slats split. |
+| Blast at crosshair | Carve a large persistent crater, independently of the selected gun. |
+
+**Equip** changes what is in hand. **Tuning weapon** chooses which entry
+the sliders edit. The streak switch and powder smoke slider only affect
+presentation. Smoke starts at 100%. Set it to 0% to isolate impact
+dust and the flight streak. Keep the shot log open to see material, cells removed and
+the remaining fraction of the original force at a case.
+
+### One shot through multiple surfaces
+
+Worlds `Strikes` owns release, movement, collision order and the terminal
+outcome. The player can change aim up to discharge. Once in flight the
+shot travels along that direction at its configured speed, testing the
+travelled segment on each step. The short warm streak follows the travelled path.
+It has no collision of its own. No physics ball remains after impact.
+
+[PowderShots](../src/Chaos/World/PowderShots.cs) answers `Through` at
+each real contact with a solid surface or breakable. A continuation gives
+Worlds a thickness in metres and a fraction of the original force. Worlds
+spends time and range crossing the material and applies the remaining
+travel to the same shot. Reaching empty space or unready ground produces
+no artificial ground impact. A person stops the shot and takes one wound
+scaled by the remaining force.
+
+[ShotDamage](../src/Chaos/Voxels/ShotDamage.cs) reads the material of the
+actual 12.5 cm cells. The length of the path through wood, plaster or
+glass spends penetration power. A diagonal shot usually pays more. The
+splintered area around the bore is wider than the path used to calculate
+the cost. Stone and metal normally lose one cell and stop the shot. Earth
+takes a shallow gouge. Moving cargo uses its current world-axis bounds
+as a Worlds breakable. Cases take damage and a point impulse, with
+temporary physical planks when they break. The interactive West Gate and
+transitions between places remain separate from voxel doors.
+
+| Gun | Speed in m/s | Penetration power | Impulse in N·s |
+| --- | ---: | ---: | ---: |
+| Carbine | 900 | 6 | 26 |
+| Flintlock rifle | 900 | 7 | 30 |
+| Revolver | 720 | 3 | 16 |
+| Flintlock pistol | 680 | 4 | 21 |
+
+Change the defaults in [weapons.json](../content/tuning/weapons.json) and
+[ChaosWeaponData](../src/Chaos/Range/ChaosWeaponData.cs) together. One
+unit of power covers one full cell at strength 1. Actor damage, impulse
+and penetration are separate values. [BallEffects](../src/Chaos/Field/BallEffects.cs)
+puts the flash of a moving shot along its travelled path and gives each
+material its own burst. The barrel belongs to the camera model and only
+supplies the visual origin.
+
+### Why the current limit is 36 metres
+
+The 40 m near ring has collision. The 36 m circle inside it is the live
+area for the roster and shots, including both 32 m firing lanes in any
+direction. The game requires a collider cushion of 8 m when walking and
+34 m at the range. The outer rings draw scenery. Larger weapon reach
+alone cannot make a distant wall, loose body or sleeping actor hittable.
+Long-range shots need collision and target queries along their path,
+including prior edits and any transition out of live play. The current
+trial has flat travel throughout the live region.
+
 ## Melee impacts
 
-Press **Shift+B** or run `chaos.goto impacts` to stand at the Northbank
-wharf with a sabre. The red mark identifies the front case. Strike it
-with **U**, reset with **Shift+B**, and press **U** again. The next cut
+Choose **~ → Range → Melee at the wharf** or run `chaos.goto impacts`
+to stand at the Northbank wharf with a sabre. The red mark identifies
+the front case. Strike it with **U**, choose the same station again
+and press **U** once more. The next cut
 comes from the other side. Try **Enter** for a thrust. The case slides
 back between the other two. Aim at a corner to put more spin on it.
 Aim down at the fixed stack for a cut in wood. Resetting the loose cases
@@ -167,10 +239,9 @@ leaves damage to the wharf intact. For masonry, switch to the pickaxe.
 * **Loose objects.** [LooseCargo](../src/Chaos/World/LooseCargo.cs) passes
   the contact point and impulse to Engine Dynamics. Effective mass and
   speed determine impulse, capped at 32 N·s. The solver handles spin,
-  bounce, gravity and collisions against the streamed terrain. Three
-  small cases above the existing Northbank trade stack keep position,
-  orientation and velocity in the world save. Distant cases pause outside
-  the live collider area. Flying chips are temporary and share a limit of
+  bounce, gravity and collisions against the streamed terrain. The three
+  wharf cases and the blue depot case keep their positions, orientations,
+  damage and velocities in the world save. Distant cases pause outside the live collider area. Flying chips are temporary and share a limit of
   32 bodies with the cases.
 * **Fixed surfaces.** [ChaosVoxelCountry.Cut](../src/Chaos/Voxels/ChaosVoxelCountry.cs)
   starts at the exact 12.5 cm cell. Material strength and tool power decide
@@ -243,9 +314,12 @@ and let smoke drift independently of the hands.
 Run the focused baselines from the repository root.
 
 ```sh
-dotnet test tests/Chaos.Tests --filter 'FullyQualifiedName~CottagePartyTests|FullyQualifiedName~RangeTests|FullyQualifiedName~ReloadTests|FullyQualifiedName~MeleeTests'
+dotnet test tests/Chaos.Tests --filter 'FullyQualifiedName~CottagePartyTests|FullyQualifiedName~RangeTests|FullyQualifiedName~ReloadTests|FullyQualifiedName~MeleeTests|FullyQualifiedName~PowderTests'
 ```
 
+The [firearm tests](../tests/Chaos.Tests/PowderTests.cs) exercise a weak
+shot, two screens in front of a soldier, the depot door, cargo breakup,
+stone impacts, saved edits and repair.
 The [pose tests](../tests/Chaos.Tests/CottagePartyTests.cs) sample real
 rigs. The [range tests](../tests/Chaos.Tests/RangeTests.cs) exercise
 combat directly. [Reload tests](../tests/Chaos.Tests/ReloadTests.cs)

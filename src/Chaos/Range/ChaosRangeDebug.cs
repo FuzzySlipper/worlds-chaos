@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Numerics;
 using Chaos.World;
+using Chaos.Voxels;
 using Rusty.Engine;
 using Rusty.Engine.Debugging;
 using RustyWorlds.Actors;
@@ -85,6 +86,21 @@ internal sealed class ChaosStrikeLog
         Add(clockNow, hit.Deed, false, outcome, result);
     }
 
+    internal void RecordCase(double clockNow, string weapon, in BallHit hit)
+    {
+        activeHit = true;
+        string result = hit.Split ? "split a case" : "hit a case";
+        Add(clockNow, weapon, true, ChaosStrikeOutcome.HitBody,
+            $"{result} · {hit.Force:P0} force" + (hit.ExitDistance > 0 ? " · through" : ""));
+    }
+
+    internal void RecordBreach(double clockNow, string weapon, in Breach cut)
+    {
+        activeHit = true;
+        Add(clockNow, weapon, true, ChaosStrikeOutcome.CutVoxels,
+            $"{cut.Material} · {cut.Removed} cubes" + (cut.ExitDistance > 0 ? $" · through {cut.ExitDistance:0.00} m" : " · stopped"));
+    }
+
     internal void RecordHitTarget(double clockNow, string weapon, bool isShot, string targetName)
     {
         activeHit = true;
@@ -108,12 +124,12 @@ internal sealed class ChaosStrikeLog
                 Add(clockNow, weapon, true, ChaosStrikeOutcome.BeyondReadyGround,
                     string.Create(CultureInfo.InvariantCulture, $"beyond ready ground at {end.Shot.Gone:0.1} m (not a clean miss)"));
                 break;
-            case EndedOn.Wall:
+            case EndedOn.Wall when end.Wall?.Kind != SpatialHitKind.Voxel || !activeHit:
                 string solid = end.Wall is { Kind: SpatialHitKind.Entity } ? "wall or gate" : "terrain or wall";
                 Add(clockNow, weapon, true, ChaosStrikeOutcome.Wall,
                     string.Create(CultureInfo.InvariantCulture, $"stopped by {solid} at {end.Shot.Gone:0.1} m"));
                 break;
-            case EndedOn.Reach:
+            case EndedOn.Reach when !activeHit:
                 Add(clockNow, weapon, true, ChaosStrikeOutcome.OutOfReach,
                     string.Create(CultureInfo.InvariantCulture, $"flew full reach ({end.Shot.Attack.Reach:0.#} m) without hitting"));
                 break;
@@ -173,10 +189,19 @@ internal sealed class ChaosRangeDebugModule(
 
         page.Says(armory.Summary());
         page.Button("Jump to firing range", "range.goto", "Moves to the 32 m east & diagonal firing point.");
+        page.Button("Shoot loose cases", "chaos.goto powder", "Equip the carbine and reset the Northbank wharf cases.");
+        page.Button("Shoot through oak", "chaos.goto penetration", "Stand at the Northbank loading door with a carbine.");
+        page.Button("Repair loading door", "range.repair", "Restore only missing door voxels at Northbank.");
+        page.Button("Melee at the wharf", "chaos.goto impacts", "Equip the sabre and reset the cases for another cut.");
+        page.Button("Blast at crosshair", "chaos.blast", "Carves a persistent crater in the terrain.");
+        page.Choice("Equip", armory.Selected == "pistol" ? "revolver" : armory.Selected, new[] { "carbine", "pistol", "flint-pistol", "flint-rifle", "sword", "pickaxe", "fists" }
+            .Select(item => (item == "pistol" ? "revolver" : item, PageLines.Command("range.select", item))));
         page.Button("Reset targets & soldiers", "range.reset", "Restores range soldiers to full health and zeroes board hit counts.");
         page.Button("Restock ammo", "range.restock", "Tops up every weapon and reserve pool.");
         page.Button("Reload held weapon", "range.reload", "Starts a real-time reload for the currently held firearm.");
 
+        page.Switch("Show shot streak", world.Powder.ShowStreak, "range.streak true", "range.streak false");
+        page.Slider("Powder smoke", $"range.smoke {PageLines.Value}", world.Powder.SmokeScale * 100, 0, 100, 5, "%");
         page.Under("Firing lanes (32 m)");
         page.Switch("East 32 m wall (at 16 m)", range.EastWallUp, "range.wall east true", "range.wall east false", "Blocks the due-east 32 m lane with a stone wall at 16 m.");
         page.Switch("Diagonal 32 m wall (at 16 m)", range.DiagonalWallUp, "range.wall diagonal true", "range.wall diagonal false", "Blocks the SE diagonal 32 m lane with a stone wall at 16 m.");
@@ -203,7 +228,11 @@ internal sealed class ChaosRangeDebugModule(
         page.Slider("Damage", $"range.set {spec.Id} damage {PageLines.Value}", spec.Damage, 0.1, 5.0, 0.1, "hp");
         page.Slider("Reach", $"range.set {spec.Id} reach {PageLines.Value}", spec.Reach, 1.0, 60.0, 0.5, "m");
         if (spec.IsShot)
-            page.Slider("Speed", $"range.set {spec.Id} speed {PageLines.Value}", spec.Speed, 20.0, 600.0, 10.0, "m/s");
+        {
+            page.Slider("Speed", $"range.set {spec.Id} speed {PageLines.Value}", spec.Speed, 20.0, 1400.0, 10.0, "m/s");
+            page.Slider("Penetration", $"range.set {spec.Id} penetration {PageLines.Value}", spec.Penetration, 0, 12, .25, "power");
+            page.Slider("Impulse", $"range.set {spec.Id} impulse {PageLines.Value}", spec.Impulse, 0, 50, 1, "N·s");
+        }
         else
             page.Slider("Half arc", $"range.set {spec.Id} halfarc {PageLines.Value}", spec.HalfArcDegrees, 4.0, 75.0, 2.0, "deg");
 
@@ -254,6 +283,27 @@ internal sealed class ChaosRangeDebugModule(
                 page.Row($"{entry.Number}. {entry.Weapon}", entry.Summary, false);
         }
     });
+
+    [DebugCommand("range.repair", Description = "Replaces missing voxels in the Northbank loading door.")]
+    public DebugCommandResult RepairDoor()
+    {
+        int count = getWorld().RepairLoadingDoor();
+        return DebugCommandResult.Success($"Restored {count} door cubes.");
+    }
+
+    [DebugCommand("range.smoke", Description = "Percentage of the usual powder cloud for subsequent shots.")]
+    public DebugCommandResult SetSmoke(float percent)
+    {
+        getWorld().Powder.SmokeScale = Math.Clamp(percent / 100, 0, 1);
+        return DebugCommandResult.Success($"Powder smoke {getWorld().Powder.SmokeScale:P0}.");
+    }
+
+    [DebugCommand("range.streak", Description = "Shows or hides the brief glint of a flying round.")]
+    public DebugCommandResult SetStreak(bool on)
+    {
+        getWorld().Powder.ShowStreak = on;
+        return DebugCommandResult.Success(on ? "Shot streaks on." : "Shot streaks off.");
+    }
 
     [DebugCommand("range.goto", Description = "Jumps to the Redgate 32 m firing range.")]
     public DebugCommandResult GoToRange()
@@ -388,7 +438,7 @@ internal sealed class ChaosRangeDebugModule(
             $"{spec.Id}: dmg={spec.Damage:0.##}, reach={spec.Reach:0.##}m, speed={spec.Speed:0.#}m/s, windUp={spec.WindUp:0.###}s, arc={spec.HalfArcDegrees:0.#}deg, reload={spec.ReloadSeconds:0.##}s"));
     }
 
-    [DebugCommand("range.set", Description = "Changes one weapon number live: range.set <weapon> <damage|reach|speed|windup|halfarc|reload> <value>.")]
+    [DebugCommand("range.set", Description = "Changes one weapon number live: range.set <weapon> <damage|reach|speed|penetration|impulse|windup|halfarc|reload> <value>.")]
     public DebugCommandResult SetWeaponField(string weaponId, string field, double value)
     {
         ChaosWorld world = getWorld();

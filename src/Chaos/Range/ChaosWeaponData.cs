@@ -44,7 +44,9 @@ internal sealed record WeaponSpec(
     float StartsHeight,
     int Capacity,
     float ReloadSeconds,
-    string? AmmoKind)
+    string? AmmoKind,
+    float Penetration = 0,
+    float Impulse = 0)
 {
     internal Attack ToAttack() => new(Id, Reach, WindUp, Recovery)
     {
@@ -55,7 +57,7 @@ internal sealed record WeaponSpec(
         Speed = IsShot ? Speed : 0f,
         Girth = Girth,
         As = Reaching.Blow,
-        Push = IsShot ? 0f : Id switch
+        Push = IsShot ? Impulse * .016f : Id switch
         {
             WeaponIds.Pickaxe or WeaponIds.CarbineBayonet or WeaponIds.FlintRifleBayonet => 0.30f,
             WeaponIds.CarbineStock or WeaponIds.FlintRifleStock => 0.35f,
@@ -84,26 +86,30 @@ internal sealed class ChaosWeaponTable
     private static readonly WeaponSpec[] Defaults =
     [
         // Percussion carbine (CarbineShot.Strike = 0.095 s)
-        new(WeaponIds.Carbine, "Redgate Carbine", IsShot: true, Damage: 1.5, Reach: 36f, Speed: 320f, Girth: 0.04f,
-            WindUp: 0.095f, Lasts: 0f, Recovery: 0.40f, HalfArcDegrees: 0f, StartsHeight: 0.92f, Capacity: 1, ReloadSeconds: 6.95f, AmmoKind: "carbine"),
+        new(WeaponIds.Carbine, "Redgate Carbine", IsShot: true, Damage: 1.5, Reach: 36f, Speed: 900f, Girth: 0.04f,
+            WindUp: 0.095f, Lasts: 0f, Recovery: 0.40f, HalfArcDegrees: 0f, StartsHeight: 0.92f, Capacity: 1, ReloadSeconds: 6.95f, AmmoKind: "carbine",
+            Penetration: 6, Impulse: 26),
         new(WeaponIds.CarbineBayonet, "Carbine Bayonet Thrust", IsShot: false, Damage: 1.1, Reach: 2.6f, Speed: 0f, Girth: 0.05f,
             WindUp: 0.30f, Lasts: 0.04f, Recovery: 0.56f, HalfArcDegrees: 14f, StartsHeight: 0.78f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: null),
         new(WeaponIds.CarbineStock, "Carbine Buttstock Bash", IsShot: false, Damage: 0.7, Reach: 1.7f, Speed: 0f, Girth: 0.05f,
             WindUp: 0.40f, Lasts: 0.04f, Recovery: 0.66f, HalfArcDegrees: 22f, StartsHeight: 0.78f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: null),
 
         // Dispatch six-shot revolver (RevolverShot.Strike = 4/30 s)
-        new(WeaponIds.Revolver, "Dispatch Revolver", IsShot: true, Damage: 1.1, Reach: 34f, Speed: 240f, Girth: 0.04f,
-            WindUp: 4f / 30f, Lasts: 0f, Recovery: 0.35f, HalfArcDegrees: 0f, StartsHeight: 0.92f, Capacity: 6, ReloadSeconds: 2.60f, AmmoKind: "revolver"),
+        new(WeaponIds.Revolver, "Dispatch Revolver", IsShot: true, Damage: 1.1, Reach: 34f, Speed: 720f, Girth: 0.04f,
+            WindUp: 4f / 30f, Lasts: 0f, Recovery: 0.35f, HalfArcDegrees: 0f, StartsHeight: 0.92f, Capacity: 6, ReloadSeconds: 2.60f, AmmoKind: "revolver",
+            Penetration: 3, Impulse: 16),
         new(WeaponIds.RevolverWhip, "Revolver Pistol Whip", IsShot: false, Damage: 0.6, Reach: 1.5f, Speed: 0f, Girth: 0.05f,
             WindUp: 8f / 30f, Lasts: 0.04f, Recovery: 0.45f, HalfArcDegrees: 24f, StartsHeight: 0.78f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: null),
 
         // Flintlock pistol & rifle (FlintlockShot.Strike = 0.20 s — real scrape/pan delay before ball leaves bore)
-        new(WeaponIds.FlintPistol, "Flintlock Pistol", IsShot: true, Damage: 1.3, Reach: 34f, Speed: 220f, Girth: 0.04f,
-            WindUp: 0.20f, Lasts: 0f, Recovery: 0.40f, HalfArcDegrees: 0f, StartsHeight: 0.92f, Capacity: 1, ReloadSeconds: 9.47f, AmmoKind: "flintlock"),
+        new(WeaponIds.FlintPistol, "Flintlock Pistol", IsShot: true, Damage: 1.3, Reach: 34f, Speed: 680f, Girth: 0.04f,
+            WindUp: 0.20f, Lasts: 0f, Recovery: 0.40f, HalfArcDegrees: 0f, StartsHeight: 0.92f, Capacity: 1, ReloadSeconds: 9.47f, AmmoKind: "flintlock",
+            Penetration: 4, Impulse: 21),
         new(WeaponIds.FlintPistolWhip, "Flintlock Pistol Whip", IsShot: false, Damage: 0.65, Reach: 1.6f, Speed: 0f, Girth: 0.05f,
             WindUp: 10f / 30f, Lasts: 0.04f, Recovery: 0.50f, HalfArcDegrees: 24f, StartsHeight: 0.78f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: null),
-        new(WeaponIds.FlintRifle, "Flintlock Rifle", IsShot: true, Damage: 1.8, Reach: 36f, Speed: 340f, Girth: 0.04f,
-            WindUp: 0.20f, Lasts: 0f, Recovery: 0.40f, HalfArcDegrees: 0f, StartsHeight: 0.92f, Capacity: 1, ReloadSeconds: 11.10f, AmmoKind: "flintlock"),
+        new(WeaponIds.FlintRifle, "Flintlock Rifle", IsShot: true, Damage: 1.8, Reach: 36f, Speed: 900f, Girth: 0.04f,
+            WindUp: 0.20f, Lasts: 0f, Recovery: 0.40f, HalfArcDegrees: 0f, StartsHeight: 0.92f, Capacity: 1, ReloadSeconds: 11.10f, AmmoKind: "flintlock",
+            Penetration: 7, Impulse: 30),
         new(WeaponIds.FlintRifleBayonet, "Flintlock Bayonet Thrust", IsShot: false, Damage: 1.15, Reach: 2.8f, Speed: 0f, Girth: 0.05f,
             WindUp: 0.30f, Lasts: 0.04f, Recovery: 0.56f, HalfArcDegrees: 14f, StartsHeight: 0.78f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: null),
         new(WeaponIds.FlintRifleStock, "Flintlock Buttstock Bash", IsShot: false, Damage: 0.75, Reach: 1.75f, Speed: 0f, Girth: 0.05f,
@@ -169,14 +175,16 @@ internal sealed class ChaosWeaponTable
         {
             "damage" => cur with { Damage = Math.Clamp(value, 0.1, 10.0) },
             "reach" => cur with { Reach = (float)Math.Clamp(value, 0.5, 120.0) },
-            "speed" => cur.IsShot ? cur with { Speed = (float)Math.Clamp(value, 10.0, 900.0) } : cur,
+            "speed" => cur.IsShot ? cur with { Speed = (float)Math.Clamp(value, 10.0, 1400.0) } : cur,
+            "penetration" when cur.IsShot => cur with { Penetration = (float)Math.Clamp(value, 0, 12) },
+            "impulse" when cur.IsShot => cur with { Impulse = (float)Math.Clamp(value, 0, 50) },
             "windup" => cur with { WindUp = (float)Math.Clamp(value, 0.0, 2.0) },
             "halfarc" => cur with { HalfArcDegrees = (float)Math.Clamp(value, 2.0, 90.0) },
             "reload" => cur with { ReloadSeconds = (float)Math.Clamp(value, 0.2, 20.0) },
             _ => null,
         };
         if (updated is null)
-            return $"Unknown weapon field '{field}'. Use: damage, reach, speed, windup, halfarc, reload.";
+            return $"Unknown weapon field '{field}'. Use: damage, reach, speed, penetration, impulse, windup, halfarc, reload.";
 
         specs[cur.Id] = updated;
         return string.Create(CultureInfo.InvariantCulture,

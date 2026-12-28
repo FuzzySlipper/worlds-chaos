@@ -10,7 +10,7 @@ internal static class WharfCase
 {
     internal static readonly Vector3 Half = new(.294f, .24f, .235f);
     private readonly record struct Part(Box Box, Quaternion Turn);
-    private static readonly Part[][] Cases = [Build(0xA23223), Build(0x365951), Build(0x936125)];
+    private static readonly Part[][] Cases = [Build(0xA23223), Build(0x365951), Build(0x936125), Build(0x24516A)];
 
     internal static void Draw(BoxWorld boxes, ref ulong id, Transform pose, int index)
     {
