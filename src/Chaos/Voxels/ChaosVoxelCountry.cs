@@ -520,7 +520,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         List<(int X, int Y, int Z, ushort Slot)> recorded = [];
         ChaosTerrainMaterial deepest = ChaosTerrainMaterial.Air;
         int lowestClearedY = int.MaxValue;
-        ChaosRockCrater? broken = land.BareRock.IsShaped ? new(near, cx, cy, cz, reach) : null;
+        ChaosRockCrater? broken = land.BareRock.IsShaped ? new(near.CubesOf) : null;
 
         for (int vz = cz - reach; vz <= cz + reach; vz++)
         for (int vx = cx - reach; vx <= cx + reach; vx++)
@@ -549,6 +549,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
                 if (structSlot != 0)
                 {
                     if (ChaosVoxelPalette.Strength(structSlot) > power * (1.28f - dist)) continue;
+                    broken?.Clear(vx, vy, vz);
                     edits.Add(new VoxelEdit(VoxelEditKind.Clear, new VoxelAddress(vx, vy, vz), 0));
                     recorded.Add((vx, vy, vz, 0));
                     if (vy < lowestClearedY)

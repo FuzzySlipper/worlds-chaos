@@ -47,7 +47,8 @@ internal sealed record ChaosSave(
     ulong Seed = ChaosVoxelCountry.DefaultSeed,
     IReadOnlyList<ChunkEditsSave>? VoxelEdits = null,
     ArmorySave? Armory = null,
-    CaseState[]? LooseCases = null);
+    CaseState[]? LooseCases = null,
+    bool RockHasShape = false);
 
 /// <summary>
 /// Owns the Chaos world simulation: single world clock, places, loaded ground pieces, residents,
@@ -134,7 +135,10 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         crouchedSize = new(tuning.Radius, tuning.CrouchedHeight);
         Land = land ?? ChaosLand.Generate(saved?.Seed ?? seed);
         if (saved?.VoxelEdits is { Count: > 0 } savedEdits)
+        {
             Land.ImportChunkEdits(savedEdits);
+            if (!saved.RockHasShape) ChaosRockCrater.SettleOld(Land);
+        }
         Layout = new ChaosValleyLayout(Land);
 
         boxes = new BoxWorld(engine, [], createDefaultLights: false);
@@ -984,7 +988,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     }
 
     internal ChaosSave Save() =>
-        new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.HasVoxelEdits ? Land.ExportChunkEdits() : null, Armory.Save(), Cargo.Save());
+        new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.HasVoxelEdits ? Land.ExportChunkEdits() : null, Armory.Save(), Cargo.Save(), RockHasShape: true);
 
     internal string SaveJson() => JsonSerializer.Serialize(Save(), JsonOptions);
 

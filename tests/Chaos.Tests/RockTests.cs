@@ -175,11 +175,83 @@ public sealed class RockTests(ITestOutputHelper output)
                     if (!blast.Hit) continue;
                     removed += blast.RemovedVoxels;
                     Vector3 at = blast.GlobalHitPoint / ChaosVoxelPitch.Medium;
-                    Assert.Empty(new ChaosRockCrater(game.Country.NearRing, (int)MathF.Floor(at.X), (int)MathF.Floor(at.Y), (int)MathF.Floor(at.Z), 15).Hanging());
+                    Assert.Equal(0, Loose(game.Country.NearRing.CubesOf, (int)MathF.Floor(at.X), (int)MathF.Floor(at.Y), (int)MathF.Floor(at.Z), 24));
                 }
             output.WriteLine($"{removed} cubes blasted away");
             Assert.True(removed > 500);
         });
+    }
+
+    /// <summary>
+    /// A game saved before the rock had its shape: its craters were cut out of the plain ground. In the rock as it is now they leave cubes in
+    /// the air until <see cref="ChaosRockCrater.SettleOld"/> has been there.
+    /// </summary>
+    [Fact]
+    public void Craters_from_before_the_rock_had_its_shape_leave_nothing_hanging()
+    {
+        ChaosLand before = ChaosLand.Generate(ChaosVoxelCountry.DefaultSeed, shapesRock: false), land = ChaosLand.Generate(ChaosVoxelCountry.DefaultSeed);
+        List<(int X, int Y, int Z)> craters = [];
+        List<(int X, int Y, int Z, ushort Slot)> cleared = [];
+        foreach ((int px, int pz) in RockyPieces(before, 12))
+        {
+            (int cx, int cz) = (px * Edge + 3, pz * Edge + 20);
+            int cy = ChaosVoxelRing.TopVoxelIndex(before.HeightAt((cx + .5) * .125, (cz + .5) * .125), .125f) - 3;
+            craters.Add((cx, cy, cz));
+            for (int z = -13; z <= 13; z++)
+            for (int y = -13; y <= 13; y++)
+            for (int x = -13; x <= 13; x++)
+                if (x * x + y * y + z * z < 169 && cy + y <= ChaosVoxelRing.TopVoxelIndex(before.HeightAt((cx + x + .5) * .125, (cz + z + .5) * .125), .125f)) cleared.Add((cx + x, cy + y, cz + z, 0));
+        }
+        land.SetVoxelEdits([.. cleared]);
+        int loose = Count(), edits = land.RecordedEditCount;
+        ChaosRockCrater.SettleOld(land);
+        output.WriteLine($"{craters.Count} old craters of {edits} cubes: {loose} cubes in the air, then {Count()}, {land.RecordedEditCount - edits} taken away");
+        Assert.True(loose > 0);
+        Assert.Equal(0, Count());
+
+        int Count()
+        {
+            ChaosVoxelRing.ChaosChunkSampler sampler = Sampler(land);
+            return craters.Sum(at => Loose((x, y, z) => sampler.SampleRawChunk(x, y, z), at.X, at.Y, at.Z, 24));
+        }
+    }
+
+    /// <summary>Cubes of the ground within a block that hang together neither with its sides nor with anything that does.</summary>
+    private static int Loose(Func<int, int, int, uint[]> cubesOf, int x, int y, int z, int reach)
+    {
+        int side = 2 * reach + 1;
+        (int west, int low, int north) = (x - reach, y - reach, z - reach);
+        Dictionary<(int, int, int), uint[]> pieces = [];
+        bool[] solid = new bool[side * side * side], held = new bool[side * side * side];
+        Queue<int> next = new();
+        for (int i = 0; i < solid.Length; i++)
+        {
+            int cx = west + i % side, cy = low + i / side % side, cz = north + i / side / side;
+            if (!pieces.TryGetValue((cx >> 5, cy >> 5, cz >> 5), out uint[]? cubes)) pieces[(cx >> 5, cy >> 5, cz >> 5)] = cubes = cubesOf(cx >> 5, cy >> 5, cz >> 5);
+            solid[i] = cubes[((cz & 31) * 32 + (cy & 31)) * 32 + (cx & 31)] is not 0 and not (uint)ChaosTerrainMaterial.Water;
+        }
+        for (int i = 0; i < solid.Length; i++)
+            if (i % side is 0 || i % side == side - 1 || i / side % side is 0 || i / side % side == side - 1 || i / side / side is 0 || i / side / side == side - 1) Hold(i);
+        while (next.TryDequeue(out int i))
+        {
+            if (i % side > 0) Hold(i - 1);
+            if (i % side < side - 1) Hold(i + 1);
+            if (i / side % side > 0) Hold(i - side);
+            if (i / side % side < side - 1) Hold(i + side);
+            if (i / side / side > 0) Hold(i - side * side);
+            if (i / side / side < side - 1) Hold(i + side * side);
+        }
+        int loose = 0;
+        for (int i = 0; i < solid.Length; i++)
+            if (solid[i] && !held[i]) loose++;
+        return loose;
+
+        void Hold(int i)
+        {
+            if (!solid[i] || held[i]) return;
+            held[i] = true;
+            next.Enqueue(i);
+        }
     }
 
     private static EngineTestHost Host()

@@ -1,68 +1,108 @@
 using Chaos.Land;
+using Chaos.Saving;
 
 namespace Chaos.Voxels;
 
-/// <summary>The cubes around a blast into broken rock, so that it takes what is really there and leaves nothing hanging in the air.</summary>
-internal sealed class ChaosRockCrater
+/// <summary>
+/// The cubes around what is taken out of the ground, so that a blast takes what is really there and nothing is left hanging in the air.
+/// <paramref name="cubesOf"/> gives the cubes of one piece as they are now, as an array that may be written to.
+/// </summary>
+internal sealed class ChaosRockCrater(Func<int, int, int, uint[]> cubesOf)
 {
-    private const int Rim = 6;
-    private readonly int west, low, north, side;
-    private readonly uint[] cells;
+    // What hangs together with so many cubes, some 60 cubic metres, is taken for the ground itself.
+    private const int Most = 30_000;
 
-    internal ChaosRockCrater(ChaosVoxelRing near, int x, int y, int z, int reach)
+    private readonly Dictionary<(int X, int Y, int Z), uint[]> pieces = [];
+    private readonly List<(int X, int Y, int Z)> cleared = [];
+
+    internal uint At(int x, int y, int z) => PieceOf(x, y, z)[Within(x, y, z)];
+
+    internal void Clear(int x, int y, int z)
     {
-        side = 2 * (reach + Rim) + 1;
-        (west, low, north) = (x - reach - Rim, y - reach - Rim, z - reach - Rim);
-        cells = new uint[side * side * side];
-        for (int cz = north >> 5; cz <= north + side - 1 >> 5; cz++)
-        for (int cx = west >> 5; cx <= west + side - 1 >> 5; cx++)
-        for (int cy = low >> 5; cy <= low + side - 1 >> 5; cy++)
+        PieceOf(x, y, z)[Within(x, y, z)] = 0;
+        cleared.Add((x, y, z));
+    }
+
+    /// <summary>The ground beside the cleared cubes that no longer hangs together with the rest of it.</summary>
+    internal List<(int X, int Y, int Z)> Hanging()
+    {
+        List<(int X, int Y, int Z)> hanging = [], lump = [];
+        HashSet<(int X, int Y, int Z)> seen = [], held = [];
+        bool touchesHeld = false;
+        foreach ((int x, int y, int z) in cleared)
         {
-            uint[] chunk = near.CubesOf(cx, cy, cz);
-            for (int i = 0; i < chunk.Length; i++)
+            From(x - 1, y, z);
+            From(x + 1, y, z);
+            From(x, y - 1, z);
+            From(x, y + 1, z);
+            From(x, y, z - 1);
+            From(x, y, z + 1);
+        }
+        return hanging;
+
+        void From(int x, int y, int z)
+        {
+            lump.Clear();
+            if (!Joins(x, y, z)) return;
+            touchesHeld = false;
+            for (int at = 0; at < lump.Count && !touchesHeld; at++)
             {
-                int ix = (cx << 5) + (i & 31) - west, iy = (cy << 5) + (i >> 5 & 31) - low, iz = (cz << 5) + (i >> 10) - north;
-                if ((uint)ix < side && (uint)iy < side && (uint)iz < side) cells[(iz * side + iy) * side + ix] = chunk[i];
+                (int lx, int ly, int lz) = lump[at];
+                Joins(lx - 1, ly, lz);
+                Joins(lx + 1, ly, lz);
+                Joins(lx, ly - 1, lz);
+                Joins(lx, ly + 1, lz);
+                Joins(lx, ly, lz - 1);
+                Joins(lx, ly, lz + 1);
+                touchesHeld |= lump.Count > Most;
             }
+            if (touchesHeld)
+            {
+                held.UnionWith(lump);
+                return;
+            }
+            foreach ((int X, int Y, int Z) cube in lump)
+                if (IsGround(At(cube.X, cube.Y, cube.Z))) hanging.Add(cube);
+        }
+
+        bool Joins(int x, int y, int z)
+        {
+            if (At(x, y, z) is 0 or (uint)ChaosTerrainMaterial.Water) return false;
+            if (seen.Add((x, y, z)))
+            {
+                lump.Add((x, y, z));
+                return true;
+            }
+            touchesHeld |= held.Contains((x, y, z));
+            return false;
         }
     }
 
-    internal static bool IsRock(uint slot) =>
-        slot is >= (uint)ChaosTerrainMaterial.Shale and <= (uint)ChaosTerrainMaterial.Granite or >= ChaosRockSlot.Dark and <= ChaosRockSlot.Moss;
+    private static bool IsGround(uint slot) =>
+        slot is >= (uint)ChaosTerrainMaterial.Grass and <= (uint)ChaosTerrainMaterial.Granite or >= ChaosRockSlot.Dark and <= ChaosRockSlot.Moss;
 
-    internal uint At(int x, int y, int z) => cells[((z - north) * side + y - low) * side + x - west];
-    internal void Clear(int x, int y, int z) => cells[((z - north) * side + y - low) * side + x - west] = 0;
-
-    /// <summary>What no longer hangs together with the rock around the crater.</summary>
-    internal List<(int X, int Y, int Z)> Hanging()
+    private uint[] PieceOf(int x, int y, int z)
     {
-        bool[] held = new bool[cells.Length];
-        Queue<int> next = new();
-        for (int i = 0; i < cells.Length; i++)
-        {
-            int x = i % side, y = i / side % side, z = i / side / side;
-            if (x == 0 || y == 0 || z == 0 || x == side - 1 || y == side - 1 || z == side - 1) Hold(i);
-        }
-        while (next.TryDequeue(out int i))
-        {
-            int x = i % side, y = i / side % side, z = i / side / side;
-            if (x > 0) Hold(i - 1);
-            if (x < side - 1) Hold(i + 1);
-            if (y > 0) Hold(i - side);
-            if (y < side - 1) Hold(i + side);
-            if (z > 0) Hold(i - side * side);
-            if (z < side - 1) Hold(i + side * side);
-        }
-        List<(int, int, int)> hanging = [];
-        for (int i = 0; i < cells.Length; i++)
-            if (IsRock(cells[i]) && !held[i]) hanging.Add((west + i % side, low + i / side % side, north + i / side / side));
-        return hanging;
+        (int, int, int) key = (x >> 5, y >> 5, z >> 5);
+        if (!pieces.TryGetValue(key, out uint[]? cubes)) pieces[key] = cubes = cubesOf(key.Item1, key.Item2, key.Item3);
+        return cubes;
+    }
 
-        void Hold(int i)
-        {
-            if (cells[i] == 0 || held[i]) return;
-            held[i] = true;
-            next.Enqueue(i);
-        }
+    private static int Within(int x, int y, int z) => ((z & 31) << 5 | y & 31) << 5 | x & 31;
+
+    /// <summary>
+    /// Craters from before the rock had its shape were cut out of other ground, and may have left some of the new rock in the air. Takes that away too.
+    /// </summary>
+    internal static void SettleOld(ChaosLand land)
+    {
+        ChaosVoxelRing.ChaosChunkSampler sampler = new(land, ChaosVoxelCountry.NearSpec, 32 * ChaosVoxelPitch.Medium);
+        ChaosRockCrater crater = new((x, y, z) => sampler.SampleRawChunk(x, y, z));
+        foreach (ChunkEditsSave piece in land.ExportChunkEdits())
+            for (int i = 0; i < piece.Packed.Length; i += 4)
+            {
+                int cube = piece.Packed[i] | piece.Packed[i + 1] << 8;
+                if (piece.Packed[i + 2] == 0 && piece.Packed[i + 3] == 0) crater.Clear(piece.X * 32 + (cube & 31), piece.Y * 32 + (cube >> 5 & 31), piece.Z * 32 + (cube >> 10 & 31));
+            }
+        land.SetVoxelEdits([.. crater.Hanging().Select(cube => (cube.X, cube.Y, cube.Z, (ushort)0))]);
     }
 }
