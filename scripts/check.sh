@@ -14,7 +14,7 @@ unset WorldsSource
 
 # Tests are picked by a part of their full name. Whatever isn't named here is in the rest.
 walk=(.VoxelTerrainTests.Walking_granary_to_northbank_with_real_workers)
-long=(.CottagePartyTests. .GrainEconomyTests. .PostsSuccessionTests. .WagonRoadTests. .SavingTests. .DuelTests.)
+long=(.CottagePartyTests. .GrainEconomyTests. .PostsSuccessionTests. .WagonRoadTests. .SavingTests. .DuelTests. .LandTests. .PowderTests.)
 
 only() { local filter; printf -v filter '|FullyQualifiedName~%s' "$@"; echo "${filter:1}"; }
 allBut() { local filter; printf -v filter '&FullyQualifiedName!~%s' "$@"; echo "${filter:1}"; }
