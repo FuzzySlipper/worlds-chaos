@@ -9,12 +9,13 @@ internal sealed class RifleHandling
     internal RifleBayonet Bayonet { get; }
     internal RifleMelee Melee { get; }
 
+    internal static Vector3 Heel(bool flintlock) => new(0, -.068f, flintlock ? .4074f : .3812f);
+
     internal RifleHandling(ReadOnlyMemory<AnimationJointInfo> rig, bool flintlock)
     {
         Vector3 muzzle = flintlock ? FlintlockShot.RifleMuzzle : CarbineShot.Muzzle;
-        Vector3 heel = flintlock ? new(0, -.068f, .4074f) : new(0, -.068f, .3812f);
         Bayonet = new(rig, muzzle);
-        Melee = new(rig, muzzle, heel);
+        Melee = new(rig, muzzle, Heel(flintlock));
     }
 
     internal float Thumb(float aim) => aim * (1 - (Bayonet.Active ? Bayonet.Reach : Melee.Active ? Melee.Drive : 0));

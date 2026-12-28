@@ -15,6 +15,8 @@ internal enum ChaosStrikeOutcome
 {
     HitActor,
     HitTarget,
+    HitBody,
+    CutVoxels,
     Guarded,
     Wall,
     BeyondReadyGround,
@@ -71,6 +73,16 @@ internal sealed class ChaosStrikeLog
         string down = fateAfter != Fate.Alive ? $" ({fateAfter.ToString().ToLowerInvariant()})" : "";
         Add(clockNow, weapon, isShot, ChaosStrikeOutcome.HitActor,
             string.Create(CultureInfo.InvariantCulture, $"hit {targetName} for {damage:0.#} hp{down}"));
+    }
+
+    internal void RecordContact(double clockNow, MeleeContact hit)
+    {
+        activeHit = true;
+        var outcome = hit.Loose ? ChaosStrikeOutcome.HitBody :
+            hit.Removed > 0 ? ChaosStrikeOutcome.CutVoxels : ChaosStrikeOutcome.Wall;
+        string result = hit.Loose ? "struck a loose body" :
+            hit.Removed > 0 ? $"cut {hit.Removed} voxels" : "stopped by solid material";
+        Add(clockNow, hit.Deed, false, outcome, result);
     }
 
     internal void RecordHitTarget(double clockNow, string weapon, bool isShot, string targetName)

@@ -27,7 +27,8 @@ internal sealed class Sabre(ReadOnlyMemory<AnimationJointInfo> rig)
     internal bool Active { get; private set; }
     internal SwordStroke Stroke { get; private set; }
     internal float Time { get; private set; }
-    internal float Contact => Stroke == SwordStroke.Thrust ? 8f / 30 : .30f;
+    private static float HitsAt(SwordStroke stroke) => stroke == SwordStroke.Thrust ? 8f / 30 : .30f;
+    internal float Contact => HitsAt(Stroke);
     internal float Duration => Stroke == SwordStroke.Thrust ? .78f : .84f;
     private float Link => Contact + .16f;
     private float Recovery => Smooth(Link, Duration, Time);
@@ -110,23 +111,33 @@ internal sealed class Sabre(ReadOnlyMemory<AnimationJointInfo> rig)
         if (!Active) return ready;
         if (Time >= Link) return Mix(Finish(Stroke), ready, Recovery);
         Transform start = recovered == 1 ? ready : Mix(Finish(previous), ready, recovered);
-        float t = Time - Contact;
-        if (Stroke == SwordStroke.Thrust)
+        return Drive(start, Stroke, Time - Contact);
+    }
+
+    internal static Vector3 ContactPoint(SwordStroke stroke, float offset)
+    {
+        Transform pose = Drive(new(Vector3.Zero, Quaternion.Identity, Vector3.One), stroke, offset);
+        return pose.Translation + Vector3.Transform(stroke == SwordStroke.Thrust ? Point : Edge, pose.Rotation);
+    }
+
+    private static Transform Drive(Transform start, SwordStroke stroke, float t)
+    {
+        if (stroke == SwordStroke.Thrust)
         {
             Transform draw = new(new(.217f, -.119f, -.262f), Aim(.416f, .105f, .96f), Vector3.One);
             Quaternion turn = Aim(.268f, .026f, .84f);
             Transform reach = new(-Vector3.UnitZ * 1.468f - Vector3.Transform(Point, turn), turn, Vector3.One);
-            Transform pose = Mix(start, draw, Smooth(0, Contact - .06f, Time));
+            Transform pose = Mix(start, draw, Smooth(-HitsAt(stroke), -.06f, t));
             float u = Math.Clamp(1 + t / .06f, 0, 1);
             pose = Mix(pose, reach, u * u * (2 - u));
-            return Mix(pose, Finish(Stroke), Smooth(0, .16f, t));
+            return Mix(pose, Finish(stroke), Smooth(0, .16f, t));
         }
 
         // Cross at peak speed. Spend 80 ms on the cut and let the wrist
         // carry the edge a little farther after it clears the centre.
         float sweep = Smooth(-.04f, .04f, t);
         float angle = .72f * (2 * sweep - 1) + .22f * Smooth(.04f, .16f, t);
-        return Mix(start, Cut(Stroke, angle), Smooth(0, Contact - .04f, Time));
+        return Mix(start, Cut(stroke, angle), Smooth(-HitsAt(stroke), -.04f, t));
     }
 
     internal ReadOnlyMemory<JointOverride> Pose(Transform hold)

@@ -89,6 +89,29 @@ internal sealed class Fists(ReadOnlyMemory<AnimationJointInfo> rig)
         }
     }
 
+    private static float Snap(Punch stroke) => stroke == Punch.Hook ? .073f : .058f;
+
+    internal static Vector3 ContactPoint(Punch stroke, float offset) => Travel(stroke, default, 1, offset);
+
+    private static Vector3 Travel(Punch stroke, Vector3 hand, float wind, float t)
+    {
+        float u = Math.Clamp(1 + t / Snap(stroke), 0, 1);
+        float hit = u * u * (2 - u);
+        bool jab = stroke == Punch.Jab, round = stroke == Punch.Hook;
+        Vector3 draw = round ? new(.224f, -.029f, -.345f)
+            : jab ? new(-.142f, .002f, -.338f) : new(.172f, -.027f, -.277f);
+        Vector3 contact = new(0, 0, round ? -.452f : jab ? -.607f : -.649f);
+        Vector3 at = Vector3.Lerp(Vector3.Lerp(hand, draw, wind), contact, hit);
+        if (round)
+        {
+            // Sweep through the target, then fold back low to the right.
+            at.Z -= .071f * MathF.Sin(MathF.PI * hit);
+            at += new Vector3(-.124f, -.035f, .035f) * Smooth(0, .11f, t);
+        }
+        else at.Z += .031f * Smooth(0, .073f, t);
+        return at;
+    }
+
     internal ReadOnlyMemory<JointOverride> Pose(Transform hold, float guard, bool offHandOnly = false)
     {
         joints[0] = JointOverride.LocalScale(rightArm, offHandOnly ? 0 : 1);
@@ -115,28 +138,16 @@ internal sealed class Fists(ReadOnlyMemory<AnimationJointInfo> rig)
         {
             bool round = Stroke == Punch.Hook;
             float t = Time - Contact;
-            float snap = round ? .073f : .058f;
+            float snap = Snap(Stroke);
             float wind = Smooth(0, Contact - snap, Time);
-            float u = Math.Clamp(1 + t / snap, 0, 1);
-            float hit = u * u * (2 - u);
             float recover = Smooth(round ? .112f : .034f, Duration - Contact, t);
             drive = Smooth(-snap - .049f, .012f, t) * (1 - recover);
             float cover = wind * (1 - recover);
             ref Vector3 hand = ref (jab ? ref lead : ref rear);
             ref Vector3 other = ref (jab ? ref rear : ref lead);
             ref float roll = ref (jab ? ref leadRoll : ref rearRoll);
-            Vector3 draw = round ? new(.224f, -.029f, -.345f)
-                : jab ? new(-.142f, .002f, -.338f) : new(.172f, -.027f, -.277f);
-            Vector3 contact = new(0, 0, round ? -.452f : jab ? -.607f : -.649f);
-            Vector3 at = Vector3.Lerp(Vector3.Lerp(hand, draw, wind), contact, hit);
-            if (round)
-            {
-                hook = cover;
-                // Sweep through the target, then fold back low to the right.
-                at.Z -= .071f * MathF.Sin(MathF.PI * hit);
-                at += new Vector3(-.124f, -.035f, .035f) * Smooth(0, .11f, t);
-            }
-            else at.Z += .031f * Smooth(0, .073f, t);
+            Vector3 at = Travel(Stroke, hand, wind, t);
+            if (round) hook = cover;
             hand = Vector3.Lerp(at, hand, recover);
             hand.Y -= (round ? .127f : .043f) * MathF.Sin(MathF.PI * recover);
             // Start pronating before extension, particularly when the rear

@@ -70,6 +70,10 @@ Early playable slice on pinned Rusty Worlds (`0.1.70-dev`) and Rusty Engine rele
   to test weapon hits. In the country, `R` starts, pauses or resumes a reload.
   Each gun keeps its progress through melee, swaps and saves. The guide maps
   armory state to the hands and explains how to tune the motion.
+  Press `Shift+B` to try [melee impacts](docs/first-person-combat.md#melee-impacts)
+  on the Northbank wharf. Cut with `U` or thrust with `Enter`. Reset the loose
+  cases with `Shift+B`, then try the next cut from the same spot. Aim lower
+  to carve the wooden stack. Cuts in the landscape persist.
 
 Distant-battle handoffs and rival seats will follow once `rusty-worlds #12740`
 settles the cross-game contract.

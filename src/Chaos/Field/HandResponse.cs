@@ -13,12 +13,19 @@ internal sealed class HandResponse
 
     internal void Impulse(float landingSpeed, Vector3 displacement, Vector3 forward)
     {
-        Vector3 right = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitY));
+        Vector3 right = Vector3.Cross(forward, Vector3.UnitY);
+        right = right.LengthSquared() > 1e-8f ? Vector3.Normalize(right) : Vector3.UnitX;
         Vector3 up = Vector3.Cross(right, forward);
         Vector3 local = new(Vector3.Dot(displacement, right), Vector3.Dot(displacement, up),
             -Vector3.Dot(displacement, forward));
         velocity -= 2.8f * local + Vector3.UnitY * (.17f * MathF.Max(0, landingSpeed - 1.5f));
         if (velocity.LengthSquared() > 1.4f * 1.4f) velocity = 1.4f * Vector3.Normalize(velocity);
+    }
+
+    internal void Contact(Vector3 impulse, Vector3 forward, bool loose)
+    {
+        // An immovable face checks the grip more sharply than a loose prop.
+        Impulse(0, impulse * (loose ? .009f : .018f), forward);
     }
 
     internal void Step(float seconds)

@@ -61,12 +61,9 @@ internal sealed record WeaponSpec(
             WeaponIds.CarbineStock or WeaponIds.FlintRifleStock => 0.35f,
             _ => 0.20f,
         },
-        Way = IsShot ? default : Id switch
-        {
-            WeaponIds.SabreForehand or WeaponIds.FistHook => -System.Numerics.Vector3.UnitX,
-            WeaponIds.SabreBackhand => System.Numerics.Vector3.UnitX,
-            _ => -System.Numerics.Vector3.UnitZ,
-        },
+        // Worlds turns this relative direction with the actor and applies
+        // its own guard, weight and horizontal movement rules.
+        Way = IsShot ? default : MeleeStroke.For(Id).Way,
     };
 }
 

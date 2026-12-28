@@ -43,6 +43,8 @@ internal sealed class ChaosGround(ChaosValleyLayout layout, BoxWorld boxes, Grou
     private bool cubeGridDirty;
     private bool cubeGridSyncDerive;
 
+    internal ChaosVoxelCountry? Country => cubeCountry;
+
     /// <summary>The active <c>Apart</c> interior piece (e.g. Watchhouse) when indoors, or null while on live cube ground.</summary>
     internal Piece? Here { get; private set; }
 

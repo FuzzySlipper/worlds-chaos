@@ -561,9 +561,20 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return Inspect();
     }
 
-    [DebugCommand("chaos.goto", Description = "Jumps to a named country site (redgate, northbank, millford, stonebridge, ashvale, highwatch, range, coast, cottage, party, latch, reload, carbine, sword, pickaxe, flint-pistol, flint-rifle, fists, spell, hands).")]
+    [DebugCommand("chaos.goto", Description = "Jumps to a named country site (redgate, northbank, millford, stonebridge, ashvale, highwatch, range, impacts, coast, cottage, party, latch, reload, carbine, sword, pickaxe, flint-pistol, flint-rifle, fists, spell, hands).")]
     public string GoTo(string siteName)
     {
+        if (siteName.Equals("impacts", StringComparison.OrdinalIgnoreCase))
+        {
+            var cargo = world!.Cargo;
+            Vector3 at = cargo.StandingPoint;
+            JumpToSite(world.Land.Northbank with { X = at.X, Z = at.Z });
+            world.ResetWharf();
+            Vector3 target = cargo.Target;
+            player.LookAt(country!.LocalFromWorld(target.X, target.Y, target.Z));
+            hudDirty = true;
+            return Inspect();
+        }
         if (siteName.Equals("range", StringComparison.OrdinalIgnoreCase))
         {
             JumpToSite(world!.Range.FiringPoint, yawDegrees: 90f);
@@ -617,7 +628,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 return Inspect();
             }
         }
-        return $"Unknown site '{siteName}'. Sites: {string.Join(", ", country.Land.Sites.Select(s => s.Name))}, Range, Coast, Cottage, Party, Latch, Reload, Carbine, Sword, Pickaxe, Flint-pistol, Flint-rifle, Fists, Spell, Hands.";
+        return $"Unknown site '{siteName}'. Sites: {string.Join(", ", country.Land.Sites.Select(s => s.Name))}, Range, Impacts, Coast, Cottage, Party, Latch, Reload, Carbine, Sword, Pickaxe, Flint-pistol, Flint-rifle, Fists, Spell, Hands.";
     }
 
     [DebugCommand("chaos.pair", Description = "Place a veranda study beside the reference cottage in the clearing.")]
@@ -971,6 +982,11 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 hudDirty = true;
             },
         };
+        world.Melee.OnContact = hit =>
+        {
+            if (hit.Removed > 0) saves.Autosave.Ask(ChaosSaves.Crater);
+            countryArms?.Response.Contact(hit.Impulse, player.Forward, hit.Loose);
+        };
         world.SetOriginMovedListener(null);
         world.SetBridgeCubeListeners(null, null);
         world.SetWheelTrackListener(null);
@@ -1098,7 +1114,12 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private void UpdateWorld(FpsInputFrame frame, PhysicalInputState keys, ProductUpdateFacts facts)
     {
         if (keys.Pressed(KeyboardControl.KeyF)) { SetFlying(!flying); hudDirty = true; }
-        if (keys.Pressed(KeyboardControl.KeyB)) { BlastAhead(); hudDirty = true; }
+        if (keys.Pressed(KeyboardControl.KeyB))
+        {
+            if (keys.Held(KeyboardControl.ShiftLeft) || keys.Held(KeyboardControl.ShiftRight)) GoTo("impacts");
+            else BlastAhead();
+            hudDirty = true;
+        }
         if (party is null && keys.Pressed(KeyboardControl.KeyG))
         {
             ChaosGrassMode next = country!.GrassMode switch
@@ -1257,7 +1278,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             player.Step(frame, seconds, world.Obstacles);
             if (player.Grounded && !player.Swims) landing = fall;
             if (player.Crouched != world.PlayerCrouches) world.ReshapePlayer(player.Size);
-            world.AimPlayerAttack(player.Forward);
+            world.AimPlayerAttack(player.Forward, player.Eyes);
         }
         if (!world.StepCubeGround(seconds, player.Feet, player.Looks.YawRadians, flying: false)) return;
         Vector3 displacement = Vector3.Zero;

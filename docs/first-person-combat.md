@@ -138,9 +138,50 @@ Solve the hand contacts first. Apply the response and draw to the
 whole assembly, including the loader. Pass the same adjustment to
 the unrecoiled release transform for the muzzle effects. Keep the
 aim ray and collision results independent of that cosmetic offset.
-For a later wall interaction, use a world-space contact from the
-controller and feed it to the pose. The camera mesh has no collision
-body and cannot itself report a hit.
+The same response checks a swing more sharply against an immovable
+surface than against a loose object.
+
+## Melee impacts
+
+Press **Shift+B** or run `chaos.goto impacts` to stand at the Northbank
+wharf with a sabre. The red mark identifies the front case. Strike it
+with **U**, reset with **Shift+B**, and press **U** again. The next cut
+comes from the other side. Try **Enter** for a thrust. The case slides
+back between the other two. Aim at a corner to put more spin on it.
+Aim down at the fixed stack for a cut in wood. Resetting the loose cases
+leaves damage to the wharf intact. For masonry, switch to the pickaxe.
+
+* **Contact.** [MeleeContacts](../src/Chaos/World/MeleeContacts.cs) uses the
+  accepted attack and the player's current eye and aim at the end of
+  wind-up. A ray along the crosshair stops at the nearest solid within
+  the weapon's reach. The Worlds line query accounts for a nearer actor
+  or target board. A nearer case or wall blocks hits behind it for the
+  whole contact window. The physical response happens once, after
+  `Strikes.Step` confirms the swing. A cancelled wind-up cannot carve a hole.
+* **Direction.** [MeleeStroke](../src/Chaos/Range/MeleeStroke.cs) samples the
+  striking point on the same procedural curves as the hands, at contact
+  and 20 ms earlier. The difference gives the incoming velocity, even on
+  a headless host. Turn the camera-space result into right, up and forward
+  before applying it in the scene. Actor pushes use the same direction
+  with Worlds' horizontal movement, weight and guard rules.
+* **Loose objects.** [LooseCargo](../src/Chaos/World/LooseCargo.cs) passes
+  the contact point and impulse to Engine Dynamics. Effective mass and
+  speed determine impulse, capped at 32 N·s. The solver handles spin,
+  bounce, gravity and collisions against the streamed terrain. Three
+  small cases above the existing Northbank trade stack keep position,
+  orientation and velocity in the world save. Distant cases pause outside
+  the live collider area. Flying chips are temporary and share a limit of
+  32 bodies with the cases.
+* **Fixed surfaces.** [ChaosVoxelCountry.Cut](../src/Chaos/Voxels/ChaosVoxelCountry.cs)
+  starts at the exact 12.5 cm cell. Material strength and tool power decide
+  whether it gives way. Sideways travel can take adjacent cells along the
+  face. The pick can also bite one layer deeper. The ordinary terrain
+  edit path updates collision, distant rings, navigation, bridges and saves.
+  A stopped blow still checks the hands. See `range.blows list` for the result.
+
+This applies to country melee, including fists, pistol whips, stock bashes
+and bayonets. The cottage pose study is separate. An idle weapon still
+uses its camera-space hold when close to a wall.
 
 ## Timing to preserve
 
@@ -202,7 +243,7 @@ and let smoke drift independently of the hands.
 Run the focused baselines from the repository root.
 
 ```sh
-dotnet test tests/Chaos.Tests --filter 'FullyQualifiedName~CottagePartyTests|FullyQualifiedName~RangeTests|FullyQualifiedName~ReloadTests'
+dotnet test tests/Chaos.Tests --filter 'FullyQualifiedName~CottagePartyTests|FullyQualifiedName~RangeTests|FullyQualifiedName~ReloadTests|FullyQualifiedName~MeleeTests'
 ```
 
 The [pose tests](../tests/Chaos.Tests/CottagePartyTests.cs) sample real
@@ -211,6 +252,9 @@ combat directly. [Reload tests](../tests/Chaos.Tests/ReloadTests.cs)
 cover save/load at each stage, ammunition accounting, the actual input
 and GLB path during draws, the flight camera, the restored bayonet and
 a landing with the real player controller.
+[Melee tests](../tests/Chaos.Tests/MeleeTests.cs) compare the two cuts
+and the thrust on one body, turn during wind-up, check obstruction and
+reach, and verify persistent damage across travel and save/load.
 
 Compare `chaos.goto fists` and the [other study controls](cottage-party.md)
 with `chaos.goto range`. Use `range.select pistol`, `range.restock`,
