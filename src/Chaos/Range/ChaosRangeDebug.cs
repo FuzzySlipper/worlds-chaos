@@ -206,13 +206,14 @@ internal sealed class ChaosRangeDebugModule(
         Doing? yourDoing = world.TryDoingOf(world.Player);
         Doing? hisDoing = world.TryDoingOf(range.CloseSoldier);
         page.Says(string.Create(CultureInfo.InvariantCulture,
-            $"You: {world.PlayerHealth:0.#} hp · breath {world.PlayerBreath:0} · guard {world.PlayerGuardHeight:0.2} · {yourDoing?.Is} | Soldier: {world.HealthOf(range.CloseSoldier):0.#} hp · breath {world.BreathOf(range.CloseSoldier):0} · {hisDoing?.Is}{(hisDoing?.IsOpen == true ? " (OPEN)" : "")}"));
+            $"You: {world.PlayerHealth:0.#} hp · breath {world.PlayerBreath:0} · guard {world.PlayerGuardHeight:0.00} · {yourDoing?.Is} | Soldier: {world.HealthOf(range.CloseSoldier):0.#} hp · breath {world.BreathOf(range.CloseSoldier):0} · {hisDoing?.Is}{(hisDoing?.IsOpen == true ? " (OPEN)" : "")}"));
 
         SoldierBlowSpec blow = world.SoldierBlows.Get(SoldierBlowIds.SabreFromRight);
         page.Slider("Soldier back", $"range.blow.set {blow.Id} back {PageLines.Value}", blow.Back, 0.1, 1.0, 0.02, "s");
         page.Slider("Soldier holds", $"range.blow.set {blow.Id} holds {PageLines.Value}", blow.Holds, 0.0, 1.0, 0.02, "s");
         page.Slider("Soldier strike", $"range.blow.set {blow.Id} strike {PageLines.Value}", blow.Strike, 0.05, 0.4, 0.01, "s");
         page.Slider("Soldier recovery", $"range.blow.set {blow.Id} recovery {PageLines.Value}", blow.Recovery, 0.2, 1.5, 0.05, "s");
+        page.Slider("Soldier waits", $"range.blow.set {blow.Id} waits {PageLines.Value}", blow.Waits, 0.0, 4.0, 0.1, "s");
         page.Slider("Soldier comes to", $"range.blow.set {blow.Id} comesto {PageLines.Value}", blow.ComesTo, 1.0, 3.0, 0.05, "m");
         page.Slider("Soldier damage", $"range.blow.set {blow.Id} damage {PageLines.Value}", blow.Damage, 0.5, 5.0, 0.5, "hp");
         page.Button("Write soldier-blows.json", "range.blow.write", "Writes the soldier blow tuning table to content/tuning/soldier-blows.json.");

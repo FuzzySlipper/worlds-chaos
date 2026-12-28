@@ -1184,7 +1184,10 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
     public HitSteps<BlowAt>? Steps => strikeSteps;
 
-    public ReelValues ReelsOf(ActorId who, Actor actor) => personReels;
+    public ReelValues ReelsOf(ActorId who, Actor actor) =>
+        who == Player
+            ? personReels
+            : personReels with { FlinchStops = SoldierBlows.Get(SoldierBlowIds.SabreFromRight).FlinchStops };
 
     public StruckAt HowStruck(ActorId who, Actor actor) =>
         who == Player ? StruckAt.SeenFromInside : StruckAt.SeenFromOutside;

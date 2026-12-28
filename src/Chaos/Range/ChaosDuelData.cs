@@ -42,15 +42,20 @@ internal sealed record SoldierBlowSpec(
     float TurnsBetween,
     float TurnsSmooth,
     float OutAt = 1f,
-    float GrowsFrom = 0.35f)
+    float GrowsFrom = 0.35f,
+    float Threatens = 2.4f,
+    float Waits = 1.2f,
+    float WaitsLonger = 0.8f,
+    bool FlinchStops = true)
 {
     internal float HitTime => Back + Holds + Strike;
     internal float TotalTime => Back + Holds + Strike + Recovery;
     internal TurnValues Turns => new(TurnsInWarning, TurnsUntil, TurnsBetween, TurnsSmooth);
+    internal BlowPath ToBlowPath() => new(ToVec(HandFrom), ToVec(HandTo), BladeRight, BladeUp);
 
     internal Attack ToAttack() => new(Id, new Lunge(
         new BlowTimes(Back, Strike, Recovery) { Holds = Holds },
-        new BlowPath(ToVec(HandFrom), ToVec(HandTo), BladeRight, BladeUp),
+        ToBlowPath(),
         new BlowCurve(Drawn, Climax)
         {
             From = Enum.Parse<SwingsFrom>(From, ignoreCase: true),
@@ -112,7 +117,11 @@ internal sealed class ChaosSoldierBlowTable
             TurnsBetween: 150f,
             TurnsSmooth: 0.25f,
             OutAt: 0.6f,
-            GrowsFrom: 0.35f),
+            GrowsFrom: 0.35f,
+            Threatens: 2.4f,
+            Waits: 1.2f,
+            WaitsLonger: 0.8f,
+            FlinchStops: true),
     ];
 
     private readonly Dictionary<string, SoldierBlowSpec> specs = new(StringComparer.OrdinalIgnoreCase);
@@ -159,14 +168,18 @@ internal sealed class ChaosSoldierBlowTable
             "holds" => cur with { Holds = (float)Math.Clamp(value, 0.0, 1.5) },
             "strike" => cur with { Strike = (float)Math.Clamp(value, 0.04, 0.6) },
             "recovery" => cur with { Recovery = (float)Math.Clamp(value, 0.1, 2.0) },
+            "threatens" => cur with { Threatens = (float)Math.Clamp(value, 1.4, 5.0) },
             "comesto" => cur with { ComesTo = (float)Math.Clamp(value, 0.8, 3.5) },
             "comesatmost" => cur with { ComesAtMost = (float)Math.Clamp(value, 0.0, 4.0) },
+            "waits" => cur with { Waits = (float)Math.Clamp(value, 0.0, 5.0) },
+            "waitslonger" => cur with { WaitsLonger = (float)Math.Clamp(value, 0.0, 5.0) },
+            "flinchstops" => cur with { FlinchStops = value >= 0.5 },
             "drawn" => cur with { Drawn = (float)Math.Clamp(value, 0.5, 3.0) },
             "climax" => cur with { Climax = (float)Math.Clamp(value, 0.8, 4.0) },
             _ => null,
         };
         if (updated is null)
-            return $"Unknown soldier blow field '{field}'. Use: damage, push, costs, back, holds, strike, recovery, comesto, comesatmost, drawn, climax.";
+            return $"Unknown soldier blow field '{field}'. Use: damage, push, costs, back, holds, strike, recovery, threatens, comesto, comesatmost, waits, waitslonger, flinchstops, drawn, climax.";
 
         specs[cur.Id] = updated;
         return string.Create(CultureInfo.InvariantCulture,

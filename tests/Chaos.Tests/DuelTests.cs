@@ -275,6 +275,90 @@ public sealed class DuelTests
         });
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Hitting_soldier_in_windup_flinches_and_breaks_blow_according_to_flinch_stops(bool flinchStops)
+    {
+        using EngineTestHost host = CreateHostWithDuelContent();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            ChaosWorld world = game.World;
+            game.GoTo("range");
+            world.Armory.Select("sword");
+            game.Player.Place(game.Player.Feet, yawDegrees: 90f, onFloor: true);
+            StepFor(game, 0.05f);
+
+            world.SoldierBlows.SetField(SoldierBlowIds.SabreFromRight, "flinchstops", flinchStops ? 1.0 : 0.0);
+            ActorId he = world.Range.CloseSoldier;
+            PlaceSoldierAt(game, he, new Vector3(1.5f, 0f, 0f), yaw: -MathF.PI / 2f);
+            Assert.True(world.Strikes.Begin(he, SoldierBlowIds.SabreFromRight, -Vector3.UnitX, at: world.Player));
+
+            // Advance into his wind-up (before CommitsAt = 0.24s), then cut him before his strike begins at 0.88s.
+            StepFor(game, 0.18f);
+            Assert.Equal(DoingIs.Warning, world.DoingOf(he).Is);
+            game.Player.LookAt(world.Roster.StandingOf(he).Middle);
+            game.Step(Still, StepSeconds);
+            Assert.True(world.BeginPlayerAttack(WeaponIds.SabreForehand, game.Player.Forward, game.Player.Eyes));
+            StepFor(game, 0.35f);
+
+            Assert.Equal(1.0, world.HealthOf(he), 0.01);
+            if (flinchStops)
+            {
+                Assert.Equal(DoingIs.Flinch, world.DoingOf(he).Is);
+                StepFor(game, 0.80f);
+                Assert.Equal(20.0, world.PlayerHealth, 0.01);
+            }
+            else
+            {
+                Assert.True(world.DoingOf(he).IsUnderWay, $"Expected FlinchStops=false to keep his blow under way (got {world.DoingOf(he).Is}).");
+                StepFor(game, 0.70f);
+                Assert.Equal(19.0, world.PlayerHealth, 0.01);
+            }
+            Assert.Empty(world.Warned);
+        });
+    }
+
+    [Fact]
+    public void Duel_soldier_pauses_between_blows_and_follows_when_player_steps_aside()
+    {
+        using EngineTestHost host = CreateHostWithDuelContent();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            ChaosWorld world = game.World;
+            Assert.True(game.RangeDebug.StartDuel().Succeeded);
+
+            // 1. Measure the gap between the first two blows: Waits >= 1.2s plus total blow time 1.6s => >= 2.8s between hits.
+            List<float> hitTimes = [];
+            double prevHp = world.PlayerHealth;
+            for (float now = 0f; now < 7.5f; now += StepSeconds)
+            {
+                game.Step(Still, StepSeconds);
+                if (world.PlayerHealth < prevHp) hitTimes.Add(now);
+                prevHp = world.PlayerHealth;
+            }
+            Assert.True(hitTimes.Count >= 2, $"Expected at least 2 hits in 7.5s, got {hitTimes.Count}.");
+            float gap = hitTimes[1] - hitTimes[0];
+            Assert.True(gap >= 2.6f, $"Expected Waits pause between blows (gap >= 2.6s), got {gap:F2}s.");
+
+            // 2. Sidestep 3.2 m south while keeping him alive: he must turn toward us and walk after us into reach.
+            world.Harm.Heal(world.Player, 100, "test-reset");
+            Vector3 startSoldier = world.Roster.StandingOf(world.Range.CloseSoldier).Feet;
+            Vector3 movedPlayer = game.Player.Feet + new Vector3(0f, 0f, 3.2f);
+            game.Player.Place(movedPlayer, yawDegrees: 90f, onFloor: true);
+
+            StepFor(game, 3.0f);
+            Standing after = world.Roster.StandingOf(world.Range.CloseSoldier);
+            Assert.True(after.Feet.Z > startSoldier.Z + 1.0f,
+                $"Expected soldier to follow south after sidestep (start Z={startSoldier.Z:F2}, after Z={after.Feet.Z:F2}).");
+            float distAfter = Vector3.Distance(after.Feet, game.Player.Feet);
+            Assert.True(distAfter <= 3.0f, $"Expected soldier to close back within 3.0 m, ended at {distAfter:F2} m.");
+            Assert.Empty(world.Warned);
+        });
+    }
+
     [Fact]
     public void Soldier_move_table_matches_blow_file_and_any_attached_motions_within_30ms()
     {
