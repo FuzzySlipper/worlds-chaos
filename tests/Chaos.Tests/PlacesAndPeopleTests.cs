@@ -57,144 +57,182 @@ public sealed class PlacesAndPeopleTests
     public void Watchhouse_door_crosses_to_apart_interior_wakes_hale_and_returns_facing_out()
     {
         using EngineTestHost host = EngineTestHost.Create();
-        host.Call(engine =>
+        ChaosProduct game = host.Call(engine => new ChaosProduct(engine, loadsIn: 4));
+        try
         {
-            using ChaosProduct game = new(engine, loadsIn: 4);
-            ChaosWorld world = game.World;
+            double clockBefore = 0;
+            host.Call(_ =>
+            {
+                ChaosWorld world = game.World;
+                Assert.Equal(Presence.Awake, world.Roster.PresenceOf(world.People.Mercer));
+                Assert.Equal(Presence.Awake, world.Roster.PresenceOf(world.People.Maren));
+                Assert.Equal(Presence.Away, world.Roster.PresenceOf(world.People.Hale));
+                Assert.Equal(Presence.Away, world.Roster.PresenceOf(world.People.Bram));
 
-            Assert.Equal(Presence.Awake, world.Roster.PresenceOf(world.People.Mercer));
-            Assert.Equal(Presence.Awake, world.Roster.PresenceOf(world.People.Maren));
-            Assert.Equal(Presence.Away, world.Roster.PresenceOf(world.People.Hale));
-            Assert.Equal(Presence.Away, world.Roster.PresenceOf(world.People.Bram));
+                // Stand in front of the Watchhouse door on Redgate's square and look at it.
+                Vector3 doorInFront = world.Layout.WatchhouseDoor.At.Feet + Facing.Forward(world.Layout.WatchhouseDoor.At.Yaw) * 1.2f;
+                float lookAtDoorYaw = Facing.Yaw(-Facing.Forward(world.Layout.WatchhouseDoor.At.Yaw)) * (180f / MathF.PI);
+                game.Player.Place(world.Roster.InScene(ChaosMap.Redgate, doorInFront), yawDegrees: lookAtDoorYaw, onFloor: true);
+                game.Step(Still, 1f / 60);
+                world.Look(game.Player.Gaze);
+                Assert.Equal("[E] Enter the Watchhouse", world.Prompt);
 
-            // Stand in front of the Watchhouse door on Redgate's square and look at it.
-            Vector3 doorInFront = world.Layout.WatchhouseDoor.At.Feet + Facing.Forward(world.Layout.WatchhouseDoor.At.Yaw) * 1.2f;
-            float lookAtDoorYaw = Facing.Yaw(-Facing.Forward(world.Layout.WatchhouseDoor.At.Yaw)) * (180f / MathF.PI);
-            game.Player.Place(world.Roster.InScene(ChaosMap.Redgate, doorInFront), yawDegrees: lookAtDoorYaw, onFloor: true);
-            game.Step(Still, 1f / 60);
-            world.Look(game.Player.Gaze);
-            Assert.Equal("[E] Enter the Watchhouse", world.Prompt);
+                Assert.Null(world.UsePointed());
+                Assert.True(world.Crossings.HoldsWorld);
 
-            Assert.Null(world.UsePointed());
-            Assert.True(world.Crossings.HoldsWorld);
+                clockBefore = game.Clock.Now;
+            });
 
-            double clockBefore = game.Clock.Now;
-            TestCrossings.WaitForCrossing(game);
+            TestCrossings.WaitForCrossing(host, game);
 
-            Assert.False(world.Crossings.HoldsWorld);
-            Assert.Equal(clockBefore, game.Clock.Now, .001);
-            Assert.Equal(ChaosMap.Watchhouse, world.PlayerSpot.Place);
-            Assert.Equal("the Crown", world.Atlas.Ask(ChaosMap.Law, world.PlayerSpot));
-            Assert.True(world.Atlas.Ask(ChaosMap.Roof, world.PlayerSpot));
+            host.Call(_ =>
+            {
+                ChaosWorld world = game.World;
+                Assert.False(world.Crossings.HoldsWorld);
+                Assert.Equal(clockBefore, game.Clock.Now, .001);
+                Assert.Equal(ChaosMap.Watchhouse, world.PlayerSpot.Place);
+                Assert.Equal("the Crown", world.Atlas.Ask(ChaosMap.Law, world.PlayerSpot));
+                Assert.True(world.Atlas.Ask(ChaosMap.Roof, world.PlayerSpot));
 
-            // Step once so roster presence settles in Watchhouse.
-            game.Step(Still, 1f / 60);
-            Assert.Equal(Presence.Awake, world.Roster.PresenceOf(world.People.Hale));
-            Assert.Equal(Presence.Away, world.Roster.PresenceOf(world.People.Mercer));
-            Assert.Equal(Presence.Away, world.Roster.PresenceOf(world.People.Maren));
+                // Step once so roster presence settles in Watchhouse.
+                game.Step(Still, 1f / 60);
+                Assert.Equal(Presence.Awake, world.Roster.PresenceOf(world.People.Hale));
+                Assert.Equal(Presence.Away, world.Roster.PresenceOf(world.People.Mercer));
+                Assert.Equal(Presence.Away, world.Roster.PresenceOf(world.People.Maren));
 
-            // Speak with Corporal Hale inside the Watchhouse.
-            Vector3 haleFeet = world.Roster.StandingOf(world.People.Hale).Feet;
-            game.Player.Place(haleFeet + new Vector3(0, 0, -1.2f), yawDegrees: 180, onFloor: true);
-            game.Step(Still, 1f / 60);
-            Assert.Null(world.UseThing("hale"));
-            Assert.Contains("Corporal Hale", world.LastNotice);
+                // Speak with Corporal Hale inside the Watchhouse.
+                Vector3 haleFeet = world.Roster.StandingOf(world.People.Hale).Feet;
+                game.Player.Place(haleFeet + new Vector3(0, 0, -1.2f), yawDegrees: 180, onFloor: true);
+                game.Step(Still, 1f / 60);
+                Assert.Null(world.UseThing("hale"));
+                Assert.Contains("Corporal Hale", world.LastNotice);
 
-            // Exit back out to Redgate through watchhouse-exit.
-            Vector3 exitFeet = world.Roster.InScene(ChaosMap.Watchhouse, ChaosMap.WatchhouseExit.At.Feet);
-            game.Player.Place(exitFeet + new Vector3(0, 0, 1.0f), yawDegrees: 0, onFloor: true);
-            game.Step(Still, 1f / 60);
-            Assert.Null(world.UseThing(ChaosMap.WatchhouseExit.Id));
-            TestCrossings.WaitForCrossing(game);
-            game.Step(Still, 1f / 60);
+                // Exit back out to Redgate through watchhouse-exit.
+                Vector3 exitFeet = world.Roster.InScene(ChaosMap.Watchhouse, ChaosMap.WatchhouseExit.At.Feet);
+                game.Player.Place(exitFeet + new Vector3(0, 0, 1.0f), yawDegrees: 0, onFloor: true);
+                game.Step(Still, 1f / 60);
+                Assert.Null(world.UseThing(ChaosMap.WatchhouseExit.Id));
+            });
 
-            Assert.Equal(ChaosMap.Redgate, world.PlayerSpot.Place);
-            Assert.Equal(Presence.Awake, world.Roster.PresenceOf(world.People.Mercer));
-            Assert.Equal(Presence.Away, world.Roster.PresenceOf(world.People.Hale));
-            Assert.Empty(world.Warned);
-        });
+            TestCrossings.WaitForCrossing(host, game);
+
+            host.Call(_ =>
+            {
+                ChaosWorld world = game.World;
+                game.Step(Still, 1f / 60);
+                Assert.Equal(ChaosMap.Redgate, world.PlayerSpot.Place);
+                Assert.Equal(Presence.Awake, world.Roster.PresenceOf(world.People.Mercer));
+                Assert.Equal(Presence.Away, world.Roster.PresenceOf(world.People.Hale));
+                Assert.Empty(world.Warned);
+            });
+        }
+        finally
+        {
+            host.Call(_ => game.Dispose());
+        }
     }
 
     [Fact]
     public void Road_signposts_cross_1200_metres_to_northbank_rebase_origin_and_wake_bram()
     {
         using EngineTestHost host = EngineTestHost.Create();
-        host.Call(engine =>
+        ChaosProduct game = host.Call(engine => new ChaosProduct(engine));
+        try
         {
-            using ChaosProduct game = new(engine);
-            ChaosWorld world = game.World;
+            double clockBeforeNorthbank = host.Call(_ =>
+            {
+                ChaosWorld world = game.World;
 
-            // Stand before Redgate's road signpost and travel to Northbank.
-            Vector3 nbPostInFront = world.Layout.NorthbankPost.At.Feet + Facing.Forward(world.Layout.NorthbankPost.At.Yaw) * 1.3f;
-            float lookNbPostYaw = Facing.Yaw(-Facing.Forward(world.Layout.NorthbankPost.At.Yaw)) * (180f / MathF.PI);
-            game.Player.Place(world.Roster.InScene(ChaosMap.Redgate, nbPostInFront), yawDegrees: lookNbPostYaw, onFloor: true);
-            game.Step(Still, 1f / 60);
-            world.Look(game.Player.Gaze);
-            Assert.StartsWith("[E] Travel to Northbank (", world.Prompt);
+                // Stand before Redgate's road signpost and travel to Northbank.
+                Vector3 nbPostInFront = world.Layout.NorthbankPost.At.Feet + Facing.Forward(world.Layout.NorthbankPost.At.Yaw) * 1.3f;
+                float lookNbPostYaw = Facing.Yaw(-Facing.Forward(world.Layout.NorthbankPost.At.Yaw)) * (180f / MathF.PI);
+                game.Player.Place(world.Roster.InScene(ChaosMap.Redgate, nbPostInFront), yawDegrees: lookNbPostYaw, onFloor: true);
+                game.Step(Still, 1f / 60);
+                world.Look(game.Player.Gaze);
+                Assert.StartsWith("[E] Travel to Northbank (", world.Prompt);
 
-            double clockBeforeNorthbank = game.Clock.Now;
-            Assert.Null(world.UsePointed());
-            TestCrossings.WaitForCrossing(game);
-            game.Step(Still, 1f / 60);
+                double clockBefore = game.Clock.Now;
+                Assert.Null(world.UsePointed());
+                return clockBefore;
+            });
 
-            Assert.Equal(ChaosMap.Northbank, world.PlayerSpot.Place);
-            Assert.Equal("Northbank", world.CurrentPlaceName);
-            Assert.Equal("the Guild", world.Atlas.Ask(ChaosMap.Law, world.PlayerSpot));
-            Assert.True(world.CubeGroundReady);
-            // Signpost travel takes real walking time along the grain road on the single world clock.
-            Assert.True(game.Clock.Now - clockBeforeNorthbank >= world.Layout.SignpostTravelSeconds - 1.0,
-                $"Expected signpost travel to advance clock by ~{world.Layout.SignpostTravelSeconds:0}s, advanced {game.Clock.Now - clockBeforeNorthbank:0.0}s");
-            // Scene origin rebased to a 64 m multiple near Northbank so horizontal scene coordinates stay small.
-            (long ox, long oz) = world.CurrentOrigin;
-            Assert.Equal(0, ox % ChaosWorld.OriginQuantum);
-            Assert.Equal(0, oz % ChaosWorld.OriginQuantum);
-            Assert.True(new Vector2(game.Player.Feet.X, game.Player.Feet.Z).Length() < 100, $"Expected rebased horizontal scene feet near origin, got {game.Player.Feet}");
-            Assert.Equal(Presence.Awake, world.Roster.PresenceOf(world.People.Bram));
-            Assert.Equal(Presence.Away, world.Roster.PresenceOf(world.People.Mercer));
+            TestCrossings.WaitForCrossing(host, game);
 
-            // Walk a little inside Northbank to confirm ground collision works after rebasing.
-            FpsInputFrame ahead = new(new Vector2(0, 1), false, false, false, false, false, false, Vector2.Zero, Vector2.Zero);
-            Vector3 startFeet = game.Player.Feet;
-            for (int i = 0; i < 30; i++) game.Step(ahead, 1f / 60);
-            Assert.True(game.Player.Grounded);
-            float walked = Vector2.Distance(new(startFeet.X, startFeet.Z), new(game.Player.Feet.X, game.Player.Feet.Z));
-            Assert.True(walked > 1f, $"Expected walking in Northbank > 1 m, walked {walked:F2} m");
+            double clockBeforeRedgate = host.Call(_ =>
+            {
+                ChaosWorld world = game.World;
+                game.Step(Still, 1f / 60);
 
-            // Speak with Factor Bram.
-            Vector3 bramFeet = world.Roster.StandingOf(world.People.Bram).Feet;
-            game.Player.Place(bramFeet + new Vector3(0, 0, 1.3f), yawDegrees: 0, onFloor: true);
-            game.Step(Still, 1f / 60);
-            Assert.Null(world.UseThing("bram"));
-            Assert.Contains("Factor Bram", world.LastNotice);
+                Assert.Equal(ChaosMap.Northbank, world.PlayerSpot.Place);
+                Assert.Equal("Northbank", world.CurrentPlaceName);
+                Assert.Equal("the Guild", world.Atlas.Ask(ChaosMap.Law, world.PlayerSpot));
+                Assert.True(world.CubeGroundReady);
+                // Signpost travel takes real walking time along the grain road on the single world clock.
+                Assert.True(game.Clock.Now - clockBeforeNorthbank >= world.Layout.SignpostTravelSeconds - 1.0,
+                    $"Expected signpost travel to advance clock by ~{world.Layout.SignpostTravelSeconds:0}s, advanced {game.Clock.Now - clockBeforeNorthbank:0.0}s");
+                // Scene origin rebased to a 64 m multiple near Northbank so horizontal scene coordinates stay small.
+                (long ox, long oz) = world.CurrentOrigin;
+                Assert.Equal(0, ox % ChaosWorld.OriginQuantum);
+                Assert.Equal(0, oz % ChaosWorld.OriginQuantum);
+                Assert.True(new Vector2(game.Player.Feet.X, game.Player.Feet.Z).Length() < 100, $"Expected rebased horizontal scene feet near origin, got {game.Player.Feet}");
+                Assert.Equal(Presence.Awake, world.Roster.PresenceOf(world.People.Bram));
+                Assert.Equal(Presence.Away, world.Roster.PresenceOf(world.People.Mercer));
 
-            // Return to Redgate via Northbank's signpost.
-            double clockBeforeRedgate = game.Clock.Now;
-            Vector3 postInFront = world.Layout.RedgatePost.At.Feet + Facing.Forward(world.Layout.RedgatePost.At.Yaw) * 1.2f;
-            float lookRgPostYaw = Facing.Yaw(-Facing.Forward(world.Layout.RedgatePost.At.Yaw)) * (180f / MathF.PI);
-            game.Player.Place(world.Roster.InScene(ChaosMap.Northbank, postInFront), yawDegrees: lookRgPostYaw, onFloor: true);
-            game.Step(Still, 1f / 60);
-            Assert.Null(world.UseThing(world.Layout.RedgatePost.Id));
-            TestCrossings.WaitForCrossing(game);
-            game.Step(Still, 1f / 60);
+                // Walk a little inside Northbank to confirm ground collision works after rebasing.
+                FpsInputFrame ahead = new(new Vector2(0, 1), false, false, false, false, false, false, Vector2.Zero, Vector2.Zero);
+                Vector3 startFeet = game.Player.Feet;
+                for (int i = 0; i < 30; i++) game.Step(ahead, 1f / 60);
+                Assert.True(game.Player.Grounded);
+                float walked = Vector2.Distance(new(startFeet.X, startFeet.Z), new(game.Player.Feet.X, game.Player.Feet.Z));
+                Assert.True(walked > 1f, $"Expected walking in Northbank > 1 m, walked {walked:F2} m");
 
-            Assert.Equal(ChaosMap.Redgate, world.PlayerSpot.Place);
-            Assert.True(world.CubeGroundReady);
-            Assert.True(game.Clock.Now - clockBeforeRedgate >= world.Layout.SignpostTravelSeconds - 1.0);
-            Assert.Equal(Presence.Awake, world.Roster.PresenceOf(world.People.Mercer));
-            Assert.Equal(Presence.Away, world.Roster.PresenceOf(world.People.Bram));
-            Assert.Empty(world.Warned);
-        });
+                // Speak with Factor Bram.
+                Vector3 bramFeet = world.Roster.StandingOf(world.People.Bram).Feet;
+                game.Player.Place(bramFeet + new Vector3(0, 0, 1.3f), yawDegrees: 0, onFloor: true);
+                game.Step(Still, 1f / 60);
+                Assert.Null(world.UseThing("bram"));
+                Assert.Contains("Factor Bram", world.LastNotice);
+
+                // Return to Redgate via Northbank's signpost.
+                double clockBefore = game.Clock.Now;
+                Vector3 postInFront = world.Layout.RedgatePost.At.Feet + Facing.Forward(world.Layout.RedgatePost.At.Yaw) * 1.2f;
+                float lookRgPostYaw = Facing.Yaw(-Facing.Forward(world.Layout.RedgatePost.At.Yaw)) * (180f / MathF.PI);
+                game.Player.Place(world.Roster.InScene(ChaosMap.Northbank, postInFront), yawDegrees: lookRgPostYaw, onFloor: true);
+                game.Step(Still, 1f / 60);
+                Assert.Null(world.UseThing(world.Layout.RedgatePost.Id));
+                return clockBefore;
+            });
+
+            TestCrossings.WaitForCrossing(host, game);
+
+            host.Call(_ =>
+            {
+                ChaosWorld world = game.World;
+                game.Step(Still, 1f / 60);
+                Assert.Equal(ChaosMap.Redgate, world.PlayerSpot.Place);
+                Assert.True(world.CubeGroundReady);
+                Assert.True(game.Clock.Now - clockBeforeRedgate >= world.Layout.SignpostTravelSeconds - 1.0);
+                Assert.Equal(Presence.Awake, world.Roster.PresenceOf(world.People.Mercer));
+                Assert.Equal(Presence.Away, world.Roster.PresenceOf(world.People.Bram));
+                Assert.Empty(world.Warned);
+            });
+        }
+        finally
+        {
+            host.Call(_ => game.Dispose());
+        }
     }
 
     [Fact]
     public void Residents_patrol_on_walk_grid_hold_posts_and_survive_save_reload()
     {
         using EngineTestHost host = EngineTestHost.Create();
-        host.Call(engine =>
+        string savedJson;
+        double savedClock;
+        ChaosProduct game = host.Call(engine => new ChaosProduct(engine));
+        try
         {
-            string savedJson;
-            double savedClock;
-            using (ChaosProduct game = new(engine))
+            host.Call(_ =>
             {
                 ChaosWorld world = game.World;
                 Assert.Equal(world.People.Mercer, world.People.Posts.Holder(ChaosPeople.RedgateWatchPost));
@@ -210,14 +248,23 @@ public sealed class PlacesAndPeopleTests
                 game.Player.Place(world.Roster.InScene(ChaosMap.Redgate, nbPostInFront), yawDegrees: lookNbPostYaw, onFloor: true);
                 game.Step(Still, 1f / 60);
                 Assert.Null(world.UseThing(world.Layout.NorthbankPost.Id));
-                TestCrossings.WaitForCrossing(game);
+            });
+            TestCrossings.WaitForCrossing(host, game);
+            (savedClock, savedJson) = host.Call(_ =>
+            {
+                ChaosWorld world = game.World;
                 world.Rest(24 * 3600);
                 Assert.Equal(1, game.Days);
+                return (game.Clock.Now, world.SaveJson());
+            });
+        }
+        finally
+        {
+            host.Call(_ => game.Dispose());
+        }
 
-                savedClock = game.Clock.Now;
-                savedJson = world.SaveJson();
-            }
-
+        host.Call(engine =>
+        {
             ChaosSave restored = ChaosWorld.LoadJson(savedJson);
             using (ChaosProduct reloaded = new(engine, restored))
             {
