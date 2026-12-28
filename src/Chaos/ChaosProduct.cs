@@ -971,6 +971,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         flying = false;
         Vector3 localFeet = country!.LocalFromWorld(placement.ViewerWorldFeet.X, placement.ViewerWorldFeet.Y, placement.ViewerWorldFeet.Z);
         player.Place(localFeet, placement.ViewerYawDegrees, onFloor: true);
+        world!.SyncCubeGroundAfterJump(country, player.Feet, player.Looks.YawRadians);
         flyEyes = player.Eyes;
         notice = placement.Summary;
         hudDirty = true;

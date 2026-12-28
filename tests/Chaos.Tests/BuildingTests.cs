@@ -1,6 +1,7 @@
 using System.Numerics;
 using Chaos.Buildings;
 using Chaos.Land;
+using Rusty.Engine.Input;
 using Rusty.Engine.Testing;
 using Xunit.Abstractions;
 
@@ -203,6 +204,14 @@ public sealed class BuildingTests(ITestOutputHelper output)
             output.WriteLine(street125);
             Assert.Contains("street of 20 houses (12.5 cm", street125);
             Assert.False(game.Country.BuildingShowcase.HasFineSession);
+
+            // The start of this street is outside the old live area. A camera
+            // jump alone would leave the simulation waiting at Redgate.
+            Vector3 start = game.Player.Feet;
+            var walk = default(FpsInputFrame) with { Movement = Vector2.UnitY };
+            for (int i = 0; i < 12; i++) game.Step(walk, 1f / 60);
+            Assert.Null(game.World.Play.HeldBy);
+            Assert.True(game.Player.Feet.Z > start.Z + .5f);
 
             string street0625 = game.PlaceBuildingStreet("0625", "poor_quarter", "rich_quarter", 20);
             output.WriteLine(street0625);
