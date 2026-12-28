@@ -814,61 +814,29 @@ internal sealed partial class ChaosVoxelPalette : IDisposable
         RenderResource? shader = TryOpenShader(engine, "shaders/cubes.wgsl");
         RenderResource? meadow = TryOpenShader(engine, "shaders/meadow.wgsl");
         bark = TryOpenShader(engine, "shaders/bark.wgsl");
-        RenderResource? waterFoam = TryOpenDataTexture(engine, "textures/water/foam.png");
-        RenderResource? waterRipples = TryOpenDataTexture(engine, "textures/water/ripples.png");
-
         List<VoxelSceneMaterialBinding> bindings = new(Looks.Count);
         List<VoxelSceneMaterialBinding> painted = new(Looks.Count);
         foreach ((uint slot, Look look) in Looks)
         {
-            MaterialRequest request;
-            if (slot == (uint)ChaosTerrainMaterial.Water && waterRipples is not null)
+            MaterialRequest request = new(Opaque(look.BaseColor), default, look.Roughness, White, look.Emission, 0, false)
             {
-                // Animated reflective river & lake water: shallow emerald-teal -> deep indigo with scrolling ripple normals & shoreline foam.
-                MaterialWater water = new(
-                    Color.FromSrgbHex(0x2B7A80),
-                    Color.FromSrgbHex(0x0B2438),
-                    2.2f,
-                    0.22f,
-                    0.62f,
-                    new Vector2(0.025f, 0.012f),
-                    new Vector2(0.055f, 0.022f),
-                    new Vector2(-0.028f, 0.042f),
-                    2.6f,
-                    waterFoam is not null ? new RenderResourceReference(waterFoam) : default,
-                    new RenderResourceReference(waterRipples),
-                    new Color(0.32f, 0.62f, 0.68f, 1f),
-                    4.5f,
-                    0.28f);
-                request = new MaterialRequest(new Color(1, 1, 1, 0.72f), default, 0.06f, White, Vector3.Zero, 0, true, MaterialAlphaMode.Blend, 0) with
-                {
-                    NormalMap = new RenderResourceReference(waterRipples),
-                    NormalScale = 0.55f,
-                    Water = water,
-                };
-            }
-            else
+                Metalness = look.Metalness,
+            };
+            if (shader is not null)
             {
-                request = new MaterialRequest(Opaque(look.BaseColor), default, look.Roughness, White, look.Emission, 0, false) with
+                request = request with
                 {
-                    Metalness = look.Metalness,
-                };
-                if (shader is not null)
-                {
-                    request = request with
+                    Shader = new MaterialShader(shader,
+                        new Vector4(look.Tones.Cube, look.Tones.Patch, look.Tones.Stretch, slot * 97f),
+                        new Vector4(Linear(look.Lean.Dark), 0),
+                        new Vector4(Linear(look.Lean.Light), 0),
+                        new Vector4(Linear(look.Grime.Color), look.Grime.Amount)) with
                     {
-                        Shader = new MaterialShader(shader,
-                            new Vector4(look.Tones.Cube, look.Tones.Patch, look.Tones.Stretch, slot * 97f),
-                            new Vector4(Linear(look.Lean.Dark), 0),
-                            new Vector4(Linear(look.Lean.Light), 0),
-                            new Vector4(Linear(look.Grime.Color), look.Grime.Amount)) with
-                        {
-                            Parameter4 = new Vector4(Linear(look.Odd.Color), look.Odd.Share),
-                            Parameter5 = new Vector4(look.Patch, look.Stretch, look.Odd.Clump),
-                            Parameter6 = new Vector4(-0.55f, 0, 0, look.Grain),
-                        },
-                    };
-                }
+                        Parameter4 = new Vector4(Linear(look.Odd.Color), look.Odd.Share),
+                        Parameter5 = new Vector4(look.Patch, look.Stretch, look.Odd.Clump),
+                        Parameter6 = new Vector4(-0.55f, 0, 0, look.Grain),
+                    },
+                };
             }
             requests[slot] = request;
             Material material = Keep(engine.Graphics.CreateMaterial(request));
@@ -978,18 +946,6 @@ internal sealed partial class ChaosVoxelPalette : IDisposable
         try
         {
             return Keep(engine.Graphics.OpenResource(new RenderResourceRequest(path)).Handle);
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    private RenderResource? TryOpenDataTexture(IEngineContext engine, string path)
-    {
-        try
-        {
-            return Keep(engine.Graphics.OpenResource(new RenderResourceRequest(path, TextureFilter.Linear, TextureWrap.Repeat, TextureColorSpace.Linear)).Handle);
         }
         catch
         {

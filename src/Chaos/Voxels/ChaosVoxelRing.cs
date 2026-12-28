@@ -529,7 +529,7 @@ internal sealed class ChaosVoxelRing : IDisposable
         value >= 0 ? value / divisor : (value - divisor + 1) / divisor;
 
     /// <summary>
-    /// Thread-safe <see cref="IVoxelChunkSampler"/> implementing Chaos's terrain, water, voxel grass, town structures,
+    /// Thread-safe <see cref="IVoxelChunkSampler"/> implementing Chaos's terrain, voxel grass, town structures,
     /// hollow bridges, and persistent craters/breaches. Uses a per-thread 1-column cache so <see cref="Extent"/> and
     /// consecutive <see cref="Fill"/> calls for the same column sample <see cref="ChaosLand"/> only once.
     /// </summary>
@@ -680,11 +680,9 @@ internal sealed class ChaosVoxelRing : IDisposable
                     }
                     int idx = row + lx;
                     int topY = cache.TopVoxels[idx];
-                    int waterY = cache.WaterVoxels[idx];
                     byte bladeH = cache.GrassHeights[idx];
                     byte flower = cache.FlowerSlots[idx];
-                    int grassTop = bladeH > 0 ? topY + bladeH + (flower != 0 ? 1 : 0) : topY;
-                    int highest = Math.Max(waterY > topY ? waterY : topY, grassTop);
+                    int highest = topY + bladeH + (flower != 0 ? 1 : 0);
                     if (highest < chunkBaseY) continue;
 
                     int yMin = Math.Max(chunkBaseY, floorVoxel);
@@ -700,20 +698,9 @@ internal sealed class ChaosVoxelRing : IDisposable
                         uint mat;
                         if (vy > topY)
                         {
-                            if (waterY >= vy)
-                            {
-                                mat = (uint)ChaosTerrainMaterial.Water;
-                            }
-                            else if (bladeH > 0)
-                            {
-                                int above = vy - topY;
-                                if (flower != 0 && above == bladeH + 1) mat = flower;
-                                else mat = above >= bladeH ? ChaosTreeSlot.GrassTip : ChaosTreeSlot.GrassBlade;
-                            }
-                            else
-                            {
-                                continue;
-                            }
+                            int above = vy - topY;
+                            if (flower != 0 && above == bladeH + 1) mat = flower;
+                            else mat = above >= bladeH ? ChaosTreeSlot.GrassTip : ChaosTreeSlot.GrassBlade;
                         }
                         else
                         {
@@ -728,7 +715,7 @@ internal sealed class ChaosVoxelRing : IDisposable
 
             if (cache.HasRock && !straddlesHole) cache.Rock.Break(land.BareRock.BreakSeed, chunkBaseY, materials);
 
-            // Stamp town walls, buildings, and hollow bridges AFTER ground/water and BEFORE blasted craters/breaches.
+            // Stamp town walls, buildings, and hollow bridges AFTER ground and BEFORE blasted craters/breaches.
             if (cache.HasStructures)
             {
                 ChaosStructures.StampColumn(
@@ -847,11 +834,8 @@ internal sealed class ChaosVoxelRing : IDisposable
                         surfaceY = hx0 + (hx1 - hx0) * fz;
                     }
 
+                    // Water has its own unsnapped surface across all three rings. Keep the bed exposed.
                     int topY = TopVoxelIndex(surfaceY + spec.YBiasMetres, voxelSize);
-                    int waterY = (c00.IsUnderWater && c00.WaterKind != ChaosWaterKind.Sea)
-                        ? TopVoxelIndex(c00.WaterY + spec.YBiasMetres, voxelSize)
-                        : int.MinValue;
-
                     int idx = row + lx;
                     ChaosTerrainMaterial rockMat = ChaosTerrainMaterial.Air;
                     if (c.HasRock)
@@ -862,7 +846,6 @@ internal sealed class ChaosVoxelRing : IDisposable
                         if (c.Rock.Open[at]) topY = c.Rock.Tops[at];
                     }
                     c.TopVoxels[idx] = topY;
-                    c.WaterVoxels[idx] = waterY;
                     c.TopMat[idx] = (byte)c00.TopMaterial;
                     c.SubMat[idx] = (byte)c00.SubsurfaceMaterial;
                     c.BedMat[idx] = (byte)c00.BedrockMaterial;
@@ -874,7 +857,7 @@ internal sealed class ChaosVoxelRing : IDisposable
                         c.TopMat[idx] = c.SubMat[idx] = c.BedMat[idx] = (byte)rockMat;
                     }
 
-                    int highest = waterY > topY ? waterY : topY;
+                    int highest = topY;
                     if (growGrass && rockMat == ChaosTerrainMaterial.Air && !c00.IsUnderWater && !c00.IsOnSitePad && !c00.IsOnRoad && c00.Slope < 0.58
                         && c00.TopMaterial is ChaosTerrainMaterial.Grass or ChaosTerrainMaterial.Meadow or ChaosTerrainMaterial.ForestFloor)
                     {
@@ -958,7 +941,6 @@ internal sealed class ChaosVoxelRing : IDisposable
             internal bool HasRock;
             internal readonly ChaosRockPatch Rock = new();
             internal readonly int[] TopVoxels = new int[ChunkEdge * ChunkEdge];
-            internal readonly int[] WaterVoxels = new int[ChunkEdge * ChunkEdge];
             internal readonly byte[] TopMat = new byte[ChunkEdge * ChunkEdge];
             internal readonly byte[] SubMat = new byte[ChunkEdge * ChunkEdge];
             internal readonly byte[] BedMat = new byte[ChunkEdge * ChunkEdge];

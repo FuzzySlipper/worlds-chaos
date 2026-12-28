@@ -109,6 +109,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
     private readonly ChaosVoxelRing mid;
     private readonly ChaosVoxelRing far;
     private readonly ChaosGrassSystem grass;
+    private readonly ChaosInlandWater water;
     private readonly ChaosWeather weather;
     private readonly ChaosAtmosphere atmosphere;
     private ChaosCottage cottage;
@@ -165,6 +166,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         near = new ChaosVoxelRing(engine, jobs, land, palette, NearSpec, sharedSession);
         mid = new ChaosVoxelRing(engine, jobs, land, palette, MidSpec);
         far = new ChaosVoxelRing(engine, jobs, land, palette, FarSpec);
+        water = new ChaosInlandWater(engine, land);
         grass = new ChaosGrassSystem(engine, near.Presentation, mid.Presentation);
         weather = new ChaosWeather(engine, land, land.Seed, savedView?.Weather);
         atmosphere = new ChaosAtmosphere(engine, near.Session, land.Seed, land.SeaLevel);
@@ -262,6 +264,13 @@ internal sealed class ChaosVoxelCountry : IDisposable
     internal ChaosVoxelRing FarRing => far;
     internal ChaosWeather WeatherSystem => weather;
     internal ChaosAtmosphere Atmosphere => atmosphere;
+
+    internal ReadOnlySpan<AppearanceFact> WithScenery(ReadOnlySpan<AppearanceFact> facts, double time)
+    {
+        water.SetWeather(atmosphere.LastAir);
+        return water.WithWater(cottage.WithShift(facts, time, originX, originZ), originX, originZ);
+    }
+
     internal long OriginX => originX;
     internal long OriginZ => originZ;
     internal int OriginRebases => originRebases;
@@ -387,6 +396,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         long tW = Stopwatch.GetTimestamp();
 
         if (includeTrees && trees is null) AttachCamera(null, worldX, worldZ);
+        water.Follow(worldX, worldZ);
         cottage.PlaceDetails();
         trees?.Step();
         atmosphere.SyncWeather(weather, shiftedViewer, originX, originZ, clock.Now, clock.Pace, playSeconds, forceRefresh: rebased, underRoofNow: underRoof);
@@ -735,6 +745,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         if (disposed) return;
         disposed = true;
         trees?.Dispose();
+        water.Dispose();
         grass.Dispose();
         buildingShowcase.Dispose();
         cottage.Dispose();
@@ -812,6 +823,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         mid.Fill(worldX, worldZ);
         far.SetInnerHoleImmediate(worldX, worldZ, snapMetres: 16.0);
         far.Fill(worldX, worldZ);
+        water.Follow(worldX, worldZ, fillNow: true);
     }
 
     internal static long QuantizeOrigin(double metres) =>

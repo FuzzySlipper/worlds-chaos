@@ -1397,7 +1397,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 ? countryArms.BuildFacts(world.Armory, keys, player, flying ? flyEyes : player.Eyes, sampleTime, (float)facts.HostElapsedSeconds, flying, world.PlayerGuardHeight)
                 : [];
             countryArms?.Ball?.Present();
-            if (world.IsOnValley) armFacts = country!.Cottage.WithShift(armFacts, sampleTime, country.OriginX, country.OriginZ);
+            if (world.IsOnValley) armFacts = country!.WithScenery(armFacts, sampleTime);
             world.Publish(world.IsOnValley ? country!.Cottage.ClosedDoorFact(country.OriginX, country.OriginZ) : null, armFacts);
         }
         if (flying)
