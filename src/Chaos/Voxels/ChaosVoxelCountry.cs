@@ -119,6 +119,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
 
     private ChaosCubeTrees? trees;
     private ChaosRockPieces? rockPieces;
+    internal string DescribeRock() => rockPieces?.Describe() ?? "no pieces";
     private ChaosGrassMode grassMode = ChaosGrassMode.None;
     private ChaosTreeMode treeMode = ChaosTreeMode.Painted;
     private long originX;

@@ -510,10 +510,11 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     [DebugCommand("chaos.rock", Description = "Trial (rusty-worlds #13021): bare rock as today, in slabs, or in slabs with broken places made of cubes, pieces, relief, both (cubes and pieces) or cubesrelief.")]
     public string SetRock(string way)
     {
+        if (way == "state") return $"rock={ChaosRock.Next} {country!.DescribeRock()}";
         if (!Enum.TryParse(way, true, out ChaosRockWay next)) return $"Ways: {string.Join(", ", Enum.GetNames<ChaosRockWay>())}.";
         ChaosRock.Next = next;
         (double x, double y, double z) = country!.WorldFromLocal(flying ? flyEyes : player.Eyes);
-        float yaw = player.YawDegrees, pitch = player.PitchDegrees, above = MathF.Max(1.65f, (float)(y - world!.Land.HeightAt(x, z)));
+        float yaw = player.YawDegrees, pitch = player.PitchDegrees, above = MathF.Max(2.05f, (float)(y - world!.Land.HeightAt(x, z)));
         ulong seed = world.Land.Seed;
         DisposeAll();
         EnterWorld(seed, countryIncludeTrees, loadsIn: defaultLoadsIn, pace: defaultPace, bramSchedule: defaultBramSchedule, grainTuning: defaultGrainTuning);

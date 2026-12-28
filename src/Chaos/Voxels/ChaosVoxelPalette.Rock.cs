@@ -46,18 +46,19 @@ internal sealed partial class ChaosVoxelPalette
         Random random = new(seed);
         for (int y = 0; y < height;)
         {
-            int high = random.Next(4, 10);
+            int high = random.Next(4, 13);
             if (height - y - high < 4) high = height - y;
             int shift = random.Next(width);
             for (int x = 0; x < width;)
             {
-                int wide = random.Next(7, 18);
+                int wide = random.Next(6, 24);
                 if (width - x - wide < 7) wide = width - x;
-                bool back = random.NextDouble() < .38;
+                // Most blocks lie flush and show no seam, or it would look laid by a mason.
+                bool back = random.NextDouble() < .36, bed = random.NextDouble() < .4, joint = random.NextDouble() < .25;
                 int split = high > 5 && random.NextDouble() < .35 ? random.Next(2, high - 2) : 0;
                 for (int dy = 0; dy < high; dy++)
                 for (int dx = 0; dx < wide; dx++)
-                    cut[(y + dy) * width + (x + dx + shift) % width] = dy == high - 1 || dx == wide - 1 || (dy < split ? !back : back) || random.NextDouble() < .02;
+                    cut[(y + dy) * width + (x + dx + shift) % width] = (bed && dy == high - 1) || (joint && dx == wide - 1) || (back && dy >= split) || random.NextDouble() < .012;
                 x += wide;
             }
             y += high;

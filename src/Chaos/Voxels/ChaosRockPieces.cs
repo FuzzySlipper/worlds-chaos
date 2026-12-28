@@ -23,12 +23,17 @@ internal sealed class ChaosRockPieces : IDisposable
     private readonly ChaosLand land;
     private readonly VegetationField field;
     private readonly List<IDisposable> owned = [];
-    private readonly float[] flat = new float[4 * 4];
     private readonly HashSet<(long X, long Z, uint Revision)> working = [];
-    private readonly ConcurrentQueue<(VegetationTileRequest Tile, VegetationRecord[] Records)> done = [];
+    private readonly ConcurrentQueue<(VegetationTileRequest Tile, float[] Heights, VegetationRecord[] Records)> done = [];
     private bool disposed;
 
     internal int Placed { get; private set; }
+    private volatile string? LastFault;
+    internal string Describe()
+    {
+        VegetationReadout now = engine.Vegetation.Read(field);
+        return $"pieces placed={Placed} working={working.Count} pending={now.PendingTiles} {now} fault={LastFault}";
+    }
 
     internal ChaosRockPieces(IEngineContext engine, SpatialSession session, ChaosLand land, ChaosVoxelPalette palette, Camera? camera, double x, double z)
     {
@@ -58,14 +63,22 @@ internal sealed class ChaosRockPieces : IDisposable
         while (done.TryDequeue(out var ready))
         {
             working.Remove((ready.Tile.X, ready.Tile.Z, ready.Tile.Revision));
-            engine.Vegetation.CommitTile(new VegetationTileCommit(field, ready.Tile.X, ready.Tile.Z, ready.Tile.Revision, flat, default, default, ready.Records));
+            engine.Vegetation.CommitTile(new VegetationTileCommit(field, ready.Tile.X, ready.Tile.Z, ready.Tile.Revision, ready.Heights, default, default, ready.Records));
             Placed += ready.Records.Length;
         }
         if (engine.Vegetation.Read(field).PendingTiles == 0) return;
         foreach (VegetationTileRequest tile in engine.Vegetation.ReadRequests(new(field, 0)).ToArray())
         {
             if (working.Count >= 8) break;
-            if (working.Add((tile.X, tile.Z, tile.Revision))) Task.Run(() => done.Enqueue((tile, Plant(tile.X, tile.Z))));
+            if (working.Add((tile.X, tile.Z, tile.Revision))) Task.Run(() =>
+            {
+                try { done.Enqueue((tile, HeightsOf(tile.X, tile.Z), Plant(tile.X, tile.Z))); }
+                catch (Exception e)
+                {
+                    LastFault = e.ToString();
+                    done.Enqueue((tile, new float[16], []));
+                }
+            });
         }
     }
 
@@ -85,6 +98,14 @@ internal sealed class ChaosRockPieces : IDisposable
     {
         owned.Add(thing);
         return thing;
+    }
+
+    /// <summary>The field goes by the ground's height for what is in reach, so it has to be the real one.</summary>
+    private float[] HeightsOf(long tileX, long tileZ)
+    {
+        float[] heights = new float[4 * 4];
+        for (int i = 0; i < heights.Length; i++) heights[i] = (float)land.HeightAt((tileX + i % 4 - 1) * TileMetres, (tileZ + i / 4 - 1) * TileMetres);
+        return heights;
     }
 
     [ThreadStatic] private static ChaosRockPatch? patch;
@@ -119,10 +140,10 @@ internal sealed class ChaosRockPieces : IDisposable
             if (high - low < 8) continue;
             int cx = ground.West + x, cz = ground.North + z;
             int along = cx * alongX + cz * alongZ, line = cx * outX + cz * outZ;
-            for (int y = low; y + 8 <= high; y += 3)
+            for (int y = low; y + 8 <= high; y += 2)
             {
                 uint chance = Mix(cx, y, cz, side);
-                if (chance % 3 != 0) continue;
+                if (chance % 2 != 0) continue;
                 double strength = ground.StrengthAt(seed, x, Math.Min(high, y + 6), z);
                 if ((chance >> 8 & 1023) / 1023.0 > strength * 1.4) continue;
                 int first = (int)((chance >> 18) % (uint)Kinds.Length);
@@ -133,7 +154,7 @@ internal sealed class ChaosRockPieces : IDisposable
                     if (y + tall > high + 1 || !Fits(ground, x, z, y, wide, tall, outX, outZ, alongX, alongZ)) continue;
                     bool free = true;
                     foreach (var other in taken)
-                        free &= Math.Abs(other.Line - line) > 3 || Math.Abs(other.Along - along) * 2 >= (other.Wide + wide) * .84 || other.Low >= y + tall - 1 || y >= other.Low + other.High - 1;
+                        free &= Math.Abs(other.Line - line) > 3 || Math.Abs(other.Along - along) * 2 >= (other.Wide + wide) * .74 || other.Low >= y + tall - 2 || y >= other.Low + other.High - 2;
                     if (!free) continue;
                     taken.Add((along, line, y, wide, tall));
                     int shape = kind * 2 + (int)(chance >> 28 & 1);
@@ -178,7 +199,7 @@ internal sealed class ChaosRockPieces : IDisposable
     {
         (int across, int up) = Kinds[shape / 2];
         bool mirrored = (shape & 1) == 1;
-        int wide = across * fine, high = up * fine, back = 2 * fine, most = 5 * fine / 2, deep = back + most + 1;
+        int wide = across * fine, high = up * fine, back = 2 * fine, most = 3 * fine, deep = back + most + 1;
         uint[] slots = new uint[wide * high * deep];
         uint dark = ChaosRockSlot.Of(ChaosRockSlot.Dark, rock);
         Random random = new(4000 + shape / 2 * 131);
@@ -187,16 +208,16 @@ internal sealed class ChaosRockPieces : IDisposable
         double lean = random.NextDouble() * .5 - .25;
         for (int y = 0; y < high;)
         {
-            int course = Math.Min(random.Next(4, 11), high - y);
+            int course = Math.Min(random.Next(5, 13), high - y);
             for (int x = -random.Next(9); x < wide;)
             {
-                int block = random.Next(7, 18);
+                int block = random.Next(6, 17);
                 double mx = (x + block * .5) / wide * 2 - 1, my = (y + course * .5) / high * 2 - 1;
-                double level = 1.12 - Math.Sqrt((mx + lean * my) * (mx + lean * my) + my * my * .8) + (random.NextDouble() - .5) * .5;
+                double level = 1.2 - Math.Sqrt((mx + lean * my) * (mx + lean * my) + my * my * .8) + (random.NextDouble() - .5) * .5;
                 int stand = level <= .08 ? 0 : 1 + (int)(random.NextDouble() * Math.Min(1, level * 1.15) * most * .999);
                 int split = course > 5 && random.NextDouble() < .35 ? random.Next(2, course - 2) : 0;
                 int lower = stand == 0 ? 0 : Math.Max(0, stand + random.Next(-2, 2));
-                if (stand > 0 && random.NextDouble() < .1) stand = lower = 0;
+                if (stand > 0 && random.NextDouble() < .16) stand = lower = 0;
                 bool isDark = random.NextDouble() < .14;
                 for (int dy = 0; dy < course; dy++)
                 for (int dx = Math.Max(0, -x); dx < block && x + dx < wide; dx++)
