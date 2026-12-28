@@ -184,10 +184,10 @@ public sealed class RockTests(ITestOutputHelper output)
 
     /// <summary>
     /// The land is a few metres thick, with nothing below it. Charge after charge straight down, on soil and on rock, and across the edges
-    /// of pieces: something always stays under one's feet.
+    /// of pieces, then the pick and shots into what is left: something always stays under one's feet.
     /// </summary>
     [Fact]
-    public void Blasting_down_never_goes_through_the_floor_of_the_land()
+    public void Digging_down_never_goes_through_the_floor_of_the_land()
     {
         using EngineTestHost host = Host();
         host.Call(engine =>
@@ -215,6 +215,19 @@ public sealed class RockTests(ITestOutputHelper output)
                     top = Top(x, z);
                 }
                 dug += (int)((first - top) / .125);
+                ShotDamage shots = new(engine.Voxel);
+                for (int stroke = 0; stroke < 200; stroke++)
+                {
+                    double sx = x + random.NextDouble() * .6 - .3, sz = z + random.NextDouble() * .6 - .3;
+                    SpatialHit hit = engine.Spatial.PickVoxel(new SpatialPickRequest(game.Country.CollisionSession, game.Country.LocalFromWorld(sx, top + 1.6, sz), -Vector3.UnitY, 6));
+                    if (!hit.Present) continue;
+                    if (stroke % 2 == 0) game.Country.Cut(hit, -Vector3.UnitY * 60, 3.5f, out _);
+                    else
+                    {
+                        shots.Drill(game.Country, hit, -Vector3.UnitY, 5, 2);
+                        shots.Apply(game.Country);
+                    }
+                }
                 int open = 0;
                 for (int dz = -20; dz <= 20; dz += 2)
                 for (int dx = -20; dx <= 20; dx += 2)
@@ -276,6 +289,62 @@ public sealed class RockTests(ITestOutputHelper output)
             took.Sort();
             output.WriteLine($"{hits} hits, half of them within {took[hits / 2]:0.00} ms, 99 of 100 within {took[hits * 99 / 100]:0.0} ms, the slowest {took[^1]:0.0} ms");
             Assert.True(hits > 200);
+        });
+    }
+
+    /// <summary>
+    /// Where the loaded land ends, rock may lean out of a piece that isn't there yet. A stroke or a shot there must not take it for loose:
+    /// it would stay gone.
+    /// </summary>
+    [Fact]
+    public void What_a_piece_not_loaded_yet_holds_stays()
+    {
+        using EngineTestHost host = Host();
+        host.Call(engine =>
+        {
+            using InMemorySaveStore store = new();
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false, saveStore: store);
+            ChaosVoxelRing near = game.Country.NearRing;
+            Dictionary<(int, int), bool> isLoaded = [];
+            int asked = 0, held = 0;
+            // A high block with much of its rock leaning over the edges of its pieces.
+            const int px = 521, pz = 163;
+            game.Country.JumpToWorld(px * Metres, pz * Metres, null);
+            int ground = (int)Math.Floor(game.Country.Land.HeightAt(px * Metres, pz * Metres) / Metres);
+            for (int cz = 0; cz <= 11; cz++)
+            for (int cx = -11; cx <= 0; cx++)
+            for (int cy = ground - 4; cy <= ground + 4; cy++)
+                foreach ((int dx, int dz) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1) })
+                {
+                    if (!IsLoaded(px + cx, pz + cz) || IsLoaded(px + cx + dx, pz + cz + dz)) continue;
+                    uint[] cubes = near.CubesOf(px + cx, cy, pz + cz);
+                    for (int i = 0; i < cubes.Length; i++)
+                    {
+                        (int x, int y, int z) = (i & 31, i >> 5 & 31, i >> 10);
+                        // An overhang at the edge of what is loaded.
+                        if ((dx > 0 ? 31 - x : dx < 0 ? x : dz > 0 ? 31 - z : z) > 4 || y == 0 || cubes[i] == 0 || cubes[i - 32] != 0) continue;
+                        (int X, int Y, int Z) at = ((px + cx) * 32 + x - dx, cy * 32 + y, (pz + cz) * 32 + z - dz);
+                        ChaosRockCrater loaded = near.NewCut(), whole = near.NewCrater();
+                        loaded.Clear(at.X, at.Y, at.Z);
+                        whole.Clear(at.X, at.Y, at.Z);
+                        HashSet<(int, int, int)> loose = [.. whole.Hanging()];
+                        Assert.Subset(loose, loaded.Hanging().ToHashSet());
+                        asked++;
+                        // As if there were nothing where the land isn't loaded.
+                        ChaosRockCrater alone = new((bx, by, bz) => IsLoaded(bx >> 5, bz >> 5) ? whole.At(bx, by, bz) : 0, (bx, bz) => near.LowestToTakeAt(bx, bz) - 4);
+                        alone.Clear(at.X, at.Y, at.Z);
+                        if (alone.Hanging().Count > loose.Count) held++;
+                    }
+                }
+            output.WriteLine($"{asked} overhangs at the edge, {held} of them held only by land that isn't loaded");
+            Assert.True(held > 0);
+
+            bool IsLoaded(int cx, int cz)
+            {
+                if (isLoaded.TryGetValue((cx, cz), out bool known)) return known;
+                SpatialHit hit = engine.Spatial.PickVoxel(new SpatialPickRequest(game.Country.CollisionSession, game.Country.LocalFromWorld(cx * Metres + 2.06, 200, cz * Metres + 2.06), -Vector3.UnitY, 400));
+                return isLoaded[(cx, cz)] = hit.Present;
+            }
         });
     }
 

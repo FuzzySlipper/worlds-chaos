@@ -136,9 +136,9 @@ internal sealed class ShotDamage(IVoxelService voxels)
     internal bool Apply(ChaosVoxelCountry country)
     {
         if (edits.Count == 0) return false;
-        country.TakeOut(CollectionsMarshal.AsSpan(edits));
+        bool hasTaken = country.TakeOut(CollectionsMarshal.AsSpan(edits)) > 0;
         edits.Clear();
         cleared.Clear();
-        return true;
+        return hasTaken;
     }
 }

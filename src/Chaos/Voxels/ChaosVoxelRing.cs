@@ -368,8 +368,25 @@ internal sealed class ChaosVoxelRing : IDisposable
     /// <summary>For taking many cubes out at once: the land as it is made, with every change so far.</summary>
     internal ChaosRockCrater NewCrater() => new(sampler.SlotsAsMade(), sampler.FloorAt);
 
-    /// <summary>For taking out a few: the cubes that are loaded.</summary>
-    internal ChaosRockCrater NewCut() => new((x, y, z) => engine.Voxel.Read(new(session, new(x, y, z))) is { Present: true } cube ? cube.MaterialSlot : 0, sampler.FloorAt);
+    /// <summary>
+    /// For taking out a few: the cubes that are loaded. Land that isn't loaded reads as air, so it counts as solid and holds whatever touches it.
+    /// </summary>
+    internal ChaosRockCrater NewCut()
+    {
+        Dictionary<(int X, int Z), bool> loaded = [];
+        return new(
+            (x, y, z) => SlotNow(x, y, z) is not 0 and uint slot ? slot : IsLoaded(x, z) ? 0 : (uint)ChaosTerrainMaterial.Granite,
+            (x, z) => IsLoaded(x, z) ? sampler.FloorAt(x, z) : int.MaxValue);
+
+        uint SlotNow(int x, int y, int z) => engine.Voxel.Read(new(session, new(x, y, z))) is { Present: true } cube ? cube.MaterialSlot : 0;
+
+        // Nothing takes the lowest cube of a column away, so where it is missing the column isn't there yet.
+        bool IsLoaded(int x, int z)
+        {
+            if (!loaded.TryGetValue((x, z), out bool isLoaded)) loaded[(x, z)] = isLoaded = SlotNow(x, sampler.FloorAt(x, z), z) != 0;
+            return isLoaded;
+        }
+    }
 
     /// <summary>Records external 12.5 cm edits (e.g. bridge destruction) and immediately updates any resident chunks.</summary>
     internal void ApplyLiveEdits(ReadOnlySpan<(int X, int Y, int Z, ushort Slot)> edits)

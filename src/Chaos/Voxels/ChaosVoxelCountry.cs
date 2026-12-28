@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Chaos.Land;
 using Chaos.Saving;
 using Chaos.World;
@@ -444,17 +445,23 @@ internal sealed class ChaosVoxelCountry : IDisposable
     }
 
     /// <summary>
-    /// Takes a few cubes out of what is loaded, as a stroke or a shot does, and whatever ground no longer has a hold without them. Gives how
-    /// many went besides.
+    /// Takes a few cubes out of what is loaded, as a stroke or a shot does, and whatever ground no longer has a hold without them. The lowest
+    /// cubes of the land stay, as they do in a blast. Gives how many went.
     /// </summary>
     internal int TakeOut(ReadOnlySpan<(int X, int Y, int Z, ushort Slot)> cubes)
     {
         ChaosRockCrater crater = near.NewCut();
-        foreach ((int x, int y, int z, _) in cubes) crater.Clear(x, y, z);
-        List<(int X, int Y, int Z)> hanging = crater.Hanging();
-        if (hanging.Count == 0) ApplyExternalEdits(cubes);
-        else ApplyExternalEdits([.. cubes, .. hanging.Select(cube => (cube.X, cube.Y, cube.Z, (ushort)0))]);
-        return hanging.Count;
+        List<(int X, int Y, int Z, ushort Slot)> taken = [];
+        foreach ((int x, int y, int z, _) in cubes)
+        {
+            if (y < near.LowestToTakeAt(x, z)) continue;
+            taken.Add((x, y, z, 0));
+            crater.Clear(x, y, z);
+        }
+        if (taken.Count == 0) return 0;
+        foreach ((int x, int y, int z) in crater.Hanging()) taken.Add((x, y, z, 0));
+        ApplyExternalEdits(CollectionsMarshal.AsSpan(taken));
+        return taken.Count;
     }
 
     /// <summary>Removes external 12.5 cm cube edits (e.g. from <see cref="ChaosWorld.RestoreBridge"/>) across all loaded rings.</summary>
@@ -493,8 +500,8 @@ internal sealed class ChaosVoxelCountry : IDisposable
         if (power > 3 && normal.LengthSquared() > .5f && CanCut(-normal, power * .76f, out var behind))
             cut[count++] = behind;
 
-        count += TakeOut(cut[..count]);
-        onVoxelsEdited?.Invoke();
+        count = TakeOut(cut[..count]);
+        if (count > 0) onVoxelsEdited?.Invoke();
         return count;
 
         bool CanCut(Vector3 offset, float force, out (int, int, int, ushort) cell)
