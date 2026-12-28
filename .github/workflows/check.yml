@@ -1,7 +1,8 @@
 name: check
 
 # Default check on every push and pull request. A commit that already passed on its branch
-# isn't re-run when main fast-forwards to it.
+# isn't re-run when main fast-forwards to it. The tests run in parts, each on a machine of its own;
+# scripts/check.sh says which test is in which.
 
 on:
   push:
@@ -19,6 +20,10 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [country, convoys, rest]
     timeout-minutes: 15
     steps:
       - name: Look whether this commit has passed already
@@ -53,4 +58,4 @@ jobs:
 
       - name: Check
         if: "!steps.before.outputs.passed"
-        run: scripts/check.sh
+        run: scripts/check.sh ${{ matrix.part }}
