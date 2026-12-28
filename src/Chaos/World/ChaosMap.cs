@@ -39,6 +39,7 @@ internal sealed class ChaosValleyLayout
         WestGateHinge = RotateRedgateLocal(ChaosMap.WestGateHinge);
         WestGateLeverBox = RotateRedgateBox(ChaosMap.WestGateLeverBox);
         GranaryBinBox = RotateRedgateBox(ChaosMap.GranaryBinBox);
+        RedgateChestBox = RotateRedgateBox(ChaosMap.RedgateChestBox);
         WatchhousePart = ChaosMap.WatchhousePart;
 
         Road raw = land.BuildPrimaryRoad(ChaosMap.GrainRoadName, ChaosMap.Valley);
@@ -134,6 +135,7 @@ internal sealed class ChaosValleyLayout
     internal Vector3 WestGateHinge { get; }
     internal Box WestGateLeverBox { get; }
     internal Box GranaryBinBox { get; }
+    internal Box RedgateChestBox { get; }
     internal Part WatchhousePart { get; }
     internal Road GrainRoad { get; }
     internal Road GrainRoadReturn { get; }
@@ -212,7 +214,8 @@ internal sealed class ChaosValleyLayout
 internal static class ChaosMap
 {
     internal const string Valley = "valley", Redgate = "redgate", Granary = "granary", Watchhouse = "watchhouse", Northbank = "northbank";
-    internal const string GrainWagonId = "grain-wagon", WestGateId = "west-gate", WestGateLeverId = "west-gate-lever", GranaryBinId = "granary-bin";
+    internal const string GrainWagonId = "grain-wagon", WestGateId = "west-gate", WestGateLeverId = "west-gate-lever", GranaryBinId = "granary-bin",
+        RedgateChestId = "redgate-chest", RangeChestId = "range-chest";
     internal const string GrainRoadName = "northbank-to-redgate";
     internal const string GrainRoadReturnName = "redgate-to-northbank";
 
@@ -255,6 +258,7 @@ internal static class ChaosMap
     internal static readonly Vector3 WestGateHinge = new(WestGateX, 0, 2.8f);
     internal static readonly Box WestGateLeverBox = Solid(new(-19.55f, .9f, 3.15f), new(-19.15f, 1.55f, 3.45f), Iron);
     internal static readonly Box GranaryBinBox = Solid(new(11.6f, 0, -7.8f), new(13.8f, 1.0f, -5.8f), Plaster);
+    internal static readonly Box RedgateChestBox = Solid(new(-1.8f, 0, -1.8f), new(-0.7f, 0.72f, -1.05f), Crate);
 
     internal static (Box Box, float Yaw) WestGateLeafAt(float openFraction)
     {

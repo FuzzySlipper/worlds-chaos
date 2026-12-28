@@ -20,19 +20,39 @@ internal sealed record ArmorySave(
     int Chamber = 0,
     int? Cases = null);
 
+/// <summary>Bridge between <see cref="ChaosArmory"/> and the player's real inventory container so weapons and reserve ammo live once in the pack.</summary>
+internal interface IArmoryPack
+{
+    bool IsReady { get; }
+    bool HasWeapon(string armoryItem);
+    int AmmoCount(string ammoKind);
+    bool TakeAmmo(string ammoKind, int count);
+    void ReturnAmmo(string ammoKind, int count);
+    void SetAmmo(string ammoKind, int count);
+}
+
 /// <summary>
 /// Authoritative player weapon &amp; ammunition state across the whole world (Redgate, firing range, open country, cottage).
 /// Each gun keeps its own work through interruptions. Only the selected gun can advance.
+/// When bound to <see cref="IArmoryPack"/>, carried weapons and reserve ammunition are read from and mutated directly in the player's Worlds container.
 /// </summary>
 internal sealed class ChaosArmory
 {
     internal const int RevolverCapacity = 6;
     private static readonly string[] ItemOrder = ["carbine", "pistol", "pickaxe", "flint-pistol", "flint-rifle", "fists", "sword"];
 
+    private readonly IArmoryPack? pack;
+    private int localReserveCarbine = 24;
+    private int localReserveRevolver = 36;
+    private int localReserveFlint = 24;
     private bool sabreBackhand;
     private bool fistCross;
 
-    internal ChaosArmory(ArmorySave? saved = null) => Restore(saved);
+    internal ChaosArmory(ArmorySave? saved = null, IArmoryPack? pack = null)
+    {
+        this.pack = pack;
+        Restore(saved);
+    }
 
     internal string Selected { get; private set; } = "carbine";
     internal bool CarbineLoaded { get; private set; } = true;
@@ -44,9 +64,9 @@ internal sealed class ChaosArmory
     internal bool FlintRifleLoaded { get; private set; } = true;
     internal bool CarbineBayonet { get; private set; }
     internal bool FlintRifleBayonet { get; private set; }
-    internal int ReserveCarbine { get; private set; } = 24;
-    internal int ReserveRevolver { get; private set; } = 36;
-    internal int ReserveFlint { get; private set; } = 24;
+    internal int ReserveCarbine => pack is { IsReady: true } ? pack.AmmoCount("carbine") : localReserveCarbine;
+    internal int ReserveRevolver => pack is { IsReady: true } ? pack.AmmoCount("revolver") : localReserveRevolver;
+    internal int ReserveFlint => pack is { IsReady: true } ? pack.AmmoCount("flintlock") : localReserveFlint;
 
     private readonly Dictionary<string, GunReload> reloads = new(4);
     internal WeaponHandling Handling { get; } = new();
@@ -57,11 +77,19 @@ internal sealed class ChaosArmory
     internal float ReloadElapsed => (float)(CurrentReload?.Elapsed ?? 0);
     internal float ReloadProgress => CurrentReload?.Progress ?? 0;
 
+    internal bool HasCarried(string item) =>
+        TryNormalizeItem(item) is string norm && (norm == "fists" || pack is not { IsReady: true } || pack.HasWeapon(norm));
+
     internal bool TrySelect(string item, out string? error)
     {
         if (TryNormalizeItem(item) is not string norm)
         {
             error = $"Unknown item '{item}'. Use: {string.Join(", ", ItemOrder)}.";
+            return false;
+        }
+        if (norm != "fists" && pack is { IsReady: true } && !pack.HasWeapon(norm))
+        {
+            error = $"You don't carry a {DisplayItemName(norm)}.";
             return false;
         }
         error = null;
@@ -74,12 +102,32 @@ internal sealed class ChaosArmory
 
     internal void Select(string item) => TrySelect(item, out _);
 
+    /// <summary>Switches to bare hands if the currently selected weapon is no longer in the player's pack.</summary>
+    internal bool EnsureSelectedCarried()
+    {
+        if (Selected == "fists" || pack is not { IsReady: true } || pack.HasWeapon(Selected)) return false;
+        CancelReload();
+        Selected = "fists";
+        Handling.Switch("fists");
+        return true;
+    }
+
     internal void Cycle(int delta)
     {
         int idx = Array.IndexOf(ItemOrder, Selected);
         if (idx < 0) idx = 0;
-        int next = (idx + delta % ItemOrder.Length + ItemOrder.Length) % ItemOrder.Length;
-        Select(ItemOrder[next]);
+        int step = delta >= 0 ? 1 : -1;
+        for (int tries = 1; tries <= ItemOrder.Length; tries++)
+        {
+            int next = (idx + step * tries % ItemOrder.Length + ItemOrder.Length) % ItemOrder.Length;
+            string candidate = ItemOrder[next];
+            if (HasCarried(candidate))
+            {
+                Select(candidate);
+                return;
+            }
+        }
+        Select("fists");
     }
 
     internal string PrimaryDeed() => Selected switch
@@ -252,20 +300,20 @@ internal sealed class ChaosArmory
             if (before.CurveTime < GunReload.Eject && after.CurveTime >= GunReload.Eject)
             {
                 // Keep unfired rounds from a partial cylinder.
-                ReserveRevolver += RevolverRounds;
+                ReturnAmmo("revolver", RevolverRounds);
                 Cases = RevolverRounds = 0;
             }
             if (before.CurveTime < GunReload.Seat && after.CurveTime >= GunReload.Seat)
             {
-                Cases = RevolverRounds = Math.Min(RevolverCapacity, ReserveRevolver);
-                ReserveRevolver -= RevolverRounds;
+                int seat = Math.Min(RevolverCapacity, ReserveRevolver);
+                if (seat > 0 && !TakeAmmo("revolver", seat)) seat = 0;
+                Cases = RevolverRounds = seat;
                 Chamber = (Chamber + 1) % RevolverCapacity;
             }
         }
         else if (before.Stage == ReloadStage.Charge && after.Stage != ReloadStage.Charge)
         {
-            if (before.Weapon == WeaponIds.Carbine) ReserveCarbine--;
-            else ReserveFlint--;
+            TakeAmmo(before.Weapon == WeaponIds.Carbine ? "carbine" : "flintlock", 1);
         }
 
         if (after.Elapsed < after.Duration)
@@ -342,34 +390,80 @@ internal sealed class ChaosArmory
         Cases = RevolverCapacity;
         FlintPistolLoaded = true;
         FlintRifleLoaded = true;
-        ReserveCarbine = carbine;
-        ReserveRevolver = revolver;
-        ReserveFlint = flint;
+        SetAmmo("carbine", carbine);
+        SetAmmo("revolver", revolver);
+        SetAmmo("flintlock", flint);
     }
 
     internal void SetLoadedAndReserve(string weaponId, int loaded, int reserve)
     {
         CancelReload();
         reloads.Remove(weaponId);
+        int clamped = Math.Max(0, reserve);
         switch (weaponId)
         {
             case WeaponIds.Carbine:
                 CarbineLoaded = loaded > 0;
-                ReserveCarbine = Math.Max(0, reserve);
+                SetAmmo("carbine", clamped);
                 break;
             case WeaponIds.Revolver:
                 RevolverRounds = Math.Clamp(loaded, 0, RevolverCapacity);
                 Cases = RevolverRounds;
-                ReserveRevolver = Math.Max(0, reserve);
+                SetAmmo("revolver", clamped);
                 break;
             case WeaponIds.FlintPistol:
                 FlintPistolLoaded = loaded > 0;
-                ReserveFlint = Math.Max(0, reserve);
+                SetAmmo("flintlock", clamped);
                 break;
             case WeaponIds.FlintRifle:
                 FlintRifleLoaded = loaded > 0;
-                ReserveFlint = Math.Max(0, reserve);
+                SetAmmo("flintlock", clamped);
                 break;
+        }
+    }
+
+    private bool TakeAmmo(string kind, int count)
+    {
+        if (count <= 0) return true;
+        if (pack is { IsReady: true }) return pack.TakeAmmo(kind, count);
+        switch (kind)
+        {
+            case "carbine":
+                if (localReserveCarbine < count) return false;
+                localReserveCarbine -= count;
+                return true;
+            case "revolver":
+                if (localReserveRevolver < count) return false;
+                localReserveRevolver -= count;
+                return true;
+            default:
+                if (localReserveFlint < count) return false;
+                localReserveFlint -= count;
+                return true;
+        }
+    }
+
+    private void ReturnAmmo(string kind, int count)
+    {
+        if (count <= 0) return;
+        if (pack is { IsReady: true }) { pack.ReturnAmmo(kind, count); return; }
+        switch (kind)
+        {
+            case "carbine": localReserveCarbine += count; break;
+            case "revolver": localReserveRevolver += count; break;
+            default: localReserveFlint += count; break;
+        }
+    }
+
+    private void SetAmmo(string kind, int count)
+    {
+        int clamped = Math.Max(0, count);
+        if (pack is { IsReady: true }) { pack.SetAmmo(kind, clamped); return; }
+        switch (kind)
+        {
+            case "carbine": localReserveCarbine = clamped; break;
+            case "revolver": localReserveRevolver = clamped; break;
+            default: localReserveFlint = clamped; break;
         }
     }
 
@@ -403,7 +497,6 @@ internal sealed class ChaosArmory
         if (saved is null)
         {
             Selected = "carbine";
-            Handling.Equip(Selected);
             CarbineLoaded = true;
             RevolverRounds = RevolverCapacity;
             Cases = RevolverCapacity;
@@ -411,9 +504,11 @@ internal sealed class ChaosArmory
             FlintRifleLoaded = true;
             CarbineBayonet = false;
             FlintRifleBayonet = false;
-            ReserveCarbine = 24;
-            ReserveRevolver = 36;
-            ReserveFlint = 24;
+            localReserveCarbine = 24;
+            localReserveRevolver = 36;
+            localReserveFlint = 24;
+            EnsureSelectedCarried();
+            Handling.Equip(Selected);
             return;
         }
 
@@ -426,9 +521,10 @@ internal sealed class ChaosArmory
         FlintRifleLoaded = saved.FlintRifleLoaded;
         CarbineBayonet = saved.CarbineBayonet;
         FlintRifleBayonet = saved.FlintRifleBayonet;
-        ReserveCarbine = Math.Max(0, saved.ReserveCarbine);
-        ReserveRevolver = Math.Max(0, saved.ReserveRevolver);
-        ReserveFlint = Math.Max(0, saved.ReserveFlint);
+        localReserveCarbine = Math.Max(0, saved.ReserveCarbine);
+        localReserveRevolver = Math.Max(0, saved.ReserveRevolver);
+        localReserveFlint = Math.Max(0, saved.ReserveFlint);
+        EnsureSelectedCarried();
         Handling.Equip(Selected);
         if (saved.Reloads is { } progress)
             foreach (var work in progress) reloads[work.Weapon] = work;

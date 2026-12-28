@@ -12,7 +12,10 @@ using Rusty.Engine.Debugging;
 using Rusty.Engine.Input;
 using RustyWorlds.Actors;
 using RustyWorlds.Developing;
+using RustyWorlds.Handling;
+using RustyWorlds.Hotbars;
 using RustyWorlds.Places;
+using RustyWorlds.Playing;
 using RustyWorlds.Presentation;
 using RustyWorlds.Saving;
 using RustyWorlds.Time;
@@ -45,9 +48,12 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private ChaosCountryArms? countryArms;
     private ChaosRangeDebugModule? rangeDebug;
     private CottageParty? party;
+    private PackPage? packPage;
+    private HotbarPage? hotbarPage;
     private PlayerBody player = null!;
     private bool flying;
     private bool hideViewmodel;
+    private bool packWasOpen;
     private Vector3 flyEyes;
     private double played;
     private int defaultLoadsIn = 1;
@@ -57,7 +63,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private string notice = "Redgate plateau — 12.5 cm / 50 cm / 2 m concentric small cubes.";
     private double hudElapsed;
     private bool hudDirty = true;
-    private (string Header, string Rings, string WorldLine, string Notice, string Prompt, string Saving) lastHud;
+    private (string Header, string Rings, string WorldLine, string Notice, string Prompt, string Saving, string Hotbar) lastHud;
     private bool running, broken, disposed;
 
     /// <summary>Entry point used by Rusty Engine host (<c>rusty dev</c>): resumes the newest persisted save if present, otherwise starts fresh at Redgate.</summary>
@@ -219,7 +225,25 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 return ProductUpdateResult.None;
             }
 
-            FpsInputFrame frame = player.ReadInput(update.Input, (float)facts.HostElapsedSeconds);
+            bool pageTouched = HandlePackAndHotbarPayloads(update.Input);
+            bool openBefore = party is null && world!.IsPackOrHotbarOpen;
+            if (openBefore != packWasOpen)
+            {
+                player.ReleaseInput();
+                packWasOpen = openBefore;
+                hudDirty = true;
+            }
+
+            FpsInputFrame frame;
+            if (openBefore)
+            {
+                input.Consume(update.Input, 0);
+                frame = default;
+            }
+            else
+            {
+                frame = player.ReadInput(update.Input, (float)facts.HostElapsedSeconds);
+            }
             PhysicalInputState keys = input.Physical;
 
             if (keys.Pressed(KeyboardControl.F5))
@@ -238,9 +262,40 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 return ProductUpdateResult.None;
             }
 
+            if (party is null && world is not null)
+            {
+                if (world.IsPackOrHotbarOpen)
+                {
+                    if (HandleOpenPackOrHotbarKeys(keys)) hudDirty = true;
+                    if (!world.IsPackOrHotbarOpen && packWasOpen)
+                    {
+                        player.ReleaseInput();
+                        packWasOpen = false;
+                        hudDirty = true;
+                    }
+                }
+                else if (!flying && world.Play.HeldBy is null && (keys.Pressed(KeyboardControl.KeyI) || keys.Pressed(KeyboardControl.Tab)))
+                {
+                    world.TogglePack();
+                    player.ReleaseInput();
+                    packWasOpen = world.IsPackOrHotbarOpen;
+                    hudDirty = true;
+                }
+            }
+
             UpdateWorld(frame, keys, facts);
+            if (party is null && world is not null)
+            {
+                world.UpdateOpenScreens();
+                if (world.IsPackOrHotbarOpen != packWasOpen)
+                {
+                    player.ReleaseInput();
+                    packWasOpen = world.IsPackOrHotbarOpen;
+                    hudDirty = true;
+                }
+            }
             saves.Look();
-            if (saves.Sign != priorSign) hudDirty = true;
+            if (saves.Sign != priorSign || pageTouched || (party is null && world!.IsPackOrHotbarOpen)) hudDirty = true;
             hudElapsed += facts.HostElapsedSeconds;
             if (hudDirty || hudElapsed >= HudIntervalSeconds)
             {
@@ -293,6 +348,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     internal void JumpToSite(ChaosSite site, float yawDegrees = 0f)
     {
         if (country is null || world is null) return;
+        world.ClosePackAndHotbar();
+        packWasOpen = false;
         LeaveParty();
         if (!world.IsOnValley)
         {
@@ -326,6 +383,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private void VisitParty()
     {
         JumpToSite(country!.CottageSite, country.CottageYawDegrees);
+        world!.ClosePackAndHotbar();
+        packWasOpen = false;
         world!.Armory.Handling.ClearBuffer();
         countryArms?.Dispose();
         countryArms = null;
@@ -931,6 +990,54 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     public string InspectGrain() =>
         world!.Grain.Summary(world.Convoy.InGranary);
 
+    [DebugCommand("chaos.pack", Description = "Inspects the player's real inventory pack, weight, and 10-slot hotbar.")]
+    public string InspectPack()
+    {
+        if (world is null || !world.TryGetPlayerPack(out HoldsThings? pack)) return "Player pack is not loaded.";
+        string items = string.Join(", ", pack!.Lots.Select(lot => lot.Unique is null ? $"{lot.Item.Value}x{lot.Count}" : lot.Item.Value));
+        string bar = string.Join(", ", world.OnHotbarHud().Where(s => !s.Empty).Select(s => $"{s.KeyLabel}:{s.Text}{(s.Chosen ? "*" : "")}"));
+        return $"pack=[{(items.Length == 0 ? "empty" : items)}] weight={world.Goods.TotalWeight(pack.Container)}/{ChaosGoods.PlayerCapacity} hotbar=[{bar}]";
+    }
+
+    [DebugCommand("chaos.open", Description = "Opens your pack (pack) or a nearby container (redgate-chest, range-chest, granary-bin, grain-wagon), or closes it (close).")]
+    public string OpenPackOrContainer(string target = "pack")
+    {
+        if (world is null) return "World not ready.";
+        string norm = target.Trim().ToLowerInvariant();
+        if (norm is "close" or "none")
+        {
+            world.ClosePackAndHotbar();
+            hudDirty = true;
+            PublishUi();
+            return "Closed pack.";
+        }
+        if (norm is "" or "pack")
+        {
+            if (!world.Search.IsOpen) world.TogglePack();
+            hudDirty = true;
+            PublishUi();
+            return InspectPack();
+        }
+        Refusal? refusal = world.OpenContainer(norm);
+        hudDirty = true;
+        PublishUi();
+        return refusal is null ? $"Opened {norm}." : $"Refused: {refusal.Why}";
+    }
+
+    [DebugCommand("chaos.give", Description = "Adds real items to the player's pack: chaos.give <item-id> [count].")]
+    public string GiveItem(string itemId, int count = 1)
+    {
+        if (world is null) return "World not ready.";
+        if (count <= 0) return "Count must be positive.";
+        if (!ChaosGoods.TryGet(itemId.Trim(), out Rusty.Engine.Mechanics.ItemDefinition def))
+            return $"Unknown item '{itemId}'.";
+        ulong added = world.GivePlayerItem(def, (ulong)count);
+        world.SyncArmoryWithPack();
+        hudDirty = true;
+        PublishUi();
+        return $"Added {added} {ChaosGoods.Label(def.Id)} ({def.Id.Value}).";
+    }
+
     [DebugCommand("chaos.revive", Description = "Helps any downed named townsfolk and convoy crew back onto their feet.")]
     public string ReviveTownsfolk()
     {
@@ -1103,7 +1210,15 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 if (world is not null) countryArms?.TriggerAttack(deed, world.Armory, world.Powder.SmokeScale);
                 hudDirty = true;
             },
+            OnEquipmentChanged = () =>
+            {
+                if (world is not null) countryArms?.SyncFromArmory(world.Armory);
+                hudDirty = true;
+            },
         };
+        packPage = new PackPage(world.PackWords);
+        hotbarPage = new HotbarPage();
+        packWasOpen = false;
         world.Powder.OnHit = hit => countryArms?.Ball?.Impact(hit);
         world.Powder.OnFlight = (point, way, gone) => countryArms?.Ball?.Fly(point, way, gone);
         world.Melee.OnContact = hit =>
@@ -1243,12 +1358,22 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             hudDirty = true;
 
         bool held = world!.Play.HeldBy is not null;
-        if (!held && !flying)
+        bool packOpen = party is null && world.IsPackOrHotbarOpen;
+        if (!held && !flying && !packOpen)
         {
             if (frame.JumpPressed) player.Jump();
             player.Crouch(frame.CrouchHeld);
-            if (frame.UsePressed && party is null) world.UsePointed();
-            if (party is null) HandleCountryWeaponInput(keys);
+            if (frame.UsePressed && party is null)
+            {
+                world.UsePointed();
+                if (world.IsPackOrHotbarOpen)
+                {
+                    player.ReleaseInput();
+                    packWasOpen = true;
+                    hudDirty = true;
+                }
+            }
+            if (party is null && !world.IsPackOrHotbarOpen) HandleCountryWeaponInput(keys);
         }
 
         for (uint i = 0; i < facts.AdmittedStepCount; i++) Step(frame, (float)facts.FixedDeltaSeconds);
@@ -1341,8 +1466,84 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         world.BeginPlayerAttack(deed, player.Forward, player.Eyes);
     }
 
+    private bool HandlePackAndHotbarPayloads(ReadOnlySpan<ProductInputEvent> events)
+    {
+        if (party is not null || world is null || packPage is null || hotbarPage is null) return false;
+        bool touched = false;
+        foreach (ref readonly ProductInputEvent ev in events)
+        {
+            if (ev.Kind is not (InputEventKind.DirectProductPayload or InputEventKind.MappedProductPayload)) continue;
+            if (packPage.Do(world.Search, ev, out Refusal? packRefused))
+            {
+                world.LastPackRefusal = packRefused;
+                if (packRefused is not null) notice = packRefused.Why;
+                world.SyncArmoryWithPack();
+                touched = true;
+            }
+            else if (hotbarPage.Do(world.Arranging, ev, out Refusal? barRefused))
+            {
+                world.LastPackRefusal = barRefused;
+                if (barRefused is not null) notice = barRefused.Why;
+                world.SyncArmoryWithPack();
+                touched = true;
+            }
+        }
+        return touched;
+    }
+
+    private bool HandleOpenPackOrHotbarKeys(PhysicalInputState keys)
+    {
+        if (world is null) return false;
+        if (world.Arranging.IsOpen)
+        {
+            Arranging bar = world.Arranging;
+            if (keys.Pressed(KeyboardControl.KeyI) || keys.Pressed(KeyboardControl.Tab)) { world.ClosePackAndHotbar(); return true; }
+            if (keys.Pressed(KeyboardControl.Backspace)) { bar.Back(); return true; }
+            if (keys.Pressed(KeyboardControl.ArrowLeft)) { bar.Go(-1, 0); return true; }
+            if (keys.Pressed(KeyboardControl.ArrowRight)) { bar.Go(1, 0); return true; }
+            if (keys.Pressed(KeyboardControl.ArrowUp)) { bar.Go(0, -1); return true; }
+            if (keys.Pressed(KeyboardControl.ArrowDown) || keys.Pressed(KeyboardControl.KeyX)) { bar.Go(0, 1); return true; }
+            if (keys.Pressed(KeyboardControl.Space)) { world.LastPackRefusal = bar.PickUp(); return true; }
+            if (keys.Pressed(KeyboardControl.Delete)) { world.LastPackRefusal = bar.Empty(); return true; }
+            return false;
+        }
+        if (!world.Search.IsOpen) return false;
+        Search search = world.Search;
+        if (keys.Pressed(KeyboardControl.KeyI) || keys.Pressed(KeyboardControl.Tab)) { world.ClosePackAndHotbar(); return true; }
+        if (keys.Pressed(KeyboardControl.Backspace)) { search.Back(); return true; }
+        if (keys.Pressed(KeyboardControl.ArrowLeft)) { search.Go(-1, 0); world.LastPackRefusal = null; return true; }
+        if (keys.Pressed(KeyboardControl.ArrowRight)) { search.Go(1, 0); world.LastPackRefusal = null; return true; }
+        if (keys.Pressed(KeyboardControl.ArrowUp)) { search.Go(0, -1); world.LastPackRefusal = null; return true; }
+        if (keys.Pressed(KeyboardControl.ArrowDown)) { search.Go(0, 1); world.LastPackRefusal = null; return true; }
+        if (keys.Pressed(KeyboardControl.Space)) { world.LastPackRefusal = search.PickUp(); world.SyncArmoryWithPack(); return true; }
+        if (keys.Pressed(KeyboardControl.KeyH)) { world.LastPackRefusal = search.PickUp(half: true); return true; }
+        if (keys.Pressed(KeyboardControl.Minus)) { search.More(-1); return true; }
+        if (keys.Pressed(KeyboardControl.Equal)) { search.More(1); return true; }
+        if (keys.Pressed(KeyboardControl.KeyX)) { search.Turn(); world.LastPackRefusal = null; return true; }
+        if (keys.Pressed(KeyboardControl.KeyZ)) { world.LastPackRefusal = search.Sort(); return true; }
+        if (keys.Pressed(KeyboardControl.KeyF)) { search.Another(); return true; }
+        if (keys.Pressed(KeyboardControl.KeyE)) { world.LastPackRefusal = search.Do(); world.SyncArmoryWithPack(); return true; }
+        if (keys.Pressed(KeyboardControl.KeyB)) { world.LastPackRefusal = world.Arranging.Take(); return true; }
+        return false;
+    }
+
     private void HandleCountryWeaponInput(PhysicalInputState keys)
     {
+        for (int i = 0; i < 9; i++)
+        {
+            if (keys.Pressed(KeyboardControl.Digit1 + (uint)i))
+            {
+                world!.PressHotbarSlot(i + 1);
+                countryArms?.SyncFromArmory(world.Armory);
+                hudDirty = true;
+            }
+        }
+        if (keys.Pressed(KeyboardControl.Digit0))
+        {
+            world!.PressHotbarSlot(10);
+            countryArms?.SyncFromArmory(world.Armory);
+            hudDirty = true;
+        }
         if (keys.Pressed(KeyboardControl.KeyX)) { world!.Armory.Cycle(1); countryArms?.SyncFromArmory(world.Armory); hudDirty = true; }
         if (keys.Pressed(KeyboardControl.KeyZ)) { world!.Armory.Cycle(-1); countryArms?.SyncFromArmory(world.Armory); hudDirty = true; }
         if (keys.Pressed(KeyboardControl.KeyO))
@@ -1430,12 +1631,14 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 ? $"{party.Selected}   ·   {(party.CarryingCarbine ? $"E latch / cancel   ·   {blade}" : "~ Studies for carbine")}   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   H tips   ·   ~ Studies"
                 : party.Selected == FieldItem.Carbine
                 ? $"Carbine   ·   LMB / U fire   ·   RMB / Q aim   ·   G guard   ·   {blade}   ·   K reload / cancel   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips"
-                : $"{party.Selected}   ·   Z / X cycle   ·   I inspect   ·   RMB ready   ·   R stow   ·   0 portraits   ·   E greet   ·   H tips   ·   ~ Studies";
+                : $"{party.Selected}   ·   Z / X cycle   ·   I inspect   ·   RMB ready   ·   R stow   ·   P portraits   ·   E greet   ·   H tips   ·   ~ Studies";
             if (lastHud.Header == "party" && lastHud.Notice == help && lastHud.Saving == saves.Sign) return;
-            lastHud = ("party", "", "", help, "", saves.Sign);
+            lastHud = ("party", "", "", help, "", saves.Sign, "");
             page.Publish(values, values.Object(("worlds", SampleNotice.Write(values)), ("mode", values.String("party")),
                 ("time", values.String("")), ("place", values.String("")), ("convoy", values.String("")),
-                ("notice", values.String("")), ("prompt", values.String("")), ("saving", values.String(saves.Sign)), ("controls", values.String(help))));
+                ("notice", values.String("")), ("prompt", values.String("")), ("saving", values.String(saves.Sign)),
+                ("controls", values.String(help)), ("open", values.Boolean(false)),
+                ("pack", values.Null()), ("filling", values.Null()), ("hotbar", values.Array([]))));
             return;
         }
 
@@ -1463,11 +1666,36 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
         string reloadStatus = world.Armory.ReloadStatus(world.Weapons);
         string activeNotice = string.IsNullOrEmpty(world.LastNotice) ? notice : world.LastNotice;
-        string prompt = reloadStatus.Length > 0 ? reloadStatus : world.Prompt;
-        if (prompt.Length == 0) prompt = world.Armory.ResumeHint;
-        (string, string, string, string, string, string) nextHud = (header, placeLine, convoyLine, activeNotice, prompt, saves.Sign);
-        if (nextHud == lastHud) return;
+        string prompt = world.IsPackOrHotbarOpen ? "" : (reloadStatus.Length > 0 ? reloadStatus : world.Prompt);
+        if (!world.IsPackOrHotbarOpen && prompt.Length == 0) prompt = world.Armory.ResumeHint;
+
+        HotbarHudSlot[] barSlots = world.OnHotbarHud();
+        string hotbarSig = string.Join('|', barSlots.Select(s => $"{s.KeyLabel}:{s.Text}:{s.Badge}:{s.WhyNot}:{(s.Chosen ? 1 : 0)}"));
+        (string, string, string, string, string, string, string) nextHud = (header, placeLine, convoyLine, activeNotice, prompt, saves.Sign, hotbarSig);
+        if (!world.IsPackOrHotbarOpen && nextHud == lastHud) return;
         lastHud = nextHud;
+
+        Search? openSearch = world.Search.IsOpen ? world.Search : null;
+        bool fillsOpen = world.Arranging.IsOpen;
+        string packSaid = fillsOpen ? "" : world.LastPackRefusal?.Why ?? openSearch?.Stayed ?? "";
+        string packKeys = openSearch is null ? ""
+            : "Drag to move or drop onto hotbar · Right-click or Shift-drag to split · E use/equip · B send to hotbar · Z sort · I / Tab close";
+        string barSaid = fillsOpen ? world.LastPackRefusal?.Why ?? "" : "";
+        string barKeys = fillsOpen ? "Drag or arrows to move · Space pick/place · Delete clear slot · Backspace / I done" : "";
+
+        uint[] hotbarNodes = new uint[barSlots.Length];
+        for (int i = 0; i < barSlots.Length; i++)
+        {
+            HotbarHudSlot slot = barSlots[i];
+            hotbarNodes[i] = values.Object(
+                ("place", values.Number(slot.Place)),
+                ("key", values.String(slot.KeyLabel)),
+                ("text", values.String(slot.Text)),
+                ("badge", values.String(slot.Badge)),
+                ("whyNot", values.String(slot.WhyNot)),
+                ("chosen", values.Boolean(slot.Chosen)),
+                ("empty", values.Boolean(slot.Empty)));
+        }
 
         page.Publish(values, values.Object(
             ("worlds", SampleNotice.Write(values)),
@@ -1478,6 +1706,10 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             ("notice", values.String(activeNotice)),
             ("prompt", values.String(prompt)),
             ("saving", values.String(saves.Sign)),
-            ("controls", values.String("LMB strike/shoot · RMB aim · MMB second blow · Z/X weapon · R reload · O bayonet · WASD move · E use · C crouch · F5/F9 save/load · ~ menu"))));
+            ("controls", values.String("1-0 hotbar · I / Tab pack · LMB shoot/strike · RMB aim · MMB second blow · R reload · O bayonet · E use · WASD move · F5/F9 save/load · ~ menu")),
+            ("open", values.Boolean(world.IsPackOrHotbarOpen)),
+            ("pack", packPage!.Write(values, openSearch, packSaid, packKeys)),
+            ("filling", hotbarPage!.Write(values, world.Arranging, openSearch is not null, (_, place) => ChaosInventory.KeyLabelOf(place), barSaid, barKeys)),
+            ("hotbar", values.Array(hotbarNodes))));
     }
 }

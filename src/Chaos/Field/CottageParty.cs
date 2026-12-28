@@ -305,7 +305,7 @@ internal sealed class CottageParty : IDisposable
         if (keys.Pressed(KeyboardControl.KeyI) || keys.Pressed(KeyboardControl.KeyR) || keys.Pressed(KeyboardControl.KeyX)
             || keys.Pressed(KeyboardControl.KeyZ) || aiming || player.Moving)
             portrait = -1;
-        if (!Busy && keys.Pressed(KeyboardControl.Digit0))
+        if (!Busy && keys.Pressed(KeyboardControl.KeyP))
         {
             portrait = portrait == cast.Length - 1 ? -1 : portrait + 1;
             Vector3 target = portrait < 0 ? Centre : facts[portrait].Transform.Translation + Vector3.UnitY * (cast[portrait].EyeHeight - .07f);

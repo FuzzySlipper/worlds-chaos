@@ -308,7 +308,11 @@ internal sealed class ChaosConvoy : IJourneyRules
             .Give(new GateLever(() => gate.Shut, shut => SetGate(shut, byHand: true), new(ShutGateVerb, "Shut the West Gate"), new(OpenGateVerb, "Open the West Gate"))));
 
         things.Add(ChaosMap.GranaryBinId, new Spot(ChaosMap.Valley, layout.RedgateOrigin + layout.GranaryBinBox.Centre), layout.GranaryBinBox.Shape(), bin => bin
-            .Give(new HoldsThings(contents))
+            .Give(new HoldsThings(contents)
+            {
+                Look = ChaosInventory.LookInGranary,
+                LookEmpty = ChaosInventory.LookInGranaryEmpty,
+            })
             .Give(new OneUse(new(CheckBinVerb, "Check Redgate Granary stores"), _ =>
             {
                 notify($"Redgate Granary holds {InGranary} sacks of grain.");
@@ -683,7 +687,6 @@ internal sealed class ChaosConvoy : IJourneyRules
     // Internal helpers
 
     private void AddWagon(in Spot at) => things.Add(ChaosMap.GrainWagonId, at, WagonShape, wagon => wagon
-        .Give(new HoldsThings(contents))
         .Give(new OneUse(new(TakeVerb, "Take 1 grain sack"), asking =>
         {
             ulong taken = TakeFromWagon(asking.Who, 1);
@@ -693,6 +696,11 @@ internal sealed class ChaosConvoy : IJourneyRules
         })
         {
             WhyNot = () => OnWagon == 0 ? "empty" : null,
+        })
+        .Give(new HoldsThings(contents)
+        {
+            Look = ChaosInventory.LookInWagon,
+            LookEmpty = ChaosInventory.LookInWagon,
         }));
 
     private void PutConvoy(Journey one, double along)

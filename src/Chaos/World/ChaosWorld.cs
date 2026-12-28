@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using System.Text.Json;
 using Chaos.Land;
@@ -13,16 +14,18 @@ using RustyWorlds.Actors;
 using RustyWorlds.Between;
 using RustyWorlds.Containers;
 using RustyWorlds.Handling;
+using RustyWorlds.Hotbars;
 using RustyWorlds.Places;
 using RustyWorlds.Playing;
+using RustyWorlds.Presentation;
 using RustyWorlds.Roads;
 using RustyWorlds.Time;
 using RustyWorlds.Walking;
 
 namespace Chaos.World;
 
-/// <summary>Per-actor persistent state kept in the ledger (currently the player's pack).</summary>
-internal sealed record ActorKept(string? Pack = null);
+/// <summary>Per-actor persistent state kept in the ledger (the player's pack contents and slot layout).</summary>
+internal sealed record ActorKept(string? Pack = null, string? Laid = null);
 
 /// <summary>Serializable snapshot of Chaos world state (saved as one consistent part).</summary>
 internal sealed record ChaosSave(
@@ -48,7 +51,8 @@ internal sealed record ChaosSave(
     IReadOnlyList<ChunkEditsSave>? VoxelEdits = null,
     ArmorySave? Armory = null,
     CaseState[]? LooseCases = null,
-    bool RockHasShape = false);
+    bool RockHasShape = false,
+    HotbarState? Hotbar = null);
 
 /// <summary>
 /// Owns the Chaos world simulation: single world clock, places, loaded ground pieces, residents,
@@ -68,9 +72,11 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     private static readonly StatId FullHealth = StatId.Parse("health-at-best");
     private static readonly Vector3 DoorSize = new(1.2f, 2.1f, .12f);
     private static readonly Vector3 SignSize = new(1.4f, 2.1f, .14f);
+    private static readonly Vector3 BagSize = new(.42f, .28f, .34f);
     private static readonly Shape DoorShape = new(new Extent(-DoorSize / 2, DoorSize / 2)) { Facing = -Vector3.UnitZ };
     private static readonly Shape SignShape = new(new Extent(-SignSize / 2, SignSize / 2)) { Facing = -Vector3.UnitZ };
-    private static readonly Color Oak = new(.36f, .24f, .14f, 1), SignTimber = new(.52f, .40f, .22f, 1);
+    private static readonly Shape BagShape = new(new Extent(new(-BagSize.X / 2, 0, -BagSize.Z / 2), new(BagSize.X / 2, BagSize.Y, BagSize.Z / 2)));
+    private static readonly Color Oak = new(.36f, .24f, .14f, 1), SignTimber = new(.52f, .40f, .22f, 1), ChestTrim = new(.76f, .60f, .26f, 1), SatchelLeather = new(.46f, .30f, .16f, 1);
     private static readonly JsonSerializerOptions JsonOptions = new() { IncludeFields = true };
 
     private readonly IEngineContext engine;
@@ -98,6 +104,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     private readonly Dictionary<ActorId, float> actorBreath = [];
     private const float MaxBreath = 100f;
     private const float BreathRegenPerSecond = 20f;
+    private const double PlayerBaseMaxHealth = 20.0;
+    private Gaze lastPlayerGaze = new(Vector3.UnitY, -Vector3.UnitZ);
     private bool playerGuardHeld;
     private Vector3 pendingPlayerPush;
     private readonly List<string> warned = [];
@@ -150,7 +158,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Play = new PlayTime();
 
         store.Register(EngineComponentTypes.Transform);
-        goods = new ChaosGoods(warned.Add);
+        goods = new ChaosGoods(store, warned.Add);
         Ledger = new Ledger<ActorKept, string>(this);
         if (saved is not null) Ledger.Restore(saved.People);
 
@@ -165,7 +173,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Weapons = new ChaosWeaponTable(engine);
         SoldierBlows = new ChaosSoldierBlowTable(engine);
         SoldierMoves = new ChaosSoldierMoveTable(engine);
-        Armory = new ChaosArmory(saved?.Armory);
+        Armory = new ChaosArmory(saved?.Armory, new PlayerArmoryPack(this));
         Range = new ChaosRange(Land, boxes, Ledger, Roster);
         Cargo = new LooseCargo(engine, Session, Land, saved?.LooseCases);
         Melee = new MeleeContacts(this);
@@ -173,9 +181,14 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Blows = new ChaosStrikeLog();
         Strikes = new Strikes(Ledger, Roster, Harm, Walk.Barriers, this);
 
-        Things = new Things(store, this, warned.Add) { Floor = Walk };
+        Things = new Things(store, this, warned.Add) { Floor = Walk, Makes = MakeDroppedBag };
         if (saved is not null) Things.Restore(saved.Things);
-        Contents = new Contents(Things, Ledger, Roster, goods.Containers, goods);
+        Contents = new Contents(Things, Ledger, Roster, goods.Containers, goods)
+        {
+            InARow = ChaosGoods.PackColumns,
+            AtLeast = 12,
+            JoinsWithin = 0.8f,
+        };
 
         grounds = new Grounds(Atlas, engine.WorldOrigin);
         ground = new ChaosGround(Layout, boxes, grounds, Atlas, Walk, shutDoors, OnPartLoaded, () => Things) { LoadsIn = 1 };
@@ -217,6 +230,26 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         doorways = new Doorways(closedWays, Things, usablePeople, Walk.Barriers, ChaosMap.Valley);
         Uses = new Uses(Ledger, Roster, Walk.Barriers, this, Things, usablePeople) { Play = Play };
         Pointing = new Pointing(Uses, Player);
+        Sight = new Sight(new ChaosSightRules(this), Walk);
+        Actions = new Actions(Sight, _ => { }, () => Sight.Look(lastPlayerGaze, Clock?.Now ?? startClock)) { Time = Play };
+        Search = new Search(Uses, Contents, Player, Actions.Ask);
+        UseKey = new UseKey(Uses, Pointing, Player, Actions.Ask) { Search = Search };
+        UseActions = new UseActions(Actions, Sight, Uses, UseKey, Player, Search);
+        PackPlaces = new PackPlaces(Actions, UseActions, Uses, Player);
+        _ = new PackOrder(Actions, UseActions, Contents, Search);
+        Hotbar = new Hotbar(ChaosGoods.HotbarSlots, asked => LastPackRefusal = Actions.Ask(asked), Actions.WouldRefuse, saved?.Hotbar ?? ChaosInventory.DefaultHotbar())
+        {
+            Pack = PackPlaces,
+            GoesInHand = ChaosInventory.GoesInHand,
+            DoesAtOnce = static (_, _) => true,
+        };
+        Arranging = new Arranging(new ArrangedRow("the hotbar", Hotbar))
+        {
+            Search = Search,
+            Call = ChaosInventory.CallHotbar,
+        };
+        PackWords = new ChaosPackWords(this);
+        Play.Screen("your pack", () => IsPackOrHotbarOpen, () => Behind.GoesOn);
 
         Reports = new ChaosReports(
             saved?.Reports,
@@ -401,14 +434,27 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal float PlayerGuardHeight => TryDoingOf(Player)?.Guard?.Height ?? 0f;
     internal float PlayerBreath => BreathOf(Player);
     internal double PlayerHealth => HealthOf(Player);
+    internal double PlayerMaxHealth => PlayerBaseMaxHealth;
     internal ChaosPeople People { get; }
     internal ChaosReports Reports { get; }
     internal ChaosGrainEconomy Grain { get; }
     internal ChaosConvoy Convoy { get; }
+    internal ChaosGoods Goods => goods;
     internal Things Things { get; }
     internal Contents Contents { get; }
     internal Uses Uses { get; }
     internal Pointing Pointing { get; }
+    internal Sight Sight { get; }
+    internal Actions Actions { get; }
+    internal Search Search { get; }
+    internal UseKey UseKey { get; }
+    internal UseActions UseActions { get; }
+    internal PackPlaces PackPlaces { get; }
+    internal Hotbar Hotbar { get; }
+    internal Arranging Arranging { get; }
+    internal IPackWords PackWords { get; }
+    internal bool IsPackOrHotbarOpen => Search.IsOpen || Arranging.IsOpen;
+    internal Refusal? LastPackRefusal { get; set; }
     internal Crossings Crossings { get; }
     internal ActorId Player { get; }
     internal int Days { get; private set; }
@@ -449,16 +495,171 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal Action<string>? OnAutosaveReason { get; set; }
     internal Action<string>? OnBeforeTimePass { get; set; }
     internal Action<string>? OnPlayerAttackBegan { get; set; }
+    internal Action? OnEquipmentChanged { get; set; }
 
     internal Vector3 PlayerSceneFeet => Roster.StandingOf(Player).Feet;
     internal float PlayerYawDegrees => (Roster.PresenceOf(Player) == Presence.Awake ? Roster.StandingOf(Player).Yaw : PlayerSpot.Yaw) * 180 / MathF.PI;
     internal Spot PlayerSpot => Roster.Where(Player)!.Value;
     internal string CurrentPlaceName => Atlas.Ask(ChaosMap.Called, PlayerSpot);
 
-    internal ulong PlayerGrain =>
-        Roster.TryGet(Player, out Actor? you) && Contents.PackOf(you) is HoldsThings pack
-            ? goods.Count(pack.Container, ChaosGoods.Grain)
-            : 0;
+    internal bool TryGetPlayerPack([NotNullWhen(true)] out HoldsThings? pack)
+    {
+        if (Roster.TryGet(Player, out Actor? you) && Contents.PackOf(you) is HoldsThings found)
+        {
+            pack = found;
+            return true;
+        }
+        pack = null;
+        return false;
+    }
+
+    internal ulong PlayerItemCount(ItemDefinitionId item) =>
+        TryGetPlayerPack(out HoldsThings? pack) ? goods.Count(pack!.Container, ChaosGoods.Of(item)) : 0;
+
+    internal ulong PlayerGrain => PlayerItemCount(ChaosGoods.Grain.Id);
+
+    internal string? EquipFromPack(ItemDefinitionId item)
+    {
+        if (ChaosGoods.ArmoryItemOf(item) is not string armoryItem)
+            return "You can't equip that.";
+        if (!Armory.TrySelect(armoryItem, out string? error))
+            return error ?? "You don't carry that.";
+        LastNotice = $"Equipped {ChaosGoods.Label(item)}.";
+        OnEquipmentChanged?.Invoke();
+        return null;
+    }
+
+    internal string? ApplyBandage(ActorId who, ulong many)
+    {
+        if (HealthOf(who) >= PlayerMaxHealth - 0.01)
+            return "You are already at full health.";
+        Harm.Heal(who, 6.0 * many, "bandage");
+        LastNotice = FormattableString.Invariant($"Applied bandage (health {HealthOf(who):0.#}/{PlayerMaxHealth:0.#}).");
+        return null;
+    }
+
+    internal string? EatHardtack(ActorId who, ulong many)
+    {
+        float breath = BreathOf(who);
+        double health = HealthOf(who);
+        if (breath >= MaxBreath - 0.5f && health >= PlayerMaxHealth - 0.01)
+            return "You are already rested.";
+        actorBreath[who] = MathF.Min(MaxBreath, breath + 40f * many);
+        if (health < PlayerMaxHealth) Harm.Heal(who, 2.0 * many, "hardtack");
+        LastNotice = FormattableString.Invariant($"Ate hardtack (breath {BreathOf(who):0}%, health {HealthOf(who):0.#}/{PlayerMaxHealth:0.#}).");
+        return null;
+    }
+
+    /// <summary>Ensures the active weapon is still in the player's pack; drops to bare hands if it was stashed or dropped.</summary>
+    internal bool SyncArmoryWithPack()
+    {
+        if (!Armory.EnsureSelectedCarried()) return false;
+        OnEquipmentChanged?.Invoke();
+        return true;
+    }
+
+    /// <summary>Opens the player's pack if closed, or closes any open pack/hotbar arrangement overlay.</summary>
+    internal void TogglePack()
+    {
+        if (IsPackOrHotbarOpen)
+        {
+            ClosePackAndHotbar();
+            return;
+        }
+        LastPackRefusal = Search.ShowPack();
+        if (LastPackRefusal is not null) LastNotice = LastPackRefusal.Why;
+    }
+
+    internal void ClosePackAndHotbar()
+    {
+        Arranging.Close();
+        Search.Close();
+        LastPackRefusal = null;
+    }
+
+    /// <summary>Triggers hotbar slot <paramref name="place"/> (1..10). Empty slots unequip to bare hands.</summary>
+    internal Refusal? PressHotbarSlot(int place)
+    {
+        if (place < 1 || place > Hotbar.Count) return null;
+        LastPackRefusal = null;
+        if (Hotbar.IsEmpty(place))
+        {
+            _ = Hotbar.Press(place);
+            if (Armory.Selected != "fists")
+            {
+                Armory.Select("fists");
+                OnEquipmentChanged?.Invoke();
+            }
+            LastNotice = "Bare hands.";
+            return null;
+        }
+        Refusal? direct = Hotbar.Press(place);
+        Refusal? refusal = direct ?? LastPackRefusal;
+        if (refusal is not null)
+        {
+            // If the pressed hotbar weapon is no longer in the pack, switch to fists and report clearly.
+            if (Hotbar[place] is Asked asked && asked.Do == ChaosInventory.EquipVerb.Name && Armory.Selected != "fists" && !Armory.HasCarried(Armory.Selected))
+            {
+                Armory.Select("fists");
+                OnEquipmentChanged?.Invoke();
+            }
+            LastNotice = refusal.Why;
+        }
+        return refusal;
+    }
+
+    /// <summary>Adds an item stack or unique item directly into the player's pack (for tests and debug commands).</summary>
+    internal ulong GivePlayerItem(ItemDefinition item, ulong count = 1)
+    {
+        if (count == 0 || !TryGetPlayerPack(out HoldsThings? pack)) return 0;
+        ulong before = goods.Count(pack.Container, item);
+        using (ContainerEdit edit = goods.Containers.Edit())
+        {
+            goods.Put(edit, pack.Container, item, count);
+            edit.Publish();
+        }
+        return goods.Count(pack.Container, item) - before;
+    }
+
+    /// <summary>Builds the current 10-slot HUD hotbar readout in one batched look pass.</summary>
+    internal HotbarHudSlot[] OnHotbarHud()
+    {
+        HotbarPlace[] places = Actions.AtOneLook(() => Enumerable.Range(1, Hotbar.Count).Select(Hotbar.Look).ToArray());
+        HotbarHudSlot[] result = new HotbarHudSlot[places.Length];
+        for (int i = 0; i < places.Length; i++)
+        {
+            int slot = i + 1;
+            HotbarPlace place = places[i];
+            bool empty = Hotbar.IsEmpty(slot);
+            bool activeWeapon = !empty && place.Asks is { Do: "equip", To: string itemName }
+                && ChaosGoods.TryGet(itemName, out ItemDefinition def)
+                && ChaosGoods.ArmoryItemOf(def.Id) == Armory.Selected;
+            bool chosen = activeWeapon || (empty && place.Chosen && Armory.Selected == "fists");
+            result[i] = new HotbarHudSlot(
+                slot,
+                ChaosInventory.KeyLabelOf(slot),
+                empty ? "" : ChaosInventory.ShortHotbarLabel(place.Asks, place.Lot),
+                empty ? "" : ChaosInventory.BadgeFor(this, place.Asks, place.Lot),
+                empty ? "" : place.WhyNot?.Why ?? "",
+                chosen,
+                empty);
+        }
+        return result;
+    }
+
+    /// <summary>Opens a nearby container thing by ID (ensuring sight knows it so take/put verbs are available).</summary>
+    internal Refusal? OpenContainer(string thingId)
+    {
+        if (Things.TryGet(thingId, out Usable usable))
+        {
+            Vector3 toThing = usable.Placed.At - (PlayerSceneFeet + Vector3.UnitY * 1.4f);
+            Vector3 dir = toThing.LengthSquared() > 1e-6f ? Vector3.Normalize(toThing) : -Vector3.UnitZ;
+            Sight.Look(new Gaze(PlayerSceneFeet + Vector3.UnitY * 1.4f, dir), Clock.Now);
+        }
+        Refusal? refusal = Uses.Begin(Player, thingId, ChaosInventory.SearchVerb.Name);
+        if (refusal is not null) LastNotice = refusal.Why;
+        return refusal;
+    }
 
     internal string CurrentPlaceSummary
     {
@@ -551,6 +752,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         SetOnTop(country);
         Things.ComeAll();
         Convoy.OnClockStop();
+        SyncArmoryWithPack();
     }
 
     /// <summary>Whoever would stand inside solid ground, because the land has changed since the game was saved, is put on top of it.</summary>
@@ -592,6 +794,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         People.ApplyRestoredPatrolSpots();
         Things.ComeAll();
         Convoy.OnClockStop();
+        SyncArmoryWithPack();
     }
 
     /// <summary>Synchronizes live cube stretch, WalkGrid, residents, things, and convoy immediately after a teleport/jump.</summary>
@@ -664,8 +867,24 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         if (ready) Things.ComeAll();
         Uses.Step(seconds);
         Contents.Step();
+        SyncArmoryWithPack();
+        UpdateOpenScreens();
         edges.Step();
         return true;
+    }
+
+    internal void UpdateOpenScreens()
+    {
+        if (Arranging.Update() is Refusal gone)
+        {
+            LastPackRefusal = gone;
+            LastNotice = gone.Why;
+        }
+        if (Search.Update() is Refusal closed)
+        {
+            LastPackRefusal = closed;
+            LastNotice = closed.Why;
+        }
     }
 
     internal Doing? TryDoingOf(ActorId who) =>
@@ -928,6 +1147,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     /// <summary>Updates what the player is pointing at from their current gaze.</summary>
     internal void Look(in Gaze gaze)
     {
+        lastPlayerGaze = gaze;
         if (Crossings.HoldsWorld)
         {
             Pointing.Forget();
@@ -1010,6 +1230,19 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         {
             if (thing.Stands is not Placed placed) continue;
             if (thing.Id is ChaosMap.GrainWagonId or ChaosMap.WestGateId or ChaosMap.WestGateLeverId or ChaosMap.GranaryBinId) continue;
+            if (thing.Id is ChaosMap.RedgateChestId or ChaosMap.RangeChestId)
+            {
+                Vector3 sz = placed.Shape.Boxes[0].Max - placed.Shape.Boxes[0].Min;
+                boxes.Draw(id++, new Box(placed.Bounds.Middle, sz, ChaosMap.Crate), placed.Turn);
+                boxes.Draw(id++, new Box(placed.Bounds.Middle + Vector3.UnitY * (sz.Y * 0.28f), new(sz.X + .03f, .07f, sz.Z + .03f), ChestTrim), placed.Turn);
+                continue;
+            }
+            if (thing.Id.StartsWith(ChaosGoods.BagKind, StringComparison.Ordinal))
+            {
+                Vector3 sz = placed.Shape.Boxes[0].Max - placed.Shape.Boxes[0].Min;
+                boxes.Draw(id++, new Box(placed.Bounds.Middle, sz, SatchelLeather), placed.Turn);
+                continue;
+            }
             bool isSign = thing.Id is "northbank-post" or "redgate-post";
             Vector3 size = placed.Shape.Boxes[0].Max - placed.Shape.Boxes[0].Min;
             boxes.Draw(id++, new Box(placed.Bounds.Middle, size, isSign ? SignTimber : Oak), placed.Turn);
@@ -1019,7 +1252,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     }
 
     internal ChaosSave Save() =>
-        new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.HasVoxelEdits ? Land.ExportChunkEdits() : null, Armory.Save(), Cargo.Save(), RockHasShape: true);
+        new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.HasVoxelEdits ? Land.ExportChunkEdits() : null, Armory.Save(), Cargo.Save(), RockHasShape: true, Hotbar: Hotbar.Save());
 
     internal string SaveJson() => JsonSerializer.Serialize(Save(), JsonOptions);
 
@@ -1041,6 +1274,58 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
                     .Give(new Called(side.Id, Kind: ThingKind.Place));
             });
         }
+        RegisterSupplyChests();
+    }
+
+    private void RegisterSupplyChests()
+    {
+        Things.Add(ChaosMap.RedgateChestId, new Spot(ChaosMap.Valley, Layout.RedgateOrigin + Layout.RedgateChestBox.Centre), Layout.RedgateChestBox.Shape(), chest => chest
+            .Give(new HoldsThings(Contents)
+            {
+                Look = ChaosInventory.LookInChest,
+                LookEmpty = ChaosInventory.LookInChestEmpty,
+                Fills = filling =>
+                {
+                    goods.Put(filling.Edit, filling.Container, ChaosGoods.CarbineAmmo, 24);
+                    goods.Put(filling.Edit, filling.Container, ChaosGoods.RevolverAmmo, 36);
+                    goods.Put(filling.Edit, filling.Container, ChaosGoods.FlintAmmo, 24);
+                    goods.Put(filling.Edit, filling.Container, ChaosGoods.Bandage, 4);
+                    goods.Put(filling.Edit, filling.Container, ChaosGoods.Hardtack, 4);
+                    goods.Put(filling.Edit, filling.Container, ChaosGoods.Grain, 2);
+                },
+            })
+            .Give(new Called(ChaosMap.RedgateChestId)));
+
+        Vector3 rangeChestFoot = new(Range.FiringWorld.X + 1.2f, (float)ChaosVoxelPitch.Snap(Land.StandHeightAt(Range.FiringWorld.X + 1.2f, Range.FiringWorld.Z + 2.0f), ChaosVoxelPitch.Medium), Range.FiringWorld.Z + 2.0f);
+        Box rangeChestBox = new(Vector3.UnitY * 0.36f, new(1.1f, 0.72f, 0.75f), ChaosMap.Crate);
+        Things.Add(ChaosMap.RangeChestId, new Spot(ChaosMap.Valley, rangeChestFoot + Vector3.UnitY * 0.36f), rangeChestBox.Shape(), chest => chest
+            .Give(new HoldsThings(Contents)
+            {
+                Look = ChaosInventory.LookInChest,
+                LookEmpty = ChaosInventory.LookInChestEmpty,
+                Fills = filling =>
+                {
+                    goods.Put(filling.Edit, filling.Container, ChaosGoods.CarbineAmmo, 40);
+                    goods.Put(filling.Edit, filling.Container, ChaosGoods.RevolverAmmo, 48);
+                    goods.Put(filling.Edit, filling.Container, ChaosGoods.FlintAmmo, 40);
+                    goods.Put(filling.Edit, filling.Container, ChaosGoods.Bandage, 3);
+                    goods.Put(filling.Edit, filling.Container, ChaosGoods.Hardtack, 3);
+                },
+            })
+            .Give(new Called(ChaosMap.RangeChestId)));
+    }
+
+    private Shape MakeDroppedBag(string kind, Actor thing)
+    {
+        thing.Give(new Loose())
+            .Give(new HoldsThings(Contents)
+            {
+                Look = ChaosInventory.LookInBag,
+                LookEmpty = ChaosInventory.LookInBag,
+                GoesWhenEmpty = true,
+            })
+            .Give(new Called(Sort: ChaosGoods.BagKind));
+        return BagShape;
     }
 
     private void OnPartLoaded(Part part)
@@ -1097,7 +1382,12 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
         if (origin.Name == "player")
         {
-            actor.Give(new HoldsThings(Contents, goods.Pack(actor.Entity, kept?.Pack), who));
+            HoldsThings pack = new(Contents, goods.Pack(actor.Entity, kept?.Pack, populateDefault: kept is null), who)
+            {
+                Layout = new PackLayout(ChaosGoods.PackColumns),
+            };
+            pack.Layout?.Restore(pack, kept?.Laid);
+            actor.Give(pack).Give(new PackUses(Contents, new ChaosPackUses(this)));
             actor.Add<IMind>(new PlayerStrikeObserver(this));
             return;
         }
@@ -1109,13 +1399,15 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
     public ActorKept? Read(ActorId who, Actor actor, ActorOrigin origin)
     {
-        string? pack = Contents.PackOf(actor) is HoldsThings its ? goods.Write(its.Container) : null;
-        return string.IsNullOrEmpty(pack) ? null : new ActorKept(pack);
+        if (Contents.PackOf(actor) is not HoldsThings its) return null;
+        string pack = goods.Write(its.Container);
+        string? laid = its.Layout?.Write(its);
+        return origin.Name == "player" || !string.IsNullOrEmpty(pack) || laid is not null ? new ActorKept(pack, laid) : null;
     }
 
     public void Unmake(ActorId who, Actor actor)
     {
-        if (Contents.PackOf(actor) is HoldsThings pack) goods.Containers.Retire(pack.Container);
+        if (Contents.PackOf(actor) is HoldsThings pack) goods.Gone(goods.Containers.Retire(pack.Container));
     }
 
     // IRosterRules
@@ -1185,7 +1477,23 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     // IUseRules
 
     public float Reach(ActorId who, Actor actor) => 2.4f;
-    public void Told(in Used used) { }
+    public void Arrange(in Asking asking, List<Use> uses)
+    {
+        if (asking.Of.Id == ChaosMap.GrainWagonId)
+        {
+            for (int i = 1; i < uses.Count; i++)
+                if (uses[i].Verb.Name == "take-grain") (uses[0], uses[i]) = (uses[i], uses[0]);
+        }
+    }
+    public void Told(in Used used)
+    {
+        Search.Told(used);
+        if (used.Who == Player)
+        {
+            if (SyncArmoryWithPack())
+                LastNotice = "Stowed your weapon — bare hands.";
+        }
+    }
     public void Warn(string what) => warned.Add(what);
 
     // IHarmRules

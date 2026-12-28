@@ -6,53 +6,247 @@ using RustyWorlds.Handling;
 
 namespace Chaos.World;
 
-/// <summary>Goods carried between Northbank and Redgate, backed by the Engine's inventory store.</summary>
-internal sealed class ChaosGoods(Action<string> warn) : IContentRules
+/// <summary>
+/// Real inventory items carried by the player and stored in wagons, granaries, supply chests, and dropped satchels,
+/// backed directly by Rusty Worlds' <see cref="ItemContainers"/> and the Engine's <see cref="InventoryStore"/>.
+/// Item IDs stay clean lowercase tokens (<c>[a-z0-9._@+-]</c>) so future item pictures map straight to <c>pictures/{id}.png</c>.
+/// </summary>
+internal sealed class ChaosGoods(EntityStore entities, Action<string> warn) : IContentRules
 {
     internal static readonly CapacityMetricId Weight = CapacityMetricId.Parse("weight");
-    internal static readonly ItemDefinition Grain = new(ItemDefinitionId.Parse("grain"), ItemKind.Fungible, 60, capacityCosts: [new(Weight, 1)]);
 
-    /// <summary>Starting grain load on the Northbank convoy, granary bin room, and player pack capacity.</summary>
-    internal const ulong WagonLoad = 14, GranaryRoom = 120, PlayerCapacity = 24;
+    // Unique weapons & tools (one entity each, moved as whole items between pack, chests, and dropped bags).
+    internal static readonly ItemDefinition Carbine = Unique("carbine", 4);
+    internal static readonly ItemDefinition Revolver = Unique("revolver", 2);
+    internal static readonly ItemDefinition FlintPistol = Unique("flint-pistol", 2);
+    internal static readonly ItemDefinition FlintRifle = Unique("flint-rifle", 5);
+    internal static readonly ItemDefinition Sabre = Unique("sabre", 2);
+    internal static readonly ItemDefinition Pickaxe = Unique("pickaxe", 3);
 
-    internal ItemContainers Containers { get; } = new(
-        new InventoryStore(),
-        id => id == Grain.Id ? Grain : throw new ArgumentException($"Unknown Chaos item '{id.Value}'."));
+    // Stackable ammunition (zero weight so pouches never crowd out bulk cargo like grain).
+    internal static readonly ItemDefinition CarbineAmmo = Stack("carbine-ammo", 60, 0);
+    internal static readonly ItemDefinition RevolverAmmo = Stack("revolver-ammo", 60, 0);
+    internal static readonly ItemDefinition FlintAmmo = Stack("flint-ammo", 60, 0);
 
-    internal Container Pack(EntityId owner, string? written)
+    // Stackable supplies and trade goods.
+    internal static readonly ItemDefinition Grain = Stack("grain", 60, 1);
+    internal static readonly ItemDefinition Bandage = Stack("bandage", 10, 1);
+    internal static readonly ItemDefinition Hardtack = Stack("hardtack", 10, 1);
+
+    private static readonly ItemDefinition[] AllItems =
+    [
+        Carbine, Revolver, FlintPistol, FlintRifle, Sabre, Pickaxe,
+        CarbineAmmo, RevolverAmmo, FlintAmmo,
+        Bandage, Hardtack, Grain,
+    ];
+
+    /// <summary>Starting grain load on the Northbank convoy, granary bin room, player pack capacity and grid geometry.</summary>
+    internal const ulong WagonLoad = 14, GranaryRoom = 120, PlayerCapacity = 60;
+    internal const int PackSlots = 24, PackColumns = 6, HotbarSlots = 10;
+    internal const ulong StartingCarbineAmmo = 24, StartingRevolverAmmo = 36, StartingFlintAmmo = 24;
+    internal const ulong StartingBandages = 3, StartingHardtack = 3;
+    internal const string BagKind = "field-bag";
+
+    private static readonly InventoryStackId[] PlayerSlotIds =
+        [.. Enumerable.Range(1, PackSlots).Select(i => InventoryStackId.Parse($"stack.{i}"))];
+
+    internal ItemContainers Containers { get; } = new(new InventoryStore(), Of);
+
+    internal static ItemDefinition Of(ItemDefinitionId id)
     {
-        Container pack = new Weighed(owner, PlayerCapacity);
-        Read(pack, written ?? "");
+        foreach (ItemDefinition item in AllItems)
+            if (item.Id == id) return item;
+        throw new ArgumentException($"Unknown Chaos item '{id.Value}'.", nameof(id));
+    }
+
+    internal static bool TryGet(string id, out ItemDefinition item)
+    {
+        foreach (ItemDefinition candidate in AllItems)
+        {
+            if (candidate.Id.Value.Equals(id, StringComparison.OrdinalIgnoreCase))
+            {
+                item = candidate;
+                return true;
+            }
+        }
+        item = null!;
+        return false;
+    }
+
+    internal static string Label(ItemDefinitionId id) => id.Value switch
+    {
+        "carbine" => "Redgate Carbine",
+        "revolver" => "Dispatch Revolver",
+        "flint-pistol" => "Flintlock Pistol",
+        "flint-rifle" => "Flintlock Rifle",
+        "sabre" => "Survey Sabre",
+        "pickaxe" => "Mining Pickaxe",
+        "carbine-ammo" => "Carbine Cartridges",
+        "revolver-ammo" => "Revolver Rounds",
+        "flint-ammo" => "Flintlock Charges",
+        "bandage" => "Field Bandage",
+        "hardtack" => "Hardtack Ration",
+        "grain" => "Grain Sack",
+        _ => id.Value,
+    };
+
+    internal static ulong Weighs(ItemDefinitionId id)
+    {
+        ulong sum = 0;
+        foreach (ItemCapacityCost cost in Of(id).CapacityCosts)
+            if (cost.Metric == Weight) sum += cost.Units;
+        return sum;
+    }
+
+    internal static bool IsWeapon(ItemDefinitionId id) => ArmoryItemOf(id) is not null;
+
+    internal static string? ArmoryItemOf(ItemDefinitionId id) => id.Value switch
+    {
+        "carbine" => "carbine",
+        "revolver" => "pistol",
+        "flint-pistol" => "flint-pistol",
+        "flint-rifle" => "flint-rifle",
+        "sabre" => "sword",
+        "pickaxe" => "pickaxe",
+        _ => null,
+    };
+
+    internal static ItemDefinition? WeaponForArmory(string armoryItem) => armoryItem switch
+    {
+        "carbine" => Carbine,
+        "pistol" or "revolver" => Revolver,
+        "flint-pistol" => FlintPistol,
+        "flint-rifle" => FlintRifle,
+        "sword" or "sabre" => Sabre,
+        "pickaxe" => Pickaxe,
+        _ => null,
+    };
+
+    internal static ItemDefinition? AmmoForKind(string ammoKind) => ammoKind switch
+    {
+        "carbine" => CarbineAmmo,
+        "revolver" or "pistol" => RevolverAmmo,
+        "flintlock" or "flint" => FlintAmmo,
+        _ => null,
+    };
+
+    internal Container Pack(EntityId owner, string? written, bool populateDefault = false)
+    {
+        Container pack = new Weighed(owner, PlayerCapacity) { Slots = PlayerSlotIds };
+        if (written is not null)
+        {
+            Read(pack, written);
+        }
+        else if (populateDefault)
+        {
+            // Place starting field-kit weapons in row 1 (slots 1..6 via PackLayout) and ammo + supplies in row 2 (slots 7..11).
+            Containers.Restore(pack, new ContainerContents(
+                [
+                    new InventoryStack(PlayerSlotIds[6], CarbineAmmo.Id, StartingCarbineAmmo),
+                    new InventoryStack(PlayerSlotIds[7], RevolverAmmo.Id, StartingRevolverAmmo),
+                    new InventoryStack(PlayerSlotIds[8], FlintAmmo.Id, StartingFlintAmmo),
+                    new InventoryStack(PlayerSlotIds[9], Bandage.Id, StartingBandages),
+                    new InventoryStack(PlayerSlotIds[10], Hardtack.Id, StartingHardtack),
+                ],
+                [
+                    new ItemState(entities.Create(), Carbine),
+                    new ItemState(entities.Create(), Revolver),
+                    new ItemState(entities.Create(), FlintPistol),
+                    new ItemState(entities.Create(), FlintRifle),
+                    new ItemState(entities.Create(), Sabre),
+                    new ItemState(entities.Create(), Pickaxe),
+                ]));
+        }
+        else
+        {
+            Read(pack, "");
+        }
         return pack;
+    }
+
+    internal void Put(ContainerEdit edit, Container into, ItemDefinition item, ulong count)
+    {
+        if (count == 0) return;
+        if (item.Kind == ItemKind.Fungible)
+            edit.Add(into, item.Id, count, WhenFull.MoveWhatFits);
+        else
+            for (ulong i = 0; i < count; i++)
+                edit.AddUnique(into, new ItemState(entities.Create(), item));
     }
 
     internal ulong Count(Container container, ItemDefinition item)
     {
+        ContainerContents contents = Containers.Read(container);
         ulong sum = 0;
-        foreach (InventoryStack stack in Containers.Read(container).Stacks)
+        foreach (InventoryStack stack in contents.Stacks)
             if (stack.Definition == item.Id) sum += stack.Quantity;
+        foreach (ItemState unique in contents.UniqueItems)
+            if (unique.Definition.Id == item.Id) sum++;
+        return sum;
+    }
+
+    internal ulong TotalWeight(Container container)
+    {
+        ContainerContents contents = Containers.Read(container);
+        ulong sum = 0;
+        foreach (InventoryStack stack in contents.Stacks)
+            sum += Weighs(stack.Definition) * stack.Quantity;
+        foreach (ItemState unique in contents.UniqueItems)
+            sum += Weighs(unique.Definition.Id);
         return sum;
     }
 
     Container IContentRules.Make(EntityId owner, string thing) =>
         new Weighed(owner, thing == ChaosMap.GranaryBinId ? GranaryRoom : ulong.MaxValue);
 
-    public string Write(Container container) =>
-        string.Join(';', Containers.Read(container).Stacks.Select(stack =>
-            string.Create(CultureInfo.InvariantCulture, $"{stack.Id.Value},{stack.Definition.Value},{stack.Quantity}")));
+    public string Write(Container container)
+    {
+        ContainerContents contents = Containers.Read(container);
+        return string.Join(';', contents.Stacks
+            .Select(stack => string.Create(CultureInfo.InvariantCulture, $"{stack.Id.Value},{stack.Definition.Value},{stack.Quantity}"))
+            .Concat(contents.UniqueItems.Select(item => $"*,{item.Definition.Id.Value},1")));
+    }
 
-    public void Read(Container container, string written) =>
+    public void Read(Container container, string written)
+    {
+        string[][] rows = [.. written.Split(';', StringSplitOptions.RemoveEmptyEntries).Select(row => row.Split(','))];
         Containers.Restore(container, new(
-            [.. written.Split(';', StringSplitOptions.RemoveEmptyEntries)
-                .Select(row => row.Split(','))
+            [.. rows.Where(row => row.Length >= 3 && row[0] != "*")
                 .Select(row => new InventoryStack(
                     InventoryStackId.Parse(row[0]),
                     ItemDefinitionId.Parse(row[1]),
                     ulong.Parse(row[2], CultureInfo.InvariantCulture)))],
-            []));
+            [.. rows.Where(row => row.Length >= 2 && row[0] == "*")
+                .Select(row => new ItemState(entities.Create(), Of(ItemDefinitionId.Parse(row[1]))))]));
+    }
 
-    string? IContentRules.KindOf(in Lot lot) => "sack";
+    public void Gone(IReadOnlyList<EntityId> items)
+    {
+        foreach (EntityId item in items) entities.Destroy(item);
+    }
+
+    public int Compare(in Lot one, in Lot other)
+    {
+        int order = SortGroup(one.Item).CompareTo(SortGroup(other.Item));
+        return order != 0 ? order : string.Compare(Label(one.Item), Label(other.Item), StringComparison.OrdinalIgnoreCase);
+    }
+
+    string? IContentRules.KindOf(in Lot lot) => BagKind;
     void IContentRules.Warn(string what) => warn(what);
+
+    private static int SortGroup(ItemDefinitionId id) => id.Value switch
+    {
+        "carbine" or "revolver" or "flint-pistol" or "flint-rifle" or "sabre" or "pickaxe" => 0,
+        "carbine-ammo" or "revolver-ammo" or "flint-ammo" => 1,
+        "bandage" or "hardtack" => 2,
+        _ => 3,
+    };
+
+    private static ItemDefinition Stack(string id, ulong maxStack, ulong weight) =>
+        new(ItemDefinitionId.Parse(id), ItemKind.Fungible, maxStack, capacityCosts: weight == 0 ? null : [new(Weight, weight)]);
+
+    private static ItemDefinition Unique(string id, ulong weight) =>
+        new(ItemDefinitionId.Parse(id), ItemKind.Unique, 1, capacityCosts: weight == 0 ? null : [new(Weight, weight)]);
 
     private sealed class Weighed(EntityId owner, ulong limit) : Container(owner)
     {
