@@ -2,7 +2,7 @@ name: check
 
 # Default check on every push and pull request. A commit that already passed on its branch
 # isn't re-run when main fast-forwards to it. The tests run in parts, each on a machine of its own;
-# scripts/check.sh says which test is in which.
+# scripts/check.sh says which test is in which. A commit has passed only when all of them have.
 
 on:
   push:
@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [country, convoys, rest]
+        part: [walk, long, rest]
     timeout-minutes: 15
     steps:
       - name: Look whether this commit has passed already
