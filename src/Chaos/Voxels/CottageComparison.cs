@@ -1,11 +1,16 @@
 using Chaos.Buildings;
+using RustyWorlds.Towns.Blocks;
 
 namespace Chaos.Voxels;
 
 // In the clearing the houses face north, so east is on the viewer's left.
 // The live house carries the player's latch. Neighbours are closed studies.
-internal sealed record CottageNeighbour(CottagePlan Home, int X);
-internal sealed record CottageComparison(double CentreOffset, double Approach, CottageNeighbour[] Neighbours)
+internal sealed record CottageNeighbour(CottagePlan Home, int X)
+{
+    internal int Y { get; init; }
+    internal int Z { get; init; }
+}
+internal sealed record CottageComparison(double CentreOffset, double Approach, CottageNeighbour[] Neighbours, BlockTown? Fort = null)
 {
     internal static CottageComparison Pair(CottagePlan cottage) =>
         new(6.5, 21.5, [new(cottage, 208)]);

@@ -1477,6 +1477,34 @@ public sealed class CottagePartyTests
     }
 
     [Fact]
+    public void Painted_heights_walk_from_the_outer_steps_to_the_summit_door()
+    {
+        using var host = AtCottage();
+        host.Call(engine =>
+        {
+            using var game = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
+            game.Start();
+            Assert.Contains("stairs=2", game.VisitFort());
+            var country = game.Country;
+            var fort = country.Cottage;
+            var door = game.Latch!;
+            Assert.True(fort.IsFort);
+            Assert.InRange(fort.HingeWorld.Y - fort.FloorY, .18, .19);
+            Assert.InRange(fort.HingeWorld.Z - fort.WorldZ, -2.32, -2.31);
+            var forward = new FpsInputFrame { Movement = new(0, 1) };
+            var first = game.Player.Feet;
+            for (int frame = 0; frame < 1200 && game.Player.Feet.Z < door.Approach.Z; frame++)
+                game.Step(forward, 1f / 60);
+            var end = game.Player.Feet;
+            Assert.True(Vector3.Distance(end, door.Approach) < .5f,
+                $"Stopped at {end} from {first}, target {door.Approach}");
+            Assert.True(end.Y - first.Y > 6);
+            Assert.Contains("home=mapmaker", game.PreviewHome("seeded"));
+            Assert.Empty(country.Cottage.FortBounds);
+        });
+    }
+
+    [Fact]
     public void Reedbank_extends_the_landing_only_for_a_complete_canal_frontage()
     {
         using var host = AtCottage();

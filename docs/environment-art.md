@@ -103,9 +103,10 @@ travel well and where we still need a new design.
 | Necromancer works | A slow beam, tall winding wheels, low wires and a glint of green glass | Ordered entrances and repeated green brickwork suggest municipal ownership. Test how much of the shift is visible from the street. |
 | Court of Hours | A brass sky turning over a high turquoise dome, a slotted wind tower and a low dome sheltering a light | Let the glazed geometry tighten as you approach a deep portal. Repeat one motif in the book, instrument or chart on the desk. |
 | Still Current | A close run of ink-grey roofs, stepped white walls and a square tank on short legs | Let an amber contact in a standard casing tell you the shop has power. Show what the power does in the cup, shuttle or sealed letter. |
+| Painted Heights | A stair of inhabited terraces between low, pointed batteries. Signal arms move above a red roof crest. | Keep the lower wall quiet. Turn a band of stone mosaic around the corner and take its colours inside in cloth and clay. |
 
 Keep the sun broken, shadow cool and wear local to the material across
-all six. A surveyor can carry the same river chart from a village to a
+all seven. A surveyor can carry the same river chart from a village to a
 port. Look for the change in window depth and the daylight on the desk.
 Keep the bright accents small enough that they reward walking up close.
 
@@ -296,6 +297,10 @@ Keep the light small enough to see the opposite arch through the room.
 
 ## Still Current
 
+Patch liked how the local influences read in the ordinary buildings
+and how the technology sat alongside the other factions. Keep the
+roofline and the shop openings legible before adding machinery.
+
 An ordinary commercial street in a nineteenth-century city. Take in the
 long tiled eaves, the worn elm counter and the little square service box.
 Stay for a cup of tea. The kettle rises, pours and settles back on the
@@ -338,6 +343,54 @@ signs when seen from the road. Leave the signs legible at an angle.
 | Same camera, same sun | | |
 | --- | --- | --- |
 | [![Still Current and its square water tank](art/reedbank/reedbank.webp)](art/reedbank/reedbank.webp) | [![The necromancers’ winding house on Night Shift](art/reedbank/municipal.webp)](art/reedbank/municipal.webp) | [![The moving sky above the Court of Hours](art/reedbank/court.webp)](art/reedbank/court.webp) |
+
+## Painted Heights
+
+Imagine an independent Maya city building in the nineteenth century.
+The first thing the builders give you is a view of the next landing.
+From below the gate, you can see the signal arms turn above the roofs.
+Through the arch, the street opens onto a market. Higher up, a car
+of baled cloth passes you on the incline while you climb the stairs.
+
+[![The upper court, market terraces and iron guns above the forest](art/heights/fort.webp)](art/heights/fort.webp)
+
+Take the long rows of rooms and stone mosaic from the
+[Puuc architecture of Sayil](https://lugares.inah.gob.mx/en/node/5455).
+Look at [painted stucco at Tikal](https://www.metmuseum.org/es/essays/tikal-sacred-architecture)
+when imagining how much colour a maintained wall could carry. For the
+outline of the defences, look separately at the bastions of
+[colonial Campeche](https://whc.unesco.org/en/list/895/). The four-point
+fort, its government and the way its industries grew up the slope are
+inventions for Chaos.
+
+| Above the parapet | From the market | Looking downhill |
+| --- | --- | --- |
+| [![Four projecting batteries and a recessed gate in plan](art/heights/plan.webp)](art/heights/plan.webp) | [![Both stairs seen from just inside the gate](art/heights/climb.webp)](art/heights/climb.webp) | [![A freight car above the walk back to the gate](art/heights/downhill.webp)](art/heights/downhill.webp) |
+
+**Let everyday needs shape the height.** Keep the guns low and outside
+the line of the houses. Leave room for their crews on the stone decks.
+Keep the first shops low enough to see the balconies behind them.
+Reserve the top of the silhouette for something that needs a clear
+view over the trees. Here the town sends dispatches by semaphore.
+
+**Renew the plaster.** A warm expanse of lime gives the eye somewhere
+to rest. Save the deepest shadow for the stone fret above the shutters.
+Use iron darkened by handling on the [battery](art/heights/battery.webp)
+and narrow flashes of bronze on the rain pipes. Keep the painted birds
+on the [gateway](art/heights/gate.webp) big enough to find on the way
+home. These are invented emblems. Leave the smaller marks to the weaver.
+
+| Trade | Terrace | Workroom |
+| --- | --- | --- |
+| Cacao factor. The red and blue awnings cast shade over trays of goods. | [![Cacao exchange tucked behind the gate](art/heights/cacao.webp)](art/heights/cacao.webp) | [![A tied bale and small earthenware vessels](art/heights/cacao-room.webp)](art/heights/cacao-room.webp) |
+| Cistern keeper. Let the bronze downpipes show where the roof drains. | [![Rain court with bronze pipes and deep basins](art/heights/raincourt.webp)](art/heights/raincourt.webp) | [![A measuring board and clay samples](art/heights/raincourt-room.webp)](art/heights/raincourt-room.webp) |
+| Dyer. Carry the woven diamonds out onto the balcony. | [![Three lengths of cloth in the sun](art/heights/dyeworks.webp)](art/heights/dyeworks.webp) | [![Folded samples and an indigo rug](art/heights/dyeworks-room.webp)](art/heights/dyeworks-room.webp) |
+| Signaller. Raise the mast through a pierced crest, directly above the door. | [![The signal house from the upper stair](art/heights/signal.webp)](art/heights/signal.webp) | [![Brass keys and a map on the dispatch table](art/heights/signal-room.webp)](art/heights/signal-room.webp) |
+
+Follow the [freight car](art/heights/incline.webp) up to the
+[semaphore](art/heights/semaphore.webp). Check the stair in
+[rain](art/heights/rain.webp), [watch both machines](art/heights/heights.mp4) or
+[walk through the gate](building-editor.md#climb-the-painted-heights).
 
 ## From the gate to the doorstep
 

@@ -9,7 +9,8 @@ cells. Half-cell surface relief is finer again.
 ## Compare style sets
 
 Open [Buildings → Style sets](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=styles).
-The catalogue includes three period studies, the necromancer works, the Court of Hours and Still Current. Patch
+The catalogue includes three period studies, the necromancer works,
+the Court of Hours, Still Current and the Painted Heights. Patch
 wants a town's allegiance to read from a distance while the buildings still
 belong to the same world. See [the art direction for towns](environment-art.md#reading-a-town-from-the-road).
 
@@ -65,8 +66,10 @@ The [style catalogue](../content/buildings/rules/style-sets.json) keeps
 stable IDs for sets, named blocks and members. The editor, CLI and strict
 building check read the same file. The generated Worlds block carries the
 matching set IDs in `Block.Words` and each plot names its requested design
-in `Plot.Words`. This is a frontage study. Full town layout, site ownership
-and selection of a faction's buildings in the running world remain open.
+in `Plot.Words`. The editor builds a flat frontage. The separate
+[Painted Heights study](#climb-the-painted-heights) uses the same house
+catalogue to try a terraced town. Site ownership and selection of a
+faction's buildings in the running world remain open.
 
 ## Visit the reference cottage
 
@@ -373,6 +376,68 @@ water and quarter-cell tea ware. The [atlas](../scripts/atelier/room.mjs)
 supplies the scroll, bridge scene, abacus, waybill and cloth. These are
 scenic cycles. The street does not deliver mail, transfer water or
 change the supply of goods in the economic simulation.
+
+## Climb the Painted Heights
+
+Run `chaos.fort 7` in the valley. Hold **W** from the foot of the
+approach. Go through the gate and up two flights to the signal house.
+**L** puts you at its latch. Press **E** and walk in with **W**. The
+side buildings are closed on this walk. To enter a particular workroom
+use `chaos.home` with its house ID, for example `chaos.home dyeworks`.
+Return to the normal clearing with `chaos.home seeded`.
+
+[![The gate and two stairs in the inhabited fort](art/heights/terraces.webp)](art/heights/terraces.webp)
+
+The [plan](../src/Chaos/Voxels/HeightsPlan.cs) gives Worlds nine 12 m
+blocks, one entrance and three bands of ground. The pattern is fixed.
+The seed affects the choice of houses on the flanks. Worlds places
+seven houses and supplies the ledges and the two 5 m wide flights. Each
+climbs 3 m in a run of 6 m. The bottom terrace is 4 m above the clearing
+datum. Chaos builds the outer approach down to the local ground.
+
+The [fort](../src/Chaos/Voxels/PaintedFort.cs) reads those levels,
+wall lines and stair endpoints to place the stonework and walking
+surfaces. The [side rooms and stands](../src/Chaos/Voxels/HeightsDistrict.cs)
+fill the gaps by hand. They are scenery outside the seven plots.
+The [battery](../src/Chaos/Voxels/HeightsFittings.cs) reuses one 3.125 cm
+mesh for all sixteen guns. [The incline and semaphore](art/heights/heights.mp4)
+cycle in 14 and 12 seconds. The car carries scenery, the signal sends
+no orders and the guns do not fire. This is a dense test site for
+art and traversal, outside normal town generation and simulation.
+
+For a flat comparison open **Painted Heights** in
+[Style sets](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=styles).
+Run [`chaos.row high_market`](art/heights/market.webp) to see the
+saved 36 m frontage. This has its own layout. Editing that row does
+not move the terraces. The [houses](../src/Chaos/Voxels/HeightsHouses.cs)
+and [trades](../src/Chaos/Voxels/HeightsRoom.cs) are separate choices
+in Cottage rules. The four models below include their foundation skirts.
+
+| Between cottage and gallery | Household | Width × depth × height in cells | Solid cells |
+| --- | --- | ---: | ---: |
+| [`chaos.row cacao`](art/heights/cacao-mixed.webp) | Cacao factor | 129 × 119 × 76 | 349,287 |
+| [`chaos.row raincourt`](art/heights/raincourt-mixed.webp) | Cistern keeper | 129 × 127 × 86 | 406,199 |
+| [`chaos.row dyeworks`](art/heights/dyeworks-mixed.webp) | Dyer | 129 × 127 × 122 | 476,620 |
+| [`chaos.row signal`](art/heights/signal-mixed.webp) | Signaller | 129 × 127 × 197 | 475,561 |
+
+On world seed 7 these views show the approach, the star from above, the
+east battery, the first landing and the signal arms. A fixed view leaves
+the walking study. Run `chaos.fort 7` again to start at the foot.
+
+```text
+chaos.weather fine
+chaos.sun 66 37
+chaos.fort 7
+chaos.gun false
+chaos.view -1902 35 20 -158 -14
+chaos.view -1920 79 57.5 180 -89
+chaos.view -1897.76 45.93 7.75 -169 -3
+chaos.view -1920 61.6 6.15 180 8
+chaos.view -1917 83 19 -161 4
+chaos.home seeded
+chaos.sun 0 -1
+chaos.gun true
+```
 
 ## Structural checks and cost
 

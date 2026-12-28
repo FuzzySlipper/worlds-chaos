@@ -643,7 +643,26 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return $"comparison={rules.Reference}/{id} {InspectCottage()}";
     }
 
-    [DebugCommand("chaos.row", Description = "Compare an urban house with the cottage and gallery, or visit railway_cut, night_shift or court_of_hours.")]
+    [DebugCommand("chaos.fort", Description = "Enter the Painted Heights at the foot of the gate stairs. Optional town seed.")]
+    public string VisitFort(int seed = 7)
+    {
+        var rules = CottageRules.Load(ChaosBuildingLibrary.Default.RootDirectory);
+        var town = HeightsPlan.Make(rules, seed, out string note);
+        if (town is null) return note;
+        LeaveParty();
+        country!.PreviewCottage(rules.Plan("signal"), town);
+        VisitStudy(FieldStudy.Latch);
+        var fort = country.Cottage;
+        var start = fort.FortStart - new Vector3(country.OriginX, 0, country.OriginZ);
+        player.Place(start, 180, onFloor: true);
+        player.LookBy(0, 9);
+        flyEyes = player.Eyes;
+        player.Publish(0);
+        PublishUi();
+        return $"{note} start={start} {InspectCottage()}";
+    }
+
+    [DebugCommand("chaos.row", Description = "Compare an urban house with the cottage and gallery, or visit a saved street such as high_market or reedbank.")]
     public string CompareQuayHouse(string id)
     {
         var rules = CottageRules.Load(ChaosBuildingLibrary.Default.RootDirectory);

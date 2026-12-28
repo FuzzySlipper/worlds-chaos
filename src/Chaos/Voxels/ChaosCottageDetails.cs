@@ -115,6 +115,17 @@ internal sealed partial class ChaosCottage
         // quarter-size cubes, including the lip and hollow of the ink bottle.
         var home = plan.Household;
         var desk = plan.Desk;
+        if (home.HeightsTrade)
+        {
+            if (home.Trade is "cacao factor" or "cistern keeper")
+            {
+                Turn(desk + new Vector3(16, 14, 18), Ochre, [6, 8, 9, 10, 10, 9, 8, 7, 6, 5, 5, 6], Indigo);
+                Turn(desk + new Vector3(10, 14, 18), Madder, [4, 6, 6, 6, 5, 4, 4, 4, 4, 5], Linen);
+                Turn(desk + new Vector3(3, 14, 16), Glaze, [4, 5, 6, 7, 8], Ochre);
+            }
+            else if (home.Trade == "signaller")
+                Turn(desk + new Vector3(14, 14, 10), Bottle, [4, 5, 5, 5, 4, 3, 3, 4], Brass);
+        }
         if (home.Trade == "tea merchant")
         {
             foreach(int x in (int[])[-1,5,11])
@@ -150,7 +161,7 @@ internal sealed partial class ChaosCottage
         // above the floor. Turn the sheet and curl its near edge up from the desk.
         if (home.Rug)
             Print((0, 0, 256, 144), desk + new Vector3(28, 2.045f, 24), new(-61, 0, 0), new(0, 0, -34));
-        if (home.Trade == "mapmaker")
+        if (home.Trade is "mapmaker" or "signaller")
         {
             Vector3 map = desk + new Vector3(10.6f, 14.05f, 18.6f);
             Vector3 across = new(-15.6f, 0, -1.2f);
@@ -181,7 +192,17 @@ internal sealed partial class ChaosCottage
         }
 
         // The court hangs a celestial chart and a painted folio in the same frames.
-        if (home.CanalTrade)
+        if (home.HeightsTrade)
+        {
+            if (home.Trade == "signaller")
+            {
+                Print((408, 160, 48, 80), desk + new Vector3(13.5f, 22, 10), new(4, 0, -.35f), new(0, -6.4f, .18f));
+                Print((162, 394, 68, 34), desk + new Vector3(20, 14.06f, 19), new(-8, 0, -.4f), new(.4f, 0, -4));
+            }
+            if (home.Trade == "dyer")
+                Print((236, 394, 68, 34), desk + new Vector3(20, 14.05f, 19), new(-12, 0, -1), new(.5f, 0, -10));
+        }
+        else if (home.CanalTrade)
         {
             Print((466,244,46,96),new(4+plan.DeskX,31,34.7f+plan.Rear),new(-10,0,0),new(0,-17,-.18f));
             Print((198,312,116,30),new(-41.93f,37.4f,16.5f),new(0,0,-17),new(0,-5.3f,0));

@@ -144,7 +144,7 @@ internal sealed class ShiftMesh(int width, int height, int depth, int ox, int oy
         return m;
     }
 
-    internal static ShiftMesh Wheel()
+    internal static ShiftMesh Wheel(uint rim = Copper, uint lip = Patina, uint pin = Phosphor)
     {
         var m = new ShiftMesh(53, 53, 8, 26, 26, 4, .5f);
         for (int x = -26; x <= 26; x++)
@@ -154,12 +154,12 @@ internal sealed class ShiftMesh(int width, int height, int depth, int ox, int oy
                 if (d > 26) continue;
                 if (d >= 22)
                 {
-                    m.Fill(x, y, -3, 1, 1, 6, d > 25 ? CastIron : Copper);
-                    if (d < 23) m.Dot(x, y, -4, Patina);
+                    m.Fill(x, y, -3, 1, 1, 6, d > 25 ? CastIron : rim);
+                    if (d < 23) m.Dot(x, y, -4, lip);
                 }
                 else if (Math.Min(Math.Abs(x), Math.Abs(y)) <= 1 || Math.Abs(Math.Abs(x) - Math.Abs(y)) <= 1)
                     m.Fill(x, y, -1, 1, 1, 3, Enamel);
-                if (d <= 6) m.Fill(x, y, -4, 1, 1, 8, d < 3 ? Phosphor : Copper);
+                if (d <= 6) m.Fill(x, y, -4, 1, 1, 8, d < 3 ? pin : rim);
             }
         return m;
     }
