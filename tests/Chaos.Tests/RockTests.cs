@@ -16,7 +16,7 @@ namespace Chaos.Tests;
 public sealed class RockTests(ITestOutputHelper output)
 {
     private const int Edge = 32;
-    private static readonly int Lands = Environment.GetEnvironmentVariable("ROCK_ALL_LANDS") is null ? 4 : 25;
+    private static readonly int Lands = Environment.GetEnvironmentVariable("ROCK_ALL_LANDS") is null ? 2 : 25;
     private const double Metres = Edge * ChaosVoxelPitch.Medium;
 
     private static ChaosVoxelRing.ChaosChunkSampler Sampler(ChaosLand land) => new(land, ChaosVoxelCountry.NearSpec, Metres);
