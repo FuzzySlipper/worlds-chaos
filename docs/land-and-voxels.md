@@ -29,13 +29,13 @@ Engine cube levels, and planted cube-mesh trees—not heightfields or smooth vox
 
 To span kilometres of open country while keeping playable ground at 12.5 cm
 destructible resolution, `ChaosVoxelCountry` runs three concentric
-`VoxelSurfaceMode.GreedyCubes` `SpatialSession` rings backed by
-`PreparationJobs` + deferred `ApplyResidency`:
+`VoxelSurfaceMode.GreedyCubes` `SpatialSession` rings. Each uses the
+Engine’s `VoxelStreamer` to load and evict chunks around the player.
 
 | Ring | Cube size | Chunk width (`32³`) | Radius | Coverage | Role |
 |---|---|---|---|---|---|
 | **Near** (`Ring 0`) | `0.125 m` (12.5 cm) | `4 m` | 10 chunks (`40 m`) | `80 × 80 m` | Walkable, collidable, destructible (with persistent edit deltas) |
-| **Mid** (`Ring 1`) | `0.5 m` (50 cm) | `16 m` | 11 chunks (`176 m`) | `352 × 352 m` | Non-collidable mid-distance terrain (10 m tucked skirt under Ring 0) |
+| **Mid** (`Ring 1`) | `0.5 m` (50 cm) | `16 m` | 11 chunks (`176 m`) | `352 × 352 m` | Non-collidable mid-distance terrain (8 m overlap under Ring 0) |
 | **Far** (`Ring 2`) | `2.0 m` | `64 m` | 11 chunks (`704 m`) | `1.4 × 1.4 km` | Non-collidable horizon terrain (28 m tucked skirt under Ring 1) fading into valley fog |
 
 - **Lockstep `WorldOrigin` rebasing**: all three rings rebase together on
@@ -62,6 +62,60 @@ destructible resolution, `ChaosVoxelCountry` runs three concentric
   - **`painted`** uses a matte turf material on grass, meadow and forest floor in all three rings. Two sizes of wind-bent fans grow in patches. Short grass fades by 32 m and the taller tufts by 56 m. Switching treatments changes the presentation of the ground without editing the voxels.
 
 ## Measured Vulkan Performance (1280×720, AMD Radeon RX 9070 XT)
+
+### Walking a street of 20 houses
+
+The near ring streams the detailed terrain, its building meshes and their
+collision together. Doubling its radius tests the cost of all three.
+
+These walks used the terrain at `fe816a9`, with the street jump fixed to
+move the player and the active ground together. Each run started a new
+seed 7 game on the pinned Linux CoreCLR host, with six logical processors
+reported to .NET, maximum graphics, painted trees and grass, the carbine
+visible and probe lighting off. The RX 9070 XT rendered a 1280 × 720
+Vulkan stream on a shared i7-12700K. Frame intervals include readback
+and encoding. Desktop window timing and the cost of a crowd remain open.
+
+```text
+chaos.street 125 poor_quarter rich_quarter 20
+chaos.weather fine
+chaos.sun 120 48
+```
+
+After the rings settled, the player walked down the middle of the
+street at 4.5 m/s for 20 seconds, turned for 1.5 seconds, and walked
+back for 20 seconds. The view turned about 29° to either side every
+five seconds. Each run used the character controller and 2,490 fixed
+steps. Only `NearSpec.RadiusChunks` changed between the two settings,
+from 10 to 20. The 36 m live area and 32 m inner edge of the middle
+ring stayed fixed.
+
+| Walk | Near radius | Stream FPS | p95 frame gap | Gaps over 100 ms | p95 terrain update | Peak process RAM |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| First pair | 40 m | 23.63 | 63.1 ms | 3 | 14.5 ms | 1,928 MiB |
+| First pair | 80 m | 19.93 | 80.5 ms | 12 | 20.9 ms | 2,782 MiB |
+| Quieter pair | 40 m | 27.94 | 56.8 ms | 2 | 11.8 ms | 1,775 MiB |
+| Quieter pair | 80 m | 28.32 | 53.7 ms | 8 | 14.6 ms | 2,830 MiB |
+
+Frame gaps use the publication times from `engine.renderer`, deduplicated
+by timestamp and simulation step. The p95 value is the 95th percentile
+over one walk. Terrain update covers `ChaosVoxelCountry.Step` including
+the three rings, refreshing the scene, trees and atmosphere. RAM is peak
+sampled process RSS, taken every two seconds. A separate pair overlapped
+a large test run, stretching one walk to 79 seconds, so both are excluded.
+
+The FPS difference varied between pairs under different machine loads.
+Both pairs showed more long gaps at 80 m. The typical resident count rose
+from 978 to about 3,000 near chunks. The same path brought in 1,980
+chunks at 40 m and 3,170 at 80 m. The player stayed grounded and reported
+ready collision on every sampled update.
+
+An additional 80 m walk moved the start of the middle ring to 72 m
+to preserve 8 m of overlap and expanded the simulation radius to 76 m.
+It delivered 28.86 FPS, a 51.5 ms p95 frame gap, two gaps over 100 ms,
+14.6 ms p95 terrain update and 2,901 MiB peak RAM. This single run
+changed both settings together, so it cannot identify which affected
+the long gaps. The game still defaults to 40 m of detailed ground.
 
 ### View A — Meadow & River Valley Hillside (Ashvale, ~15M solid cubes resident across 3 rings)
 
