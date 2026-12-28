@@ -137,11 +137,11 @@ internal sealed partial class ChaosCottage : IDisposable
     internal void ShowClosedDoor(long originX, long originZ) =>
         engine.Graphics.PublishSnapshot([ClosedDoorFact(originX, originZ)]);
 
-    /// <summary>Returns true if a candidate forest tree at world (wx, wz) should be skipped to preserve the cottage clearing and path sightline.</summary>
     internal bool HasStreetClearing => comparison?.Neighbours.Length > 1;
     internal double ClearingX => WorldX + (comparison?.CentreOffset ?? 0);
     internal const double StreetHalfWidth = 19, StreetFront = -20, StreetBack = 8;
 
+    /// <summary>Keep the clearing and approach free of trees when the frontage changes.</summary>
     internal bool ExcludesTree(double wx, double wz)
     {
         double dx = wx - ClearingX;
@@ -231,6 +231,13 @@ internal sealed partial class ChaosCottage : IDisposable
         ulong id = 5220;
         LightBays(Plan, 0);
         foreach (var n in comparison?.Neighbours ?? []) LightBays(n.Home, n.X);
+        if (ShopWalk is { } walk)
+            foreach (int x in walk.Lamps)
+            {
+                var pos = WorldFromLocalCube(x, 35, -51 - WalkDepth);
+                PointLightSpec spec = new(id++, pos, new(1f,.59f,.25f), .58f, 2.9f, false);
+                lights.Add((Keep(engine.Graphics.CreateLight(BuildPointLight(spec, originX, originZ))), spec));
+            }
 
         void LightBays(CottagePlan home, int offset)
         {
@@ -267,9 +274,11 @@ internal sealed partial class ChaosCottage : IDisposable
 
     private void BuildScatterExclusions()
     {
+        if (ShopWalk is { } walk)
+            AddExclusionBox(walk.Left * VoxelSize, -3, (-61-WalkDepth)*VoxelSize, walk.Right*VoxelSize, 4, -3.5f);
         void ClearFrontage(CottagePlan home, float dx)
         {
-            float front = home.DeadLabour ? -4.32f : home.Celestial ? -4.05f : -2.95f;
+            float front = home.DeadLabour || home.Canal ? -4.32f : home.Celestial ? -4.05f : -2.95f;
             AddExclusionBox(dx - 3.7f, -3, front, dx + 3.65f + home.East * VoxelSize, 10, 2.84f + home.Rear * VoxelSize);
         }
         // Main cottage + porch + chimney + woodpile footprint.
@@ -332,6 +341,7 @@ internal sealed partial class ChaosCottage : IDisposable
     private static uint[] BuildHouse(CubeCanvas c)
     {
         var plan = c.Plan;
+        if (plan.Canal) return BuildCanalShop(c);
         if (plan.Celestial) return BuildCourtHouse(c);
         if (plan.DeadLabour) return BuildMunicipalWorks(c);
         if (plan.IsUrban) return BuildQuayHouse(c);
@@ -393,8 +403,10 @@ internal sealed partial class ChaosCottage : IDisposable
 
         // 10. Living wilderness yard: winding flagstones, roofed stone well, fenced kitchen garden, firewood shelter, barrel, bench & climbing ivy!
         BuildFlagstonePath(c);
-        if (Plan.IsUrban) StreetSteps = ExtendSteps(c);
+        bool sharedWalk = Plan.Canal && comparison?.Neighbours is { Length: > 0 } row && row.All(n => n.Home.Canal);
         foreach (var next in comparison?.Neighbours ?? []) Neighbour(next.Home, next.X);
+        if (sharedWalk) ShopWalk = PaveStreet(c, comparison!.Neighbours);
+        if (Plan.IsUrban) StreetSteps = ExtendSteps(c);
         if (!Plan.Form.IsStudy)
         {
             BuildWishingWell(c, WellX, WellZ);
@@ -420,6 +432,7 @@ internal sealed partial class ChaosCottage : IDisposable
                 uint slot = leaf[x + DoorWidth * (y + DoorHeight*z)];
                 if (slot != 0) other.Set(x-11, y+3, z-40, slot);
             }
+            if (sharedWalk) return;
             BuildFlagstonePath(other);
             if (neighbour.IsUrban) ExtendSteps(other);
             if (neighbour.Ivy) BuildClimbingIvy(other, dx);

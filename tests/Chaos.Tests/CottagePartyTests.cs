@@ -1477,6 +1477,32 @@ public sealed class CottagePartyTests
     }
 
     [Fact]
+    public void Reedbank_extends_the_landing_only_for_a_complete_canal_frontage()
+    {
+        using var host = AtCottage();
+        host.Call(engine =>
+        {
+            using var game = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
+            game.Start();
+            Assert.Contains("houses=4", game.CompareQuayHouse("reedbank"));
+            var shop = game.Country.Cottage;
+            var walk = Assert.IsType<Chaos.Voxels.ChaosCottage.CanalWalk>(shop.ShopWalk);
+            Assert.True(walk.Left < -200 && walk.Right > 160);
+            Assert.Equal(2, walk.Lamps.Length);
+            Assert.Equal((-3, -98), shop.StreetTread(0));
+            game.GoTo("latch");
+            var latch = game.Latch!;
+            Assert.Equal(24 + shop.StreetSteps, latch.ObstacleCount);
+            var boxes = new CharacterObstacle[latch.ObstacleCount];
+            latch.Place(boxes);
+            Assert.DoesNotContain(default(CharacterObstacle), boxes);
+            Assert.Contains("houses=3", game.CompareQuayHouse("post"));
+            Assert.Null(game.Country.Cottage.ShopWalk);
+            Assert.Equal((-3, -66), game.Country.Cottage.StreetTread(0));
+        });
+    }
+
+    [Fact]
     public void Night_shift_shares_one_latch_and_drops_the_crew_on_return_to_the_cottage()
     {
         using var host = AtCottage();

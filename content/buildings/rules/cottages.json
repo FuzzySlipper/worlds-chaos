@@ -1,6 +1,10 @@
 {
   "reference": "mapmaker",
   "households": {
+    "weaver": { "trade": "weaver", "means": "comfortable", "textiles": "none" },
+    "postmaster": { "trade": "postmaster", "means": "modest", "textiles": "none" },
+    "waterkeeper": { "trade": "waterkeeper", "means": "modest", "textiles": "none" },
+    "teamerchant": { "trade": "tea merchant", "means": "comfortable", "textiles": "none" },
     "astronomer": { "trade": "mapmaker", "means": "prosperous", "textiles": "rug", "mosaic": true },
     "poet": { "trade": "binder", "means": "comfortable", "textiles": "both", "mosaic": true },
     "lampmaker": { "trade": "potter", "means": "prosperous", "textiles": "rug", "mosaic": true },
@@ -12,6 +16,10 @@
     "clerk": { "trade": "binder", "means": "comfortable", "textiles": "rug" }
   },
   "homes": {
+    "silk": { "name": "Indigo weaving room", "urban": "silk", "eastBays": 2, "rearBays": 2, "turret": false, "dormer": false, "porch": false, "shutters": false, "flowerBox": false, "upkeep": "kept", "household": "weaver" },
+    "post": { "name": "Letter house", "urban": "post", "eastBays": 0, "rearBays": 3, "turret": false, "dormer": false, "porch": false, "shutters": false, "flowerBox": false, "upkeep": "kept", "household": "postmaster" },
+    "cistern": { "name": "Water office", "urban": "cistern", "eastBays": 0, "rearBays": 1, "turret": false, "dormer": false, "porch": false, "shutters": false, "flowerBox": false, "upkeep": "kept", "household": "waterkeeper" },
+    "teahouse": { "name": "Willow tea house", "urban": "teahouse", "eastBays": 1, "rearBays": 1, "turret": false, "dormer": false, "porch": false, "shutters": false, "flowerBox": false, "upkeep": "lived-in", "household": "teamerchant" },
     "mapmaker": { "name": "Mapmaker’s cottage", "eastBays": 0, "rearBays": 0, "turret": true, "dormer": true, "porch": true, "shutters": true, "flowerBox": true, "upkeep": "lived-in", "household": "surveyor" },
     "stillroom": { "name": "Herbalist’s stillroom", "eastBays": 0, "rearBays": 1, "turret": false, "dormer": true, "porch": false, "shutters": true, "flowerBox": true, "upkeep": "overgrown", "household": "herbalist" },
     "bindery": { "name": "Riverside bindery", "eastBays": 2, "rearBays": 1, "turret": true, "dormer": false, "porch": true, "shutters": true, "flowerBox": false, "upkeep": "kept", "household": "archivist" },

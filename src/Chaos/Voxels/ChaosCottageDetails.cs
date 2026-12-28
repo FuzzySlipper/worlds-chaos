@@ -115,6 +115,15 @@ internal sealed partial class ChaosCottage
         // quarter-size cubes, including the lip and hollow of the ink bottle.
         var home = plan.Household;
         var desk = plan.Desk;
+        if (home.Trade == "tea merchant")
+        {
+            foreach(int x in (int[])[-1,5,11])
+                Turn(desk+new Vector3(x,15,10),Linen,[4,4,5,5,6,6,7,7],Indigo);
+            Turn(desk+new Vector3(7,15,14),Glaze,[5,7,8,9,9,8,7,6,6,7,5,2],Ochre);
+        }
+        if (home.Trade == "waterkeeper")
+            foreach(int x in (int[])[0,6])
+                Turn(desk+new Vector3(x,14,17),Glaze,[5,6,6,6,6,6,5,3,3,3,3,4],Brass);
         if (home.Trade is "mapmaker" or "binder")
             Turn(desk + new Vector3(12.8f, 14, 9.3f), Bottle, [3, 4, 4, 4, 4, 3, 2, 3], Brass);
         if (home.Trade is "potter" or "herbalist")
@@ -172,11 +181,25 @@ internal sealed partial class ChaosCottage
         }
 
         // The court hangs a celestial chart and a painted folio in the same frames.
-        if (home.Means != "modest")
-            Print(home.Mosaic ? (312, 366, 128, 64) : (0, 160, 144, 80),
-                new(-41.95f, 39.4f, 16.5f), new(0, 0, -17), new(0, -9.8f, 0));
-        Print(home.Mosaic ? (444, 366, 64, 60) : (56, 248, 64, 80),
-            new(1 + plan.DeskX, 29, 34.93f + plan.Rear), new(-6, 0, 0), new(0, -7.5f, -.5f));
+        if (home.CanalTrade)
+        {
+            Print((466,244,46,96),new(4+plan.DeskX,31,34.7f+plan.Rear),new(-10,0,0),new(0,-17,-.18f));
+            Print((198,312,116,30),new(-41.93f,37.4f,16.5f),new(0,0,-17),new(0,-5.3f,0));
+            if(home.Trade == "postmaster")
+                Print((130,298,64,40),desk+new Vector3(6,15.04f,15),new(-11,0,0),new(0,0,-6));
+            if(home.Trade is "postmaster" or "waterkeeper")
+                Print((162,394,68,34),desk+new Vector3(11,14.04f,13),new(-9,0,-.5f),new(.3f,0,-5));
+            if(home.Trade == "weaver")
+                Print((236,394,68,34),desk+new Vector3(20,14.04f,17),new(-12,0,-1),new(.6f,0,-8));
+        }
+        else
+        {
+            if (home.Means != "modest")
+                Print(home.Mosaic ? (312, 366, 128, 64) : (0, 160, 144, 80),
+                    new(-41.95f, 39.4f, 16.5f), new(0, 0, -17), new(0, -9.8f, 0));
+            Print(home.Mosaic ? (444, 366, 64, 60) : (56, 248, 64, 80),
+                new(1 + plan.DeskX, 29, 34.93f + plan.Rear), new(-6, 0, 0), new(0, -7.5f, -.5f));
+        }
         Print((56, 336, 96, 88), new(-39, 35, 22.6f), new(.4f, 0, -9.5f), new(-.25f, -8, 0));
         Print((320, 248, 52, 52), new(-40.5f, 30, 4), new(0, 0, -5), new(1, -5, 0));
 

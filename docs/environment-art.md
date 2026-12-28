@@ -102,9 +102,10 @@ travel well and where we still need a new design.
 | European rural | A relaxed, uneven edge of clay roofs, garden gaps and a single tower | Let a path bend past a low wall to a sheltered door. Warm the oak and limewash with a hearth, a bench in the window and cloth pieced together over years. |
 | Necromancer works | A slow beam, tall winding wheels, low wires and a glint of green glass | Ordered entrances and repeated green brickwork suggest municipal ownership. Test how much of the shift is visible from the street. |
 | Court of Hours | A brass sky turning over a high turquoise dome, a slotted wind tower and a low dome sheltering a light | Let the glazed geometry tighten as you approach a deep portal. Repeat one motif in the book, instrument or chart on the desk. |
+| Still Current | A close run of ink-grey roofs, stepped white walls and a square tank on short legs | Let an amber contact in a standard casing tell you the shop has power. Show what the power does in the cup, shuttle or sealed letter. |
 
 Keep the sun broken, shadow cool and wear local to the material across
-all five. A surveyor can carry the same river chart from a village to a
+all six. A surveyor can carry the same river chart from a village to a
 port. Look for the change in window depth and the daylight on the desk.
 Keep the bright accents small enough that they reward walking up close.
 
@@ -245,6 +246,10 @@ white we lost the little charge moving inside.
 
 ## Court of Hours
 
+Patch chose this as the direction for the learned, aristocratic school
+of magic. Its scholars have time to perfect an instrument and wealth
+enough to carry the pattern on its face across a whole vault.
+
 These wizards put their finest work where a traveller can see it against
 the sky. Keep the great dome and turning brass rings rare. The shaded
 benches of the lodge, the coloured window heads and the modest brick
@@ -288,6 +293,51 @@ Keep the light small enough to see the opposite arch through the room.
 [Watch the three roof studies](art/court/hours.mp4), check
 [the same frontage in rain](art/court/rain.webp) or
 [repeat the walk](building-editor.md#visit-the-court-of-hours).
+
+## Still Current
+
+An ordinary commercial street in a nineteenth-century city. Take in the
+long tiled eaves, the worn elm counter and the little square service box.
+Stay for a cup of tea. The kettle rises, pours and settles back on the
+warming plate without anyone touching it.
+
+[![Four shops sharing a raised walk on Reedbank Street](art/reedbank/day.webp)](art/reedbank/day.webp)
+
+For this study, take the rhythm of shops alongside the water from
+[Liantang](https://english.shanghai.gov.cn/en-HeritageZones/20250109/763bee369a004b05b15da9e4e1dc13b6.html).
+Look at the [lower Yangtze waterfront towns](https://whc.unesco.org/en/tentativelists/5328/)
+for the dark roof tile against pale walls. Borrow the steps and deep
+caps of [Huizhou’s horse-head walls](https://www.frommers.com/destinations/tunxi/in-depth/)
+to divide the pitches above the shops. This is an invented district.
+Use one shallow sweep at a free end and let the other roofs end against
+the masonry. Save colour for indigo cloth, a tea tin or a seal on a parcel.
+
+**Magic comes with the premises.** The necromancers let you trace the
+force from a working body up a rod to the beam. In the Court of Hours a
+scholar might spend a lifetime setting brass rings in motion. Here the
+same enamel case serves a whole row of trades. A repairer can open the
+cover and check the ceramic contacts. The brightest point is the size of
+a switch. Leave a sliver of daylight under a moving pot or between two
+measures of rising water to show the impossible part.
+
+| Trade | From the walk | At work | Behind the shop |
+| --- | --- | --- | --- |
+| **布 · Cloth**. A high strip of glazing lights the weaving room. Two sets of threads trade places and the batten beats the last course tight. | [![Low weaving room with a raised light above the ridge](art/reedbank/silk.webp)](art/reedbank/silk.webp) | [![The moving shuttle above an indigo border](art/reedbank/loom.webp)](art/reedbank/loom.webp) | [![Cloth samples and folded bolts at the weaver’s table](art/reedbank/silk-room.webp)](art/reedbank/silk-room.webp) |
+| **信 · Letter**. Follow the little red seal between the letter house terminals. Give the carrier time to dock. | [![The narrow letter house between stepped end walls](art/reedbank/post.webp)](art/reedbank/post.webp) | [![A sealed letter on a pair of bars above the awning](art/reedbank/carrier.webp)](art/reedbank/carrier.webp) | [![An abacus, stamped waybill and parcel](art/reedbank/post-room.webp)](art/reedbank/post-room.webp) |
+| **水 · Water**. The covered tank is the landmark. Keep the lift open so one can see the measures leave the trough and pass through the rain roof. | [![Bolted tank on the low water office](art/reedbank/cistern.webp)](art/reedbank/cistern.webp) | [![Measures of water rising through the open lift](art/reedbank/lift.webp)](art/reedbank/lift.webp) | [![Sample bottles and a small meter](art/reedbank/cistern-room.webp)](art/reedbank/cistern-room.webp) |
+| **茶 · Tea**. The reed shades hang at different heights above the common room. Two small bowls and a steaming-hot pot are the busiest part of the counter. | [![Tea house and a timber balcony in shade](art/reedbank/teahouse.webp)](art/reedbank/teahouse.webp) | [![The kettle tips over a blue-rimmed bowl](art/reedbank/pour.webp)](art/reedbank/pour.webp) | [![A tray and a set of cups behind the shop](art/reedbank/teahouse-room.webp)](art/reedbank/teahouse-room.webp) |
+
+Check [the street in rain](art/reedbank/rain.webp) and
+[the view along the counters](art/reedbank/walk.webp). Let the line of
+the drain carry from one trade to the next. The lamps belong between
+signs when seen from the road. Leave the signs legible at an angle.
+
+[Watch all four mechanisms](art/reedbank/current.mp4) or
+[visit the row in game](building-editor.md#visit-reedbank-street).
+
+| Same camera, same sun | | |
+| --- | --- | --- |
+| [![Still Current and its square water tank](art/reedbank/reedbank.webp)](art/reedbank/reedbank.webp) | [![The necromancers’ winding house on Night Shift](art/reedbank/municipal.webp)](art/reedbank/municipal.webp) | [![The moving sky above the Court of Hours](art/reedbank/court.webp)](art/reedbank/court.webp) |
 
 ## From the gate to the doorstep
 

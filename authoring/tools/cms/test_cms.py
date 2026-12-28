@@ -135,6 +135,19 @@ class ChaosBuildingsApiTests(unittest.TestCase):
         view = self.get_json("/api/styles/view?piece=home/astrolabe")
         self.assertEqual(high, max(b["max"][1] for b in view["boxes"]))
 
+    def test_reedbank_links_shops_to_their_trade_and_shows_the_turned_teapot(self) -> None:
+        styles = self.get_json("/api/styles")
+        family = styles["rules"]["sets"]["still_current"]
+        self.assertEqual(len(styles["layouts"]["reedbank"]), 4)
+        self.assertEqual(family["interiors"],
+                         [styles["inventory"]["buildings"][key]["interior"] for key in family["buildings"]])
+        view = "/api/styles/view?piece="
+        tea = self.get_json(view + "home/teahouse")
+        self.assertTrue(any(b.get("rotation") for b in tea["boxes"]))
+        post = self.get_json(view + "household/postmaster")
+        self.assertTrue(post["fittings"]["uv"])
+        self.assertTrue(post["fittings"]["boxes"])
+
     def test_style_draft_shared_membership_block_fit_and_stale_saves(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             store = Handler.store
