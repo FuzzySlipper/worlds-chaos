@@ -34,7 +34,7 @@ internal sealed record YardSpot(string Name, string Use, string Who, float X, fl
 internal sealed record YardSize(float Width, float Depth);
 internal sealed record BlockDrawing(string Name, string[] Sets, string[] Sides, int[] Turns,
     string[] Ground, TownLot[] Plots, YardItem[] Props, YardSpot[] Spots, bool Square = false,
-    int Minimum = 0, int? Maximum = null)
+    int Minimum = 0, int? Maximum = null, string Zone = "")
 {
     internal Block Make(string id, int side)
     {
@@ -82,7 +82,30 @@ internal sealed record BlockDrawing(string Name, string[] Sets, string[] Sides, 
     }
 }
 
-internal sealed partial record TownCatalogue(int Side, Dictionary<string, BlockDrawing> Blocks, string[]? Joins = null)
+// A short hand-drawn plan specifies where the centre gives way to gardens.
+// Only the role of each cell is fixed. Worlds still chooses the streets.
+internal sealed record MarketQuarter(string Name, string[] Rows)
+{
+    internal Cell? Square()
+    {
+        if (Rows is not { Length: > 0 } || Rows.Any(string.IsNullOrEmpty)) return null;
+        int width = Rows[0].Length;
+        if (Rows.Any(r => r.Length != width || r.All(c => c == '.') || r.Any(c => c != '.' && Zone(c) == "")) ||
+            Rows.All(r => r[0] == '.') || Rows.All(r => r[^1] == '.') || Rows.Sum(r => r.Count(c => c == 'M')) != 1)
+            return null;
+        int z = Array.FindIndex(Rows, line => line.Contains('M'));
+        int x = Rows[z].IndexOf('M');
+        return Rows.Take(z).Any(line => line[x] == '.') ? null : new Cell(x, z);
+    }
+
+    internal static string Zone(char mark) => mark switch
+    {
+        'M' => "market", '+' => "centre", 'o' => "edge", _ => ""
+    };
+}
+
+internal sealed partial record TownCatalogue(int Side, Dictionary<string, BlockDrawing> Blocks, string[]? Joins = null,
+    Dictionary<string, MarketQuarter>? Quarters = null)
 {
     internal static readonly Dictionary<string, YardSize> Sizes = new()
     {
@@ -106,6 +129,11 @@ internal sealed partial record TownCatalogue(int Side, Dictionary<string, BlockD
             return;
         }
         if (Blocks == null || Blocks.Count == 0) { Error("town.blocks", "Keep at least one drawing."); return; }
+        foreach (var (key, q) in Quarters ?? [])
+        {
+            if (q?.Square() == null)
+                Error("town.quarters." + key, "Draw equal rows with one M for the market, + for its streets, o for outskirts and . for gaps. Keep the north approach continuous and trim empty margins.");
+        }
         foreach (var pair in Joins ?? [])
         {
             var ends = pair?.Split('/');
@@ -121,6 +149,8 @@ internal sealed partial record TownCatalogue(int Side, Dictionary<string, BlockD
             { Error(loc, "Supply a name, sets, sides, turns, ground, plots, props and spots."); continue; }
             if (b.Sets.Length == 0 || b.Sets.Any(k => string.IsNullOrEmpty(k) || !styles.Sets.ContainsKey(k)))
                 Error(loc + ".sets", "Choose an existing style for the block.");
+            if (b.Zone is not ("" or "market" or "centre" or "edge"))
+                Error(loc + ".zone", "Choose the market square, a centre street, outskirts or an ordinary block.");
             if (b.Sides.Length != 4 || b.Sides.Any(k => !Edges.Contains(k)))
                 Error(loc + ".sides", "Give the north, east, south and west edges a known type.");
             if (b.Turns.Length == 0 || b.Turns.Any(t => t < 0 || t >= 8))

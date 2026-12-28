@@ -117,7 +117,7 @@ internal sealed partial class ChaosCottage
         var desk = plan.Desk;
         if (home.PorteTrade)
         {
-            if (home.Trade == "importer")
+            if (home.Trade is "importer" or "coffee seller")
             {
                 Turn(desk + new Vector3(11, 16, 14), Brass, [9, 10, 11, 12, 12, 11, 10, 7, 5, 4, 7, 8, 9, 8, 7, 5, 4, 3, 3, 3, 4], Walnut);
                 foreach (int x in (int[])[4, 16])

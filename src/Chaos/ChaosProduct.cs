@@ -492,6 +492,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         page.Button("Ice road", "chaos.porte winter");
         page.Button("Return to the seeded cottage", "chaos.home seeded");
         page.Under("Town blocks");
+        page.Button("Market · Wharf Street", "chaos.market 7 winter_porte wharf false");
+        page.Button("Market · Elbow", "chaos.market 19 winter_porte elbow false");
+        page.Button("Market · High Steps", "chaos.market 30 winter_porte steps true");
         page.Button("Winter Porte · seed 7", "chaos.town 7");
         page.Button("Winter Porte · seed 19", "chaos.town 19");
         page.Button("Terraces · seed 30", "chaos.town.plan 30 winter_porte 3 true auto 0");
@@ -783,6 +786,13 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
     [DebugCommand("chaos.town.plan", Description = "Walk a Studio plan. Seed, set, rows (2 or 3), tiers, centre block (or auto) and turn (0 to 7).")]
     public string VisitBlocks(int seed = 7, string set = "winter_porte", int rows = 3, bool tiers = false, string pin = "", int turn = 0)
+        => OpenBlocks(seed, set, rows, tiers, pin, turn, null);
+
+    [DebugCommand("chaos.market", Description = "Walk a market quarter. Seed, style set, outline and terraces.")]
+    public string VisitMarket(int seed, string set, string outline, bool tiers)
+        => OpenBlocks(seed, set, 3, tiers, "", 0, outline);
+
+    private string OpenBlocks(int seed, string set, int rows, bool tiers, string pin, int turn, string? quarter)
     {
         var lib = ChaosBuildingLibrary.Default;
         string dir = lib.RootDirectory;
@@ -791,15 +801,18 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         var inv = StyleInventory.Collect(lib, homes);
         var errors = styles.Check(inv, lib.Palettes);
         if (errors.Count > 0) return $"{errors[0].Where} · {errors[0].Message}";
-        var plan = TownSketch.Make(styles, inv, set, seed, rows, tiers, out string problem, pin == "auto" ? null : pin, turn);
+        var plan = TownSketch.Make(styles, inv, set, seed, rows, tiers, out string problem, pin == "auto" ? null : pin, turn, quarter);
         if (plan == null) return problem;
         var shore = PorteLanding.Find(country!.Land, false);
         var where = shore == null ? country.CottageSite : country.CottageSite with { X = shore.X, Z = shore.Z, Elevation = shore.Floor };
         LeaveParty();
         if (country.Cottage.Harbour != null || shore == null)
             country.PreviewCottage(homes.Pick(country.Land.Seed));
-        var origin = new Vector3((float)where.X - plan.Side * 1.5f, (float)where.Elevation,
-            (float)where.Z + (shore == null ? 70 : -6));
+        // Keep the model quay low by straddling the beach. The old
+        // rectangular comparisons keep their original viewpoints.
+        float offset = shore == null ? 70 : quarter == null ? -6 : -.55f * plan.Rows * plan.Side;
+        var origin = new Vector3((float)where.X - plan.Side * plan.Columns / 2f, (float)where.Elevation,
+            (float)where.Z + offset);
         var study = new TownWalk(engine, country, plan, lib, homes, styles, origin);
         var start = study.Entry;
         JumpToSite(where with { X = start.X, Z = start.Z, Elevation = start.Y }, 180);

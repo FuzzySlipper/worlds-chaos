@@ -7,7 +7,7 @@ namespace Chaos.Voxels;
 internal sealed partial class TownWalk
 {
     // The editor and the walk share each item's occupied rectangle.
-    private void YardProp(string kind, Vector3 at, int facing)
+    private void YardProp(string kind, Vector3 at, int facing, bool market)
     {
         var size = TownCatalogue.Sizes[kind];
         if (kind == "tree" && country.StreetOak((int)(at.X * 3 + at.Z)) is { } oak)
@@ -18,7 +18,9 @@ internal sealed partial class TownWalk
             return;
         }
         int w = (int)(size.Width * 16), d = (int)(size.Depth * 16);
-        string key = "prop/" + kind;
+        bool pavilion = market && kind == "well";
+        bool bolts = market && kind == "stall" && facing < 2;
+        string key = pavilion ? "prop/pavilion" : bolts ? "prop/bolts" : "prop/" + kind;
         if (!looks.ContainsKey(key))
         {
             var m = new ShiftMesh(w, 88, d, w / 2, 0, d / 2, 1);
@@ -40,6 +42,9 @@ internal sealed partial class TownWalk
                     }
                     m.Fill(-16, 7, -6, 32, 2, 11, Planks);
                     m.Fill(-16, 11, 4, 32, 4, 2, Timber);
+                    break;
+                case "well" when pavilion:
+                    MarketFountain(m);
                     break;
                 case "well":
                     for(int x=-23;x<=23;x++)
@@ -73,10 +78,16 @@ internal sealed partial class TownWalk
                         for (int z = -14; z <= 12; z += 26) m.Fill(x, 0, z, 2, 39, 2, TimberDark);
                     for (int x = -24; x < 24; x++)
                     {
-                        uint cloth = (x + 24) / 6 % 2 == 0 ? ChaosRoomSlot.Madder : ChaosRoomSlot.Linen;
+                        uint cloth = (x + 24) / 6 % 2 == 0
+                            ? bolts ? ChaosRoomSlot.Indigo : ChaosRoomSlot.Madder : ChaosRoomSlot.Linen;
                         for (int z = -16; z < 16; z++) m.Fill(x, 42 - Math.Abs(z) / 3, z, 1, 2, 1, cloth);
                         m.Fill(x, 33, -16, 1, 5, 1, cloth);
-                        if (x % 3 == 0) m.Fill(x, 13, -11, 2, 3, 5, x < 0 ? Pumpkin : ShutterGreen);
+                        if (bolts && x % 8 == 0)
+                        {
+                            m.Fill(x, 13, -13, 7, 3, 7, x < 0 ? ChaosRoomSlot.Ochre : ChaosRoomSlot.Madder);
+                            m.Fill(x + 1, 16, -12, 6, 2, 6, x == 0 ? ChaosRoomSlot.Linen : ChaosRoomSlot.Green);
+                        }
+                        else if (!bolts && x % 3 == 0) m.Fill(x, 13, -11, 2, 3, 5, x < 0 ? Pumpkin : ShutterGreen);
                     }
                     break;
                 case "cart":
@@ -106,6 +117,48 @@ internal sealed partial class TownWalk
         var half = new Vector3(size.Width, 0, size.Depth) * .5f;
         Place(key, at - Vector3.Transform(half, Rotation(facing)), facing);
         if (facing % 2 == 1) half = new(half.Z, 0, half.X);
-        Solid(at - half, at + half + Vector3.UnitY * (kind is "bench" or "fence" ? 1 : 3));
+        Solid(at - half, at + half + Vector3.UnitY * (pavilion ? 5.125f : kind is "bench" or "fence" ? 1 : 3));
+    }
+
+    // Same three-metre public water point as the village well. Here the
+    // crown of the roof is high enough to see over the market stalls.
+    private static void MarketFountain(ShiftMesh m)
+    {
+        for (int x = -23; x <= 23; x++)
+        for (int z = -23; z <= 23; z++)
+        {
+            int a = Math.Abs(x), b = Math.Abs(z);
+            int r = Math.Max(Math.Max(a, b), (a + b) * 7 / 10);
+            if (r > 23) continue;
+            m.Fill(x, 0, z, 1, 3, 1, SlateFlag);
+            if (r <= 19)
+            {
+                m.Fill(x, 3, z, 1, 10, 1, r == 19 ? WharfStone : StoveTile);
+                m.Dot(x, 13, z, r >= 16 ? Salt : SeaGlass);
+                if (r >= 16) m.Fill(x, 14, z, 1, 2, 1, Salt);
+            }
+            int h = 47 + (23 - r) * (23 - r) / 36;
+            bool rib = a == 0 || b == 0 || a == b;
+            m.Fill(x, h, z, 1, rib ? 5 : 3, 1, rib ? CopperSeam : BottleTin);
+            if (r >= 20) m.Fill(x, 42, z, 1, 5, 1, r == 23 ? Pile : OxbloodBoard);
+            if (r == 23) m.Dot(x, 44, z, Locket);
+        }
+        foreach (int x in (int[])[-14, 14])
+        foreach (int z in (int[])[-14, 14])
+        {
+            m.Fill(x - 3, 0, z - 3, 7, 16, 7, WharfStone);
+            m.Fill(x - 3, 14, z - 3, 7, 4, 7, Salt);
+            m.Fill(x - 2, 18, z - 2, 5, 26, 5, OxbloodBoard);
+            m.Fill(x - 3, 37, z - 3, 7, 3, 7, Lace);
+            m.Fill(x - 4, 40, z - 4, 9, 8, 9, Pile);
+        }
+        m.Fill(-4, 14, -4, 9, 13, 9, StoveTile);
+        m.Fill(-8, 21, -1, 17, 2, 3, Locket);
+        m.Fill(-1, 21, -8, 3, 2, 17, Locket);
+        m.Fill(-5, 26, -5, 11, 2, 11, Salt);
+        m.Fill(-4, 57, -4, 9, 10, 9, Pile);
+        m.Fill(-3, 67, -3, 7, 6, 7, LanternPane);
+        m.Fill(-5, 73, -5, 11, 2, 11, BottleTin);
+        m.Fill(-1, 75, -1, 3, 7, 3, Locket);
     }
 }

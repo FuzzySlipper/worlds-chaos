@@ -5,21 +5,46 @@ namespace Chaos.Buildings;
 
 // Studio, the command line and the walk consume the same choice of block,
 // turning and house. The preview's origin is the north-west corner.
-internal sealed record TownSketch(string Set, int Seed, int Rows, bool Tiers, int Side, BlockTown Town, TownCatalogue Catalogue)
+internal sealed record TownSketch(string Set, int Seed, int Columns, int Rows, bool Tiers, int Side, BlockTown Town,
+    TownCatalogue Catalogue, string? Quarter, int EntryColumn)
 {
+    // Fit the four approaches while their neighbours are still free.
+    // A row-by-row search can spend its whole budget turning the gardens
+    // before it discovers that the last street cannot reach the square.
+    private sealed class MarketDraws(string name, Cell market) : TownDraws(name)
+    {
+        public override IEnumerable<Cell> Order(TownShape shape) => base.Order(shape)
+            .OrderBy(c => Math.Abs(c.Column - market.Column) + Math.Abs(c.Row - market.Row));
+    }
+
     internal static int Facing(float yaw) => ((int)MathF.Round(yaw / (MathF.PI / 2)) + 4) % 4;
 
     internal static TownSketch? Make(BuildingStyles styles, StyleInventory inv, string set, int seed, int rows, bool tiers,
-        out string problem, string? pin = null, int turn = 0)
+        out string problem, string? pin = null, int turn = 0, string? quarter = null)
     {
         problem = "";
         var cat = styles.Town;
-        if (cat == null || !styles.Sets.ContainsKey(set) || rows is not (2 or 3))
+        if (cat == null || !styles.Sets.ContainsKey(set) || quarter == null && rows is not (2 or 3))
         {
             problem = "Choose a known set and a preview of two or three rows.";
             return null;
         }
-        var ids = cat.Blocks.Where(b => b.Value.Sets.Contains(set)).Select(b => b.Key).ToArray();
+        var outline = quarter == null ? null : cat.Quarters?.GetValueOrDefault(quarter);
+        var square = outline?.Square();
+        if (quarter != null && square == null) { problem = $"No valid market plan named '{quarter}'."; return null; }
+        if (outline != null && !string.IsNullOrEmpty(pin))
+        {
+            problem = "Use a rectangular preview to pin a block. Market plans choose by zone.";
+            return null;
+        }
+        int columns = outline?.Rows[0].Length ?? 3;
+        int entrance = square?.Column ?? 1;
+        rows = outline?.Rows.Length ?? rows;
+        // Keep the original draws stable. The old garden and civic blocks
+        // can also stand on the edge of a market quarter.
+        var ids = cat.Blocks.Where(b => b.Value.Sets.Contains(set) && (outline == null
+            ? b.Value.Zone is "" or "edge" || b.Key == pin
+            : b.Value.Zone != "")).Select(b => b.Key).ToArray();
         if (ids.Length == 0) { problem = "This set has no town blocks. Assign a drawing to it first."; return null; }
         try
         {
@@ -45,11 +70,33 @@ internal sealed record TownSketch(string Set, int Seed, int Rows, bool Tiers, in
                         Doors=[new("front",new(b.Door,0,p.Depth/2+.5f))]
                     };
                 }).ToArray());
-            List<CellGround> cells=[];
-            for(int z=0;z<rows;z++)
-            for(int x=0;x<3;x++)cells.Add(new(new(x,z), tiers?z*1.5f:0));
+            List<CellGround> cells = [];
+            for (int z = 0; z < rows; z++)
+            for (int x = 0; x < columns; x++)
+                if (outline == null || outline.Rows[z][x] != '.')
+                    cells.Add(new(new(x, z), tiers ? z * 1.5f : 0));
 
+            string draw = $"chaos-{set}-{seed}";
+            TownDraws draws = square is { } hub ? new MarketDraws(draw, hub) : new TownDraws(draw);
             List<TownRule> rules = [new WaysOut(1, 6)];
+            if (outline != null && square is { } market)
+            {
+                // Mirroring an orchard eight ways cannot change how its
+                // streets join. Draw one orientation per distinct edge
+                // arrangement at each site, before searching the network.
+                var options = library.Turned.GroupBy(b => (b.Block.Name, b[BlockSide.North], b[BlockSide.East],
+                    b[BlockSide.South], b[BlockSide.West])).ToArray();
+                var candidates = cells.ToDictionary(g => g.Cell, g => options
+                    .Select(group => group.MinBy(b => draws.Of(g.Cell, b))!).ToHashSet());
+                rules.Add(new Where("Market frontage, centre streets and outer gardens", set, (_, cell, block) =>
+                {
+                    char mark = outline.Rows[cell.Row][cell.Column];
+                    if (!candidates[cell].Contains(block) || cat.Blocks[block.Block.Name].Zone != MarketQuarter.Zone(mark)) return false;
+                    // The first walk follows the north approach into the square.
+                    return cell.Column != entrance || cell.Row > market.Row ||
+                        block[BlockSide.North] == "street" && (cell.Row == market.Row || block[BlockSide.South] == "street");
+                }));
+            }
             foreach (string id in ids)
             {
                 var b = cat.Blocks[id];
@@ -58,17 +105,17 @@ internal sealed record TownSketch(string Set, int Seed, int Rows, bool Tiers, in
             }
             var wish = new TownWish("Chaos block study", library, cells)
             {
-                Draws = new TownDraws($"chaos-{set}-{seed}"),
+                Draws = draws,
                 Arrivals = [BlockSide.North],
                 Rules = rules,
                 Fixed = fixedBlocks,
-                Middle = new(1.5f * cat.Side, 0, rows * cat.Side / 2f),
+                Middle = new(columns * cat.Side / 2f, 0, rows * cat.Side / 2f),
                 Houses = at => pools[(at.Block.Block.Name, at.Plot.Name)],
                 Apart = cat.Side * 1.1f,
                 Tries = 15000
             };
             if (TownMaker.TryMake(wish, out var town, out var why))
-                return new(set, seed, rows, tiers, cat.Side, town, cat);
+                return new(set, seed, columns, rows, tiers, cat.Side, town, cat, quarter, entrance);
             problem = why.Says;
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException)
@@ -83,7 +130,7 @@ internal sealed record TownSketch(string Set, int Seed, int Rows, bool Tiers, in
         static object Point(Vector3 v) => new { v.X, v.Y, z = v.Z };
         return new
         {
-            Set, Seed, Rows, Columns=3, Tiers, Side,
+            Set, Seed, Rows, Columns, Tiers, Side, Quarter,
             cells=Town.Shape.Cells.Select(g=>
             {
                 var block = Town[g.Cell];

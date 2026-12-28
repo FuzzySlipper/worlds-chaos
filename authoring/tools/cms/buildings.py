@@ -272,7 +272,7 @@ class BuildingStore:
             args = ["styles", str(self.buildings_dir), "--rules", str(path), "--strict"]
             if town is not None:
                 args[0] = "town"
-                for field in ("set", "rows", "seed", "pin", "turn"):
+                for field in ("set", "rows", "seed", "pin", "turn", "quarter"):
                     if field in town and town[field] != "":
                         args.extend(["--" + field, str(town[field])])
                 if town.get("tiers"):

@@ -64,7 +64,7 @@ static void PrintUsage()
 {
     Console.Error.WriteLine("usage:");
     Console.Error.WriteLine("  BuildingCheck styles <content/buildings> [--rules file] [--strict]");
-    Console.Error.WriteLine("  BuildingCheck town <content/buildings> [--rules file] [--set id] [--seed n] [--rows 2|3] [--tiers] [--pin block --turn 0..7] [--strict]");
+    Console.Error.WriteLine("  BuildingCheck town <content/buildings> [--rules file] [--set id] [--seed n] [--rows 2|3 | --quarter id] [--tiers] [--pin block --turn 0..7] [--strict]");
     Console.Error.WriteLine("  BuildingCheck style-view <content/buildings> <piece> [--palette p] [--lod near|mid|far]");
     Console.Error.WriteLine("  BuildingCheck cottage <content/buildings> [--id home | --seed n --plot n | --all] [--rules file] [--boxes] [--lod near|mid|far] [--model] [--strict]");
     Console.Error.WriteLine("  BuildingCheck check <content/buildings> [<id> <candidate.json>] [--strict]");
@@ -403,7 +403,7 @@ static int Styles(string dir, string[] rest, JsonSerializerOptions json, bool to
     {
         int Number(string flag,int fallback)=>Flag(rest,flag) is string s?int.Parse(s):fallback;
         sketch=TownSketch.Make(styles,inventory,Flag(rest,"--set")??"winter_porte",Number("--seed",7),
-            Number("--rows",3),HasFlag(rest,"--tiers"),out string why,Flag(rest,"--pin"),Number("--turn",0));
+            Number("--rows",3),HasFlag(rest,"--tiers"),out string why,Flag(rest,"--pin"),Number("--turn",0),Flag(rest,"--quarter"));
         if(sketch==null)problems.Add(new("error","town.preview",why));
     }
     bool ok = problems.Count == 0;

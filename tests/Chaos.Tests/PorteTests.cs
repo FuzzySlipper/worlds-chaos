@@ -23,7 +23,7 @@ public sealed class PorteTests
     }
 
     [Fact]
-    public void Porte_catalogue_keeps_the_four_households_in_their_own_buildings()
+    public void Porte_keeps_the_original_quay_and_adds_the_shop_households_to_the_style_set()
     {
         var styles = BuildingStyles.Read(Path.Combine(Root, BuildingStyles.FileName));
         var row = CottageComparison.Frontage(styles, Rules, "winter_quay", out var active);
@@ -31,10 +31,13 @@ public sealed class PorteTests
         Assert.NotNull(active);
         Assert.Null(row.Harbour);
         var homes = row.Neighbours.Append(new CottageNeighbour(active, 0)).OrderByDescending(n => n.X).ToArray();
-        Assert.Equal(styles.Sets["winter_porte"].Buildings, homes.Select(n => "home/" + n.Home.Id));
-        Assert.Equal(styles.Sets["winter_porte"].Interiors, homes.Select(n => "household/" + n.Home.Form.Household));
-        Assert.All(homes, n => Assert.True(n.Home.Porte && n.Home.Household.PorteTrade && n.Home.Form.IsStudy));
-        Assert.All(homes, n => Assert.Empty(ChaosCottage.Prove(n.Home).Problems));
+        Assert.Equal(["baths", "packet", "customs", "yali"], homes.Select(n => n.Home.Id));
+        var shops = new[] { "mercer", "chandler", "coffee" }.Select(Rules.Plan);
+        var all = homes.Select(n => n.Home).Concat(shops).ToArray();
+        Assert.Equal(styles.Sets["winter_porte"].Buildings, all.Select(h => "home/" + h.Id));
+        Assert.Equal(styles.Sets["winter_porte"].Interiors, all.Select(h => "household/" + h.Form.Household));
+        Assert.All(all, h => Assert.True(h.Porte && h.Household.PorteTrade && h.Form.IsStudy));
+        Assert.All(all, h => Assert.Empty(ChaosCottage.Prove(h).Problems));
     }
 
     [Theory]

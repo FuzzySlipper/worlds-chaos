@@ -55,7 +55,7 @@ export function TownEditor({
   save,
   reload,
 }: Props) {
-  const lib = rules.town ?? { side: 28, blocks: {} };
+  const lib: TownLibrary = rules.town ?? { side: 28, blocks: {} };
   const s = lib.side;
   const [mode, setMode] = useState<Mode>('draw');
   const [key, setKey] = useState(Object.keys(lib.blocks)[0] ?? '');
@@ -72,8 +72,10 @@ export function TownEditor({
   const drag = useRef<Drag>();
   const [past, setPast] = useState<TownLibrary[]>([]),
     [future, setFuture] = useState<TownLibrary[]>([]);
-  const [seed, setSeed] = useState(7),
-    [rows, setRows] = useState(3);
+  const [seed, setSeed] = useState(7);
+  const [area, setArea] = useState(Object.keys(lib.quarters ?? {})[0] ?? '3');
+  const quarter = lib.quarters?.[area];
+  const rows = quarter ? quarter.rows.length : Number(area);
   const [tiers, setTiers] = useState(false),
     [pin, setPin] = useState(false);
   const [style, setStyle] = useState(b?.sets[0] ?? Object.keys(rules.sets)[0]);
@@ -287,7 +289,10 @@ export function TownEditor({
     try {
       const next = await api<Check>('/api/styles/' + (preview ? 'town' : 'check'), {
         method: 'POST',
-        body: JSON.stringify({ rules, set: style, seed: draw, rows, tiers, pin: pin ? id : '', turn: orientation }),
+        body: JSON.stringify({
+          rules, set: style, seed: draw, tiers,
+          ...(quarter ? { quarter: area } : { rows, pin: pin ? id : '', turn: orientation }),
+        }),
       });
       setIssues(next.problems);
       if (next.ok)
@@ -309,19 +314,9 @@ export function TownEditor({
     setMessage('');
     setIssues([]);
   };
-  const command =
-    'chaos.town.plan ' +
-    seed +
-    ' ' +
-    style +
-    ' ' +
-    rows +
-    ' ' +
-    tiers +
-    ' ' +
-    (pin ? id : 'auto') +
-    ' ' +
-    (pin ? orientation : 0);
+  const command = quarter
+    ? ['chaos.market', seed, style, area, tiers].join(' ')
+    : ['chaos.town.plan', seed, style, rows, tiers, pin ? id : 'auto', pin ? orientation : 0].join(' ');
   return (
     <div class="ss-layout tb-wrap">
       <aside class="ss-nav tb-nav">
@@ -367,7 +362,7 @@ export function TownEditor({
               <span>
                 <strong>{v.name}</strong>
                 <small>
-                  {shapeOf(v)} · {v.plots.length} plots
+                  {shapeOf(v)} · {v.plots.length} plots{v.zone ? ' · ' + v.zone : ''}
                 </small>
               </span>
             </button>
@@ -524,7 +519,7 @@ export function TownEditor({
             ) : (
               <div class="tb-board">
                 <div class="tb-bar">
-                  <h2>{plan ? rules.sets[plan.set].name : 'Town preview'}</h2>
+                  <h2>{plan ? quarter?.name ?? rules.sets[plan.set].name : 'Town preview'}</h2>
                   {plan && (
                     <small>
                       {plan.houses.length} houses · {plan.steps.length} stairs · {plan.entrances} exits
@@ -583,36 +578,34 @@ export function TownEditor({
                       ))}
                     </select>
                   </label>
-                  <small>{blocks.filter(([, v]) => v.sets.includes(style)).length} matching drawings</small>
-                  <div class="tb-pair">
-                    <label>
-                      Seed
-                      <input
-                        type="number"
-                        class="cb-input"
-                        value={seed}
-                        step="1"
-                        onChange={(e) => {
-                          setSeed(Math.trunc(Number(e.currentTarget.value)));
-                          clearPlan();
-                        }}
-                      />
-                    </label>
-                    <label>
-                      Area
-                      <select
-                        class="cb-select"
-                        value={rows}
-                        onChange={(e) => {
-                          setRows(Number(e.currentTarget.value));
-                          clearPlan();
-                        }}
-                      >
-                        <option value={2}>3 × 2</option>
-                        <option value={3}>3 × 3</option>
-                      </select>
-                    </label>
-                  </div>
+                  <small>
+                    {blocks.filter(([, v]) => v.sets.includes(style) && (quarter ? v.zone : !v.zone || v.zone === 'edge')).length}
+                    {' '}matching drawings
+                  </small>
+                  <label>
+                    Layout
+                    <select
+                      class="cb-select"
+                      value={area}
+                      onChange={(e) => {
+                        setArea(e.currentTarget.value);
+                        clearPlan();
+                      }}
+                    >
+                      {Object.entries(lib.quarters ?? {}).map(([k, q]) => (
+                        <option value={k}>Market · {q.name}</option>
+                      ))}
+                      <option value="3">Ordinary · 3 × 3</option>
+                      <option value="2">Ordinary · 3 × 2</option>
+                    </select>
+                  </label>
+                  <label>
+                    Seed
+                    <input type="number" class="cb-input" value={seed} step="1" onChange={(e) => {
+                      setSeed(Math.trunc(Number(e.currentTarget.value)));
+                      clearPlan();
+                    }} />
+                  </label>
                   <label class="ss-check">
                     <input
                       type="checkbox"
@@ -624,7 +617,7 @@ export function TownEditor({
                     />
                     Rise 1.5 m per row
                   </label>
-                  <label class="ss-check">
+                  {!quarter && <label class="ss-check">
                     <input
                       type="checkbox"
                       checked={pin}
@@ -634,7 +627,7 @@ export function TownEditor({
                       }}
                     />
                     Pin {b?.name} in cell 5
-                  </label>
+                  </label>}
                   <div class="tb-row">
                     <button class="cb-btn primary" onClick={() => check(true)}>
                       Lay out town
@@ -654,9 +647,9 @@ export function TownEditor({
                       <small>{dirty ? 'Save the draft before visiting in game.' : 'Visit this layout in game'}</small>
                       <code class="tb-command">{command}</code>
                       <h4>Selected blocks</h4>
-                      {plan.cells.map((c, i) => (
+                      {plan.cells.map((c) => (
                         <button class="cb-btn tb-cell" onClick={() => select(c.id, c.turn)}>
-                          {i + 1} · {lib.blocks[c.id].name} · {c.turn >= 4 ? '↕' : ''}
+                          {1 + c.x + c.z * plan.columns} · {lib.blocks[c.id].name} · {c.turn >= 4 ? '↕' : ''}
                           {(c.turn % 4) * 90}°
                         </button>
                       ))}
@@ -664,7 +657,7 @@ export function TownEditor({
                         <summary>House list</summary>
                         {plan.houses.map((h) => (
                           <small>
-                            {h.z * 3 + h.x + 1} · {h.plot} · {report.inventory.buildings[h.id]?.name}
+                            {h.z * plan.columns + h.x + 1} · {h.plot} · {report.inventory.buildings[h.id]?.name}
                           </small>
                         ))}
                       </details>

@@ -113,7 +113,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
     private readonly ChaosWeather weather;
     private readonly ChaosAtmosphere atmosphere;
     private ChaosCottage cottage;
-    private (Vector3 Min, Vector3 Max)? townOutline;
+    private (Vector3 Min, Vector3 Max)[] townPlots = [];
     private readonly ChaosBuildingShowcase buildingShowcase;
     private readonly ChaosSite coastSite;
     private readonly float coastYawDegrees;
@@ -354,18 +354,25 @@ internal sealed class ChaosVoxelCountry : IDisposable
     {
         if (!includeTrees || trees is not null || disposed) return;
         trees = new ChaosCubeTrees(engine, near.Session, land, palette, camera, viewerX, viewerZ, treeMode,
-            (x, z) => cottage.ExcludesTree(x, z) || townOutline is { } a &&
-                x >= a.Min.X && x <= a.Max.X && z >= a.Min.Z && z <= a.Max.Z);
+            (x, z) => cottage.ExcludesTree(x, z) || InTown(x, z));
+    }
+
+    private bool InTown(double x, double z)
+    {
+        foreach (var a in townPlots)
+            if (x >= a.Min.X && x <= a.Max.X && z >= a.Min.Z && z <= a.Max.Z) return true;
+        return false;
     }
 
     internal Appearance? StreetOak(int kind) => trees?.StreetOak(kind);
 
     internal void ClearForTown(TownWalk? study)
     {
-        var prior = townOutline;
-        townOutline = study == null ? null : (study.Base - new Vector3(2, 40, 2), study.Base + study.Extent + new Vector3(2, 40, 2));
-        if (prior is { } old) trees?.RefreshTown(old.Min, old.Max);
-        if (townOutline is { } next) trees?.RefreshTown(next.Min, next.Max);
+        // Leave trees and grass in the unbuilt parts of the outline.
+        var prior = townPlots;
+        townPlots = study == null ? [] : study.ClearingStrips();
+        foreach (var strip in prior) trees?.RefreshTown(strip.Min, strip.Max);
+        foreach (var strip in townPlots) trees?.RefreshTown(strip.Min, strip.Max);
         RefreshGrassExclusions(originX, originZ);
     }
 
@@ -902,10 +909,10 @@ internal sealed class ChaosVoxelCountry : IDisposable
     private void RefreshGrassExclusions(long x, long z)
     {
         var exclusions = cottage.LocalScatterExclusions(x, z);
-        if (townOutline is { } a)
+        if (townPlots.Length != 0)
         {
             var origin = new Vector3(x, 0, z);
-            exclusions = [.. exclusions, new VoxelSceneScatterExclusion(a.Min - origin, a.Max - origin)];
+            exclusions = [.. exclusions, .. townPlots.Select(a => new VoxelSceneScatterExclusion(a.Min - origin, a.Max - origin))];
         }
         engine.VoxelScenePresentation.SetScatterExclusions(new(near.Presentation, exclusions));
         engine.VoxelScenePresentation.SetScatterExclusions(new(mid.Presentation, exclusions));

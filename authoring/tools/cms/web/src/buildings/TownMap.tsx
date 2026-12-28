@@ -3,7 +3,10 @@ import { choices, facing, grounds, spun, surface, type Pick } from './townTools'
 
 const sepia = '#493930',
   cream = '#ffebc1';
-const roofs: Record<string, string> = { baths: '#496071', packet: '#42685d', customs: '#bd774d', yali: '#964537' };
+const roofs: Record<string, string> = {
+  baths: '#496071', packet: '#42685d', customs: '#bd774d', yali: '#964537',
+  mercer: '#ad6b38', chandler: '#365262', coffee: '#813d37',
+};
 function shapePath(b: Drawing, s: number) {
   const paths: Record<string, string> = {};
   for (let z = 0; z < s; z++)
@@ -109,7 +112,7 @@ function ObjectGlyph({ kind, w, d, small }: { kind: string; w: number; d: number
 function Roof({ w, d, kind, door }: { w: number; d: number; kind: string; door: number }) {
   const h = d / 2,
     l = w / 2,
-    k = Math.min(l * 0.64, h * 0.74);
+    k = kind === 'mercer' || kind === 'chandler' || kind === 'coffee' ? 0 : Math.min(l * 0.64, h * 0.74);
   return (
     <g>
       <rect x={-l + 0.23} y={-h + 0.4} width={w} height={d} fill="#392d295c" />
@@ -219,6 +222,7 @@ export function BlockMap({ b, s, t, rules, report, pick, grid, labels, small, ho
                 : spot.use;
           const short = label
             .replace('Merchant’s waterside house', 'Merchant')
+            .replace('Mercer’s shop', 'Mercer')
             .replace('Imperial customs house', 'Customs');
           return (
             <g data-layer={layer} data-index={i} transform={'translate(' + a.x + ' ' + a.z + ')'}>
@@ -272,9 +276,9 @@ export function BlockMap({ b, s, t, rules, report, pick, grid, labels, small, ho
               </g>
               {labels && layer === 'plots' && (
                 <g pointer-events="none">
-                  <rect x="-3.66" y="-.79" width="7.32" height="1.58" rx=".28" fill="#232530e8" />
+                  <rect x="-3.04" y="-.79" width="6.08" height="1.58" rx=".28" fill="#232530e8" />
                   <text text-anchor="middle" y=".29" font-size=".82" font-weight="600" fill={cream}>
-                    {short.length > 15 ? short.slice(0, 13) + '…' : short}
+                    {short.length > 12 ? short.slice(0, 10) + '…' : short}
                   </text>
                 </g>
               )}
@@ -320,7 +324,7 @@ export function TownMap({
           <rect class="tb-glow" width={s} height={s} stroke-width=".42" fill="transparent" />
           <rect x=".36" y=".36" width={plan.tiers ? 10.6 : 3.1} height="2.9" rx=".35" fill="#1e222ce6" />
           <text x="1.11" y="2.45" font-size="1.88" fill={cream}>
-            {1 + c.x + c.z * 3}
+            {1 + c.x + c.z * plan.columns}
             {plan.tiers ? ' · +' + c.y + ' m' : ''}
           </text>
         </g>

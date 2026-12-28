@@ -148,7 +148,7 @@ class ChaosBuildingsApiTests(unittest.TestCase):
         self.assertTrue(post["fittings"]["uv"])
         self.assertTrue(post["fittings"]["boxes"])
 
-    def test_winter_porte_includes_the_watchtower_and_four_furnished_trades(self) -> None:
+    def test_winter_porte_includes_the_watchtower_and_furnished_trades(self) -> None:
         styles = self.get_json("/api/styles")
         family = styles["rules"]["sets"]["winter_porte"]
         self.assertEqual(len(styles["layouts"]["winter_quay"]), 4)
@@ -174,6 +174,27 @@ class ChaosBuildingsApiTests(unittest.TestCase):
         guide = self.get_json(view + "household/guide")
         self.assertTrue(guide["fittings"]["uv"])
         self.assertEqual(guide["widthMetres"], self.get_json(view + "home/council")["widthMetres"])
+
+    def test_market_preview_obeys_the_draft_zones_and_leaves_gaps(self) -> None:
+        rules = self.get_json("/api/styles")["rules"]
+        request = dict(rules=rules, set="winter_porte", seed=30, quarter="steps", tiers=True)
+        status, result = self.post_json("/api/styles/town", request)
+        self.assertEqual(status, 200)
+        self.assertTrue(result["ok"], result["problems"])
+        plan = result["preview"]
+        self.assertEqual(plan["quarter"], "steps")
+        self.assertEqual((plan["columns"], plan["rows"]), (4, 4))
+        self.assertEqual(len(plan["cells"]), 9)
+        self.assertTrue(plan["steps"])
+        mask = rules["town"]["quarters"]["steps"]["rows"]
+        for cell in plan["cells"]:
+            mark = mask[cell["z"]][cell["x"]]
+            zone = rules["town"]["blocks"][cell["id"]]["zone"]
+            self.assertEqual(zone, {"M": "market", "+": "centre", "o": "edge"}[mark])
+        rules["town"]["quarters"]["steps"]["rows"][0] = "...."
+        _, result = self.post_json("/api/styles/town", request)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["problems"][0]["where"], "town.quarters.steps")
 
     def test_town_current_draft_preview_mirroring_and_save(self) -> None:
         with tempfile.TemporaryDirectory() as d:

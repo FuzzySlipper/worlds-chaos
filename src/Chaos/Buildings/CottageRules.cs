@@ -10,7 +10,7 @@ internal sealed record CottageHousehold(string Trade, string Means, string Texti
     public bool CanalTrade => Trade is "weaver" or "postmaster" or "waterkeeper" or "tea merchant";
     public bool HeightsTrade => Trade is "cacao factor" or "cistern keeper" or "dyer" or "signaller";
     public bool CaravanTrade => Trade is "silk merchant" or "route keeper" or "wheelwright" or "miller";
-    public bool PorteTrade => Trade is "bath keeper" or "purser" or "customs inspector" or "importer";
+    public bool PorteTrade => Trade is "bath keeper" or "purser" or "customs inspector" or "importer" or "mercer" or "chandler" or "coffee seller";
 }
 
 internal sealed record CottageForm(string Name, int EastBays, int RearBays, bool Turret,
@@ -42,7 +42,8 @@ internal sealed record CottagePlan(string Id, CottageForm Form, CottageHousehold
     public bool Canal => Form.Urban is "silk" or "post" or "cistern" or "teahouse";
     public bool Heights => Form.Urban is "cacao" or "raincourt" or "dyeworks" or "signal";
     public bool Caravan => Form.Urban is "silkyard" or "council" or "wheelwright" or "sailmill";
-    public bool Porte => Form.Urban is "baths" or "packet" or "customs" or "yali";
+    public bool Shop => Form.Urban is "mercer" or "chandler" or "coffee";
+    public bool Porte => Shop || Form.Urban is "baths" or "packet" or "customs" or "yali";
     public bool HasMotion => DeadLabour || Celestial || Canal || Form.Urban is "signal" or "customs" or "packet" || Caravan;
     public bool Ivy => !Form.IsStudy && Form.Upkeep != "kept";
     public float Weathering => Form.Upkeep switch { "kept" => .18f, "overgrown" => 1.85f, _ => 1f };
@@ -85,7 +86,8 @@ internal sealed record CottageRules(string Reference, Dictionary<string, Cottage
             if (home.Urban is not (null or "" or "station" or "warehouse" or "works" or "lodgings" or
                 "pump" or "lift" or "exchange" or "lodge" or "astrolabe" or "ember" or
                 "silk" or "post" or "cistern" or "teahouse" or "cacao" or "raincourt" or "dyeworks" or "signal" or
-                "silkyard" or "council" or "wheelwright" or "sailmill" or "baths" or "packet" or "customs" or "yali") ||
+                "silkyard" or "council" or "wheelwright" or "sailmill" or "baths" or "packet" or "customs" or "yali" or
+                "mercer" or "chandler" or "coffee") ||
                 !string.IsNullOrEmpty(home.Urban) && !string.IsNullOrEmpty(home.Veranda))
                 throw new InvalidDataException($"Choose one known exterior for '{id}' so its roof and floor agree.");
         }

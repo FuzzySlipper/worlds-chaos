@@ -59,6 +59,7 @@ export interface Spot extends Placed {
 }
 export interface Drawing {
   name: string;
+  zone?: string;
   sets: string[];
   sides: string[];
   square?: boolean;
@@ -72,11 +73,13 @@ export interface Drawing {
 }
 export interface TownLibrary {
   side: number;
+  quarters?: Record<string, { name: string; rows: string[] }>;
   blocks: Record<string, Drawing>;
   joins?: string[];
 }
 export interface TownPlan {
   set: string;
+  quarter?: string;
   seed: number;
   side: number;
   columns: number;

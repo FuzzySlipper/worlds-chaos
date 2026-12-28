@@ -51,6 +51,71 @@ public sealed class TownBlockTests
     }
 
     [Fact]
+    public void Market_streets_follow_the_outline_and_keep_the_gardens_beyond_the_shops()
+    {
+        var cat = Styles.Town!;
+        foreach (string key in (string[])["wharf", "elbow", "steps"])
+        {
+            var outline = cat.Quarters![key];
+            var market = outline.Square()!.Value;
+            HashSet<string> draws = [];
+            foreach (int seed in (int[])[1, 2, 3, 4, 5, 6, 7, 19, 30, 119, -1, 0])
+            foreach (bool tiers in (bool[])[false, true])
+            {
+                var trial = TownSketch.Make(Styles, Inv, "winter_porte", seed, 3, tiers, out var why, quarter: key);
+                Assert.True(trial != null, $"{key} {seed} tiers={tiers} · {why}");
+                var town = trial.Town;
+                Assert.True(town.Shape.Cells.Count < trial.Rows * trial.Columns);
+                Assert.Equal(outline.Rows.Sum(r => r.Count(c => c != '.')), town.Shape.Cells.Count);
+                Assert.Contains(town.Plan.WaysIn, w => w.At.Feet.Z == 0 && w.At.Feet.X == (market.Column + .5f) * cat.Side);
+                Assert.Equal(tiers, town.Steps.Count > 0);
+                Assert.Single(town.Houses, h => h.House.Name == "home/customs");
+                Assert.Single(town.Shape.Cells, g => town[g.Cell].Block.Name == "silk_market");
+                Assert.Equal(town.Shape.Cells.Sum(g => town[g.Cell].Plots.Count), town.Houses.Count);
+                HashSet<string> centre = [];
+                foreach (var g in town.Shape.Cells)
+                {
+                    var id = town[g.Cell].Block.Name;
+                    var b = cat.Blocks[id];
+                    int distance = Math.Abs(g.Cell.Column - market.Column) + Math.Abs(g.Cell.Row - market.Row);
+                    Assert.Equal(distance == 0 ? "market" : distance == 1 ? "centre" : "edge", b.Zone);
+                    if (distance == 1)
+                    {
+                        Assert.True(b.Plots.Length >= 5);
+                        centre.Add(id);
+                    }
+                    if (distance > 1) Assert.True(b.Plots.Length <= 2);
+                }
+                Assert.Equal(4, centre.Count);
+                draws.Add(string.Join("/", town.Shape.Cells.Select(g => town[g.Cell].Block.Name)));
+            }
+            Assert.True(draws.Count > 1);
+        }
+    }
+
+    [Fact]
+    public void Shops_share_a_plot_size_without_projecting_eaves_or_side_glass()
+    {
+        var rules = CottageRules.Load(Lib.RootDirectory);
+        foreach (string id in (string[])["mercer", "chandler", "coffee"])
+        {
+            var home = Chaos.Voxels.ChaosCottage.Prove(rules.Plan(id));
+            Assert.Empty(home.Problems);
+            var model = home.Model;
+            Assert.Equal(7, model.WidthMetres);
+            Assert.Equal(6.5f, model.DepthMetres);
+            var slots = model.ResolveSlotTable(home.Paint);
+            foreach (int x in (int[])[0, model.SizeX - 1])
+            for (int z = home.ZeroZ - 40; z <= home.ZeroZ + 40; z++)
+            for (int y = 3; y < 76; y++)
+            {
+                uint slot = slots[model.At(x, y, z)];
+                Assert.True(slot is not (0 or Chaos.Voxels.ChaosCottageSlot.LanternPane or Chaos.Voxels.ChaosCottageSlot.SeaGlass));
+            }
+        }
+    }
+
+    [Fact]
     public void Pin_and_climbs_are_honoured_by_the_town_preview()
     {
         var a = TownSketch.Make(Styles, Inv, "winter_porte", 7, 3, true, out string why, "market_square", 5);
@@ -94,6 +159,45 @@ public sealed class TownBlockTests
         Assert.Contains(Issues(b with { Spots = [new("visitor", "wait", "any", 6, 5, 0)] }), issue => issue.Where.EndsWith(".visitor"));
         Assert.Contains(Issues(b with { Ground = ["x"] }), issue => issue.Where.EndsWith(".ground"));
         Assert.Contains(Issues(b with { Turns = [] }), issue => issue.Where.EndsWith(".turns"));
+    }
+
+    [Fact]
+    public void Walk_the_shops_from_the_shore_to_the_market_and_climb_the_high_steps()
+    {
+        using var host = CountryWeaponInput.CreateHost();
+        host.Call(engine =>
+        {
+            using var game = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
+            game.Start();
+            foreach (var (key, seed) in new[] { ("wharf", 7), ("elbow", 19), ("steps", 30) })
+            {
+                bool tiers = key == "steps";
+                var desc = game.VisitMarket(seed, "winter_porte", key, tiers);
+                Assert.Contains("blocks=9", desc);
+                var walk = game.BlockWalk!;
+                var sketch = walk.Sketch;
+                var square = sketch.Catalogue.Quarters![key].Square()!.Value;
+                var begin = game.Player.Feet;
+                float target = square.Row * sketch.Side + 6;
+                var forward = new FpsInputFrame { Movement = new(0, 1) };
+                for (int i = 0; i < 1000 && game.Player.Feet.Z - begin.Z < target; i++)
+                    game.Step(forward, 1f / 60);
+                var end = game.Player.Feet;
+                Assert.True(end.Z - begin.Z >= target, $"{key} {begin} -> {end}");
+                Assert.Equal(tiers ? 3f : 0, end.Y - begin.Y, .12f);
+                Assert.True(game.Player.Grounded);
+                var strips = walk.ClearingStrips();
+                for (int row = 0; row < sketch.Rows; row++)
+                for (int col = 0; col < sketch.Columns; col++)
+                {
+                    var at = walk.Base + new Vector3(col + .5f, 0, row + .5f) * sketch.Side;
+                    bool built = sketch.Town.Shape[new(col, row)] != null;
+                    Assert.Equal(built, strips.Any(b => at.X > b.Min.X && at.X < b.Max.X && at.Z > b.Min.Z && at.Z < b.Max.Z));
+                }
+            }
+            game.PreviewHome("seeded");
+            Assert.Null(game.BlockWalk);
+        });
     }
 
     [Fact]

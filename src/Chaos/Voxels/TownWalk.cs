@@ -2,6 +2,7 @@ using System.Numerics;
 using Chaos.Buildings;
 using Chaos.Land;
 using Rusty.Engine;
+using RustyWorlds.Towns.Blocks;
 using static Chaos.Voxels.ChaosCottageSlot;
 
 namespace Chaos.Voxels;
@@ -35,7 +36,7 @@ internal sealed partial class TownWalk : IDisposable
         Sketch = sketch;
         var town = sketch.Town;
         float side = sketch.Side;
-        Extent = new(3 * side, 0, sketch.Rows * side);
+        Extent = new(sketch.Columns * side, 0, sketch.Rows * side);
         // Only the sample location is levelled. Preserve the relief from
         // Worlds on top, including the ramp between adjacent blocks.
         float height = origin.Y;
@@ -48,9 +49,10 @@ internal sealed partial class TownWalk : IDisposable
         }
         Base = new(origin.X, MathF.Ceiling(height * 4) / 4, origin.Z);
         Entry = Base + town.Plan.WaysIn.Where(w => MathF.Abs(w.At.Feet.Z) < .01f)
-            .OrderBy(w => MathF.Abs(w.At.Feet.X - Extent.X / 2)).First().At.Feet + new Vector3(0, .06f, 1.3f);
+            .OrderBy(w => MathF.Abs(w.At.Feet.X - (sketch.EntryColumn + .5f) * side)).First().At.Feet + new Vector3(0, .06f, 1.3f);
         var catalogue = town.Houses.Select(h => h.House.Name).Distinct().Where(k => k.StartsWith("home/"))
             .Select(k => new CottageNeighbour(cottages.Plan(k[5..]), 0)).ToArray();
+        bool porte = sketch.Set == "winter_porte" && catalogue.Any(n => n.Home.Porte);
         paint = Keep(new ChaosCottagePalette(engine, (int)(Base.X * 16), (int)(Base.Y * 16), (int)(Base.Z * 16),
             cottages.Plan(cottages.Reference), new(0, 0, catalogue)));
         try
@@ -102,23 +104,41 @@ internal sealed partial class TownWalk : IDisposable
                 Place(key, foot - Vector3.UnitY * skin);
                 Box(StoneDark, foot + new Vector3(0, -10, 0), new(side, 10 - skin, side));
                 Solid(foot - Vector3.UnitY * 10, foot + new Vector3(side, 0, side));
+                if (sketch.Quarter != null && porte)
+                {
+                    foreach (var edge in Enum.GetValues<BlockSide>())
+                    {
+                        if (town.Shape[cell.Beside(edge)] != null) continue;
+                        var corner = centre + Vector3.Transform(new Vector3(-side / 2, 0, -side / 2), Rotation((int)edge));
+                        QuayWall(corner, (int)edge, (int)side, 10);
+                    }
+                }
                 foreach (var item in source.Props)
                 {
                     var at = town.Stands(cell, new(item.X, 0, item.Z), item.Facing * MathF.PI / 2);
-                    YardProp(item.Kind, at.At, TownSketch.Facing(at.Yaw));
+                    YardProp(item.Kind, at.At, TownSketch.Facing(at.Yaw), porte && source.Zone == "market");
                 }
             }
             foreach (var step in town.Steps)
             {
                 int count = (int)MathF.Ceiling(step.Rise / .1875f);
                 var forward = new Vector3(MathF.Sin(step.Yaw), 0, -MathF.Cos(step.Yaw));
+                if (porte)
+                    StepLights(step.Foot + forward * step.Run, step.Width, step.Rise, forward);
                 var size = TownSketch.Facing(step.Yaw) % 2 == 0
                     ? new Vector3(step.Width, 0, step.Run / count) : new Vector3(step.Run / count, 0, step.Width);
                 for (int i = 0; i < count; i++)
                 {
                     var low = step.Foot + forward * ((i + .5f) * step.Run / count) - size / 2;
                     var end = low + size + Vector3.UnitY * (step.Rise * (i + 1) / count);
-                    Box(i % 2 == 0 ? SlateFlag : Flagstone, low, end - low);
+                    if (porte)
+                    {
+                        float tread = end.Y - low.Y;
+                        Box(WharfStone, low, end - low - Vector3.UnitY * .05f);
+                        Box(Salt, low + Vector3.UnitY * (tread - .05f) - Vector3.Max(forward, Vector3.Zero) * .035f,
+                            size + Vector3.Abs(forward) * .035f + Vector3.UnitY * .05f);
+                    }
+                    else Box(i % 2 == 0 ? SlateFlag : Flagstone, low, end - low);
                     Solid(low, end);
                 }
             }
@@ -130,8 +150,17 @@ internal sealed partial class TownWalk : IDisposable
                     var thick = Vector3.Abs(a - b).X < .01f ? Vector3.UnitX : Vector3.UnitZ;
                     var low = Vector3.Min(a, b) - thick * .1f;
                     var size = Vector3.Abs(a - b) + thick * .2f + Vector3.UnitY * wall.Height;
-                    Box(Stone, low, size);
-                    Box(Flagstone, low + Vector3.UnitY * (wall.Height - .12f) - thick * .04f, Vector3.Abs(a - b) + thick * .28f + Vector3.UnitY * .12f);
+                    if (porte)
+                    {
+                        // The terraces rise southwards, so the exposed face is north.
+                        QuayWall(Vector3.Min(a, b) + Vector3.UnitY * wall.Height, 0,
+                            (int)MathF.Round(Vector3.Distance(a, b)), wall.Height);
+                    }
+                    else
+                    {
+                        Box(Stone, low, size);
+                        Box(Flagstone, low + Vector3.UnitY * (wall.Height - .12f) - thick * .04f, Vector3.Abs(a - b) + thick * .28f + Vector3.UnitY * .12f);
+                    }
                     Solid(low, low + size);
                 }
             }
@@ -190,6 +219,24 @@ internal sealed partial class TownWalk : IDisposable
             Rebase();
         }
         catch { Dispose(); throw; }
+    }
+
+    internal (Vector3 Min, Vector3 Max)[] ClearingStrips()
+    {
+        var margin = new Vector3(2, 40, 2);
+        if (Sketch.Quarter == null) return [(Base - margin, Base + Extent + margin)];
+        List<(Vector3, Vector3)> strips = [];
+        int s = Sketch.Side;
+        for (int z = 0; z < Sketch.Rows; z++)
+        for (int x = 0; x < Sketch.Columns;)
+        {
+            int left = x++;
+            if (Sketch.Town.Shape[new Cell(left, z)] == null) continue;
+            while (x < Sketch.Columns && Sketch.Town.Shape[new Cell(x, z)] != null) x++;
+            strips.Add((Base + new Vector3(left * s, 0, z * s) - margin,
+                Base + new Vector3(x * s, 0, (z + 1) * s) + margin));
+        }
+        return [.. strips];
     }
 
     private void House(string key, ChaosBuilding b, ChaosBuildingPalette palette, VoxelSceneMaterialBinding[] bindings, CottageProof? cottage)

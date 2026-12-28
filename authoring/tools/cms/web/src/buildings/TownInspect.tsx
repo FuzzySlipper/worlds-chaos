@@ -251,6 +251,15 @@ export function TownInspect({ b, lib, rules, report, pick, choose, patch, librar
         <input class="cb-input" value={b.name} onChange={(e) => patch({ name: e.currentTarget.value })} />
       </label>
       <label>
+        Use in town
+        <select class="cb-select" value={b.zone ?? ''} onChange={(e) => patch({ zone: e.currentTarget.value })}>
+          <option value="">Ordinary layout</option>
+          <option value="market">Market square</option>
+          <option value="centre">Market approach</option>
+          <option value="edge">Outskirts &amp; ordinary layouts</option>
+        </select>
+      </label>
+      <label>
         Street shape
         <select class="cb-select" value={shapeOf(b)} onChange={(e) => patch(shape(b, e.currentTarget.value))}>
           {Object.keys(shapes).map((k) => (

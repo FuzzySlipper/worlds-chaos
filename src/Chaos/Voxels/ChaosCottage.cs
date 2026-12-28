@@ -371,6 +371,7 @@ internal sealed partial class ChaosCottage : IDisposable
     private static uint[] BuildHouse(CubeCanvas c, bool winter = false)
     {
         var plan = c.Plan;
+        if (plan.Shop) return BuildPorteShop(c, winter);
         if (plan.Porte) return BuildPorteHouse(c, winter);
         if (plan.Caravan) return BuildCaravanHouse(c);
         if (plan.Heights) return BuildHeightsHouse(c);
@@ -908,7 +909,7 @@ internal sealed partial class ChaosCottage : IDisposable
         const int doorHalfW = DoorWidth / 2;
         const int doorH = DoorHeight - 1;
         const int porchHalfW = 18;
-        int porchFrontZ = wallZ - 18;
+        int porchFrontZ = wallZ - (c.Plan.Shop ? 10 : 18);
 
         // 1. Stone porch platform & front steps adapting to real ground height.
         for (int z = porchFrontZ - 6; z <= wallZ; z++)

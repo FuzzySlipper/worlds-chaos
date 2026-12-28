@@ -10,7 +10,7 @@ internal sealed partial class ChaosCottage
         var p = c.Plan;
         var rear = c.Shift(0, p.Rear);
         var desk = c.Shift(p.DeskX, p.DeskZ);
-        bool baths = p.Household.Trade == "bath keeper", home = p.Household.Trade == "importer";
+        bool baths = p.Household.Trade == "bath keeper", home = p.Household.Trade is "importer" or "coffee seller";
         uint field = baths ? Room.Linen : home ? Room.Madder : Room.Indigo;
         // A stove finished with hand-sized ceramic tiles. Leave an iron
         // mouth in front of the existing flame and a ledge for the kettle.
@@ -55,6 +55,22 @@ internal sealed partial class ChaosCottage
                 desk.Box(3 + i, 14 + i * 2, 10, 16, 16 + i * 2, 19, i == 1 ? Room.Indigo : Room.Linen);
             for (int z = -32; z < -8; z += 2)
                 c.Box(-43, 4, z, -39, 11, z + 1, Room.Edge);
+        }
+        else if (p.Household.Trade == "mercer")
+        {
+            // A swatch book and the bolts left on the cutting table.
+            for (int j = 0; j < 3; j++)
+                desk.Box(5 + j, 14 + j * 2, 9 + j, 18, 16 + j * 2, 19, j == 1 ? Room.Linen : Room.Madder);
+            desk.Box(4, 14, 8, 5, 15, 20, Room.Ochre);
+        }
+        else if (p.Household.Trade == "chandler")
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                desk.Box(7 + i * 4, 14, 10, 10 + i * 4, 20 - i, 13, Room.Linen);
+                desk.Set(8 + i * 4, 20 - i, 11, Room.Soot);
+            }
+            desk.Box(6, 14, 15, 19, 16, 19, Room.Ochre);
         }
         else if (home)
         {
