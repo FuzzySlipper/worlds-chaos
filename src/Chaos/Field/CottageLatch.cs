@@ -18,7 +18,8 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
     internal int ObstacleCount => country.Cottage.Plan switch
     {
         { HasVeranda: true } => 25,
-        { IsUrban: true } plan => 19 + country.Cottage.StreetSteps + (plan.Form.Urban == "warehouse" ? 1 : 0),
+        { IsUrban: true } plan => 19 + country.Cottage.StreetSteps + (plan.Form.Urban == "warehouse" ? 1 : 0)
+            + (country.Cottage.ShopWalk is { } walk ? 3 + walk.Lamps.Length : 0),
         { Form.Turret: true } => 19,
         _ => 17
     };
@@ -128,8 +129,9 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
         boxes[0] = DoorObstacle();
         // Landing and the two steps down to the path.
         boxes[1] = Block(11, new(-11, -32, -23), new(30, 0, 0));
-        boxes[2] = Block(12, new(-4, -32, -26), new(23, -2, -23));
-        boxes[3] = Block(13, new(-4, -32, -29), new(23, -4, -26));
+        int depth = country.Cottage.WalkDepth;
+        boxes[2] = Block(12, new(-4, -32, -26-depth), new(23, -2, -23-depth));
+        boxes[3] = Block(13, new(-4, -32, -29-depth), new(23, -4, -26-depth));
         // Floor and the five wall spans either side of the opening.
         var plan = country.Cottage.Plan;
         boxes[4] = Block(14, new(-40, -32, 0), new(61 + plan.East, -1, 75 + plan.Rear));
@@ -180,6 +182,11 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
                 boxes[17] = Furniture(27, new(left-19,-28,-68), new(left+20,42,-42));
                 boxes[18] = Furniture(28, new(right-19,-28,-68), new(right+20,42,-42));
             }
+            else if (plan.Canal)
+            {
+                boxes[17] = Furniture(27, new(-57,-28,-61), new(-17,40,-42));
+                boxes[18] = Furniture(28, new(14,-28,-61), new(56+plan.East,40,-42));
+            }
             else if (plan.Celestial)
             {
                 bool gallery = plan.Form.Urban == "lodge";
@@ -193,11 +200,24 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
             }
             for (int i=0; i<country.Cottage.StreetSteps; i++)
             {
-                var (top, back) = ChaosCottage.StreetTread(i);
+                var (top, back) = country.Cottage.StreetTread(i);
                 boxes[19+i] = Furniture((ulong)(40+i), new(-15,top-12,back-4), new(12,top,back));
             }
             if (plan.Form.Urban == "warehouse")
                 boxes[^1] = Furniture(29, new(21+plan.East,-25,-63), new(55+plan.East,25,-42));
+            if (country.Cottage.ShopWalk is { } walk)
+            {
+                boxes[^3] = Furniture(29, new(walk.Left,-32,-60-depth), new(walk.Right,3,-60));
+                // The two runs of neighbouring counters are closed studies.
+                boxes[^2] = Furniture(30, new(walk.Left,-30,-61), new(-56,40,-42));
+                boxes[^1] = Furniture(31, new(55+plan.East,-30,-61), new(walk.Right,40,-42));
+                for (int i = 0; i < walk.Lamps.Length; i++)
+                {
+                    int x = walk.Lamps[i];
+                    boxes[19+country.Cottage.StreetSteps+i] = Furniture((ulong)(32+i),
+                        new(x-3, 3, -62-depth), new(x+4, 48, -56-depth));
+                }
+            }
             return;
         }
         // The round tower occupies the front corner.

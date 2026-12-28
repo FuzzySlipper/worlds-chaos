@@ -45,6 +45,10 @@ internal sealed partial class ShiftMotion
                 case "astrolabe": Orrery(home, (float)(seconds % 16 * Math.Tau / 16)); break;
                 case "lodge": WindLamps(home, (float)(seconds % 6 * Math.Tau / 6)); break;
                 case "ember": FloatingFire(home, (float)(seconds % 4 * Math.Tau / 4)); break;
+                case "post": LetterCarrier(home, (float)(seconds % 8 / 8)); break;
+                case "cistern": LiftWater(home, (float)(seconds % 5 / 5)); break;
+                case "teahouse": PourTea((float)(seconds % 9 / 9)); break;
+                case "silk": Weave(home, (float)(seconds % 3 / 3)); break;
             }
         }
         return parts;

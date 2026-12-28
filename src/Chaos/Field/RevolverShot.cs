@@ -1,3 +1,4 @@
+using Chaos.Range;
 using System.Numerics;
 using Rusty.Engine;
 using static Chaos.Field.FieldKit;
@@ -13,7 +14,16 @@ internal sealed class RevolverCylinder
     private int position;
     internal float Angle => position * Pitch;
     internal int Rounds { get; private set; } = Capacity;
-    internal bool HasCases { get; private set; } = true;
+    internal int Cases { get; private set; } = Capacity;
+    internal bool HasCases => Cases > 0;
+
+    // The next trigger pull advances one notch before striking. A partial
+    // load starts there. Spent brass stays in its original hole as we turn.
+    internal bool HasCase(int i)
+    {
+        int first = position + 1 - (Cases - Rounds);
+        return (i - first + Capacity) % Capacity < Cases;
+    }
 
     internal bool Strike()
     {
@@ -25,7 +35,7 @@ internal sealed class RevolverCylinder
 
     internal void Eject()
     {
-        HasCases = false;
+        Cases = 0;
         Rounds = 0;
     }
 
@@ -33,14 +43,17 @@ internal sealed class RevolverCylinder
     {
         // The open cylinder also turns one notch as the loader approaches.
         position = (position + 1) % Capacity;
-        HasCases = true;
+        Cases = Capacity;
         Rounds = Capacity;
     }
 
-    internal void Sync(int rounds, bool hasCases)
+    internal bool Sync(int rounds, int cases, int chamber)
     {
-        Rounds = Math.Clamp(rounds, 0, Capacity);
-        HasCases = hasCases || Rounds > 0;
+        bool changed = Rounds != rounds || Cases != cases || position != chamber;
+        Rounds = rounds;
+        Cases = cases;
+        position = chamber;
+        return changed;
     }
 }
 
@@ -49,7 +62,7 @@ internal sealed class RevolverCylinder
 internal sealed class RevolverShot(ReadOnlyMemory<AnimationJointInfo> rig, RevolverCylinder drum)
 {
     internal const float Strike = 4f / 30;
-    internal const float Duration = .49f;
+    internal const float Duration = WeaponHandling.RevolverRecovery;
     internal static readonly Vector3 Muzzle = new(0, .0939f, -.26545f);
     internal static readonly Vector3 Gap = new(0, .0939f, -.0896f);
     private readonly uint cylinder = AnimationJoints.IndexOf(rig.Span, "Cylinder");
@@ -58,7 +71,9 @@ internal sealed class RevolverShot(ReadOnlyMemory<AnimationJointInfo> rig, Revol
     private readonly uint trigger = AnimationJoints.IndexOf(rig.Span, "Trigger");
     private readonly uint index = AnimationJoints.IndexOf(rig.Span, "Dispatch index");
     private readonly uint knuckle = AnimationJoints.IndexOf(rig.Span, "Dispatch knuckle");
-    private readonly JointOverride[] joints = new JointOverride[6];
+    private readonly uint[] cases = Enumerable.Range(0, RevolverCylinder.Capacity)
+        .Select(i => AnimationJoints.IndexOf(rig.Span, $"Case {i}")).ToArray();
+    private readonly JointOverride[] joints = new JointOverride[6 + RevolverCylinder.Capacity];
     private float startAngle;
     private bool kicked;
 
@@ -105,7 +120,7 @@ internal sealed class RevolverShot(ReadOnlyMemory<AnimationJointInfo> rig, Revol
         joints[0] = JointOverride.AddLocalRotation(cylinder, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, drum.Angle));
         joints[1] = JointOverride.LocalScale(contents, drum.HasCases ? 1 : 0);
         Whip.Pose(joints.AsSpan(2), hold);
-        return joints.AsMemory(0, 5);
+        return WithCases(5);
     }
 
     internal ReadOnlyMemory<JointOverride> Pose()
@@ -122,7 +137,14 @@ internal sealed class RevolverShot(ReadOnlyMemory<AnimationJointInfo> rig, Revol
         joints[3] = JointOverride.AddLocalRotation(trigger, Quaternion.CreateFromAxisAngle(Vector3.UnitX, -.31f * pull));
         joints[4] = JointOverride.AddLocalRotation(index, Quaternion.CreateFromYawPitchRoll(.038f * pull, -.314f * finger, 0));
         joints[5] = JointOverride.AddLocalRotation(knuckle, Quaternion.CreateFromAxisAngle(Vector3.UnitY, 1.17f * finger + .32f * pull));
-        return joints;
+        return WithCases(6);
+    }
+
+    private ReadOnlyMemory<JointOverride> WithCases(int count)
+    {
+        for (int i = 0; i < cases.Length; i++)
+            joints[count + i] = JointOverride.LocalScale(cases[i], drum.HasCase(i) ? 1 : 0);
+        return joints.AsMemory(0, count + cases.Length);
     }
 
     internal Transform Hold(Transform carry, float aim)

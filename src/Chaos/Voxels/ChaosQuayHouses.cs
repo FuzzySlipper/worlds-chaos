@@ -5,12 +5,20 @@ namespace Chaos.Voxels;
 internal sealed partial class ChaosCottage
 {
     internal int StreetSteps { get; private set; }
-    internal static (int Top, int Back) StreetTread(int n) => (-3 - 2 * n, -66 - 4 * n);
+    internal (int Top, int Back) StreetTread(int n) => (-3 - 2 * n, -66 - WalkDepth - 4 * n);
 
     // The two standard steps bring the threshold to the nominal plot level.
     // On sloping ground continue the flight until it meets the flagstones.
-    private static int ExtendSteps(CubeCanvas c)
+    private int ExtendSteps(CubeCanvas c)
     {
+        if (WalkDepth > 0)
+        {
+            int front = -60 - WalkDepth;
+            c.Box(-15,-25,front-6,12,-1,front-3,RiverBrick);
+            c.Box(-15,-25,front-3,12,1,front,RiverBrick);
+            c.Box(-15,-2,front-6,12,-1,front-3,Flagstone);
+            c.Box(-15,0,front-3,12,1,front,Flagstone);
+        }
         int n = 0;
         while (true)
         {

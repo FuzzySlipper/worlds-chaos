@@ -45,9 +45,19 @@
       "buildings": ["home/lodge", "home/astrolabe", "home/ember"],
       "interiors": ["household/poet", "household/astronomer", "household/lampmaker"],
       "blocks": ["court_of_hours"]
+    },
+    "still_current": {
+      "name": "Still Current",
+      "skyline": "Close shop roofs in ink-grey tile, pale stepped end walls, one square water tank. Carry the line of the awnings along the street.",
+      "inside": "Warm timber screens and low cabinets. Put the amber service light beside the work. Leave the repair cover and its catches within easy reach.",
+      "palette": "northbank",
+      "buildings": ["home/silk", "home/post", "home/cistern", "home/teahouse"],
+      "interiors": ["household/weaver", "household/postmaster", "household/waterkeeper", "household/teamerchant"],
+      "blocks": ["reedbank"]
     }
   },
   "blocks": {
+    "reedbank": { "name": "Reedbank Street", "frontage": ["home/silk", "home/post", "home/cistern", "home/teahouse"] },
     "court_of_hours": { "name": "Court of Hours", "frontage": ["home/lodge", "home/astrolabe", "home/ember"] },
     "night_shift": { "name": "Night shift", "frontage": ["home/pump", "home/lift", "home/exchange"] },
     "railway_cut": { "name": "Railway Cut", "frontage": ["home/station", "home/lodgings", "home/warehouse", "home/works"] },

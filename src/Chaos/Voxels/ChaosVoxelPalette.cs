@@ -908,6 +908,9 @@ internal sealed partial class ChaosVoxelPalette : IDisposable
         if (policies.Length > 0) engine.Voxel.ConfigureMaterialCollision(new VoxelMaterialCollisionRequest(session, policies));
     }
 
+    internal static Color ChipColor(uint slot) =>
+        Opaque(Looks.TryGetValue(slot, out Look? look) ? look.BaseColor : 0x846D54);
+
     internal static float Strength(uint slot) =>
         Looks.TryGetValue(slot, out Look? look) ? look.Strength : 1.0f;
 

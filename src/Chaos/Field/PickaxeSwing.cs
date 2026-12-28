@@ -73,8 +73,17 @@ internal sealed class PickaxeSwing(ReadOnlyMemory<AnimationJointInfo> rig)
 
     internal Transform Hold(Transform ready)
     {
-        if (!Active) return ready;
-        float t = Time;
+        return Active ? Swing(ready, Time) : ready;
+    }
+
+    internal static Vector3 ContactPoint(float offset)
+    {
+        Transform pose = Swing(new(Vector3.Zero, Quaternion.Identity, Vector3.One), Contact + offset);
+        return pose.Translation + Vector3.Transform(Point, pose.Rotation);
+    }
+
+    private static Transform Swing(Transform ready, float t)
+    {
         Transform brace = At(new(.116f, -.006f, -.524f), .91f, .107f, -1.16f);
         Transform lift = At(new(.217f, .072f, -.366f), .66f, .70f, -.61f);
         Transform high = At(new(.166f, .079f, -.307f), .62f, 1.07f, -.35f);

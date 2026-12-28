@@ -93,6 +93,7 @@ internal sealed partial class ChaosCottage
         c.Box(-49, 31, -24, -45, 32, -18, Madder);
         c.Box(-49, 32, -25, -45, 33, -18, Indigo);
         if (plan.Household.Mosaic) TileStudy(c);
+        if (plan.Household.CanalTrade) FitCanalRoom(c);
 
         void WallRun(int left, int right, int z, int inward)
         {

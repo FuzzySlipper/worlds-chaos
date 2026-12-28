@@ -46,7 +46,8 @@ internal sealed record ChaosSave(
     PostsSave? PostsState = null,
     ulong Seed = ChaosVoxelCountry.DefaultSeed,
     IReadOnlyList<ChunkEditsSave>? VoxelEdits = null,
-    ArmorySave? Armory = null);
+    ArmorySave? Armory = null,
+    CaseState[]? LooseCases = null);
 
 /// <summary>
 /// Owns the Chaos world simulation: single world clock, places, loaded ground pieces, residents,
@@ -160,6 +161,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         SoldierMoves = new ChaosSoldierMoveTable(engine);
         Armory = new ChaosArmory(saved?.Armory);
         Range = new ChaosRange(Land, boxes, Ledger, Roster);
+        Cargo = new LooseCargo(engine, Session, Land, saved?.LooseCases);
+        Melee = new MeleeContacts(this);
         Blows = new ChaosStrikeLog();
         Strikes = new Strikes(Ledger, Roster, Harm, Walk.Barriers, this);
 
@@ -288,6 +291,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             }),
             new AlsoMoves("voxel country rings", moved =>
             {
+                Cargo.Rebase(moved);
+                Melee.Rebase(moved.LocalDelta);
                 originRebases++;
                 onOriginMoved?.Invoke(moved);
             }),
@@ -380,6 +385,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal ChaosSoldierMoveTable SoldierMoves { get; }
     internal ChaosArmory Armory { get; }
     internal ChaosRange Range { get; }
+    internal LooseCargo Cargo { get; }
+    internal MeleeContacts Melee { get; }
     internal ChaosStrikeLog Blows { get; }
     internal Strikes Strikes { get; }
     internal GuardValues Guarding => guardValues;
@@ -400,6 +407,13 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal bool PlayerCrouches { get; private set; }
     internal float PlayerPitchDegrees { get; private set; }
     internal string LastNotice { get; private set; } = "";
+
+    internal void ResetWharf()
+    {
+        Cargo.ResetWharf();
+        Armory.Select("sword");
+        LastNotice = "Northbank wharf · U cut · Enter thrust · Shift+B reset cases";
+    }
     internal IReadOnlyList<string> Warned => warned;
     internal Action<string>? OnAutosaveReason { get; set; }
     internal Action<string>? OnBeforeTimePass { get; set; }
@@ -568,10 +582,11 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             Roster.Walk(Player, playerSceneFeet, playerYawRadians);
         Things.ComeAll();
         Convoy.OnClockStop();
+        LastNotice = $"Arrived in {CurrentPlaceName}.";
     }
 
     /// <summary>Advances live simulation (people, gate, wagon, clock, uses, following WalkGrid) directly on the 12.5 cm cube ground or active Apart interior.</summary>
-    internal void StepCubeGround(float seconds, Vector3 playerSceneFeet, float playerYawRadians, bool flying, bool allowDeferredGrid = true)
+    internal bool StepCubeGround(float seconds, Vector3 playerSceneFeet, float playerYawRadians, bool flying, bool allowDeferredGrid = true)
     {
         bool onValley = IsOnValley;
         (long curOx, long curOz) = CurrentOrigin;
@@ -582,8 +597,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             : ground.Here is { Stretch.Ready: true };
         bool wasHeld = Play.HeldBy is not null;
         StepCrossings();
-        if (wasHeld || Play.HeldBy is not null) return;
-        if (!ready && !flying) return;
+        if (wasHeld || Play.HeldBy is not null) return false;
+        if (!ready && !flying) return false;
 
         step++;
         if (Roster.PresenceOf(Player) == Presence.Awake)
@@ -603,7 +618,11 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Roster.Step(Clock.Now);
         Armory.Step(seconds);
         StepGuards(seconds);
+        Vector3 sceneOrigin = new(curOx, 0, curOz);
+        Cargo.Step(seconds, playerSceneFeet, sceneOrigin, onValley && ready);
+        Melee.Prepare(seconds, sceneOrigin);
         Strikes.Step(seconds);
+        Melee.Finish();
         ApplyNonLungingPushes();
         if (onValley && ready && Range.DuelActive)
             Range.StepDuel(seconds, this);
@@ -614,6 +633,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Uses.Step(seconds);
         Contents.Step();
         edges.Step();
+        return true;
     }
 
     internal Doing? TryDoingOf(ActorId who) =>
@@ -940,7 +960,15 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         ulong id = 1;
         People.Draw(boxes, ref id);
         Convoy.Draw(boxes, ref id);
-        if (IsOnValley) Range.Draw(boxes, ref id, this);
+        if (IsOnValley)
+        {
+            Range.Draw(boxes, ref id, this);
+            if (Roster.PresenceOf(Player) == Presence.Awake)
+            {
+                (long ox, long oz) = CurrentOrigin;
+                Cargo.Draw(boxes, ref id, new(ox, 0, oz), PlayerSceneFeet);
+            }
+        }
         drawnThings.Clear();
         if (Roster.Where(Player) is Spot at) Things.About(drawnThings, at.Place);
         foreach (Thing thing in drawnThings)
@@ -956,7 +984,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     }
 
     internal ChaosSave Save() =>
-        new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.HasVoxelEdits ? Land.ExportChunkEdits() : null, Armory.Save());
+        new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.HasVoxelEdits ? Land.ExportChunkEdits() : null, Armory.Save(), Cargo.Save());
 
     internal string SaveJson() => JsonSerializer.Serialize(Save(), JsonOptions);
 
@@ -1190,11 +1218,16 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         {
             target = Strikes.Ahead(Player, attack, aim);
         }
+        Melee.Aim(eyes, aim);
         return Strikes.Begin(Player, deed, aim, target);
     }
 
     /// <summary>Updates live aim for an in-progress wind-up (e.g. flintlock pan-to-bore delay so the shot leaves along the current barrel line).</summary>
-    internal void AimPlayerAttack(Vector3 aim) => Strikes.Aim(Player, aim);
+    internal void AimPlayerAttack(Vector3 aim, Vector3 eyes)
+    {
+        Melee.Aim(eyes, aim);
+        Strikes.Aim(Player, aim);
+    }
 
     public HitSteps<BlowAt>? Steps => strikeSteps;
 
@@ -1270,12 +1303,18 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         if (who == Player && Weapons.TryGet(attack.Name, out WeaponSpec spec))
         {
             Armory.OnAttackBegan(attack.Name, spec);
+            Melee.Begin(attack);
             OnPlayerAttackBegan?.Invoke(attack.Name);
         }
     }
 
     public Blow? BlowOf(ActorId who, Attack attack, ActorId met, out string? why)
     {
+        if (who == Player && Melee.Stops(attack))
+        {
+            why = "blocked";
+            return null;
+        }
         if (Ledger.FateOf(met) != Fate.Alive)
         {
             why = "already down";
@@ -1307,6 +1346,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
     public void Struck(ActorId who, Attack attack, Breakable met)
     {
+        if (who == Player && Melee.Stops(attack)) return;
         if (Range.RecordBreakableHit(met.Key, attack.Name))
         {
             string name = Range.Targets.FirstOrDefault(t => t.Key == met.Key)?.Name ?? "target";
@@ -1368,14 +1408,17 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     {
         public Wish Choose(Knowing knowing) => default;
 
-        public void Told(in News news) =>
-            world.Blows.RecordNews(world.Clock.Now, news);
+        public void Told(in News news)
+        {
+            if (!world.Melee.MetSurface(news)) world.Blows.RecordNews(world.Clock.Now, news);
+        }
 
         public Spot? WhereBy(in Spot at, double from, double to) => null;
     }
 
     public void Dispose()
     {
+        Cargo.Dispose();
         Range.Dispose();
         boxes.Dispose();
     }

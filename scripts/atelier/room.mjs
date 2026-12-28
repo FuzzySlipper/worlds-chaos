@@ -444,6 +444,75 @@ tile(444,366,64,60,({dot,line,border,rect,oval})=>{
   }
 });
 
+// Reedbank. A small ink painting on a silk hanging and a low canal view
+// above the stove. Use the remaining atlas spaces, after the older rolls.
+tile(466,244,46,96,({rect,oval,line,dot,border})=>{
+  rect(1,1,44,94,blue[2]);rect(4,9,38,76,ochre[5]);
+  border(3,8,40,78,ochre[3]);
+  oval(31,23,5,5,red[3]);
+  for(let i=0;i<3;i++){
+    const x=8+10*i, y=16+12*i;
+    line(x+6,81,x,y,green[1]);
+    line(x+7,81,x+1,y,green[3]);
+    for(let k=0;k<4;k++){
+      const u=x+5-k,v=71-k*11;
+      if(v<y+4)break;
+      const s=k%2===0?-1:1;
+      line(u,v,u+s*7,v-7,green[1]);
+      for(let j=0;j<3;j++){
+        const a=u+s*(2+2*j),b=v-3-2*j;
+        line(a,b,a+s*5,b-4+j*3,green[2]);
+        line(a,b+1,a+s*4,b-3+j*3,green[1]);
+      }
+    }
+  }
+  rect(34,75,5,5,red[3]); dot(36,76,ochre[5]);
+});
+tile(198,312,116,30,({rect,line,oval})=>{
+  rect(0,0,116,30,ochre[5]);
+  for(let x=0;x<116;x++){
+    const y=8+3*Math.sin(x*.14)+2*Math.cos(x*.31);
+    line(x,y,x,19,blue[5]);line(x,20,x,29,blue[4]);
+    const k=(x-56)/16;
+    if(Math.abs(k)<=1)line(x,18-6*Math.sqrt(1-k*k),x,21-6*Math.sqrt(1-k*k),blue[1]);
+  }
+  for(const x of [4,14,27,77,89,99]){
+    const h=4+Math.floor(roll()*6);
+    rect(x,20-h,11,h,ochre[5]);rect(x+4,22-h,2,h-2,blue[1]);
+    line(x-2,21-h,x+4,17-h,blue[1]);line(x+4,17-h,x+12,21-h,blue[1]);
+    line(x,21-h,x+11,21-h,blue[1]);rect(x,19,12,2,blue[2]);
+  }
+  for(let i=0;i<32;i++)rect(roll()*112,21+roll()*8,2+roll()*6,1,blue[3]);
+  oval(48,24,8,1,blue[0]);rect(46,22,6,2,red[1]);
+});
+// Abacus, a stamped waybill and a sample of indigo cloth.
+tile(130,298,64,40,({rect,oval,border})=>{
+  rect(0,0,64,40,ochre[0]);border(1,1,62,38,ochre[2]);
+  for(let i=0;i<10;i++){
+    const x=5+i*6;
+    rect(x,3,1,34,ochre[3]);
+    for(let b=0;b<7;b++){
+      const y=b<2?5+b*3+i%2*3:17+(b-2)*3+(b-2<i%6?0:6);
+      oval(x,y,2,1,red[2]);rect(x-1,y-1,3,1,ochre[3]);
+    }
+  }
+  rect(1,13,62,2,ochre[2]);
+});
+tile(162,394,68,34,({rect,border})=>{
+  rect(0,0,68,34,ochre[5]);border(2,2,64,30,red[2]);
+  for(let x=11;x<63;x+=6){
+    rect(x,3,1,28,ochre[3]);
+    for(let y=5;y<19+roll()*10;y+=4)rect(x+2,y,1+roll()*2,2,blue[1]);
+  }
+  rect(5,21,8,7,red[3]);border(6,22,5,5,ochre[4]);
+});
+tile(236,394,68,34,({dot})=>{
+  for(let y=0;y<34;y++)for(let x=0;x<68;x++){
+    const d=Math.abs(x%12-6)+Math.abs(y%12-6);
+    dot(x,y,y<2 || y>=32 || d===3 ? blue[5] : blue[1+(roll()<.16)]);
+  }
+});
+
 const path = new URL('../../content/textures/cottage-room.png', import.meta.url);
 await sharp(pixels,{raw:{width:512,height:512,channels:4}})
   .png({palette:true,dither:0,colours:256}).toFile(fileURLToPath(path));

@@ -1,3 +1,4 @@
+using Chaos.Range;
 using System.Numerics;
 using Rusty.Engine;
 using static Chaos.Field.FieldKit;
@@ -9,9 +10,8 @@ namespace Chaos.Field;
 internal sealed class CarbineShot
 {
     internal const float Strike = .095f;
-    internal const float Duration = .785f;
+    internal const float Duration = WeaponHandling.CarbineRecovery;
     internal const float ReloadDuration = CarbineReload.Duration;
-    internal const float CancelDuration = .32f;
     internal const int JointCount = 4 + CarbineReload.Parts + SupportGlove.Count;
     internal const int SpentJointCount = 2;
     internal static readonly Vector3 PinTop = new(-.0233f, .0197f, -.05f);
@@ -19,8 +19,9 @@ internal sealed class CarbineShot
     private readonly CarbineReload reload;
     private readonly uint hammer, pin, trigger, index;
     private bool withBayonet;
-    private float reloadDuration = ReloadDuration;
-    private float cancelCurveTime, cancelElapsed;
+    private readonly MuzzleReload loading = new();
+    private float shotTime;
+    internal bool Capped { get; private set; }
 
     internal CarbineShot(ReadOnlyMemory<AnimationJointInfo> rig)
     {
@@ -32,16 +33,14 @@ internal sealed class CarbineShot
         index = Joint("Shooting index");
     }
 
-    internal float Time { get; private set; }
+    internal float Time => Reloading ? loading.Time : shotTime;
     internal bool Firing { get; private set; }
-    internal bool Reloading { get; private set; }
-    internal bool CancellingReload { get; private set; }
+    internal bool Reloading => loading.Active;
+    internal bool CancellingReload => loading.Cancelling;
     internal bool Active => Firing || Reloading;
     internal bool Spent { get; private set; }
-    private float CancelBlend => CancellingReload ? 1 - Smooth(0, CancelDuration, cancelElapsed) : 1f;
-    private float ReloadCurveTime => CancellingReload
-        ? cancelCurveTime
-        : CarbineReload.Start + CarbineReload.Duration * Math.Clamp(Time / reloadDuration, 0, 1);
+    private float CancelBlend => loading.Blend;
+    private float ReloadCurveTime => loading.CurveTime;
     internal float SupportRelease => Reloading ? CarbineReload.Release(ReloadCurveTime) * CancelBlend : 0f;
 
     internal void Begin(bool bayonet = false)
@@ -49,42 +48,36 @@ internal sealed class CarbineShot
         if (Active) return;
         withBayonet = bayonet;
         Firing = true;
-        Reloading = CancellingReload = false;
+        Capped = false;
         Spent = false;
-        Time = 0;
+        shotTime = 0;
     }
 
     internal void BeginReload(bool bayonet = false, float? duration = null)
     {
         if (Active) return;
         withBayonet = bayonet;
-        reloadDuration = MathF.Max(.1f, duration ?? ReloadDuration);
-        Reloading = true;
-        Firing = CancellingReload = false;
-        Spent = true;
-        Time = 0;
-        cancelElapsed = 0;
-    }
-
-    internal void CancelReload()
-    {
-        if (!Reloading || CancellingReload) return;
-        cancelCurveTime = ReloadCurveTime;
-        cancelElapsed = 0;
-        CancellingReload = true;
-    }
-
-    internal void AbortReload()
-    {
-        if (!Reloading) return;
-        Reloading = CancellingReload = false;
-        Time = cancelElapsed = 0;
+        loading.BeginPreview(WeaponIds.Carbine, duration ?? ReloadDuration);
+        shotTime = 0;
         Spent = true;
     }
 
-    internal void SetSpent(bool spent)
+    internal void FollowReload(GunReload work, bool bayonet, float grip)
+    {
+        withBayonet = bayonet;
+        Firing = false;
+        shotTime = 0;
+        Spent = true;
+        loading.Follow(work, grip);
+    }
+
+    internal void CancelReload() => loading.Cancel();
+    internal void AbortReload() => loading.Reset();
+
+    internal void SetSpent(bool spent, bool primed = false)
     {
         if (!Active) Spent = spent;
+        if (!Firing) Capped = primed;
     }
 
     internal void Step(float delta)
@@ -93,7 +86,7 @@ internal sealed class CarbineShot
         if (Firing)
         {
             float previous = Time;
-            Time += delta;
+            shotTime += delta;
             if (previous < Strike && Time >= Strike)
             {
                 Discharge = true;
@@ -106,30 +99,19 @@ internal sealed class CarbineShot
             }
             return;
         }
-        if (CancellingReload)
+        bool withdrawing = CancellingReload;
+        loading.Step(delta);
+        if (!Reloading)
         {
-            cancelElapsed += delta;
-            if (cancelElapsed >= CancelDuration)
-            {
-                Reloading = CancellingReload = false;
-                Time = cancelElapsed = 0;
-                Spent = true;
-            }
-            return;
-        }
-        Time += delta;
-        if (Time >= reloadDuration)
-        {
-            Reloading = false;
-            Time = 0;
-            Spent = false;
+            shotTime = 0;
+            Spent = withdrawing;
         }
     }
 
     internal void PoseSpent(Span<JointOverride> joints)
     {
         joints[0] = JointOverride.AddLocalRotation(hammer, Quaternion.CreateFromAxisAngle(Vector3.UnitX, -.076f));
-        joints[1] = reload.HideCap();
+        joints[1] = reload.CapAtRest(Capped);
     }
 
     internal void Pose(Span<JointOverride> joints, SupportGlove glove, Transform hold)
@@ -160,7 +142,7 @@ internal sealed class CarbineShot
         joints[2] = JointOverride.AddLocalRotation(hammer, Quaternion.CreateFromAxisAngle(Vector3.UnitX,
             -.076f * reloadHalfCock + .046f * catchBack));
         joints[3] = JointOverride.Place(pin, PoseSpace.Model, PinTop, Quaternion.Identity);
-        reload.Pose(joints[4..], glove, hold, rt, withBayonet, CancellingReload, blend);
+        reload.Pose(joints[4..], glove, hold, rt, withBayonet, blend, Capped);
     }
 
     internal Transform Recoil(Transform hold, float aim)
@@ -185,7 +167,7 @@ internal sealed class CarbineShot
         if (Firing) return Recoil(carry, aim);
         if (!Reloading) return carry;
         Transform loading = CarbineReload.Hold(carry, ReloadCurveTime, withBayonet);
-        if (!CancellingReload) return loading;
+        if (CancelBlend == 1) return loading;
         float blend = CancelBlend;
         return new(Vector3.Lerp(carry.Translation, loading.Translation, blend),
             Quaternion.Slerp(carry.Rotation, loading.Rotation, blend), Vector3.One);
@@ -197,7 +179,8 @@ internal sealed class CarbineShot
 
     internal void Reset()
     {
-        Firing = Reloading = CancellingReload = Discharge = Spent = false;
-        Time = cancelElapsed = 0;
+        Firing = Capped = Discharge = Spent = false;
+        shotTime = 0;
+        loading.Reset();
     }
 }

@@ -9,7 +9,7 @@ cells. Half-cell surface relief is finer again.
 ## Compare style sets
 
 Open [Buildings → Style sets](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=styles).
-The catalogue includes three period studies, the necromancer works and the Court of Hours. Patch
+The catalogue includes three period studies, the necromancer works, the Court of Hours and Still Current. Patch
 wants a town's allegiance to read from a distance while the buildings still
 belong to the same world. See [the art direction for towns](environment-art.md#reading-a-town-from-the-road).
 
@@ -202,7 +202,7 @@ real depth in the [builder](../src/Chaos/Voxels/ChaosQuayHouses.cs).
   studies stay outside the six seeded rural choices.
 - `chaos.row railway_cut` loads the ordered frontage from
   [Town blocks](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=blocks).
-  This works with any saved row of urban studies, including the two fantasy sets. The
+  This works with any saved row of urban studies, including the fantasy sets. The
   [comparison](../src/Chaos/Voxels/CottageComparison.cs) uses the Worlds
   plot centres across the block, turns the row toward the camera, aligns
   the thresholds and continues each stair down to the ground. Keep the
@@ -320,6 +320,59 @@ The upper ring rises above the last fixed course. Native previews show
 the full instrument at rest. Structural counts, coarse previews and model
 exports omit moving parts. The [paintings](../scripts/atelier/room.mjs)
 use the same room atlas and regeneration path as the cottage.
+
+## Visit Reedbank Street
+
+Select **Still Current** in [Style sets](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=styles).
+The four [Reedbank shops](environment-art.md#still-current) fit the
+36 m frontage. Choose the exterior and the household separately in
+**Cottage rules**. The trade carries the timber screens, stove, work light
+and desk objects into another building. Choose the native view to see
+the moving fittings in a fixed pose. The two coarser views, Voxel Lab
+export and counts below cover the fixed shell.
+
+| Compare with the cottage and gallery | Trade | Shell in X, Z, Y cells | Above-ground solids |
+| --- | --- | --- | ---: |
+| [`chaos.row silk`](art/reedbank/silk-mixed.webp) | Weaver | 137 × 137 × 110 | 443,669 |
+| [`chaos.row post`](art/reedbank/post-mixed.webp) | Postmaster | 121 × 145 × 136 | 472,250 |
+| [`chaos.row cistern`](art/reedbank/cistern-mixed.webp) | Waterkeeper | 119 × 123 × 141 | 443,408 |
+| [`chaos.row teahouse`](art/reedbank/teahouse-mixed.webp) | Tea merchant | 137 × 128 × 115 | 406,398 |
+
+A comparison composed entirely of these shops gets a two-metre stone
+walk with a covered drain and lamps. Its outer limits follow the end
+plots. Steps rise to the walk at the active door. A single shop or a
+mixed street keeps the individual stairs. The walk is part of the game
+preview, outside each model and the Studio plot widths.
+
+On seed 7 use the views below for the row, the shuttle, the mail rail,
+the water lift and the pouring tea. Press **L**, **E** and walk with **W**
+to enter the letter house. Try `chaos.home teahouse` to enter the tea
+merchant’s room. Use the same command with the other IDs. Only the
+selected ground floor opens. These visits leave the seeded choices alone.
+
+```text
+chaos.gun false
+chaos.weather fine
+chaos.sun 66 37
+chaos.row reedbank
+chaos.view -1920 60.85 4.9 180 .94
+chaos.view -1905.75 74.3 2.48 162 -4
+chaos.view -1915.87 71.23 5.15 179 -.6
+chaos.view -1921.42 71.36 4.8 -172 .5
+chaos.view -1935.55 74.67 2.36 -166 -10
+chaos.home seeded
+chaos.sun 0 -1
+chaos.gun true
+```
+
+Edit [roofs and walks](../src/Chaos/Voxels/ChaosCanalShops.cs),
+[counters](../src/Chaos/Voxels/CanalFittings.cs) and
+[the workroom](../src/Chaos/Voxels/CanalRoom.cs) on the 6.25 cm grid.
+[Moving pieces](../src/Chaos/Voxels/CanalMotion.cs) include half-cell
+water and quarter-cell tea ware. The [atlas](../scripts/atelier/room.mjs)
+supplies the scroll, bridge scene, abacus, waybill and cloth. These are
+scenic cycles. The street does not deliver mail, transfer water or
+change the supply of goods in the economic simulation.
 
 ## Structural checks and cost
 

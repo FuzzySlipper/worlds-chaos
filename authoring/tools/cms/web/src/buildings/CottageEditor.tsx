@@ -245,9 +245,15 @@ export function CottageEditor({active, api, locked, atlas, onMembership, onSaved
             <option value="astrolabe">Tower of the Wandering Star</option>
             <option value="ember">Pavilion of the Last Ember</option>
           </optgroup>
+          <optgroup label="Still Current">
+            <option value="silk">Indigo weaving room</option>
+            <option value="post">Letter house</option>
+            <option value="cistern">Water office</option>
+            <option value="teahouse">Willow tea house</option>
+          </optgroup>
         </select></label>
         {home.veranda && <small>Study only · compare with <code>chaos.pair {id}</code></small>}
-        {home.urban && <small>{['pump','lift','exchange','lodge','astrolabe','ember'].includes(home.urban)
+        {home.urban && <small>{!['lodgings','warehouse','station','works'].includes(home.urban)
           ? 'Still pose at 6.25 cm · see motion in ' : 'Study only · compare with '}<code>chaos.row {id}</code></small>}
         <div class="cb-grid-2">
           {(['eastBays','rearBays'] as const).map(k=><label key={k}>{k==='eastBays'?'East':'Rear'} bays
@@ -268,7 +274,7 @@ export function CottageEditor({active, api, locked, atlas, onMembership, onSaved
           {options(Object.keys(rules.households))}
         </select>
         {same>1 && <><small>Edits here affect {same} homes.</small><button class="cb-btn" onClick={unlink}>Make independent copy</button></>}
-        <label>Trade<select class="cb-select" value={person.trade} onChange={e=>household({trade:e.currentTarget.value})}>{options(['mapmaker','herbalist','binder','potter'])}</select></label>
+        <label>Trade<select class="cb-select" value={person.trade} onChange={e=>household({trade:e.currentTarget.value})}>{options(['mapmaker','herbalist','binder','potter','weaver','postmaster','waterkeeper','tea merchant'])}</select></label>
         <label>Means<select class="cb-select" value={person.means} onChange={e=>household({means:e.currentTarget.value})}>{options(['modest','comfortable','prosperous'])}</select></label>
         <label>Textiles<select class="cb-select" value={person.textiles} onChange={e=>household({textiles:e.currentTarget.value})}>{options(['none','rug','curtains','both'])}</select></label>
         <label><input type="checkbox" checked={!!person.mosaic} onChange={e=>household({mosaic:e.currentTarget.checked})}/> Glazed mosaic interior</label>

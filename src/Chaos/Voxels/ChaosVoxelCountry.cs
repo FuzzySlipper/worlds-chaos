@@ -451,6 +451,45 @@ internal sealed class ChaosVoxelCountry : IDisposable
         far.RebuildResidentInArea(minX, maxX, minZ, maxZ);
     }
 
+    /// <summary>A shallow cut in the contacted face. Follow the incoming
+    /// stroke along the surface. Only a pick can dig into the layer behind it.</summary>
+    internal int Cut(SpatialHit hit, Vector3 impulse, float power, out uint material)
+    {
+        int x = (int)hit.VoxelX, y = (int)hit.VoxelY, z = (int)hit.VoxelZ;
+        VoxelReadout first = engine.Voxel.Read(new(near.Session, new(x, y, z)));
+        material = first.MaterialSlot;
+        if (!first.Present || ChaosVoxelPalette.Strength(material) > power) return 0;
+
+        Span<(int X, int Y, int Z, ushort Slot)> cut = stackalloc (int, int, int, ushort)[4];
+        cut[0] = (x, y, z, 0);
+        int count = 1;
+        Vector3 normal = hit.Normal;
+        Vector3 tangent = impulse - normal * Vector3.Dot(impulse, normal);
+        if (tangent.LengthSquared() > 16)
+        {
+            Vector3 size = Vector3.Abs(tangent);
+            int axis = size.X >= size.Y && size.X >= size.Z ? 0 : size.Y > size.Z ? 1 : 2;
+            Vector3 along = Vector3.Zero;
+            along[axis] = MathF.Sign(tangent[axis]);
+            if (CanCut(along, power * .87f, out var next)) cut[count++] = next;
+            if (CanCut(-along, power * .70f, out var previous)) cut[count++] = previous;
+        }
+        if (power > 3 && normal.LengthSquared() > .5f && CanCut(-normal, power * .76f, out var behind))
+            cut[count++] = behind;
+
+        ApplyExternalEdits(cut[..count]);
+        onVoxelsEdited?.Invoke();
+        return count;
+
+        bool CanCut(Vector3 offset, float force, out (int, int, int, ushort) cell)
+        {
+            int cx = x + (int)offset.X, cy = y + (int)offset.Y, cz = z + (int)offset.Z;
+            cell = (cx, cy, cz, 0);
+            VoxelReadout voxel = engine.Voxel.Read(new(near.Session, new(cx, cy, cz)));
+            return voxel.Present && ChaosVoxelPalette.Strength(voxel.MaterialSlot) <= force;
+        }
+    }
+
     /// <summary>
     /// Casts a ray into Ring 0's 12.5 cm cubes and carves a ragged, strength-weighted crater or breach
     /// through terrain, town walls, buildings, and river bridge decks. Cleared cubes persist across chunk evictions.

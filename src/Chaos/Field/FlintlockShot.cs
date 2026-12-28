@@ -1,3 +1,4 @@
+using Chaos.Range;
 using System.Numerics;
 using Rusty.Engine;
 using static Chaos.Field.FieldKit;
@@ -12,8 +13,7 @@ internal sealed class FlintlockShot
     internal const float Scrape = .083f;
     internal const float Ignite = .12f;
     internal const float Strike = .20f;
-    internal const float Duration = .88f;
-    internal const float CancelDuration = .32f;
+    internal const float Duration = WeaponHandling.FlintRecovery;
     internal static readonly Vector3 Pan = new(-.0283f, .006f, -.0625f);
     internal static readonly Vector3 RifleMuzzle = new(0, 0, -.79f);
     internal static readonly Vector3 PistolMuzzle = new(0, 0, -.32f);
@@ -23,8 +23,9 @@ internal sealed class FlintlockShot
     private readonly JointOverride[] joints = new JointOverride[11 + SupportGlove.Count];
     private readonly SupportGlove glove;
     private readonly MuzzleWork work;
-    private float reloadDuration;
-    private float cancelCurveTime, cancelElapsed;
+    private readonly MuzzleReload loading = new();
+    private float shotTime;
+    private bool panClosed;
 
     internal FlintlockShot(ReadOnlyMemory<AnimationJointInfo> rig, bool pistol)
     {
@@ -45,7 +46,6 @@ internal sealed class FlintlockShot
         else Rifle = new(rig, flintlock: true);
         glove = new(rig);
         work = new(rig, Muzzle, new(0, -.0218f, -.04f), pistol ? .32f : .79f, pistol);
-        reloadDuration = ReloadDuration;
     }
 
     internal bool Pistol { get; }
@@ -53,64 +53,55 @@ internal sealed class FlintlockShot
     internal PistolWhip? Whip { get; }
     private bool Mounted => Rifle?.Bayonet.Mounted == true;
     internal Vector3 Muzzle => Pistol ? PistolMuzzle : RifleMuzzle;
-    internal float PrimeAt => Pistol ? 5.85f : 7.48f;
-    private float WorkStart => .36f + .28f * (PrimeAt - .36f) / 5.60f;
-    private float FullReloadEnd => PrimeAt + 3.82f;
+    internal float PrimeAt => GunReload.PrimeAt(Pistol);
+    private float WorkStart => GunReload.FlintStart(PrimeAt);
+    private float FullReloadEnd => GunReload.FlintEnd(PrimeAt);
     internal float ReloadDuration => FullReloadEnd - WorkStart;
-    internal float Time { get; private set; }
+    internal float Time => Reloading ? loading.Time : shotTime;
     internal bool Firing { get; private set; }
-    internal bool Reloading { get; private set; }
-    internal bool CancellingReload { get; private set; }
+    internal bool Reloading => loading.Active;
+    internal bool CancellingReload => loading.Cancelling;
     internal bool Active => Firing || Reloading;
     internal bool Spent { get; private set; }
     internal bool Sparks { get; private set; }
     internal bool PanFlash { get; private set; }
     internal bool Discharge { get; private set; }
-    private float CancelBlend => CancellingReload ? 1 - Smooth(0, CancelDuration, cancelElapsed) : 1f;
-    private float ReloadCurveTime => CancellingReload
-        ? cancelCurveTime
-        : WorkStart + (FullReloadEnd - WorkStart) * Math.Clamp(Time / reloadDuration, 0, 1);
-    private float WorkTime => !Reloading ? 0 : Math.Clamp((ReloadCurveTime - .36f) * 5.60f / (PrimeAt - .36f), 0, 5.60f);
+    private float CancelBlend => loading.Blend;
+    private float ReloadCurveTime => loading.CurveTime;
+    private float WorkTime => !Reloading ? 0 : GunReload.FlintWork(ReloadCurveTime, PrimeAt);
 
     internal void Begin()
     {
         if (Active) return;
-        Time = 0;
+        shotTime = 0;
         Firing = true;
-        Reloading = CancellingReload = false;
+        panClosed = false;
         Spent = false;
     }
 
     internal void BeginReload(float? duration = null)
     {
         if (Active) return;
-        reloadDuration = MathF.Max(.1f, duration ?? ReloadDuration);
-        Time = 0;
-        cancelElapsed = 0;
-        Reloading = true;
-        Firing = CancellingReload = false;
+        loading.BeginPreview(Pistol ? WeaponIds.FlintPistol : WeaponIds.FlintRifle, duration ?? ReloadDuration);
+        shotTime = 0;
         Spent = true;
     }
 
-    internal void CancelReload()
+    internal void FollowReload(GunReload work, float grip)
     {
-        if (!Reloading || CancellingReload) return;
-        cancelCurveTime = ReloadCurveTime;
-        cancelElapsed = 0;
-        CancellingReload = true;
-    }
-
-    internal void AbortReload()
-    {
-        if (!Reloading) return;
-        Reloading = CancellingReload = false;
-        Time = cancelElapsed = 0;
+        Firing = false;
+        shotTime = 0;
         Spent = true;
+        loading.Follow(work, grip);
     }
 
-    internal void SetSpent(bool spent)
+    internal void CancelReload() => loading.Cancel();
+    internal void AbortReload() => loading.Reset();
+
+    internal void SetSpent(bool spent, bool primed = false)
     {
         if (!Active) Spent = spent;
+        if (!Firing) panClosed = primed;
     }
 
     internal void Step(float seconds)
@@ -119,7 +110,7 @@ internal sealed class FlintlockShot
         if (Firing)
         {
             float previous = Time;
-            Time = Math.Min(Time + seconds, Duration);
+            shotTime = Math.Min(Time + seconds, Duration);
             if (previous < Scrape && Time >= Scrape) Sparks = true;
             if (previous < Ignite && Time >= Ignite) PanFlash = true;
             if (previous < Strike && Time >= Strike)
@@ -134,23 +125,12 @@ internal sealed class FlintlockShot
             }
             return;
         }
-        if (CancellingReload)
+        bool withdrawing = CancellingReload;
+        loading.Step(seconds);
+        if (!Reloading)
         {
-            cancelElapsed += seconds;
-            if (cancelElapsed >= CancelDuration)
-            {
-                Reloading = CancellingReload = false;
-                Time = cancelElapsed = 0;
-                Spent = true;
-            }
-            return;
-        }
-        Time = Math.Min(Time + seconds, reloadDuration);
-        if (Time >= reloadDuration)
-        {
-            Reloading = false;
-            Time = 0;
-            Spent = false;
+            shotTime = 0;
+            Spent = withdrawing;
         }
     }
 
@@ -161,8 +141,9 @@ internal sealed class FlintlockShot
         Rifle?.Bayonet.Reset();
         Rifle?.Melee.Reset();
         Whip?.Reset();
-        Firing = Reloading = CancellingReload = Spent = false;
-        Time = cancelElapsed = 0;
+        Firing = panClosed = Spent = false;
+        shotTime = 0;
+        loading.Reset();
         Presented();
     }
 
@@ -201,7 +182,7 @@ internal sealed class FlintlockShot
             pose = new(Vector3.Lerp(Vector3.Lerp(pose.Translation, lockView, present), ready.Translation, lower),
                 Quaternion.Slerp(Quaternion.Slerp(pose.Rotation, turn, present), ready.Rotation, lower), Vector3.One);
         }
-        if (!CancellingReload) return pose;
+        if (CancelBlend == 1) return pose;
         float blend = CancelBlend;
         return new(Vector3.Lerp(ready.Translation, pose.Translation, blend),
             Quaternion.Slerp(ready.Rotation, pose.Rotation, blend), Vector3.One);
@@ -215,7 +196,8 @@ internal sealed class FlintlockShot
 
     private float LidAngle => Firing
         ? -1.54f * Smooth(.097f, .161f, Time)
-        : Reloading ? -1.54f * (1 - Smooth(PrimeAt + 2.34f, PrimeAt + 2.54f, ReloadCurveTime) * CancelBlend)
+        : panClosed ? 0f
+        : Reloading ? -1.54f * (1 - Smooth(PrimeAt + 2.34f, PrimeAt + GunReload.PanClosed, ReloadCurveTime))
         : Spent ? -1.54f
         : 0f;
 
@@ -239,7 +221,7 @@ internal sealed class FlintlockShot
             : Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -1.66f * Rifle!.Thumb(aim) * (1 - release)));
 
         var (hand, turn, curl, open) = Reloading
-            ? work.Pose(joints.AsSpan(5), hold, stage, Mounted, CancellingReload, blend)
+            ? work.Pose(joints.AsSpan(5), hold, stage, Mounted, blend)
             : RestWork(joints.AsSpan(5));
         Quaternion inverse = Quaternion.Conjugate(hold.Rotation);
         Vector3 Model(Vector3 v) => Vector3.Transform(v, inverse);
@@ -249,10 +231,10 @@ internal sealed class FlintlockShot
         Quaternion bottle = inverse * Quaternion.CreateFromYawPitchRoll(-1.37f, -.02f - .60f * pour, .11f);
         Vector3 mouth = Vector3.Lerp(pocket, Pan + Vector3.UnitY * (.049f - .026f * pour), fetch);
         mouth += Model(new(-.122f, .07f, .06f)) * MathF.Sin(MathF.PI * fetch);
-        joints[7] = Reloading && t is > .42f and < 2.04f && (!CancellingReload || blend > .08f)
+        joints[7] = Reloading && t is > .42f and < 2.04f && blend > .08f
             ? JointOverride.Place(flask, PoseSpace.Model, mouth, bottle)
             : JointOverride.LocalScale(flask, 0);
-        joints[8] = Reloading && !CancellingReload && t is > 1.19f and < 1.57f
+        joints[8] = Reloading && !CancellingReload && blend == 1 && t is > 1.19f and < GunReload.PanPrimed
             ? JointOverride.Place(powder, PoseSpace.Model, mouth + Vector3.UnitY * (.001f * MathF.Sin(93 * t)), Quaternion.Identity)
             : JointOverride.LocalScale(powder, 0);
 
@@ -277,7 +259,7 @@ internal sealed class FlintlockShot
                 + .44f * MathF.Sin(across * MathF.PI) + Smooth(3.10f, 3.37f, t) - Smooth(3.60f, 3.82f, t)) * blend;
             curl = 1.36f + .76f * pinch;
         }
-        else if (CancellingReload)
+        else if (blend < 1)
         {
             open *= blend;
         }
@@ -301,7 +283,7 @@ internal sealed class FlintlockShot
                 turn = Quaternion.Slerp(inverse * MuzzleWork.Fetch, turn, Smooth(.32f, 1, release));
                 turn = Quaternion.Slerp(Quaternion.Identity, turn, Smooth(0, .62f, release));
             }
-            else if (CancellingReload || stage < .82f) turn = Quaternion.Slerp(Quaternion.Identity, turn, release);
+            else if (blend < 1 || stage < .82f) turn = Quaternion.Slerp(Quaternion.Identity, turn, release);
             hand = Vector3.Lerp(SupportGlove.Grip, hand, release);
         }
         hand += Model(new(-.11f, -.038f, .048f)) * MathF.Sin(release * MathF.PI);
