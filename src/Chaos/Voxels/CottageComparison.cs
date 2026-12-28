@@ -13,7 +13,7 @@ internal sealed record CottageComparison(double CentreOffset, double Approach, C
     internal static CottageComparison Row(CottagePlan cottage, CottagePlan gallery) =>
         new(0, 25, [new(cottage, 176), new(gallery, -182)]);
 
-    // Try a whole utilitarian frontage from Studio, using the same plot widths
+    // Try a whole urban frontage from Studio, using the same plot widths
     // and gaps. Keep the doorsteps on a common line in the level test clearing.
     internal static CottageComparison? Frontage(BuildingStyles styles, CottageRules rules, string id,
         out CottagePlan? active)

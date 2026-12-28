@@ -1,6 +1,7 @@
 {
   "reference": "mapmaker",
   "households": {
+    "registrar": { "trade": "binder", "means": "modest", "textiles": "none" },
     "surveyor": { "trade": "mapmaker", "means": "comfortable", "textiles": "both" },
     "herbalist": { "trade": "herbalist", "means": "modest", "textiles": "curtains" },
     "archivist": { "trade": "binder", "means": "prosperous", "textiles": "both" },
@@ -20,6 +21,9 @@
     "lodgings": { "name": "Railway lodgings", "urban": "lodgings", "eastBays": 0, "rearBays": 1, "turret": false, "dormer": false, "porch": false, "shutters": false, "flowerBox": true, "upkeep": "lived-in", "household": "clerk" },
     "station": { "name": "Station house", "urban": "station", "eastBays": 0, "rearBays": 2, "turret": false, "dormer": false, "porch": false, "shutters": false, "flowerBox": false, "upkeep": "lived-in", "household": "clerk" },
     "warehouse": { "name": "Canal warehouse", "urban": "warehouse", "eastBays": 0, "rearBays": 3, "turret": false, "dormer": false, "porch": false, "shutters": false, "flowerBox": false, "upkeep": "lived-in", "household": "archivist" },
-    "works": { "name": "Northlight works", "urban": "works", "eastBays": 2, "rearBays": 2, "turret": false, "dormer": false, "porch": false, "shutters": false, "flowerBox": false, "upkeep": "lived-in", "household": "clerk" }
+    "works": { "name": "Northlight works", "urban": "works", "eastBays": 2, "rearBays": 2, "turret": false, "dormer": false, "porch": false, "shutters": false, "flowerBox": false, "upkeep": "lived-in", "household": "clerk" },
+    "pump": { "name": "Drainage station", "urban": "pump", "eastBays": 0, "rearBays": 2, "turret": false, "dormer": false, "porch": false, "shutters": false, "flowerBox": false, "upkeep": "kept", "household": "registrar" },
+    "lift": { "name": "Bonded freight lift", "urban": "lift", "eastBays": 1, "rearBays": 2, "turret": false, "dormer": false, "porch": false, "shutters": false, "flowerBox": false, "upkeep": "kept", "household": "registrar" },
+    "exchange": { "name": "Telegraph exchange", "urban": "exchange", "eastBays": 2, "rearBays": 1, "turret": false, "dormer": false, "porch": false, "shutters": false, "flowerBox": false, "upkeep": "kept", "household": "registrar" }
   }
 }

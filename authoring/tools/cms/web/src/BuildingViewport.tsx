@@ -54,12 +54,15 @@ export function addSolids(group: THREE.Group, items: StructureBox[], maxY = Infi
   });
   const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), mat, items.length);
   const matrix = new THREE.Matrix4();
+  const turn = new THREE.Quaternion(), size = new THREE.Vector3();
   const color = new THREE.Color();
   let n = 0;
-  for (const { min, max, color: hex } of items) {
+  for (const { min, max, color: hex, rotation } of items) {
     if (min[1] >= maxY || min[2] >= maxZ) continue;
     const y = Math.min(max[1], maxY), z = Math.min(max[2], maxZ);
-    matrix.makeScale(max[0] - min[0], y - min[1], z - min[2]);
+    size.set(max[0] - min[0], y - min[1], z - min[2]);
+    if (rotation) matrix.makeRotationFromQuaternion(turn.fromArray(rotation)).scale(size);
+    else matrix.makeScale(size.x, size.y, size.z);
     matrix.setPosition((min[0]+max[0])/2, (min[1]+y)/2, (min[2]+z)/2);
     mesh.setMatrixAt(n, matrix);
     mesh.setColorAt(n++, color.set(overrideColor ?? hex));

@@ -96,6 +96,7 @@ internal sealed partial class ChaosCottage : IDisposable
 
         CubeCanvas canvas = new(originVx, floorVy, originVz, Plan, GroundLocalY);
         BuildCottageAndYard(canvas);
+        PrepareShift();
         chunkCount = AdmitCanvas(canvas);
         PlantFlowers();
         engine.VoxelScenePresentation.RefreshScene(presentation);
@@ -223,6 +224,20 @@ internal sealed partial class ChaosCottage : IDisposable
             Light handle = Keep(engine.Graphics.CreateLight(BuildPointLight(spec, originX, originZ)));
             lights.Add((handle, spec));
         }
+        ulong id = 5220;
+        LightBays(Plan, 0);
+        foreach (var n in comparison?.Neighbours ?? []) LightBays(n.Home, n.X);
+
+        void LightBays(CottagePlan home, int offset)
+        {
+            if (!home.DeadLabour) return;
+            foreach (int x in (int[])[ShiftMotion.Left, ShiftMotion.Right(home)])
+            {
+                PointLightSpec spec = new(id++, WorldFromLocalCube(offset + x, 31, -55),
+                    new(.14f, .86f, .62f), .24f, 1.85f, false);
+                lights.Add((Keep(engine.Graphics.CreateLight(BuildPointLight(spec, originX, originZ))), spec));
+            }
+        }
     }
 
     private static LightRequest BuildPointLight(PointLightSpec spec, long originX, long originZ)
@@ -244,7 +259,7 @@ internal sealed partial class ChaosCottage : IDisposable
     {
         // Main cottage + porch + chimney + woodpile footprint.
         if (Plan.IsUrban)
-            AddExclusionBox(-3.7f, -3, -2.95f, 3.65f + Plan.East * VoxelSize, 10, 2.84f + Plan.Rear * VoxelSize);
+            AddExclusionBox(-3.7f, -3, Plan.DeadLabour ? -4.32f : -2.95f, 3.65f + Plan.East * VoxelSize, 10, 2.84f + Plan.Rear * VoxelSize);
         else
             AddExclusionBox(-6.0f, -3.0f, -4.4f, 6.4f + Plan.East * VoxelSize, 8.0f, 3.6f + Plan.Rear * VoxelSize);
         foreach (var next in comparison?.Neighbours ?? [])
@@ -252,7 +267,7 @@ internal sealed partial class ChaosCottage : IDisposable
             float dx = next.X * VoxelSize;
             if (next.Home.HasVeranda) AddExclusionBox(dx - 5.65f, -3, -5.1f, dx + 5.6f, 10, 4.2f);
             else if (next.Home.IsUrban)
-                AddExclusionBox(dx-3.7f,-3,-2.95f,dx+3.65f+next.Home.East*VoxelSize,10,2.84f+next.Home.Rear*VoxelSize);
+                AddExclusionBox(dx-3.7f,-3,next.Home.DeadLabour ? -4.32f : -2.95f,dx+3.65f+next.Home.East*VoxelSize,10,2.84f+next.Home.Rear*VoxelSize);
             else AddExclusionBox(dx - 4.2f, -3, -4.3f, dx + 5.1f, 8, 3.4f);
         }
         if (Plan.Form.Turret) AddExclusionBox(1.8f, -3.0f, -4.6f, 5.8f + Plan.East * VoxelSize, 8.0f, -0.4f);
@@ -304,6 +319,7 @@ internal sealed partial class ChaosCottage : IDisposable
     private static uint[] BuildHouse(CubeCanvas c)
     {
         var plan = c.Plan;
+        if (plan.DeadLabour) return BuildMunicipalWorks(c);
         if (plan.IsUrban) return BuildQuayHouse(c);
         if (plan.HasVeranda) return BuildVerandaHouse(c);
         const int x0 = -56, z0 = -42;

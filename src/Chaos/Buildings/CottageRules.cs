@@ -33,6 +33,7 @@ internal sealed record CottagePlan(string Id, CottageForm Form, CottageHousehold
     public int BackWall => 42 + Rear;
     public bool HasVeranda => !string.IsNullOrEmpty(Form.Veranda);
     public bool IsUrban => !string.IsNullOrEmpty(Form.Urban);
+    public bool DeadLabour => Form.Urban is "pump" or "lift" or "exchange";
     public bool Ivy => !Form.IsStudy && Form.Upkeep != "kept";
     public float Weathering => Form.Upkeep switch { "kept" => .18f, "overgrown" => 1.85f, _ => 1f };
 }
@@ -70,7 +71,7 @@ internal sealed record CottageRules(string Reference, Dictionary<string, Cottage
                 throw new InvalidDataException($"Unknown upkeep for '{id}'.");
             if (home.Veranda is not (null or "" or "bungalow" or "gallery" or "portico"))
                 throw new InvalidDataException($"Unknown veranda design on '{id}'.");
-            if (home.Urban is not (null or "" or "station" or "warehouse" or "works" or "lodgings") ||
+            if (home.Urban is not (null or "" or "station" or "warehouse" or "works" or "lodgings" or "pump" or "lift" or "exchange") ||
                 !string.IsNullOrEmpty(home.Urban) && !string.IsNullOrEmpty(home.Veranda))
                 throw new InvalidDataException($"Choose one known exterior for '{id}' so its roof and floor agree.");
         }

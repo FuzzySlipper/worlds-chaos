@@ -1477,6 +1477,25 @@ public sealed class CottagePartyTests
     }
 
     [Fact]
+    public void Night_shift_shares_one_latch_and_drops_the_crew_on_return_to_the_cottage()
+    {
+        using var host = AtCottage();
+        host.Call(engine =>
+        {
+            using var game = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
+            game.Start();
+            Assert.Contains("houses=3", game.CompareQuayHouse("night_shift"));
+            var cottage = game.Country.Cottage;
+            Assert.Equal("lift", cottage.Plan.Id);
+            Assert.True(cottage.WithShift([], 1.25, 0, 0).Length > 0);
+            game.GoTo("latch");
+            Assert.Equal(19 + cottage.StreetSteps, game.Latch!.ObstacleCount);
+            Assert.Contains("home=mapmaker", game.PreviewHome("seeded"));
+            Assert.True(game.Country.Cottage.WithShift([], 1.25, 0, 0).IsEmpty);
+        });
+    }
+
+    [Fact]
     public void Switching_cottages_rebuilds_the_latch_and_only_blocks_a_tower_when_present()
     {
         using EngineTestHost host = AtCottage();

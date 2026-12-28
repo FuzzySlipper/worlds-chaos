@@ -119,7 +119,12 @@ internal sealed partial class ChaosCottage
     private static string SurfaceRole(uint slot) => slot switch
     {
         StoneQuoin or ChimneyCap or Freestone => "quoin",
-        RedStock or PurpleStock or BuffStock or ArchBrick => "brick",
+        RedStock or PurpleStock or BuffStock or ArchBrick or Clinker => "brick",
+        Tile => "wall",
+        Patina => "roof_trim",
+        Copper or Porcelain => "trim",
+        Charge or Phosphor or Core => "window_glass",
+        Pitch => "iron",
         Stone or StoneDark or StoneMoss or Bluestone or ChaosRoomSlot.Fieldstone => "wall",
         Plaster or PlasterWarm or Weatherboard or Sand or OchreWash or ChaosRoomSlot.Lime => "wall_upper",
         Shingle or ShingleDark or ShingleMoss or Zinc or Seam or RoofSlate or RidgeSlate => "roof",

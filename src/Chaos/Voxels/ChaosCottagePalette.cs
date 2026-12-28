@@ -45,6 +45,8 @@ internal static class ChaosCottageSlot
         Freestone = 84, Bluestone = 85, RoofSlate = 86, RidgeSlate = 87, CastIron = 88,
         Enamel = 89, GoodsDoor = 90, SkyGlass = 91, SmokedGlass = 92, ClockFace = 93,
         OchreWash = 94, LamplitGlass = 95;
+    internal const uint Clinker = 100, Tile = 101, Patina = 102, Copper = 103, Charge = 104,
+        Porcelain = 105, Phosphor = 106, Bone = 107, BoneShade = 108, Pitch = 109, Core = 110;
 }
 
 /// <summary>
@@ -654,6 +656,35 @@ internal sealed partial class ChaosCottagePalette : IDisposable
         {
             Tones = (.025f,.14f,.03f), Patch = new(5,6), Emission = new(.31f,.155f,.055f),
         },
+        // Dense, washed industrial brick. The light is confined to the
+        // conductors, not every glazed tile and brass seam in the building.
+        [ChaosCottageSlot.Clinker] = Stock(0x45414A, 0x332F39),
+        [ChaosCottageSlot.Tile] = new(0x294A4A)
+        {
+            Tones = (.046f,.09f,.05f), Patch = new(6,4), Grime = (0x191B28,.55f),
+            Relief = new(StoneCourseRelief,0,.04f), Roughness=.67f,
+        },
+        [ChaosCottageSlot.Patina] = new(0x355F58)
+        {
+            Tones = (.06f,.14f,.07f), Patch = new(6,6), Grime = (0x1F2929,.63f),
+            Odd = (0x61694D,.075f,.7f), Roughness=.67f, Metalness=.2f,
+        },
+        [ChaosCottageSlot.Copper] = new(0x925935)
+        {
+            Tones = (.05f,.11f,.08f), Patch = new(3,8), Grime = (0x331F22,.6f),
+            Lean = (0x784931,0xFFE19B), Roughness=.57f, Metalness=.32f,
+        },
+        [ChaosCottageSlot.Porcelain] = new(0xB5AF95)
+        {
+            Tones = (.045f,.07f,.04f), Patch = new(12,5), Grime = (0x4A3937,.52f),
+            Relief = new(QuoinFrameRelief,2,.035f), Roughness=.74f,
+        },
+        [ChaosCottageSlot.Charge] = new(0x174442) { Emission = new(.004f,.067f,.035f), Tones = (.06f,.09f,.04f) },
+        [ChaosCottageSlot.Phosphor] = new(0x55A587) { Emission = new(.048f,.44f,.23f), Tones = (.04f,.03f,.015f), Flicker=(.10f,3) },
+        [ChaosCottageSlot.Core] = new(0x89D4B1) { Emission = new(.15f,1.4f,.72f), Tones = (0,0,0) },
+        [ChaosCottageSlot.Bone] = new(0xDBCAA6) { Tones = (.045f,.08f,.04f), Emission = new(.095f,.08f,.052f), Grime = (0x574332,.42f) },
+        [ChaosCottageSlot.BoneShade] = new(0x9E8057) { Tones = (.06f,.07f,.07f) },
+        [ChaosCottageSlot.Pitch] = new(0x151823) { Tones = (.03f,.055f,.03f) },
         [ChaosCottageSlot.Firewood] = new(0xA6845C)
         {
             Roughness = 0.92f,
@@ -679,6 +710,7 @@ internal sealed partial class ChaosCottagePalette : IDisposable
         int? neighbourTurret = tower == null ? null : tower.X + tower.Home.East;
         bool includeVeranda = plan.HasVeranda || neighbours.Any(p => p.Home.HasVeranda);
         bool includeUrban = plan.IsUrban || neighbours.Any(p => p.Home.IsUrban);
+        bool includeWorks = plan.DeadLabour || neighbours.Any(p => p.Home.DeadLabour);
         RenderResource? plain = TryOpenCubeShader(engine);
         RenderResource? cottage = plain is null ? null : TryOpenCubeShader(engine, "COTTAGE");
         // Centres run through the middle of the column at dx = dz = 0.
@@ -691,6 +723,7 @@ internal sealed partial class ChaosCottagePalette : IDisposable
         foreach ((uint slot, Look look) in Looks)
         {
             if (slot >= ChaosCottageSlot.RedStock && !includeUrban) continue;
+            if (slot >= ChaosCottageSlot.Clinker && !includeWorks) continue;
             if (slot is >= ChaosCottageSlot.Weatherboard and < ChaosCottageSlot.RedStock && !includeVeranda) continue;
             MaterialRequest request = new MaterialRequest(
                 ChaosVoxelPalette.Opaque(look.BaseColor),
@@ -698,7 +731,7 @@ internal sealed partial class ChaosCottagePalette : IDisposable
                 look.Roughness,
                 White,
                 look.Emission,
-                0,
+                slot is ChaosCottageSlot.Phosphor or ChaosCottageSlot.Core or ChaosCottageSlot.Charge ? 1 : 0,
                 false) with
             {
                 Metalness = look.Metalness,

@@ -111,7 +111,7 @@ export function CottageEditor({active, api, locked, atlas, onMembership, onSaved
     change({...rules!, homes: {...rules!.homes, [id]: {...home, ...part}}});
   }
   function chooseExterior(key: string) {
-    const isUrban = ['station','warehouse','works','lodgings'].includes(key);
+    const isUrban = ['station','warehouse','works','lodgings','pump','lift','exchange'].includes(key);
     if (!key) form({veranda:undefined, urban:undefined});
     else form({
       veranda:isUrban ? undefined : key, urban:isUrban ? key : undefined,
@@ -235,9 +235,15 @@ export function CottageEditor({active, api, locked, atlas, onMembership, onSaved
             <option value="warehouse">Canal warehouse</option>
             <option value="works">Northlight works</option>
           </optgroup>
+          <optgroup label="Necromancer works">
+            <option value="pump">Drainage station</option>
+            <option value="lift">Bonded freight lift</option>
+            <option value="exchange">Telegraph exchange</option>
+          </optgroup>
         </select></label>
         {home.veranda && <small>Study only · compare with <code>chaos.pair {id}</code></small>}
-        {home.urban && <small>Study only · compare with <code>chaos.row {id}</code></small>}
+        {home.urban && <small>{['pump','lift','exchange'].includes(home.urban)
+          ? 'Crew in still pose at 6.25 cm · see motion in ' : 'Study only · compare with '}<code>chaos.row {id}</code></small>}
         <div class="cb-grid-2">
           {(['eastBays','rearBays'] as const).map(k=><label key={k}>{k==='eastBays'?'East':'Rear'} bays
             <select class="cb-select" value={home[k]} onChange={e=>form({[k]:Number(e.currentTarget.value)})}>

@@ -27,9 +27,19 @@
       "buildings": ["home/station", "home/lodgings", "home/warehouse", "home/works", "model/townhouse_0625/tall", "model/townhouse_0625/narrow", "model/townhouse_0625/wide_merchant", "model/redgate_granary"],
       "interiors": ["household/clerk", "household/archivist", "room/redgate_granary/grain_hall"],
       "blocks": ["railway_cut", "warehouse_quay"]
+    },
+    "necromancers": {
+      "name": "Necromancer works",
+      "skyline": "Follow the overhead power lines from the rocking beam to the winding house and the relay poles. Look for pale ceramic bands on dark clinker brick.",
+      "inside": "A registrar keeps the books. Beyond the counter the dead keep the machines moving. Reserve the cold light for the current passing between them.",
+      "palette": "northbank",
+      "buildings": ["home/pump", "home/lift", "home/exchange"],
+      "interiors": ["household/registrar"],
+      "blocks": ["night_shift"]
     }
   },
   "blocks": {
+    "night_shift": { "name": "Night shift", "frontage": ["home/pump", "home/lift", "home/exchange"] },
     "railway_cut": { "name": "Railway Cut", "frontage": ["home/station", "home/lodgings", "home/warehouse", "home/works"] },
     "river_pair": { "name": "River & cottage", "frontage": ["home/mapmaker", "home/bungalow"] },
     "gallery_pair": { "name": "Gallery & cottage", "frontage": ["home/mapmaker", "home/gallery"] },

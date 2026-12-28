@@ -111,6 +111,18 @@ class ChaosBuildingsApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertTrue(any(p["where"] == "sets.colonial.interiors" for p in result["problems"]))
 
+    def test_working_crew_uses_the_same_native_pose_in_styles_and_house_preview(self) -> None:
+        view = "/api/styles/view?piece=home/pump"
+        near = self.get_json(view)
+        pose = [b for b in near["boxes"] if b.get("rotation")]
+        self.assertTrue(pose)
+        self.assertTrue(all(abs(sum(v*v for v in b["rotation"]) - 1) < .0001 for b in pose))
+        doc = self.get_json("/api/cottages")
+        status, data = self.post_json("/api/cottages/preview", {**doc, "id": "pump"})
+        self.assertEqual(status, 200)
+        self.assertEqual(pose, [b for b in data["homes"][0]["boxes"] if b.get("rotation")])
+        self.assertFalse(any(b.get("rotation") for b in self.get_json(view + "&lod=mid")["boxes"]))
+
     def test_style_draft_shared_membership_block_fit_and_stale_saves(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             store = Handler.store

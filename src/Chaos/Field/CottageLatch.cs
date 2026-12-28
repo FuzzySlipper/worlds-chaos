@@ -172,8 +172,19 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
         }
         if (plan.IsUrban)
         {
-            boxes[17] = Furniture(27, new(-19,3,-60), new(-17,19,-42));
-            boxes[18] = Furniture(28, new(15,3,-60), new(17,19,-42));
+            if (plan.DeadLabour)
+            {
+                // The machine beds flank the steps. Keep the moving crew
+                // inside one fixed footprint on each side of the entrance.
+                int left = ShiftMotion.Left, right = ShiftMotion.Right(plan);
+                boxes[17] = Furniture(27, new(left-19,-28,-68), new(left+20,42,-42));
+                boxes[18] = Furniture(28, new(right-19,-28,-68), new(right+20,42,-42));
+            }
+            else
+            {
+                boxes[17] = Furniture(27, new(-19,3,-60), new(-17,19,-42));
+                boxes[18] = Furniture(28, new(15,3,-60), new(17,19,-42));
+            }
             for (int i=0; i<country.Cottage.StreetSteps; i++)
             {
                 var (top, back) = ChaosCottage.StreetTread(i);

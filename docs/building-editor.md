@@ -9,7 +9,7 @@ cells. Half-cell surface relief is finer again.
 ## Compare style sets
 
 Open [Buildings → Style sets](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=styles).
-The three starter sets are working studies made with existing pieces. Patch
+The catalogue includes three period studies and the necromancer works. Patch
 wants a town's allegiance to read from a distance while the buildings still
 belong to the same world. See [the art direction for towns](environment-art.md#reading-a-town-from-the-road).
 
@@ -202,7 +202,7 @@ real depth in the [builder](../src/Chaos/Voxels/ChaosQuayHouses.cs).
   studies stay outside the six seeded rural choices.
 - `chaos.row railway_cut` loads the ordered frontage from
   [Town blocks](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=blocks).
-  This works with a saved row made entirely of utilitarian houses. The
+  This works with any saved row of urban studies, including the necromancer works. The
   [comparison](../src/Chaos/Voxels/CottageComparison.cs) uses the Worlds
   plot centres across the block, turns the row toward the camera, aligns
   the thresholds and continues each stair down to the ground. Keep the
@@ -233,6 +233,50 @@ chaos.sun 0 -1
 chaos.gun true
 chaos.home seeded
 ```
+
+## Visit the necromancer works
+
+Open **Necromancer works** under [Style sets](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=styles)
+for the three buildings, the registrar’s room and the **Night shift** block.
+In **Cottage rules** choose a house type from the same group. The 6.25 cm
+view poses the equipment and crews at 2.75 seconds. The two coarser views,
+structural tests, cube counts and Voxel Lab exports cover the fixed shell.
+Use the [in-game views](environment-art.md#night-shift) for motion and light.
+
+| ID | Use | Fixed shell in X, Z, Y cells | Above-ground solids |
+| --- | --- | --- | ---: |
+| `pump` | Drainage station | 131 × 132 × 99 | 332,060 |
+| `lift` | Bonded freight lift | 139 × 134 × 139 | 430,547 |
+| `exchange` | Telegraph exchange | 147 × 124 × 111 | 331,048 |
+
+On seed 7 the first view below is the whole street. The next three move
+from the pump hand to the hoist and the telegraph desk. In the block the
+middle door opens into the [registrar’s office](art/night-shift/office.webp).
+Press **L**, **E**, then walk forward with **W**. Use `chaos.home exchange`
+to visit that office alone or `chaos.row lift` to see the lift between
+the cottage and double gallery.
+
+```text
+chaos.gun false
+chaos.weather fine
+chaos.sun 66 37
+chaos.row night_shift
+chaos.view -1920.25 62.25 4.95 180 1
+chaos.view -1909.27 74.48 2.7 -160 -3.6
+chaos.view -1920.62 67.65 4.94 175 3.8
+chaos.view -1928.55 73.76 2.12 -166 -4
+chaos.home seeded
+chaos.sun 0 -1
+chaos.gun true
+```
+
+The [fixed bays](../src/Chaos/Voxels/ChaosMunicipalWorks.cs) stand on
+the same grid as the cottage. [Small shared meshes](../src/Chaos/Voxels/ShiftMesh.cs)
+give the workers 1.5625 cm cells. [Their poses](../src/Chaos/Voxels/ShiftMotion.cs)
+follow the handles and keys. Moving parts share one clock with the view
+and a fixed obstacle per work bay at the live door. These are scenic
+cycles. No actor, cargo transfer, water flow or telegram is simulated.
+The six seeded homes are unchanged.
 
 ## Structural checks and cost
 

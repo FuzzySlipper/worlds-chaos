@@ -630,7 +630,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return $"comparison={rules.Reference}/{id} {InspectCottage()}";
     }
 
-    [DebugCommand("chaos.row", Description = "Compare an urban house with the cottage and gallery, or view a utilitarian block such as railway_cut.")]
+    [DebugCommand("chaos.row", Description = "Compare an urban house with the cottage and gallery, or visit railway_cut or night_shift.")]
     public string CompareQuayHouse(string id)
     {
         var rules = CottageRules.Load(ChaosBuildingLibrary.Default.RootDirectory);
@@ -647,7 +647,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             var styles = BuildingStyles.Read(Path.Combine(ChaosBuildingLibrary.Default.RootDirectory, BuildingStyles.FileName));
             comparison = CottageComparison.Frontage(styles, rules, id, out study);
             if (comparison == null || study == null)
-                return "Use a utilitarian block ID or one of " + string.Join(", ", rules.Homes.Keys.Where(k => rules.Plan(k).IsUrban));
+                return "Use an urban block ID or one of " + string.Join(", ", rules.Homes.Keys.Where(k => rules.Plan(k).IsUrban));
         }
         LeaveParty();
         country!.PreviewCottage(study, comparison);
@@ -1216,6 +1216,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             ReadOnlySpan<AppearanceFact> armFacts = !hideViewmodel && countryArms is not null
                 ? countryArms.BuildFacts(world.Armory, keys, player, flying ? flyEyes : player.Eyes, sampleTime, (float)facts.HostElapsedSeconds, flying, world.PlayerGuardHeight)
                 : [];
+            if (world.IsOnValley) armFacts = country.Cottage.WithShift(armFacts, sampleTime, country.OriginX, country.OriginZ);
             world.Publish(world.IsOnValley ? country.Cottage.ClosedDoorFact(country.OriginX, country.OriginZ) : null, armFacts);
         }
         if (flying)

@@ -24,6 +24,7 @@ export interface BuildingMetrics {
 }
 
 export interface StructureBox {
+  rotation?: [number, number, number, number] | null;
   min: [number, number, number];
   max: [number, number, number];
   slot: number;
