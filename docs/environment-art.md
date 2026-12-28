@@ -1,0 +1,284 @@
+# Environment art
+
+**A bright afternoon in a place that has been lived in for a long time.**
+You step off the road. A gust shows the pale backs of the grass. Under the
+first oak the air looks cool, and the trunk is thick enough to take cover
+behind. Across the field, sunlight has reached a strip of grass beyond
+the well. The cottage door is still in shade.
+
+That is the *broken sun* direction for Chaos and Opportunity. Patch picked
+the quieter meadow and the combination of forked oaks and painted bark.
+Keep the pleasure of a colourful VGA landscape and the weight of the
+nineteenth-century world underneath it. These are game captures. The
+[art direction guide](art-direction.md) covers the figures, equipment and
+how the finished image is sampled.
+
+[![Warm grass and cool shade under the forked oaks near the cottage](art/painted-oaks.webp)](art/painted-oaks.webp)
+
+*Follow the low limb on the left. Its silhouette steps, the light turns
+across it, and the end disappears into a mass of leaves. The little gap
+between the two trunks opens as you walk.*
+
+## What carries the picture
+
+At a glance, read the ground you can cross, the shelter of the trees and
+the way into the building. At arm’s length, find a split in the bark,
+a worn edge or the joint between two boards. Step back again. Most of
+those marks should have joined up into larger shapes.
+
+- **Spend the light unevenly.** A strip of honey-green meadow can carry
+  the sunshine for a whole view. Let the neighbouring field stay olive.
+  The underside of a crown can go as far as bottle green. Let a distant
+  trunk take on the colour of the air between you and it.
+- **Leave room for the people.** Put a quiet patch of ground behind a boot
+  and a broad shadow behind a face. Give the strongest small glints to
+  steel, glass and the eyes. A warm window still needs a dark recess.
+- **Let the construction show.** Keep cubes where a player could follow
+  a joint, stand on a step or break a wall. Carry the colour of a single
+  piece of stone or timber across many cubes. Reserve changes of colour
+  for changes in the material, the light or the way a surface has worn.
+- **Give motion a scale.** A patch of grass bends together. A few sprays
+  stir at the rim of a heavy crown. Keep the trunk, roots and the dark
+  mass above a fork quiet enough to see that movement against them.
+
+Bright grass, round crowns, crisply outlined stones and cheerful yellow
+windows can each work in isolation. Put the same little highlight on all
+of them and a town starts to look like a toy. First take detail out of
+the surface that is drawing the eye away from the action.
+
+## From the verge into the woods
+
+[![Pine in a clearing among lower spreading oaks, with a band of sunlight across the grass](art/northbank-pine.webp)](art/northbank-pine.webp)
+
+*Compare the pine’s single upright line to the oak on the right. The grass
+carries the slope through the gaps between the tall seed heads.*
+
+**Paint the ground first.** The [meadow shader](../content/shaders/meadow.wgsl)
+gives grass, meadow and forest floor connected patches of colour. The
+[short fans and taller clumps](../src/Chaos/Voxels/ChaosGrassSystem.cs)
+break their edges in the wind. Match the root of a tuft to the ground
+showing between its blades. Save individual strokes for the few seed
+heads above a patch. In a yard, keep the walk to the door clear. Let
+growth get away from the gardener against a post, a ditch or a wall.
+
+**Grow the oak from both ends.** Start with a substantial foot and roots
+that enter the earth at different distances. A few unequal limbs fork
+as they reach neighbouring parts of the crown. The
+[wood is still made of 12.5 cm cubes](../src/Chaos/Voxels/ChaosCubeTrees.cs).
+Blend some of the surrounding curve into the light on each face and let
+[long marks in the bark](../content/shaders/bark.wgsl) carry across the
+steps. Keep a pine straighter. Extra stubs sticking out in regular ranks
+made it look like a ladder in the study.
+
+**Give leaves a shaded underside.** A dark fork, overlapping middle
+tones, a few lighter edges and irregular holes for the sky make one
+crown. Use [smaller sprays](../content/shaders/foliage-cards.wgsl)
+to break its outline. Keep a few places where a branch is visible
+between two masses. Walk under it and look back towards the sun.
+Watch for a whole card turning white, a flat slice cutting across the
+view or a row of highlights crawling along a branch.
+
+The [atlas source](../scripts/atelier/foliage.mjs) paints the oak sprays,
+grass fans, flowers and ivy. Change their shapes and colour steps there. Run
+`npm ci --prefix scripts/atelier` and `node scripts/atelier/foliage.mjs`
+from the repository root to rebuild them.
+
+## From the gate to the doorstep
+
+| Earlier cottage | Material study |
+| --- | --- |
+| [![The earlier roof, tower and pale path in fine weather](art/cottage-before.webp)](art/cottage-before.webp) | [![Limewashed gables, coursed stone, fired clay and a cooler path](art/cottage-path.webp)](art/cottage-path.webp) |
+
+*The same 6.25 cm cubes carry both treatments. Start at the well. Follow
+the line of its roof back to the dormer, then come down the wall to the
+lit panes. Look at how little green the main roof needs once the trees
+and shutters frame the clay.*
+
+[Watch the approach from the garden path](art/cottage-approach.mp4).
+This four-second camera move uses one frame every three simulation steps
+at 60 Hz. Look along the turret edge as the sun comes into view.
+
+**Paint in the units the builder handled.** Start with the span of a
+beam, the run of a course or the face of a paving stone. A step can be
+one cube high without needing a new colour on every cube. On a round
+wall let the light turn across several steps together. Keep a deep
+reveal around a window and a narrow edge of light on its sill.
+
+[![Staggered clay tiles on the main pitch, dormer, turret and well](art/cottage-tiles.webp)](art/cottage-tiles.webp)
+
+*Look along the eaves. The joints change places from row to row, and
+the rows shorten up the cone. Give the moss a damp place to start,
+then let it cross a few tiles. Leave stretches of clean roof where
+the sun and wind can dry it.*
+
+**Give the house an interior.** Carry the warmth of a room low in
+the glass. Let the top panes sit back under the lintel. A little dormer
+seen across a roof may have room for just one warm mark. Save a stronger
+light for the lantern. The darker grain on the door and the ironwork
+should still separate when the player reaches for the latch.
+
+[![Wood grain, a shaded upper row of panes and warm glass behind a window box](art/cottage-window.webp)](art/cottage-window.webp)
+
+The following are starting colours in the [cottage palette](../src/Chaos/Voxels/ChaosCottagePalette.cs).
+Judge them in the light of the scene. The
+[cottage builder](../src/Chaos/Voxels/ChaosCottage.cs) places the materials
+and the [surface shader](../content/shaders/cubes.wgsl) shapes the light
+across them.
+
+| Material | Starting sRGB colours | Keep at play distance |
+| --- | --- | --- |
+| Fired clay | `#844834` tile, `#693C32` darker firing, `#585633` moss | One roof plane, a darker eave and a few irregular runs of colour |
+| Stone | `#928C82` fieldstone, `#AEA28A` dressed edge, `#726D6C` darker course | Weight at the foot of the building and a clear shape around the opening |
+| Limewash and oak | `#DBCAAB` plaster, `#54332B` timber, `#39242A` deep framing | Broad pale bays between beams, small marks at the joints |
+| Window | `#3E5D51` shutter, `#5E5D65` upper glass, `#D7954C` warm glass | A cool frame around the local light |
+| Paving | `#827D78` worn flag, `#625F67` slate | Whole slabs leading the eye to the steps, even after rain |
+
+## Where the wood ends and the flowers begin
+
+[![Geraniums growing over the rim of the timber box below the lit panes](art/geraniums.webp)](art/geraniums.webp)
+
+**Walk past the object and watch what separates.** The sill sticks out
+from the wall. The front board hides the soil, then you see over it.
+Give both edges real depth. A geranium stem built from the same cubes
+would be as thick as the board. Paint the stem and let its leaves cross
+the edge. Keep the dark line beneath the box.
+
+Try the same test on other props. A sign needs a thick board and a
+bracket. Paint the lettering on the board. A torn notice can lie flat
+against the wall until a corner lifts away. That corner earns a small
+cutout of its own. Check what remains if the wall comes down.
+
+[![Spikes of lavender, red geraniums and patches of calendula beside the solid pumpkins](art/kitchen-garden.webp)](art/kitchen-garden.webp)
+
+**Plant in groups.** Give lavender a tall, narrow stroke. Hold the red
+geranium heads lower and save the old gold for a few gaps. Leave earth
+between clumps. Keep the pumpkins solid enough to see one shoulder
+pass in front of the next.
+
+[Watch the turn between the beds](art/garden-turn.mp4). Follow a single
+red head as the camera passes it. The [flower cutouts](../src/Chaos/Voxels/ChaosCottageFlowers.cs)
+stay planted in the top soil cubes. A narrow side and a small top keep
+the main flower visible as the wider spray turns edge on. Both faces
+take light from the sky. A solid layer of green cubes underneath gave
+the window box a second straight rim, so the leaves meet the soil directly.
+These flowers are scenery. Something the player can pick needs its own
+interaction and persistent state.
+
+## Ivy on stone
+
+| The corner by the woodpile | The turret |
+| --- | --- |
+| [![An ivy shoot turns past the shutter onto the gable](art/ivy-corner.webp)](art/ivy-corner.webp) | [![Uneven patches of ivy beside a clear arched window](art/ivy-turret.webp)](art/ivy-turret.webp) |
+
+**Give a climber a route.** Follow the old stem up from the damp foot
+of the wall. It turns at a projecting block, splits under the sill and
+sends a thin shoot around the corner. Leave enough stem bare for the
+eye to follow it. Let one side of the arch grow heavy. Keep the glass
+clear and leave stretches of bare stone where the courses can be read.
+
+Use broad, dark leaves in overlapping groups. A handful of new leaves
+can show a pale fold against the shutter. Check the sunny face of the
+house too. If every vein catches the light, the whole plant can turn
+chalky against the stone.
+
+[Watch the turn past the woodpile and around the turret](art/ivy-turn.mp4).
+The shoot above the woodpile comes into view as the leaves beside the
+shutter turn edge on. The [ivy study](../src/Chaos/Voxels/ChaosCottageIvy.cs)
+uses thin painted stems and angled leaf cutouts. It samples the finished
+voxel walls when the cottage is built. The plant is scenery fixed to that
+shape. A wall that can lose stones during play will also need to shed
+unsupported growth.
+
+## Inside the mapmaker’s cottage
+
+| Bare boards | Rug and curtains |
+| --- | --- |
+| [![Firelight and two patches of sun on the boards beside a writing table](art/mapmakers-plain.webp)](art/mapmakers-plain.webp) | [![An indigo rug and gathered rust curtains pick up the colours of the books](art/mapmakers-room.webp)](art/mapmakers-room.webp) |
+
+Start with [the empty room](art/cottage-shell.webp). From the open door
+you should see what someone was doing when they stepped outside. Here a
+pen stands in an ink bottle beside a river chart. Let the window light
+find the work surface. Give the eye a second place to rest by the fire.
+Leave a clear walk between them.
+
+**Decide by the view from the side.** Keep the book thick enough to
+cast a shadow over the one below. Paint the page edges and the gold on
+its spine. Walk round the desk and look down into the mouth of the
+bottle. That little ellipse earns its depth. The feather can turn almost
+edge on while the nib stays in the ink.
+
+[![A turned ink bottle, quill, stitched books, folded river chart and candlestick seen from the chair](art/mapmakers-desk.webp)](art/mapmakers-desk.webp)
+
+| What the player sees | What carries it in this study |
+| --- | --- |
+| Beams, hearth, table, chair, settle and cabinets | [6.25 cm cubes](../src/Chaos/Voxels/ChaosCottageRoom.cs). The big pieces also stop a walker. Keep the swing of the door and a route to the window clear. |
+| Candle, brass holder, ink bottle and pottery on the counter | [1.56 cm cubes](../src/Chaos/Voxels/ChaosCottageDetails.cs) for small volumes seen from above and from both sides. Reserve that pitch for objects that benefit from it. |
+| Map, rug, painting, book covers and page edges | Painted surfaces. Lay them against solid support. Lift the near edge of the paper just enough to catch the light. |
+| Quill, drying herbs, pans, plates and high shelf jars | Cutouts attached to the worktop or wall. Recess a flat profile on a shelf. Angle a second spray out from a bunch of herbs to break the silhouette. |
+| Fire | Keep the hearth, grate, coals and logs solid. Overlap two [animated flame cutouts](../content/shaders/hearth.wgsl) down among the logs. |
+
+**Keep the rug and curtains in the mapmaker’s cottage.** Patch chose
+the textile version for the warmth of a room someone lives in. From the
+door, the beams, hearth and table still define the space. Up close,
+the fringe on the boards and the folds at the window suggest how the
+wool and linen feel. Let the rug carry most of the colour, echo it in a
+quieter stripe at the windows and keep the plaster plain.
+
+The bare boards are a useful reference for a more sparsely furnished
+household. The chart is decorative and the small props have no inventory
+or use actions.
+
+[Move from the threshold to the map and turn towards the fire](art/mapmakers-room.mp4).
+For the [view with the carbine](art/mapmakers-player.webp), press **L**
+to stand at the latch, **E** to work it and **W** once the opening is
+clear. Back out with **S**. Check that the room still reads with a hand
+and weapon in the foreground.
+
+The [room shader](../content/shaders/cottage-room.wgsl) shares the window
+light and warm reflections across the cubes and the printed surfaces.
+Edit the [atlas source](../scripts/atelier/room.mjs) and run
+`node scripts/atelier/room.mjs` with the same dependencies as the
+foliage study. Revisit the whole room with
+`chaos.view -1918.61 78.61 2.32 -132 -10` and the chart with
+`chaos.view -1920.15 79.7 2.18 157 -38`.
+
+## Review at walking height
+
+[![Rain softens the woodland behind the cottage while the window and path remain visible](art/cottage-rain.webp)](art/cottage-rain.webp)
+
+*Check the wet flags against the grass and follow the trees back into
+the weather. The view should still tell you where to take shelter.*
+
+Use the same camera, weather and post setting for each pair of captures.
+The party has its own exposure range and treatment of greens. Judge
+the difference within each view. Start at 1280 × 720 and keep a short
+normal-speed turn or walk with the stills.
+
+| View | Look for |
+| --- | --- |
+| **8** on the path | The route to the door reads through the grass. The roof stays distinct from the trees behind it. |
+| Through the garden gate | The plants stay put as you turn. Look down for a flower collapsing to a line or a leaf poking through a board. |
+| **9** with the party | The coats, faces and carbine hold attention. The turf leaves space around the feet. |
+| **Shift+T** in either view | Compare painted grass and trees with Dagger grass and hybrid trees. Let the crowns finish loading. **T** cycles trees alone. **G** cycles grass outside the party. |
+| **V** through mist and rain | The far tree line recedes. A wet stone catches light while the field keeps its colour. |
+| Walk towards a sunlit edge, turn and retrace the route | Tall clumps settle into the colour of the ground at distance. Painted marks stay with their surfaces. |
+
+For the seed 7 woodland frames above use `chaos.weather fine`,
+`chaos.grass painted` and `chaos.trees painted`, then
+`chaos.view -1908 75 1.7 123 12` for the oaks or
+`chaos.view 2607 -827 1.7 109 8` for the pine. These are starting views
+for a walk. The light and weather can change while you look.
+
+For the roof, use `chaos.view -1925 70 6 157 -8`. For the window, use
+`chaos.view -1923.6 74.9 1.7 153 9`. Return to the path with **8**, then
+walk to the porch and turn past the well. Watch for a bright seam that
+walks across the tower or a row of tiles that sparkles more than the
+glass. Try **L** and **E** to check the hand against the working door.
+
+See the window box at `chaos.view -1922.65 75.5 1.7 161 -14`. Start the
+garden turn at `chaos.view -1919 73.6 1.7 85 -25` and look down at the
+bed from `chaos.view -1916.7 72.9 1.7 151 -48`.
+
+Look along the ivy at `chaos.view -1924.75 76.1 1.7 127 -2`, then face
+the turret at `chaos.view -1917.1 73.55 1.7 173 9`. For direct sun on
+the rear wall try `chaos.view -1916.4 85.4 1.7 -15 1`.

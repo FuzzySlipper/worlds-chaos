@@ -119,7 +119,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
 
     private ChaosCubeTrees? trees;
     private ChaosGrassMode grassMode = ChaosGrassMode.None;
-    private ChaosTreeMode treeMode = ChaosTreeMode.HybridSprites;
+    private ChaosTreeMode treeMode = ChaosTreeMode.Painted;
     private long originX;
     private long originZ;
     private int originRebases;
@@ -186,7 +186,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         }
         else
         {
-            SetGrassMode(ChaosGrassMode.DaggerFlora, startLocal);
+            SetGrassMode(ChaosGrassMode.Painted, startLocal);
         }
         atmosphere.SyncWeather(weather, startLocal, originX, originZ, clock.Now, clock.Pace, 0, forceRefresh: true);
         InitialFillMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
@@ -273,12 +273,22 @@ internal sealed class ChaosVoxelCountry : IDisposable
         atmosphere.SyncWeather(weather, localViewer, originX, originZ, clock.Now, clock.Pace, 0, forceRefresh: true);
     }
 
-    /// <summary>Switches between None, real small-cube Voxels, CubeFlora scatter, and DaggerFlora scatter live.</summary>
+    /// <summary>Switches between bare terrain, voxel grass and the scatter treatments live.</summary>
     internal void SetGrassMode(ChaosGrassMode next, Vector3 localViewer)
     {
         if (disposed || grassMode == next) return;
         bool wasVoxels = grassMode == ChaosGrassMode.Voxels;
         bool wantVoxels = next == ChaosGrassMode.Voxels;
+        bool paint = next == ChaosGrassMode.Painted;
+        if ((grassMode == ChaosGrassMode.Painted) != paint)
+        {
+            var bindings = paint ? palette.PaintedBindings : palette.Bindings;
+            void Bind(ChaosVoxelRing ring) => engine.VoxelScenePresentation.UpdateSceneDirectional(
+                new(ring.Presentation, bindings, ReadOnlyMemory<VoxelSceneFaceMaterialBinding>.Empty));
+            Bind(near);
+            Bind(mid);
+            Bind(far);
+        }
         grassMode = next;
 
         grass.ApplyMode(next);
@@ -348,6 +358,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         long tW = Stopwatch.GetTimestamp();
 
         if (includeTrees && trees is null) AttachCamera(null, worldX, worldZ);
+        cottage.PlaceDetails();
         trees?.Step();
         atmosphere.SyncWeather(weather, shiftedViewer, originX, originZ, clock.Now, clock.Pace, playSeconds, forceRefresh: rebased, underRoofNow: underRoof);
         long tEnd = Stopwatch.GetTimestamp();

@@ -1,0 +1,212 @@
+using System.Numerics;
+using Rusty.Engine;
+using static Chaos.Voxels.ChaosRoomSlot;
+
+namespace Chaos.Voxels;
+
+internal sealed partial class ChaosCottage
+{
+    // The ivy and the room share one fixed planting in the cottage session.
+    // Large furniture lives in the editable cube canvas. These are scenic details.
+    private readonly List<(Appearance Look, Vector3 Offset, bool Shadows)> details = [];
+    private VegetationField? detailField;
+    internal int PlacedDetails { get; private set; }
+
+    private void AddDetail(MeshResource mesh, Vector3 offset = default, bool shadows = true) =>
+        details.Add((Keep(engine.Graphics.CreateMeshAppearance(mesh)), offset * VoxelSize, shadows));
+
+    private void RegisterDetails()
+    {
+        if (details.Count == 0) return;
+        detailField = Keep(engine.Vegetation.Create(new(session, 128, 1, VegetationFocus.At(WorldX, FloorY, WorldZ))));
+        for (int i = 0; i < details.Count; i++)
+        {
+            engine.Vegetation.SetLayer(new VegetationLayerRequest(detailField, (uint)i, details[i].Look,
+                default(OptionalMaterial), 0, 72) { CastsShadows = details[i].Shadows, Fade = 0 });
+        }
+    }
+
+    // Requests arrive the update after the field is made. The map table and
+    // its neighbours can straddle a tile edge even in this small room.
+    internal void PlaceDetails()
+    {
+        if (PlacedDetails == details.Count || detailField is not { } field) return;
+        var tiles = engine.Vegetation.ReadRequests(new(field, 16)).Span;
+        if (tiles.Length == 0) return;
+        int side = tiles[0].HeightSide;
+        float[] heights = new float[side * side];
+        List<VegetationRecord> records = [];
+        foreach (var tile in tiles)
+        {
+            records.Clear();
+            double size = tile.TileCells * tile.CellSize;
+            for (int i = 0; i < details.Count; i++)
+            {
+                Vector3 p = details[i].Offset;
+                double x = WorldX + p.X - tile.OriginX, z = WorldZ + p.Z - tile.OriginZ;
+                if (x >= 0 && x < size && z >= 0 && z < size)
+                    records.Add(new((uint)i, new((float)x, (float)FloorY + p.Y, (float)z), 0, 1));
+            }
+            var receipt = engine.Vegetation.CommitTile(new(field, tile.X, tile.Z, tile.Revision, heights,
+                default, default, records.ToArray()));
+            if (receipt.Accepted) PlacedDetails += records.Count;
+        }
+    }
+
+    private void BuildRoomDetails()
+    {
+        // A hand can pass all the way round these. Turn their profiles in
+        // quarter-size cubes, including the lip and hollow of the ink bottle.
+        Turn(new(12.8f, 14, 9.3f), Bottle, [3, 4, 4, 4, 4, 3, 2, 3], Brass);
+        Turn(new(-2.5f, 14, 20), Brass, [6, 5, 3, 2, 2, 2, 3, 2, 2, 2, 2, 2, 4, 4], Brass);
+        Turn(new(-2.5f, 17.5f, 20), Wax, [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2], Wax);
+        Turn(new(-44, 15, -19), Glaze, [5, 6, 7, 8, 8, 8, 8, 8, 8, 8, 8, 7, 7, 6, 5, 4, 4, 5], Indigo);
+        Turn(new(-44, 15, -13), Ochre, [4, 5, 6, 6, 6, 6, 5, 4, 3, 3, 4], Walnut);
+        Turn(new(-45, 15, -27), Linen, [4, 5, 6, 7, 7, 7, 7, 7, 7, 7, 7, 6, 6, 5, 5, 5, 5, 6], Green);
+        Turn(new(-39, 25, 18), Bottle, [4, 5, 6, 6, 6, 6, 5, 4, 3, 3, 3, 4], Glaze);
+        Turn(new(44, 15, 6), Glaze, [4, 6, 6, 6, 6, 6, 5, 5, 4, 4, 4, 4, 5], Indigo);
+
+        RenderResource atlas, shade, flame;
+        try
+        {
+            atlas = Keep(engine.Graphics.OpenResource(new RenderResourceRequest(
+                "textures/cottage-room.png", TextureFilter.NearestMipmapped, TextureWrap.Clamp)).Handle);
+            shade = Keep(engine.Graphics.OpenResource(new RenderResourceRequest("shaders/cottage-room.wgsl")).Handle);
+            flame = Keep(engine.Graphics.OpenResource(new RenderResourceRequest("shaders/hearth.wgsl")).Handle);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"chaos: omitting painted room details: {ex.Message}");
+            return;
+        }
+
+        Color white = new(1, 1, 1, 1);
+        Material paper = Keep(engine.Graphics.CreateMaterial(
+            new MaterialRequest(white, new RenderResourceReference(atlas), .95f, white, Vector3.Zero, 0, true)
+            {
+                AlphaMode = MaterialAlphaMode.Mask, AlphaCutoff = .45f,
+                Shader = ChaosCottagePalette.RoomShader(shade, WorldFromLocalCube(0, 0, 0)),
+            }));
+        Material fire = Keep(engine.Graphics.CreateMaterial(
+            new MaterialRequest(white, default, 1, white, Vector3.Zero, 0, true)
+            {
+                AlphaMode = MaterialAlphaMode.Mask,
+                Shader = new MaterialShader(flame, Vector4.Zero) { TextureA = atlas },
+            }));
+
+        List<Vector3> positions = [], normals = [];
+        List<Vector2> uv = [];
+        List<uint> indices = [];
+
+        // Atlas rectangles are in scripts/atelier/room.mjs. The rug rests just
+        // above the floor. Turn the sheet and curl its near edge up from the desk.
+        Print((0, 0, 256, 144), new(28, 2.045f, 24), new(-61, 0, 0), new(0, 0, -34));
+        Vector3 map = new(10.6f, 14.05f, 18.6f);
+        Vector3 across = new(-15.6f, 0, -1.2f);
+        Print((264, 0, 240, 133), map, across, new(.65f, 0, -9));
+        Print((264, 133, 240, 19), map + new Vector3(.65f, 0, -9), across, new(.1f, .15f, -1.28f));
+        // The feather's nib is six pixels in from the left, just inside the neck.
+        Print((408, 160, 48, 80), new(12.28f, 21.94f, 9.16f), new(4, 0, -.35f),
+            new(0, -6.4f, .18f), new Vector3(0, .35f, -.94f));
+        Print((128, 248, 64, 48), new(20, 16.045f, 19), new(-6, 0, 0), new(0, 0, -5));
+        Print((376, 352, 72, 12), new(20, 16, 13.96f), new(-6, 0, 0), new(0, -1, 0));
+        Print((376, 352, 72, 12), new(21, 15, 13.96f), new(-6, 0, 0), new(0, -1, 0));
+        Print((56, 248, 64, 80), new(16.3f, 14.04f, 13), new(-3.6f, 0, -.75f), new(1, 0, -4.6f));
+
+        // Portrait of the valley in the solid mantel frame, a note between windows.
+        Print((0, 160, 144, 80), new(-41.95f, 39.4f, 16.5f), new(0, 0, -17), new(0, -9.8f, 0));
+        Print((56, 248, 64, 80), new(1, 29, 34.93f), new(-6, 0, 0), new(0, -7.5f, -.5f));
+        Print((56, 336, 96, 88), new(-39, 35, 22.6f), new(.4f, 0, -9.5f), new(-.25f, -8, 0));
+        Print((320, 248, 52, 52), new(-40.5f, 30, 4), new(0, 0, -5), new(1, -5, 0));
+
+        // Tied curtains catch the light inside each deep reveal.
+        foreach (int x in (int[])[-24, 18])
+        foreach (int side in (int[])[-1, 1])
+            Print((0, 248, 48, 144), new(x + 5 * side, 34, 33.8f),
+                new(side * 8f, 0, -.55f), new(0, -22, -1.2f), -Vector3.UnitZ);
+        Print((200, 248, 112, 64), new(-30, 12.06f, 34), new(-7, 0, 0), new(0, 0, -6));
+        Print((200, 248, 112, 28), new(-30, 12, 27.95f), new(-7, 0, 0), new(0, -2, 0));
+
+        // Peg rail. Give a bunch a second spray leaning away from the wall.
+        for (int i = 0; i < 3; i++)
+        {
+            float z = -19 - 3.25f * i;
+            var herbs = (152 + i * 40, 160, 40, 72);
+            Print(herbs, new(-47.8f, 29, z), new(.5f, 0, -4), new(1, -8 - i, 0));
+            Print(herbs, new(-47.9f, 29, z-1), new(.6f, 0, -2), new(3, -7 - i, .7f));
+        }
+        Print((376, 248, 60, 92), new(-47.7f, 29, -11), new(0, 0, -7), new(.8f, -9, 0));
+        Print((440, 248, 24, 92), new(-47.8f, 29, -29), new(0, 0, -2.5f), new(.65f, -8.5f, 0));
+        foreach (int z in (int[])[-28, -16])
+            Print((320, 312, 48, 32), new(-39.94f, 11.3f, z+1.5f), new(0, 0, -3), new(0, -2, 0));
+        Jar(-46, 31, -30, 1, 3, 6);
+        Jar(-47, 31, -26.5f, 2, 3, 5);
+        Jar(-46, 31, -17, 0, 3, 5);
+        Print((320, 248, 52, 52), new(-47, 36.5f, -9.35f), new(0, 0, -5.5f), new(1, -5.5f, 0));
+
+        // Dresser. The bindings are painted onto existing voxel books.
+        for (int i = 0; i < 3; i++) Spines(15 + i * 7, 18, 8 + i * 2);
+        Spines(22, 4, 8);
+        Print((320, 248, 52, 52), new(45, 20.5f, 9), new(0, 0, 5.5f), new(-.6f, -5.5f, 0));
+        Print((320, 312, 48, 32), new(39.95f, 11.5f, 7), new(0, 0, 5), new(0, -3, 0));
+        Print((320, 312, 48, 32), new(39.95f, 11.5f, 22), new(0, 0, 5), new(0, -3, 0));
+
+        uint litCount = (uint)indices.Count;
+        Print((0, 432, 64, 80), new(-44.5f, 17, 15.5f), new(0, 0, -15), new(0, -11, 0));
+        Print((0, 432, 64, 80), new(-43.4f, 12, 1.7f), new(0, 0, 10), new(.35f, -5.6f, 0));
+        Print((464, 160, 40, 80), new(-1.96f, 22.1f, 20), new(-1.08f, 0, 0), new(0, -1.8f, 0));
+        Print((464, 160, 40, 80), new(-2.5f, 22.1f, 20.48f), new(0, 0, -.96f), new(0, -1.8f, 0));
+
+        var mesh = Keep(engine.Graphics.CreateMeshResource(new MeshResourceCreateRequest(
+            positions.ToArray(), normals.ToArray(), uv.ToArray(),
+            Enumerable.Repeat(white, positions.Count).ToArray(), indices.ToArray(),
+            new MeshGroup[] { new(0, 0, litCount), new(1, litCount, (uint)indices.Count - litCount) },
+            new MeshMaterialBinding[] { new(0, paper), new(1, fire) })));
+        AddDetail(mesh);
+
+        void Jar(float x, float y, float z, int type, float w, float h) =>
+            Print((280 + type * 32, 160, 32, 64), new(x, y+h, z+w*.5f),
+                new(.65f, 0, -w), new(0, -h, 0));
+
+        void Spines(int y, int z, int count)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                int h = 3 + (int)(Hash01(44, i, y, 43) * 3);
+                Print((160 + i * 12, 344, 12, 48), new(43.96f, y+h, z+i), Vector3.UnitZ, new(0, -h, 0));
+            }
+        }
+
+        void Print((int X, int Y, int W, int H) tile, Vector3 corner, Vector3 right, Vector3 down, Vector3? facing = null)
+        {
+            uint start = (uint)positions.Count;
+            Vector3 n = facing ?? Vector3.Normalize(Vector3.Cross(down, right));
+            positions.AddRange([corner * VoxelSize, (corner + down) * VoxelSize,
+                (corner + down + right) * VoxelSize, (corner + right) * VoxelSize]);
+            normals.AddRange([n, n, n, n]);
+            float x = (tile.X + .5f) / 512, y = (tile.Y + .5f) / 512;
+            float u = (tile.X + tile.W - .5f) / 512, v = (tile.Y + tile.H - .5f) / 512;
+            uv.AddRange([new(x, y), new(x, v), new(u, v), new(u, y)]);
+            indices.AddRange([start, start+1, start+2, start, start+2, start+3]);
+        }
+    }
+
+    private void Turn(Vector3 foot, uint clay, int[] radii, uint rim)
+    {
+        int side = radii.Max() * 2, height = radii.Length;
+        uint[] cells = new uint[side * height * side];
+        for (int y = 0; y < height; y++)
+        for (int x = 0; x < side; x++)
+        for (int z = 0; z < side; z++)
+        {
+            float dx = x + .5f - side / 2, dz = z + .5f - side / 2;
+            float r = MathF.Sqrt(dx * dx + dz * dz);
+            if (r > radii[y] || (clay != Wax && y >= height - 2 && r < radii[y] - 1)) continue;
+            cells[x + side * (y + height * z)] = y == height - 1 ? rim : clay;
+        }
+        var mesh = Keep(engine.Graphics.CreateCubeMesh(new CubeMeshRequest(
+            new((uint)side, (uint)height, (uint)side), VoxelSize / 4, default, cells, palette.Bindings)
+        { CornerOcclusion = ChaosCottagePalette.CornerShade }));
+        AddDetail(mesh, foot - new Vector3(side / 8f, 0, side / 8f));
+    }
+}

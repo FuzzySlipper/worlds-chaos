@@ -18,11 +18,13 @@ internal enum ChaosGrassMode
 
     /// <summary>Rusty-Dagger style perturbed fake-voxel blade prisms + crossed pixel-art tufts via SetScatter.</summary>
     DaggerFlora,
+
+    /// <summary>Low fans of grass and drifts of taller seed heads over painted turf.</summary>
+    Painted,
 }
 
 /// <summary>
-/// Owns all scatter-based grass variants (<see cref="ChaosGrassMode.CubeFlora"/> and
-/// <see cref="ChaosGrassMode.DaggerFlora"/>) on Ring 0 and Ring 1's <see cref="VoxelScenePresentation"/>s.
+/// Owns scatter-based grass on Ring 0 and Ring 1's <see cref="VoxelScenePresentation"/>s.
 /// Switches cleanly at runtime so Patch can compare visual look and GPU pass cost side-by-side.
 /// </summary>
 internal sealed class ChaosGrassSystem : IDisposable
@@ -58,6 +60,8 @@ internal sealed class ChaosGrassSystem : IDisposable
     private readonly Appearance perturbedBladeLook;
     private readonly Material? daggerTuftMat;
     private readonly Appearance? daggerTuftLook;
+    private readonly (Appearance Look, Material Material) shortGrass;
+    private readonly (Appearance Look, Material Material) longGrass;
 
     private ChaosGrassMode mode = ChaosGrassMode.None;
     private bool disposed;
@@ -106,6 +110,29 @@ internal sealed class ChaosGrassSystem : IDisposable
             daggerTuftLook = Keep(engine.Graphics.CreateMeshAppearance(
                 Keep(engine.Graphics.CreateMeshResource(BuildDaggerCrossedTuft(daggerTuftMat, width: 0.58f, height: 0.46f)))));
         }
+
+        RenderResource? verge = TryOpenTexture(engine, "textures/foliage/verge.png", TextureFilter.NearestMipmapped);
+        RenderResource? meadow = verge is null ? null : Keep(engine.Graphics.OpenResource(
+            new RenderResourceRequest("shaders/meadow.wgsl") { ShaderKeywords = "TUFT" }).Handle);
+
+        shortGrass = Fans(tall: false);
+        longGrass = Fans(tall: true);
+
+        (Appearance, Material) Fans(bool tall)
+        {
+            if (verge is null || meadow is null) return (perturbedBladeLook, perturbedBladeMat);
+            Material material = Keep(engine.Graphics.CreateMaterial(
+                new MaterialRequest(new Color(1, 1, 1, 1), new RenderResourceReference(verge), .94f, new Color(1, 1, 1, 1), Vector3.Zero, 0, true)
+                {
+                    AlphaMode = MaterialAlphaMode.Mask,
+                    AlphaCutoff = .42f,
+                    WindBend = .18f,
+                    WindFlutter = tall ? .035f : .012f,
+                    Shader = new MaterialShader(meadow, new Vector4(tall ? 1 : 0, 0, 0, 0)),
+                }));
+            var mesh = Keep(engine.Graphics.CreateMeshResource(BuildFans(material, tall)));
+            return (Keep(engine.Graphics.CreateMeshAppearance(mesh)), material);
+        }
     }
 
     internal ChaosGrassMode Mode => mode;
@@ -126,6 +153,9 @@ internal sealed class ChaosGrassSystem : IDisposable
                 break;
             case ChaosGrassMode.DaggerFlora:
                 ApplyDaggerFlora();
+                break;
+            case ChaosGrassMode.Painted:
+                ApplyPaintedGrass();
                 break;
         }
     }
@@ -188,6 +218,68 @@ internal sealed class ChaosGrassSystem : IDisposable
                 MaximumInstances = 22_000,
                 Seed = 719,
             });
+    }
+
+    private void ApplyPaintedGrass()
+    {
+        // The short cover thins to the painted ground inside Ring 0. Keep a
+        // few taller clumps across the join, with the same seed on both rings.
+        engine.VoxelScenePresentation.SetScatter(new VoxelSceneScatterRequest(
+            nearPresentation, SecondaryScatterId, shortGrass.Look, shortGrass.Material, LushGroundSlots, 4.1f, 32f)
+        {
+            ScaleMin = .72f, ScaleMax = 1.25f, Align = .18f, Fade = 14f,
+            TintLow = new(.74f, .85f, .87f), TintHigh = new(1.12f, 1.08f, .97f),
+            MaximumInstances = 18_000, Seed = 883,
+        });
+        Drifts(nearPresentation);
+        Drifts(midPresentation);
+
+        void Drifts(VoxelScenePresentation scene) =>
+            engine.VoxelScenePresentation.SetScatter(new VoxelSceneScatterRequest(
+                scene, PrimaryScatterId, longGrass.Look, longGrass.Material, LushGroundSlots, 1.22f, 56f)
+            {
+                ScaleMin = .70f, ScaleMax = 1.28f, Align = .12f, Fade = 24f,
+                TintLow = new(.69f, .79f, .77f), TintHigh = new(1.15f, 1.06f, .90f),
+                MaximumInstances = 14_000, Seed = 887,
+            });
+    }
+
+    // Offset the roots so the fans overlap without crossing down one central seam.
+    private static MeshResourceCreateRequest BuildFans(Material material, bool tall)
+    {
+        List<Vector3> pos = [];
+        List<Vector2> uv = [];
+        List<Color> col = [];
+        List<uint> idx = [];
+
+        if (tall)
+        {
+            Fan(3, -.12f, -.06f, .16f, .68f, .57f);
+            Fan(0, .14f, .09f, 1.15f, .64f, .50f);
+            Fan(1, .04f, -.14f, 2.34f, .56f, .43f);
+            Fan(2, .21f, -.19f, .64f, .54f, .40f);
+        }
+        else
+        {
+            Fan(2, -.05f, .06f, 0, .51f, .26f);
+            Fan(1, .07f, -.04f, 1.44f, .42f, .23f);
+        }
+        return new MeshResourceCreateRequest(
+            pos.ToArray(), Enumerable.Repeat(Vector3.UnitY, pos.Count).ToArray(), uv.ToArray(), col.ToArray(),
+            idx.ToArray(), new MeshGroup[] { new(0, 0, (uint)idx.Count) }, new MeshMaterialBinding[] { new(0, material) });
+
+        void Fan(int tile, float x, float z, float yaw, float width, float height)
+        {
+            Vector3 root = new(x, -.018f, z);
+            Vector3 across = new Vector3(MathF.Cos(yaw), 0, MathF.Sin(yaw)) * (width * .5f);
+            Vector3 top = root + Vector3.UnitY * height + Vector3.Cross(across, Vector3.UnitY) * .13f;
+            uint f = (uint)pos.Count;
+            pos.AddRange([root - across, root + across, top + across, top - across]);
+            float left = tile * .25f, right = left + .25f;
+            uv.AddRange([new(left, 1), new(right, 1), new(right, 0), new(left, 0)]);
+            col.AddRange([new(.84f, .88f, .94f, 0), new(.84f, .88f, .94f, 0), new(1, 1, 1, 1), new(1, 1, 1, 1)]);
+            idx.AddRange([f, f + 1, f + 2, f, f + 2, f + 3]);
+        }
     }
 
     private void ApplyDaggerFlora()
@@ -434,11 +526,11 @@ internal sealed class ChaosGrassSystem : IDisposable
             new MeshMaterialBinding[] { new(0, material) });
     }
 
-    private RenderResource? TryOpenTexture(IEngineContext eng, string path)
+    private RenderResource? TryOpenTexture(IEngineContext eng, string path, TextureFilter filter = TextureFilter.Nearest)
     {
         try
         {
-            return Keep(eng.Graphics.OpenResource(new RenderResourceRequest(path, TextureFilter.Nearest, TextureWrap.Clamp)).Handle);
+            return Keep(eng.Graphics.OpenResource(new RenderResourceRequest(path, filter, TextureWrap.Clamp)).Handle);
         }
         catch
         {

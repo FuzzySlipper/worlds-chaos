@@ -19,16 +19,20 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
     private static readonly FpsInputFrame Still = default;
     private static readonly FpsInputFrame WalkForward = new(new Vector2(0, 1), false, false, false, false, false, false, Vector2.Zero, Vector2.Zero);
 
-    private static EngineTestHost CreateHostWithContent()
+    private static EngineTestHost CreateHostWithContent(bool withFoliage = false)
     {
-        string shaderPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "content", "shaders", "cubes.wgsl"));
-        Assert.True(File.Exists(shaderPath), $"Expected cubes.wgsl at {shaderPath}");
+        string content = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "content"));
+        List<string> files = ["shaders/cubes.wgsl", "shaders/foliage-cards.wgsl", "shaders/cottage-room.wgsl",
+            "textures/foliage/garden.png", "textures/foliage/ivy.png", "shaders/hearth.wgsl", "textures/cottage-room.png"];
+        if (withFoliage)
+        {
+            files.AddRange(["shaders/meadow.wgsl", "shaders/bark.wgsl",
+                "textures/foliage/verge.png", "textures/foliage/oak-sprays.png", "textures/foliage/pine-bough.png",
+                "textures/foliage/oak-leaves.png", "textures/foliage/dagger-tuft.png"]);
+        }
         return EngineTestHost.Create(new EngineTestHostOptions
         {
-            Content = new Dictionary<string, ReadOnlyMemory<byte>>
-            {
-                ["shaders/cubes.wgsl"] = File.ReadAllBytes(shaderPath),
-            },
+            Content = files.ToDictionary(path => path, path => (ReadOnlyMemory<byte>)File.ReadAllBytes(Path.Combine(content, path))),
         });
     }
 
@@ -176,15 +180,22 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
     [Fact]
     public void Grass_and_tree_modes_switch_live_and_voxel_grass_adds_non_collidable_small_cubes()
     {
-        using EngineTestHost host = CreateHostWithContent();
+        using EngineTestHost host = CreateHostWithContent(withFoliage: true);
+        ChaosProduct ashvaleGame = host.Call(engine =>
+        {
+            var started = ChaosProduct.CreateCountry(engine, includeTrees: true);
+            // Scatter follows the primary view after the host submits a frame.
+            ChaosSite ashvale = started.Country.Land.Sites.First(s => s.Id == "ashvale");
+            started.JumpToSite(ashvale);
+            started.Player.Publish(0);
+            return started;
+        });
         host.Call(engine =>
         {
-            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: true);
+            using ChaosProduct game = ashvaleGame;
             ChaosVoxelCountry country = game.Country;
-
-            // Move off Redgate's stone pad onto surrounding grassy terrain so voxel grass grows inside Ring 0.
-            ChaosSite ashvale = country.Land.Sites.First(s => s.Id == "ashvale");
-            game.JumpToSite(ashvale);
+            Assert.Equal(ChaosGrassMode.Painted, country.GrassMode);
+            Assert.Equal(ChaosTreeMode.Painted, country.TreeMode);
 
             string noneOut = game.SetGrass("none");
             Assert.Contains("grass=None", noneOut);
@@ -210,6 +221,17 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
             string cubeTreesOut = game.SetTrees("cubes");
             Assert.Contains("trees=Cubes:", cubeTreesOut);
             Assert.Equal(ChaosTreeMode.Cubes, country.TreeMode);
+
+            Assert.Contains("grass=Painted", game.SetGrass("painted"));
+            Assert.Contains("trees=Painted:", game.SetTrees("painted"));
+            Assert.Equal(solidNone, country.NearRing.ReadStats().SolidVoxels);
+            var painted = engine.VoxelScenePresentation.RefreshScene(country.NearRing.Presentation);
+            Assert.True(painted.ScatterInstanceCount > 0, "Expected grass around the Ashvale camera.");
+            Assert.Equal(0u, painted.ScatterOverBudgetCount);
+            game.SetGrass("none");
+            Assert.Equal(0u, engine.VoxelScenePresentation.RefreshScene(country.NearRing.Presentation).ScatterInstanceCount);
+            game.SetGrass("painted");
+            Assert.Equal(painted.ScatterInstanceCount, engine.VoxelScenePresentation.RefreshScene(country.NearRing.Presentation).ScatterInstanceCount);
 
             // Verify land weather overrides (fine/mist/rain/storm), graphics toggle (max <-> classic), post-FX toggle, and coastal jump work cleanly.
             Assert.Contains("weather=Fine", game.SetWeather("fine"));
@@ -255,6 +277,53 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
             Assert.True(game.Player.Grounded, "Player should stand grounded on the cottage meadow approach path.");
             Assert.Equal(info.SolidVoxels, country.Cottage.Readout().SolidVoxels);
         });
+    }
+
+    [Fact]
+    public void Cottage_flowers_follow_the_planted_soil_on_leaving_and_returning()
+    {
+        using EngineTestHost host = CreateHostWithContent();
+        var game = host.Call(engine =>
+        {
+            var started = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            started.GoTo("cottage");
+            started.Player.Publish(0);
+            return started;
+        });
+        try
+        {
+            // The primary camera takes effect between host calls.
+            ulong near = host.Call(engine =>
+            {
+                // The clearing straddles a tile boundary. The ivy, the painted
+                // room and all eight turned pieces must land once, even without trees.
+                game.Country.Step(game.Player.Feet);
+                Assert.Equal(10, game.Country.Cottage.PlacedDetails);
+                var garden = engine.VoxelScenePresentation.RefreshScene(game.Country.Cottage.Presentation);
+                Assert.True(garden.ScatterInstanceCount > 0);
+                Assert.Equal(0u, garden.ScatterOverBudgetCount);
+                game.JumpToSite(game.Country.Land.Northbank);
+                game.Player.Publish(0);
+                return garden.ScatterInstanceCount;
+            });
+            host.Call(engine =>
+            {
+                Assert.Equal(0u, engine.VoxelScenePresentation.RefreshScene(game.Country.Cottage.Presentation).ScatterInstanceCount);
+                game.GoTo("cottage");
+                game.Player.Publish(0);
+            });
+            host.Call(engine =>
+            {
+                game.Country.Step(game.Player.Feet);
+                Assert.Equal(10, game.Country.Cottage.PlacedDetails);
+                var garden = engine.VoxelScenePresentation.RefreshScene(game.Country.Cottage.Presentation);
+                Assert.Equal(near, garden.ScatterInstanceCount);
+            });
+        }
+        finally
+        {
+            host.Call(_ => game.Dispose());
+        }
     }
 
     [Fact]

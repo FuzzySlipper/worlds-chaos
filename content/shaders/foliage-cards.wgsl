@@ -5,7 +5,7 @@
 // paper-thin slivers vanish without billboard spinning.
 //
 // material.parameters[0]: x = fade start |N·V| (e.g. 0.24), y = fade full |N·V| (e.g. 0.48),
-//                         z = texture pixels per card (e.g. 64.0), w = unused.
+//                         z = texture height, w = atlas width / height (zero for the original).
 
 #import rusty::types::{Surface, Caster}
 #import rusty::view::frame
@@ -35,7 +35,7 @@ fn bayer4(p: vec2<u32>) -> f32 {
 }
 
 fn shade(surface: Surface) -> vec4<f32> {
-    if surface.base.a < 0.5 {
+    if material.parameters[0].w < .5 && surface.base.a < .5 {
         discard;
     }
 
@@ -43,23 +43,41 @@ fn shade(surface: Surface) -> vec4<f32> {
     let dp2 = dpdy(surface.world_position);
     let g_cross = cross(dp1, dp2);
     let g_len = length(g_cross);
+    let settings = material.parameters[0];
+    let view = frame.camera.xyz - surface.world_position;
+    var keep = 1.;
     if g_len > 1e-6 {
-        let geom_n = g_cross / g_len;
-        let view_dir = normalize(frame.camera.xyz - surface.world_position);
-        let facing = abs(dot(geom_n, view_dir));
-        let lo = material.parameters[0].x;
-        let hi = material.parameters[0].y;
-        let keep = smoothstep(lo, hi, facing);
-        if keep < 0.999 {
-            let texels = max(material.parameters[0].z, 16.0);
-            let tp = vec2<u32>(u32(abs(floor(surface.uv.x * texels))), u32(abs(floor(surface.uv.y * texels))));
-            if keep < bayer4(tp) {
-                discard;
-            }
-        }
+        let facing = abs(dot(g_cross / g_len, normalize(view)));
+        keep = smoothstep(settings.x, settings.y, facing);
+    }
+    if settings.w > .5 {
+        // When walking through the tip of a bough, let the eye pass
+        // through it before a single texel fills the whole view.
+        keep *= smoothstep(.16, .68, length(view));
+    }
+    if keep < .999 {
+        let texels = vec2<f32>(max(1., settings.w), 1.) * settings.z;
+        if keep < bayer4(vec2<u32>(floor(surface.uv * texels))) { discard; }
     }
 
-    return standard_shade(surface);
+    if settings.w < .5 { return standard_shade(surface); }
+
+    // A whole spray shares one lighting normal. Keep a reflected glint on
+    // its lighter marks without bleaching the entire plane at once.
+    var leaves = surface;
+#ifdef GARDEN
+    // Plants take light from above on both faces. Ivy catches less glare
+    // against the pale stone than a flower out in the open.
+    leaves.normal = select(-leaves.normal, leaves.normal, leaves.normal.y > 0.);
+#endif
+    leaves.roughness = max(.78, leaves.roughness);
+    let lit = standard_shade(leaves);
+    var shoulder = leaves.base.rgb * vec3<f32>(1.85, 1.63, 1.45) + .023;
+#ifdef GARDEN
+    shoulder *= 1. - material.parameters[1].x;
+#endif
+    let excess = max(lit.rgb - shoulder, vec3<f32>(0.));
+    return vec4<f32>(min(lit.rgb, shoulder) + excess / (1. + 27. * excess), lit.a);
 }
 
 fn cast_shadow(caster: Caster) {

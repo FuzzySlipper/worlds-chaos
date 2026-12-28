@@ -808,14 +808,18 @@ internal sealed class ChaosVoxelPalette : IDisposable
 
     private readonly List<IDisposable> owned = [];
     private readonly Dictionary<uint, MaterialRequest> requests = [];
+    private readonly RenderResource? bark;
 
     internal ChaosVoxelPalette(IEngineContext engine)
     {
-        RenderResource? shader = TryOpenCubeShader(engine);
+        RenderResource? shader = TryOpenShader(engine, "shaders/cubes.wgsl");
+        RenderResource? meadow = TryOpenShader(engine, "shaders/meadow.wgsl");
+        bark = TryOpenShader(engine, "shaders/bark.wgsl");
         RenderResource? waterFoam = TryOpenDataTexture(engine, "textures/water/foam.png");
         RenderResource? waterRipples = TryOpenDataTexture(engine, "textures/water/ripples.png");
 
         List<VoxelSceneMaterialBinding> bindings = new(Looks.Count);
+        List<VoxelSceneMaterialBinding> painted = new(Looks.Count);
         foreach ((uint slot, Look look) in Looks)
         {
             MaterialRequest request;
@@ -872,12 +876,33 @@ internal sealed class ChaosVoxelPalette : IDisposable
             if (look.Relief is ReliefSpec relief)
                 engine.Graphics.SetCubeRelief(new CubeReliefRequest(material, relief.Picture, relief.Border, relief.Wear));
             bindings.Add(new VoxelSceneMaterialBinding(slot, material));
+
+            // Both palettes use the same voxel and collision slots. Swap only
+            // the three living surfaces, leaving all edits and tracks intact.
+            uint? turf = (ChaosTerrainMaterial)slot switch
+            {
+                ChaosTerrainMaterial.Meadow => 0x627C3B,
+                ChaosTerrainMaterial.ForestFloor => 0x405C36,
+                ChaosTerrainMaterial.Grass => 0x4B6935,
+                _ => null,
+            };
+            if (turf is uint colour && meadow is not null)
+            {
+                material = Keep(engine.Graphics.CreateMaterial(new MaterialRequest(
+                    Opaque(colour), default, .96f, White, Vector3.Zero, 0, false)
+                {
+                    Shader = new MaterialShader(meadow, Vector4.Zero),
+                }));
+            }
+            painted.Add(new VoxelSceneMaterialBinding(slot, material));
         }
         Bindings = [.. bindings];
+        PaintedBindings = [.. painted];
         HasCubeShader = shader is not null;
     }
 
     internal VoxelSceneMaterialBinding[] Bindings { get; }
+    internal VoxelSceneMaterialBinding[] PaintedBindings { get; }
     internal bool HasCubeShader { get; }
 
     internal static void ConfigureSession(IEngineContext engine, SpatialSession session, bool collides)
@@ -916,9 +941,18 @@ internal sealed class ChaosVoxelPalette : IDisposable
         return bindings;
     }
 
-    internal Material CreateSwayingWoodMaterial(IEngineContext engine, uint slot, List<IDisposable> keeper)
+    internal Material CreateSwayingWoodMaterial(IEngineContext engine, uint slot, List<IDisposable> keeper, bool painted = false)
     {
-        Material material = engine.Graphics.CreateMaterial(requests[slot] with
+        MaterialRequest wood = requests[slot];
+        if (painted && bark is not null)
+        {
+            uint colour = slot == ChaosTreeSlot.OakBark ? 0x514740u : 0x513A30u;
+            wood = new MaterialRequest(Opaque(colour), default, .95f, White, Vector3.Zero, 0, false)
+            {
+                Shader = new MaterialShader(bark, new Vector4(slot, 0, 0, 0)),
+            };
+        }
+        Material material = engine.Graphics.CreateMaterial(wood with
         {
             WindBend = 0.011f,
             WindFlutter = 0f,
@@ -937,11 +971,11 @@ internal sealed class ChaosVoxelPalette : IDisposable
         for (int i = owned.Count - 1; i >= 0; i--) owned[i].Dispose();
     }
 
-    private RenderResource? TryOpenCubeShader(IEngineContext engine)
+    private RenderResource? TryOpenShader(IEngineContext engine, string path)
     {
         try
         {
-            return Keep(engine.Graphics.OpenResource(new RenderResourceRequest("shaders/cubes.wgsl")).Handle);
+            return Keep(engine.Graphics.OpenResource(new RenderResourceRequest(path)).Handle);
         }
         catch
         {

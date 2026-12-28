@@ -14,13 +14,14 @@ internal enum ChaosTreeMode
 
     /// <summary>12.5 cm small-cube trunks &amp; branches paired with VGA pixel-art alpha-cutout sprite leaf cards.</summary>
     HybridSprites,
+
+    /// <summary>Tiered sprays above forked oaks and straight pines with painted bark.</summary>
+    Painted,
 }
 
 /// <summary>
 /// Deterministic oak and pine forests planted across the 8.192 km <see cref="ChaosLand"/> via <c>engine.Vegetation</c>.
-/// Supports instant live switching between <see cref="ChaosTreeMode.Cubes"/> (full tiny-cube trees) and
-/// <see cref="ChaosTreeMode.HybridSprites"/> (identical cube trunks &amp; branches with VGA pixel-art sprite leaf cards)
-/// on the exact same tree placements for apples-to-apples visual and GPU performance comparisons.
+/// Compare cubes and both leaf card treatments on the same placements and crown anchors.
 /// </summary>
 internal sealed class ChaosCubeTrees : IDisposable
 {
@@ -43,9 +44,10 @@ internal sealed class ChaosCubeTrees : IDisposable
     private readonly VegetationField field;
     private readonly float[] flatSamples = new float[4 * 4];
 
-    // Pre-built layer appearances for both tree modes so switching is instantaneous with identical tree placements.
+    // Pre-built appearances so changing foliage never has to replant a tile.
     private readonly (Appearance Near, VegetationLod[] Coarser)[] cubeLayers = new (Appearance, VegetationLod[])[TotalKinds];
     private readonly (Appearance Near, VegetationLod[] Coarser)[] hybridLayers = new (Appearance, VegetationLod[])[TotalKinds];
+    private readonly (Appearance Near, VegetationLod[] Coarser)[] paintedLayers = new (Appearance, VegetationLod[])[TotalKinds];
 
     private ChaosTreeMode mode = ChaosTreeMode.Cubes;
     private bool disposed;
@@ -79,7 +81,7 @@ internal sealed class ChaosCubeTrees : IDisposable
         VegetationFocus focus = followCamera is not null
             ? VegetationFocus.Following(followCamera)
             : VegetationFocus.At(focusX, 0, focusZ);
-        field = Keep(engine.Vegetation.Create(new VegetationFieldCreateRequest(session, TileMetres, 1, focus)));
+        field = engine.Vegetation.Create(new VegetationFieldCreateRequest(session, TileMetres, 1, focus));
 
         // Build full tiny-cube meshes (mode: Cubes).
         VoxelSceneMaterialBinding[] swaying = palette.CreateSwayingTreeBindings(engine, owned);
@@ -104,26 +106,38 @@ internal sealed class ChaosCubeTrees : IDisposable
         long t2 = Stopwatch.GetTimestamp();
         Material oakBarkMat = palette.CreateSwayingWoodMaterial(engine, ChaosTreeSlot.OakBark, owned);
         Material pineBarkMat = palette.CreateSwayingWoodMaterial(engine, ChaosTreeSlot.PineBark, owned);
+        Material shadedOak = palette.CreateSwayingWoodMaterial(engine, ChaosTreeSlot.OakBark, owned, painted: true);
+        Material shadedPine = palette.CreateSwayingWoodMaterial(engine, ChaosTreeSlot.PineBark, owned, painted: true);
         Material oakLeafSpriteMat = CreateLeafSpriteMaterial(engine, "textures/foliage/oak-leaves.png", ChaosVoxelPalette.Opaque(0x528030));
         Material pineLeafSpriteMat = CreateLeafSpriteMaterial(engine, "textures/foliage/pine-bough.png", ChaosVoxelPalette.Opaque(0x2E582C));
+        Material sprays = CreateLeafSpriteMaterial(engine, "textures/foliage/oak-sprays.png", ChaosVoxelPalette.Opaque(0x375932), paintedColumns: 4);
+        Material needles = CreateLeafSpriteMaterial(engine, "textures/foliage/pine-bough.png", ChaosVoxelPalette.Opaque(0x294B36), paintedColumns: 1);
 
-        int totalHybridTris = 0;
+        int totalHybridTris = 0, totalPaintedTris = 0;
         for (int i = 0; i < TotalKinds; i++)
         {
             TreeBlueprint bp = blueprints[i];
             bool isPine = i >= OakKinds;
-            Material woodMat = isPine ? pineBarkMat : oakBarkMat;
-            Material leafMat = isPine ? pineLeafSpriteMat : oakLeafSpriteMat;
+            hybridLayers[i] = BuildLayer(bp, isPine ? pineBarkMat : oakBarkMat, isPine ? pineLeafSpriteMat : oakLeafSpriteMat, painted: false);
+            paintedLayers[i] = BuildLayer(isPine ? bp : bp.WithForkedOak(), isPine ? shadedPine : shadedOak, isPine ? needles : sprays, painted: true);
 
-            MeshResourceCreateRequest fullMeshReq = BuildHybridTreeMesh(bp, woodMat, leafMat, isPine, simplified: false);
-            MeshResourceCreateRequest farMeshReq = BuildHybridTreeMesh(bp, woodMat, leafMat, isPine, simplified: true);
-            totalHybridTris += fullMeshReq.Indices.Length / 3;
-
-            Appearance nearLook = Keep(engine.Graphics.CreateMeshAppearance(Keep(engine.Graphics.CreateMeshResource(fullMeshReq))));
-            Appearance farLook = Keep(engine.Graphics.CreateMeshAppearance(Keep(engine.Graphics.CreateMeshResource(farMeshReq))));
-            hybridLayers[i] = (nearLook, [VegetationLod.Mesh(farLook, 90f)]);
+            (Appearance, VegetationLod[]) BuildLayer(TreeBlueprint tree, Material woodMat, Material leaves, bool painted)
+            {
+                Appearance Mesh(bool simplified)
+                {
+                    var mesh = BuildHybridTreeMesh(tree, woodMat, leaves, isPine, simplified, painted);
+                    if (!simplified)
+                    {
+                        if (painted) totalPaintedTris += mesh.Indices.Length / 3;
+                        else totalHybridTris += mesh.Indices.Length / 3;
+                    }
+                    return Keep(engine.Graphics.CreateMeshAppearance(Keep(engine.Graphics.CreateMeshResource(mesh))));
+                }
+                return (Mesh(false), [VegetationLod.Mesh(Mesh(true), 90f)]);
+            }
         }
-        HybridAvgTriangles = totalHybridTris / TotalKinds;
+        hybridTriangles = totalHybridTris / TotalKinds;
+        paintedTriangles = totalPaintedTris / TotalKinds;
         HybridMeshMilliseconds = Stopwatch.GetElapsedTime(t2).TotalMilliseconds;
 
         ApplyLayers(initialMode);
@@ -133,7 +147,8 @@ internal sealed class ChaosCubeTrees : IDisposable
     internal double GrowMilliseconds { get; }
     internal double CubeMeshMilliseconds { get; }
     internal double HybridMeshMilliseconds { get; }
-    internal int HybridAvgTriangles { get; }
+    private readonly int hybridTriangles, paintedTriangles;
+    internal int HybridAvgTriangles => mode == ChaosTreeMode.Painted ? paintedTriangles : hybridTriangles;
     internal int TilesCommitted { get; private set; }
     internal long TreesCommitted { get; private set; }
 
@@ -167,13 +182,20 @@ internal sealed class ChaosCubeTrees : IDisposable
     {
         if (disposed) return;
         disposed = true;
+        // Both near and far appearances are retained by the active layers.
+        field.Dispose();
         for (int i = owned.Count - 1; i >= 0; i--) owned[i].Dispose();
     }
 
     private void ApplyLayers(ChaosTreeMode next)
     {
         mode = next;
-        (Appearance Near, VegetationLod[] Coarser)[] active = next == ChaosTreeMode.Cubes ? cubeLayers : hybridLayers;
+        var active = next switch
+        {
+            ChaosTreeMode.Cubes => cubeLayers,
+            ChaosTreeMode.Painted => paintedLayers,
+            _ => hybridLayers,
+        };
         for (uint i = 0; i < TotalKinds; i++)
         {
             engine.Vegetation.SetLayer(new VegetationLayerRequest(field, i, active[i].Near, default(OptionalMaterial), 0, ReachMetres) with
@@ -185,8 +207,9 @@ internal sealed class ChaosCubeTrees : IDisposable
         }
     }
 
-    private Material CreateLeafSpriteMaterial(IEngineContext eng, string path, Color fallbackColor)
+    private Material CreateLeafSpriteMaterial(IEngineContext eng, string path, Color fallbackColor, int paintedColumns = 0)
     {
+        bool painted = paintedColumns > 0;
         RenderResource? tex = null;
         try
         {
@@ -213,7 +236,8 @@ internal sealed class ChaosCubeTrees : IDisposable
                 AlphaMode = MaterialAlphaMode.Mask,
                 AlphaCutoff = 0.50f,
                 WindBend = 0.011f,
-                WindFlutter = 0.16f,
+                WindFlutter = painted ? .052f : .16f,
+                Foliage = painted ? new(true, new(.13f, .16f, .075f)) : default,
                 WindBow = 1.6f,
             }
             : new MaterialRequest(fallbackColor, default, 0.86f, new Color(1, 1, 1, 1), Vector3.Zero, 0, true) with
@@ -227,8 +251,9 @@ internal sealed class ChaosCubeTrees : IDisposable
         {
             req = req with
             {
-                // Dissolve grazing edge-on cards (|N·V| in 0.24..0.50) via 4x4 Bayer dither so thin slices vanish.
-                Shader = new MaterialShader(cardShader, new Vector4(0.24f, 0.50f, 64f, 0f)),
+                Shader = new MaterialShader(cardShader, painted
+                    ? new Vector4(.19f, .34f, 64f, paintedColumns)
+                    : new Vector4(.24f, .50f, 64f, 0f)),
             };
         }
 
@@ -299,10 +324,9 @@ internal sealed class ChaosCubeTrees : IDisposable
     }
 
     /// <summary>
-    /// Builds a hybrid mesh: the exact 12.5 cm small-cube wood skeleton (exposed cube faces only, with UV in cubes for
-    /// <c>cubes.wgsl</c>) plus angled VGA pixel-art sprite leaf cards clustered at every limb tip / pine whorl.
+    /// Exposed faces of 12.5 cm wood cubes with UVs in cells, plus leaf cards at limb tips or pine whorls.
     /// </summary>
-    private static MeshResourceCreateRequest BuildHybridTreeMesh(TreeBlueprint bp, Material woodMat, Material leafMat, bool isPine, bool simplified)
+    private static MeshResourceCreateRequest BuildHybridTreeMesh(TreeBlueprint bp, Material woodMat, Material leafMat, bool isPine, bool simplified, bool painted)
     {
         List<Vector3> pos = [], norm = [];
         List<Vector2> uv = [];
@@ -311,15 +335,15 @@ internal sealed class ChaosCubeTrees : IDisposable
 
         // Group 0: Small-cube wood trunk & branches (greedy-free exposed face emission over the compact wood grid).
         uint woodStart = 0;
-        EmitCubeWoodFaces(bp, simplified ? 2 : 1, pos, norm, uv, col, idx);
+        EmitCubeWoodFaces(bp, simplified ? 2 : 1, painted, pos, norm, uv, col, idx);
         uint woodCount = (uint)idx.Count - woodStart;
 
         // Group 1: Pixel-art sprite leaf cards anchored directly onto the wood branches.
         uint leafStart = (uint)idx.Count;
         if (isPine)
-            EmitPineSpriteCards(bp, simplified, pos, norm, uv, col, idx);
+            EmitPineSpriteCards(bp, simplified, painted, pos, norm, uv, col, idx);
         else
-            EmitOakSpriteCards(bp, simplified, pos, norm, uv, col, idx);
+            EmitOakSpriteCards(bp, simplified, painted, pos, norm, uv, col, idx);
         uint leafCount = (uint)idx.Count - leafStart;
 
         List<MeshGroup> groups = [];
@@ -342,7 +366,7 @@ internal sealed class ChaosCubeTrees : IDisposable
     }
 
     private static void EmitCubeWoodFaces(
-        TreeBlueprint bp, int step,
+        TreeBlueprint bp, int step, bool painted,
         List<Vector3> pos, List<Vector3> norm, List<Vector2> uv, List<Color> col, List<uint> idx)
     {
         int sx = (int)bp.Size.X, sy = (int)bp.Size.Y, sz = (int)bp.Size.Z;
@@ -366,10 +390,30 @@ internal sealed class ChaosCubeTrees : IDisposable
             return false;
         }
 
+        // A little of the local curve in the lighting lets an inclined limb
+        // read continuously across its steps. The actual faces stay square.
+        Vector3 Outward(int x, int y, int z)
+        {
+            Vector3 sum = default;
+            for (int dy = -1; dy <= 1; dy++)
+            for (int dx = -1; dx <= 1; dx++)
+            for (int dz = -1; dz <= 1; dz++)
+                if (BlockWood(x + dx * step, y + dy * step, z + dz * step))
+                    sum -= new Vector3(dx, dy, dz);
+            return sum / MathF.Max(1, sum.Length());
+        }
+
+        Vector3 outward = default;
         void Face(Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3, Vector3 n, Vector2 uv0, Vector2 uv1, Vector2 uv2, Vector2 uv3, float shade)
         {
             uint f = (uint)pos.Count;
             Color c = new(shade, shade, shade, 1f);
+            if (painted)
+            {
+                n = Vector3.Normalize(n + outward * .8f);
+                float heel = 1 - Math.Clamp(p0.Y / 1.05f, 0, 1);
+                c = new(shade * (1 - heel * .32f), shade * (1 - heel * .08f), shade * (1 - heel * .22f), 1);
+            }
             pos.AddRange([p0, p1, p2, p3]);
             norm.AddRange([n, n, n, n]);
             uv.AddRange([uv0, uv1, uv2, uv3]);
@@ -382,10 +426,12 @@ internal sealed class ChaosCubeTrees : IDisposable
         for (int x = 0; x < sx; x += step)
         {
             if (!BlockWood(x, y, z)) continue;
+            if (painted) outward = Outward(x, y, z);
             float x0 = (x - fx) * Cube, y0 = (y - fy) * Cube, z0 = (z - fz) * Cube;
             float x1 = x0 + s, y1 = y0 + s, z1 = z0 + s;
             // Subtle darker shade under canopy limbs so trunk depth reads crisp.
             float vShade = y < fy + 16 ? 0.96f : 0.86f;
+            if (painted) vShade *= float.Lerp(.91f, .44f, Math.Clamp(y0 / bp.CrownCenterMetres.Y, 0, 1));
 
             if (!BlockWood(x - step, y, z))
                 Face(new(x0, y0, z0), new(x0, y0, z1), new(x0, y1, z1), new(x0, y1, z0), -Vector3.UnitX,
@@ -409,7 +455,7 @@ internal sealed class ChaosCubeTrees : IDisposable
     }
 
     private static void EmitOakSpriteCards(
-        TreeBlueprint bp, bool simplified,
+        TreeBlueprint bp, bool simplified, bool painted,
         List<Vector3> pos, List<Vector3> norm, List<Vector2> uv, List<Color> col, List<uint> idx)
     {
         Random rng = new((int)bp.Seed + 4109);
@@ -428,12 +474,16 @@ internal sealed class ChaosCubeTrees : IDisposable
                 Vector3.Normalize(new(0.1f, -0.65f, 0.75f)),
             ];
 
+        Random sprays = new((int)bp.Seed + 8039);
         foreach (CanopyClump clump in bp.Clumps)
         {
             Vector3 c = clump.CenterMetres;
             float r = clump.RadiusMetres * 1.12f;
             float spin = (float)(rng.NextDouble() * Math.Tau);
             Quaternion spinQ = Quaternion.CreateFromAxisAngle(Vector3.UnitY, spin);
+            // Follow the branch, leaving occasional openings between its two lobes.
+            float fullness = painted ? .87f + .32f * sprays.NextSingle() : 1;
+            float height = painted ? .68f + .25f * sprays.NextSingle() : .92f;
 
             foreach (Vector3 rawDir in domeDirs)
             {
@@ -449,15 +499,24 @@ internal sealed class ChaosCubeTrees : IDisposable
                 Vector3 right = Vector3.Normalize(Vector3.Cross(refUp, dir));
                 Vector3 up = Vector3.Cross(dir, right);
                 float cardScale = r * (0.86f + (float)rng.NextDouble() * 0.24f);
-                Vector3 rVec = right * cardScale;
-                Vector3 uVec = up * (cardScale * 0.92f);
+                Vector3 rVec = right * (cardScale * fullness);
+                Vector3 uVec = up * (cardScale * height);
 
                 float sunFactor = Math.Clamp(0.50f + 0.50f * Vector3.Dot(sphereNormal, Vector3.UnitY), 0.30f, 1.0f);
                 Color botC = new(0.62f + 0.28f * sunFactor, 0.66f + 0.26f * sunFactor, 0.60f + 0.20f * sunFactor, 0.65f);
                 Color topC = new(0.82f + 0.30f * sunFactor, 0.86f + 0.28f * sunFactor, 0.74f + 0.22f * sunFactor, 1.0f);
+                if (painted)
+                {
+                    // Start in the cool shade of the fork. Let the shared crown normal
+                    // and the actual sunlight decide which upper sprays catch the light.
+                    float open = Math.Clamp(.52f + fromCrown.Y * .26f, 0, 1);
+                    botC = new(.27f + .19f * open, .39f + .18f * open, .64f + .13f * open, .12f);
+                    topC = new(.63f + .53f * open, .75f + .36f * open, .89f + .19f * open, .92f);
+                    sphereNormal = Vector3.Normalize(sphereNormal + dir * .24f);
+                }
 
-                // Slightly domed 4-quad tent (center pulled outward by 0.22*r) so facets never read as dead-flat boards!
-                Vector3 peak = facetCenter + dir * (cardScale * 0.24f);
+                // Bow the centre out slightly so a spray wraps around the branch.
+                Vector3 peak = facetCenter + dir * (cardScale * (painted ? .12f : .24f));
                 uint f = (uint)pos.Count;
                 pos.AddRange([
                     facetCenter - rVec - uVec,
@@ -467,7 +526,9 @@ internal sealed class ChaosCubeTrees : IDisposable
                     peak,
                 ]);
                 norm.AddRange([sphereNormal, sphereNormal, sphereNormal, sphereNormal, sphereNormal]);
-                uv.AddRange([new Vector2(0, 1), new Vector2(1, 1), new Vector2(1, 0), new Vector2(0, 0), new Vector2(0.5f, 0.5f)]);
+                float left = painted ? sprays.Next(4) * .25f : 0f;
+                float rightU = left + (painted ? .25f : 1f);
+                uv.AddRange([new(left, 1), new(rightU, 1), new(rightU, 0), new(left, 0), new((left + rightU) * .5f, .5f)]);
                 col.AddRange([botC, botC, topC, topC, topC]);
                 idx.AddRange([
                     f + 0, f + 1, f + 4,
@@ -475,12 +536,28 @@ internal sealed class ChaosCubeTrees : IDisposable
                     f + 2, f + 3, f + 4,
                     f + 3, f + 0, f + 4,
                 ]);
+
+                // Short outlying sprays split the long rim of the central mass. Drop
+                // them with the fine branches on the far mesh.
+                if (painted && !simplified)
+                {
+                    float side = sprays.Next(2) == 0 ? -1 : 1;
+                    Vector3 tip = facetCenter + rVec * (side * .67f) + uVec * (sprays.NextSingle() - .52f);
+                    Vector3 across = (rVec + dir * (side * r * .46f)) * .43f;
+                    Vector3 rise = (uVec - rVec * (.23f * side)) * .48f;
+                    uint start = (uint)pos.Count;
+                    pos.AddRange([tip - across - rise, tip + across - rise, tip + across + rise, tip - across + rise]);
+                    norm.AddRange([sphereNormal, sphereNormal, sphereNormal, sphereNormal]);
+                    uv.AddRange([new(rightU, 1), new(left, 1), new(left, 0), new(rightU, 0)]);
+                    col.AddRange([botC, botC, topC, topC]);
+                    idx.AddRange([start, start + 1, start + 2, start, start + 2, start + 3]);
+                }
             }
         }
     }
 
     private static void EmitPineSpriteCards(
-        TreeBlueprint bp, bool simplified,
+        TreeBlueprint bp, bool simplified, bool painted,
         List<Vector3> pos, List<Vector3> norm, List<Vector2> uv, List<Color> col, List<uint> idx)
     {
         Random rng = new((int)bp.Seed + 5201);
@@ -504,13 +581,21 @@ internal sealed class ChaosCubeTrees : IDisposable
 
                 // Drooping conifer bough plane angling down & outward from the cube trunk (classic Shot 4 spruce profile!).
                 Vector3 anchor = new(whorl.CenterMetres.X, y + 0.12f, whorl.CenterMetres.Z);
-                Vector3 tip = anchor + outDir * cardLen - Vector3.UnitY * (cardLen * (0.34f - 0.12f * frac));
+                float length = painted ? cardLen * (.74f + .41f * rng.NextSingle()) : cardLen;
+                float droop = .34f - .12f * frac;
+                if (painted) droop += rng.NextSingle() * .26f - .13f;
+                Vector3 tip = anchor + outDir * length - Vector3.UnitY * (length * droop);
                 Vector3 halfW = side * (cardWide * 0.5f);
                 Vector3 n = Vector3.Normalize(outDir * 0.55f + Vector3.UnitY * 0.84f);
 
                 float shade = 0.72f + 0.35f * frac;
                 Color innerC = new(shade * 0.68f, shade * 0.74f, shade * 0.72f, 0.25f);
                 Color outerC = new(shade * 1.04f, shade * 1.06f, shade * 0.96f, 1.0f);
+                if (painted)
+                {
+                    innerC = new(.33f * shade, .44f * shade, .69f * shade, .12f);
+                    outerC = new(.84f * shade, .95f * shade, 1.11f * shade, .92f);
+                }
 
                 uint f = (uint)pos.Count;
                 pos.AddRange([anchor - halfW * 0.7f, anchor + halfW * 0.7f, tip + halfW, tip - halfW]);
@@ -519,8 +604,26 @@ internal sealed class ChaosCubeTrees : IDisposable
                 col.AddRange([innerC, innerC, outerC, outerC]);
                 idx.AddRange([f, f + 1, f + 2, f, f + 2, f + 3]);
 
-                // Crossed upright serrated needle fin along the bough spine so side silhouettes stay rich & crunchy.
-                if (!simplified)
+                if (painted)
+                {
+                    // The flat sprays hang in two skirts along the central rib.
+                    // Turn the atlas along the bough and start the forks partway out.
+                    int lastSide = simplified ? -1 : 1;
+                    for (int hand = -1; hand <= lastSide; hand += 2)
+                    {
+                        Vector3 fork = Vector3.Lerp(anchor, tip, hand == 1 ? .22f : .08f);
+                        Vector3 end = Vector3.Lerp(fork, tip, .90f) + hand * halfW * .49f;
+                        Vector3 across = (halfW * .39f) - hand * Vector3.UnitY * (.24f * cardWide);
+                        Vector3 tilted = Vector3.Normalize(n + side * (hand * .48f));
+                        uint start = (uint)pos.Count;
+                        pos.AddRange([fork - across, fork + across, end + across, end - across]);
+                        norm.AddRange([tilted, tilted, tilted, tilted]);
+                        uv.AddRange([new(0, 1), new(1, 1), new(1, 0), new(0, 0)]);
+                        col.AddRange([innerC, innerC, outerC, outerC]);
+                        idx.AddRange([start, start + 1, start + 2, start, start + 2, start + 3]);
+                    }
+                }
+                else if (!simplified)
                 {
                     Vector3 upFin = Vector3.UnitY * (cardWide * 0.44f);
                     uint f2 = (uint)pos.Count;
@@ -582,6 +685,91 @@ internal sealed class ChaosCubeTrees : IDisposable
         List<CanopyClump> Clumps,
         Vector3 CrownCenterMetres)
     {
+        // The painted oak grows back to the same crown. GrowOak records the
+        // summit, then a primary and an inset leaf clump for each branch tip.
+        internal TreeBlueprint WithForkedOak()
+        {
+            Random rng = new((int)Seed + 9307);
+            float Between(float lo, float hi) => float.Lerp(lo, hi, rng.NextSingle());
+            static Vector3 Direction(float angle) => new(MathF.Cos(angle), 0, MathF.Sin(angle));
+
+            Dictionary<(int X, int Y, int Z), uint> wood = [];
+            Vector3 up = Vector3.UnitY;
+            Vector3 summit = Clumps[0].CenterMetres / Cube;
+            float radius = summit.Y * Between(.071f, .089f);
+            Vector3 bend = Direction(Between(0, MathF.Tau)) * Between(2.1f, 4.8f);
+            Vector3 Axis(float t) => summit * t + bend * (MathF.Sin(t * 3.14f) * .96f + MathF.Sin(t * 6.28f) * .25f);
+            float Width(float t) => radius * (1 - .34f * t - .43f * t * t);
+
+            Taper(-up * BuriedCubes, Vector3.Zero, radius * .92f, radius * 1.24f);
+            for (int k = 0; k < 8; k++)
+                Taper(Axis(k / 8f), Axis((k + 1) / 8f), Width(k / 8f), Width((k + 1) / 8f));
+
+            // Stagger the buttresses where they join the trunk and run into the soil.
+            float phase = Between(0, MathF.Tau);
+            for (int i = 0; i < 5; i++)
+            {
+                Vector3 dir = Direction(phase + i * MathF.Tau / 5 + Between(-.33f, .33f));
+                Vector3 start = Axis(Between(.14f, .29f)) + dir * radius * .51f;
+                Vector3 knuckle = dir * radius * Between(.94f, 1.31f) + up * Between(1.4f, 3.2f);
+                Vector3 end = dir * radius * Between(1.95f, 2.83f) + Vector3.Cross(dir, up) * Between(-2, 2) - up * 1.25f;
+                Taper(start, knuckle, radius * .37f, radius * .55f);
+                Taper(knuckle, end, radius * .55f, .85f);
+            }
+
+            // Neighbouring tips share a heavy limb. An odd last tip gets a smaller limb of its own.
+            Vector3[] tips = Clumps.Where((_, index) => index % 2 == 1)
+                .Select(c => c.CenterMetres / Cube)
+                .OrderBy(p => MathF.Atan2(p.Z - summit.Z, p.X - summit.X)).ToArray();
+            int offset = rng.Next(tips.Length);
+            for (int i = 0; 2 * i < tips.Length; i++)
+            {
+                bool split = 2 * i + 1 < tips.Length;
+                Vector3 a = tips[(offset + 2 * i) % tips.Length];
+                Vector3 b = split ? tips[(offset + 2 * i + 1) % tips.Length] : a;
+                Vector3 fork = Axis(.335f + i * .108f + Between(-.06f, .075f));
+                Vector3 target = Vector3.Lerp(a, b, Between(.25f, .68f));
+                Vector3 side = Vector3.Cross(Vector3.Normalize((target - fork) with { Y = 0 }), up);
+                Vector3 elbow = Vector3.Lerp(fork, target, Between(.39f, .58f))
+                    + up * Between(-3, 3) + side * Between(-3.2f, 3.2f);
+                float r = radius * (split ? .72f : .50f) * (1 - .065f * i);
+                Vector3 shoulder = Vector3.Lerp(fork, elbow, .33f) + up * Between(.3f, 2.6f);
+                Taper(fork - up * r, shoulder, r * 1.18f, r * .98f);
+                Taper(shoulder, elbow, r * 1.03f, r * .81f);
+                Reach(a, MathF.Max(1.33f, r * .70f));
+                if (split) Reach(b, MathF.Max(1.13f, r * .58f));
+
+                void Reach(Vector3 tip, float size)
+                {
+                    Vector3 wrist = Vector3.Lerp(elbow, tip, .60f) - up * Between(1.2f, 4.2f) + side * Between(-3.1f, 3.1f);
+                    Taper(elbow, wrist, size, 1.16f);
+                    Taper(wrist, tip, 1.16f, .83f);
+                }
+            }
+
+            return Pack(Seed, wood, wood, Clumps.Select(c => (c.CenterMetres / Cube, c.RadiusMetres / Cube)).ToList());
+
+            // Fill cells by distance to the continuous limb, so the diagonal
+            // faces taper without a regular string of bulges along the turn.
+            void Taper(Vector3 start, Vector3 end, float baseRadius, float tipRadius)
+            {
+                Vector3 axis = end - start;
+                float inverse = 1 / Math.Max(.01f, axis.LengthSquared());
+                Vector3 extent = new(Math.Max(baseRadius, tipRadius));
+                Vector3 lo = Vector3.Min(start, end) - extent;
+                Vector3 hi = Vector3.Max(start, end) + extent;
+                for (int z = (int)MathF.Ceiling(lo.Z); z <= hi.Z; z++)
+                for (int y = (int)MathF.Ceiling(lo.Y); y <= hi.Y; y++)
+                for (int x = (int)MathF.Ceiling(lo.X); x <= hi.X; x++)
+                {
+                    Vector3 delta = new Vector3(x, y, z) - start;
+                    float t = Math.Clamp(Vector3.Dot(delta, axis) * inverse, 0, 1);
+                    float width = float.Lerp(baseRadius, tipRadius, t);
+                    if ((delta - t * axis).LengthSquared() <= width * width) wood[(x, y, z)] = ChaosTreeSlot.OakBark;
+                }
+            }
+        }
+
         internal static TreeBlueprint GrowOak(uint seed)
         {
             // Modeled after csharp-cube-look's Growth.Tree: flared knotted roots, leaning trunk, curving spreading limbs,
@@ -796,12 +984,15 @@ internal sealed class ChaosCubeTrees : IDisposable
 
             int sx = x1 - x0 + 1, sy = y1 - y0 + 1, sz = z1 - z0 + 1;
             uint[] fullArr = new uint[sx * sy * sz];
-            uint[] woodArr = new uint[sx * sy * sz];
-
             foreach (((int x, int y, int z), uint slot) in full)
                 fullArr[(x - x0) + sx * ((y - y0) + sy * (z - z0))] = slot;
-            foreach (((int x, int y, int z), uint slot) in wood)
-                woodArr[(x - x0) + sx * ((y - y0) + sy * (z - z0))] = slot;
+            uint[] woodArr = fullArr;
+            if (!ReferenceEquals(full, wood))
+            {
+                woodArr = new uint[fullArr.Length];
+                foreach (((int x, int y, int z), uint slot) in wood)
+                    woodArr[(x - x0) + sx * ((y - y0) + sy * (z - z0))] = slot;
+            }
 
             List<CanopyClump> clumps = new(rawClumps.Count);
             Vector3 avg = Vector3.Zero;

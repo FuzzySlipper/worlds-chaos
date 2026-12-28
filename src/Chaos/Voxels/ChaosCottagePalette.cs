@@ -30,12 +30,14 @@ internal static class ChaosCottageSlot
     internal const uint GardenSoil = 22;
     internal const uint IvyLeaf = 23;
     internal const uint IvyDark = 24;
-    internal const uint FlowerRed = 25;
-    internal const uint FlowerGold = 26;
-    internal const uint FlowerLavender = 27;
+    internal const uint GeraniumSoil = 25;
+    internal const uint CalendulaSoil = 26;
+    internal const uint LavenderSoil = 27;
     internal const uint Pumpkin = 28;
-    internal const uint HearthFire = 29;
     internal const uint Firewood = 30;
+    internal const uint UpperGlass = 31;
+    internal const uint SlateFlag = 32;
+    internal const uint WindowBoxSoil = 33;
 }
 
 /// <summary>
@@ -44,7 +46,7 @@ internal static class ChaosCottageSlot
 /// surface reliefs (<see cref="IGraphicsService.SetCubeRelief"/>): inset plaster bays, coursed fieldstone
 /// ashlar, overlapping roof shingles, louvered shutters, paneled oak doors, Flemish brick, and chamfered quoins.
 /// </summary>
-internal sealed class ChaosCottagePalette : IDisposable
+internal sealed partial class ChaosCottagePalette : IDisposable
 {
     internal const float CornerShade = 0.54f;
     private static readonly Color White = new(1, 1, 1, 1);
@@ -264,94 +266,107 @@ internal sealed class ChaosCottagePalette : IDisposable
         ..........
         """;
 
+    private static readonly Look Flag = new(0x827D78)
+    {
+        Roughness = .91f,
+        Tones = (.055f, .12f, .19f),
+        Patch = new(5, 4),
+        Stretch = 28,
+        Lean = (0x727A8E, 0xE6DEC8),
+        Grime = (0x24261E, .66f),
+        Grain = .09f,
+        Relief = new(FlagstoneRelief, Border: 2, Wear: .22f),
+    };
+
     private static readonly IReadOnlyDictionary<uint, Look> Looks = new Dictionary<uint, Look>
     {
-        [ChaosCottageSlot.Stone] = new(0x948E80)
+        [ChaosCottageSlot.Stone] = new(0x928C82)
         {
             Roughness = 0.94f,
-            Tones = (0.22f, 0.22f, 0.20f),
+            Tones = (0.06f, 0.15f, 0.18f),
             Patch = new(5, 3),
             Stretch = 36,
             Lean = (0x7486A4, 0xF4E8C6),
             Grime = (0x201E1A, 0.72f),
-            Odd = (0x6A7A4C, 0.055f, 0.85f), // occasional mossy crevice stone
-            Relief = new(StoneCourseRelief, Border: 0, Wear: 0.36f),
+            Grain = 0.10f,
+            Relief = new(StoneCourseRelief, Border: 0, Wear: 0.16f),
         },
-        [ChaosCottageSlot.StoneDark] = new(0x62666E)
+        [ChaosCottageSlot.StoneDark] = new(0x726D6C)
         {
             Roughness = 0.95f,
-            Tones = (0.22f, 0.20f, 0.20f),
+            Tones = (0.07f, 0.15f, 0.17f),
             Patch = new(6, 3),
             Stretch = 32,
             Lean = (0x4A5876, 0xC6C4BC),
             Grime = (0x16181E, 0.76f),
-            Odd = (0x526440, 0.06f, 0.85f),
-            Relief = new(PlinthStoneRelief, Border: 0, Wear: 0.44f),
+            Grain = 0.09f,
+            Relief = new(PlinthStoneRelief, Border: 0, Wear: 0.23f),
         },
-        [ChaosCottageSlot.StoneQuoin] = new(0xA69E8C)
+        [ChaosCottageSlot.StoneQuoin] = new(0xAEA28A)
         {
             Roughness = 0.92f,
-            Tones = (0.16f, 0.14f, 0.16f),
+            Tones = (0.05f, 0.09f, 0.13f),
             Patch = new(4, 3),
             Stretch = 28,
             Lean = (0x7E8CA8, 0xF4ECD6),
             Grime = (0x26221C, 0.64f),
-            Relief = new(QuoinFrameRelief, Border: 2, Wear: 0.26f),
+            Grain = 0.08f,
+            Relief = new(QuoinFrameRelief, Border: 2, Wear: 0.15f),
         },
-        [ChaosCottageSlot.StoneMoss] = new(0x5E7246)
+        [ChaosCottageSlot.StoneMoss] = new(0x576043)
         {
             Roughness = 0.95f,
-            Tones = (0.26f, 0.20f, 0.24f),
+            Tones = (0.13f, 0.15f, 0.20f),
             Patch = new(4, 3),
             Stretch = 26,
             Lean = (0x3E5840, 0xB8CE78),
             Grime = (0x141E10, 0.76f),
-            Relief = new(StoneCourseRelief, Border: 0, Wear: 0.42f),
+            Grain = 0.10f,
+            Relief = new(StoneCourseRelief, Border: 0, Wear: 0.21f),
         },
-        [ChaosCottageSlot.Plaster] = new(0xD4C5A6)
+        [ChaosCottageSlot.Plaster] = new(0xDBCAAB)
         {
             Roughness = 0.95f,
-            Tones = (0.12f, 0.09f, 0.18f),
+            Tones = (0.02f, 0.05f, 0.14f),
             Patch = new(6, 6),
             Stretch = 42,
             Lean = (0x909AA8, 0xF8F0DC),
             Grime = (0x443B2E, 0.64f),
-            Odd = (0xB8A88A, 0.045f, 0.8f),
-            Grain = 0.15f,
-            Relief = new(InsetPlasterRelief, Border: 6, Wear: 0.16f),
+            Grain = 0.08f,
+            Relief = new(InsetPlasterRelief, Border: 6, Wear: 0.09f),
         },
-        [ChaosCottageSlot.PlasterWarm] = new(0xC9B18A)
+        [ChaosCottageSlot.PlasterWarm] = new(0xCFB28A)
         {
             Roughness = 0.95f,
-            Tones = (0.13f, 0.09f, 0.18f),
+            Tones = (0.03f, 0.07f, 0.16f),
             Patch = new(6, 6),
             Stretch = 40,
             Lean = (0x8A807E, 0xF4E6BE),
             Grime = (0x423324, 0.66f),
-            Grain = 0.15f,
-            Relief = new(InsetPlasterRelief, Border: 6, Wear: 0.18f),
+            Grain = 0.07f,
+            Relief = new(InsetPlasterRelief, Border: 6, Wear: 0.08f),
         },
-        [ChaosCottageSlot.Timber] = new(0x5E4028)
+        [ChaosCottageSlot.Timber] = new(0x54332B)
         {
             Roughness = 0.92f,
-            Tones = (0.20f, 0.18f, 0.18f),
+            Tones = (0.07f, 0.17f, 0.19f),
             Patch = new(2, 8),
             Stretch = 26,
             Lean = (0x403240, 0xBC8E5A), // VGA violet-brown shadows -> warm oak highlights
             Grime = (0x18100C, 0.74f),
-            Grain = 0.15f,
-            Relief = new(TimberBeamRelief, Border: 3, Wear: 0.24f),
+            Grain = 0.11f,
+            Relief = new(TimberBeamRelief, Border: 3, Wear: 0.15f),
         },
-        [ChaosCottageSlot.TimberDark] = new(0x3D2A1C)
+        [ChaosCottageSlot.TimberDark] = new(0x39242A)
         {
             Roughness = 0.93f,
-            Tones = (0.18f, 0.16f, 0.16f),
+            Tones = (0.07f, 0.15f, 0.18f),
             Patch = new(2, 8),
             Stretch = 26,
             Lean = (0x261E2C, 0x8E6846),
             Grime = (0x100A08, 0.78f),
-            Grain = 0.14f,
-            Relief = new(TimberBeamRelief, Border: 2, Wear: 0.28f),
+            Grain = 0.10f,
+            Relief = new(TimberBeamRelief, Border: 2, Wear: 0.14f),
         },
         [ChaosCottageSlot.Planks] = new(0x886240)
         {
@@ -364,79 +379,82 @@ internal sealed class ChaosCottagePalette : IDisposable
             Grain = 0.13f,
             Relief = new(PlanksRelief, Border: 0, Wear: 0.18f),
         },
-        [ChaosCottageSlot.DoorWood] = new(0x643B22)
+        [ChaosCottageSlot.DoorWood] = new(0x633822)
         {
             Roughness = 0.86f,
-            Tones = (0.16f, 0.14f, 0.14f),
+            Tones = (0.06f, 0.20f, 0.16f),
             Patch = new(2, 8),
             Stretch = 24,
             Lean = (0x422628, 0xC07E4A),
             Grime = (0x1A0E08, 0.70f),
-            Grain = 0.12f,
+            Grain = 0.13f,
             Relief = new(DoorPanelRelief, Border: 4, Wear: 0.14f),
         },
-        [ChaosCottageSlot.ShutterGreen] = new(0x3F6A4E)
+        [ChaosCottageSlot.ShutterGreen] = new(0x3E5D51)
         {
             Roughness = 0.86f,
-            Tones = (0.16f, 0.12f, 0.16f),
+            Tones = (0.06f, 0.12f, 0.18f),
             Patch = new(4, 4),
             Stretch = 28,
             Lean = (0x244644, 0x90BE8E),
             Grime = (0x12221A, 0.62f),
-            Relief = new(ShutterLouverRelief, Border: 3, Wear: 0.15f),
+            Grain = 0.09f,
+            Relief = new(ShutterLouverRelief, Border: 3, Wear: 0.10f),
         },
-        [ChaosCottageSlot.Shingle] = new(0x844C36)
+        [ChaosCottageSlot.Shingle] = new(0x844834)
         {
             Roughness = 0.91f,
-            Tones = (0.26f, 0.22f, 0.22f),
+            Tones = (0.06f, 0.13f, 0.24f),
             Patch = new(3, 2),
             Stretch = 28,
             Lean = (0x50323E, 0xE29E6E),
             Grime = (0x22120E, 0.70f),
-            Odd = (0x62723C, 0.055f, 0.85f), // occasional mossy roof shingle
-            Relief = new(ShingleRelief, Border: 0, Wear: 0.28f),
+            Grain = 0.07f,
+            Relief = new(ShingleRelief, Border: 0, Wear: 0.14f),
         },
-        [ChaosCottageSlot.ShingleDark] = new(0x5A3628)
+        [ChaosCottageSlot.ShingleDark] = new(0x693C32)
         {
             Roughness = 0.93f,
-            Tones = (0.24f, 0.20f, 0.20f),
+            Tones = (0.06f, 0.14f, 0.18f),
             Patch = new(3, 2),
             Stretch = 28,
             Lean = (0x362230, 0xAC7252),
             Grime = (0x160C0A, 0.76f),
-            Odd = (0x4E6234, 0.08f, 0.9f),
-            Relief = new(ShingleRelief, Border: 0, Wear: 0.32f),
+            Grain = 0.08f,
+            Relief = new(ShingleRelief, Border: 0, Wear: 0.15f),
         },
-        [ChaosCottageSlot.ShingleMoss] = new(0x5E6E38)
+        [ChaosCottageSlot.ShingleMoss] = new(0x585633)
         {
             Roughness = 0.92f,
-            Tones = (0.28f, 0.18f, 0.22f),
+            Tones = (0.09f, 0.18f, 0.21f),
             Patch = new(3, 2),
             Stretch = 24,
             Lean = (0x3A5036, 0xB8CC68),
             Grime = (0x141C0C, 0.72f),
-            Relief = new(ShingleRelief, Border: 0, Wear: 0.30f),
+            Grain = 0.09f,
+            Relief = new(ShingleRelief, Border: 0, Wear: 0.18f),
         },
-        [ChaosCottageSlot.ChimneyBrick] = new(0x9C4A38)
+        [ChaosCottageSlot.ChimneyBrick] = new(0x944A36)
         {
             Roughness = 0.92f,
-            Tones = (0.22f, 0.20f, 0.18f),
+            Tones = (0.07f, 0.15f, 0.18f),
             Patch = new(4, 2),
             Stretch = 28,
             Lean = (0x5C2E38, 0xEA9A6E),
             Grime = (0x221412, 0.70f),
-            Odd = (0x6A3A30, 0.12f, 0.5f),
-            Relief = new(BrickRelief, Border: 0, Wear: 0.34f),
+            Grain = 0.10f,
+            Relief = new(BrickRelief, Border: 0, Wear: 0.21f),
         },
-        [ChaosCottageSlot.ChimneyCap] = new(0x6E5B4C)
+        [ChaosCottageSlot.ChimneyCap] = new(0x705B4D)
         {
             Roughness = 0.91f,
-            Tones = (0.18f, 0.16f, 0.16f),
+            Tones = (0.06f, 0.11f, 0.17f),
             Patch = new(4, 2),
             Stretch = 24,
             Lean = (0x443A3A, 0xB89E82),
             Grime = (0x161210, 0.78f),
-            Relief = new(QuoinFrameRelief, Border: 2, Wear: 0.32f),
+            Grain = 0.08f,
+            Relief = new(QuoinFrameRelief, Border: 2, Wear: 0.11f),
         },
         [ChaosCottageSlot.Iron] = new(0x2E323A)
         {
@@ -449,11 +467,21 @@ internal sealed class ChaosCottagePalette : IDisposable
             Grime = (0x101216, 0.55f),
             Grain = 0.08f,
         },
-        [ChaosCottageSlot.WindowGlow] = new(0xF6B854)
+        [ChaosCottageSlot.UpperGlass] = new(0x5E5D65)
+        {
+            Roughness = .31f,
+            Emission = new Vector3(.15f, .125f, .13f),
+            Tones = (.04f, .17f, .25f),
+            Patch = new(5, 4),
+            Lean = (0x53617D, 0xEBC69A),
+            Grime = (0x241C2E, .50f),
+            Grain = .04f,
+        },
+        [ChaosCottageSlot.WindowGlow] = new(0xD7954C)
         {
             Roughness = 0.35f,
-            Emission = new Vector3(1.15f, 0.62f, 0.16f),
-            Flicker = (0.12f, 3.6f),
+            Emission = new Vector3(.87f, .41f, .13f),
+            Flicker = (.05f, 3.6f),
             Tones = (0.18f, 0.10f, 0.12f),
             Patch = new(3, 3),
             Stretch = 16,
@@ -483,17 +511,8 @@ internal sealed class ChaosCottagePalette : IDisposable
             Lean = (0x1E222A, 0x6A707C),
             Grime = (0x121418, 0.50f),
         },
-        [ChaosCottageSlot.Flagstone] = new(0x8E897C)
-        {
-            Roughness = 0.91f,
-            Tones = (0.22f, 0.18f, 0.18f),
-            Patch = new(4, 4),
-            Stretch = 28,
-            Lean = (0x727A8E, 0xE6DEC8),
-            Grime = (0x24261E, 0.66f),
-            Odd = (0x5E7240, 0.08f, 0.85f),
-            Relief = new(FlagstoneRelief, Border: 2, Wear: 0.30f),
-        },
+        [ChaosCottageSlot.Flagstone] = Flag,
+        [ChaosCottageSlot.SlateFlag] = Flag with { BaseColor = 0x625F67 },
         [ChaosCottageSlot.GardenSoil] = new(0x4E3622)
         {
             Roughness = 0.96f,
@@ -522,33 +541,6 @@ internal sealed class ChaosCottagePalette : IDisposable
             Lean = (0x143022, 0x6E9C48),
             Grime = (0x08140A, 0.80f),
         },
-        [ChaosCottageSlot.FlowerRed] = new(0xC83C34)
-        {
-            Roughness = 0.92f,
-            Tones = (0.28f, 0.08f, 0.12f),
-            Patch = new(1, 1),
-            Stretch = 12,
-            Lean = (0x7E1C26, 0xF28466),
-            Grime = (0x3A1014, 0.46f),
-        },
-        [ChaosCottageSlot.FlowerGold] = new(0xDCAC30)
-        {
-            Roughness = 0.92f,
-            Tones = (0.26f, 0.08f, 0.12f),
-            Patch = new(1, 1),
-            Stretch = 12,
-            Lean = (0xA87218, 0xF4E684),
-            Grime = (0x44300E, 0.42f),
-        },
-        [ChaosCottageSlot.FlowerLavender] = new(0x8268C2)
-        {
-            Roughness = 0.92f,
-            Tones = (0.26f, 0.08f, 0.12f),
-            Patch = new(1, 1),
-            Stretch = 12,
-            Lean = (0x4C3C88, 0xC2B2EE),
-            Grime = (0x261C46, 0.44f),
-        },
         [ChaosCottageSlot.Pumpkin] = new(0xD46820)
         {
             Roughness = 0.88f,
@@ -557,17 +549,6 @@ internal sealed class ChaosCottagePalette : IDisposable
             Stretch = 14,
             Lean = (0x983C16, 0xF4A848),
             Grime = (0x421E08, 0.52f),
-        },
-        [ChaosCottageSlot.HearthFire] = new(0xFF9628)
-        {
-            Roughness = 0.25f,
-            Emission = new Vector3(4.0f, 1.45f, 0.24f),
-            Flicker = (0.28f, 8.5f),
-            Tones = (0.24f, 0.10f, 0.10f),
-            Patch = new(2, 2),
-            Stretch = 10,
-            Lean = (0xC83412, 0xFFE680),
-            Grime = (0x401208, 0.30f),
         },
         [ChaosCottageSlot.Firewood] = new(0xA6845C)
         {
@@ -583,9 +564,17 @@ internal sealed class ChaosCottagePalette : IDisposable
 
     private readonly List<IDisposable> owned = [];
 
-    internal ChaosCottagePalette(IEngineContext engine)
+    // Matches the finish numbers in the COTTAGE variant of cubes.wgsl.
+    private enum Finish { Plain, Stone, Tile, Flagstone, Joinery }
+
+    internal ChaosCottagePalette(IEngineContext engine, int originVx, int floorVy, int originVz)
     {
-        RenderResource? shader = TryOpenCubeShader(engine);
+        RenderResource? plain = TryOpenCubeShader(engine);
+        RenderResource? cottage = plain is null ? null : TryOpenCubeShader(engine, "COTTAGE");
+        // Centres run through the middle of the column at dx = dz = 0.
+        Vector4 centres = new Vector4(
+            originVx + ChaosCottage.TurretX + .5f, originVz + ChaosCottage.TurretZ + .5f,
+            originVx + ChaosCottage.WellX + .5f, originVz + ChaosCottage.WellZ + .5f) * ChaosCottage.VoxelSize;
         List<VoxelSceneMaterialBinding> bindings = new(Looks.Count);
         int reliefCount = 0;
 
@@ -603,6 +592,18 @@ internal sealed class ChaosCottagePalette : IDisposable
                 Metalness = look.Metalness,
             };
 
+            Finish finish = slot switch
+            {
+                ChaosCottageSlot.Stone or ChaosCottageSlot.StoneDark or ChaosCottageSlot.StoneQuoin
+                    or ChaosCottageSlot.StoneMoss => Finish.Stone,
+                ChaosCottageSlot.Shingle or ChaosCottageSlot.ShingleDark or ChaosCottageSlot.ShingleMoss => Finish.Tile,
+                ChaosCottageSlot.Flagstone or ChaosCottageSlot.SlateFlag => Finish.Flagstone,
+                ChaosCottageSlot.Timber or ChaosCottageSlot.TimberDark or ChaosCottageSlot.Planks
+                    or ChaosCottageSlot.DoorWood or ChaosCottageSlot.ShutterGreen => Finish.Joinery,
+                _ => Finish.Plain,
+            };
+            bool detailed = finish != Finish.Plain && cottage is not null;
+            RenderResource? shader = detailed ? cottage : plain;
             if (shader is not null)
             {
                 request = request with
@@ -613,9 +614,13 @@ internal sealed class ChaosCottagePalette : IDisposable
                         new Vector4(ChaosVoxelPalette.Linear(look.Lean.Light), 0),
                         new Vector4(ChaosVoxelPalette.Linear(look.Grime.Color), look.Grime.Amount)) with
                     {
-                        Parameter4 = new Vector4(ChaosVoxelPalette.Linear(look.Odd.Color), look.Odd.Share),
+                        Parameter4 = detailed
+                            ? new Vector4(ChaosCottage.TurretRadius * ChaosCottage.VoxelSize, ChaosCottage.WellRadius * ChaosCottage.VoxelSize,
+                                ChaosVoxelCountry.RebaseQuantum, (float)finish)
+                            : new Vector4(ChaosVoxelPalette.Linear(look.Odd.Color), look.Odd.Share),
                         Parameter5 = new Vector4(look.Patch, look.Stretch, look.Odd.Clump),
                         Parameter6 = new Vector4(-0.55f, look.Flicker.Amplitude, look.Flicker.Rate, look.Grain),
+                        Parameter7 = centres,
                     },
                 };
             }
@@ -630,8 +635,17 @@ internal sealed class ChaosCottagePalette : IDisposable
             }
 
             bindings.Add(new VoxelSceneMaterialBinding(slot, material));
+            if (slot == ChaosCottageSlot.GardenSoil)
+            {
+                // One earth material. The planting plan lives on the exposed soil cubes.
+                bindings.Add(new(ChaosCottageSlot.GeraniumSoil, material));
+                bindings.Add(new(ChaosCottageSlot.CalendulaSoil, material));
+                bindings.Add(new(ChaosCottageSlot.LavenderSoil, material));
+                bindings.Add(new(ChaosCottageSlot.WindowBoxSoil, material));
+            }
         }
 
+        AddRoomMaterials(engine, bindings, new Vector3(originVx, floorVy, originVz) * ChaosCottage.VoxelSize);
         Bindings = [.. bindings];
         ReliefMaterialCount = reliefCount;
     }
@@ -644,14 +658,16 @@ internal sealed class ChaosCottagePalette : IDisposable
         for (int i = owned.Count - 1; i >= 0; i--) owned[i].Dispose();
     }
 
-    private RenderResource? TryOpenCubeShader(IEngineContext engine)
+    private RenderResource? TryOpenCubeShader(IEngineContext engine, string keywords = "")
     {
         try
         {
-            return Keep(engine.Graphics.OpenResource(new RenderResourceRequest("shaders/cubes.wgsl")).Handle);
+            return Keep(engine.Graphics.OpenResource(new RenderResourceRequest("shaders/cubes.wgsl") { ShaderKeywords = keywords }).Handle);
         }
-        catch
+        catch (Exception ex)
         {
+            if (keywords.Length > 0)
+                Console.Error.WriteLine($"chaos: using plain cubes for cottage finishes: {ex.Message}");
             return null;
         }
     }
