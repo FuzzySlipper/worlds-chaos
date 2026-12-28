@@ -338,11 +338,16 @@ public sealed class RockTests(ITestOutputHelper output)
         PlayerTuning body = new();
         int walk = (int)MathF.Floor(step / .125f + .01f), tall = (int)MathF.Ceiling(body.Height / .125f), jump = (int)(body.JumpSpeed * body.JumpSpeed / 2 / Math.Abs(body.Gravity) / .125f);
         output.WriteLine($"step {step} m = {walk} cubes, jump {jump} cubes, body {tall} cubes high and {body.Radius} m to each side");
-        List<(int X, int Z)> disc = [];
-        int r = (int)MathF.Ceiling(body.Radius / .125f);
+        // Every cube the body can rest on when it stands in the middle of one, and those it touches with its skin as well.
+        List<(int X, int Z)> under = [], beside = [];
+        int r = (int)MathF.Ceiling(body.Radius / .125f) + 1;
         for (int z = -r; z <= r; z++)
         for (int x = -r; x <= r; x++)
-            if (x * x + z * z <= body.Radius * body.Radius * 64) disc.Add((x, z));
+        {
+            double off = double.Hypot(Math.Max(0, Math.Abs(x) - .5), Math.Max(0, Math.Abs(z) - .5)) * .125;
+            if (off < body.Radius - .005) under.Add((x, z));
+            else if (off < body.Radius + .02) beside.Add((x, z));
+        }
 
         string[] ways = ["plain", "shaped"];
         ChaosLand[,] lands = new ChaosLand[ways.Length, Lands];
@@ -374,7 +379,7 @@ public sealed class RockTests(ITestOutputHelper output)
                 ChaosVoxelRing.ChaosChunkSampler sampler = Sampler(lands[w, seed]);
                 foreach ((int px, int pz, int kind) in places)
                 {
-                    double[] got = Walk(lands[w, seed], sampler, px, pz, wide, walk, jump, tall, disc);
+                    double[] got = Walk(lands[w, seed], sampler, px, pz, wide, walk, jump, tall, under, beside);
                     lock (gate) for (int i = 0; i < got.Length; i++) sums[w, kind, i] += got[i];
                 }
             }
@@ -390,7 +395,7 @@ public sealed class RockTests(ITestOutputHelper output)
     }
 
     /// <summary>Dry columns, those with room to stand, the largest joined part on foot and with jumps, crossings of the two (0 to 2 each), and whether there is none on foot.</summary>
-    private static double[] Walk(ChaosLand land, ChaosVoxelRing.ChaosChunkSampler sampler, int px, int pz, int wide, int walk, int jump, int bodyTall, List<(int X, int Z)> disc)
+    private static double[] Walk(ChaosLand land, ChaosVoxelRing.ChaosChunkSampler sampler, int px, int pz, int wide, int walk, int jump, int bodyTall, List<(int X, int Z)> under, List<(int X, int Z)> beside)
     {
         (int low, int high) = Reach(sampler, px, pz, wide);
         uint[] cells = Cells(sampler, px, pz, wide, low, high);
@@ -404,9 +409,10 @@ public sealed class RockTests(ITestOutputHelper output)
             for (int i = 0; i < 16; i++) dry[(z + i / 4) * side + x + i % 4] = isDry;
             if (isDry) dryColumns += 16;
         }
-        // The floors of every column with room for a body, from below. Somebody who jumps is over what is no higher than the jump.
+        // The floors of every column with room for a body, from below, each with the highest cube the body rests on there, and the highest
+        // it has to get onto to be there. From one column to the next it gets as much higher as a step, or as a jump.
         List<int>[] floors = new List<int>[side * side];
-        List<(int X, int Z, int Y)> all = [];
+        List<(int X, int Z, int Rests, int Needs)> all = [];
         int stood = Find(walk);
         (double foot, int footOver) = Join(walk);
         Find(jump);
@@ -425,24 +431,34 @@ public sealed class RockTests(ITestOutputHelper output)
                 for (int y = 0; y < tall; y++)
                 {
                     if (cells[(z * tall + y) * side + x] == 0 || y + 1 < tall && cells[(z * tall + y + 1) * side + x] != 0) continue;
-                    if (Fits(x, y + 1, z, over)) { own.Add(all.Count); all.Add((x, z, y + 1)); }
+                    int rests = Highest(under, x, y + 1, z, 2 * over);
+                    if (rests < 0) continue;
+                    int needs = Highest(beside, x, y + 1, z, 2 * over);
+                    own.Add(all.Count);
+                    all.Add((x, z, rests, needs < 0 ? int.MaxValue / 2 : Math.Max(rests, needs)));
                 }
                 if (own.Count > 0) columns++;
             }
             return columns;
         }
 
-        bool Fits(int x, int y, int z, int over)
+        // The top of the highest cube around a body over a floor, or -1 if one of them is too high to stand beside.
+        int Highest(List<(int X, int Z)> around, int x, int y, int z, int most)
         {
-            foreach ((int dx, int dz) in disc)
+            int highest = y;
+            foreach ((int dx, int dz) in around)
             {
                 int ox = x + dx, oz = z + dz;
                 if (ox < 0 || oz < 0 || ox >= side || oz >= side) continue;
-                // What is no higher than that is stepped or jumped onto.
-                for (int h = dx == 0 && dz == 0 ? 0 : over; h < bodyTall; h++)
-                    if (y + h < tall && cells[(oz * tall + y + h) * side + ox] != 0) return false;
+                for (int h = bodyTall - 1; h >= 0; h--)
+                {
+                    if (y + h >= tall || cells[(oz * tall + y + h) * side + ox] == 0) continue;
+                    if (h >= most) return -1;
+                    highest = Math.Max(highest, y + h + 1);
+                    break;
+                }
             }
-            return true;
+            return highest;
         }
 
         (double Largest, int Over) Join(int most)
@@ -461,10 +477,10 @@ public sealed class RockTests(ITestOutputHelper output)
                 HashSet<int> columns = [];
                 while (next.TryDequeue(out int i))
                 {
-                    (int x, int z, int y) = all[i];
+                    (int x, int z, int rests, int needs) = all[i];
                     columns.Add(z * side + x);
                     edges |= (x == 0 ? 1 : 0) | (x == side - 1 ? 2 : 0) | (z == 0 ? 4 : 0) | (z == side - 1 ? 8 : 0);
-                    To(x - 1, z, y); To(x + 1, z, y); To(x, z - 1, y); To(x, z + 1, y);
+                    To(x - 1, z, rests, needs); To(x + 1, z, rests, needs); To(x, z - 1, rests, needs); To(x, z + 1, rests, needs);
                 }
                 largest = Math.Max(largest, columns.Count);
                 eastWest |= (edges & 3) == 3;
@@ -473,11 +489,11 @@ public sealed class RockTests(ITestOutputHelper output)
             over = (eastWest ? 1 : 0) + (northSouth ? 1 : 0);
             return (largest, over);
 
-            void To(int x, int z, int y)
+            void To(int x, int z, int rests, int needs)
             {
                 if (x < 0 || z < 0 || x >= side || z >= side) return;
                 foreach (int j in floors[z * side + x])
-                    if (part[j] == 0 && Math.Abs(all[j].Y - y) <= most) { part[j] = parts; next.Enqueue(j); }
+                    if (part[j] == 0 && all[j].Needs - rests <= most && needs - all[j].Rests <= most) { part[j] = parts; next.Enqueue(j); }
             }
         }
     }

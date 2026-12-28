@@ -516,7 +516,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             if (who == Player || Roster.Where(who) is not Spot spot || !Atlas.Together(spot.Place, ChaosMap.Valley)) continue;
             Standing at = Roster.StandingOf(who);
             (double x, double y, double z) = country.WorldFromLocal(at.Feet);
-            double room = country.NearRing.RoomFrom(x, y, z, ChaosPeople.PersonSize.Radius, ChaosPeople.PersonSize.Height, .4f);
+            double room = country.NearRing.RoomFrom(x, y, z, ChaosPeople.PersonSize.Radius, ChaosPeople.PersonSize.Height);
             if (room > y + .01) Roster.Walk(who, at.Feet + new Vector3(0, (float)(room - y), 0), at.Yaw);
         }
     }

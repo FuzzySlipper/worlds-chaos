@@ -320,33 +320,34 @@ internal sealed class ChaosVoxelRing : IDisposable
     internal uint[] CubesOf(int chunkX, int chunkY, int chunkZ) => sampler.SampleRawChunk(chunkX, chunkY, chunkZ);
 
     /// <summary>
-    /// The height at or above <paramref name="worldY"/> where a body has room: its own if nothing solid is in it, otherwise the top of
-    /// what it is inside. The land may have changed since the place was written down. What is no higher than a step doesn't count.
+    /// The height at or above <paramref name="worldY"/> where a body has room: its own if it is stuck in nothing, otherwise as high as it
+    /// has to be lifted. The land may have changed since the place was written down. A body is round below, so it stands close beside a
+    /// low cube without touching it.
     /// </summary>
-    internal double RoomFrom(double worldX, double worldY, double worldZ, float radius, float height, float step)
+    internal double RoomFrom(double worldX, double worldY, double worldZ, float radius, float height)
     {
-        double pitch = spec.VoxelSize, within = radius - .02;
-        int west = (int)Math.Floor((worldX - within) / pitch), east = (int)Math.Floor((worldX + within) / pitch);
-        int north = (int)Math.Floor((worldZ - within) / pitch), south = (int)Math.Floor((worldZ + within) / pitch);
-        int middleX = (int)Math.Floor(worldX / pitch), middleZ = (int)Math.Floor(worldZ / pitch);
-        int steps = (int)Math.Floor(step / pitch + .01), tall = (int)Math.Ceiling(height / pitch);
+        const double touch = .02;
+        double pitch = spec.VoxelSize, feet = worldY;
+        int west = (int)Math.Floor((worldX - radius) / pitch), east = (int)Math.Floor((worldX + radius) / pitch);
+        int north = (int)Math.Floor((worldZ - radius) / pitch), south = (int)Math.Floor((worldZ + radius) / pitch);
         Dictionary<(int, int, int), uint[]> chunks = [];
-        int feet = (int)Math.Floor(worldY / pitch + .01), from = feet;
         for (int guard = 0; guard < 4096; guard++)
         {
-            int blocked = int.MinValue;
+            double needed = feet;
             for (int z = north; z <= south; z++)
             for (int x = west; x <= east; x++)
             {
                 double dx = Math.Clamp(worldX, x * pitch, (x + 1) * pitch) - worldX, dz = Math.Clamp(worldZ, z * pitch, (z + 1) * pitch) - worldZ;
-                if (dx * dx + dz * dz >= within * within) continue;
-                for (int y = feet + (x == middleX && z == middleZ ? 0 : steps); y < feet + tall; y++)
-                    if (IsSolid(x, y, z)) blocked = Math.Max(blocked, y);
+                double within = radius * radius - dx * dx - dz * dz;
+                if (within <= touch * radius) continue;
+                double foot = radius - Math.Sqrt(within);
+                for (int y = (int)Math.Floor((feet + foot + touch) / pitch); y * pitch < feet + height; y++)
+                    if (IsSolid(x, y, z)) needed = Math.Max(needed, (y + 1) * pitch - foot);
             }
-            if (blocked == int.MinValue) return feet == from ? worldY : feet * pitch;
-            feet = blocked + 1;
+            if (needed <= feet) break;
+            feet = needed;
         }
-        return worldY;
+        return feet;
 
         bool IsSolid(int x, int y, int z)
         {
