@@ -3,8 +3,8 @@
 # against the pinned Rusty Engine and Rusty Worlds releases.
 #
 #   scripts/check.sh          everything
-#   scripts/check.sh walk     only the walk from the granary to Northbank, by far the longest test
-#   scripts/check.sh terrain  the rest of VoxelTerrainTests (runs sequentially inside one class)
+#   scripts/check.sh walk     the Northbank walk, town blocks and demolition
+#   scripts/check.sh terrain  the other VoxelTerrainTests, land, rock and water
 #   scripts/check.sh long     the long-running classes named below
 #   scripts/check.sh rest     every other test, so a new one is never left out, and the buildings
 #
@@ -13,9 +13,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 unset WorldsSource
 
-# Tests are picked by a part of their full name. Whatever isn't named here is in the rest.
-walk=(.VoxelTerrainTests.Walking_granary_to_northbank_with_real_workers)
-terrain=(.VoxelTerrainTests.)
+# The Northbank walk is the one method split out of VoxelTerrainTests.
+# Keep the classes sharing LandTests.ReadOnlySeed in the same process.
+walk=(.VoxelTerrainTests.Walking_granary_to_northbank_with_real_workers .TownBlockTests. .DemolitionTests.)
+terrain=(.VoxelTerrainTests. .LandTests. .GroundDetailTests. .InlandWaterTests. .RockTests. .RockLightTests.)
 long=(.CottagePartyTests. .GrainEconomyTests. .PostsSuccessionTests. .WagonRoadTests. .SavingTests. .DuelTests.)
 
 only() { local filter; printf -v filter '|FullyQualifiedName~%s' "$@"; echo "${filter:1}"; }
@@ -25,9 +26,9 @@ part=${1:-everything}
 case $part in
   everything) tests=() ;;
   walk) tests=(--filter "$(only "${walk[@]}")") ;;
-  terrain) tests=(--filter "$(only "${terrain[@]}")&$(allBut "${walk[@]}")") ;;
+  terrain) tests=(--filter "($(only "${terrain[@]}"))&$(allBut "${walk[@]}")") ;;
   long) tests=(--filter "$(only "${long[@]}")") ;;
-  rest) tests=(--filter "$(allBut "${terrain[@]}" "${long[@]}")") ;;
+  rest) tests=(--filter "$(allBut "${walk[@]}" "${terrain[@]}" "${long[@]}")") ;;
   *) echo "There is no part '$part': walk, terrain, long, rest, or none for everything." >&2; exit 2 ;;
 esac
 
@@ -36,4 +37,6 @@ if [[ $part == everything || $part == rest ]]; then
   CI=true dotnet build -c Release authoring/tools/buildings/BuildingCheck --nologo
   dotnet authoring/tools/buildings/BuildingCheck/bin/Release/net10.0/BuildingCheck.dll check content/buildings --strict
 fi
+# Keep individual timings in the Actions log even if the job times out.
+if [[ ${GITHUB_ACTIONS:-} == true ]]; then tests+=(--logger "console;verbosity=normal"); fi
 CI=true dotnet test tests/Chaos.Tests --nologo "${tests[@]}" -- RunConfiguration.TreatNoTestsAsError=true
