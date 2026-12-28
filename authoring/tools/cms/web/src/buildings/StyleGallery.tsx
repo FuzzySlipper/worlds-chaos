@@ -14,7 +14,8 @@ export function BlockView({sheet, id, palette}: {sheet: Sheet; id: string; palet
   const {rules, painter, distance, silhouette, report} = sheet;
   const block = rules.blocks[id];
   const centres = report.layouts?.[id];
-  const skylineHeight = Object.values(report.inventory.buildings).reduce((high,b)=>Math.max(high,b.height+2.5),0);
+  // Leave room above the tallest shell for the brass rings, at the same scale across sets.
+  const skylineHeight = Object.values(report.inventory.buildings).reduce((high,b)=>Math.max(high,(b.height+2)/.89),0);
   if (!block) return <span>Missing block {id}</span>;
   if (!centres || centres.length !== block.frontage.length) return <div class="ss-blank">
     {report.problems.length ? 'Check the block layout below.' : 'Checking the plots…'}</div>;

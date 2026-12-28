@@ -524,7 +524,7 @@ static int Cottage(string dir, string[] rest, JsonSerializerOptions json)
 // of the load-bearing model, the coarse shells and the Voxel Lab export.
 static IEnumerable<object> WorkingPose(CottagePlan plan, CottageProof proof)
 {
-    if (!plan.DeadLabour) yield break;
+    if (!plan.HasMotion) yield break;
     var origin = new Vector3(proof.ZeroX, 0, proof.ZeroZ);
     float cell = proof.Model.CubeSize;
     foreach (var piece in new ShiftMotion(plan).Pose(2.75))

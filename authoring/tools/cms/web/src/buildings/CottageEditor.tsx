@@ -17,7 +17,7 @@ interface Form {
   upkeep: string;
   household: string;
 }
-interface Household { trade: string; means: string; textiles: string }
+interface Household { trade: string; means: string; textiles: string; mosaic?: boolean }
 interface Rules { reference: string; homes: Record<string, Form>; households: Record<string, Household> }
 interface Document { rules: Rules; sha256: string }
 interface Proof {
@@ -111,7 +111,7 @@ export function CottageEditor({active, api, locked, atlas, onMembership, onSaved
     change({...rules!, homes: {...rules!.homes, [id]: {...home, ...part}}});
   }
   function chooseExterior(key: string) {
-    const isUrban = ['station','warehouse','works','lodgings','pump','lift','exchange'].includes(key);
+    const isUrban = !['bungalow','gallery','portico'].includes(key);
     if (!key) form({veranda:undefined, urban:undefined});
     else form({
       veranda:isUrban ? undefined : key, urban:isUrban ? key : undefined,
@@ -240,10 +240,15 @@ export function CottageEditor({active, api, locked, atlas, onMembership, onSaved
             <option value="lift">Bonded freight lift</option>
             <option value="exchange">Telegraph exchange</option>
           </optgroup>
+          <optgroup label="Court of Hours">
+            <option value="lodge">House of Listening</option>
+            <option value="astrolabe">Tower of the Wandering Star</option>
+            <option value="ember">Pavilion of the Last Ember</option>
+          </optgroup>
         </select></label>
         {home.veranda && <small>Study only · compare with <code>chaos.pair {id}</code></small>}
-        {home.urban && <small>{['pump','lift','exchange'].includes(home.urban)
-          ? 'Crew in still pose at 6.25 cm · see motion in ' : 'Study only · compare with '}<code>chaos.row {id}</code></small>}
+        {home.urban && <small>{['pump','lift','exchange','lodge','astrolabe','ember'].includes(home.urban)
+          ? 'Still pose at 6.25 cm · see motion in ' : 'Study only · compare with '}<code>chaos.row {id}</code></small>}
         <div class="cb-grid-2">
           {(['eastBays','rearBays'] as const).map(k=><label key={k}>{k==='eastBays'?'East':'Rear'} bays
             <select class="cb-select" value={home[k]} onChange={e=>form({[k]:Number(e.currentTarget.value)})}>
@@ -266,6 +271,7 @@ export function CottageEditor({active, api, locked, atlas, onMembership, onSaved
         <label>Trade<select class="cb-select" value={person.trade} onChange={e=>household({trade:e.currentTarget.value})}>{options(['mapmaker','herbalist','binder','potter'])}</select></label>
         <label>Means<select class="cb-select" value={person.means} onChange={e=>household({means:e.currentTarget.value})}>{options(['modest','comfortable','prosperous'])}</select></label>
         <label>Textiles<select class="cb-select" value={person.textiles} onChange={e=>household({textiles:e.currentTarget.value})}>{options(['none','rug','curtains','both'])}</select></label>
+        <label><input type="checkbox" checked={!!person.mosaic} onChange={e=>household({mosaic:e.currentTarget.checked})}/> Glazed mosaic interior</label>
       </fieldset>
     </aside>
   </div>;

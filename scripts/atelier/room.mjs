@@ -382,6 +382,68 @@ for (let frame=0;frame<8;frame++) tile(frame*64,432,64,80,({line,dot})=>{
   }
 });
 
+// Two leaves for the Court of Hours, in the gap above the fire strip.
+// Draw last so the existing runner, maps and textiles keep their seeds.
+tile(312,366,128,64,({dot,line,rect,border,oval})=>{
+  rect(0,0,128,64,ochre[4]);
+  rect(2,2,124,60,blue[0]);
+  border(3,3,122,58,brass[3]);
+  const ring=(cx,cy,rx,ry,c)=>{
+    for(let i=0;i<192;i++) dot(cx+rx*Math.cos(tau*i/192),cy+ry*Math.sin(tau*i/192),c);
+  };
+  for(const cx of [34,93]){
+    oval(cx,32,26,26,blue[1]);
+    for(let i=0;i<12;i++){
+      const a=i*tau/12;
+      line(cx,32,cx+24*Math.cos(a),32+24*Math.sin(a),blue[2]);
+      line(cx+24*Math.cos(a),32+24*Math.sin(a),cx+27*Math.cos(a),32+27*Math.sin(a),brass[4]);
+    }
+    for(const r of [9,18,24,26])ring(cx,32,r,r,r>20?ochre[3]:blue[3]);
+    ring(cx,32,12,24,blue[3]);
+    ring(cx,32,24,10,blue[3]);
+    for(let i=0;i<64;i++){
+      const a=roll()*tau,r=23*Math.sqrt(roll());
+      dot(cx+Math.cos(a)*r,32+Math.sin(a)*r,ochre[4]);
+    }
+    const stars=cx<64 ? [[-18,5],[-15,-7],[-7,-6],[-3,1],[10,7],[15,2],[18,-8]]
+      : [[-17,1],[-10,9],[-6,-4],[4,-13],[14,-8],[8,1],[12,12]];
+    for(const [i,[x,y]] of stars.entries()){
+      if(i)line(cx+stars[i-1][0],32+stars[i-1][1],cx+x,32+y,brass[3]);
+      line(cx+x-1,32+y,cx+x+1,32+y,brass[5]);
+      line(cx+x,31+y,cx+x,33+y,brass[5]);
+    }
+  }
+  for(const x of [7,64,120]) for(const y of [7,56]){
+    oval(x,y,3,3,brass[3]); oval(x,y,2,2,ochre[5]); dot(x,y,red[2]);
+  }
+});
+
+// A pair of facing pages, with cypresses, birds and a flowering border.
+tile(444,366,64,60,({dot,line,border,rect,oval})=>{
+  rect(0,0,64,60,red[0]);
+  for(const x of [1,33]){
+    rect(x,1,30,58,ochre[4]); border(x+2,3,26,54,red[2]);
+    rect(x+4,5,22,50,blue[1]); border(x+6,8,18,44,brass[3]);
+    for(let i=0;i<6;i++){
+      const y=13+i*7;
+      oval(x+6,y,2,2,red[3]); oval(x+23,y,2,2,red[3]);
+      dot(x+6,y,brass[4]); dot(x+23,y,brass[4]);
+    }
+    oval(x+15,32,7,15,ochre[4]); oval(x+15,41,5,4,green[3]);
+    const tx=x+(x<32?12:17);
+    line(tx,43,tx,22,red[0]);
+    for(let i=0;i<13;i++){
+      const w=Math.min(3,Math.ceil(i/4));
+      line(tx-w,21+i,tx+w,21+i,green[1]);
+      dot(tx-1,21+i,green[3]);
+    }
+    for(const y of [17,36]){
+      const j=tx+(x<32?6:-5);
+      line(j-3,y-1,j,y+1,red[2]); line(j,y+1,j+2,y-2,red[2]);
+    }
+  }
+});
+
 const path = new URL('../../content/textures/cottage-room.png', import.meta.url);
 await sharp(pixels,{raw:{width:512,height:512,channels:4}})
   .png({palette:true,dither:0,colours:256}).toFile(fileURLToPath(path));

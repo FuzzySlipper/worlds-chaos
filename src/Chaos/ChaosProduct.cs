@@ -631,7 +631,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return $"comparison={rules.Reference}/{id} {InspectCottage()}";
     }
 
-    [DebugCommand("chaos.row", Description = "Compare an urban house with the cottage and gallery, or visit railway_cut or night_shift.")]
+    [DebugCommand("chaos.row", Description = "Compare an urban house with the cottage and gallery, or visit railway_cut, night_shift or court_of_hours.")]
     public string CompareQuayHouse(string id)
     {
         var rules = CottageRules.Load(ChaosBuildingLibrary.Default.RootDirectory);

@@ -112,8 +112,11 @@ export class StylePainter {
         if (centres) pivot.position.set(centres[i].x - side/2, 0, centres[i].z - side/2 + 3);
         group.add(pivot);
       }
-      const height = centres ? Math.max(13.5, (side+2)/aspect, props.skylineHeight ?? 0)
-        : Math.max(13.4, first.heightMetres+2, (first.widthMetres+first.depthMetres*.42+1)/aspect);
+      // The top of the frame is at .89 of the view height. Include the
+      // posed ornaments, which are absent from structural dimensions.
+      const top = pieces.reduce((h, b) => b.boxes.reduce((y, box) => Math.max(y, box.max[1]), h), 0);
+      const height = centres ? Math.max(13.5, (side+2)/aspect, props.skylineHeight ?? 0, (top+.65)/.89)
+        : Math.max(13.4, (top+1.15)/.89, first.heightMetres+2, (first.widthMetres+first.depthMetres*.42+1)/aspect);
       const width = height * aspect;
       const cy = height * .39;
       camera = new THREE.OrthographicCamera(-width/2, width/2, height/2, -height/2, .1, 200);

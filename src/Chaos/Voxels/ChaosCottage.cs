@@ -138,11 +138,15 @@ internal sealed partial class ChaosCottage : IDisposable
         engine.Graphics.PublishSnapshot([ClosedDoorFact(originX, originZ)]);
 
     /// <summary>Returns true if a candidate forest tree at world (wx, wz) should be skipped to preserve the cottage clearing and path sightline.</summary>
+    internal bool HasStreetClearing => comparison?.Neighbours.Length > 1;
+    internal double ClearingX => WorldX + (comparison?.CentreOffset ?? 0);
+    internal const double StreetHalfWidth = 19, StreetFront = -20, StreetBack = 8;
+
     internal bool ExcludesTree(double wx, double wz)
     {
-        double dx = wx - WorldX - (comparison?.CentreOffset ?? 0);
+        double dx = wx - ClearingX;
         double dz = wz - WorldZ;
-        if (comparison?.Neighbours.Length > 1 && dz is > -20 and < 8 && Math.Abs(dx) < 19) return true;
+        if (HasStreetClearing && dz is > StreetFront and < StreetBack && Math.Abs(dx) < StreetHalfWidth) return true;
         if (dx * dx + dz * dz < TreeClearRadiusMetres * TreeClearRadiusMetres) return true;
         // Keep the front meadow approach path open for an unobstructed establishing view of the cottage.
         if (dz < -6.0 && dz > -24.0 && Math.Abs(dx) < 7.5) return true;
@@ -230,6 +234,12 @@ internal sealed partial class ChaosCottage : IDisposable
 
         void LightBays(CottagePlan home, int offset)
         {
+            if (home.Form.Urban == "ember")
+            {
+                var pos = WorldFromLocalCube(offset - 1 + home.East / 2, 99, home.Rear / 2);
+                PointLightSpec spec = new(id++, pos, new(1f, .32f, .07f), .43f, 2.1f, false);
+                lights.Add((Keep(engine.Graphics.CreateLight(BuildPointLight(spec, originX, originZ))), spec));
+            }
             if (!home.DeadLabour) return;
             foreach (int x in (int[])[ShiftMotion.Left, ShiftMotion.Right(home)])
             {
@@ -257,17 +267,20 @@ internal sealed partial class ChaosCottage : IDisposable
 
     private void BuildScatterExclusions()
     {
+        void ClearFrontage(CottagePlan home, float dx)
+        {
+            float front = home.DeadLabour ? -4.32f : home.Celestial ? -4.05f : -2.95f;
+            AddExclusionBox(dx - 3.7f, -3, front, dx + 3.65f + home.East * VoxelSize, 10, 2.84f + home.Rear * VoxelSize);
+        }
         // Main cottage + porch + chimney + woodpile footprint.
-        if (Plan.IsUrban)
-            AddExclusionBox(-3.7f, -3, Plan.DeadLabour ? -4.32f : -2.95f, 3.65f + Plan.East * VoxelSize, 10, 2.84f + Plan.Rear * VoxelSize);
+        if (Plan.IsUrban) ClearFrontage(Plan, 0);
         else
             AddExclusionBox(-6.0f, -3.0f, -4.4f, 6.4f + Plan.East * VoxelSize, 8.0f, 3.6f + Plan.Rear * VoxelSize);
         foreach (var next in comparison?.Neighbours ?? [])
         {
             float dx = next.X * VoxelSize;
             if (next.Home.HasVeranda) AddExclusionBox(dx - 5.65f, -3, -5.1f, dx + 5.6f, 10, 4.2f);
-            else if (next.Home.IsUrban)
-                AddExclusionBox(dx-3.7f,-3,next.Home.DeadLabour ? -4.32f : -2.95f,dx+3.65f+next.Home.East*VoxelSize,10,2.84f+next.Home.Rear*VoxelSize);
+            else if (next.Home.IsUrban) ClearFrontage(next.Home, dx);
             else AddExclusionBox(dx - 4.2f, -3, -4.3f, dx + 5.1f, 8, 3.4f);
         }
         if (Plan.Form.Turret) AddExclusionBox(1.8f, -3.0f, -4.6f, 5.8f + Plan.East * VoxelSize, 8.0f, -0.4f);
@@ -319,6 +332,7 @@ internal sealed partial class ChaosCottage : IDisposable
     private static uint[] BuildHouse(CubeCanvas c)
     {
         var plan = c.Plan;
+        if (plan.Celestial) return BuildCourtHouse(c);
         if (plan.DeadLabour) return BuildMunicipalWorks(c);
         if (plan.IsUrban) return BuildQuayHouse(c);
         if (plan.HasVeranda) return BuildVerandaHouse(c);
