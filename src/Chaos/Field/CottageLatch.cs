@@ -17,7 +17,7 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
     internal const float Regrip = 2.52f;
     internal int ObstacleCount => country.Cottage.Plan switch
     {
-        { Heights: true } or { Caravan: true } => 19 + country.Cottage.StreetSteps + country.Cottage.SiteBounds.Count,
+        { Heights: true } or { Caravan: true } or { Porte: true } => 19 + country.Cottage.StreetSteps + country.Cottage.SiteBounds.Count,
         { HasVeranda: true } => 25,
         { IsUrban: true } plan => 19 + country.Cottage.StreetSteps + (plan.Form.Urban == "warehouse" ? 1 : 0)
             + (country.Cottage.ShopWalk is { } walk ? 3 + walk.Lamps.Length : 0),
@@ -183,16 +183,18 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
                 boxes[17] = Furniture(27, new(left-19,-28,-68), new(left+20,42,-42));
                 boxes[18] = Furniture(28, new(right-19,-28,-68), new(right+20,42,-42));
             }
-            else if (plan.Heights || plan.Caravan)
+            else if (plan.Heights || plan.Caravan || plan.Porte)
             {
                 (int reach, int side) = plan.Form.Urban switch
                 {
                     "cacao" => (-61, 56), "raincourt" => (-56, 56),
                     "sailmill" or "wheelwright" => (-56, 55),
                     "council" => (-65, 39), "silkyard" => (-64, 57),
+                    "customs" => (-64,54), "packet" => (-66,56),
+                    "baths" => (-57,47), "yali" => (-47,52),
                     _ => (-54, 21)
                 };
-                int cut = plan.Caravan ? 18 : 13;
+                int cut = plan.Caravan ? 18 : plan.Porte ? 12 : 13;
                 boxes[17] = Furniture(27, new(-side, -30, reach), new(-cut, 38, -42));
                 boxes[18] = Furniture(28, new(cut - 3, -30, reach), new(side + plan.East, 38, -42));
                 int k = 0;

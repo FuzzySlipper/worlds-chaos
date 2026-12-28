@@ -72,9 +72,19 @@
       "buildings": ["home/silkyard", "home/council", "home/wheelwright", "home/sailmill"],
       "interiors": ["household/draper", "household/guide", "household/wright", "household/miller"],
       "blocks": ["wind_road"]
+    },
+    "winter_porte": {
+      "name": "The Winter Porte",
+      "skyline": "Crimson standards flank the lantern of a tall watchtower. Look for deep green hips, projecting timber bays, steep gables and a low iron steamer.",
+      "inside": "A tiled stove and a deep cushioned window seat. Carry the worn brass fittings and dark red timber of the quay into the rooms.",
+      "palette": "redgate",
+      "buildings": ["home/baths", "home/packet", "home/customs", "home/yali"],
+      "interiors": ["household/bathkeeper", "household/purser", "household/inspector", "household/merchant"],
+      "blocks": ["winter_quay"]
     }
   },
   "blocks": {
+    "winter_quay": { "name": "Imperial quay", "frontage": ["home/baths", "home/packet", "home/customs", "home/yali"] },
     "wind_road": { "name": "Wind Road", "frontage": ["home/silkyard", "home/council", "home/wheelwright", "home/sailmill"] },
     "high_market": { "name": "High market", "frontage": ["home/cacao", "home/raincourt", "home/dyeworks", "home/signal"] },
     "reedbank": { "name": "Reedbank Street", "frontage": ["home/silk", "home/post", "home/cistern", "home/teahouse"] },

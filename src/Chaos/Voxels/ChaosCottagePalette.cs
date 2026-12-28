@@ -59,6 +59,11 @@ internal static class ChaosCottageSlot
     internal const uint Felt = 180, Fleece = 181, Russet = 182, Mulberry = 183, Saffron = 184,
         Woad = 185, IndigoCloth = 186, Lake = 187, Cord = 188, Larch = 189, SplitAsh = 190,
         Tar = 191, Buckle = 192, FeltShade = 193, Dune = 194, Stove = 195;
+    internal const uint OxbloodBoard = 200, Carmine = 201, Butter = 202, Lace = 203,
+        BottleTin = 204, CopperSeam = 205, WharfStone = 206, Jetty = 207, Pile = 208,
+        Bilge = 209, Ensign = 210, LanternPane = 211, SeaGlass = 212, Locket = 213,
+        Cinder = 214, StoveTile = 215, SlateBlue = 216, Salt = 217, Snowcap = 218,
+        RiverIce = 219, ThinSnow = 220, Hoarfrost = 221, Foam = 222;
 }
 
 /// <summary>
@@ -796,6 +801,33 @@ internal sealed partial class ChaosCottagePalette : IDisposable
         [ChaosCottageSlot.Buckle] = Glaze(0xBE8C45) with { Metalness = .38f, Roughness = .55f },
         [ChaosCottageSlot.Dune] = new(0x715035) { Tones = (.09f,.18f,.08f), Patch = new(7,6), Grain = .19f },
         [ChaosCottageSlot.Stove] = new(0x302B32) { Tones = (.065f,.13f,.08f), Roughness = .65f },
+        [ChaosCottageSlot.OxbloodBoard] = Boards(0x7B322B),
+        [ChaosCottageSlot.Carmine] = Boards(0xA04731),
+        [ChaosCottageSlot.Butter] = Wash(0xD49B59),
+        [ChaosCottageSlot.Lace] = Wash(0xE1C596),
+        [ChaosCottageSlot.BottleTin] = Wash(0x23494B) with { Metalness = .24f, Roughness = .49f },
+        [ChaosCottageSlot.CopperSeam] = Wash(0x40706A) with { Metalness = .28f, Roughness = .55f },
+        [ChaosCottageSlot.WharfStone] = new(0x776766)
+        {
+            Tones=(.07f,.15f,.11f), Patch=new(9,5), Grain=.16f,
+            Grime=(0x303445,.72f), Relief=new(StoneCourseRelief,0,.11f)
+        },
+        [ChaosCottageSlot.Jetty] = Boards(0x83523B),
+        [ChaosCottageSlot.Pile] = Boards(0x40282A),
+        [ChaosCottageSlot.Bilge] = Wash(0x23212D) with { Metalness = .26f, Roughness = .54f },
+        [ChaosCottageSlot.Ensign] = Wool(0xA82827),
+        [ChaosCottageSlot.LanternPane] = new(0xE2A24F) { Emission = new(.54f, .20f, .046f), Tones = (.02f, .05f, .03f) },
+        [ChaosCottageSlot.SeaGlass] = new(0x445965) { Roughness = .29f, Tones = (.04f, .09f, .05f), Patch = new(7, 11) },
+        [ChaosCottageSlot.Locket] = Glaze(0xC08D47) with { Metalness = .45f, Roughness = .45f },
+        [ChaosCottageSlot.Cinder] = Wash(0x824131),
+        [ChaosCottageSlot.StoveTile] = Glaze(0x326165),
+        [ChaosCottageSlot.SlateBlue] = Boards(0x40555E),
+        [ChaosCottageSlot.Salt] = Wash(0xB5A798),
+        [ChaosCottageSlot.Snowcap] = Frost(0xE9E5D9),
+        [ChaosCottageSlot.RiverIce] = Frost(0x628596) with { Roughness = .24f, Metalness = .18f },
+        [ChaosCottageSlot.ThinSnow] = Frost(0xA3B9CB),
+        [ChaosCottageSlot.Hoarfrost] = Frost(0xCBD5DA),
+        [ChaosCottageSlot.Foam] = Frost(0xBCD5D6),
         [ChaosCottageSlot.Firewood] = new(0xA6845C)
         {
             Roughness = 0.92f,
@@ -806,6 +838,18 @@ internal sealed partial class ChaosCottagePalette : IDisposable
             Grime = (0x24180E, 0.72f),
             Odd = (0x543824, 0.22f, 0.4f),
         },
+    };
+
+    private static Look Frost(uint colour) => new(colour)
+    {
+        Tones=(.018f,.063f,.027f), Patch=new(19,13), Grain=.078f,
+        Lean=(0x7892BE,0xFFEADA), Grime=(0x8F9FB3,.15f)
+    };
+
+    private static Look Boards(uint colour) => new(colour)
+    {
+        Tones=(.045f,.124f,.095f), Patch=new(18,3), Grain=.175f,
+        Lean=(0x887CA7,0xFFDEAF), Grime=(0x271C2D,.67f)
     };
 
     private static Look Wool(uint colour) => new(colour)
@@ -842,6 +886,8 @@ internal sealed partial class ChaosCottagePalette : IDisposable
             || neighbours.Any(p => p.Home.Heights || p.Home.Household.HeightsTrade);
         bool includeCaravan = plan.Caravan || plan.Household.CaravanTrade
             || neighbours.Any(p => p.Home.Caravan || p.Home.Household.CaravanTrade);
+        bool includePorte = plan.Porte || plan.Household.PorteTrade
+            || neighbours.Any(p => p.Home.Porte || p.Home.Household.PorteTrade);
         RenderResource? plain = TryOpenCubeShader(engine);
         RenderResource? cottage = plain is null ? null : TryOpenCubeShader(engine, "COTTAGE");
         // Centres run through the middle of the column at dx = dz = 0.
@@ -858,7 +904,8 @@ internal sealed partial class ChaosCottagePalette : IDisposable
             if (slot is >= ChaosCottageSlot.BakedClay and < ChaosCottageSlot.Limewash && !includeCourt) continue;
             if (slot is >= ChaosCottageSlot.Limewash and < ChaosCottageSlot.Limestone && !includeCanal) continue;
             if (slot is >= ChaosCottageSlot.Limestone and < ChaosCottageSlot.Felt && !includeHeights) continue;
-            if (slot >= ChaosCottageSlot.Felt && !includeCaravan) continue;
+            if (slot is >= ChaosCottageSlot.Felt and < ChaosCottageSlot.OxbloodBoard && !includeCaravan) continue;
+            if (slot >= ChaosCottageSlot.OxbloodBoard && !includePorte) continue;
             if (slot is >= ChaosCottageSlot.Weatherboard and < ChaosCottageSlot.RedStock && !includeVeranda) continue;
             MaterialRequest request = new MaterialRequest(
                 ChaosVoxelPalette.Opaque(look.BaseColor),

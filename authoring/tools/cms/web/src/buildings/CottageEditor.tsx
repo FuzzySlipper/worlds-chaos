@@ -183,6 +183,7 @@ export function CottageEditor({active, api, locked, atlas, onMembership, onSaved
         {home.urban && <code>chaos.row {id}</code>}
         {home.urban && ['cacao','raincourt','dyeworks','signal'].includes(home.urban) && <code>chaos.fort 7</code>}
         {home.urban && ['silkyard','council','wheelwright','sailmill'].includes(home.urban) && <code>chaos.camp</code>}
+        {home.urban && ['baths','packet','customs','yali'].includes(home.urban) && <><code>chaos.porte summer</code><code>chaos.porte winter</code></>}
         <small>Save first. Use <code>chaos.goto latch</code> to reach the handle. Open with E and walk in with W.</small>
       </div>
     </aside>
@@ -265,9 +266,15 @@ export function CottageEditor({active, api, locked, atlas, onMembership, onSaved
             <option value="wheelwright">Wheelwright’s ger</option>
             <option value="sailmill">Sail mill</option>
           </optgroup>
+          <optgroup label="The Winter Porte">
+            <option value="baths">Timber baths</option>
+            <option value="packet">Packet station</option>
+            <option value="customs">Imperial customs house</option>
+            <option value="yali">Merchant’s waterside house</option>
+          </optgroup>
         </select></label>
         {home.veranda && <small>Study only · compare with <code>chaos.pair {id}</code></small>}
-        {home.urban && <small>{!['lodgings','warehouse','station','works','cacao','raincourt','dyeworks'].includes(home.urban)
+        {home.urban && <small>{!['lodgings','warehouse','station','works','cacao','raincourt','dyeworks','baths','yali'].includes(home.urban)
           ? 'Still pose at 6.25 cm · see motion in ' : 'Study only · compare with '}<code>chaos.row {id}</code></small>}
         <div class="cb-grid-2">
           {(['eastBays','rearBays'] as const).map(k=><label key={k}>{k==='eastBays'?'East':'Rear'} bays
@@ -288,7 +295,7 @@ export function CottageEditor({active, api, locked, atlas, onMembership, onSaved
           {options(Object.keys(rules.households))}
         </select>
         {same>1 && <><small>Edits here affect {same} homes.</small><button class="cb-btn" onClick={unlink}>Make independent copy</button></>}
-        <label>Trade<select class="cb-select" value={person.trade} onChange={e=>household({trade:e.currentTarget.value})}>{options(['mapmaker','herbalist','binder','potter','weaver','postmaster','waterkeeper','tea merchant','cacao factor','cistern keeper','dyer','signaller','silk merchant','route keeper','wheelwright','miller'])}</select></label>
+        <label>Trade<select class="cb-select" value={person.trade} onChange={e=>household({trade:e.currentTarget.value})}>{options(['mapmaker','herbalist','binder','potter','weaver','postmaster','waterkeeper','tea merchant','cacao factor','cistern keeper','dyer','signaller','silk merchant','route keeper','wheelwright','miller','bath keeper','purser','customs inspector','importer'])}</select></label>
         <label>Means<select class="cb-select" value={person.means} onChange={e=>household({means:e.currentTarget.value})}>{options(['modest','comfortable','prosperous'])}</select></label>
         <label>Textiles<select class="cb-select" value={person.textiles} onChange={e=>household({textiles:e.currentTarget.value})}>{options(['none','rug','curtains','both'])}</select></label>
         <label><input type="checkbox" checked={!!person.mosaic} onChange={e=>household({mosaic:e.currentTarget.checked})}/> Glazed mosaic interior</label>

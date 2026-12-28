@@ -232,12 +232,19 @@ internal sealed class ChaosVoxelCountry : IDisposable
     {
         bool hadStreet = cottage.HasStreetClearing;
         bool hadWideClearing = cottage.HasWideClearing;
+        double priorX = cottage.ClearingX, priorZ = cottage.ClearingZ;
         engine.Graphics.PublishSnapshot([]);
         cottage.Dispose();
         cottage = new ChaosCottage(engine, land, originX, originZ, plan, comparison);
+        atmosphere.Harbour = cottage.Harbour;
         // The comparison uses the same clearing centre even when the
         // active house moves. Resample the planted plots in both directions.
-        if (hadWideClearing != cottage.HasWideClearing) trees?.RefreshWideClearing(cottage.ClearingX, cottage.ClearingZ);
+        if (priorX != cottage.ClearingX || priorZ != cottage.ClearingZ)
+        {
+            trees?.RefreshWideClearing(priorX, priorZ);
+            trees?.RefreshWideClearing(cottage.ClearingX, cottage.ClearingZ);
+        }
+        else if (hadWideClearing != cottage.HasWideClearing) trees?.RefreshWideClearing(cottage.ClearingX, cottage.ClearingZ);
         else if (hadStreet != cottage.HasStreetClearing) trees?.RefreshStreet(cottage.ClearingX, cottage.ClearingZ);
         cottage.ShowClosedDoor(originX, originZ);
         RefreshGrassExclusions(originX, originZ);

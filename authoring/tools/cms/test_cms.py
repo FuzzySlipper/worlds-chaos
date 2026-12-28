@@ -148,6 +148,20 @@ class ChaosBuildingsApiTests(unittest.TestCase):
         self.assertTrue(post["fittings"]["uv"])
         self.assertTrue(post["fittings"]["boxes"])
 
+    def test_winter_porte_includes_the_watchtower_and_four_furnished_trades(self) -> None:
+        styles = self.get_json("/api/styles")
+        family = styles["rules"]["sets"]["winter_porte"]
+        self.assertEqual(len(styles["layouts"]["winter_quay"]), 4)
+        self.assertEqual(family["interiors"],
+                         [styles["inventory"]["buildings"][key]["interior"] for key in family["buildings"]])
+        view = "/api/styles/view?piece="
+        tower = self.get_json(view + "home/customs")
+        self.assertGreater(tower["heightMetres"], 15)
+        self.assertTrue(any(b.get("rotation") for b in tower["boxes"]))
+        office = self.get_json(view + "household/inspector")
+        self.assertTrue(office["fittings"]["boxes"])
+        self.assertTrue(office["fittings"]["uv"])
+
     def test_caravan_trades_show_the_round_room_and_the_sails_on_their_mast(self) -> None:
         styles = self.get_json("/api/styles")
         family = styles["rules"]["sets"]["long_caravan"]

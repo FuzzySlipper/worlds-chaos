@@ -105,9 +105,10 @@ travel well and where we still need a new design.
 | Still Current | A close run of ink-grey roofs, stepped white walls and a square tank on short legs | Let an amber contact in a standard casing tell you the shop has power. Show what the power does in the cup, shuttle or sealed letter. |
 | Painted Heights | A stair of inhabited terraces between low, pointed batteries. Signal arms move above a red roof crest. | Keep the lower wall quiet. Turn a band of stone mosaic around the corner and take its colours inside in cloth and clay. |
 | The Long Caravan | A red meeting hall over low round roofs, an open bow of timber, the slow turn of cloth sails | Show where a rope takes the strain. Broad wool covers shelter painted posts, rolled cloth and a stove small enough to carry. |
+| The Winter Porte | A lantern between two hanging crimson standards, above dark green roofs at a landing | Let the window bays reach out over the quay. Carry one brass diamond from the customs pediment to a gate, sign or painted freight chest. |
 
 Keep the sun broken, shadow cool and wear local to the material across
-all eight. A surveyor can carry the same river chart from a village to a
+all nine. A surveyor can carry the same river chart from a village to a
 port. Look for the change in window depth and the daylight on the desk.
 Keep the bright accents small enough that they reward walking up close.
 
@@ -399,6 +400,10 @@ Follow the [freight car](art/heights/incline.webp) up to the
 
 ## The Long Caravan
 
+Patch liked the colour of the camp and the connection between wind
+power and travel. Treat the vehicles and the mill as part of the
+architecture when judging this faction from the road.
+
 Take a town apart in your head. What goes on the cart, what rolls up
 and what stays in the ground when the last wheels pull out? Leave a
 pair of ruts between the loaded wagon and the traders’ shelter. Give the
@@ -441,6 +446,57 @@ and [court at walking height](art/caravan/court.webp).
 Check the [camp in rain](art/caravan/rain.webp), look up through the
 [roof ring](art/caravan/crown.webp) or watch the [brass tubes and sails
 move](art/caravan/caravan.mp4). See [the walk and model sizes](building-editor.md#visit-the-long-caravan).
+
+## The Winter Porte
+
+Patch chose the combination of Ottoman and Tsarist influences and the
+melancholy of an ageing empire. Picture an official walking down from
+the lantern room to light the first lamp on the ice road. The lamps
+are polished, the timber at the waterline is black and the port has
+spent another winter mending the same steps.
+
+[![The last sun beyond the west bank and a black paddle packet](art/winter-porte/harbour.webp)](art/winter-porte/harbour.webp)
+
+Start with the wide, low windows of the [Bosphorus waterfront houses](https://goturkiye.com/istanbul/the-sea-mansions)
+and the nineteenth-century [steam ferry service](https://sehirhatlari.istanbul/en/corporate/sirketi-hayriye-overview-102).
+Look at [Kostroma on the Volga](https://files.athena-publishing.com/series/atssh/ahti-22/articles/158/view)
+for the mixture of traditional wooden housing, formal public buildings,
+trade and a fire lookout. The empire, its lantern tower and the crossing
+below it are inventions for Chaos.
+
+**Keep the skyline through the change of season.** From the other bank
+find the two red drops of cloth first, then the line of ochre columns.
+Down at the water, the vessel can briefly hide an entire shop. In winter
+the low team and its load pass beneath the line of windows.
+
+| Ferry season | The same landing in winter |
+| --- | --- |
+| [![The packet passing behind the landing stage](art/winter-porte/morning.webp)](art/winter-porte/morning.webp) | [![The snow-covered roofs from the same spot on the frozen channel](art/winter-porte/winter.webp)](art/winter-porte/winter.webp) |
+
+Use oxblood for a merchant who can afford to repaint the boards.
+Use slate blue and worn cream on the older gables. Let the public
+buildings keep a few sheets of bright metal. The small lights in
+the [gallery](art/winter-porte/gallery.webp) and the line of glass
+under a deep eave should be warmer than the sky.
+
+| At the landing | Outside | Inside |
+| --- | --- | --- |
+| Timber baths. Cut a pale fringe under the double gable. The high loft and the stacked wood should explain the use of heat. | [![Lattice screens and two steep gables](art/winter-porte/baths.webp)](art/winter-porte/baths.webp) | [![Folded linen and a basin beside the tiled stove](art/winter-porte/baths-room.webp)](art/winter-porte/baths-room.webp) |
+| Packet station. The board over the entrance swings in the same wind as the pennant. Leave a dry place for the queue. | [![Covered ticket bays under a raised roof](art/winter-porte/packet.webp)](art/winter-porte/packet.webp) | [![The purser’s ticket rack and waybill](art/winter-porte/packet-room.webp)](art/winter-porte/packet-room.webp) |
+| Imperial customs house. Spend the vertical space on the lookout. Echo the shape of the seal on the pediment and the freight chest. | [![The watch rising from a restrained classical portico](art/winter-porte/customs.webp)](art/winter-porte/customs.webp) | [![A chart, seal and ink on the inspector’s table](art/winter-porte/customs-room.webp)](art/winter-porte/customs-room.webp) |
+| Waterside house. Cant the outer corners so somebody upstairs can see the boat coming. Repeat the width of that room in a long divan. | [![Red timber and carved cream trim above the public walk](art/winter-porte/yali.webp)](art/winter-porte/yali.webp) | [![Tea on a brass tray by the importer’s divan](art/winter-porte/yali-room.webp)](art/winter-porte/yali-room.webp) |
+
+Stand beside the [cargo crane](art/winter-porte/cargo.webp) or
+look down on the [rear row](art/winter-porte/above.webp). Check
+the [white cap on the lantern](art/winter-porte/snow.webp) against
+the [late sun on the ice](art/winter-porte/ice.webp).
+Compare [rain](art/winter-porte/rain.webp), [sea mist](art/winter-porte/mist.webp)
+and the [horse team at ice level](art/winter-porte/sledge.webp).
+[Watch the two crossings](art/winter-porte/winter-porte.mp4) or
+[visit them in the game](building-editor.md#cross-to-the-winter-porte).
+The design question for later is what happens when the channel stops
+being a barrier. Which towns keep collecting tolls when a winter road
+can make landfall a mile from the customs house?
 
 ## From the gate to the doorstep
 

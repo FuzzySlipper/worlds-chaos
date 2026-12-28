@@ -151,7 +151,8 @@ internal sealed class StyleInventory
     }
 
     public void AddHome(CottagePlan plan, ChaosBuilding model) =>
-        Buildings[$"home/{plan.Id}"] = new(plan.Form.Name, plan.Caravan ? "The Long Caravan" : plan.Heights ? "Painted Heights" :
+        Buildings[$"home/{plan.Id}"] = new(plan.Form.Name, plan.Porte ? "The Winter Porte" :
+            plan.Caravan ? "The Long Caravan" : plan.Heights ? "Painted Heights" :
             plan.Canal ? "Still Current" : plan.Celestial ? "Court of Hours" :
             plan.DeadLabour ? "Necromancer study" : plan.IsUrban ? "Utilitarian study" :
             plan.HasVeranda ? "Veranda study" : $"Cottage · {plan.Form.Upkeep}",

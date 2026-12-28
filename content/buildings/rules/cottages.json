@@ -1,6 +1,10 @@
 {
   "reference": "mapmaker",
   "households": {
+    "bathkeeper": { "trade": "bath keeper", "means": "modest", "textiles": "curtains" },
+    "purser": { "trade": "purser", "means": "comfortable", "textiles": "rug" },
+    "inspector": { "trade": "customs inspector", "means": "prosperous", "textiles": "both" },
+    "merchant": { "trade": "importer", "means": "prosperous", "textiles": "both" },
     "draper": { "trade": "silk merchant", "means": "comfortable", "textiles": "both" },
     "guide": { "trade": "route keeper", "means": "prosperous", "textiles": "both" },
     "wright": { "trade": "wheelwright", "means": "modest", "textiles": "rug" },
@@ -24,6 +28,10 @@
     "clerk": { "trade": "binder", "means": "comfortable", "textiles": "rug" }
   },
   "homes": {
+    "baths": { "name": "Timber baths", "urban": "baths", "eastBays": 0, "rearBays": 2, "turret": false, "dormer": false, "porch": false, "shutters": false, "flowerBox": false, "upkeep": "lived-in", "household": "bathkeeper" },
+    "packet": { "name": "Packet station", "urban": "packet", "eastBays": 2, "rearBays": 1, "turret": false, "dormer": false, "porch": false, "shutters": false, "flowerBox": false, "upkeep": "lived-in", "household": "purser" },
+    "customs": { "name": "Imperial customs house", "urban": "customs", "eastBays": 1, "rearBays": 2, "turret": false, "dormer": false, "porch": false, "shutters": false, "flowerBox": false, "upkeep": "lived-in", "household": "inspector" },
+    "yali": { "name": "Merchant’s waterside house", "urban": "yali", "eastBays": 1, "rearBays": 1, "turret": false, "dormer": false, "porch": false, "shutters": false, "flowerBox": false, "upkeep": "lived-in", "household": "merchant" },
     "silkyard": { "name": "Silk yard", "urban": "silkyard", "eastBays": 1, "rearBays": 1, "turret": false, "dormer": false, "porch": false, "shutters": false, "flowerBox": false, "upkeep": "lived-in", "household": "draper" },
     "council": { "name": "Hall of the Winds", "urban": "council", "eastBays": 1, "rearBays": 2, "turret": false, "dormer": false, "porch": false, "shutters": false, "flowerBox": false, "upkeep": "lived-in", "household": "guide" },
     "wheelwright": { "name": "Wheelwright’s ger", "urban": "wheelwright", "eastBays": 0, "rearBays": 1, "turret": false, "dormer": false, "porch": false, "shutters": false, "flowerBox": false, "upkeep": "lived-in", "household": "wright" },

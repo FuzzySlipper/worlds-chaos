@@ -24,7 +24,7 @@ internal sealed class ShiftMesh(int width, int height, int depth, int ox, int oy
     internal void Dot(int x, int y, int z, uint colour) =>
         Cells[x + ox + width * (y + oy + height * (z + oz))] = colour;
 
-    private void Oval(int x, int y, int z, int rx, int ry, int rz, uint colour)
+    internal void Oval(int x, int y, int z, int rx, int ry, int rz, uint colour)
     {
         for (int k = -rz; k <= rz; k++)
             for (int j = -ry; j <= ry; j++)

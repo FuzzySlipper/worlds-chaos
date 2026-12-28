@@ -72,6 +72,8 @@ internal sealed class ChaosAtmosphere : IDisposable
     private (double At, double Rate) syncedClock = (double.NaN, 0);
     private (double At, int Revision, bool MaxGfx) lastShown = (double.NaN, -1, true);
     private OceanPreset lastSeaPreset = OceanPreset.OpenSwell;
+    internal PorteLanding? Harbour { get; set; }
+    private bool inHarbour;
     private WeatherAir lastAir;
     private string currentWeatherName = ChaosWeather.Fine.Name;
     private bool disposed;
@@ -189,6 +191,25 @@ internal sealed class ChaosAtmosphere : IDisposable
         underRoof = underRoofNow;
         double wx = localViewer.X + originX;
         double wz = localViewer.Z + originZ;
+
+        // Keep the dark, sheltered water local to the port study. Restore
+        // the current regional sea as soon as the viewer leaves the bay.
+        bool nearPort = Harbour is { } quay && Math.Abs(wx - quay.X) < 100 && Math.Abs(wz - quay.Z) < 115;
+        if (ocean is not null && nearPort != inHarbour)
+        {
+            inHarbour = nearPort;
+            OceanLook look = engine.Ocean.PresetLook(OceanWater.Temperate);
+            if (nearPort) look = look with
+            {
+                WaterColor = new(.025f, .072f, .105f, 1f),
+                Absorption = new(.87f, .53f, .37f, 1f),
+                CrestColor = new(.23f, .43f, .55f, 1f)
+            };
+            engine.Ocean.Show(ocean, look);
+            var conditions = engine.Ocean.PresetConditions(nearPort ? OceanPreset.ShelteredBay : lastSeaPreset);
+            if (nearPort) conditions = conditions with { SwellHeight = .08f, Wind = new(2f, .5f) };
+            engine.Ocean.SetConditions(ocean, conditions, 0f);
+        }
 
         // Keep Engine weather clock aligned with Chaos's single world clock.
         double drift = clockNow - syncedClock.At;
@@ -337,7 +358,7 @@ internal sealed class ChaosAtmosphere : IDisposable
             if (sea != lastSeaPreset)
             {
                 lastSeaPreset = sea;
-                engine.Ocean.SetConditions(ocean, engine.Ocean.PresetConditions(sea), 2.0f);
+                if (!inHarbour) engine.Ocean.SetConditions(ocean, engine.Ocean.PresetConditions(sea), 2.0f);
             }
         }
     }

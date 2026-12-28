@@ -8,6 +8,8 @@ internal sealed partial class ChaosCottage
     private ShiftMotion? shiftMotion;
     private Appearance[] shiftLooks = [];
     private AppearanceFact[] shiftFacts = [];
+    private double nextSteam;
+    private ulong steamSeed;
 
     private void PrepareShift()
     {
@@ -43,6 +45,19 @@ internal sealed partial class ChaosCottage
         if (shiftFacts.Length < parts.Count + facts.Length)
             shiftFacts = new AppearanceFact[parts.Count + facts.Length];
         var anchor = new Vector3((float)(WorldX - originX), (float)FloorY, (float)(WorldZ - originZ));
+        if (shiftMotion.Funnel is { } stack && time >= nextSteam && anchor.LengthSquared() < 320 * 320)
+        {
+            nextSteam = time + .12;
+            var curl = ParticleEffects.Impact(anchor + stack * VoxelSize, Vector3.UnitY, ++steamSeed,
+                .72f, new(.19f,.19f,.21f,.42f));
+            engine.Presentation.EmitParticles(curl with
+            {
+                SignalId = "porte.funnel", BurstCount = 3, MaxParticles = 72,
+                LifetimeMinSeconds = 1.45f, LifetimeMaxSeconds = 2.7f, Acceleration = new(.75f,.28f,0),
+                Motion = curl.Motion with { ConeDegrees = 21, ConeSpeedMin = 1.5f, ConeSpeedMax = 2.2f,
+                    Drag = .55f, Wind = .46f, Turbulence = .36f }
+            });
+        }
         for (int i = 0; i < parts.Count; i++)
         {
             var p = parts[i];

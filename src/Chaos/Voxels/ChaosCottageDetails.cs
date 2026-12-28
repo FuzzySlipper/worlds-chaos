@@ -115,6 +115,19 @@ internal sealed partial class ChaosCottage
         // quarter-size cubes, including the lip and hollow of the ink bottle.
         var home = plan.Household;
         var desk = plan.Desk;
+        if (home.PorteTrade)
+        {
+            if (home.Trade == "importer")
+            {
+                Turn(desk + new Vector3(11, 16, 14), Brass, [9, 10, 11, 12, 12, 11, 10, 7, 5, 4, 7, 8, 9, 8, 7, 5, 4, 3, 3, 3, 4], Walnut);
+                foreach (int x in (int[])[4, 16])
+                    Turn(desk + new Vector3(x, 16, 11), Linen, [3, 4, 5, 6, 6, 7, 7], Glaze);
+            }
+            else if (home.Trade == "bath keeper")
+                Turn(desk + new Vector3(17, 14, 8), Brass, [6, 8, 10, 11, 12, 12, 13], Glaze);
+            else
+                Turn(desk + new Vector3(1, 14, 7), Bottle, [3, 5, 5, 5, 5, 4, 3, 4], Brass);
+        }
         List<Vector3> positions = [], normals = [];
         List<Vector2> uv = [];
         List<uint> indices = [];
@@ -184,7 +197,7 @@ internal sealed partial class ChaosCottage
         // above the floor. Turn the sheet and curl its near edge up from the desk.
         if (home.Rug)
             Print((0, 0, 256, 144), desk + new Vector3(28, 2.045f, 24), new(-61, 0, 0), new(0, 0, -34));
-        if (home.Trade is "mapmaker" or "signaller")
+        if (home.Trade is "mapmaker" or "signaller" or "customs inspector")
         {
             Vector3 map = desk + new Vector3(10.6f, 14.05f, 18.6f);
             Vector3 across = new(-15.6f, 0, -1.2f);
@@ -215,7 +228,18 @@ internal sealed partial class ChaosCottage
         }
 
         // The court hangs a celestial chart and a painted folio in the same frames.
-        if (home.HeightsTrade)
+        if (home.PorteTrade)
+        {
+            Print((198, 312, 116, 30), new(-38.92f, 35, 18), new(0, 0, -20), new(0, -5, 0));
+            Print((466, 244, 46, 96), new(3 + plan.DeskX, 31, 34.65f + plan.Rear), new(-9, 0, 0), new(0, -15, -.2f));
+            if (home.Trade is "purser" or "customs inspector")
+                Print((408, 160, 48, 80), desk + new Vector3(1, 22, 7), new(4, 0, -.3f), new(0, -6.4f, .2f));
+            if (home.Trade == "purser")
+                Print((162, 394, 68, 34), desk + new Vector3(13, 14.05f, 15), new(-10, 0, 0), new(0, 0, -5));
+            if (home.Trade == "bath keeper")
+                Print((236, 394, 68, 34), desk + new Vector3(16, 20.05f, 19), new(-11, 0, 0), new(0, 0, -9));
+        }
+        else if (home.HeightsTrade)
         {
             if (home.Trade == "signaller")
             {

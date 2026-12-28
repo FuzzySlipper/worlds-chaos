@@ -10,7 +10,8 @@ cells. Half-cell surface relief is finer again.
 
 Open [Buildings → Style sets](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=styles).
 The catalogue includes three period studies, the necromancer works,
-the Court of Hours, Still Current, the Painted Heights and the Long Caravan. Patch
+the Court of Hours, Still Current, the Painted Heights, the Long Caravan
+and the Winter Porte. Patch
 wants a town's allegiance to read from a distance while the buildings still
 belong to the same world. See [the art direction for towns](environment-art.md#reading-a-town-from-the-road).
 
@@ -497,6 +498,69 @@ chaos.view -1906.55 56 4.7 -166 -2
 chaos.view -1934.3 73.48 6.71 -159 -1.5
 chaos.view -1916.29 68.09 3.71 -163 3.4
 chaos.view -1918.3 78.5 2.12 -146 -6
+chaos.home seeded
+chaos.sun 0 -1
+chaos.gun true
+```
+
+## Cross to the Winter Porte
+
+Open **~ → Studies → The Winter Porte** and choose **Ferry season** or
+**Ice road**. The console equivalents are `chaos.porte summer` and
+`chaos.porte winter`. Hold **W** from the end of the landing or follow
+the red stakes across the ice. Both routes climb the same nine steps to
+the customs office. **Studies → Door latch**, **E**, then **W** takes
+you inside. **Return to the seeded cottage** or `chaos.home seeded`
+restores the usual clearing.
+
+[![A paddle steamer below the customs lantern](art/winter-porte/gold.webp)](art/winter-porte/gold.webp)
+
+The [landing](../src/Chaos/Voxels/PorteLanding.cs) looks for a
+north-facing coast with open water seaward and ground rising inland.
+On valley seed 7 the customs house is at X 1468, Z −2724 with the quay
+2.25 m above sea level. The front and rear rows, jib, lamps and boarding
+platform are a [district study](../src/Chaos/Voxels/PorteQuay.cs).
+Only the customs door opens in this view. Use `chaos.home yali`,
+`chaos.home packet` or `chaos.home baths` to visit another ground floor.
+
+The [ship](../src/Chaos/Voxels/PorteShip.cs) and [sledge](../src/Chaos/Voxels/PorteSledge.cs)
+are moving scenery on 30-second cycles. They carry no simulated passengers
+or cargo. They do not block movement, take damage or offer rides. The
+harbour uses the Engine ocean with a darker water colour and sheltered
+waves near the landing. Winter adds a local ice surface, snow on the
+architecture and a flagged walking route. Selecting the season rebuilds
+this site only. It leaves the calendar, regional weather and normal
+settlements alone.
+
+The [Style sets](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=styles)
+collection **The Winter Porte** includes the four houses, their trades
+and the [Imperial quay](art/winter-porte/row.webp) frontage.
+`chaos.row winter_quay` places the four on level ground. The 36 m
+frontage and the waterfront share the building rules but have different
+spacing. The fixed model figures below exclude the door leaf, animated
+parts, room fittings on finer grids and the seasonal scenery.
+
+| Between cottage and gallery | Household | Width × depth × height in cells | Solid cells |
+| --- | --- | ---: | ---: |
+| [`chaos.row baths`](art/winter-porte/baths-mixed.webp) | Bath keeper | 125 × 127 × 124 | 384,670 |
+| [`chaos.row packet`](art/winter-porte/packet-mixed.webp) | Purser | 145 × 134 × 126 | 443,061 |
+| [`chaos.row customs`](art/winter-porte/customs-mixed.webp) | Customs inspector | 137 × 135 × 250 | 536,209 |
+| [`chaos.row yali`](art/winter-porte/yali-mixed.webp) | Importer | 137 × 133 × 126 | 480,894 |
+
+For seed 7, compare the same skyline below in both seasons. The
+remaining views show the team on the ice and the watch gallery. Use a
+season command again to get back to the walk after a fixed view.
+
+```text
+chaos.gun false
+chaos.weather fine
+chaos.sun 60 24
+chaos.porte summer
+chaos.view 1473.92 -2763.18 7.69 -172 3.68
+chaos.porte winter
+chaos.view 1473.92 -2763.18 7.69 -172 3.68
+chaos.view 1460 -2751 4.4 174 .6
+chaos.view 1464.37 -2733.86 13.55 158 7
 chaos.home seeded
 chaos.sun 0 -1
 chaos.gun true

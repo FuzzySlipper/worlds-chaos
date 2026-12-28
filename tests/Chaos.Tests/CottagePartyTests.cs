@@ -1491,6 +1491,42 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
     }
 
     [Fact]
+    public void Porte_walk_reaches_the_same_customs_door_in_both_seasons()
+    {
+        using var host = AtCottage();
+        host.Call(engine =>
+        {
+            using var game = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
+            game.Start();
+            var country = game.Country;
+            var original = country.Cottage.HingeWorld;
+            Vector3? customs = null;
+            foreach (string season in (string[])["summer", "winter"])
+            {
+                Assert.Contains("entrance=customs", game.VisitPorte(season));
+                var quay = country.Cottage;
+                Assert.NotNull(quay.Harbour);
+                Assert.Equal(season == "winter", quay.Harbour.Frozen);
+                customs ??= quay.HingeWorld;
+                Assert.Equal(customs.Value, quay.HingeWorld);
+                var door = game.Latch!;
+                var start = game.Player.Feet;
+                var forward = new FpsInputFrame { Movement = new(0, 1) };
+                for (int j = 0; j < 780 && game.Player.Feet.Z < door.Approach.Z; j++)
+                    game.Step(forward, 1f / 60);
+                var end = game.Player.Feet;
+                Assert.True(Vector3.Distance(end, door.Approach) < .5f && end.Z - start.Z > 33,
+                    $"{season} ended at {end} from {start}, wanted {door.Approach}");
+                Assert.True(end.Y - start.Y > 1.6f);
+            }
+            Assert.Contains("home=mapmaker", game.PreviewHome("seeded"));
+            Assert.Equal(original, country.Cottage.HingeWorld);
+            Assert.Empty(country.Cottage.SiteBounds);
+            Assert.Null(country.Atmosphere.Harbour);
+        });
+    }
+
+    [Fact]
     public void Caravan_walk_reaches_the_hall_from_the_ruts_and_restores_the_clearing()
     {
         using var host = AtCottage();

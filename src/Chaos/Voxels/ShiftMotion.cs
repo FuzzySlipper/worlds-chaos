@@ -21,6 +21,7 @@ internal sealed partial class ShiftMotion
     private readonly List<ShiftPart> parts = new(224);
     private readonly (CottagePlan Home, Vector3 Offset)[] sites;
     private readonly bool fort;
+    private readonly PorteLanding? harbour;
     private readonly Vector3? chimeBeam;
     private Vector3 shift;
 
@@ -28,6 +29,7 @@ internal sealed partial class ShiftMotion
     {
         this.chimeBeam = chimeBeam;
         fort = comparison?.Fort != null;
+        harbour = comparison?.Harbour;
         List<(CottagePlan Home, Vector3 Offset)> row = [];
         if (plan.HasMotion) row.Add((plan, Vector3.Zero));
         foreach (var n in comparison?.Neighbours ?? [])
@@ -38,6 +40,12 @@ internal sealed partial class ShiftMotion
     internal IReadOnlyList<ShiftPart> Pose(double seconds)
     {
         parts.Clear();
+        if (harbour != null)
+        {
+            shift = Vector3.Zero;
+            if (harbour.Frozen) FreightSledge(seconds);
+            else Ferry(seconds);
+        }
         if (chimeBeam is { } pin)
         {
             shift = Vector3.Zero;
@@ -65,6 +73,8 @@ internal sealed partial class ShiftMotion
                 case "teahouse": PourTea((float)(seconds % 9 / 9)); break;
                 case "silk": Weave(home, (float)(seconds % 3 / 3)); break;
                 case "signal": SignalArms(home, (float)(seconds % 12)); break;
+                case "customs": CustomsSilk(home, (float)(seconds % 8 * Math.Tau/8)); break;
+                case "packet": PacketSignal(home, (float)(seconds % 8 * Math.Tau/8)); break;
                 case "sailmill":
                     TurnSails(home,(float)(seconds % 18 * Math.Tau/18));
                     break;

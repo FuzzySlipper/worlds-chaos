@@ -417,6 +417,10 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         page.Button("Fists", "chaos.goto fists");
         page.Button("Casting", "chaos.goto spell");
         page.Button("Use and throw", "chaos.goto hands");
+        page.Under("The Winter Porte");
+        page.Button("Ferry season", "chaos.porte summer");
+        page.Button("Ice road", "chaos.porte winter");
+        page.Button("Return to the seeded cottage", "chaos.home seeded");
     });
 
     [DebugCommand("chaos.foliage", Description = "Compare the painted pair with Dagger grass and hybrid trees.")]
@@ -696,6 +700,30 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         country!.PreviewCottage(rules.Plan(id), CottageComparison.Pair(rules.Plan(rules.Reference)));
         GoTo("cottage");
         return $"comparison={rules.Reference}/{id} {InspectCottage()}";
+    }
+
+    [DebugCommand("chaos.porte", Description = "Visit the Winter Porte in ferry season (summer) or on the ice road (winter).")]
+    public string VisitPorte(string season = "summer")
+    {
+        if (season is not ("summer" or "winter")) return "Use chaos.porte summer or chaos.porte winter.";
+        var rules = CottageRules.Load(ChaosBuildingLibrary.Default.RootDirectory);
+        var port = PorteLanding.Find(country!.Land, season == "winter");
+        if (port == null) return "No north-facing harbour found in this valley.";
+        if (port.Row(rules) is not { } row) return "Restore the four Winter Porte homes in Cottage rules.";
+        LeaveParty();
+        country.PreviewCottage(rules.Plan("customs"), row);
+        VisitStudy(FieldStudy.Latch);
+        // The party stands on dry land behind the wharf. Centre the
+        // streamed water, terrain and walking grid on the outer landing.
+        country.JumpToWorld(port.X - .125, port.Z - 37, ShiftLocalViewer);
+        var start = country.LocalFromWorld(port.X - .125, port.Floor + PorteLanding.Ice * ChaosCottage.VoxelSize, port.Z - 37);
+        player.Place(start, 180, onFloor: true);
+        world!.SyncCubeGroundAfterJump(country, player.Feet, player.Looks.YawRadians);
+        player.LookBy(0, 6);
+        flyEyes = player.Eyes;
+        player.Publish(0);
+        PublishUi();
+        return $"porte={season} entrance=customs {InspectCottage()}";
     }
 
     [DebugCommand("chaos.camp", Description = "Walk in from the wagons to the meeting hall of the Long Caravan.")]
