@@ -17,6 +17,7 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
     internal const float Regrip = 2.52f;
     internal int ObstacleCount => country.Cottage.Plan switch
     {
+        { Heights: true } => 19 + country.Cottage.StreetSteps + country.Cottage.FortBounds.Count,
         { HasVeranda: true } => 25,
         { IsUrban: true } plan => 19 + country.Cottage.StreetSteps + (plan.Form.Urban == "warehouse" ? 1 : 0)
             + (country.Cottage.ShopWalk is { } walk ? 3 + walk.Lamps.Length : 0),
@@ -181,6 +182,19 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
                 int left = ShiftMotion.Left, right = ShiftMotion.Right(plan);
                 boxes[17] = Furniture(27, new(left-19,-28,-68), new(left+20,42,-42));
                 boxes[18] = Furniture(28, new(right-19,-28,-68), new(right+20,42,-42));
+            }
+            else if (plan.Heights)
+            {
+                int reach = plan.Form.Urban == "cacao" ? -61 : plan.Form.Urban == "raincourt" ? -56 : -54;
+                int side = plan.Form.Urban is "cacao" or "raincourt" ? 56 : 21;
+                boxes[17] = Furniture(27, new(-side, -30, reach), new(-13, 38, -42));
+                boxes[18] = Furniture(28, new(10, -30, reach), new(side + plan.East, 38, -42));
+                int k = 0;
+                foreach (var b in country.Cottage.FortBounds)
+                {
+                    boxes[19 + k] = Furniture((ulong)(200 + k), b.Min, b.Max);
+                    k++;
+                }
             }
             else if (plan.Canal)
             {

@@ -1,6 +1,10 @@
 {
   "reference": "mapmaker",
   "households": {
+    "factor": { "trade": "cacao factor", "means": "comfortable", "textiles": "none" },
+    "keeper": { "trade": "cistern keeper", "means": "modest", "textiles": "none" },
+    "dyer": { "trade": "dyer", "means": "comfortable", "textiles": "rug" },
+    "signaller": { "trade": "signaller", "means": "comfortable", "textiles": "none" },
     "weaver": { "trade": "weaver", "means": "comfortable", "textiles": "none" },
     "postmaster": { "trade": "postmaster", "means": "modest", "textiles": "none" },
     "waterkeeper": { "trade": "waterkeeper", "means": "modest", "textiles": "none" },
@@ -16,6 +20,10 @@
     "clerk": { "trade": "binder", "means": "comfortable", "textiles": "rug" }
   },
   "homes": {
+    "cacao": { "name": "Cacao exchange", "urban": "cacao", "eastBays": 1, "rearBays": 1, "turret": false, "dormer": false, "porch": false, "shutters": false, "flowerBox": false, "upkeep": "kept", "household": "factor" },
+    "raincourt": { "name": "Rain court", "urban": "raincourt", "eastBays": 1, "rearBays": 2, "turret": false, "dormer": false, "porch": false, "shutters": false, "flowerBox": false, "upkeep": "kept", "household": "keeper" },
+    "dyeworks": { "name": "Dyers’ quarters", "urban": "dyeworks", "eastBays": 1, "rearBays": 2, "turret": false, "dormer": false, "porch": false, "shutters": false, "flowerBox": false, "upkeep": "kept", "household": "dyer" },
+    "signal": { "name": "Signal house", "urban": "signal", "eastBays": 1, "rearBays": 2, "turret": false, "dormer": false, "porch": false, "shutters": false, "flowerBox": false, "upkeep": "kept", "household": "signaller" },
     "silk": { "name": "Indigo weaving room", "urban": "silk", "eastBays": 2, "rearBays": 2, "turret": false, "dormer": false, "porch": false, "shutters": false, "flowerBox": false, "upkeep": "kept", "household": "weaver" },
     "post": { "name": "Letter house", "urban": "post", "eastBays": 0, "rearBays": 3, "turret": false, "dormer": false, "porch": false, "shutters": false, "flowerBox": false, "upkeep": "kept", "household": "postmaster" },
     "cistern": { "name": "Water office", "urban": "cistern", "eastBays": 0, "rearBays": 1, "turret": false, "dormer": false, "porch": false, "shutters": false, "flowerBox": false, "upkeep": "kept", "household": "waterkeeper" },

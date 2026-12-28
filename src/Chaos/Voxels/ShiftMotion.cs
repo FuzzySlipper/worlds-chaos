@@ -20,10 +20,12 @@ internal sealed partial class ShiftMotion
     private readonly Dictionary<uint, ShiftMesh> blocks = [];
     private readonly List<ShiftPart> parts = new(224);
     private readonly (CottagePlan Home, int X)[] sites;
+    private readonly bool fort;
     private int shift;
 
     internal ShiftMotion(CottagePlan plan, CottageComparison? comparison = null)
     {
+        fort = comparison?.Fort != null;
         List<(CottagePlan Home, int X)> row = [];
         if (plan.HasMotion) row.Add((plan, 0));
         foreach (var n in comparison?.Neighbours ?? [])
@@ -34,6 +36,12 @@ internal sealed partial class ShiftMotion
     internal IReadOnlyList<ShiftPart> Pose(double seconds)
     {
         parts.Clear();
+        if (fort)
+        {
+            shift = 0;
+            WallGuns();
+            FreightCar((float)(seconds % 14 / 14));
+        }
         foreach (var (home, x) in sites)
         {
             shift = x;
@@ -49,6 +57,7 @@ internal sealed partial class ShiftMotion
                 case "cistern": LiftWater(home, (float)(seconds % 5 / 5)); break;
                 case "teahouse": PourTea((float)(seconds % 9 / 9)); break;
                 case "silk": Weave(home, (float)(seconds % 3 / 3)); break;
+                case "signal": SignalArms(home, (float)(seconds % 12)); break;
             }
         }
         return parts;

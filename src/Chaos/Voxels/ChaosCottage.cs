@@ -75,11 +75,11 @@ internal sealed partial class ChaosCottage : IDisposable
         (double cx, double cy, double cz) = FindWildernessClearing(land);
         this.comparison = comparison;
         WorldX = cx - (comparison?.CentreOffset ?? 0);
-        FloorY = cy;
-        WorldZ = cz;
+        FloorY = cy + (IsFort ? HeightsPlan.Lift : 0);
+        WorldZ = cz + (IsFort ? HeightsPlan.Side : 0);
         originVx = (int)Math.Round(WorldX * PerMetre);
-        floorVy = (int)Math.Round(cy * PerMetre);
-        originVz = (int)Math.Round(cz * PerMetre);
+        floorVy = (int)Math.Round(FloorY * PerMetre);
+        originVz = (int)Math.Round(WorldZ * PerMetre);
 
         // Approach along the garden path looking south (+Z, yaw 180).
         double approach = comparison?.Approach ?? 14.5;
@@ -138,6 +138,8 @@ internal sealed partial class ChaosCottage : IDisposable
         engine.Graphics.PublishSnapshot([ClosedDoorFact(originX, originZ)]);
 
     internal bool HasStreetClearing => comparison?.Neighbours.Length > 1;
+    internal bool IsFort => comparison?.Fort != null;
+    internal double ClearingZ => WorldZ - (IsFort ? HeightsPlan.Side : 0);
     internal double ClearingX => WorldX + (comparison?.CentreOffset ?? 0);
     internal const double StreetHalfWidth = 19, StreetFront = -20, StreetBack = 8;
 
@@ -145,7 +147,8 @@ internal sealed partial class ChaosCottage : IDisposable
     internal bool ExcludesTree(double wx, double wz)
     {
         double dx = wx - ClearingX;
-        double dz = wz - WorldZ;
+        double dz = wz - ClearingZ;
+        if (IsFort && Math.Abs(dx) < 36 && dz is > -54 and < 36) return true;
         if (HasStreetClearing && dz is > StreetFront and < StreetBack && Math.Abs(dx) < StreetHalfWidth) return true;
         if (dx * dx + dz * dz < TreeClearRadiusMetres * TreeClearRadiusMetres) return true;
         // Keep the front meadow approach path open for an unobstructed establishing view of the cottage.
@@ -274,6 +277,11 @@ internal sealed partial class ChaosCottage : IDisposable
 
     private void BuildScatterExclusions()
     {
+        if (IsFort)
+        {
+            AddExclusionBox(-31, -30, -46, 31, 25, 19);
+            return;
+        }
         if (ShopWalk is { } walk)
             AddExclusionBox(walk.Left * VoxelSize, -3, (-61-WalkDepth)*VoxelSize, walk.Right*VoxelSize, 4, -3.5f);
         void ClearFrontage(CottagePlan home, float dx)
@@ -341,6 +349,7 @@ internal sealed partial class ChaosCottage : IDisposable
     private static uint[] BuildHouse(CubeCanvas c)
     {
         var plan = c.Plan;
+        if (plan.Heights) return BuildHeightsHouse(c);
         if (plan.Canal) return BuildCanalShop(c);
         if (plan.Celestial) return BuildCourtHouse(c);
         if (plan.DeadLabour) return BuildMunicipalWorks(c);
@@ -402,11 +411,12 @@ internal sealed partial class ChaosCottage : IDisposable
         FrontDoor = Keep(engine.Graphics.CreateMeshAppearance(doorMesh));
 
         // 10. Living wilderness yard: winding flagstones, roofed stone well, fenced kitchen garden, firewood shelter, barrel, bench & climbing ivy!
-        BuildFlagstonePath(c);
+        if (comparison?.Fort != null) BuildFort(c, comparison.Fort);
+        else BuildFlagstonePath(c);
         bool sharedWalk = Plan.Canal && comparison?.Neighbours is { Length: > 0 } row && row.All(n => n.Home.Canal);
-        foreach (var next in comparison?.Neighbours ?? []) Neighbour(next.Home, next.X);
+        foreach (var next in comparison?.Neighbours ?? []) Neighbour(next);
         if (sharedWalk) ShopWalk = PaveStreet(c, comparison!.Neighbours);
-        if (Plan.IsUrban) StreetSteps = ExtendSteps(c);
+        if (Plan.IsUrban && !IsFort) StreetSteps = ExtendSteps(c);
         if (!Plan.Form.IsStudy)
         {
             BuildWishingWell(c, WellX, WellZ);
@@ -418,10 +428,12 @@ internal sealed partial class ChaosCottage : IDisposable
         BuildRoomDetails();
         RegisterDetails();
 
-        void Neighbour(CottagePlan neighbour, int dx)
+        void Neighbour(CottageNeighbour next)
         {
-            var other = new CubeCanvas(originVx + dx, floorVy, originVz, neighbour,
-                (x,z) => GroundLocalY(x + dx, z)) { Chunks = c.Chunks };
+            var neighbour = next.Home;
+            int dx = next.X;
+            var other = new CubeCanvas(originVx + dx, floorVy + next.Y, originVz + next.Z, neighbour,
+                (x, z) => IsFort ? 0 : GroundLocalY(x + dx, z)) { Chunks = c.Chunks };
             uint[] leaf = BuildHouse(other);
             // Only the visited house has a live latch. The neighbouring
             // facades include their closed leaves on the same cube grid.
@@ -432,7 +444,7 @@ internal sealed partial class ChaosCottage : IDisposable
                 uint slot = leaf[x + DoorWidth * (y + DoorHeight*z)];
                 if (slot != 0) other.Set(x-11, y+3, z-40, slot);
             }
-            if (sharedWalk) return;
+            if (sharedWalk || IsFort) return;
             BuildFlagstonePath(other);
             if (neighbour.IsUrban) ExtendSteps(other);
             if (neighbour.Ivy) BuildClimbingIvy(other, dx);

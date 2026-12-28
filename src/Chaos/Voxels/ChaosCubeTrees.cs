@@ -178,6 +178,9 @@ internal sealed class ChaosCubeTrees : IDisposable
 
     internal VegetationReadout ReadStatus() => engine.Vegetation.Read(field);
 
+    internal void RefreshFort(double x, double z) =>
+        engine.Vegetation.Invalidate(new(field, x - 36, z - 54, x + 36, z + 36));
+
     internal void RefreshStreet(double x, double z) =>
         engine.Vegetation.Invalidate(new(field,
             x - ChaosCottage.StreetHalfWidth, z + ChaosCottage.StreetFront,

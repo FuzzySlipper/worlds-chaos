@@ -54,9 +54,19 @@
       "buildings": ["home/silk", "home/post", "home/cistern", "home/teahouse"],
       "interiors": ["household/weaver", "household/postmaster", "household/waterkeeper", "household/teamerchant"],
       "blocks": ["reedbank"]
+    },
+    "heights": {
+      "name": "Painted Heights",
+      "skyline": "Lime terraces climb behind pointed bastions. A pierced red crest and working signal arms stand over the highest court.",
+      "inside": "Fresh plaster and a dado of red earth. Carry the colours of the upper stone mosaic into woven cloth, clay vessels and painted joinery.",
+      "palette": "redgate",
+      "buildings": ["home/cacao", "home/raincourt", "home/dyeworks", "home/signal"],
+      "interiors": ["household/factor", "household/keeper", "household/dyer", "household/signaller"],
+      "blocks": ["high_market"]
     }
   },
   "blocks": {
+    "high_market": { "name": "High market", "frontage": ["home/cacao", "home/raincourt", "home/dyeworks", "home/signal"] },
     "reedbank": { "name": "Reedbank Street", "frontage": ["home/silk", "home/post", "home/cistern", "home/teahouse"] },
     "court_of_hours": { "name": "Court of Hours", "frontage": ["home/lodge", "home/astrolabe", "home/ember"] },
     "night_shift": { "name": "Night shift", "frontage": ["home/pump", "home/lift", "home/exchange"] },
