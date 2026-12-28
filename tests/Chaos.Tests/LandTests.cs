@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Chaos.Land;
 using RustyWorlds.Land;
 using RustyWorlds.Roads;
@@ -6,12 +7,17 @@ namespace Chaos.Tests;
 
 public sealed class LandTests
 {
-    private static readonly Lazy<ChaosLand> Seed7 = new(() => ChaosLand.Generate(seed: 7));
+    private static readonly ConcurrentDictionary<ulong, ChaosLand> ReadOnlyLands = new();
+
+    internal static ChaosLand ReadOnlySeed(ulong seed) =>
+        ReadOnlyLands.GetOrAdd(seed, static s => ChaosLand.Generate(s));
+
+    private static ChaosLand Seed7 => ReadOnlySeed(7);
 
     [Fact]
     public void Same_seed_and_saved_fields_reproduce_identical_land_while_another_seed_differs()
     {
-        ChaosLand first = Seed7.Value;
+        ChaosLand first = Seed7;
         ChaosLand restored = ChaosLand.FromFields(first.Seed, first.Fields);
         ChaosLand other = ChaosLand.Generate(seed: 42);
 
@@ -34,7 +40,7 @@ public sealed class LandTests
     [Fact]
     public void Country_has_sea_valleys_highlands_rivers_lakes_and_varied_biomes()
     {
-        ChaosLand land = Seed7.Value;
+        ChaosLand land = Seed7;
         Assert.True(land.Map.Lakes.Count > 0, "Expected at least one lake in the Chaos country.");
         Assert.True(land.Map.Rivers.Reaches.Count > 0, "Expected rivers carved across the Chaos country.");
 
@@ -66,7 +72,7 @@ public sealed class LandTests
     [Fact]
     public void Settlements_are_dry_separated_and_flattened_to_small_cube_voxel_pitch()
     {
-        ChaosLand land = Seed7.Value;
+        ChaosLand land = Seed7;
         Assert.True(land.Sites.Count >= 3, $"Expected Redgate, Northbank, and outposts, got {land.Sites.Count}.");
         Assert.Equal("redgate", land.Redgate.Id);
         Assert.Equal("northbank", land.Northbank.Id);
@@ -101,7 +107,7 @@ public sealed class LandTests
     [Fact]
     public void Stratified_columns_expose_air_top_subsurface_and_bedrock_for_small_cubes()
     {
-        ChaosLand land = Seed7.Value;
+        ChaosLand land = Seed7;
 
         // Pick a dry site pad (known soil depth 1.0 m -> RoadCobble crust, Gravel subsurface, bedrock underneath).
         ChaosSitePad pad = land.SitePads[0];
@@ -131,7 +137,7 @@ public sealed class LandTests
     [Fact]
     public void BuildRoad_drapes_northbank_to_redgate_route_on_land_for_RustyWorlds_Roads()
     {
-        ChaosLand land = Seed7.Value;
+        ChaosLand land = Seed7;
         Road road = land.BuildRoad("country-grain-road", "valley", land.Northbank, land.Redgate, stepMetres: 64);
 
         Assert.True(road.Length >= 2000, $"Expected routed seed-7 road >= 2000 m, got {road.Length:0.0} m.");
@@ -150,7 +156,7 @@ public sealed class LandTests
     {
         foreach (ulong seed in new ulong[] { 7, 11, 23 })
         {
-            ChaosLand land = seed == 7 ? Seed7.Value : ChaosLand.Generate(seed);
+            ChaosLand land = ReadOnlySeed(seed);
             Road outbound = land.BuildPrimaryRoad("northbank-to-redgate", "valley");
             Road back = land.BuildPrimaryRoad("redgate-to-northbank", "valley", reverse: true);
 
@@ -229,7 +235,7 @@ public sealed class LandTests
         }
 
         // Destroying a bridge exposes the open river gap beneath it.
-        ChaosLand fresh = ChaosLand.Generate(seed: 7);
+        ChaosLand fresh = Seed7.WithFreshEdits();
         ChaosBridgeCrossing firstBridge = fresh.Bridges[0];
         Road seed7Road = fresh.BuildPrimaryRoad("check", "valley");
         double? riverPointAlong = null;
@@ -254,7 +260,7 @@ public sealed class LandTests
         // Road enters Redgate cleanly through its rotated West Gate archway and ends at Granary doorway without passing through any wall box.
         foreach (ulong seed in new ulong[] { 7, 11, 23 })
         {
-            ChaosLand land = ChaosLand.Generate(seed);
+            ChaosLand land = ReadOnlySeed(seed);
             Road road = land.BuildPrimaryRoad("check", "valley");
             for (double along = 0; along <= road.Length; along += 1.0)
             {
@@ -278,7 +284,7 @@ public sealed class LandTests
         ulong[] seeds = [Chaos.Voxels.ChaosVoxelCountry.DefaultSeed, .. Enumerable.Range(1, 24).Select(i => (ulong)i)];
         foreach (ulong seed in seeds)
         {
-            ChaosLand land = seed == 7 ? Seed7.Value : ChaosLand.Generate(seed);
+            ChaosLand land = ReadOnlySeed(seed);
             Road road = land.BuildPrimaryRoad("check", "valley");
 
             // 1. Walk the entire road at wagon width (-0.75..+0.75 m) and check 0.45..2.15 m above the road:
@@ -336,7 +342,7 @@ public sealed class LandTests
                 }
             }
             // 3. With unrelated voxel edits active, every untouched bridge must still evaluate passable from its cubes!
-            ChaosLand editProbe = ChaosLand.Generate(seed);
+            ChaosLand editProbe = land.WithFreshEdits();
             editProbe.SetVoxelEdits([(0, 0, 0, 0)]);
             foreach (ChaosBridgeCrossing bridge in editProbe.Bridges)
                 Assert.True(editProbe.IsBridgePassable(bridge.Index), $"Seed {seed} untouched bridge #{bridge.Index} falsely failed cube passability check!");
@@ -346,7 +352,7 @@ public sealed class LandTests
     [Fact]
     public void ColumnAt_and_SampleChunkColumns_agree_to_the_last_digit_across_pads_roads_bridges_and_hills()
     {
-        ChaosLand land = ChaosLand.Generate(seed: 7);
+        ChaosLand land = Seed7;
         ChaosBridgeCrossing bridge = land.Bridges[0];
         (string Label, double OriginX, double OriginZ, double Step)[] patches =
         [
@@ -389,7 +395,7 @@ public sealed class LandTests
     {
         for (ulong seed = 1; seed <= 25; seed++)
         {
-            ChaosLand land = ChaosLand.Generate(seed);
+            ChaosLand land = ReadOnlySeed(seed);
             Road road = land.BuildPrimaryRoad("check", "valley");
             double? prevFloor = null;
             double? prevStand = null;

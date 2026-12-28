@@ -48,7 +48,7 @@ public sealed class GroundDetailTests
 
         for (ulong seed = 1; seed <= 25; seed++)
         {
-            ChaosLand land = ChaosLand.Generate(seed);
+            ChaosLand land = LandTests.ReadOnlySeed(seed);
 
             // 1. Grain road every 25 cm: clear, dry, steps & grade within bounds.
             IReadOnlyList<Vector3> pts = land.PrimaryRoadPoints;

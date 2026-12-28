@@ -68,6 +68,8 @@ internal sealed class ChaosLand
     private static readonly Dictionary<ulong, CachedSeedData> SeedCache = [];
     private static readonly Queue<ulong> SeedCacheOrder = [];
 
+    private readonly CachedSeedData seedData;
+    private readonly bool shapesRock;
     private readonly WalkedGround walked;
     private readonly ChaosRock rock;
     private readonly Dictionary<string, ChaosSitePad> padsByName;
@@ -94,7 +96,9 @@ internal sealed class ChaosLand
     {
         Seed = seed;
         Fields = fields;
+        this.shapesRock = shapesRock;
         CachedSeedData built = BuildSeedData(seed, fields);
+        seedData = built;
         Map = built.Map;
         walked = built.Walked;
         rock = new(seed, walked, shapesRock);
@@ -118,6 +122,8 @@ internal sealed class ChaosLand
     {
         Seed = seed;
         Fields = cached.Fields;
+        this.shapesRock = shapesRock;
+        seedData = cached;
         Map = cached.Map;
         walked = cached.Walked;
         rock = new(seed, walked, shapesRock);
@@ -136,6 +142,9 @@ internal sealed class ChaosLand
         WestGateReturnMetres = cached.WestGateReturnMetres;
         structures = cached.Structures.CloneForInstance();
     }
+
+    /// <summary>Creates a fresh <see cref="ChaosLand"/> sharing this seed's immutable terrain/routing data with empty voxel edits and cloned structures.</summary>
+    internal ChaosLand WithFreshEdits() => new(Seed, seedData, shapesRock);
 
     private static CachedSeedData BuildSeedData(ulong seed, LandFields f)
     {
