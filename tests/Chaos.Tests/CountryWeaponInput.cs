@@ -7,15 +7,18 @@ namespace Chaos.Tests;
 /// <summary>Run key edges through the country controller, fixed steps and actual weapon rigs.</summary>
 internal sealed class CountryWeaponInput(ChaosProduct game)
 {
-    internal static EngineTestHost CreateHost()
+    private static readonly Lazy<IReadOnlyDictionary<string, ReadOnlyMemory<byte>>> CachedContent = new(() =>
     {
         string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../content"));
-        return EngineTestHost.Create(new EngineTestHostOptions
+        return Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
+            .ToDictionary(file => Path.GetRelativePath(root, file).Replace('\\', '/'), file => (ReadOnlyMemory<byte>)File.ReadAllBytes(file));
+    });
+
+    internal static EngineTestHost CreateHost() =>
+        EngineTestHost.Create(new EngineTestHostOptions
         {
-            Content = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
-                .ToDictionary(file => Path.GetRelativePath(root, file).Replace('\\', '/'), file => (ReadOnlyMemory<byte>)File.ReadAllBytes(file)),
+            Content = new Dictionary<string, ReadOnlyMemory<byte>>(CachedContent.Value),
         });
-    }
 
     private ulong tick;
     internal void Press(KeyboardControl key = KeyboardControl.None, uint steps = 1)
