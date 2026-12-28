@@ -186,12 +186,12 @@ as a Worlds breakable. Cases take damage and a point impulse, with
 temporary physical planks when they break. The interactive West Gate and
 transitions between places remain separate from voxel doors.
 
-| Gun | Speed in m/s | Penetration power | Impulse in N·s |
-| --- | ---: | ---: | ---: |
-| Carbine | 900 | 6 | 26 |
-| Flintlock rifle | 900 | 7 | 30 |
-| Revolver | 720 | 3 | 16 |
-| Flintlock pistol | 680 | 4 | 21 |
+| Gun | Reach in m | Speed in m/s | Penetration power | Impulse in N·s |
+| --- | ---: | ---: | ---: | ---: |
+| Carbine | 76 | 900 | 6 | 26 |
+| Flintlock rifle | 76 | 900 | 7 | 30 |
+| Revolver | 72 | 720 | 3 | 16 |
+| Flintlock pistol | 72 | 680 | 4 | 21 |
 
 Change the defaults in [weapons.json](../content/tuning/weapons.json) and
 [ChaosWeaponData](../src/Chaos/Range/ChaosWeaponData.cs) together. One
@@ -201,16 +201,17 @@ puts the flash of a moving shot along its travelled path and gives each
 material its own burst. The barrel belongs to the camera model and only
 supplies the visual origin.
 
-### Why the current limit is 36 metres
+### Firearm reach and active ground
 
-The 40 m near ring has collision. The 36 m circle inside it is the live
-area for the roster and shots, including both 32 m firing lanes in any
-direction. The game requires a collider cushion of 8 m when walking and
-34 m at the range. The outer rings draw scenery. Larger weapon reach
-alone cannot make a distant wall, loose body or sleeping actor hittable.
-Long-range shots need collision and target queries along their path,
-including prior edits and any transition out of live play. The current
-trial has flat travel throughout the live region.
+The [detailed terrain](land-and-voxels.md#walking-a-street-of-20-houses)
+extends 80 m around the player. Actors and shots use the inner 76 m.
+Rifles use that full distance and pistols reach 72 m. Flight is straight
+and the distance spent passing through cover counts against reach.
+
+**~ → Range → Reach** allows up to 120 m for testing. A shot that leaves
+active ground ends with “beyond ready ground” in the log. The 8 m
+walking and 34 m practice range checks control how much ground must
+finish loading before play can resume. The two practice lanes remain 32 m.
 
 ## Melee impacts
 

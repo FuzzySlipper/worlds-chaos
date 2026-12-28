@@ -59,10 +59,14 @@ internal sealed class ChaosVoxelCountry : IDisposable
     internal const long RebaseQuantum = 64;
     internal const double RebaseThresholdMetres = 192;
 
+    private const int NearRadiusChunks = 20;
+    internal const float NearChunkMetres = ChaosVoxelRing.ChunkEdge * ChaosVoxelPitch.Medium;
+    internal const float NearRadiusMetres = NearRadiusChunks * NearChunkMetres;
+
     internal static readonly ChaosVoxelRingSpec NearSpec = new(
         Name: "near",
         VoxelSize: ChaosVoxelPitch.Medium, // 0.125 m (12.5 cm) -> 4 m chunks
-        RadiusChunks: 10,                  // 40 m radius (80 m x 80 m playable)
+        RadiusChunks: NearRadiusChunks,    // 80 m of collidable terrain around the player
         InnerSkipMetres: 0f,
         YBiasMetres: 0f,
         Collides: true,
@@ -76,7 +80,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         Name: "mid",
         VoxelSize: ChaosVoxelPitch.Coarse, // 0.5 m (50 cm) -> 16 m chunks
         RadiusChunks: 11,                  // 176 m radius (352 m x 352 m)
-        InnerSkipMetres: 32f,              // 8 m overlap tucked below Ring 0; cleared only once Near.AreaIsIn
+        InnerSkipMetres: NearRadiusMetres - 2 * NearChunkMetres, // 72 m, leaving 8 m of overlap
         YBiasMetres: -0.18f,
         Collides: false,
         PadUnderMetres: 2.5f,
@@ -370,10 +374,11 @@ internal sealed class ChaosVoxelCountry : IDisposable
         long tNear = Stopwatch.GetTimestamp();
         bool nearChanged = near.Follow(worldX, worldZ);
         long tMid = Stopwatch.GetTimestamp();
-        mid.UpdateInnerHole(worldX, worldZ, snapMetres: 4.0, (hx, hz) => near.AreaIsIn(hx, hz, 33.0));
+        mid.UpdateInnerHole(worldX, worldZ, snapMetres: NearChunkMetres, NearCoversMiddle);
         bool midChanged = mid.Follow(worldX, worldZ);
         long tFar = Stopwatch.GetTimestamp();
-        far.UpdateInnerHole(worldX, worldZ, snapMetres: 16.0, (hx, hz) => near.AreaIsIn(worldX, worldZ, 33.0) && mid.AreaIsIn(hx, hz, 150.0));
+        far.UpdateInnerHole(worldX, worldZ, snapMetres: 16.0,
+            (hx, hz) => NearCoversMiddle(worldX, worldZ) && mid.AreaIsIn(hx, hz, 150.0));
         bool farChanged = far.Follow(worldX, worldZ);
         long tRef = Stopwatch.GetTimestamp();
         if (nearChanged) engine.VoxelScenePresentation.RefreshScene(near.Presentation);
@@ -395,6 +400,9 @@ internal sealed class ChaosVoxelCountry : IDisposable
         lastStreamMs = Stopwatch.GetElapsedTime(started, tEnd).TotalMilliseconds;
         return rebased;
     }
+
+    // Keep the coarser surface until the entire new hole and a metre beyond it are covered.
+    private bool NearCoversMiddle(double x, double z) => near.AreaIsIn(x, z, MidSpec.InnerSkipMetres + 1);
 
     /// <summary>Teleports immediately to a named settlement site, rebasing via the single SceneOrigin and synchronously filling all rings.</summary>
     internal Vector3 JumpTo(ChaosSite site, Action<Vector3>? onRebase = null) =>
@@ -800,7 +808,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
     private void FillAll(double worldX, double worldZ)
     {
         near.Fill(worldX, worldZ);
-        mid.SetInnerHoleImmediate(worldX, worldZ, snapMetres: 4.0);
+        mid.SetInnerHoleImmediate(worldX, worldZ, snapMetres: NearChunkMetres);
         mid.Fill(worldX, worldZ);
         far.SetInnerHoleImmediate(worldX, worldZ, snapMetres: 16.0);
         far.Fill(worldX, worldZ);

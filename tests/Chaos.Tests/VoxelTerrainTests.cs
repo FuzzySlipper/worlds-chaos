@@ -1222,8 +1222,7 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
                     int midHitsIn28m = 0;
                     int uncovered = 0;
 
-                    // 1) Half-metre grid within 28 m: neither Far (2 m) nor Mid (50 cm) may place ANY cube inside 28 m of the player
-                    // (Mid's 32 m hole snapped to 4 m guarantees at least 29.17 m clear; Far's 148 m hole guarantees 136+ m clear).
+                    // Check actual sampled cells on a dense grid in the town centre.
                     for (double dz = -28.0; dz <= 28.0; dz += 0.5)
                     for (double dx = -28.0; dx <= 28.0; dx += 0.5)
                     {
@@ -1240,14 +1239,19 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
                         if (midY is not null) midHitsIn28m++;
                     }
 
-                    // 2) Verify zero gaps across 0..200 m (every point covered by Near, Mid, or Far).
+                    // The 72 m hole snaps to the centre of a 4 m chunk. Its edge
+                    // can move by up to 2.83 m relative to the player.
+                    Assert.True(country.NearRing.AreaIsIn(px, pz, 80));
                     List<string> gapDetails = [];
-                    for (double r = 0; r <= 200; r += 8)
+                    for (double r = 0; r <= 200; r += 4)
                     foreach ((double ux, double uz) in new[] { (1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0), (0.707, 0.707), (-0.707, 0.707) })
                     {
                         double wx = px + ux * r, wz = pz + uz * r;
-                        bool hasNear = r <= 36.0 && country.NearRing.AreaIsIn(wx, wz, 1.0);
-                        bool hasMid = !country.MidRing.IsInsideActiveInnerHole(wx, wz) && country.MidRing.AreaIsIn(wx, wz, 1.0);
+                        bool midHole = country.MidRing.IsInsideActiveInnerHole(wx, wz);
+                        if (r <= 68) Assert.True(midHole);
+                        if (r >= 76) Assert.False(midHole);
+                        bool hasNear = r <= ChaosGround.CubeStretchRadius && country.NearRing.AreaIsIn(wx, wz, 1.0);
+                        bool hasMid = !midHole && country.MidRing.AreaIsIn(wx, wz, 1.0);
                         bool hasFar = !country.FarRing.IsInsideActiveInnerHole(wx, wz) && country.FarRing.AreaIsIn(wx, wz, 1.0);
                         if (!hasNear && !hasMid && !hasFar)
                         {
@@ -1372,11 +1376,13 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
             }
             host.Call(_ => AssertAwakeNpcsOnSolidGround("after-range-jump-settled", requireColliders: true));
 
-            // 3) Fast sprint from 70 m outside Northbank right into Northbank: Bram wakes 8–36 m away and must never step on missing ground.
+            // Start beyond the enlarged live circle and run into Northbank.
+            // Every resident must have colliders underneath from their first step.
+            const double startAlong = 100;
             Road road = w.Convoy.OutboundRoad;
             host.Call(_ =>
             {
-                var approach = road.At(70.0);
+                var approach = road.At(startAlong);
                 Vector3 approachLocal = country.JumpToWorld(approach.Feet.X, approach.Feet.Z);
                 float yawToDepot = MathF.Atan2((float)(land.Northbank.X - approach.Feet.X), -(float)(land.Northbank.Z - approach.Feet.Z)) * (180f / MathF.PI);
                 game.Player.Place(approachLocal, yawToDepot, onFloor: true);
@@ -1385,7 +1391,7 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
             });
 
             FpsInputFrame sprint = new(new Vector2(0, 1), true, false, false, false, false, false, Vector2.Zero, Vector2.Zero);
-            double along = 70.0;
+            double along = startAlong;
             bool sawBramWake = false;
             int totalSteps = 0;
             while (totalSteps < 1800 && along > 6.0)

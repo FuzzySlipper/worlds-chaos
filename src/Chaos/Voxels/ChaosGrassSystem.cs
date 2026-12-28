@@ -31,6 +31,7 @@ internal sealed class ChaosGrassSystem : IDisposable
 {
     private const uint PrimaryScatterId = 0;
     private const uint SecondaryScatterId = 1;
+    private const float FloraReach = 78f;
 
     private static readonly uint[] LushGroundSlots =
     [
@@ -177,9 +178,9 @@ internal sealed class ChaosGrassSystem : IDisposable
 
     private void ApplyCubeFlora()
     {
-        // Near Ring 0: dense 6.25 cm fake small-cube clumps out to Ring 0's 40 m edge.
+        // Carry the grass across the full near surface. The coarser ring only starts at 72 m.
         engine.VoxelScenePresentation.SetScatter(
-            new VoxelSceneScatterRequest(nearPresentation, PrimaryScatterId, cubeGrassLook, cubeGrassMat, LushGroundSlots, 3.6f, 40f) with
+            new VoxelSceneScatterRequest(nearPresentation, PrimaryScatterId, cubeGrassLook, cubeGrassMat, LushGroundSlots, 3.6f, FloraReach) with
             {
                 ScaleMin = 0.78f,
                 ScaleMax = 1.32f,
@@ -207,7 +208,7 @@ internal sealed class ChaosGrassSystem : IDisposable
 
         // Mid Ring 1: lighter continuation out to 80 m so grass doesn't cut off sharply at Ring 0's border.
         engine.VoxelScenePresentation.SetScatter(
-            new VoxelSceneScatterRequest(midPresentation, PrimaryScatterId, cubeGrassLook, cubeGrassMat, LushGroundSlots, 1.15f, 78f) with
+            new VoxelSceneScatterRequest(midPresentation, PrimaryScatterId, cubeGrassLook, cubeGrassMat, LushGroundSlots, 1.15f, FloraReach) with
             {
                 ScaleMin = 0.90f,
                 ScaleMax = 1.45f,
@@ -222,8 +223,8 @@ internal sealed class ChaosGrassSystem : IDisposable
 
     private void ApplyPaintedGrass()
     {
-        // The short cover thins to the painted ground inside Ring 0. Keep a
-        // few taller clumps across the join, with the same seed on both rings.
+        // Both layers fade within the detailed ring. Use the same seed on
+        // the coarse surface when it fills in during streaming.
         engine.VoxelScenePresentation.SetScatter(new VoxelSceneScatterRequest(
             nearPresentation, SecondaryScatterId, shortGrass.Look, shortGrass.Material, LushGroundSlots, 4.1f, 32f)
         {
@@ -286,7 +287,7 @@ internal sealed class ChaosGrassSystem : IDisposable
     {
         // Near Ring 0: perturbed fake-voxel jagged blade clumps (solid geometry, dark mossy roots -> sunlit VGA tips).
         engine.VoxelScenePresentation.SetScatter(
-            new VoxelSceneScatterRequest(nearPresentation, PrimaryScatterId, perturbedBladeLook, perturbedBladeMat, LushGroundSlots, 3.2f, 40f) with
+            new VoxelSceneScatterRequest(nearPresentation, PrimaryScatterId, perturbedBladeLook, perturbedBladeMat, LushGroundSlots, 3.2f, FloraReach) with
             {
                 ScaleMin = 0.78f,
                 ScaleMax = 1.38f,
@@ -321,7 +322,7 @@ internal sealed class ChaosGrassSystem : IDisposable
 
         // Mid Ring 1 continuation out to 80 m.
         engine.VoxelScenePresentation.SetScatter(
-            new VoxelSceneScatterRequest(midPresentation, PrimaryScatterId, perturbedBladeLook, perturbedBladeMat, LushGroundSlots, 1.1f, 78f) with
+            new VoxelSceneScatterRequest(midPresentation, PrimaryScatterId, perturbedBladeLook, perturbedBladeMat, LushGroundSlots, 1.1f, FloraReach) with
             {
                 ScaleMin = 0.90f,
                 ScaleMax = 1.45f,

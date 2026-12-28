@@ -311,8 +311,10 @@ public sealed class RockTests(ITestOutputHelper output)
             const int px = 521, pz = 163;
             game.Country.JumpToWorld(px * Metres, pz * Metres, null);
             int ground = (int)Math.Floor(game.Country.Land.HeightAt(px * Metres, pz * Metres) / Metres);
-            for (int cz = 0; cz <= 11; cz++)
-            for (int cx = -11; cx <= 0; cx++)
+            // Search through the last chunk touching the requested radius.
+            int edge = near.Spec.RadiusChunks + 1;
+            for (int cz = 0; cz <= edge; cz++)
+            for (int cx = -edge; cx <= 0; cx++)
             for (int cy = ground - 4; cy <= ground + 4; cy++)
                 foreach ((int dx, int dz) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1) })
                 {

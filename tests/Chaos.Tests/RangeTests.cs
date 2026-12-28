@@ -316,19 +316,19 @@ public sealed class RangeTests
             game.GoTo("range");
             StepSeconds(game, 0.1f);
 
-            // Set reach to 60 m and moderate speed (80 m/s), aim south-west over open valley away from any targets/walls
-            // so the shot leaves the 36 m ready circle before hitting full reach.
-            Assert.True(game.RangeDebug.SetWeaponField(WeaponIds.Carbine, "reach", 60.0).Succeeded);
+            // Deliberately tune beyond the live circle, aiming above any hills.
+            Assert.True(game.RangeDebug.SetWeaponField(WeaponIds.Carbine, "reach", 96.0).Succeeded);
             Assert.True(game.RangeDebug.SetWeaponField(WeaponIds.Carbine, "speed", 80.0).Succeeded);
-            game.Player.LookAt(game.Player.Eyes + Vector3.Normalize(new Vector3(-1f, 0.08f, 1f)) * 40f);
+            game.Player.Face(new Vector3(-1f, 0.25f, 1f));
             game.Step(Still, 1f / 60f);
 
             world.Blows.Clear();
             Assert.True(world.BeginPlayerAttack(WeaponIds.Carbine, game.Player.Forward, game.Player.Eyes));
-            StepSeconds(game, 0.90f);
+            StepSeconds(game, 1.40f);
 
             Assert.NotNull(world.Blows.Last);
             Assert.Equal(ChaosStrikeOutcome.BeyondReadyGround, world.Blows.Last!.Outcome);
+            Assert.InRange(world.Powder.LastEnd!.Value.Shot.Gone, 76f, 78f);
             Assert.Contains("beyond ready ground", world.Blows.Last.Summary);
 
             // Verify MenuDebugModule renders the Range DeveloperPage with sliders, wall switches, and the recorded miss reason.
@@ -339,6 +339,9 @@ public sealed class RangeTests
             Assert.Equal("range", doc.RootElement.GetProperty("page").GetString());
             string pageJson = data.Message;
             Assert.Contains("\"kind\":\"slider\"", pageJson);
+            var reach = doc.RootElement.GetProperty("lines").EnumerateArray().Single(line =>
+                line.TryGetProperty("command", out var command) && command.GetString() == "range.set carbine reach {value}");
+            Assert.Equal(96, reach.GetProperty("value").GetDouble());
             Assert.Contains("range.set carbine damage {value}", pageJson);
             Assert.DoesNotContain("range.set carbine windup", pageJson);
             Assert.DoesNotContain("range.set carbine reload", pageJson);
@@ -353,7 +356,7 @@ public sealed class RangeTests
                 Assert.Equal(tempFile, written);
                 ChaosWeaponTable reloaded = new();
                 reloaded.LoadJson(File.ReadAllText(tempFile));
-                Assert.Equal(60f, reloaded.Get(WeaponIds.Carbine).Reach, 0.01f);
+                Assert.Equal(96f, reloaded.Get(WeaponIds.Carbine).Reach, 0.01f);
                 Assert.Equal(80f, reloaded.Get(WeaponIds.Carbine).Speed, 0.01f);
             }
             finally

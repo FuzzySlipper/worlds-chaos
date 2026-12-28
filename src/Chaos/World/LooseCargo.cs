@@ -262,7 +262,7 @@ internal sealed class LooseCargo : IDisposable
         {
             var state = cases[i];
             Vector3 centre = state.Centre - origin;
-            if (state.Damage < SplitAt && Vector3.DistanceSquared(viewer, centre) < 40 * 40)
+            if (state.Damage < SplitAt && Vector3.DistanceSquared(viewer, centre) < ChaosVoxelCountry.NearRadiusMetres * ChaosVoxelCountry.NearRadiusMetres)
                 WharfCase.Draw(boxes, ref id, new(centre, state.Rotation, Vector3.One), i);
         }
     }

@@ -14,11 +14,12 @@ internal sealed record ChaosBuildingLodLevel(
 
 /// <summary>
 /// Downsamples a Chaos building into Chaos's three concentric distance rings:
-/// Near (native 12.5 cm / 6.25 cm, &lt; 40 m), Mid (50 cm, 40–180 m), and Far (2.0 m, &gt; 180 m).
+/// Near (native 12.5 cm / 6.25 cm), Mid (50 cm), and Far (2 m).
 /// </summary>
 internal static class ChaosBuildingLod
 {
     internal const float MidCubeMetres = 0.5f;
+    internal const float MidDistanceHintMetres = Voxels.ChaosVoxelCountry.NearRadiusMetres;
     internal const float FarCubeMetres = 2.0f;
 
     internal static ChaosBuildingLodLevel[] BuildAllRings(ChaosBuilding building)
@@ -35,7 +36,7 @@ internal static class ChaosBuildingLod
             1.0,
             building);
 
-        ChaosBuildingLodLevel mid = Downsample(building, "Mid", MidCubeMetres, 40f);
+        ChaosBuildingLodLevel mid = Downsample(building, "Mid", MidCubeMetres, MidDistanceHintMetres);
         ChaosBuildingLodLevel far = Downsample(building, "Far", FarCubeMetres, 180f);
         return [near, mid, far];
     }

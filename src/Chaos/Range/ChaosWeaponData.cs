@@ -76,6 +76,7 @@ internal sealed record WeaponSpec(
 internal sealed class ChaosWeaponTable
 {
     internal const string ContentPath = "tuning/weapons.json";
+    internal const double MaxReach = 120;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -86,7 +87,7 @@ internal sealed class ChaosWeaponTable
     private static readonly WeaponSpec[] Defaults =
     [
         // Percussion carbine (CarbineShot.Strike = 0.095 s)
-        new(WeaponIds.Carbine, "Redgate Carbine", IsShot: true, Damage: 1.5, Reach: 36f, Speed: 900f, Girth: 0.04f,
+        new(WeaponIds.Carbine, "Redgate Carbine", IsShot: true, Damage: 1.5, Reach: 76f, Speed: 900f, Girth: 0.04f,
             WindUp: 0.095f, Lasts: 0f, Recovery: 0.40f, HalfArcDegrees: 0f, StartsHeight: 0.92f, Capacity: 1, ReloadSeconds: 6.95f, AmmoKind: "carbine",
             Penetration: 6, Impulse: 26),
         new(WeaponIds.CarbineBayonet, "Carbine Bayonet Thrust", IsShot: false, Damage: 1.1, Reach: 2.6f, Speed: 0f, Girth: 0.05f,
@@ -95,19 +96,19 @@ internal sealed class ChaosWeaponTable
             WindUp: 0.40f, Lasts: 0.04f, Recovery: 0.66f, HalfArcDegrees: 22f, StartsHeight: 0.78f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: null),
 
         // Dispatch six-shot revolver (RevolverShot.Strike = 4/30 s)
-        new(WeaponIds.Revolver, "Dispatch Revolver", IsShot: true, Damage: 1.1, Reach: 34f, Speed: 720f, Girth: 0.04f,
+        new(WeaponIds.Revolver, "Dispatch Revolver", IsShot: true, Damage: 1.1, Reach: 72f, Speed: 720f, Girth: 0.04f,
             WindUp: 4f / 30f, Lasts: 0f, Recovery: 0.35f, HalfArcDegrees: 0f, StartsHeight: 0.92f, Capacity: 6, ReloadSeconds: 2.60f, AmmoKind: "revolver",
             Penetration: 3, Impulse: 16),
         new(WeaponIds.RevolverWhip, "Revolver Pistol Whip", IsShot: false, Damage: 0.6, Reach: 1.5f, Speed: 0f, Girth: 0.05f,
             WindUp: 8f / 30f, Lasts: 0.04f, Recovery: 0.45f, HalfArcDegrees: 24f, StartsHeight: 0.78f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: null),
 
         // Flintlock pistol & rifle (FlintlockShot.Strike = 0.20 s — real scrape/pan delay before ball leaves bore)
-        new(WeaponIds.FlintPistol, "Flintlock Pistol", IsShot: true, Damage: 1.3, Reach: 34f, Speed: 680f, Girth: 0.04f,
+        new(WeaponIds.FlintPistol, "Flintlock Pistol", IsShot: true, Damage: 1.3, Reach: 72f, Speed: 680f, Girth: 0.04f,
             WindUp: 0.20f, Lasts: 0f, Recovery: 0.40f, HalfArcDegrees: 0f, StartsHeight: 0.92f, Capacity: 1, ReloadSeconds: 9.47f, AmmoKind: "flintlock",
             Penetration: 4, Impulse: 21),
         new(WeaponIds.FlintPistolWhip, "Flintlock Pistol Whip", IsShot: false, Damage: 0.65, Reach: 1.6f, Speed: 0f, Girth: 0.05f,
             WindUp: 10f / 30f, Lasts: 0.04f, Recovery: 0.50f, HalfArcDegrees: 24f, StartsHeight: 0.78f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: null),
-        new(WeaponIds.FlintRifle, "Flintlock Rifle", IsShot: true, Damage: 1.8, Reach: 36f, Speed: 900f, Girth: 0.04f,
+        new(WeaponIds.FlintRifle, "Flintlock Rifle", IsShot: true, Damage: 1.8, Reach: 76f, Speed: 900f, Girth: 0.04f,
             WindUp: 0.20f, Lasts: 0f, Recovery: 0.40f, HalfArcDegrees: 0f, StartsHeight: 0.92f, Capacity: 1, ReloadSeconds: 11.10f, AmmoKind: "flintlock",
             Penetration: 7, Impulse: 30),
         new(WeaponIds.FlintRifleBayonet, "Flintlock Bayonet Thrust", IsShot: false, Damage: 1.15, Reach: 2.8f, Speed: 0f, Girth: 0.05f,
@@ -174,7 +175,7 @@ internal sealed class ChaosWeaponTable
         WeaponSpec? updated = field.Trim().ToLowerInvariant() switch
         {
             "damage" => cur with { Damage = Math.Clamp(value, 0.1, 10.0) },
-            "reach" => cur with { Reach = (float)Math.Clamp(value, 0.5, 120.0) },
+            "reach" => cur with { Reach = (float)Math.Clamp(value, 0.5, MaxReach) },
             "speed" => cur.IsShot ? cur with { Speed = (float)Math.Clamp(value, 10.0, 1400.0) } : cur,
             "penetration" when cur.IsShot => cur with { Penetration = (float)Math.Clamp(value, 0, 12) },
             "impulse" when cur.IsShot => cur with { Impulse = (float)Math.Clamp(value, 0, 50) },

@@ -194,7 +194,7 @@ static (ChaosBuilding, ChaosBuildingPalette, IReadOnlyList<ChaosBuildingProblem>
 
 static ChaosBuilding AtLod(ChaosBuilding b, string lod) => lod switch
 {
-    "mid" => ChaosBuildingLod.Downsample(b, "Mid", ChaosBuildingLod.MidCubeMetres, 40f).Building,
+    "mid" => ChaosBuildingLod.Downsample(b, "Mid", ChaosBuildingLod.MidCubeMetres, ChaosBuildingLod.MidDistanceHintMetres).Building,
     "far" => ChaosBuildingLod.Downsample(b, "Far", ChaosBuildingLod.FarCubeMetres, 180f).Building,
     _ => b,
 };

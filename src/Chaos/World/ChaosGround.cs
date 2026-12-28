@@ -18,10 +18,10 @@ internal sealed class ChaosGround(ChaosValleyLayout layout, BoxWorld boxes, Grou
     private const ulong CubeGridId = 100;
     private static readonly ulong[] CubeGrids = [CubeGridId];
 
-    /// <summary>How far around the player the cube Stretch covers (circular 36 m ready reach inside NearRing's 40 m radius, covering 32 m east &amp; diagonal lanes identically).</summary>
-    internal const float CubeStretchRadius = 36f;
+    /// <summary>Keep one full chunk of detailed terrain beyond the 76 m live circle for actors and shots.</summary>
+    internal const float CubeStretchRadius = ChaosVoxelCountry.NearRadiusMetres - ChaosVoxelCountry.NearChunkMetres;
 
-    /// <summary>How far around the player colliders must be installed before stepping (16 m × 16 m solid floor cushion inside NearRing's 40 m radius).</summary>
+    /// <summary>How far around the player colliders must be installed before walking can continue.</summary>
     internal const double CubeCarryRadius = 8.0;
 
     /// <summary>How far around a signpost arrival point colliders must be installed before letting go of a crossing (covers waking townsfolk up to 14 m away plus the 8 m carry cushion).</summary>

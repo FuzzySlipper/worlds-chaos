@@ -19,6 +19,53 @@ public sealed class PowderTests
     }
 
     [Fact]
+    public void All_four_guns_chip_voxels_in_the_last_metre_of_their_default_reach()
+    {
+        using var host = CountryWeaponInput.CreateHost();
+        host.Call(engine =>
+        {
+            using var game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            game.Start();
+            game.GoTo("range");
+            var world = game.World;
+            var input = new CountryWeaponInput(game);
+            var defaults = new ChaosWeaponTable();
+            input.Advance(12);
+
+            // Place separate stones west of the firing line, clear of the 32 m practice lanes.
+            const float pitch = ChaosVoxelPitch.Medium;
+            var (x, y, z) = game.Country.WorldFromLocal(game.Player.Eyes);
+            foreach (var (item, deed, reach, across) in new[]
+            {
+                ("carbine", WeaponIds.Carbine, 76, 6),
+                ("flint-rifle", WeaponIds.FlintRifle, 76, -6),
+                ("pistol", WeaponIds.Revolver, 72, 3),
+                ("flint-pistol", WeaponIds.FlintPistol, 72, -3)
+            })
+            {
+                Assert.Equal(reach, defaults.Get(deed).Reach);
+                Assert.Equal(reach, world.Weapons.Get(deed).Reach);
+                int vx = (int)Math.Floor((x - reach + .625) / pitch);
+                int vy = (int)Math.Floor(y / pitch);
+                int vz = (int)Math.Floor((z + across) / pitch);
+                game.Country.ApplyExternalEdits([(vx, vy, vz, (ushort)ChaosStructureSlot.StoneMasonry)]);
+                game.Player.LookAt(game.Country.LocalFromWorld((vx + .5) * pitch, (vy + .5) * pitch, (vz + .5) * pitch));
+                world.Armory.Select(item);
+                input.Advance(36);
+                input.Press(KeyboardControl.KeyU);
+                input.Advance(32);
+
+                Assert.NotNull(world.Powder.LastEnd);
+                var end = world.Powder.LastEnd.Value;
+                Assert.Equal(deed, end.Shot.Attack.Name);
+                Assert.Equal(EndedOn.Wall, end.On);
+                Assert.InRange(end.Shot.Gone, reach - 1, reach);
+                Assert.True(world.Land.IsVoxelCleared(vx, vy, vz));
+            }
+        });
+    }
+
+    [Fact]
     public void A_single_carbine_shot_breaks_oak_and_kicks_the_case_behind_it()
     {
         using var host = CountryWeaponInput.CreateHost();

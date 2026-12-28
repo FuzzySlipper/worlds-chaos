@@ -226,9 +226,11 @@ internal sealed class ChaosRangeDebugModule(
             : string.Create(CultureInfo.InvariantCulture, $"Wind-up: {spec.WindUp:0.###} s (matched to pose)");
         page.Says($"{spec.Label} ({(spec.IsShot ? "shot" : "melee")}) · {timingLine}");
         page.Slider("Damage", $"range.set {spec.Id} damage {PageLines.Value}", spec.Damage, 0.1, 5.0, 0.1, "hp");
-        page.Slider("Reach", $"range.set {spec.Id} reach {PageLines.Value}", spec.Reach, 1.0, 60.0, 0.5, "m");
+        page.Slider("Reach", $"range.set {spec.Id} reach {PageLines.Value}", spec.Reach, 1.0, spec.IsShot ? ChaosWeaponTable.MaxReach : 60.0, 0.5, "m");
         if (spec.IsShot)
         {
+            if (spec.Reach > ChaosGround.CubeStretchRadius)
+                page.Says($"Shots stop at the edge of active ground, {ChaosGround.CubeStretchRadius} m around the player.");
             page.Slider("Speed", $"range.set {spec.Id} speed {PageLines.Value}", spec.Speed, 20.0, 1400.0, 10.0, "m/s");
             page.Slider("Penetration", $"range.set {spec.Id} penetration {PageLines.Value}", spec.Penetration, 0, 12, .25, "power");
             page.Slider("Impulse", $"range.set {spec.Id} impulse {PageLines.Value}", spec.Impulse, 0, 50, 1, "N·s");

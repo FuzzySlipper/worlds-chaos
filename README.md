@@ -48,6 +48,7 @@ Early playable slice on pinned Rusty Worlds (`0.1.88-dev`) and Rusty Engine rele
   left-click or press **U** to attack. Middle-click or **Enter** uses the
   second blow. **Z/X** cycles weapons. **R** starts, pauses or resumes a
   reload. Each gun keeps its progress through melee, swaps and saves.
+  Rifles reach 76 m and pistols 72 m inside the 80 m detailed terrain ring.
   Under **~ → Range**, try **Shoot through oak** at the Northbank loading
   door, **Shoot loose cases** or **Melee at the wharf**. Choose **Restock
   ammo** between trials. The two shooting stations equip a carbine.

@@ -205,9 +205,10 @@ public sealed class BuildingTests(ITestOutputHelper output)
             Assert.Contains("street of 20 houses (12.5 cm", street125);
             Assert.False(game.Country.BuildingShowcase.HasFineSession);
 
-            // The start of this street is outside the old live area. A camera
-            // jump alone would leave the simulation waiting at Redgate.
+            // The roster and the controller must arrive together, even when
+            // the old location is still inside the new live area.
             Vector3 start = game.Player.Feet;
+            Assert.True(Vector3.Distance(start, game.World.PlayerSceneFeet) < .05f);
             var walk = default(FpsInputFrame) with { Movement = Vector2.UnitY };
             for (int i = 0; i < 12; i++) game.Step(walk, 1f / 60);
             Assert.Null(game.World.Play.HeldBy);

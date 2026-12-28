@@ -34,9 +34,15 @@ Engine’s `VoxelStreamer` to load and evict chunks around the player.
 
 | Ring | Cube size | Chunk width (`32³`) | Radius | Coverage | Role |
 |---|---|---|---|---|---|
-| **Near** (`Ring 0`) | `0.125 m` (12.5 cm) | `4 m` | 10 chunks (`40 m`) | `80 × 80 m` | Walkable, collidable, destructible (with persistent edit deltas) |
+| **Near** (`Ring 0`) | `0.125 m` (12.5 cm) | `4 m` | 20 chunks (`80 m`) | `160 × 160 m` | Walkable, collidable, destructible (with persistent edit deltas) |
 | **Mid** (`Ring 1`) | `0.5 m` (50 cm) | `16 m` | 11 chunks (`176 m`) | `352 × 352 m` | Non-collidable mid-distance terrain (8 m overlap under Ring 0) |
 | **Far** (`Ring 2`) | `2.0 m` | `64 m` | 11 chunks (`704 m`) | `1.4 × 1.4 km` | Non-collidable horizon terrain (28 m tucked skirt under Ring 1) fading into valley fog |
+
+The [active simulation](../src/Chaos/World/ChaosGround.cs) extends 76 m
+around the player, leaving a 4 m chunk beyond it. The middle ring starts
+at 72 m. Its inner edge follows the centres of the 4 m chunks and only
+moves once the detailed surface covers the new opening plus a metre.
+See [firearm reach](first-person-combat.md#firearm-reach-and-active-ground).
 
 - **Lockstep `WorldOrigin` rebasing**: all three rings rebase together on
   **64-metre multiples** (an exact chunk boundary for Ring 2, Ring 1, and Ring 0)
@@ -56,7 +62,7 @@ Engine’s `VoxelStreamer` to load and evict chunks around the player.
   - **`hybrid`**: identical small-cube trunks & branches paired with VGA pixel-art alpha-cutout sprite leaf cards (`content/textures/foliage/oak-leaves.png` & `pine-bough.png`, `NearestMipmapped`, wind flutter).
   - **`painted`** uses tapered, forked oak limbs, straight pine trunks, [painted bark](../content/shaders/bark.wgsl) and tiered sprays with less flutter. See the [environment guide](environment-art.md).
 - **Grass methods (`ChaosGrassSystem` + Ring 0 voxel grass, use **~ → World → Grass** or `chaos.grass none|voxels|cube-flora|dagger-flora|painted`)**:
-  - **`voxels`**: actual non-collidable 12.5 cm grass & wildflower cubes baked directly into Ring 0's `SpatialSession` (no wind sway, 40 m Ring 0 reach).
+  - **`voxels`**: actual non-collidable 12.5 cm grass & wildflower cubes baked directly into Ring 0's `SpatialSession` (no wind sway, 80 m Ring 0 reach).
   - **`cube-flora`**: fake 6.25 cm square cube-stalk clumps & cube wildflower buds scattered via `VoxelScenePresentation.SetScatter` across Ring 0 & Ring 1 (78 m reach, swaying in wind, zero alpha overdraw).
   - **`dagger-flora`**: rusty-dagger style perturbed fake-voxel jagged blade prisms + crossed pixel-art `dagger-tuft.png` cards via `SetScatter` across Ring 0 & Ring 1 (78 m reach, swaying in wind).
   - **`painted`** uses a matte turf material on grass, meadow and forest floor in all three rings. Two sizes of wind-bent fans grow in patches. Short grass fades by 32 m and the taller tufts by 56 m. Switching treatments changes the presentation of the ground without editing the voxels.
@@ -115,7 +121,7 @@ to preserve 8 m of overlap and expanded the simulation radius to 76 m.
 It delivered 28.86 FPS, a 51.5 ms p95 frame gap, two gaps over 100 ms,
 14.6 ms p95 terrain update and 2,901 MiB peak RAM. This single run
 changed both settings together, so it cannot identify which affected
-the long gaps. The game still defaults to 40 m of detailed ground.
+the long gaps. This last configuration is now the default.
 
 ### View A — Meadow & River Valley Hillside (Ashvale, ~15M solid cubes resident across 3 rings)
 
