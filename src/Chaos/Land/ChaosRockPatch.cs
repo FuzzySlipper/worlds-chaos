@@ -34,7 +34,7 @@ internal sealed class ChaosRockPatch
 
     // How far a cube is from the face: 1 to 3 outside, 0 to -2 inside, Deep behind that and Far in front.
     private const sbyte Deep = -9, Far = 9;
-    private const int Below = 20;
+    private const int Below = 32;
     private sbyte[] off = new sbyte[Side * Side], offBelow = new sbyte[Side * Side];
     private readonly bool[] solid = new bool[Side * Side], below = new bool[Side * Side], held = new bool[Side * Side];
     private readonly List<int> waiting = new(Side * Side);

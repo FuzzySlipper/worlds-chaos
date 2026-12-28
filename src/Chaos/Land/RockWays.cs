@@ -20,6 +20,9 @@ internal sealed record WaySettings
     /// <summary>How wide the stones are that the steps' edges are made of.</summary>
     internal int Stone { get; init; } = 7;
 
+    /// <summary>How far one stone's step is out of line with the next one's, in cubes. Too little looks built, too much blocks the way.</summary>
+    internal double Uneven { get; init; } = 3.2;
+
     /// <summary>How the two families of gullies lie, in radians.</summary>
     internal double Turned { get; init; } = .45;
 }
@@ -46,7 +49,7 @@ internal static class RockWays
         double beyond = From(seed, stoneX * ways.Stone - shift + ways.Stone / 2, stoneZ * ways.Stone + ways.Stone / 2, ways) - ways.Half;
         // Its sides are the upright faces of the blocks it was cut through.
         if (beyond > 0 && top >= ground - beyond * ways.Scree) return top;
-        double at = ground - Math.Max(0, beyond) * ways.Scree + 1.4 * (LandNoise.Unit(seed ^ 0x3C33UL, stoneX, stoneZ) - .5);
+        double at = ground - Math.Max(0, beyond) * ways.Scree + ways.Uneven * (LandNoise.Unit(seed ^ 0x3C33UL, stoneX, stoneZ) - .5);
         double step = Math.Floor(at / ways.Step + .5) * ways.Step;
         return beyond > 0 ? Math.Max(top, step) : step;
     }
