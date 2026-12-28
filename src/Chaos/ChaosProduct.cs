@@ -47,6 +47,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private CottageParty? party;
     private PlayerBody player = null!;
     private bool flying;
+    private bool hideViewmodel;
     private Vector3 flyEyes;
     private double played;
     private int defaultLoadsIn = 1;
@@ -504,6 +505,29 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         notice = $"Tree mode: {parsed.Value} (cube mesh {country.TreeCubeMeshMs:0} ms, hybrid mesh {country.TreeHybridMeshMs:0} ms, avg {country.TreeHybridAvgTris} tris)";
         PublishUi();
         return Inspect();
+    }
+
+    [DebugCommand("chaos.sun", Description = "Overrides sun direction (azimuthDeg 0=N/90=E/180=S/270=W, elevationDeg; negative resets default).")]
+    public string SetSun(float azimuthDegrees, float elevationDegrees)
+    {
+        if (elevationDegrees < 0f)
+        {
+            country!.Atmosphere.SetSunDirectionOverride(null);
+            return "Sun reset to default.";
+        }
+        float az = azimuthDegrees * MathF.PI / 180f;
+        float el = Math.Clamp(elevationDegrees, 2f, 88f) * MathF.PI / 180f;
+        float cosEl = MathF.Cos(el);
+        Vector3 dir = Vector3.Normalize(new Vector3(MathF.Sin(az) * cosEl, MathF.Sin(el), -MathF.Cos(az) * cosEl));
+        country!.Atmosphere.SetSunDirectionOverride(dir);
+        return FormattableString.Invariant($"Sun set to az={azimuthDegrees:0.#} deg, el={elevationDegrees:0.#} deg ({dir.X:0.00},{dir.Y:0.00},{dir.Z:0.00})");
+    }
+
+    [DebugCommand("chaos.gun", Description = "Shows or hides the first-person weapon viewmodel (true/false).")]
+    public string SetGunVisible(bool visible)
+    {
+        hideViewmodel = !visible;
+        return $"gunVisible={!hideViewmodel}";
     }
 
     [DebugCommand("chaos.view", Description = "Places the viewer at world (x, z), heightAboveGround metres up, looking at (yaw, pitch) degrees.")]
@@ -1144,7 +1168,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         else
         {
             world.Look(player.Gaze);
-            ReadOnlySpan<AppearanceFact> armFacts = countryArms is not null
+            ReadOnlySpan<AppearanceFact> armFacts = !hideViewmodel && countryArms is not null
                 ? countryArms.BuildFacts(world.Armory, keys, player, flying ? flyEyes : player.Eyes, sampleTime, (float)facts.HostElapsedSeconds, flying, world.PlayerGuardHeight)
                 : [];
             world.Publish(world.IsOnValley ? country.Cottage.ClosedDoorFact(country.OriginX, country.OriginZ) : null, armFacts);

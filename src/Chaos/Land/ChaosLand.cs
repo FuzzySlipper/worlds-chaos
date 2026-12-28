@@ -27,20 +27,11 @@ internal sealed class ChaosLand
     /// <summary>Beach band height above sea level, in metres.</summary>
     internal const double SandBand = 1.4;
 
-    private const double HummockWave = 28, HummockAmp = 1.1, LumpWave = 9, LumpAmp = .28;
-    private const ulong HummockSalt = 0xA24BAED4963EE407UL, LumpSalt = 0x9FB21C651E98DF25UL;
     private const double RouteSpacingMetres = 16.0;
     private const double BridgeClearanceMetres = 1.0;
     internal const double BridgeDeckThicknessMetres = 0.5;
 
-    private static readonly WalkedSettings GroundSettings = new()
-    {
-        Layers =
-        [
-            new(HummockWave, HummockAmp) { Salt = HummockSalt },
-            new(LumpWave, LumpAmp) { Salt = LumpSalt },
-        ],
-    };
+    private static readonly WalkedSettings GroundSettings = ChaosGroundDetail.Settings;
 
     private static readonly RoadRules PrimaryRoadRules = new()
     {
@@ -838,7 +829,7 @@ internal sealed class ChaosLand
         }
         else
         {
-            (top, subsurface, soilDepth) = BiomeStrata(biome, g.Rock, slope);
+            (top, subsurface, soilDepth) = BiomeStrata(biome, g.Rock, slope, bedrock);
         }
 
         return new ChaosColumn(
@@ -945,7 +936,8 @@ internal sealed class ChaosLand
         _ => ChaosTerrainMaterial.Granite,
     };
 
-    private static (ChaosTerrainMaterial Top, ChaosTerrainMaterial Subsurface, double Depth) BiomeStrata(Biome biome, double rock, double slope)
+    private static (ChaosTerrainMaterial Top, ChaosTerrainMaterial Subsurface, double Depth) BiomeStrata(
+        Biome biome, double rock, double slope, ChaosTerrainMaterial bedrock)
     {
         double depthScale = Math.Clamp(1.0 - rock * .7 - slope * .6, .25, 1.0);
         return biome switch
@@ -956,7 +948,10 @@ internal sealed class ChaosLand
             Biome.TemperateForest or Biome.Rainforest => (ChaosTerrainMaterial.ForestFloor, ChaosTerrainMaterial.Soil, 1.8 * depthScale),
             Biome.Grassland => (ChaosTerrainMaterial.Grass, ChaosTerrainMaterial.Soil, 1.8 * depthScale),
             Biome.ColdSteppe or Biome.Shrubland => (ChaosTerrainMaterial.Meadow, ChaosTerrainMaterial.Clay, 1.3 * depthScale),
-            Biome.Desert => (ChaosTerrainMaterial.Sand, ChaosTerrainMaterial.Sandstone, 1.1 * depthScale),
+            // Dry rocky hills carry weathered scree/gravel in the hillside's stone family rather than bright yellow beach sand.
+            Biome.Desert => rock >= 0.20
+                ? (ChaosTerrainMaterial.Gravel, bedrock, 0.8 * depthScale)
+                : (ChaosTerrainMaterial.Sand, ChaosTerrainMaterial.Sandstone, 1.1 * depthScale),
             _ => (ChaosTerrainMaterial.Grass, ChaosTerrainMaterial.Soil, 1.2 * depthScale),
         };
     }
