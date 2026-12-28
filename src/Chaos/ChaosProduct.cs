@@ -643,6 +643,25 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return $"comparison={rules.Reference}/{id} {InspectCottage()}";
     }
 
+    [DebugCommand("chaos.camp", Description = "Walk in from the wagons to the meeting hall of the Long Caravan.")]
+    public string VisitCaravan()
+    {
+        var rules = CottageRules.Load(ChaosBuildingLibrary.Default.RootDirectory);
+        if (ChaosCottage.CaravanCourt(rules, out var hall) is not { } camp || hall == null)
+            return "Restore the four Long Caravan homes in Cottage rules to visit Wind Road.";
+        LeaveParty();
+        country!.PreviewCottage(hall, camp);
+        VisitStudy(FieldStudy.Latch);
+        // Keep the party portrait group down the road, behind this walk.
+        var site = country.CottageSite with { X=country.Cottage.WorldX-.125, Z=country.Cottage.WorldZ-32 };
+        player.Place(country.SpawnFeetAt(site),180,onFloor:true);
+        player.LookBy(0, 5);
+        flyEyes = player.Eyes;
+        player.Publish(0);
+        PublishUi();
+        return $"camp=wind_road entrance={hall.Id} {InspectCottage()}";
+    }
+
     [DebugCommand("chaos.fort", Description = "Enter the Painted Heights at the foot of the gate stairs. Optional town seed.")]
     public string VisitFort(int seed = 7)
     {

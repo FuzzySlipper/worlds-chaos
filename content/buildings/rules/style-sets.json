@@ -63,9 +63,19 @@
       "buildings": ["home/cacao", "home/raincourt", "home/dyeworks", "home/signal"],
       "interiors": ["household/factor", "household/keeper", "household/dyer", "household/signaller"],
       "blocks": ["high_market"]
+    },
+    "long_caravan": {
+      "name": "The Long Caravan",
+      "skyline": "Low round felt roofs, one tall wine-red meeting hall, bowed spars and the slow turn of cloth sails.",
+      "inside": "Follow the ribs to a bright roof ring. Look for stowage under the seats, two levels of sleeping ledges, painted chests and deep wool rugs.",
+      "palette": "poor_quarter",
+      "buildings": ["home/silkyard", "home/council", "home/wheelwright", "home/sailmill"],
+      "interiors": ["household/draper", "household/guide", "household/wright", "household/miller"],
+      "blocks": ["wind_road"]
     }
   },
   "blocks": {
+    "wind_road": { "name": "Wind Road", "frontage": ["home/silkyard", "home/council", "home/wheelwright", "home/sailmill"] },
     "high_market": { "name": "High market", "frontage": ["home/cacao", "home/raincourt", "home/dyeworks", "home/signal"] },
     "reedbank": { "name": "Reedbank Street", "frontage": ["home/silk", "home/post", "home/cistern", "home/teahouse"] },
     "court_of_hours": { "name": "Court of Hours", "frontage": ["home/lodge", "home/astrolabe", "home/ember"] },

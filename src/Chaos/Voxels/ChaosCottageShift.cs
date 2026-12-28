@@ -12,7 +12,7 @@ internal sealed partial class ChaosCottage
     private void PrepareShift()
     {
         if (!Plan.HasMotion && comparison?.Neighbours.Any(n => n.Home.HasMotion) != true) return;
-        shiftMotion = new(Plan, comparison);
+        shiftMotion = new(Plan, comparison, chimeBeam);
         var parts = shiftMotion.Pose(0);
         shiftLooks = new Appearance[parts.Count];
         Dictionary<ShiftMesh, Appearance> drawn = [];

@@ -182,7 +182,8 @@ export function CottageEditor({active, api, locked, atlas, onMembership, onSaved
         {home.veranda && <code>chaos.pair {id}</code>}
         {home.urban && <code>chaos.row {id}</code>}
         {home.urban && ['cacao','raincourt','dyeworks','signal'].includes(home.urban) && <code>chaos.fort 7</code>}
-        <small>Save first. Press L, then E, to open the door. Walk inside with W.</small>
+        {home.urban && ['silkyard','council','wheelwright','sailmill'].includes(home.urban) && <code>chaos.camp</code>}
+        <small>Save first. Use <code>chaos.goto latch</code> to reach the handle. Open with E and walk in with W.</small>
       </div>
     </aside>
     <section class="cb-main">
@@ -258,6 +259,12 @@ export function CottageEditor({active, api, locked, atlas, onMembership, onSaved
             <option value="dyeworks">Dyers’ quarters</option>
             <option value="signal">Signal house</option>
           </optgroup>
+          <optgroup label="The Long Caravan">
+            <option value="silkyard">Silk yard</option>
+            <option value="council">Hall of the Winds</option>
+            <option value="wheelwright">Wheelwright’s ger</option>
+            <option value="sailmill">Sail mill</option>
+          </optgroup>
         </select></label>
         {home.veranda && <small>Study only · compare with <code>chaos.pair {id}</code></small>}
         {home.urban && <small>{!['lodgings','warehouse','station','works','cacao','raincourt','dyeworks'].includes(home.urban)
@@ -281,7 +288,7 @@ export function CottageEditor({active, api, locked, atlas, onMembership, onSaved
           {options(Object.keys(rules.households))}
         </select>
         {same>1 && <><small>Edits here affect {same} homes.</small><button class="cb-btn" onClick={unlink}>Make independent copy</button></>}
-        <label>Trade<select class="cb-select" value={person.trade} onChange={e=>household({trade:e.currentTarget.value})}>{options(['mapmaker','herbalist','binder','potter','weaver','postmaster','waterkeeper','tea merchant','cacao factor','cistern keeper','dyer','signaller'])}</select></label>
+        <label>Trade<select class="cb-select" value={person.trade} onChange={e=>household({trade:e.currentTarget.value})}>{options(['mapmaker','herbalist','binder','potter','weaver','postmaster','waterkeeper','tea merchant','cacao factor','cistern keeper','dyer','signaller','silk merchant','route keeper','wheelwright','miller'])}</select></label>
         <label>Means<select class="cb-select" value={person.means} onChange={e=>household({means:e.currentTarget.value})}>{options(['modest','comfortable','prosperous'])}</select></label>
         <label>Textiles<select class="cb-select" value={person.textiles} onChange={e=>household({textiles:e.currentTarget.value})}>{options(['none','rug','curtains','both'])}</select></label>
         <label><input type="checkbox" checked={!!person.mosaic} onChange={e=>household({mosaic:e.currentTarget.checked})}/> Glazed mosaic interior</label>

@@ -115,6 +115,33 @@ internal sealed partial class ChaosCottage
         // quarter-size cubes, including the lip and hollow of the ink bottle.
         var home = plan.Household;
         var desk = plan.Desk;
+        List<Vector3> positions = [], normals = [];
+        List<Vector2> uv = [];
+        List<uint> indices = [];
+        if (plan.Caravan)
+        {
+            // The tent has a portable stove, no window drapes or chimney.
+            // Use the same turned pottery and printed cloth as the cottage.
+            Turn(new(-40, 15, -11), Glaze, [6,8,9,10,10,9,8,7,6,5,5,6], Indigo);
+            Turn(new(-40, 15, -17), Ochre, [4,6,6,6,6,5,4,4,4,5], Linen);
+            Turn(plan.Dresser + new Vector3(44,15,3), Brass, [6,8,9,10,10,9,8,7,5,4,4,5], Walnut);
+            Turn(desk + new Vector3(-4,14,9), Indigo, [5,6,7,8,8,9], Ochre);
+            Turn(desk + new Vector3(-4,14,17), Glaze, [5,7,8,9,9,8,7,6,6,7,5,2], Brass);
+            if (home.Rug) Print((0,0,256,144), desk + new Vector3(29,2.045f,24), new(-61,0,0), new(0,0,-34));
+            Print((200,248,112,64), plan.Seat + new Vector3(-18,12.06f,34), new(-12,0,0), new(0,0,-7));
+            Print((200,248,112,28), plan.Seat + new Vector3(-18,12,25.96f), new(-12,0,0), new(0,-2,0));
+            if (home.Trade is "route keeper" or "mapmaker")
+            {
+                Print((264,0,240,133), desk+new Vector3(20,14.04f,21), new(-19,0,-1), new(0,0,-10));
+                Turn(desk + new Vector3(15,14,8.3f), Bottle, [3,4,4,4,4,3,2,3], Brass);
+                Print((408,160,48,80), desk+new Vector3(15,22,8.3f), new(4,0,-.35f), new(0,-6.4f,.18f));
+            }
+            else if (home.Trade=="silk merchant")
+                Print((236,394,68,34),desk+new Vector3(18,22.04f,17),new(-11,0,0),new(0,0,-9));
+            uint fabrics = (uint)indices.Count;
+            Print((0,432,64,80), new(-36.9f,17,14), new(0,0,-11), new(0,-9,0));
+            return new(pieces,positions.ToArray(),normals.ToArray(),uv.ToArray(),indices.ToArray(),fabrics);
+        }
         if (home.HeightsTrade)
         {
             if (home.Trade is "cacao factor" or "cistern keeper")
@@ -152,10 +179,6 @@ internal sealed partial class ChaosCottage
         Turn(new(-45, 15, -27), Linen, [4, 5, 6, 7, 7, 7, 7, 7, 7, 7, 7, 6, 6, 5, 5, 5, 5, 6], Green);
         Turn(new(-39, 25, 18), Bottle, [4, 5, 6, 6, 6, 6, 5, 4, 3, 3, 3, 4], Glaze);
         Turn(plan.Dresser + new Vector3(44, 15, 6), Glaze, [4, 6, 6, 6, 6, 6, 5, 5, 4, 4, 4, 4, 5], Indigo);
-
-        List<Vector3> positions = [], normals = [];
-        List<Vector2> uv = [];
-        List<uint> indices = [];
 
         // Atlas rectangles are in scripts/atelier/room.mjs. The rug rests just
         // above the floor. Turn the sheet and curl its near edge up from the desk.

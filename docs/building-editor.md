@@ -10,7 +10,7 @@ cells. Half-cell surface relief is finer again.
 
 Open [Buildings → Style sets](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=styles).
 The catalogue includes three period studies, the necromancer works,
-the Court of Hours, Still Current and the Painted Heights. Patch
+the Court of Hours, Still Current, the Painted Heights and the Long Caravan. Patch
 wants a town's allegiance to read from a distance while the buildings still
 belong to the same world. See [the art direction for towns](environment-art.md#reading-a-town-from-the-road).
 
@@ -37,8 +37,11 @@ belong to the same world. See [the art direction for towns](environment-art.md#r
    downsampled models in Studio lighting. Test actual sightlines, fog,
    vegetation and movement in the game.
 
-In the interior comparison each household borrows the mapmaker's room,
+In the interior comparison households usually borrow the mapmaker's room
 so trade, means and textile decisions are visible under the same conditions.
+Caravan households use the first matching tent in the catalogue to show
+the circular wall, high ledges and roof ring. If the tent is missing the
+household can still be compared in the reference room.
 Named rooms from authored buildings appear as cutaways of their own storey.
 
 [![Five households compared at the same desk using the room atlas](art/style-sets/rooms.webp)](art/style-sets/rooms.webp)
@@ -434,6 +437,65 @@ chaos.view -1920 79 57.5 180 -89
 chaos.view -1897.76 45.93 7.75 -169 -3
 chaos.view -1920 61.6 6.15 180 8
 chaos.view -1917 83 19 -161 4
+chaos.home seeded
+chaos.sun 0 -1
+chaos.gun true
+```
+
+## Visit the Long Caravan
+
+Run `chaos.camp` on valley seed 7. Walk forward with **W** between the
+house wagon and the cloth shelter, past the wind harp and up to the hall.
+Use `chaos.goto latch` to stand by the handle, press **E**, then walk in.
+The three neighbouring workshops and the smaller tents are closed here.
+Use `chaos.home silkyard`, `chaos.home wheelwright` or `chaos.home sailmill`
+to enter those workrooms individually. `chaos.home seeded` restores the
+usual clearing.
+
+[![Wagon ruts entering the camp in late light](art/caravan/dusk.webp)](art/caravan/dusk.webp)
+
+The [camp](../src/Chaos/Voxels/CaravanCamp.cs) arranges four main buildings
+on the slope. It sets each neighbour's sill from the ground under its
+footprint, then places the ropes, signs and moving fittings relative to it.
+The travel tents, loaded wagons and [shared yards](../src/Chaos/Voxels/CaravanCommons.cs)
+are scenery. The site is a composition study. It has no resident species
+assigned and no travel, milling, trade or sound simulation.
+
+In [Buildings → Style sets](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=styles),
+choose **The Long Caravan**. [`chaos.row wind_road`](art/caravan/frontage.webp)
+shows the same buildings along the level 36 m test frontage. Choose the
+trade and the exterior separately in Cottage rules. A saved row changes
+the frontage. The camp uses the four named house rules in its own layout.
+
+| Between cottage and gallery | Household | Width × depth × height in cells | Solid cells |
+| --- | --- | ---: | ---: |
+| [`chaos.row silkyard`](art/caravan/silkyard-mixed.webp) | Silk merchant | 135 × 130 × 118 | 242,885 |
+| [`chaos.row council`](art/caravan/council-mixed.webp) | Route keeper | 133 × 142 × 164 | 249,951 |
+| [`chaos.row wheelwright`](art/caravan/wheelwright-mixed.webp) | Wheelwright | 125 × 124 × 97 | 176,212 |
+| [`chaos.row sailmill`](art/caravan/sailmill-mixed.webp) | Miller | 125 × 124 × 156 | 234,908 |
+
+The structural figures cover the fixed, above-ground model. Edit the
+[cover and crown](../src/Chaos/Voxels/CaravanHouses.cs), [yards](../src/Chaos/Voxels/CaravanYards.cs)
+and [interior](../src/Chaos/Voxels/CaravanRoom.cs) on the 6.25 cm grid.
+The [motion](../src/Chaos/Voxels/CaravanMotion.cs) uses an instanced
+half-cell sail, short linked sections of silk and separate pivots for
+the brass tubes and their clappers. The mill completes a turn in 18
+seconds. Studio shows the sails and silk at a fixed instant.
+
+The first three views below show the camp, house wagon and mill. The
+last two are the entrance and the inside of the hall. Run `chaos.camp`
+again to leave the fixed views and walk.
+
+```text
+chaos.weather fine
+chaos.sun 66 37
+chaos.camp
+chaos.gun false
+chaos.view -1923.4 50.81 8.07 173 -6.35
+chaos.view -1906.55 56 4.7 -166 -2
+chaos.view -1934.3 73.48 6.71 -159 -1.5
+chaos.view -1916.29 68.09 3.71 -163 3.4
+chaos.view -1918.3 78.5 2.12 -146 -6
 chaos.home seeded
 chaos.sun 0 -1
 chaos.gun true

@@ -1491,6 +1491,34 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
     }
 
     [Fact]
+    public void Caravan_walk_reaches_the_hall_from_the_ruts_and_restores_the_clearing()
+    {
+        using var host = AtCottage();
+        host.Call(engine =>
+        {
+            using var game = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
+            game.Start();
+            Assert.Contains("entrance=council", game.VisitCaravan());
+            var country = game.Country;
+            var camp = country.Cottage;
+            Assert.True(camp.IsCamp);
+            Assert.True(camp.ExcludesTree(camp.WorldX + 24, camp.WorldZ - 30));
+            var door = game.Latch!;
+            var first = game.Player.Feet;
+            var forward = new FpsInputFrame { Movement = new(0, 1) };
+            for (int frame = 0; frame < 720 && game.Player.Feet.Z < door.Approach.Z; frame++)
+                game.Step(forward, 1f / 60);
+            var end = game.Player.Feet;
+            Assert.True(end.Z - first.Z > 28 && Vector3.Distance(end, door.Approach) < .5f,
+                $"Stopped at {end} from {first}, target {door.Approach}");
+            Assert.Contains("home=mapmaker", game.PreviewHome("seeded"));
+            Assert.False(country.Cottage.HasWideClearing);
+            Assert.False(country.Cottage.ExcludesTree(camp.WorldX + 24, camp.WorldZ - 30));
+            Assert.Empty(country.Cottage.SiteBounds);
+        });
+    }
+
+    [Fact]
     public void Painted_heights_walk_from_the_outer_steps_to_the_summit_door()
     {
         using var host = AtCottage();
@@ -1514,7 +1542,7 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
                 $"Stopped at {end} from {first}, target {door.Approach}");
             Assert.True(end.Y - first.Y > 6);
             Assert.Contains("home=mapmaker", game.PreviewHome("seeded"));
-            Assert.Empty(country.Cottage.FortBounds);
+            Assert.Empty(country.Cottage.SiteBounds);
         });
     }
 

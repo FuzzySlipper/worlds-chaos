@@ -424,6 +424,11 @@ static int StyleView(string dir, string[] rest, JsonSerializerOptions json)
         var plan = parts[0] == "home" ? rules.Plan(parts[1])
             : new CottagePlan(rules.Reference, rules.Homes[rules.Reference] with { Household = parts[1] },
                 rules.Households[parts[1]]);
+        // A round room uses its own lattice, rafters and crown. Show that
+        // volume for a caravan household if its tent is in the catalogue.
+        if (parts[0] == "household" && plan.Household.CaravanTrade)
+            plan = rules.Homes.Where(h => h.Value.Household == parts[1])
+                .Select(h => rules.Plan(h.Key)).FirstOrDefault(p => p.Caravan) ?? plan;
         var proof = ChaosCottage.Prove(plan);
         b = proof.Model;
         paint = proof.Paint;

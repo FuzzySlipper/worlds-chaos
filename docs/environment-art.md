@@ -104,9 +104,10 @@ travel well and where we still need a new design.
 | Court of Hours | A brass sky turning over a high turquoise dome, a slotted wind tower and a low dome sheltering a light | Let the glazed geometry tighten as you approach a deep portal. Repeat one motif in the book, instrument or chart on the desk. |
 | Still Current | A close run of ink-grey roofs, stepped white walls and a square tank on short legs | Let an amber contact in a standard casing tell you the shop has power. Show what the power does in the cup, shuttle or sealed letter. |
 | Painted Heights | A stair of inhabited terraces between low, pointed batteries. Signal arms move above a red roof crest. | Keep the lower wall quiet. Turn a band of stone mosaic around the corner and take its colours inside in cloth and clay. |
+| The Long Caravan | A red meeting hall over low round roofs, an open bow of timber, the slow turn of cloth sails | Show where a rope takes the strain. Broad wool covers shelter painted posts, rolled cloth and a stove small enough to carry. |
 
 Keep the sun broken, shadow cool and wear local to the material across
-all seven. A surveyor can carry the same river chart from a village to a
+all eight. A surveyor can carry the same river chart from a village to a
 port. Look for the change in window depth and the daylight on the desk.
 Keep the bright accents small enough that they reward walking up close.
 
@@ -346,6 +347,10 @@ signs when seen from the road. Leave the signs legible at an angle.
 
 ## Painted Heights
 
+Patch liked the way the faction studies, including these tiered streets,
+already suggest very different places on a contested map. Check each new
+town against its neighbours at road distance before doing the small work.
+
 Imagine an independent Maya city building in the nineteenth century.
 The first thing the builders give you is a view of the next landing.
 From below the gate, you can see the signal arms turn above the roofs.
@@ -391,6 +396,51 @@ Follow the [freight car](art/heights/incline.webp) up to the
 [semaphore](art/heights/semaphore.webp). Check the stair in
 [rain](art/heights/rain.webp), [watch both machines](art/heights/heights.mp4) or
 [walk through the gate](building-editor.md#climb-the-painted-heights).
+
+## The Long Caravan
+
+Take a town apart in your head. What goes on the cart, what rolls up
+and what stays in the ground when the last wheels pull out? Leave a
+pair of ruts between the loaded wagon and the traders’ shelter. Give the
+route keeper a map of the same river the surveyor drew in the cottage.
+
+[![Low sun across the loaded wagons and felt houses](art/caravan/dusk.webp)](art/caravan/dusk.webp)
+
+Look at the [craft of the Mongol ger](https://ich.unesco.org/en/RL/traditional-craftsmanship-of-the-mongol-ger-and-its-associated-customs-00872)
+for the mix of hand-painted wood, canvas, felt and rope. Follow the
+[rafters from the folding lattice to the crown](https://ichcourier.unesco-ichcap.org/board.es?act=view&bid=A102&list_no=434&mid=a10501000000).
+The [trading stops along the Silk Roads](https://www.unesco.org/en/silk-roads/about-silk-roads)
+suggest a place to change loads, rest, eat, mend a wheel and meet someone
+who knows the next stretch of road.
+
+The Long Caravan is a fantasy faction. Patch wants a rougher life with
+less heavy industry. Let a patched cover or a spare rim show the miles.
+Give the people of this town considerable skill in fitting, bending,
+splicing and dyeing. Reserve bright colour for a few bands on a roof,
+the lining of a stall and the wood that is carried indoors at dusk.
+
+| The road | The wagon | The court |
+| --- | --- | --- |
+| [![Ruts between two low rails lead to the red meeting hall](art/caravan/road.webp)](art/caravan/road.webp) | [![A whole felt room on the deck of a wagon](art/caravan/wagon.webp)](art/caravan/wagon.webp) | [![A shared cooking pot beside the silk merchant’s stall](art/caravan/kitchen.webp)](art/caravan/kitchen.webp) |
+
+The [wind harp](art/caravan/wind.webp) is an invented landmark. The same curve that holds
+the signal cloth at its tip braces the tall meeting hall. Repeat a small
+oddity at the door and inside. Two padded ledges share a bay, one almost
+at shoulder height, with a grip hanging beside it. Leave room for Patch
+to decide who would settle there. No species or body plan is fixed.
+
+| On Wind Road | Outside | Inside |
+| --- | --- | --- |
+| Silk yard. Dip the ridge between two high poles. Hang woven lengths behind the counter in the shade. | [![An indigo tent and two striped stalls](art/caravan/silkyard.webp)](art/caravan/silkyard.webp) | [![A stack of silks under the sloped cover](art/caravan/silkyard-room.webp)](art/caravan/silkyard-room.webp) |
+| Hall of the Winds. Keep the red roof, lantern ring and long split streamer above the eaves of the rest of the camp. | [![Bowed ribs and a deep porch](art/caravan/council.webp)](art/caravan/council.webp) | [![The route keeper’s chart and a stove across the rug](art/caravan/council-room.webp)](art/caravan/council-room.webp) |
+| Wheelwright’s ger. Give the two sides of the door different jobs. Stack rough ash on one side and display the fitted wheel on the other. | [![The low pale roof and completed wheel](art/caravan/wheelwright.webp)](art/caravan/wheelwright.webp) | [![Spares, tools and another wheel beside the sleeping ledges](art/caravan/wheelwright-room.webp)](art/caravan/wheelwright-room.webp) |
+| Sail mill. Make the cloth sag behind the spar. Leave grain and tied sacks where a cart can reach them. | [![Six sails on a timber mill above a saffron roof](art/caravan/sailmill.webp)](art/caravan/sailmill.webp) | [![A grain sample on the miller’s table](art/caravan/sailmill-room.webp)](art/caravan/sailmill-room.webp) |
+
+Compare the [approach](art/caravan/approach.webp), [camp from above](art/caravan/overhead.webp)
+and [court at walking height](art/caravan/court.webp).
+Check the [camp in rain](art/caravan/rain.webp), look up through the
+[roof ring](art/caravan/crown.webp) or watch the [brass tubes and sails
+move](art/caravan/caravan.mp4). See [the walk and model sizes](building-editor.md#visit-the-long-caravan).
 
 ## From the gate to the doorstep
 

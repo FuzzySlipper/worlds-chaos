@@ -1,6 +1,10 @@
 {
   "reference": "mapmaker",
   "households": {
+    "draper": { "trade": "silk merchant", "means": "comfortable", "textiles": "both" },
+    "guide": { "trade": "route keeper", "means": "prosperous", "textiles": "both" },
+    "wright": { "trade": "wheelwright", "means": "modest", "textiles": "rug" },
+    "miller": { "trade": "miller", "means": "comfortable", "textiles": "curtains" },
     "factor": { "trade": "cacao factor", "means": "comfortable", "textiles": "none" },
     "keeper": { "trade": "cistern keeper", "means": "modest", "textiles": "none" },
     "dyer": { "trade": "dyer", "means": "comfortable", "textiles": "rug" },
@@ -20,6 +24,10 @@
     "clerk": { "trade": "binder", "means": "comfortable", "textiles": "rug" }
   },
   "homes": {
+    "silkyard": { "name": "Silk yard", "urban": "silkyard", "eastBays": 1, "rearBays": 1, "turret": false, "dormer": false, "porch": false, "shutters": false, "flowerBox": false, "upkeep": "lived-in", "household": "draper" },
+    "council": { "name": "Hall of the Winds", "urban": "council", "eastBays": 1, "rearBays": 2, "turret": false, "dormer": false, "porch": false, "shutters": false, "flowerBox": false, "upkeep": "lived-in", "household": "guide" },
+    "wheelwright": { "name": "Wheelwright’s ger", "urban": "wheelwright", "eastBays": 0, "rearBays": 1, "turret": false, "dormer": false, "porch": false, "shutters": false, "flowerBox": false, "upkeep": "lived-in", "household": "wright" },
+    "sailmill": { "name": "Sail mill", "urban": "sailmill", "eastBays": 0, "rearBays": 1, "turret": false, "dormer": false, "porch": false, "shutters": false, "flowerBox": false, "upkeep": "lived-in", "household": "miller" },
     "cacao": { "name": "Cacao exchange", "urban": "cacao", "eastBays": 1, "rearBays": 1, "turret": false, "dormer": false, "porch": false, "shutters": false, "flowerBox": false, "upkeep": "kept", "household": "factor" },
     "raincourt": { "name": "Rain court", "urban": "raincourt", "eastBays": 1, "rearBays": 2, "turret": false, "dormer": false, "porch": false, "shutters": false, "flowerBox": false, "upkeep": "kept", "household": "keeper" },
     "dyeworks": { "name": "Dyers’ quarters", "urban": "dyeworks", "eastBays": 1, "rearBays": 2, "turret": false, "dormer": false, "porch": false, "shutters": false, "flowerBox": false, "upkeep": "kept", "household": "dyer" },
