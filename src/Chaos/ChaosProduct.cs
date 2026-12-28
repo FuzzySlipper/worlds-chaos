@@ -545,6 +545,18 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return $"{parsed} (seed {targetSeed}): {ChaosGroundDetailRecipes.Describe(parsed)}";
     }
 
+    [DebugCommand("chaos.rock", Description = "Trial: shape of bare rock (today, slabs, kinds), its colours (today, grey, calm) and relief (true, false).")]
+    public string SetRock(string shape, string colours, bool relief)
+    {
+        if (!Enum.TryParse(shape, true, out ChaosRockShape nextShape) || !Enum.TryParse(colours, true, out ChaosRockColours nextColours))
+            return "Shapes: today, slabs, kinds. Colours: today, grey, calm.";
+        ChaosRock.Next = nextShape;
+        ChaosVoxelPalette.NextRockColours = nextColours;
+        ChaosVoxelPalette.NextRockRelief = relief;
+        SetGroundDetail("clear");
+        return $"rock={nextShape} colours={nextColours} relief={relief}";
+    }
+
     [DebugCommand("chaos.sun", Description = "Overrides sun direction (azimuthDeg 0=N/90=E/180=S/270=W, elevationDeg; negative resets default).")]
     public string SetSun(float azimuthDegrees, float elevationDegrees)
     {

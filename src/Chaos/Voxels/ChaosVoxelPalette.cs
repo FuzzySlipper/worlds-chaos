@@ -26,7 +26,7 @@ internal static class ChaosTreeSlot
 /// Uses <c>shaders/cubes.wgsl</c> for per-cube tone, brick-like strata patches, landscape stretches,
 /// corner grime, and odd-cube accents with no external texture files required.
 /// </summary>
-internal sealed class ChaosVoxelPalette : IDisposable
+internal sealed partial class ChaosVoxelPalette : IDisposable
 {
     internal const float CornerShade = 0.42f;
     private static readonly Color White = new(1, 1, 1, 1);
@@ -816,8 +816,9 @@ internal sealed class ChaosVoxelPalette : IDisposable
         RenderResource? waterRipples = TryOpenDataTexture(engine, "textures/water/ripples.png");
 
         List<VoxelSceneMaterialBinding> bindings = new(Looks.Count);
-        foreach ((uint slot, Look look) in Looks)
+        foreach ((uint slot, Look standard) in Looks)
         {
+            Look look = RockLook(slot, standard);
             MaterialRequest request;
             if (slot == (uint)ChaosTerrainMaterial.Water && waterRipples is not null)
             {

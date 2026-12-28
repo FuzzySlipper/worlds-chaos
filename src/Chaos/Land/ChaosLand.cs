@@ -68,6 +68,7 @@ internal sealed class ChaosLand
     private static readonly Queue<(ulong Seed, ChaosGroundDetail Detail)> SeedCacheOrder = [];
 
     private readonly WalkedGround walked;
+    private readonly ChaosRock rock;
     private readonly Dictionary<string, ChaosSitePad> padsByName;
     private readonly Dictionary<RoadCrossing, int> bridgesByCrossing;
     private readonly ChaosSite[] sites;
@@ -96,6 +97,7 @@ internal sealed class ChaosLand
         CachedSeedData built = BuildSeedData(seed, fields, detail);
         Map = built.Map;
         walked = built.Walked;
+        rock = new(ChaosRock.Next, seed, walked);
         padsByName = built.PadsByName;
         bridgesByCrossing = built.BridgesByCrossing;
         sites = built.Sites;
@@ -119,6 +121,7 @@ internal sealed class ChaosLand
         Fields = cached.Fields;
         Map = cached.Map;
         walked = cached.Walked;
+        rock = new(ChaosRock.Next, seed, walked);
         padsByName = cached.PadsByName;
         bridgesByCrossing = cached.BridgesByCrossing;
         sites = cached.Sites;
@@ -727,7 +730,7 @@ internal sealed class ChaosLand
                 ref readonly WalkedSpot spot = ref spots[row + x];
                 if (z == 0 || z == size - 1 || x == 0 || x == size - 1)
                     haloMin = Math.Min(haloMin, spot.Height);
-                columns[row + x] = ColumnFromSpot(spot, wx, wz);
+                columns[row + x] = ColumnFromSpot(spot, wx, wz, fine: step < .2);
             }
         }
         // Sample the 4 corners one step outside the patch so cliff skirts never crack at chunk borders.
@@ -736,7 +739,7 @@ internal sealed class ChaosLand
         haloMin = Math.Min(haloMin, walked.HeightAt(farX, originZ - step));
         haloMin = Math.Min(haloMin, walked.HeightAt(originX - step, farZ));
         haloMin = Math.Min(haloMin, walked.HeightAt(farX, farZ));
-        minHaloY = haloMin;
+        minHaloY = haloMin - (ChaosRock.IsNear(spots.AsSpan(0, count)) ? rock.Reach : 0);
     }
 
     /// <summary>
@@ -749,7 +752,7 @@ internal sealed class ChaosLand
         return ColumnFromSpot(spot, x, z);
     }
 
-    private ChaosColumn ColumnFromSpot(in WalkedSpot spot, double wx, double wz)
+    private ChaosColumn ColumnFromSpot(in WalkedSpot spot, double wx, double wz, bool fine = true)
     {
         Ground g = spot.Land;
         double surface = spot.Height;
@@ -842,6 +845,13 @@ internal sealed class ChaosLand
         else
         {
             (top, subsurface, soilDepth) = BiomeStrata(biome, g.Rock, slope);
+        }
+
+        if (overrideTop is null && rock.TryShape(spot, wx, wz, slope, waterY, fine, out surface, out RockKind brokenKind))
+        {
+            rockKind = brokenKind;
+            top = subsurface = bedrock = BedrockFor(brokenKind);
+            soilDepth = 0;
         }
 
         return new ChaosColumn(
