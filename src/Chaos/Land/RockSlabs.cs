@@ -11,7 +11,11 @@ internal sealed record SlabSettings
 
     /// <summary>The share of rock that stayed massive, and the greatest side of a block there.</summary>
     internal double Massive { get; init; } = .4;
-    internal int MassiveMost { get; init; } = 40;
+    internal int MassiveMost { get; init; } = 36;
+
+    /// <summary>The share of the massive rock that has hardly any joints, and the greatest side of a block there.</summary>
+    internal double Solid { get; init; } = .4;
+    internal int SolidMost { get; init; } = 72;
 
     /// <summary>How often a block that is small enough is left whole rather than cut again.</summary>
     internal double Whole { get; init; } = .35;
@@ -26,8 +30,8 @@ internal sealed record SlabSettings
     internal double SteepFrom { get; init; } = .5;
 
     /// <summary>On steep rock, benches with cliffs between them: how high from one bench to the next, and how much of it is so (0 to 1).</summary>
-    internal double Bench { get; init; } = 38;
-    internal double BenchShare { get; init; } = .8;
+    internal double Bench { get; init; } = 44;
+    internal double BenchShare { get; init; } = .92;
 
     /// <summary>The share of blocks that lost layers off their top, how thick a layer is and how many go at the most.</summary>
     internal double Lost { get; init; } = .4;
@@ -80,7 +84,7 @@ internal static class RockSlabs
             bool across = width >= 2 * rock.Least, along = depth >= 2 * rock.Least;
             if (!across && !along) break;
             // Rock is broken up in places and solid in others: that is settled for some metres at a time.
-            if (most == 0 && width <= 72 && depth <= 72) most = Share(id, 24) < rock.Massive ? rock.MassiveMost : rock.Most;
+            if (most == 0 && width <= 72 && depth <= 72) most = Share(id, 24) >= rock.Massive ? rock.Most : Share(id, 25) < rock.Solid ? rock.SolidMost : rock.MassiveMost;
             bool small = width <= most && depth <= most;
             if (small && Share(id, 1) < rock.Whole) break;
             // The longer side is cut more often, so that few blocks are splinters.
@@ -152,11 +156,11 @@ internal static class RockSlabs
         double share = rock.BenchShare * LandNoise.Ease(rock.SteepFrom - .15, rock.SteepFrom + .2, slope);
         if (share <= 0) return ground;
         // The benches rise and fall along the face and run out into each other.
-        double phase = ground / rock.Bench + .8 * LandNoise.Fbm(seed ^ 0xBE7CUL, x / 260, z / 260, octaves: 2, persistence: .5);
+        double phase = ground / rock.Bench + .7 * LandNoise.Fbm(seed ^ 0xBE7CUL, x / 420, z / 420, octaves: 2, persistence: .5);
         double into = phase - Math.Floor(phase);
-        const double bench = .62, rise = .22;
+        const double bench = .66, rise = .10;
         double stair = into < bench ? into / bench * rise : rise + (1 - rise) * LandNoise.Smooth((into - bench) / (1 - bench));
-        return ground + share * rock.Bench * (stair - into + .19);
+        return ground + share * rock.Bench * (stair - into + .27);
     }
 
     private static int Aside(ulong seed, int along, int lane, int straight)

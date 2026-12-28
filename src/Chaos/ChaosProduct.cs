@@ -1,4 +1,5 @@
 using System.Numerics;
+using Chaos.Buildings;
 using Chaos.Field;
 using Chaos.Land;
 using Chaos.Player;
@@ -47,8 +48,6 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private PlayerBody player = null!;
     private bool flying;
     private bool hideViewmodel;
-    private Vector3? sunOverride;
-    private ChaosGroundDetail groundDetail = ChaosGroundDetail.Base;
     private Vector3 flyEyes;
     private double played;
     private int defaultLoadsIn = 1;
@@ -472,7 +471,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return $"probes={country.ProbesEnabled}";
     }
 
-    [DebugCommand("chaos.grass", Description = "Switches grass mode: none, voxels (real 12.5 cm cubes), cube-flora (6.25 cm fake cube scatter), or dagger-flora (perturbed voxel blades + dagger tufts).")]
+    [DebugCommand("chaos.grass", Description = "Switches grass mode: none, voxels, cube-flora, dagger-flora or painted.")]
     public string SetGrass(string name)
     {
         ChaosGrassMode? parsed = name.ToLowerInvariant() switch
@@ -481,80 +480,45 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             "voxels" or "voxel" or "cubes" => ChaosGrassMode.Voxels,
             "cube-flora" or "cubeflora" or "fake-cubes" => ChaosGrassMode.CubeFlora,
             "dagger-flora" or "daggerflora" or "dagger" => ChaosGrassMode.DaggerFlora,
+            "painted" => ChaosGrassMode.Painted,
             _ => null,
         };
-        if (parsed is null) return $"Unknown grass mode '{name}'. Use: none, voxels, cube-flora, dagger-flora.";
+        if (parsed is null) return $"Unknown grass mode '{name}'. Use: none, voxels, cube-flora, dagger-flora, painted.";
         country!.SetGrassMode(parsed.Value, flying ? flyEyes : player.Feet);
         notice = $"Grass mode: {parsed.Value}";
         PublishUi();
         return Inspect();
     }
 
-    [DebugCommand("chaos.trees", Description = "Switches tree mode: cubes (full tiny-cube trees) or hybrid (cube trunks & branches + VGA pixel-art sprite leaves).")]
+    [DebugCommand("chaos.trees", Description = "Switches tree mode: cubes, hybrid or painted.")]
     public string SetTrees(string name)
     {
         ChaosTreeMode? parsed = name.ToLowerInvariant() switch
         {
             "cubes" or "cube" or "voxels" => ChaosTreeMode.Cubes,
             "hybrid" or "sprites" or "hybrid-sprites" => ChaosTreeMode.HybridSprites,
+            "painted" => ChaosTreeMode.Painted,
             _ => null,
         };
-        if (parsed is null) return $"Unknown tree mode '{name}'. Use: cubes or hybrid.";
+        if (parsed is null) return $"Unknown tree mode '{name}'. Use: cubes, hybrid or painted.";
         country!.SetTreeMode(parsed.Value);
         notice = $"Tree mode: {parsed.Value} (cube mesh {country.TreeCubeMeshMs:0} ms, hybrid mesh {country.TreeHybridMeshMs:0} ms, avg {country.TreeHybridAvgTris} tris)";
         PublishUi();
         return Inspect();
     }
 
-    [DebugCommand("chaos.grounddetail", Description = "Switches ground relief detail trial preset: base, clear, or strong (optional seed).")]
-    public string SetGroundDetail(string preset, ulong seed = 0)
+    [DebugCommand("chaos.rock", Description = "Trial (rusty-worlds #13021): bare rock as today, in slabs, or in slabs with broken places made of cubes, pieces, relief, both (cubes and pieces) or cubesrelief.")]
+    public string SetRock(string way)
     {
-        if (!ChaosGroundDetailRecipes.TryParse(preset, out ChaosGroundDetail parsed))
-            return $"Unknown ground detail preset '{preset}'. Use: base, clear, or strong.";
-
-        ulong targetSeed = seed != 0 ? seed : world!.Land.Seed;
-        bool sameSeed = targetSeed == world!.Land.Seed;
-        (double wx, double wy, double wz) = country!.WorldFromLocal(flying ? flyEyes : player.Eyes);
-        float yaw = player.YawDegrees;
-        float pitch = player.PitchDegrees;
-        bool wasFlying = flying;
-        double priorGroundY = world.Land.HeightAt(wx, wz);
-        float heightAboveGround = MathF.Max(1.65f, (float)(wy - priorGroundY));
-
-        groundDetail = parsed;
+        if (!Enum.TryParse(way, true, out ChaosRockWay next)) return $"Ways: {string.Join(", ", Enum.GetNames<ChaosRockWay>())}.";
+        ChaosRock.Next = next;
+        (double x, double y, double z) = country!.WorldFromLocal(flying ? flyEyes : player.Eyes);
+        float yaw = player.YawDegrees, pitch = player.PitchDegrees, above = MathF.Max(1.65f, (float)(y - world!.Land.HeightAt(x, z)));
+        ulong seed = world.Land.Seed;
         DisposeAll();
-        EnterWorld(targetSeed, countryIncludeTrees, loadsIn: defaultLoadsIn, pace: defaultPace, bramSchedule: defaultBramSchedule, grainTuning: defaultGrainTuning, detail: parsed);
-        if (sunOverride is Vector3 sunDir)
-            country!.Atmosphere.SetSunDirectionOverride(sunDir);
-
-        if (sameSeed)
-        {
-            Vector3 feet = country!.JumpToWorld(wx, wz, ShiftLocalViewer);
-            flying = wasFlying || heightAboveGround > 2.0f;
-            player.Place(feet, yaw, onFloor: !flying);
-            if (MathF.Abs(pitch) > 0.01f) player.LookBy(0, pitch);
-            flyEyes = new Vector3(feet.X, feet.Y + heightAboveGround, feet.Z);
-            world!.SyncCubeGroundAfterJump(country, flying ? flyEyes : feet, player.Looks.YawRadians);
-            if (flying) player.PublishAt(flyEyes, 0);
-            else player.Publish(0);
-        }
-
-        notice = $"Ground detail: {parsed} (seed {targetSeed})";
-        hudDirty = true;
-        PublishUi();
-        return $"{parsed} (seed {targetSeed}): {ChaosGroundDetailRecipes.Describe(parsed)}";
-    }
-
-    [DebugCommand("chaos.rock", Description = "Trial: shape of bare rock (today, slabs, kinds), its colours (today, grey, calm) and relief (true, false).")]
-    public string SetRock(string shape, string colours, bool relief)
-    {
-        if (!Enum.TryParse(shape, true, out ChaosRockShape nextShape) || !Enum.TryParse(colours, true, out ChaosRockColours nextColours))
-            return "Shapes: today, slabs, kinds. Colours: today, grey, calm.";
-        ChaosRock.Next = nextShape;
-        ChaosVoxelPalette.NextRockColours = nextColours;
-        ChaosVoxelPalette.NextRockRelief = relief;
-        SetGroundDetail("clear");
-        return $"rock={nextShape} colours={nextColours} relief={relief}";
+        EnterWorld(seed, countryIncludeTrees, loadsIn: defaultLoadsIn, pace: defaultPace, bramSchedule: defaultBramSchedule, grainTuning: defaultGrainTuning);
+        SetView(x, z, above, yaw, pitch);
+        return $"rock={next}";
     }
 
     [DebugCommand("chaos.sun", Description = "Overrides sun direction (azimuthDeg 0=N/90=E/180=S/270=W, elevationDeg; negative resets default).")]
@@ -562,7 +526,6 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     {
         if (elevationDegrees < 0f)
         {
-            sunOverride = null;
             country!.Atmosphere.SetSunDirectionOverride(null);
             return "Sun reset to default.";
         }
@@ -570,7 +533,6 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         float el = Math.Clamp(elevationDegrees, 2f, 88f) * MathF.PI / 180f;
         float cosEl = MathF.Cos(el);
         Vector3 dir = Vector3.Normalize(new Vector3(MathF.Sin(az) * cosEl, MathF.Sin(el), -MathF.Cos(az) * cosEl));
-        sunOverride = dir;
         country!.Atmosphere.SetSunDirectionOverride(dir);
         return FormattableString.Invariant($"Sun set to az={azimuthDegrees:0.#} deg, el={elevationDegrees:0.#} deg ({dir.X:0.00},{dir.Y:0.00},{dir.Z:0.00})");
     }
@@ -660,6 +622,19 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             }
         }
         return $"Unknown site '{siteName}'. Sites: {string.Join(", ", country.Land.Sites.Select(s => s.Name))}, Range, Coast, Cottage, Party, Latch, Reload, Carbine, Sword, Pickaxe, Flint-pistol, Flint-rifle, Fists, Spell, Hands.";
+    }
+
+    [DebugCommand("chaos.home", Description = "Try a furnished cottage at the clearing. Use list, seeded or a home id.")]
+    public string PreviewHome(string id)
+    {
+        var rules = CottageRules.Load(ChaosBuildingLibrary.Default.RootDirectory);
+        if (id != "seeded" && !rules.Homes.ContainsKey(id))
+            return $"Homes: {string.Join(", ", rules.Homes.Keys)} or seeded";
+        CottagePlan plan = id == "seeded" ? rules.Pick(country!.Land.Seed) : rules.Plan(id);
+        LeaveParty();
+        country!.PreviewCottage(plan);
+        GoTo("cottage");
+        return $"home={plan.Id} trade={plan.Household.Trade} {InspectCottage()}";
     }
 
     [DebugCommand("chaos.cottage", Description = "Reports the wilderness cottage world position, chunk count, voxels, and half-cube relief materials.")]
@@ -802,7 +777,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     }
 
     [DebugCommand("chaos.building", Description = "Places an authored building on the showcase plot east of Redgate: chaos.building <id> [palette] [variant].")]
-    public string PlaceBuilding(string id = "townhouse_125", string palette = "", string variant = "")
+    public string PlaceBuilding(string id = "townhouse_0625", string palette = "", string variant = "")
     {
         ChaosShowcasePlacement result = country!.BuildingShowcase.PlaceSingle(
             id.Trim(),
@@ -828,7 +803,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     }
 
     [DebugCommand("chaos.street", Description = "Places a street of 5 house variants across 2 palettes: chaos.street [125|0625] [paletteA] [paletteB] [count].")]
-    public string PlaceBuildingStreet(string scale = "125", string paletteA = "poor_quarter", string paletteB = "rich_quarter", int count = 10)
+    public string PlaceBuildingStreet(string scale = "0625", string paletteA = "poor_quarter", string paletteB = "rich_quarter", int count = 10)
     {
         bool useFine = scale.Trim() is "0625" or "6.25" or "fine";
         ChaosShowcasePlacement result = country!.BuildingShowcase.PlaceStreet(
@@ -946,20 +921,14 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         double pace = ChaosWorld.ClockPace,
         GateTimes gateTimes = default,
         BramSchedule bramSchedule = default,
-        ChaosGrainTuning? grainTuning = null,
-        ChaosGroundDetail? detail = null)
+        ChaosGrainTuning? grainTuning = null)
     {
         DisposeWorldView();
         flying = false;
         hudDirty = true;
         lastHud = default;
 
-        ChaosGroundDetail effectiveDetail = detail ?? groundDetail;
-        ChaosLand? customLand = savedWorld is null && effectiveDetail != ChaosGroundDetail.Base
-            ? ChaosLand.Generate(seed, effectiveDetail)
-            : null;
-
-        world = new ChaosWorld(engine, tuning, savedWorld, loadsIn, pace, gateTimes, bramSchedule, grainTuning, land: customLand, seed: seed)
+        world = new ChaosWorld(engine, tuning, savedWorld, loadsIn, pace, gateTimes, bramSchedule, grainTuning, seed: seed)
         {
             OnAutosaveReason = reason => saves.Autosave.Ask(reason),
             OnBeforeTimePass = reason => saves.Before(reason),
@@ -1104,17 +1073,11 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 ChaosGrassMode.None => ChaosGrassMode.Voxels,
                 ChaosGrassMode.Voxels => ChaosGrassMode.CubeFlora,
                 ChaosGrassMode.CubeFlora => ChaosGrassMode.DaggerFlora,
+                ChaosGrassMode.DaggerFlora => ChaosGrassMode.Painted,
                 _ => ChaosGrassMode.None,
             };
             country.SetGrassMode(next, flying ? flyEyes : player.Feet);
             notice = $"Grass mode: {next}";
-            hudDirty = true;
-        }
-        if (keys.Pressed(KeyboardControl.KeyT))
-        {
-            ChaosTreeMode next = country!.TreeMode == ChaosTreeMode.Cubes ? ChaosTreeMode.HybridSprites : ChaosTreeMode.Cubes;
-            country.SetTreeMode(next);
-            notice = $"Tree mode: {next}";
             hudDirty = true;
         }
         if (keys.Pressed(KeyboardControl.KeyV))
@@ -1170,6 +1133,26 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (keys.Pressed(KeyboardControl.KeyY)) VisitStudy(shift ? FieldStudy.FlintRifle : FieldStudy.Carbine);
         if (keys.Pressed(KeyboardControl.KeyK) && (shift || party?.SelectedFirearm != true))
             VisitStudy(shift ? FieldStudy.FlintPistol : FieldStudy.Reload);
+        if (keys.Pressed(KeyboardControl.KeyT))
+        {
+            if (shift)
+            {
+                bool paint = country!.TreeMode != ChaosTreeMode.Painted || country.GrassMode != ChaosGrassMode.Painted;
+                country.SetGrassMode(paint ? ChaosGrassMode.Painted : ChaosGrassMode.DaggerFlora, flying ? flyEyes : player.Feet);
+                country.SetTreeMode(paint ? ChaosTreeMode.Painted : ChaosTreeMode.HybridSprites);
+            }
+            else
+            {
+                country!.SetTreeMode(country.TreeMode switch
+                {
+                    ChaosTreeMode.Cubes => ChaosTreeMode.HybridSprites,
+                    ChaosTreeMode.HybridSprites => ChaosTreeMode.Painted,
+                    _ => ChaosTreeMode.Cubes,
+                });
+            }
+            notice = $"Trees: {country.TreeMode} · grass: {country.GrassMode}";
+            hudDirty = true;
+        }
         if (party is not null && (keys.Pressed(KeyboardControl.KeyH) || keys.Pressed(KeyboardControl.KeyX) || keys.Pressed(KeyboardControl.KeyZ)))
             hudDirty = true;
 
@@ -1199,8 +1182,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         else
         {
             world.Look(player.Gaze);
-            ReadOnlySpan<AppearanceFact> armFacts = countryArms is not null && !hideViewmodel
-                ? countryArms.BuildFacts(world.Armory, keys, player, flying ? flyEyes : player.Eyes, sampleTime, (float)facts.HostElapsedSeconds, flying)
+            ReadOnlySpan<AppearanceFact> armFacts = !hideViewmodel && countryArms is not null
+                ? countryArms.BuildFacts(world.Armory, keys, player, flying ? flyEyes : player.Eyes, sampleTime, (float)facts.HostElapsedSeconds, flying, world.PlayerGuardHeight)
                 : [];
             world.Publish(world.IsOnValley ? country.Cottage.ClosedDoorFact(country.OriginX, country.OriginZ) : null, armFacts);
         }
@@ -1240,6 +1223,13 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             countryArms?.Step(seconds, world.Armory);
         }
         world.StepCubeGround(seconds, player.Feet, player.Looks.YawRadians, flying: false);
+        Vector3 push = world.ConsumePlayerPush();
+        if (push.LengthSquared() > 1e-8f)
+        {
+            Vector3 pushed = world.MoveActorStoppingAtWalls(world.Player, player.Feet, push);
+            if (Vector3.DistanceSquared(pushed, player.Feet) > 1e-8f)
+                player.Place(pushed, player.YawDegrees, onFloor: true, crouched: player.Crouched);
+        }
         countryArms?.SyncFromArmory(world.Armory);
     }
 
@@ -1273,6 +1263,10 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             }
             hudDirty = true;
         }
+
+        bool guardHeld = (keys.Held(PointerButton.Secondary) || keys.Held(KeyboardControl.KeyQ))
+            && world!.Armory.Selected is "sword" or "fists";
+        world!.SetPlayerGuard(guardHeld);
 
         bool primary = keys.Pressed(PointerButton.Primary) || keys.Pressed(KeyboardControl.KeyU);
         bool melee = keys.Pressed(PointerButton.Middle) || keys.Pressed(KeyboardControl.Enter);

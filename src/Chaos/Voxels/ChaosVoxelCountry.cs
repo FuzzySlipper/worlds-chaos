@@ -106,7 +106,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
     private readonly ChaosGrassSystem grass;
     private readonly ChaosWeather weather;
     private readonly ChaosAtmosphere atmosphere;
-    private readonly ChaosCottage cottage;
+    private ChaosCottage cottage;
     private readonly ChaosBuildingShowcase buildingShowcase;
     private readonly ChaosSite coastSite;
     private readonly float coastYawDegrees;
@@ -119,7 +119,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
 
     private ChaosCubeTrees? trees;
     private ChaosGrassMode grassMode = ChaosGrassMode.None;
-    private ChaosTreeMode treeMode = ChaosTreeMode.HybridSprites;
+    private ChaosTreeMode treeMode = ChaosTreeMode.Painted;
     private long originX;
     private long originZ;
     private int originRebases;
@@ -186,7 +186,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         }
         else
         {
-            SetGrassMode(ChaosGrassMode.DaggerFlora, startLocal);
+            SetGrassMode(ChaosGrassMode.Painted, startLocal);
         }
         atmosphere.SyncWeather(weather, startLocal, originX, originZ, clock.Now, clock.Pace, 0, forceRefresh: true);
         InitialFillMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
@@ -226,6 +226,15 @@ internal sealed class ChaosVoxelCountry : IDisposable
     internal ChaosSite CoastSite => coastSite;
     internal float CoastYawDegrees => coastYawDegrees;
     internal ChaosCottage Cottage => cottage;
+
+    internal void PreviewCottage(Buildings.CottagePlan plan)
+    {
+        engine.Graphics.PublishSnapshot([]);
+        cottage.Dispose();
+        cottage = new ChaosCottage(engine, land, originX, originZ, plan);
+        cottage.ShowClosedDoor(originX, originZ);
+        RefreshGrassExclusions(originX, originZ);
+    }
     internal ChaosSite CottageSite => cottage.Site;
     internal float CottageYawDegrees => cottage.ApproachYawDegrees;
     internal SpatialSession CollisionSession => near.Session;
@@ -273,12 +282,22 @@ internal sealed class ChaosVoxelCountry : IDisposable
         atmosphere.SyncWeather(weather, localViewer, originX, originZ, clock.Now, clock.Pace, 0, forceRefresh: true);
     }
 
-    /// <summary>Switches between None, real small-cube Voxels, CubeFlora scatter, and DaggerFlora scatter live.</summary>
+    /// <summary>Switches between bare terrain, voxel grass and the scatter treatments live.</summary>
     internal void SetGrassMode(ChaosGrassMode next, Vector3 localViewer)
     {
         if (disposed || grassMode == next) return;
         bool wasVoxels = grassMode == ChaosGrassMode.Voxels;
         bool wantVoxels = next == ChaosGrassMode.Voxels;
+        bool paint = next == ChaosGrassMode.Painted;
+        if ((grassMode == ChaosGrassMode.Painted) != paint)
+        {
+            var bindings = paint ? palette.PaintedBindings : palette.Bindings;
+            void Bind(ChaosVoxelRing ring) => engine.VoxelScenePresentation.UpdateSceneDirectional(
+                new(ring.Presentation, bindings, ReadOnlyMemory<VoxelSceneFaceMaterialBinding>.Empty));
+            Bind(near);
+            Bind(mid);
+            Bind(far);
+        }
         grassMode = next;
 
         grass.ApplyMode(next);
@@ -303,7 +322,8 @@ internal sealed class ChaosVoxelCountry : IDisposable
     internal void AttachCamera(Camera? camera, double viewerX, double viewerZ)
     {
         if (!includeTrees || trees is not null || disposed) return;
-        trees = new ChaosCubeTrees(engine, near.Session, land, palette, camera, viewerX, viewerZ, treeMode, cottage.ExcludesTree);
+        trees = new ChaosCubeTrees(engine, near.Session, land, palette, camera, viewerX, viewerZ, treeMode,
+            (x, z) => cottage.ExcludesTree(x, z));
     }
 
     internal void AttachCamera(Camera? camera) => AttachCamera(camera, land.Redgate.X, land.Redgate.Z);
@@ -348,6 +368,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         long tW = Stopwatch.GetTimestamp();
 
         if (includeTrees && trees is null) AttachCamera(null, worldX, worldZ);
+        cottage.PlaceDetails();
         trees?.Step();
         atmosphere.SyncWeather(weather, shiftedViewer, originX, originZ, clock.Now, clock.Pace, playSeconds, forceRefresh: rebased, underRoofNow: underRoof);
         long tEnd = Stopwatch.GetTimestamp();
@@ -667,13 +688,18 @@ internal sealed class ChaosVoxelCountry : IDisposable
         far.RebaseOrigin(targetX, targetZ, refresh: false);
         cottage.RebaseOrigin(targetX, targetZ, refresh: false);
         buildingShowcase.RebaseOrigin(targetX, targetZ, refresh: false);
-        VoxelSceneScatterExclusion[] exclusions = cottage.LocalScatterExclusions(targetX, targetZ);
-        engine.VoxelScenePresentation.SetScatterExclusions(new VoxelSceneScatterExclusionRequest(near.Presentation, exclusions));
-        engine.VoxelScenePresentation.SetScatterExclusions(new VoxelSceneScatterExclusionRequest(mid.Presentation, exclusions));
+        RefreshGrassExclusions(targetX, targetZ);
         engine.VoxelScenePresentation.RefreshScene(near.Presentation);
         originX = targetX;
         originZ = targetZ;
         if (countAsRebase) originRebases++;
+    }
+
+    private void RefreshGrassExclusions(long x, long z)
+    {
+        var exclusions = cottage.LocalScatterExclusions(x, z);
+        engine.VoxelScenePresentation.SetScatterExclusions(new(near.Presentation, exclusions));
+        engine.VoxelScenePresentation.SetScatterExclusions(new(mid.Presentation, exclusions));
     }
 
     private void FillAll(double worldX, double worldZ)

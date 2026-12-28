@@ -26,7 +26,7 @@ internal static class ChaosTreeSlot
 /// Uses <c>shaders/cubes.wgsl</c> for per-cube tone, brick-like strata patches, landscape stretches,
 /// corner grime, and odd-cube accents with no external texture files required.
 /// </summary>
-internal sealed partial class ChaosVoxelPalette : IDisposable
+internal sealed class ChaosVoxelPalette : IDisposable
 {
     internal const float CornerShade = 0.42f;
     private static readonly Color White = new(1, 1, 1, 1);
@@ -321,25 +321,24 @@ internal sealed partial class ChaosVoxelPalette : IDisposable
             Odd = (0x806D56, 0.05f, 0.5f),
             Strength = 0.85f,
         },
-        [(uint)ChaosTerrainMaterial.Clay] = new(0x8C5D3E)
+        [(uint)ChaosTerrainMaterial.Clay] = new(0x7D6249)
         {
-            Roughness = 0.92f,
-            Tones = (0.20f, 0.16f, 0.22f),
+            Roughness = 0.93f,
+            Tones = (0.18f, 0.14f, 0.22f),
             Patch = new(4, 2),
-            Stretch = 36,
-            Lean = (0xA88E80, 0xE6C2A0),
-            Grime = (0x321D11, 0.60f),
+            Stretch = 48,
+            Lean = (0xA89584, 0xDFCCB8),
+            Grime = (0x2E2016, 0.58f),
             Strength = 1.0f,
         },
-        [(uint)ChaosTerrainMaterial.Gravel] = new(0x7D7970)
+        [(uint)ChaosTerrainMaterial.Gravel] = new(0x7C7971)
         {
             Roughness = 0.95f,
-            Tones = (0.28f, 0.14f, 0.20f),
-            Patch = new(2, 1),
-            Stretch = 34,
-            Lean = (0x9A9EA6, 0xDED8CC),
-            Grime = (0x292622, 0.60f),
-            Odd = (0xA49C8C, 0.12f, 0.3f),
+            Tones = (0.18f, 0.12f, 0.20f),
+            Patch = new(3, 1),
+            Stretch = 60,
+            Lean = (0xB0AEA6, 0xE2DFD6),
+            Grime = (0x2B2926, 0.56f),
             Strength = 1.0f,
         },
         [(uint)ChaosTerrainMaterial.RoadDirt] = new(0x8A6C48)
@@ -364,47 +363,44 @@ internal sealed partial class ChaosVoxelPalette : IDisposable
             Odd = (0x6C7A4A, 0.04f, 0.9f),
             Strength = 1.8f,
         },
-        [(uint)ChaosTerrainMaterial.Shale] = new(0x555A62)
+        [(uint)ChaosTerrainMaterial.Shale] = new(0x5E605E)
         {
             Roughness = 0.92f,
-            Tones = (0.18f, 0.16f, 0.22f),
+            Tones = (0.14f, 0.14f, 0.22f),
             Patch = new(6, 1),
-            Stretch = 44,
-            Lean = (0x8A94A8, 0xCDD2DA),
-            Grime = (0x1B1D22, 0.68f),
+            Stretch = 64,
+            Lean = (0xA8ACA8, 0xDCE0DC),
+            Grime = (0x242624, 0.60f),
             Strength = 1.8f,
         },
-        [(uint)ChaosTerrainMaterial.Sandstone] = new(0xAC7B54)
+        [(uint)ChaosTerrainMaterial.Sandstone] = new(0x8B7E6C)
         {
             Roughness = 0.94f,
-            Tones = (0.18f, 0.16f, 0.24f),
+            Tones = (0.14f, 0.14f, 0.22f),
             Patch = new(6, 1),
-            Stretch = 48,
-            Lean = (0xC09A84, 0xF6D8B4),
-            Grime = (0x3D2618, 0.62f),
-            Odd = (0xC4986C, 0.05f, 0.8f),
+            Stretch = 72,
+            Lean = (0xB4A99A, 0xE6DDD0),
+            Grime = (0x362F26, 0.56f),
             Strength = 2.0f,
         },
-        [(uint)ChaosTerrainMaterial.Limestone] = new(0xA4A092)
+        [(uint)ChaosTerrainMaterial.Limestone] = new(0x9E9A8E)
         {
             Roughness = 0.93f,
-            Tones = (0.16f, 0.14f, 0.22f),
+            Tones = (0.13f, 0.13f, 0.20f),
             Patch = new(5, 2),
-            Stretch = 52,
-            Lean = (0xB8BEC8, 0xF4EEDB),
-            Grime = (0x34322B, 0.62f),
-            Odd = (0xC2BCAA, 0.04f, 0.7f),
+            Stretch = 72,
+            Lean = (0xBCB8AE, 0xECE8DE),
+            Grime = (0x3A3832, 0.56f),
             Strength = 2.2f,
         },
-        [(uint)ChaosTerrainMaterial.Granite] = new(0x73747A)
+        [(uint)ChaosTerrainMaterial.Granite] = new(0x767572)
         {
             Roughness = 0.94f,
-            Tones = (0.22f, 0.14f, 0.22f),
+            Tones = (0.15f, 0.13f, 0.22f),
             Patch = new(3, 2),
-            Stretch = 48,
-            Lean = (0x9AA2B4, 0xE2E0DC),
-            Grime = (0x202226, 0.66f),
-            Odd = (0xB68A42, 0.015f, 0.9f),
+            Stretch = 68,
+            Lean = (0xAEADA8, 0xE0DFDA),
+            Grime = (0x282826, 0.58f),
             Strength = 2.8f,
         },
         [ChaosTreeSlot.OakBark] = new(0x4E3624)
@@ -808,17 +804,20 @@ internal sealed partial class ChaosVoxelPalette : IDisposable
 
     private readonly List<IDisposable> owned = [];
     private readonly Dictionary<uint, MaterialRequest> requests = [];
+    private readonly RenderResource? bark;
 
     internal ChaosVoxelPalette(IEngineContext engine)
     {
-        RenderResource? shader = TryOpenCubeShader(engine);
+        RenderResource? shader = TryOpenShader(engine, "shaders/cubes.wgsl");
+        RenderResource? meadow = TryOpenShader(engine, "shaders/meadow.wgsl");
+        bark = TryOpenShader(engine, "shaders/bark.wgsl");
         RenderResource? waterFoam = TryOpenDataTexture(engine, "textures/water/foam.png");
         RenderResource? waterRipples = TryOpenDataTexture(engine, "textures/water/ripples.png");
 
         List<VoxelSceneMaterialBinding> bindings = new(Looks.Count);
-        foreach ((uint slot, Look standard) in Looks)
+        List<VoxelSceneMaterialBinding> painted = new(Looks.Count);
+        foreach ((uint slot, Look look) in Looks)
         {
-            Look look = RockLook(slot, standard);
             MaterialRequest request;
             if (slot == (uint)ChaosTerrainMaterial.Water && waterRipples is not null)
             {
@@ -873,12 +872,33 @@ internal sealed partial class ChaosVoxelPalette : IDisposable
             if (look.Relief is ReliefSpec relief)
                 engine.Graphics.SetCubeRelief(new CubeReliefRequest(material, relief.Picture, relief.Border, relief.Wear));
             bindings.Add(new VoxelSceneMaterialBinding(slot, material));
+
+            // Both palettes use the same voxel and collision slots. Swap only
+            // the three living surfaces, leaving all edits and tracks intact.
+            uint? turf = (ChaosTerrainMaterial)slot switch
+            {
+                ChaosTerrainMaterial.Meadow => 0x627C3B,
+                ChaosTerrainMaterial.ForestFloor => 0x405C36,
+                ChaosTerrainMaterial.Grass => 0x4B6935,
+                _ => null,
+            };
+            if (turf is uint colour && meadow is not null)
+            {
+                material = Keep(engine.Graphics.CreateMaterial(new MaterialRequest(
+                    Opaque(colour), default, .96f, White, Vector3.Zero, 0, false)
+                {
+                    Shader = new MaterialShader(meadow, Vector4.Zero),
+                }));
+            }
+            painted.Add(new VoxelSceneMaterialBinding(slot, material));
         }
         Bindings = [.. bindings];
+        PaintedBindings = [.. painted];
         HasCubeShader = shader is not null;
     }
 
     internal VoxelSceneMaterialBinding[] Bindings { get; }
+    internal VoxelSceneMaterialBinding[] PaintedBindings { get; }
     internal bool HasCubeShader { get; }
 
     internal static void ConfigureSession(IEngineContext engine, SpatialSession session, bool collides)
@@ -917,9 +937,18 @@ internal sealed partial class ChaosVoxelPalette : IDisposable
         return bindings;
     }
 
-    internal Material CreateSwayingWoodMaterial(IEngineContext engine, uint slot, List<IDisposable> keeper)
+    internal Material CreateSwayingWoodMaterial(IEngineContext engine, uint slot, List<IDisposable> keeper, bool painted = false)
     {
-        Material material = engine.Graphics.CreateMaterial(requests[slot] with
+        MaterialRequest wood = requests[slot];
+        if (painted && bark is not null)
+        {
+            uint colour = slot == ChaosTreeSlot.OakBark ? 0x514740u : 0x513A30u;
+            wood = new MaterialRequest(Opaque(colour), default, .95f, White, Vector3.Zero, 0, false)
+            {
+                Shader = new MaterialShader(bark, new Vector4(slot, 0, 0, 0)),
+            };
+        }
+        Material material = engine.Graphics.CreateMaterial(wood with
         {
             WindBend = 0.011f,
             WindFlutter = 0f,
@@ -938,11 +967,11 @@ internal sealed partial class ChaosVoxelPalette : IDisposable
         for (int i = owned.Count - 1; i >= 0; i--) owned[i].Dispose();
     }
 
-    private RenderResource? TryOpenCubeShader(IEngineContext engine)
+    private RenderResource? TryOpenShader(IEngineContext engine, string path)
     {
         try
         {
-            return Keep(engine.Graphics.OpenResource(new RenderResourceRequest("shaders/cubes.wgsl")).Handle);
+            return Keep(engine.Graphics.OpenResource(new RenderResourceRequest(path)).Handle);
         }
         catch
         {

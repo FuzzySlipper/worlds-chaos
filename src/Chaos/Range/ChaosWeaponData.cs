@@ -55,6 +55,18 @@ internal sealed record WeaponSpec(
         Speed = IsShot ? Speed : 0f,
         Girth = Girth,
         As = Reaching.Blow,
+        Push = IsShot ? 0f : Id switch
+        {
+            WeaponIds.Pickaxe or WeaponIds.CarbineBayonet or WeaponIds.FlintRifleBayonet => 0.30f,
+            WeaponIds.CarbineStock or WeaponIds.FlintRifleStock => 0.35f,
+            _ => 0.20f,
+        },
+        Way = IsShot ? default : Id switch
+        {
+            WeaponIds.SabreForehand or WeaponIds.FistHook => -System.Numerics.Vector3.UnitX,
+            WeaponIds.SabreBackhand => System.Numerics.Vector3.UnitX,
+            _ => -System.Numerics.Vector3.UnitZ,
+        },
     };
 }
 

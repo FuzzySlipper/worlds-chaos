@@ -93,38 +93,38 @@ public sealed class WagonRoadTests
     public void Stealing_grain_in_northbank_reduces_redgate_delivery_and_survives_save_reload()
     {
         using EngineTestHost host = EngineTestHost.Create();
-        host.Call(engine =>
+        string savedJson = host.Call(engine =>
         {
-            string savedJson;
-            using (ChaosProduct game = new(engine))
-            {
-                ChaosWorld world = game.World;
+            using ChaosProduct game = new(engine);
+            ChaosWorld world = game.World;
 
-                // Jump immediately to Northbank at 12:00 while the opening convoy is rolling out of the yard.
-                game.JumpToSite(world.Land.Northbank);
-                game.Step(Still, 1f / 60);
+            // Jump immediately to Northbank at 12:00 while the opening convoy is rolling out of the yard.
+            game.JumpToSite(world.Land.Northbank);
+            game.Step(Still, 1f / 60);
 
-                Assert.Equal(ChaosMap.Northbank, world.PlayerSpot.Place);
-                Assert.NotNull(world.Convoy.Way);
-                Assert.True(world.Convoy.Way!.InPlay);
-                Assert.Equal(Presence.Awake, world.Roster.PresenceOf(world.Convoy.Carter));
-                Assert.Equal(Presence.Awake, world.Roster.PresenceOf(world.Convoy.Escort));
+            Assert.Equal(ChaosMap.Northbank, world.PlayerSpot.Place);
+            Assert.NotNull(world.Convoy.Way);
+            Assert.True(world.Convoy.Way!.InPlay);
+            Assert.Equal(Presence.Awake, world.Roster.PresenceOf(world.Convoy.Carter));
+            Assert.Equal(Presence.Awake, world.Roster.PresenceOf(world.Convoy.Escort));
 
-                // Stand beside the wagon, take 1 sack via Uses (E) and 5 more into pack.
-                Assert.True(world.Things.TryGet(ChaosMap.GrainWagonId, out Usable wagon));
-                game.Player.Place(wagon.Placed.At + new Vector3(1.6f, 0, 0), yawDegrees: -90, onFloor: true);
-                game.Step(Still, 1f / 60);
-                Assert.Null(world.UseThing(ChaosMap.GrainWagonId));
-                Assert.Equal(5ul, world.Convoy.TakeFromWagon(world.Player, 5));
+            // Stand beside the wagon, take 1 sack via Uses (E) and 5 more into pack.
+            Assert.True(world.Things.TryGet(ChaosMap.GrainWagonId, out Usable wagon));
+            game.Player.Place(wagon.Placed.At + new Vector3(1.6f, 0, 0), yawDegrees: -90, onFloor: true);
+            game.Step(Still, 1f / 60);
+            Assert.Null(world.UseThing(ChaosMap.GrainWagonId));
+            Assert.Equal(5ul, world.Convoy.TakeFromWagon(world.Player, 5));
 
-                Assert.Equal(6ul, world.PlayerGrain);
-                Assert.Equal(8ul, world.Convoy.OnWagon);
+            Assert.Equal(6ul, world.PlayerGrain);
+            Assert.Equal(8ul, world.Convoy.OnWagon);
 
-                savedJson = world.SaveJson();
-            }
+            return world.SaveJson();
+        });
 
-            ChaosSave restored = ChaosWorld.LoadJson(savedJson);
-            using (ChaosProduct reloaded = new(engine, restored))
+        ChaosProduct reloaded = host.Call(engine => new ChaosProduct(engine, ChaosWorld.LoadJson(savedJson)));
+        try
+        {
+            host.Call(_ =>
             {
                 ChaosWorld world = reloaded.World;
                 Assert.Equal(6ul, world.PlayerGrain);
@@ -142,14 +142,21 @@ public sealed class WagonRoadTests
                 reloaded.Player.Place(postFeet, yawDegrees: 0, onFloor: true);
                 reloaded.Step(Still, 1f / 60);
                 Assert.Null(world.UseThing(world.Layout.RedgatePost.Id));
-                TestCrossings.WaitForCrossing(reloaded);
+            });
+            TestCrossings.WaitForCrossing(host, reloaded);
+            host.Call(_ =>
+            {
+                ChaosWorld world = reloaded.World;
                 reloaded.Step(Still, 1f / 60);
-
                 Assert.Equal(ChaosMap.Redgate, world.PlayerSpot.Place);
                 Assert.Equal(8ul, world.Convoy.InGranary);
                 Assert.Empty(world.Warned);
-            }
-        });
+            });
+        }
+        finally
+        {
+            host.Call(_ => reloaded.Dispose());
+        }
     }
 
     [Fact]

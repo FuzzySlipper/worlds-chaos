@@ -124,7 +124,7 @@ internal sealed class CottageParty : IDisposable
             Dress("zuri", -.58f, 1.68f, -.15f, 1.491f)
         ];
         facts = new AppearanceFact[cast.Length + equipment.Length + 4];
-        obstacles = new CharacterObstacle[cast.Length + CottageLatch.ObstacleCount];
+        obstacles = new CharacterObstacle[cast.Length + Door.ObstacleCount];
         Place();
         country.Atmosphere.SetFieldStudy(true);
     }

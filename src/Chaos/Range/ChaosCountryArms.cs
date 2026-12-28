@@ -334,14 +334,16 @@ internal sealed class ChaosCountryArms : IDisposable
         Vector3 eyes,
         double seconds,
         float delta,
-        bool flying)
+        bool flying,
+        float guardHeight = 0f)
     {
         if (!HasVisuals || disposed || flying) return [];
         SyncFromArmory(armory);
 
         bool aiming = keys.Held(PointerButton.Secondary) || keys.Held(KeyboardControl.KeyQ);
+        bool raisePose = aiming || guardHeight > 0.05f;
         bool mounted = kit.Showing == FieldItem.FlintRifle ? armory.FlintRifleBayonet : armory.CarbineBayonet;
-        Transform carry = kit.Pose(Busy ? 0 : delta, seconds, player.Moving, aiming && !Busy, mounted);
+        Transform carry = kit.Pose(Busy ? 0 : delta, seconds, player.Moving, raisePose && !Busy, mounted);
         Transform hold = carbineShot!.Active ? carbineShot.Hold(carry, kit.ThumbRoll) : carry;
         if (revolverShot!.Active) hold = revolverShot.Hold(carry, kit.ThumbRoll);
         if (ActiveFlint is { Active: true } firing) hold = firing.Hold(carry, kit.ThumbRoll);
@@ -349,6 +351,17 @@ internal sealed class ChaosCountryArms : IDisposable
         if (ActiveMelee!.Active) hold = ActiveMelee.Hold(carry);
         if (ActiveWhip!.Active) hold = ActiveWhip.Hold(carry);
         if (sabre!.Active) hold = sabre.Hold(carry);
+        else if (kit.Showing == FieldItem.Sword && guardHeight > 0.001f)
+        {
+            // Raise and angle the sabre blade into a diagonal ward without the sleeve obscuring the opponent.
+            float g = Math.Clamp(guardHeight, 0f, 1f);
+            Vector3 guardOffset = new(-0.12f * g, -0.03f * g, -0.04f * g);
+            Quaternion guardTilt = Quaternion.CreateFromYawPitchRoll(0.14f * g, -0.08f * g, 0.58f * g);
+            hold = new Transform(
+                hold.Translation + Vector3.Transform(guardOffset, hold.Rotation),
+                hold.Rotation * guardTilt,
+                hold.Scale);
+        }
         if (pick!.Active) hold = pick.Hold(carry);
         if (revolverReload!.Active) hold = revolverReload.Hold(hold);
 
@@ -365,12 +378,12 @@ internal sealed class ChaosCountryArms : IDisposable
             count = 2;
         }
 
-        UpdatePoses(hold, carry, eyes, player, seconds, weaponObjectId);
+        UpdatePoses(hold, carry, eyes, player, seconds, weaponObjectId, guardHeight);
         effects!.Present(hold, seconds);
         return factBuffer.AsSpan(0, count);
     }
 
-    private void UpdatePoses(Transform hold, Transform carry, Vector3 eyes, PlayerBody player, double seconds, ulong weaponObjectId)
+    private void UpdatePoses(Transform hold, Transform carry, Vector3 eyes, PlayerBody player, double seconds, ulong weaponObjectId, float guardHeight)
     {
         if (kit.Showing == FieldItem.Carbine)
         {
@@ -413,7 +426,7 @@ internal sealed class ChaosCountryArms : IDisposable
         {
             const int f = (int)FieldItem.Fists;
             boxing ??= engine.Animation.CreateInstance(new(equipment[f], FirstId + (ulong)f));
-            engine.Animation.SetPose(new(boxing, default, fists!.Pose(hold, guard: 0f)));
+            engine.Animation.SetPose(new(boxing, default, fists!.Pose(hold, guard: guardHeight)));
         }
         else if (kit.Showing == FieldItem.Pistol && (revolverReload!.Active || revolverShot!.Active || revolverShot.Whip.Active || revolverShot.Discharge || restorePistol))
         {

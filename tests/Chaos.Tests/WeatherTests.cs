@@ -272,69 +272,91 @@ public sealed class WeatherTests
     public void Weather_holds_in_redgate_and_northbank_with_granary_roof_and_watchhouse_shelter()
     {
         using EngineTestHost host = CreateHostWithContent();
-        host.Call(engine =>
+        ChaosProduct game = host.Call(engine => ChaosProduct.CreateCountry(engine, includeTrees: false));
+        try
         {
-            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
-            ChaosWorld world = game.World;
-            ChaosVoxelCountry country = game.Country;
             FpsInputFrame still = default;
             FpsInputFrame ahead = new(new Vector2(0, 1), false, false, false, false, false, false, Vector2.Zero, Vector2.Zero);
 
-            // Storm holds directly in Redgate town square (open sky).
-            game.SetWeather("storm");
-            country.Step(game.Player.Feet, playSeconds: 1f / 60f, underRoof: world.IsUnderRoof);
-            Assert.Equal(ChaosMap.Redgate, world.PlayerSpot.Place);
-            Assert.False(world.IsUnderRoof);
-            Assert.Equal("Storm", country.Atmosphere.WeatherName);
-            Assert.True(country.Atmosphere.LastAir.Rain >= 8f);
-            Assert.False(country.Atmosphere.IsIndoors);
-            Assert.False(country.Atmosphere.IsUnderRoof);
-
-            // Walk into Redgate Granary: roof shelters from falling rain particles while storm stays active outside.
-            Vector3 granaryApproach = world.Layout.RotateRedgateLocal(new Vector3(4.5f, 0, -4));
-            float intoGranaryYaw = world.Layout.RotateRedgateYaw(MathF.PI / 2) * (180f / MathF.PI);
-            game.Player.Place(world.Roster.InScene(ChaosMap.Redgate, granaryApproach), yawDegrees: intoGranaryYaw, onFloor: true);
-            for (int i = 0; i < 60; i++)
+            host.Call(_ =>
             {
-                game.Step(ahead, 1f / 60f);
+                ChaosWorld world = game.World;
+                ChaosVoxelCountry country = game.Country;
+
+                // Storm holds directly in Redgate town square (open sky).
+                game.SetWeather("storm");
                 country.Step(game.Player.Feet, playSeconds: 1f / 60f, underRoof: world.IsUnderRoof);
-            }
-            Assert.Equal(ChaosMap.Granary, world.PlayerSpot.Place);
-            Assert.True(world.IsUnderRoof);
-            Assert.True(country.Atmosphere.IsUnderRoof);
-            Assert.Equal("Storm", country.Atmosphere.WeatherName);
+                Assert.Equal(ChaosMap.Redgate, world.PlayerSpot.Place);
+                Assert.False(world.IsUnderRoof);
+                Assert.Equal("Storm", country.Atmosphere.WeatherName);
+                Assert.True(country.Atmosphere.LastAir.Rain >= 8f);
+                Assert.False(country.Atmosphere.IsIndoors);
+                Assert.False(country.Atmosphere.IsUnderRoof);
 
-            // Enter the Watchhouse interior: weather is hushed indoors, then immediately restored on exit.
-            Vector3 doorInFront = world.Layout.WatchhouseDoor.At.Feet + Facing.Forward(world.Layout.WatchhouseDoor.At.Yaw) * 1.2f;
-            game.Player.Place(world.Roster.InScene(ChaosMap.Redgate, doorInFront), yawDegrees: 0, onFloor: true);
-            game.Step(still, 1f / 60f);
-            Assert.Null(world.UseThing(world.Layout.WatchhouseDoor.Id));
-            TestCrossings.WaitForCrossing(game);
-            game.Step(still, 1f / 60f);
-            Assert.Equal(ChaosMap.Watchhouse, world.PlayerSpot.Place);
-            Assert.True(country.Atmosphere.IsIndoors);
+                // Walk into Redgate Granary: roof shelters from falling rain particles while storm stays active outside.
+                Vector3 granaryApproach = world.Layout.RotateRedgateLocal(new Vector3(4.5f, 0, -4));
+                float intoGranaryYaw = world.Layout.RotateRedgateYaw(MathF.PI / 2) * (180f / MathF.PI);
+                game.Player.Place(world.Roster.InScene(ChaosMap.Redgate, granaryApproach), yawDegrees: intoGranaryYaw, onFloor: true);
+                for (int i = 0; i < 60; i++)
+                {
+                    game.Step(ahead, 1f / 60f);
+                    country.Step(game.Player.Feet, playSeconds: 1f / 60f, underRoof: world.IsUnderRoof);
+                }
+                Assert.Equal(ChaosMap.Granary, world.PlayerSpot.Place);
+                Assert.True(world.IsUnderRoof);
+                Assert.True(country.Atmosphere.IsUnderRoof);
+                Assert.Equal("Storm", country.Atmosphere.WeatherName);
 
-            Vector3 exitFeet = world.Roster.InScene(ChaosMap.Watchhouse, ChaosMap.WatchhouseExit.At.Feet);
-            game.Player.Place(exitFeet + new Vector3(0, 0, 1.0f), yawDegrees: 0, onFloor: true);
-            game.Step(still, 1f / 60f);
-            Assert.Null(world.UseThing(ChaosMap.WatchhouseExit.Id));
-            TestCrossings.WaitForCrossing(game);
-            game.Step(still, 1f / 60f);
-            country.Step(game.Player.Feet, playSeconds: 1f / 60f, underRoof: world.IsUnderRoof);
-            Assert.Equal(ChaosMap.Redgate, world.PlayerSpot.Place);
-            Assert.False(country.Atmosphere.IsIndoors);
-            Assert.Equal("Storm", country.Atmosphere.WeatherName);
-            Assert.True(country.Atmosphere.LastAir.Rain >= 8f);
+                // Enter the Watchhouse interior: weather is hushed indoors, then immediately restored on exit.
+                Vector3 doorInFront = world.Layout.WatchhouseDoor.At.Feet + Facing.Forward(world.Layout.WatchhouseDoor.At.Yaw) * 1.2f;
+                game.Player.Place(world.Roster.InScene(ChaosMap.Redgate, doorInFront), yawDegrees: 0, onFloor: true);
+                game.Step(still, 1f / 60f);
+                Assert.Null(world.UseThing(world.Layout.WatchhouseDoor.Id));
+            });
 
-            // Weather holds in Northbank too.
-            game.JumpToSite(country.Land.Northbank);
-            game.SetWeather("rain");
-            country.Step(game.Player.Feet, playSeconds: 1f / 60f, underRoof: world.IsUnderRoof);
-            Assert.Equal(ChaosMap.Northbank, world.PlayerSpot.Place);
-            Assert.Equal("Rain", country.Atmosphere.WeatherName);
-            Assert.True(country.Atmosphere.LastAir.Rain > 0.5f);
-            Assert.Empty(world.Warned);
-        });
+            TestCrossings.WaitForCrossing(host, game);
+
+            host.Call(_ =>
+            {
+                ChaosWorld world = game.World;
+                ChaosVoxelCountry country = game.Country;
+                game.Step(still, 1f / 60f);
+                Assert.Equal(ChaosMap.Watchhouse, world.PlayerSpot.Place);
+                Assert.True(country.Atmosphere.IsIndoors);
+
+                Vector3 exitFeet = world.Roster.InScene(ChaosMap.Watchhouse, ChaosMap.WatchhouseExit.At.Feet);
+                game.Player.Place(exitFeet + new Vector3(0, 0, 1.0f), yawDegrees: 0, onFloor: true);
+                game.Step(still, 1f / 60f);
+                Assert.Null(world.UseThing(ChaosMap.WatchhouseExit.Id));
+            });
+
+            TestCrossings.WaitForCrossing(host, game);
+
+            host.Call(_ =>
+            {
+                ChaosWorld world = game.World;
+                ChaosVoxelCountry country = game.Country;
+                game.Step(still, 1f / 60f);
+                country.Step(game.Player.Feet, playSeconds: 1f / 60f, underRoof: world.IsUnderRoof);
+                Assert.Equal(ChaosMap.Redgate, world.PlayerSpot.Place);
+                Assert.False(country.Atmosphere.IsIndoors);
+                Assert.Equal("Storm", country.Atmosphere.WeatherName);
+                Assert.True(country.Atmosphere.LastAir.Rain >= 8f);
+
+                // Weather holds in Northbank too.
+                game.JumpToSite(country.Land.Northbank);
+                game.SetWeather("rain");
+                country.Step(game.Player.Feet, playSeconds: 1f / 60f, underRoof: world.IsUnderRoof);
+                Assert.Equal(ChaosMap.Northbank, world.PlayerSpot.Place);
+                Assert.Equal("Rain", country.Atmosphere.WeatherName);
+                Assert.True(country.Atmosphere.LastAir.Rain > 0.5f);
+                Assert.Empty(world.Warned);
+            });
+        }
+        finally
+        {
+            host.Call(_ => game.Dispose());
+        }
     }
 
     [Fact]

@@ -177,37 +177,38 @@ public sealed class BramKnowledgeTests
         });
 
         // Saved run: quit & resume in Redgate (Bram is Away) BETWEEN unloading and receipt arrival, then save/reload again after the order.
-        host.Call(engine =>
+        using InMemorySaveStore store = new();
+        double expectedReceiptAt = host.Call(engine =>
         {
-            using InMemorySaveStore store = new();
-            double expectedReceiptAt;
+            using ChaosProduct game = new(engine, saveStore: store);
+            ChaosWorld world = game.World;
+            game.JumpToSite(world.Land.Northbank);
+            game.Step(Still, 1f / 60);
+            Assert.True(world.Things.TryGet(ChaosMap.GrainWagonId, out Usable wagon));
+            game.Player.Place(wagon.Placed.At + new Vector3(1.6f, 0, 0), yawDegrees: -90, onFloor: true);
+            game.Step(Still, 1f / 60);
+            Assert.Equal(6ul, world.Convoy.TakeFromWagon(world.Player, 6));
+            game.JumpToSite(world.Land.Redgate);
+            game.Step(Still, 1f / 60);
 
-            using (ChaosProduct game = new(engine, saveStore: store))
-            {
-                ChaosWorld world = game.World;
-                game.JumpToSite(world.Land.Northbank);
-                game.Step(Still, 1f / 60);
-                Assert.True(world.Things.TryGet(ChaosMap.GrainWagonId, out Usable wagon));
-                game.Player.Place(wagon.Placed.At + new Vector3(1.6f, 0, 0), yawDegrees: -90, onFloor: true);
-                game.Step(Still, 1f / 60);
-                Assert.Equal(6ul, world.Convoy.TakeFromWagon(world.Player, 6));
-                game.JumpToSite(world.Land.Redgate);
-                game.Step(Still, 1f / 60);
+            // Advance to just after Redgate unloading while the receipt is in transit and Bram is Away.
+            world.Rest(world.Convoy.OutboundTravelSeconds + 45);
+            Assert.Equal(Presence.Away, world.Roster.PresenceOf(world.People.Bram));
+            Assert.NotNull(world.Reports.PendingReceipt);
+            double receiptAt = world.Reports.PendingReceipt!.ArrivesAt;
 
-                // Advance to just after Redgate unloading while the receipt is in transit and Bram is Away.
-                world.Rest(world.Convoy.OutboundTravelSeconds + 45);
-                Assert.Equal(Presence.Away, world.Roster.PresenceOf(world.People.Bram));
-                Assert.NotNull(world.Reports.PendingReceipt);
-                expectedReceiptAt = world.Reports.PendingReceipt!.ArrivesAt;
+            // Player speaks to Maren at Redgate and hears 8 sacks unloaded — player knows before Bram!
+            SpeakTo(game, world.People.Maren, "maren");
+            Assert.Contains("8 sacks unloaded", world.LastNotice);
 
-                // Player speaks to Maren at Redgate and hears 8 sacks unloaded — player knows before Bram!
-                SpeakTo(game, world.People.Maren, "maren");
-                Assert.Contains("8 sacks unloaded", world.LastNotice);
+            game.Shutdown();
+            return receiptAt;
+        });
 
-                game.Shutdown();
-            }
-
-            using (ChaosProduct resumed = ChaosProduct.ResumeFromStore(engine, store))
+        ChaosProduct resumed = host.Call(engine => ChaosProduct.ResumeFromStore(engine, store));
+        try
+        {
+            host.Call(_ =>
             {
                 ChaosWorld world = resumed.World;
                 Assert.Equal(ChaosMap.Granary, world.PlayerSpot.Place);
@@ -228,14 +229,21 @@ public sealed class BramKnowledgeTests
                 // Save after the order and reload once more, then walk to Northbank and ask Bram why he decided as he did.
                 Assert.Contains("mine", resumed.SaveByHand());
                 Assert.Contains("Loaded", resumed.LoadSlot(ChaosSaves.ByHand));
+            });
 
-                CrossToNorthbank(resumed);
+            CrossToNorthbank(host, resumed);
+            host.Call(_ =>
+            {
                 SpeakTo(resumed, resumed.World.People.Bram, "bram");
                 Assert.Contains("shortfall of 6 sacks", resumed.World.LastNotice);
                 Assert.Contains("Maren's signed receipt", resumed.World.LastNotice);
                 Assert.Empty(resumed.World.Warned);
-            }
-        });
+            });
+        }
+        finally
+        {
+            host.Call(_ => resumed.Dispose());
+        }
     }
 
     [Fact]
@@ -260,17 +268,24 @@ public sealed class BramKnowledgeTests
         using EngineTestHost host = EngineTestHost.Create();
 
         // If Bram dies before his deadline (still inside the 2 h handover gap), no dead factor gives orders.
-        host.Call(engine =>
+        ChaosProduct bramGame = host.Call(engine => new ChaosProduct(engine));
+        try
         {
-            using ChaosProduct game = new(engine);
-            ChaosWorld world = game.World;
-            CrossToNorthbank(game);
-            world.Harm.Hurt(world.People.Bram, Blow.Everything("ambush"));
-            world.Rest(world.Reports.DecidesAt!.Value - world.Clock.Now + 60);
-            Assert.True(world.Convoy.Delivered);
-            Assert.Empty(world.Reports.Orders);
-            Assert.Empty(world.Warned);
-        });
+            CrossToNorthbank(host, bramGame);
+            host.Call(_ =>
+            {
+                ChaosWorld world = bramGame.World;
+                world.Harm.Hurt(world.People.Bram, Blow.Everything("ambush"));
+                world.Rest(world.Reports.DecidesAt!.Value - world.Clock.Now + 60);
+                Assert.True(world.Convoy.Delivered);
+                Assert.Empty(world.Reports.Orders);
+                Assert.Empty(world.Warned);
+            });
+        }
+        finally
+        {
+            host.Call(_ => bramGame.Dispose());
+        }
 
         // If Maren dies before the convoy arrives (still inside the 2 h handover gap), no receipt is sent and Bram sends an inquiry at deadline.
         host.Call(engine =>
@@ -287,9 +302,9 @@ public sealed class BramKnowledgeTests
         });
     }
 
-    private static void CrossToNorthbank(ChaosProduct game) => TestCrossings.CrossToNorthbank(game);
+    private static void CrossToNorthbank(EngineTestHost host, ChaosProduct game) => TestCrossings.CrossToNorthbank(host, game);
 
-    private static void CrossToRedgate(ChaosProduct game) => TestCrossings.CrossToRedgate(game);
+    private static void CrossToRedgate(EngineTestHost host, ChaosProduct game) => TestCrossings.CrossToRedgate(host, game);
 
     private static void SpeakTo(ChaosProduct game, ActorId who, string thingId)
     {

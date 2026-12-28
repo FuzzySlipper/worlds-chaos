@@ -65,12 +65,12 @@ internal sealed class ChaosBuildingLibrary
 
     internal static string FindBuildingsDirectory()
     {
-        // Probe candidate roots: assembly location, AppContext.BaseDirectory (staged product/tests), CWD, and ancestor repo roots.
-        string? assemblyDir = Path.GetDirectoryName(typeof(ChaosBuildingLibrary).Assembly.Location);
-        string[] starts = [assemblyDir ?? "", AppContext.BaseDirectory, Directory.GetCurrentDirectory()];
+        // Probe candidate roots: AppContext.BaseDirectory (staged product/tests), CWD, and ancestor repo roots.
+        string[] starts = [AppContext.BaseDirectory, Directory.GetCurrentDirectory()];
         foreach (string start in starts)
         {
-            if (string.IsNullOrWhiteSpace(start)) continue;
+            // The native product host can leave BaseDirectory empty.
+            if (string.IsNullOrEmpty(start)) continue;
             DirectoryInfo? dir = new(start);
             while (dir is not null)
             {

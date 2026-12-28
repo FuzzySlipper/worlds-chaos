@@ -1,0 +1,89 @@
+using System.Numerics;
+using System.Text.Json;
+
+namespace Chaos.Buildings;
+
+internal sealed record CottageHousehold(string Trade, string Means, string Textiles)
+{
+    public bool Rug => Textiles is "rug" or "both";
+    public bool Curtains => Textiles is "curtains" or "both";
+}
+
+internal sealed record CottageForm(string Name, int EastBays, int RearBays, bool Turret,
+    bool Dormer, bool Porch, bool Shutters, bool FlowerBox, string Upkeep, string Household);
+
+// Work from the door and chimney corner. A bay adds half a metre. The
+// room, its colliders, the fittings and their light all use these offsets.
+internal sealed record CottagePlan(string Id, CottageForm Form, CottageHousehold Household)
+{
+    public int East => Form.EastBays * 8;
+    public int Rear => Form.RearBays * 8;
+    public int DeskX => East / 2;
+    public int DeskZ => Rear / 2;
+    public Vector3 Desk => new(DeskX, 0, DeskZ);
+    public Vector3 Seat => new(0, 0, Rear);
+    public Vector3 Dresser => new(East, 0, DeskZ);
+    public Vector3 Tower => new(East, 0, 0);
+    public int EastWindow => 18 + East;
+    public int BackWall => 42 + Rear;
+    public bool Ivy => Form.Upkeep != "kept";
+    public float Weathering => Form.Upkeep switch { "kept" => .18f, "overgrown" => 1.85f, _ => 1f };
+}
+
+internal sealed record CottageRules(string Reference, Dictionary<string, CottageHousehold> Households,
+    Dictionary<string, CottageForm> Homes)
+{
+    internal const string FileName = "rules/cottages.json";
+
+    internal static CottageRules Load(string directory) => Read(Path.Combine(directory, FileName));
+
+    internal static CottageRules Read(string file)
+    {
+        var rules = JsonSerializer.Deserialize<CottageRules>(File.ReadAllText(file), JsonSerializerOptions.Web);
+        // A broken reference must not silently replace the household when a saved site reloads.
+        if (rules?.Homes is null || rules.Households is null || string.IsNullOrEmpty(rules.Reference)
+            || !rules.Homes.ContainsKey(rules.Reference))
+            throw new InvalidDataException("Choose a reference home in the cottage catalogue.");
+        foreach (var (id, h) in rules.Households)
+        {
+            if (h is null || h.Trade is not ("mapmaker" or "herbalist" or "binder" or "potter")
+                || h.Means is not ("modest" or "comfortable" or "prosperous")
+                || h.Textiles is not ("none" or "rug" or "curtains" or "both"))
+                throw new InvalidDataException($"Unknown trade, means or textiles for household '{id}'.");
+        }
+        foreach (var (id, home) in rules.Homes)
+        {
+            if (home is null || string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(home.Name)
+                || string.IsNullOrEmpty(home.Household) || !rules.Households.ContainsKey(home.Household))
+                throw new InvalidDataException($"Home '{id}' needs a name and an existing household.");
+            // Larger additions would leave the bracing, ivy and roof beyond their supported spans.
+            if (home.EastBays is < 0 or > 3 || home.RearBays is < 0 or > 3)
+                throw new InvalidDataException($"Home '{id}' supports 0–3 extra bays per side.");
+            if (home.Upkeep is not ("kept" or "lived-in" or "overgrown"))
+                throw new InvalidDataException($"Unknown upkeep for '{id}'.");
+        }
+        return rules;
+    }
+
+    internal CottagePlan Plan(string id)
+    {
+        CottageForm form = Homes[id];
+        return new(id, form, Households[form.Household]);
+    }
+
+    // Preserve the seed-seven proving ground. Score stable IDs separately,
+    // so file order and decoration rolls cannot move a family across town.
+    internal CottagePlan Pick(ulong seed, int plot = 0)
+    {
+        if (seed == 7 && plot == 0) return Plan(Reference);
+        ulong Score(string key)
+        {
+            ulong h = (seed ^ (uint)plot * 0x9E3779B97F4A7C15UL) + 17;
+            foreach (char c in key) h = (h ^ c) * 1099511628211UL;
+            h = (h ^ (h >> 30)) * 0xbf58476d1ce4e5b9UL;
+            h = (h ^ (h >> 27)) * 0x94d049bb133111ebUL;
+            return h ^ (h >> 31);
+        }
+        return Plan(Homes.Keys.Order(StringComparer.Ordinal).MaxBy(Score)!);
+    }
+}

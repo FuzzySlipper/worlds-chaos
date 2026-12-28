@@ -2,36 +2,42 @@ using RustyWorlds.Land;
 
 namespace Chaos.Land;
 
-/// <summary>What shape bare rock has: a trial for Patch (rusty-worlds #13021).</summary>
-internal enum ChaosRockShape : byte
+/// <summary>How bare rock is made: a trial for Patch (rusty-worlds #13021).</summary>
+internal enum ChaosRockWay : byte
 {
     /// <summary>As it was: the ground's height, rounded to a cube.</summary>
     Today,
 
-    /// <summary>Slabs, the same in every rock.</summary>
+    /// <summary>Slabs with calm faces.</summary>
     Slabs,
 
-    /// <summary>Slabs that differ by kind of rock.</summary>
-    Kinds,
+    /// <summary>A: broken places in the ground's own cubes.</summary>
+    Cubes,
+
+    /// <summary>B: broken places as fine pieces set onto the slabs.</summary>
+    Pieces,
+
+    /// <summary>C: broken places in the Engine's relief of half cubes.</summary>
+    Relief,
+
+    /// <summary>A with B on top, and A with C on top.</summary>
+    Both,
+    CubesRelief,
 }
 
 /// <summary>Gives the bare rock of one country the shape of <see cref="RockSlabs"/>. Everything that asks for a column gets the same.</summary>
-internal sealed class ChaosRock(ChaosRockShape shape, ulong seed, WalkedGround walked)
+internal sealed class ChaosRock(ChaosRockWay way, ulong seed, WalkedGround walked)
 {
     private const double Cube = ChaosVoxelPitch.Medium;
     private const double SoilOnRock = .4;
 
     /// <summary>What the next country is made with. Only the trial's command sets it.</summary>
-    internal static ChaosRockShape Next { get; set; }
+    internal static ChaosRockWay Next { get; set; }
 
     /// <summary>How far a block may lie below the ground it was cut from, in metres. A piece of land reaches so much deeper, or its side would show a hole.</summary>
-    internal double Reach => shape == ChaosRockShape.Today ? 0 : 5;
+    internal double Reach => way == ChaosRockWay.Today ? 0 : 8;
 
-    private static readonly SlabSettings Any = new();
-    private static readonly SlabSettings Shale = new() { Least = 8, Most = 20, Massive = .45, MassiveMost = 44, Bed = 3, Bench = 26, BedStray = .4, Lost = .6, LostMost = 3, Open = .3, CrackDepth = 2, Broken = .5, BrokenMost = 4 };
-    private static readonly SlabSettings Sandstone = new() { Least = 10, Most = 22, Massive = .55, MassiveMost = 52, Bed = 6, Bench = 46, BenchShare = .9, BedStray = .5, Lost = .25, LostMost = 3, Open = .4, CrackDepth = 3, Broken = .3, BrokenMost = 3 };
-    private static readonly SlabSettings Limestone = new() { Least = 6, Most = 13, Massive = .3, MassiveMost = 26, Bed = 4, BedStray = .5, Lost = .35, LostMost = 3, Open = .8, CrackDepth = 4, Broken = .4, BrokenMost = 2 };
-    private static readonly SlabSettings Granite = new() { Least = 14, Most = 34, Massive = .6, MassiveMost = 64, Whole = .5, Bed = 5, Bench = 56, BenchShare = .55, BedStray = .8, Lost = .2, LostMost = 2, Open = .5, CrackDepth = 3, Broken = 0, Round = 6 };
+    private static readonly SlabSettings Settings = new();
 
     private readonly ulong slabSeed = seed ^ 0x5AB5_0F40_C713_021DUL;
 
@@ -43,7 +49,6 @@ internal sealed class ChaosRock(ChaosRockShape shape, ulong seed, WalkedGround w
         internal double Top;
         internal bool Bare;
         internal RockKind Kind;
-        internal SlabSettings Settings;
     }
 
     // The blocks met last on this thread. A piece of land meets some tens of them, each for many columns.
@@ -69,7 +74,7 @@ internal sealed class ChaosRock(ChaosRockShape shape, ulong seed, WalkedGround w
     {
         height = spot.Height;
         kind = default;
-        if (shape == ChaosRockShape.Today) return false;
+        if (way == ChaosRockWay.Today) return false;
         if (IsSoil(spot.Land, slope)) return false;
         if (spot.RoadShare > 0 || spot.PlaceShare > 0 || spot.Water != WaterKind.None || spot.Height < waterY + .75) return false;
 
@@ -78,7 +83,7 @@ internal sealed class ChaosRock(ChaosRockShape shape, ulong seed, WalkedGround w
         bool bare = IsBare(spot.Land, slope);
         if (!bare && !known.Bare) return false;
 
-        double top = (known.Top - (fine ? RockSlabs.Missing(known.Slab, cx, cz, known.Settings) : 0)) * Cube;
+        double top = (known.Top - (fine ? RockSlabs.Missing(known.Slab, cx, cz, Settings) : 0)) * Cube;
         top = Math.Max(top, waterY + .5);
         if (!bare && top <= spot.Height + Cube * .5)
         {
@@ -94,14 +99,11 @@ internal sealed class ChaosRock(ChaosRockShape shape, ulong seed, WalkedGround w
     private ref readonly Known Find(ref int cx, ref int cz)
     {
         Known[] all = kept ??= new Known[Kept];
-        (cx, cz) = RockSlabs.Bend(slabSeed, cx, cz, Any);
+        (cx, cz) = RockSlabs.Bend(slabSeed, cx, cz, Settings);
         ref Known same = ref all[last];
         if (ReferenceEquals(same.Owner, this) && same.Slab.Has(cx, cz)) return ref same;
 
-        const int tile = RockSlabs.Tile;
-        double tileX = (RockSlabs.TileOf(cx) + .5) * tile * Cube, tileZ = (RockSlabs.TileOf(cz) + .5) * tile * Cube;
-        SlabSettings settings = shape == ChaosRockShape.Slabs ? Any : For(KindAt(tileX, tileZ));
-        Slab slab = RockSlabs.Find(slabSeed, cx, cz, settings);
+        Slab slab = RockSlabs.Find(slabSeed, cx, cz, Settings);
         last = (int)(slab.Id % Kept);
         ref Known known = ref all[last];
         if (ReferenceEquals(known.Owner, this) && known.Slab == slab) return ref known;
@@ -112,22 +114,13 @@ internal sealed class ChaosRock(ChaosRockShape shape, ulong seed, WalkedGround w
         {
             Owner = this,
             Slab = slab,
-            Top = RockSlabs.Top(slabSeed, slab, middle.Height / Cube, middle.Slope, settings),
+            Top = RockSlabs.Top(slabSeed, slab, middle.Height / Cube, middle.Slope, Settings),
             Bare = IsBare(middle.Land, middle.Slope),
             Kind = KindAt(x, z),
-            Settings = settings,
         };
         return ref known;
     }
 
     private RockKind KindAt(double x, double z) =>
         Rock.Kind(Rock.Hardness(seed, x, z, ChaosLandRecipe.RockRules), Rock.Solubility(seed, x, z, ChaosLandRecipe.RockRules), ChaosLandRecipe.RockRules);
-
-    private static SlabSettings For(RockKind kind) => kind switch
-    {
-        RockKind.Shale => Shale,
-        RockKind.Sandstone => Sandstone,
-        RockKind.Limestone => Limestone,
-        _ => Granite,
-    };
 }

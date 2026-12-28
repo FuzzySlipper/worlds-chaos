@@ -3,7 +3,18 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { ChaosEditableMeta, StructureBox } from './types';
 
+export interface RoomFittings {
+  positions: number[];
+  uv: number[];
+  indices: number[];
+  boxes: StructureBox[];
+  eye: [number, number, number];
+  target: [number, number, number];
+}
+
 export interface ViewportProps {
+  fittings?: RoomFittings;
+  atlas?: string;
   boxes: StructureBox[];
   unsupportedBoxes?: StructureBox[];
   cubeSize: number;
@@ -28,7 +39,7 @@ function disposeGroup(group: THREE.Group): void {
         obj.geometry?.dispose();
         const mat = obj.material;
         if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
-        else mat?.dispose();
+        else { mat?.map?.dispose(); mat?.dispose(); }
       }
     });
   }
@@ -66,12 +77,12 @@ export function BuildingViewport(props: ViewportProps) {
     controls.dampingFactor = 0.08;
 
     // Warm sun + cool skylight raking across facades
-    const hemi = new THREE.HemisphereLight(0xcfe0ff, 0x3b352c, 0.85);
+    const hemi = new THREE.HemisphereLight(0xe1ecff, 0xbaa08a, 1.85);
     scene.add(hemi);
     const sun = new THREE.DirectionalLight(0xfff1d6, 1.35);
     sun.position.set(18, 28, 22);
     scene.add(sun);
-    const rim = new THREE.DirectionalLight(0x7ca2d6, 0.45);
+    const rim = new THREE.DirectionalLight(0xffedcd, 1.45);
     rim.position.set(-16, 10, -18);
     scene.add(rim);
 
@@ -208,12 +219,31 @@ export function BuildingViewport(props: ViewportProps) {
     };
 
     addBoxBatch(props.boxes);
+    if (props.fittings && props.atlas) {
+      const { boxes, positions, uv, indices } = props.fittings;
+      addBoxBatch(boxes);
+      const atlas = new THREE.TextureLoader().load(props.atlas);
+      atlas.colorSpace = THREE.SRGBColorSpace;
+      atlas.magFilter = THREE.NearestFilter;
+      atlas.minFilter = THREE.NearestMipmapLinearFilter;
+      atlas.flipY = false;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      const visible: number[] = [];
+      for (let i = 0; i < indices.length; i += 6) {
+        if (positions[indices[i] * 3 + 1] <= maxY) visible.push(...indices.slice(i,i+6));
+      }
+      geo.setIndex(visible);
+      const paint = new THREE.MeshBasicMaterial({ map:atlas, alphaTest:.45, side:THREE.DoubleSide });
+      st.buildingGroup.add(new THREE.Mesh(geo, paint));
+    }
     if (props.unsupportedBoxes && props.unsupportedBoxes.length > 0) {
       addBoxBatch(props.unsupportedBoxes, 0xe8483e, 0.9);
     }
 
     st.center.set(props.widthMetres * 0.5, props.heightMetres * 0.45, props.depthMetres * 0.5);
-  }, [props.boxes, props.unsupportedBoxes, props.cutawayY, props.cutawayZ, props.widthMetres, props.heightMetres, props.depthMetres]);
+  }, [props.boxes, props.fittings, props.atlas, props.unsupportedBoxes, props.cutawayY, props.cutawayZ, props.widthMetres, props.heightMetres, props.depthMetres]);
 
   // Rebuild architectural overlays (plot, front arrow, doors + doorsteps, rooms, spots + facing arrows)
   useEffect(() => {
@@ -306,6 +336,22 @@ export function BuildingViewport(props: ViewportProps) {
     st.controls.target.set(cx, cy, cz);
 
     switch (props.cameraPreset) {
+      case 'desk':
+        if (props.fittings) {
+          st.controls.target.set(...props.fittings.target);
+          st.camera.position.set(...props.fittings.eye);
+        }
+        break;
+      case 'cottage':
+        st.camera.position.set(cx - span * .92, cy + span * .52, cz - span * 1.42);
+        break;
+      case 'interior':
+        st.controls.target.set(cx, .8, cz);
+        st.camera.position.set(cx - span * .2, span * 1.48, cz - span * .48);
+        break;
+      case 'north':
+        st.camera.position.set(cx, cy + .6, cz - span * 1.65);
+        break;
       case 'front':
         st.camera.position.set(cx, cy + 0.8, cz + span * 1.55);
         break;
@@ -323,7 +369,7 @@ export function BuildingViewport(props: ViewportProps) {
         break;
     }
     st.controls.update();
-  }, [props.cameraPreset, props.widthMetres, props.heightMetres, props.depthMetres]);
+  }, [props.cameraPreset, !!props.fittings, props.widthMetres, props.heightMetres, props.depthMetres]);
 
   return (
     <div

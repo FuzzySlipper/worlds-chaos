@@ -4,6 +4,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using Chaos.Buildings;
 using Chaos.Land;
+using Chaos.Voxels;
 
 JsonSerializerOptions jsonOpts = new()
 {
@@ -30,6 +31,7 @@ try
 {
     return command switch
     {
+        "cottage" => Cottage(dir, args[2..], jsonOpts),
         "check" => RunCheck(dir, args[2..], jsonOpts),
         "inspect" => RunInspect(dir, args[2..], jsonOpts),
         "blast" => RunBlast(dir, args[2..], jsonOpts),
@@ -58,6 +60,7 @@ static int UnknownCommand(string cmd)
 static void PrintUsage()
 {
     Console.Error.WriteLine("usage:");
+    Console.Error.WriteLine("  BuildingCheck cottage <content/buildings> [--id home | --seed n --plot n | --all] [--rules file] [--boxes] [--lod near|mid|far] [--model] [--strict]");
     Console.Error.WriteLine("  BuildingCheck check <content/buildings> [<id> <candidate.json>] [--strict]");
     Console.Error.WriteLine("  BuildingCheck inspect <content/buildings> <id> [--palette <p>] [--variant <v>] [--lod near|mid|far] [--boxes]");
     Console.Error.WriteLine("  BuildingCheck blast <content/buildings> <id> <x> <y> <z> <radius> [--palette <p>] [--variant <v>] [--boxes]");
@@ -98,25 +101,37 @@ static int RunCheck(string dir, string[] rest, JsonSerializerOptions jsonOpts)
         metricsById[b.Id] = FormatMetrics(b.Measure(pal));
     }
 
+    void CheckVariants(ChaosBuilding b)
+    {
+        CheckOne(b);
+        if (b.Meta.Parametric is not null)
+            foreach (var spec in b.Meta.Parametric.Variants) CheckOne(ChaosBuildingVariants.BuildVariant(b, spec.Id, spec));
+    }
+
     if (positional.Length >= 2)
     {
         string candidatePath = positional[1];
         ChaosBuilding candidate = ChaosBuilding.LoadFile(candidatePath);
-        CheckOne(candidate);
+        CheckVariants(candidate);
     }
     else
     {
         ChaosBuildingLibrary lib = ChaosBuildingLibrary.Load(dir);
         foreach (ChaosBuilding b in lib.Buildings.Values.OrderBy(x => x.Id, StringComparer.Ordinal))
+            CheckVariants(b);
+        if (File.Exists(Path.Combine(dir, CottageRules.FileName)))
         {
-            CheckOne(b);
-            if (b.Meta.Parametric is not null)
+            var rules = CottageRules.Load(dir);
+            foreach (string id in rules.Homes.Keys)
             {
-                foreach (ChaosBuildingVariantSpec spec in b.Meta.Parametric.Variants)
+                var proof = ChaosCottage.Prove(rules.Plan(id));
+                checkedIds.Add(id);
+                foreach (var p in proof.Problems)
                 {
-                    ChaosBuilding variant = ChaosBuildingVariants.BuildVariant(b, spec.Id, spec);
-                    CheckOne(variant);
+                    if (p.Severity == "error") errorCount++;
+                    problems.Add(new { id, p.Severity, p.Where, p.Message });
                 }
+                metricsById[id] = FormatMetrics(proof.Model.Measure(proof.Paint));
             }
         }
     }
@@ -131,6 +146,33 @@ static int RunCheck(string dir, string[] rest, JsonSerializerOptions jsonOpts)
     return strict && errorCount > 0 ? 1 : 0;
 }
 
+// The proof sheet, destruction and LOD tools all operate on the same solids.
+// Cottages also have their own paint and aisle checks.
+static (ChaosBuilding, ChaosBuildingPalette, IReadOnlyList<ChaosBuildingProblem>) Resolve(
+    string dir, string id, string? palette, string? variant, bool check = false)
+{
+    var lib = ChaosBuildingLibrary.Load(dir);
+    if (!lib.Buildings.ContainsKey(id) && File.Exists(Path.Combine(dir, CottageRules.FileName)))
+    {
+        var rules = CottageRules.Load(dir);
+        if (rules.Homes.ContainsKey(id))
+        {
+            var proof = ChaosCottage.Prove(rules.Plan(id));
+            return (proof.Model, proof.Paint, proof.Problems);
+        }
+    }
+    var b = lib.GetOrBuildVariant(id, variant);
+    var paint = lib.Palettes.GetOrDefault(palette ?? b.Meta.DefaultPalette);
+    return (b, paint, check ? ChaosBuildingValidator.Check(b, lib.Palettes) : []);
+}
+
+static ChaosBuilding AtLod(ChaosBuilding b, string lod) => lod switch
+{
+    "mid" => ChaosBuildingLod.Downsample(b, "Mid", ChaosBuildingLod.MidCubeMetres, 40f).Building,
+    "far" => ChaosBuildingLod.Downsample(b, "Far", ChaosBuildingLod.FarCubeMetres, 180f).Building,
+    _ => b,
+};
+
 static int RunInspect(string dir, string[] rest, JsonSerializerOptions jsonOpts)
 {
     if (rest.Length < 1) { PrintUsage(); return 2; }
@@ -140,18 +182,9 @@ static int RunInspect(string dir, string[] rest, JsonSerializerOptions jsonOpts)
     string lodName = (Flag(rest, "--lod") ?? "near").ToLowerInvariant();
     bool includeBoxes = HasFlag(rest, "--boxes");
 
-    ChaosBuildingLibrary lib = ChaosBuildingLibrary.Load(dir);
-    ChaosBuilding building = lib.GetOrBuildVariant(id, variantName);
-    ChaosBuildingPalette pal = lib.Palettes.GetOrDefault(palName ?? building.Meta.DefaultPalette);
-    List<ChaosBuildingProblem> problems = ChaosBuildingValidator.Check(building, lib.Palettes);
+    var (building, pal, problems) = Resolve(dir, id, palName, variantName, check: true);
     ChaosBuildingMetrics metrics = building.Measure(pal);
-
-    ChaosBuilding drawTarget = lodName switch
-    {
-        "mid" => ChaosBuildingLod.Downsample(building, "Mid", ChaosBuildingLod.MidCubeMetres, 40f).Building,
-        "far" => ChaosBuildingLod.Downsample(building, "Far", ChaosBuildingLod.FarCubeMetres, 180f).Building,
-        _ => building,
-    };
+    ChaosBuilding drawTarget = AtLod(building, lodName);
 
     object? boxesPayload = includeBoxes ? EncodeBoxes(drawTarget, pal) : null;
     Dictionary<string, string> roleColors = building.Roles.ToDictionary(r => r, r => pal.ResolveColor(r));
@@ -187,9 +220,7 @@ static int RunBlast(string dir, string[] rest, JsonSerializerOptions jsonOpts)
     string? variantName = Flag(rest, "--variant");
     bool includeBoxes = HasFlag(rest, "--boxes");
 
-    ChaosBuildingLibrary lib = ChaosBuildingLibrary.Load(dir);
-    ChaosBuilding building = lib.GetOrBuildVariant(id, variantName);
-    ChaosBuildingPalette pal = lib.Palettes.GetOrDefault(palName ?? building.Meta.DefaultPalette);
+    var (building, pal, _) = Resolve(dir, id, palName, variantName);
     ChaosBlastSimulationResult sim = ChaosBuildingDestruction.SimulateBlast(building, new Vector3(bx, by, bz), radius);
 
     object? supportedBoxes = null;
@@ -231,9 +262,7 @@ static int RunLod(string dir, string[] rest, JsonSerializerOptions jsonOpts)
     string? variantName = Flag(rest, "--variant");
     bool includeBoxes = HasFlag(rest, "--boxes");
 
-    ChaosBuildingLibrary lib = ChaosBuildingLibrary.Load(dir);
-    ChaosBuilding building = lib.GetOrBuildVariant(id, variantName);
-    ChaosBuildingPalette pal = lib.Palettes.GetOrDefault(palName ?? building.Meta.DefaultPalette);
+    var (building, pal, _) = Resolve(dir, id, palName, variantName);
     ChaosBuildingLodLevel[] levels = ChaosBuildingLod.BuildAllRings(building);
 
     Console.WriteLine(JsonSerializer.Serialize(new
@@ -332,4 +361,97 @@ static object EncodeBoxes(ChaosBuilding b, ChaosBuildingPalette pal)
         slot = box.MaterialSlot,
         color = slotColors.TryGetValue(box.MaterialSlot, out string? hex) ? hex : "#808080",
     });
+}
+
+static int Cottage(string dir, string[] rest, JsonSerializerOptions json)
+{
+    var rules = Flag(rest, "--rules") is string path ? CottageRules.Read(path) : CottageRules.Load(dir);
+    bool all = HasFlag(rest, "--all");
+    string id = Flag(rest, "--id") ?? (Flag(rest, "--seed") is string seed
+        ? rules.Pick(ulong.Parse(seed, CultureInfo.InvariantCulture),
+            int.Parse(Flag(rest, "--plot") ?? "0", CultureInfo.InvariantCulture)).Id : rules.Reference);
+    List<object> rows = [];
+    bool ok = true;
+    foreach (string key in all ? rules.Homes.Keys.ToArray() : new[] { id })
+    {
+        var plan = rules.Plan(key);
+        var proof = ChaosCottage.Prove(plan);
+        var b = proof.Model;
+        var m = b.Meta;
+        var meta = new
+        {
+            schema = "chaos-building/1", m.Kind, m.Description, plot = new[] { b.WidthMetres, b.DepthMetres },
+            m.Front, palette = "redgate", m.BlockMetres, m.Hollow, m.Storeys,
+            doors = m.Doors.Select(d => new { d.Id, d.Name, d.Kind, d.Side, at = new[] { d.X,d.Y,d.Z },
+                d.Width, d.Height, doorstep = new[] { d.DoorstepX,d.DoorstepY,d.DoorstepZ } }),
+            rooms = m.Rooms.Select(r => new { r.Id, r.Name, r.Storey, min = new[] { r.MinX,r.MinY,r.MinZ },
+                max = new[] { r.MaxX,r.MaxY,r.MaxZ } }),
+            spots = m.Spots.Select(s => new { s.Id, s.Name, s.GoodFor, s.ForWhom, s.Storey,
+                at = new[] { s.X,s.Y,s.Z }, s.Facing, s.Indoor }),
+        };
+        if (proof.Problems.Any(p => p.Severity == "error")) ok = false;
+        if (HasFlag(rest, "--model") && !all)
+        {
+            // Bake a separate sculpting copy. Nothing writes back over the procedural source.
+            var model = new
+            {
+                type = "voxel_model", b.Id, b.Name, surfaces = "chaos_roles", surfaces_file = "surfaces.json",
+                cube = b.CubeSize, size = new[] { b.SizeX, b.SizeZ, b.SizeY }, min = new int[3],
+                legend = b.Marks.Select((c,i) => (mark:c.ToString(),role:proof.Paint.Roles[b.Roles[i]].SlotName))
+                    .ToDictionary(p => p.mark, p => p.role),
+                layers = b.EncodeRleLayers().Select(l => new { l.Times, l.Rows }),
+                chaos = meta
+            };
+            Console.WriteLine(JsonSerializer.Serialize(model, json));
+            return ok ? 0 : 1;
+        }
+        string lod = Flag(rest, "--lod") ?? "near";
+        var target = AtLod(b, lod);
+        rows.Add(new
+        {
+            b.Id, b.Name, plan.Form, plan.Household, cube = b.CubeSize, metrics = FormatMetrics(b.Measure(proof.Paint)),
+            origin = new[] { proof.ZeroX, 0, proof.ZeroZ }, meta, problems = proof.Problems,
+            fittings = HasFlag(rest, "--boxes") && lod == "near" ? Fittings(plan, proof) : null,
+            boxes = HasFlag(rest, "--boxes") ? EncodeBoxes(target, proof.Paint) : null,
+        });
+    }
+    Console.WriteLine(JsonSerializer.Serialize(new { ok, homes = rows }, json));
+    return ok || !HasFlag(rest, "--strict") ? 0 : 1;
+}
+
+static object Fittings(CottagePlan plan, CottageProof proof)
+{
+    var room = ChaosCottage.LayOutRoom(plan);
+    float cell = proof.Model.CubeSize;
+    Vector3 anchor = new Vector3(proof.ZeroX, 0, proof.ZeroZ) * cell;
+    // Join runs of the same glaze. Keep quarter cells out of the structural grid.
+    List<object> boxes = [];
+    foreach (var piece in room.Pieces)
+    {
+        int side = piece.Side;
+        Vector3 origin = anchor + piece.Corner * cell;
+        for (int z = 0; z < side; z++)
+        for (int y = 0; y < piece.Height; y++)
+        {
+            int row = side * (y + piece.Height * z);
+            for (int x = 0; x < side;)
+            {
+                int first = x;
+                uint slot = piece.Cells[row + x++];
+                while (x < side && piece.Cells[row+x] == slot) x++;
+                if (slot == 0) continue;
+                var min = origin + new Vector3(first, y, z) * (cell / 4);
+                var max = origin + new Vector3(x, y+1, z+1) * (cell / 4);
+                boxes.Add(new { min = new[] { min.X, min.Y, min.Z }, max = new[] { max.X, max.Y, max.Z },
+                    slot, color = $"#{ChaosCottagePalette.Colour(slot):X6}" });
+            }
+        }
+    }
+    return new
+    {
+        boxes, positions = room.Positions.SelectMany(v => new[] { v.X+anchor.X, v.Y, v.Z+anchor.Z }),
+        uv = room.Uv.SelectMany(v => new[] { v.X, v.Y }), room.Indices,
+        eye = new[] { anchor.X + 1.4f, 1.67f, anchor.Z - 1.45f },
+        target = new[] { anchor.X - .91f, 1.05f, anchor.Z + .68f + plan.DeskZ * cell }
+    };
 }

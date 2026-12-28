@@ -19,16 +19,20 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
     private static readonly FpsInputFrame Still = default;
     private static readonly FpsInputFrame WalkForward = new(new Vector2(0, 1), false, false, false, false, false, false, Vector2.Zero, Vector2.Zero);
 
-    private static EngineTestHost CreateHostWithContent()
+    private static EngineTestHost CreateHostWithContent(bool withFoliage = false)
     {
-        string shaderPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "content", "shaders", "cubes.wgsl"));
-        Assert.True(File.Exists(shaderPath), $"Expected cubes.wgsl at {shaderPath}");
+        string content = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "content"));
+        List<string> files = ["shaders/cubes.wgsl", "shaders/foliage-cards.wgsl", "shaders/cottage-room.wgsl",
+            "textures/foliage/garden.png", "textures/foliage/ivy.png", "shaders/hearth.wgsl", "textures/cottage-room.png"];
+        if (withFoliage)
+        {
+            files.AddRange(["shaders/meadow.wgsl", "shaders/bark.wgsl",
+                "textures/foliage/verge.png", "textures/foliage/oak-sprays.png", "textures/foliage/pine-bough.png",
+                "textures/foliage/oak-leaves.png", "textures/foliage/dagger-tuft.png"]);
+        }
         return EngineTestHost.Create(new EngineTestHostOptions
         {
-            Content = new Dictionary<string, ReadOnlyMemory<byte>>
-            {
-                ["shaders/cubes.wgsl"] = File.ReadAllBytes(shaderPath),
-            },
+            Content = files.ToDictionary(path => path, path => (ReadOnlyMemory<byte>)File.ReadAllBytes(Path.Combine(content, path))),
         });
     }
 
@@ -176,15 +180,22 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
     [Fact]
     public void Grass_and_tree_modes_switch_live_and_voxel_grass_adds_non_collidable_small_cubes()
     {
-        using EngineTestHost host = CreateHostWithContent();
+        using EngineTestHost host = CreateHostWithContent(withFoliage: true);
+        ChaosProduct ashvaleGame = host.Call(engine =>
+        {
+            var started = ChaosProduct.CreateCountry(engine, includeTrees: true);
+            // Scatter follows the primary view after the host submits a frame.
+            ChaosSite ashvale = started.Country.Land.Sites.First(s => s.Id == "ashvale");
+            started.JumpToSite(ashvale);
+            started.Player.Publish(0);
+            return started;
+        });
         host.Call(engine =>
         {
-            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: true);
+            using ChaosProduct game = ashvaleGame;
             ChaosVoxelCountry country = game.Country;
-
-            // Move off Redgate's stone pad onto surrounding grassy terrain so voxel grass grows inside Ring 0.
-            ChaosSite ashvale = country.Land.Sites.First(s => s.Id == "ashvale");
-            game.JumpToSite(ashvale);
+            Assert.Equal(ChaosGrassMode.Painted, country.GrassMode);
+            Assert.Equal(ChaosTreeMode.Painted, country.TreeMode);
 
             string noneOut = game.SetGrass("none");
             Assert.Contains("grass=None", noneOut);
@@ -210,6 +221,17 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
             string cubeTreesOut = game.SetTrees("cubes");
             Assert.Contains("trees=Cubes:", cubeTreesOut);
             Assert.Equal(ChaosTreeMode.Cubes, country.TreeMode);
+
+            Assert.Contains("grass=Painted", game.SetGrass("painted"));
+            Assert.Contains("trees=Painted:", game.SetTrees("painted"));
+            Assert.Equal(solidNone, country.NearRing.ReadStats().SolidVoxels);
+            var painted = engine.VoxelScenePresentation.RefreshScene(country.NearRing.Presentation);
+            Assert.True(painted.ScatterInstanceCount > 0, "Expected grass around the Ashvale camera.");
+            Assert.Equal(0u, painted.ScatterOverBudgetCount);
+            game.SetGrass("none");
+            Assert.Equal(0u, engine.VoxelScenePresentation.RefreshScene(country.NearRing.Presentation).ScatterInstanceCount);
+            game.SetGrass("painted");
+            Assert.Equal(painted.ScatterInstanceCount, engine.VoxelScenePresentation.RefreshScene(country.NearRing.Presentation).ScatterInstanceCount);
 
             // Verify land weather overrides (fine/mist/rain/storm), graphics toggle (max <-> classic), post-FX toggle, and coastal jump work cleanly.
             Assert.Contains("weather=Fine", game.SetWeather("fine"));
@@ -255,6 +277,53 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
             Assert.True(game.Player.Grounded, "Player should stand grounded on the cottage meadow approach path.");
             Assert.Equal(info.SolidVoxels, country.Cottage.Readout().SolidVoxels);
         });
+    }
+
+    [Fact]
+    public void Cottage_flowers_follow_the_planted_soil_on_leaving_and_returning()
+    {
+        using EngineTestHost host = CreateHostWithContent();
+        var game = host.Call(engine =>
+        {
+            var started = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            started.GoTo("cottage");
+            started.Player.Publish(0);
+            return started;
+        });
+        try
+        {
+            // The primary camera takes effect between host calls.
+            ulong near = host.Call(engine =>
+            {
+                // The clearing straddles a tile boundary. The ivy, the painted
+                // room and all eight turned pieces must land once, even without trees.
+                game.Country.Step(game.Player.Feet);
+                Assert.Equal(10, game.Country.Cottage.PlacedDetails);
+                var garden = engine.VoxelScenePresentation.RefreshScene(game.Country.Cottage.Presentation);
+                Assert.True(garden.ScatterInstanceCount > 0);
+                Assert.Equal(0u, garden.ScatterOverBudgetCount);
+                game.JumpToSite(game.Country.Land.Northbank);
+                game.Player.Publish(0);
+                return garden.ScatterInstanceCount;
+            });
+            host.Call(engine =>
+            {
+                Assert.Equal(0u, engine.VoxelScenePresentation.RefreshScene(game.Country.Cottage.Presentation).ScatterInstanceCount);
+                game.GoTo("cottage");
+                game.Player.Publish(0);
+            });
+            host.Call(engine =>
+            {
+                game.Country.Step(game.Player.Feet);
+                Assert.Equal(10, game.Country.Cottage.PlacedDetails);
+                var garden = engine.VoxelScenePresentation.RefreshScene(game.Country.Cottage.Presentation);
+                Assert.Equal(near, garden.ScatterInstanceCount);
+            });
+        }
+        finally
+        {
+            host.Call(_ => game.Dispose());
+        }
     }
 
     [Fact]
@@ -495,23 +564,28 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
     public void Walking_granary_to_northbank_with_real_workers_reaches_depot_without_loading_screen_or_falling()
     {
         using EngineTestHost host = CreateHostWithContent();
-        host.Call(engine =>
+        PreparationJobs realWorkers = new();
+        ChaosProduct game = host.Call(engine => ChaosProduct.CreateCountry(engine, jobs: realWorkers, includeTrees: false));
+        try
         {
-            PreparationJobs realWorkers = new();
-            using ChaosProduct game = ChaosProduct.CreateCountry(engine, jobs: realWorkers, includeTrees: false);
             ChaosWorld world = game.World;
             ChaosVoxelCountry country = game.Country;
             ChaosLand land = country.Land;
+            Road returnRoad = world.Convoy.ReturnRoad;
 
             // Start right at Redgate Granary doorway (return road start) and walk the entire ~3 km road to Northbank depot
             // using real PreparationJobs worker threads — NO signposts, NO loading screens, NO falling through!
-            Road returnRoad = world.Convoy.ReturnRoad;
-            var startSpot = returnRoad.At(0);
-            Vector3 startLocal = country.LocalFromWorld(startSpot.Feet.X, startSpot.Feet.Y, startSpot.Feet.Z);
-            game.Player.Place(startLocal, yawDegrees: 0, onFloor: true);
-            world.SyncCubeGroundAfterJump(country, startLocal, 0);
-            Assert.Equal(Presence.Awake, world.Roster.PresenceOf(world.People.Maren));
-            Assert.Equal(Presence.Away, world.Roster.PresenceOf(world.People.Bram));
+            // Each step runs in its own host.Call so the Engine installs finished deferred voxel colliders between frames,
+            // matching the live runtime loop.
+            host.Call(_ =>
+            {
+                var startSpot = returnRoad.At(0);
+                Vector3 startLocal = country.LocalFromWorld(startSpot.Feet.X, startSpot.Feet.Y, startSpot.Feet.Z);
+                game.Player.Place(startLocal, yawDegrees: 0, onFloor: true);
+                world.SyncCubeGroundAfterJump(country, startLocal, 0);
+                Assert.Equal(Presence.Awake, world.Roster.PresenceOf(world.People.Maren));
+                Assert.Equal(Presence.Away, world.Roster.PresenceOf(world.People.Bram));
+            });
 
             double along = 0;
             double lastProgressAlong = 0;
@@ -530,113 +604,137 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
             FpsInputFrame sprint = new(new Vector2(0, 1), true, false, false, false, false, false, Vector2.Zero, Vector2.Zero);
 
             // Walk at sprint speed steering smoothly with LookBy (preserving full sprint momentum) along the real ~3 km road.
+            // Yield back to EngineTestHost every 30 steady steps AND immediately whenever CubeGroundReady is false so the
+            // Engine runs settle_deferred_residency() to install finished deferred voxel colliders and WalkGrids.
             while (along < returnRoad.Length - 6.0 && steps < 60_000)
             {
-                steps++;
-                (double wx, double wy, double wz) = country.WorldFromLocal(game.Player.Feet);
-                double expectedGround = land.StandHeightAt(wx, wz);
-                Assert.True(wy >= expectedGround - 2.0,
-                    $"Player fell through ground at step {steps}, along={along:F1} m: Y={wy:F2} < stand={expectedGround:F2}.");
-
-                // Track the closest point along the road centerline so the walker stays centered on every curve and bridge deck.
-                double curDist = Vector2.Distance(new((float)wx, (float)wz), new(returnRoad.At(along).Feet.X, returnRoad.At(along).Feet.Z));
-                while (along + 0.5 <= returnRoad.Length)
+                bool ready = host.Call(_ =>
                 {
-                    var wp = returnRoad.At(along + 0.5).Feet;
-                    double nextDist = Vector2.Distance(new((float)wx, (float)wz), new(wp.X, wp.Z));
-                    if (nextDist <= curDist + 0.05) { along += 0.5; curDist = nextDist; }
-                    else break;
-                }
-                if (along > lastProgressAlong + 0.5)
-                {
-                    lastProgressAlong = along;
-                    stuckSteps = 0;
-                    waitStarted = 0;
-                }
-                else if (world.CubeGroundReady)
-                {
-                    waitStarted = 0;
-                    if (++stuckSteps > 600)
+                    for (int batch = 0; batch < 120 && along < returnRoad.Length - 6.0 && steps < 60_000; batch++)
                     {
-                        var nextPt = returnRoad.At(Math.Min(returnRoad.Length, along + 2.5)).Feet;
-                        string probe = "";
-                        for (int k = 0; k <= 8; k++)
-                        {
-                            double t = k * 0.5;
-                            double px = wx + (nextPt.X - wx) * (t / Math.Max(0.1, Vector2.Distance(new((float)wx, (float)wz), new(nextPt.X, nextPt.Z))));
-                            double pz = wz + (nextPt.Z - wz) * (t / Math.Max(0.1, Vector2.Distance(new((float)wx, (float)wz), new(nextPt.X, nextPt.Z))));
-                            probe += $"[+{t:F1}m h={land.StandHeightAt(px, pz):F2} s0.5={land.Structures.SampleAt(px, wy + 0.5, pz)} s1.0={land.Structures.SampleAt(px, wy + 1.0, pz)}] ";
-                        }
-                        Assert.Fail($"Walker stuck for 600 steps at along={along:F1}m pos=({wx:F2},{wy:F2},{wz:F2}) stand={expectedGround:F2} grounded={game.Player.Grounded} ready={world.CubeGroundReady} waitSteps={waitSteps} target=({nextPt.X:F2},{nextPt.Y:F2},{nextPt.Z:F2}) fwd={game.Player.Forward} probe={probe}");
-                    }
-                }
-                else
-                {
-                    if (waitStarted == 0) waitStarted = Stopwatch.GetTimestamp();
-                    else Assert.True(Stopwatch.GetElapsedTime(waitStarted).TotalSeconds < 15.0,
-                        $"CubeGroundReady stayed false for > 15 s at along={along:F1}m pos=({wx:F2},{wy:F2},{wz:F2}) waitSteps={waitSteps}.");
-                }
-                var lookAt = returnRoad.At(Math.Min(returnRoad.Length, along + 2.5)).Feet;
-                float wantYaw = MathF.Atan2(lookAt.X - (float)wx, -(lookAt.Z - (float)wz)) * (180f / MathF.PI);
-                float yawDelta = wantYaw - game.Player.YawDegrees;
-                while (yawDelta > 180f) yawDelta -= 360f;
-                while (yawDelta < -180f) yawDelta += 360f;
-                if (MathF.Abs(yawDelta) > 0.1f)
-                    game.Player.LookBy(yawDelta, 0f);
+                        steps++;
+                        (double wx, double wy, double wz) = country.WorldFromLocal(game.Player.Feet);
+                        double expectedGround = land.StandHeightAt(wx, wz);
+                        Assert.True(wy >= expectedGround - 2.0,
+                            $"Player fell through ground at step {steps}, along={along:F1} m: Y={wy:F2} < stand={expectedGround:F2}.");
 
-                if (!world.CubeGroundReady)
+                        // Track the closest point along the road centerline so the walker stays centered on every curve and bridge deck.
+                        double curDist = Vector2.Distance(new((float)wx, (float)wz), new(returnRoad.At(along).Feet.X, returnRoad.At(along).Feet.Z));
+                        while (along + 0.5 <= returnRoad.Length)
+                        {
+                            var wp = returnRoad.At(along + 0.5).Feet;
+                            double nextDist = Vector2.Distance(new((float)wx, (float)wz), new(wp.X, wp.Z));
+                            if (nextDist <= curDist + 0.05) { along += 0.5; curDist = nextDist; }
+                            else break;
+                        }
+                        if (along > lastProgressAlong + 0.5)
+                        {
+                            lastProgressAlong = along;
+                            stuckSteps = 0;
+                            waitStarted = 0;
+                        }
+                        else if (world.CubeGroundReady)
+                        {
+                            waitStarted = 0;
+                            if (++stuckSteps > 600)
+                            {
+                                var nextPt = returnRoad.At(Math.Min(returnRoad.Length, along + 2.5)).Feet;
+                                string probe = "";
+                                for (int k = 0; k <= 8; k++)
+                                {
+                                    double t = k * 0.5;
+                                    double px = wx + (nextPt.X - wx) * (t / Math.Max(0.1, Vector2.Distance(new((float)wx, (float)wz), new(nextPt.X, nextPt.Z))));
+                                    double pz = wz + (nextPt.Z - wz) * (t / Math.Max(0.1, Vector2.Distance(new((float)wx, (float)wz), new(nextPt.X, nextPt.Z))));
+                                    probe += $"[+{t:F1}m h={land.StandHeightAt(px, pz):F2} s0.5={land.Structures.SampleAt(px, wy + 0.5, pz)} s1.0={land.Structures.SampleAt(px, wy + 1.0, pz)}] ";
+                                }
+                                Assert.Fail($"Walker stuck for 600 steps at along={along:F1}m pos=({wx:F2},{wy:F2},{wz:F2}) stand={expectedGround:F2} grounded={game.Player.Grounded} ready={world.CubeGroundReady} waitSteps={waitSteps} target=({nextPt.X:F2},{nextPt.Y:F2},{nextPt.Z:F2}) fwd={game.Player.Forward} probe={probe}");
+                            }
+                        }
+                        else
+                        {
+                            if (waitStarted == 0) waitStarted = Stopwatch.GetTimestamp();
+                            else Assert.True(Stopwatch.GetElapsedTime(waitStarted).TotalSeconds < 15.0,
+                                $"CubeGroundReady stayed false for > 15 s at along={along:F1}m pos=({wx:F2},{wy:F2},{wz:F2}) waitSteps={waitSteps} near=({country.NearRing.DebugSettledState()}).");
+                        }
+                        var lookAt = returnRoad.At(Math.Min(returnRoad.Length, along + 2.5)).Feet;
+                        float wantYaw = MathF.Atan2(lookAt.X - (float)wx, -(lookAt.Z - (float)wz)) * (180f / MathF.PI);
+                        float yawDelta = wantYaw - game.Player.YawDegrees;
+                        while (yawDelta > 180f) yawDelta -= 360f;
+                        while (yawDelta < -180f) yawDelta += 360f;
+                        if (MathF.Abs(yawDelta) > 0.1f)
+                            game.Player.LookBy(yawDelta, 0f);
+
+                        int rebasesBefore = world.OriginRebases;
+                        long t0 = Stopwatch.GetTimestamp();
+                        game.Step(sprint, stepDt);
+                        long t1 = Stopwatch.GetTimestamp();
+                        country.Step(game.Player.Feet, playSeconds: stepDt);
+                        long t2 = Stopwatch.GetTimestamp();
+                        double worldMs = Stopwatch.GetElapsedTime(t0, t1).TotalMilliseconds;
+                        double countryMs = Stopwatch.GetElapsedTime(t1, t2).TotalMilliseconds;
+                        double dtMs = worldMs + countryMs;
+                        if (worldMs > maxWorldMs) maxWorldMs = worldMs;
+                        if (countryMs > maxCountryMs) maxCountryMs = countryMs;
+                        if (dtMs > maxUpdateMs)
+                        {
+                            maxUpdateMs = dtMs;
+                            maxReason = $"step={steps} along={along:F1}m world={worldMs:F2}ms country={countryMs:F2}ms rebase={world.OriginRebases > rebasesBefore} ready={world.CubeGroundReady}";
+                        }
+                        if (steps > 1 && dtMs > maxSteadyMs)
+                        {
+                            maxSteadyMs = dtMs;
+                            maxSteadyReason = $"step={steps} along={along:F1}m world={worldMs:F2}ms country={countryMs:F2}ms rebase={world.OriginRebases > rebasesBefore} ready={world.CubeGroundReady}";
+                        }
+                        updateSamples.Add(dtMs);
+                        if (!world.CubeGroundReady) return false;
+                    }
+                    return world.CubeGroundReady;
+                });
+
+                if (!ready)
                 {
                     waitSteps++;
                     Thread.Sleep(4); // yield briefly so real VoxelStreamer workers finish preparing chunks
                 }
-                int rebasesBefore = world.OriginRebases;
-                long t0 = Stopwatch.GetTimestamp();
-                game.Step(sprint, stepDt);
-                long t1 = Stopwatch.GetTimestamp();
-                country.Step(game.Player.Feet, playSeconds: stepDt);
-                long t2 = Stopwatch.GetTimestamp();
-                double worldMs = Stopwatch.GetElapsedTime(t0, t1).TotalMilliseconds;
-                double countryMs = Stopwatch.GetElapsedTime(t1, t2).TotalMilliseconds;
-                double dtMs = worldMs + countryMs;
-                if (worldMs > maxWorldMs) maxWorldMs = worldMs;
-                if (countryMs > maxCountryMs) maxCountryMs = countryMs;
-                if (dtMs > maxUpdateMs)
-                {
-                    maxUpdateMs = dtMs;
-                    maxReason = $"step={steps} along={along:F1}m world={worldMs:F2}ms country={countryMs:F2}ms rebase={world.OriginRebases > rebasesBefore} ready={world.CubeGroundReady}";
-                }
-                if (steps > 1 && dtMs > maxSteadyMs)
-                {
-                    maxSteadyMs = dtMs;
-                    maxSteadyReason = $"step={steps} along={along:F1}m world={worldMs:F2}ms country={countryMs:F2}ms rebase={world.OriginRebases > rebasesBefore} ready={world.CubeGroundReady}";
-                }
-                updateSamples.Add(dtMs);
             }
 
-            // Allow final chunks/roster around Northbank to settle.
+            // Allow final chunks/roster around Northbank to settle across host calls.
             long settleStart = Stopwatch.GetTimestamp();
-            while (!world.CubeGroundReady && Stopwatch.GetElapsedTime(settleStart).TotalSeconds < 15.0)
+            while (Stopwatch.GetElapsedTime(settleStart).TotalSeconds < 15.0)
             {
+                bool settled = host.Call(_ =>
+                {
+                    game.Step(Still, stepDt);
+                    country.Step(game.Player.Feet, playSeconds: stepDt);
+                    return world.CubeGroundReady;
+                });
+                if (settled) break;
                 Thread.Sleep(4);
-                game.Step(Still, stepDt);
-                country.Step(game.Player.Feet, playSeconds: stepDt);
             }
-            game.Step(Still, stepDt);
 
-            (double endX, _, double endZ) = country.WorldFromLocal(game.Player.Feet);
-            double distToNorthbank = Math.Sqrt(Math.Pow(endX - land.Northbank.X, 2) + Math.Pow(endZ - land.Northbank.Z, 2));
-            Assert.True(distToNorthbank < 16.0,
-                $"Expected walking Granary -> Northbank to reach Northbank depot (< 16 m), ended {distToNorthbank:F1} m away (along={along:F1}/{returnRoad.Length:F1}, steps={steps}).");
-            Assert.True(world.OriginRebases >= 10, $"Expected multiple 64 m origin rebases along 3 km walk, got {world.OriginRebases}.");
-            Assert.Equal(Presence.Awake, world.Roster.PresenceOf(world.People.Bram));
-            Assert.Equal(Presence.Away, world.Roster.PresenceOf(world.People.Mercer));
+            host.Call(e =>
+            {
+                _ = e;
+                game.Step(Still, stepDt);
+                (double endX, _, double endZ) = country.WorldFromLocal(game.Player.Feet);
+                double distToNorthbank = Math.Sqrt(Math.Pow(endX - land.Northbank.X, 2) + Math.Pow(endZ - land.Northbank.Z, 2));
+                Assert.True(distToNorthbank < 16.0,
+                    $"Expected walking Granary -> Northbank to reach Northbank depot (< 16 m), ended {distToNorthbank:F1} m away (along={along:F1}/{returnRoad.Length:F1}, steps={steps}).");
+                Assert.True(world.OriginRebases >= 10, $"Expected multiple 64 m origin rebases along 3 km walk, got {world.OriginRebases}.");
+                Assert.Equal(Presence.Awake, world.Roster.PresenceOf(world.People.Bram));
+                Assert.Equal(Presence.Away, world.Roster.PresenceOf(world.People.Mercer));
 
-            updateSamples.Sort();
-            double p50 = updateSamples[updateSamples.Count / 2];
-            double p99 = updateSamples[(int)(updateSamples.Count * 0.99)];
-            output.WriteLine(FormattableString.Invariant(
-                $"STEP4_WALK_WORKERS steps={steps} waitSteps={waitSteps} rebases={world.OriginRebases} maxUpdateMs={maxUpdateMs:F2} maxSteadyMs={maxSteadyMs:F2} (maxWorldMs={maxWorldMs:F2}, maxCountryMs={maxCountryMs:F2}) p50={p50:F2}ms p99={p99:F2}ms peak=({maxReason}) steadyPeak=({maxSteadyReason}) countryPeaks=({country.StepPeakSummary})"));
-        });
+                updateSamples.Sort();
+                double p50 = updateSamples[updateSamples.Count / 2];
+                double p99 = updateSamples[(int)(updateSamples.Count * 0.99)];
+                output.WriteLine(FormattableString.Invariant(
+                    $"STEP4_WALK_WORKERS steps={steps} waitSteps={waitSteps} rebases={world.OriginRebases} maxUpdateMs={maxUpdateMs:F2} maxSteadyMs={maxSteadyMs:F2} (maxWorldMs={maxWorldMs:F2}, maxCountryMs={maxCountryMs:F2}) p50={p50:F2}ms p99={p99:F2}ms peak=({maxReason}) steadyPeak=({maxSteadyReason}) countryPeaks=({country.StepPeakSummary})"));
+            });
+        }
+        finally
+        {
+            host.Call(_ => game.Dispose());
+        }
     }
 
     [Fact]
@@ -710,144 +808,193 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
         }
     }
 
-    private static void EnterWatchhouseFromCubes(ChaosProduct game)
+    private static void EnterWatchhouseFromCubes(EngineTestHost host, ChaosProduct game)
     {
-        ChaosWorld w = game.World;
-        Vector3 outsideDoor = w.Layout.RedgateOrigin + w.Layout.WatchhouseDoor.At.Feet
-            + Facing.Forward(w.Layout.WatchhouseDoor.At.Yaw) * 1.2f;
-        Vector3 feet = game.Country.JumpToWorld(outsideDoor.X, outsideDoor.Z);
-        game.Player.Place(feet, yawDegrees: 0, onFloor: true);
-        w.SyncCubeGroundAfterJump(game.Country, feet, 0);
-        StepCountryFrames(game, 5);
-        Assert.Null(w.UseThing(w.Layout.WatchhouseDoor.Id));
-        TestCrossings.WaitForCrossing(game);
-        StepCountryFrames(game, 5);
+        host.Call(_ =>
+        {
+            ChaosWorld w = game.World;
+            Vector3 outsideDoor = w.Layout.RedgateOrigin + w.Layout.WatchhouseDoor.At.Feet
+                + Facing.Forward(w.Layout.WatchhouseDoor.At.Yaw) * 1.2f;
+            Vector3 feet = game.Country.JumpToWorld(outsideDoor.X, outsideDoor.Z);
+            game.Player.Place(feet, yawDegrees: 0, onFloor: true);
+            w.SyncCubeGroundAfterJump(game.Country, feet, 0);
+            StepCountryFrames(game, 5);
+            Assert.Null(w.UseThing(w.Layout.WatchhouseDoor.Id));
+        });
+        TestCrossings.WaitForCrossing(host, game);
+        host.Call(_ => StepCountryFrames(game, 5));
     }
 
-    private static void ExitWatchhouseToCubes(ChaosProduct game)
+    private static void ExitWatchhouseToCubes(EngineTestHost host, ChaosProduct game)
     {
-        ChaosWorld w = game.World;
-        Spot exit = ChaosMap.WatchhouseExit.At;
-        game.Player.Place(w.Roster.InScene(exit.Place, exit.Feet + Facing.Forward(exit.Yaw) * 1.0f), yawDegrees: 0, onFloor: true);
-        StepCountryFrames(game, 5);
-        Assert.Null(w.UseThing(ChaosMap.WatchhouseExit.Id));
-        TestCrossings.WaitForCrossing(game);
-        StepCountryFrames(game, 5);
+        host.Call(_ =>
+        {
+            ChaosWorld w = game.World;
+            Spot exit = ChaosMap.WatchhouseExit.At;
+            game.Player.Place(w.Roster.InScene(exit.Place, exit.Feet + Facing.Forward(exit.Yaw) * 1.0f), yawDegrees: 0, onFloor: true);
+            StepCountryFrames(game, 5);
+            Assert.Null(w.UseThing(ChaosMap.WatchhouseExit.Id));
+        });
+        TestCrossings.WaitForCrossing(host, game);
+        host.Call(_ => StepCountryFrames(game, 5));
     }
 
     [Fact]
     public void Watchhouse_on_cube_ground_advances_clock_and_exits_without_loading_flat_redgate_or_warnings()
     {
         using EngineTestHost host = CreateHostWithContent();
-        host.Call(engine =>
+        ChaosProduct game = host.Call(engine => ChaosProduct.CreateCountry(engine, includeTrees: false));
+        try
         {
-            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
-            ChaosWorld w = game.World;
-            EnterWatchhouseFromCubes(game);
+            EnterWatchhouseFromCubes(host, game);
+            host.Call(_ =>
+            {
+                ChaosWorld w = game.World;
+                Assert.Equal(ChaosMap.Watchhouse, w.PlayerSpot.Place);
+                Assert.False(w.IsOnValley);
+                Assert.True(game.Player.Grounded);
+                Assert.Equal(Presence.Awake, w.Roster.PresenceOf(w.People.Hale));
 
-            Assert.Equal(ChaosMap.Watchhouse, w.PlayerSpot.Place);
-            Assert.False(w.IsOnValley);
-            Assert.True(game.Player.Grounded);
-            Assert.Equal(Presence.Awake, w.Roster.PresenceOf(w.People.Hale));
-
-            // 5 seconds inside the Watchhouse must advance the single world clock by ~5 seconds.
-            double clockBefore = w.Clock.Now;
-            StepCountryFrames(game, 300);
-            double elapsed = w.Clock.Now - clockBefore;
-            Assert.InRange(elapsed, 4.5, 5.5);
-            Assert.True(game.Player.Grounded);
+                // 5 seconds inside the Watchhouse must advance the single world clock by ~5 seconds.
+                double clockBefore = w.Clock.Now;
+                StepCountryFrames(game, 300);
+                double elapsed = w.Clock.Now - clockBefore;
+                Assert.InRange(elapsed, 4.5, 5.5);
+                Assert.True(game.Player.Grounded);
+            });
 
             // Stepping back out returns to Redgate's 12.5 cm cubes with NO flat town piece loaded and ZERO warnings.
-            ExitWatchhouseToCubes(game);
-            Assert.True(w.IsOnValley);
-            Assert.Equal(ChaosMap.Redgate, w.PlayerSpot.Place);
-            Assert.True(game.Player.Grounded);
-            Assert.True(w.IsCubeGroundActive);
-            Assert.True(w.CubeGroundReady);
-            Assert.Null(w.LoadedGround.Here);
-            Assert.Equal(Presence.Awake, w.Roster.PresenceOf(w.People.Mercer));
-            Assert.Equal(Presence.Away, w.Roster.PresenceOf(w.People.Hale));
-            Assert.Empty(w.Warned);
-        });
+            ExitWatchhouseToCubes(host, game);
+            host.Call(_ =>
+            {
+                ChaosWorld w = game.World;
+                Assert.True(w.IsOnValley);
+                Assert.Equal(ChaosMap.Redgate, w.PlayerSpot.Place);
+                Assert.True(game.Player.Grounded);
+                Assert.True(w.IsCubeGroundActive);
+                Assert.True(w.CubeGroundReady);
+                Assert.Null(w.LoadedGround.Here);
+                Assert.Equal(Presence.Awake, w.Roster.PresenceOf(w.People.Mercer));
+                Assert.Equal(Presence.Away, w.Roster.PresenceOf(w.People.Hale));
+                Assert.Empty(w.Warned);
+            });
+        }
+        finally
+        {
+            host.Call(_ => game.Dispose());
+        }
     }
 
     [Fact]
     public void Save_inside_watchhouse_in_country_mode_resumes_inside_watchhouse_and_exits_to_cubes()
     {
         using EngineTestHost host = CreateHostWithContent();
-        host.Call(engine =>
+        using InMemorySaveStore store = new();
+        ChaosProduct game = host.Call(engine => ChaosProduct.CreateCountry(engine, includeTrees: false, saveStore: store));
+        try
         {
-            using InMemorySaveStore store = new();
-            using (ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false, saveStore: store))
+            EnterWatchhouseFromCubes(host, game);
+            host.Call(_ =>
             {
-                EnterWatchhouseFromCubes(game);
                 Assert.Equal(ChaosMap.Watchhouse, game.World.PlayerSpot.Place);
                 Assert.Contains("mine", game.SaveByHand());
-            }
+            });
+        }
+        finally
+        {
+            host.Call(_ => game.Dispose());
+        }
 
-            using ChaosProduct resumed = ChaosProduct.ResumeFromStore(engine, store, includeTrees: false);
-            StepCountryFrames(resumed, 60);
-            Assert.Equal(ChaosMap.Watchhouse, resumed.World.PlayerSpot.Place);
-            Assert.False(resumed.World.IsOnValley);
-            Assert.True(resumed.Player.Grounded);
-            Assert.Equal(Presence.Awake, resumed.World.Roster.PresenceOf(resumed.World.People.Hale));
+        ChaosProduct resumed = host.Call(engine => ChaosProduct.ResumeFromStore(engine, store, includeTrees: false));
+        try
+        {
+            host.Call(_ =>
+            {
+                StepCountryFrames(resumed, 60);
+                Assert.Equal(ChaosMap.Watchhouse, resumed.World.PlayerSpot.Place);
+                Assert.False(resumed.World.IsOnValley);
+                Assert.True(resumed.Player.Grounded);
+                Assert.Equal(Presence.Awake, resumed.World.Roster.PresenceOf(resumed.World.People.Hale));
+            });
 
             // Exiting after reload lands back on Redgate's 12.5 cm cubes with no flat boxes and no warnings.
-            ExitWatchhouseToCubes(resumed);
-            Assert.True(resumed.World.IsOnValley);
-            Assert.Equal(ChaosMap.Redgate, resumed.World.PlayerSpot.Place);
-            Assert.True(resumed.Player.Grounded);
-            Assert.Null(resumed.World.LoadedGround.Here);
-            Assert.Empty(resumed.World.Warned);
-        });
+            ExitWatchhouseToCubes(host, resumed);
+            host.Call(_ =>
+            {
+                Assert.True(resumed.World.IsOnValley);
+                Assert.Equal(ChaosMap.Redgate, resumed.World.PlayerSpot.Place);
+                Assert.True(resumed.Player.Grounded);
+                Assert.Null(resumed.World.LoadedGround.Here);
+                Assert.Empty(resumed.World.Warned);
+            });
+        }
+        finally
+        {
+            host.Call(_ => resumed.Dispose());
+        }
     }
 
     [Fact]
     public void Breached_redgate_wall_stays_walkable_after_visiting_watchhouse_and_returning()
     {
         using EngineTestHost host = CreateHostWithContent();
-        host.Call(engine =>
+        ChaosProduct game = host.Call(engine => ChaosProduct.CreateCountry(engine, includeTrees: false));
+        try
         {
-            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
-            ChaosWorld w = game.World;
-            ChaosVoxelCountry country = game.Country;
+            Vector3 breachWorld = default, outsideWorld = default, inwardDir = default;
+            host.Call(_ =>
+            {
+                ChaosWorld w = game.World;
+                ChaosVoxelCountry country = game.Country;
 
-            // Blast a walkable breach through Redgate's stone west curtain wall at local (-20, 1.4, 8).
-            Vector3 breachLocal = w.Layout.RotateRedgateLocal(new(-20f, 1.4f, 8f));
-            Vector3 breachWorld = w.Layout.RedgateOrigin + breachLocal;
-            Vector3 outsideLocal = w.Layout.RotateRedgateLocal(new(-23.5f, 0f, 8f));
-            Vector3 outsideWorld = w.Layout.RedgateOrigin + outsideLocal;
-            Vector3 insideLocal = w.Layout.RotateRedgateLocal(new(-16.5f, 0f, 8f));
-            Vector3 insideWorld = w.Layout.RedgateOrigin + insideLocal;
-            Vector3 inwardDir = Vector3.Normalize((insideWorld - outsideWorld) with { Y = 0 });
+                // Blast a walkable breach through Redgate's stone west curtain wall at local (-20, 1.4, 8).
+                Vector3 breachLocal = w.Layout.RotateRedgateLocal(new(-20f, 1.4f, 8f));
+                breachWorld = w.Layout.RedgateOrigin + breachLocal;
+                Vector3 outsideLocal = w.Layout.RotateRedgateLocal(new(-23.5f, 0f, 8f));
+                outsideWorld = w.Layout.RedgateOrigin + outsideLocal;
+                Vector3 insideLocal = w.Layout.RotateRedgateLocal(new(-16.5f, 0f, 8f));
+                Vector3 insideWorld = w.Layout.RedgateOrigin + insideLocal;
+                inwardDir = Vector3.Normalize((insideWorld - outsideWorld) with { Y = 0 });
 
-            ChaosBlastResult blast = country.BlastCrater(
-                country.LocalFromWorld(outsideWorld.X, breachWorld.Y, outsideWorld.Z),
-                inwardDir, radiusMetres: 1.8f, power: 3.8f);
-            Assert.True(blast.Hit && blast.RemovedVoxels > 80);
+                ChaosBlastResult blast = country.BlastCrater(
+                    country.LocalFromWorld(outsideWorld.X, breachWorld.Y, outsideWorld.Z),
+                    inwardDir, radiusMetres: 1.8f, power: 3.8f);
+                Assert.True(blast.Hit && blast.RemovedVoxels > 80);
+            });
 
             // Enter the Watchhouse and come back out: no flat box Redgate wall may re-seal the breach!
-            EnterWatchhouseFromCubes(game);
-            ExitWatchhouseToCubes(game);
-            Assert.Null(w.LoadedGround.Here);
-            Assert.Empty(w.Warned);
+            EnterWatchhouseFromCubes(host, game);
+            ExitWatchhouseToCubes(host, game);
 
-            // Stand outside the breach (-23.5) and walk straight through the wall (-20) into Redgate.
-            float yawToInward = MathF.Atan2(inwardDir.X, -inwardDir.Z) * (180f / MathF.PI);
-            Vector3 startFeet = country.LocalFromWorld(outsideWorld.X, w.Layout.RedgateOrigin.Y, outsideWorld.Z);
-            game.Player.Place(startFeet, yawToInward, onFloor: true);
-            w.SyncCubeGroundAfterJump(country, startFeet, yawToInward * MathF.PI / 180f);
-            for (int i = 0; i < 120; i++)
+            host.Call(e =>
             {
-                game.Step(WalkForward, 1f / 60f);
-                country.Step(game.Player.Feet, playSeconds: 1f / 60f);
-            }
-            (double endX, _, double endZ) = country.WorldFromLocal(game.Player.Feet);
-            double pastWall = (endX - breachWorld.X) * inwardDir.X + (endZ - breachWorld.Z) * inwardDir.Z;
-            Assert.True(pastWall > 2.0,
-                $"Expected walking straight through the curtain-wall breach after Watchhouse visit, only reached {pastWall:F2} m past wall.");
-            Assert.Equal(ChaosMap.Redgate, w.PlayerSpot.Place);
-        });
+                _ = e;
+                ChaosWorld w = game.World;
+                ChaosVoxelCountry country = game.Country;
+                Assert.Null(w.LoadedGround.Here);
+                Assert.Empty(w.Warned);
+
+                // Stand outside the breach (-23.5) and walk straight through the wall (-20) into Redgate.
+                float yawToInward = MathF.Atan2(inwardDir.X, -inwardDir.Z) * (180f / MathF.PI);
+                Vector3 startFeet = country.LocalFromWorld(outsideWorld.X, w.Layout.RedgateOrigin.Y, outsideWorld.Z);
+                game.Player.Place(startFeet, yawToInward, onFloor: true);
+                w.SyncCubeGroundAfterJump(country, startFeet, yawToInward * MathF.PI / 180f);
+                for (int i = 0; i < 120; i++)
+                {
+                    game.Step(WalkForward, 1f / 60f);
+                    country.Step(game.Player.Feet, playSeconds: 1f / 60f);
+                }
+                (double endX, _, double endZ) = country.WorldFromLocal(game.Player.Feet);
+                double pastWall = (endX - breachWorld.X) * inwardDir.X + (endZ - breachWorld.Z) * inwardDir.Z;
+                Assert.True(pastWall > 2.0,
+                    $"Expected walking straight through the curtain-wall breach after Watchhouse visit, only reached {pastWall:F2} m past wall.");
+                Assert.Equal(ChaosMap.Redgate, w.PlayerSpot.Place);
+            });
+        }
+        finally
+        {
+            host.Call(_ => game.Dispose());
+        }
     }
 
     [Theory]
@@ -899,46 +1046,58 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
     public void Signpost_travel_takes_real_road_time_waits_for_cube_colliders_and_lands_grounded_with_workers()
     {
         using EngineTestHost host = CreateHostWithContent();
-        host.Call(engine =>
+        PreparationJobs realWorkers = new();
+        ChaosProduct game = host.Call(engine => ChaosProduct.CreateCountry(engine, jobs: realWorkers, includeTrees: false, loadsIn: 3));
+        try
         {
-            PreparationJobs realWorkers = new();
-            using ChaosProduct game = ChaosProduct.CreateCountry(engine, jobs: realWorkers, includeTrees: false, loadsIn: 3);
-            ChaosWorld w = game.World;
-            ChaosVoxelCountry country = game.Country;
-            double clockBefore = w.Clock.Now;
+            double clockBefore = host.Call(_ =>
+            {
+                ChaosWorld w = game.World;
+                double cb = w.Clock.Now;
+                Vector3 postInFront = w.Layout.NorthbankPost.At.Feet + Facing.Forward(w.Layout.NorthbankPost.At.Yaw) * 1.3f;
+                game.Player.Place(w.Roster.InScene(ChaosMap.Redgate, postInFront), yawDegrees: 0, onFloor: true);
+                game.Step(Still, 1f / 60);
+                Assert.Null(w.UseThing(w.Layout.NorthbankPost.Id));
+                Assert.True(w.Crossings.HoldsWorld, "Signpost crossing should hold the world while destination cubes load.");
+                Assert.Equal(cb, w.Clock.Now, 0.05);
+                return cb;
+            });
 
-            Vector3 postInFront = w.Layout.NorthbankPost.At.Feet + Facing.Forward(w.Layout.NorthbankPost.At.Yaw) * 1.3f;
-            game.Player.Place(w.Roster.InScene(ChaosMap.Redgate, postInFront), yawDegrees: 0, onFloor: true);
-            game.Step(Still, 1f / 60);
-            Assert.Null(w.UseThing(w.Layout.NorthbankPost.Id));
-            Assert.True(w.Crossings.HoldsWorld, "Signpost crossing should hold the world while destination cubes load.");
-            Assert.Equal(clockBefore, w.Clock.Now, 0.05);
+            int heldTicks = TestCrossings.WaitForCrossing(host, game, onHeldTick: () => Assert.Equal(clockBefore, game.World.Clock.Now, 0.05));
+            host.Call(e =>
+            {
+                _ = e;
+                ChaosWorld w = game.World;
+                ChaosVoxelCountry country = game.Country;
+                Assert.True(heldTicks >= 2, $"Expected crossing to hold while loading destination cubes, held {heldTicks} ticks.");
+                Assert.Equal(ChaosMap.Northbank, w.PlayerSpot.Place);
+                Assert.True(w.Clock.Now - clockBefore >= w.Layout.SignpostTravelSeconds - 1.0,
+                    $"Expected signpost travel to take ~{w.Layout.SignpostTravelSeconds:0}s, took {w.Clock.Now - clockBefore:0.0}s");
+                Assert.True(w.CubeGroundReady);
+                (double landX, _, double landZ) = country.WorldFromLocal(game.Player.Feet);
+                Assert.True(country.NearRing.CollidersReadyAround(landX, landZ, ChaosGround.CubeCarryRadius));
+                Assert.Equal(Presence.Awake, w.Roster.PresenceOf(w.People.Bram));
+                Assert.Equal(Presence.Away, w.Roster.PresenceOf(w.People.Mercer));
 
-            int heldTicks = TestCrossings.WaitForCrossing(game, onHeldTick: () => Assert.Equal(clockBefore, w.Clock.Now, 0.05));
-            Assert.True(heldTicks >= 2, $"Expected crossing to hold while loading destination cubes, held {heldTicks} ticks.");
-            Assert.Equal(ChaosMap.Northbank, w.PlayerSpot.Place);
-            Assert.True(w.Clock.Now - clockBefore >= w.Layout.SignpostTravelSeconds - 1.0,
-                $"Expected signpost travel to take ~{w.Layout.SignpostTravelSeconds:0}s, took {w.Clock.Now - clockBefore:0.0}s");
-            Assert.True(w.CubeGroundReady);
-            (double landX, _, double landZ) = country.WorldFromLocal(game.Player.Feet);
-            Assert.True(country.NearRing.CollidersReadyAround(landX, landZ, ChaosGround.CubeCarryRadius));
-            Assert.Equal(Presence.Awake, w.Roster.PresenceOf(w.People.Bram));
-            Assert.Equal(Presence.Away, w.Roster.PresenceOf(w.People.Mercer));
-
-            for (int i = 0; i < 30; i++) game.Step(Still, 1f / 60);
-            Assert.True(game.Player.Grounded, "Player must land grounded on Northbank 12.5 cm cubes after signpost arrival.");
-            Assert.Empty(w.Warned);
-        });
+                for (int i = 0; i < 30; i++) game.Step(Still, 1f / 60);
+                Assert.True(game.Player.Grounded, "Player must land grounded on Northbank 12.5 cm cubes after signpost arrival.");
+                Assert.Empty(w.Warned);
+            });
+        }
+        finally
+        {
+            host.Call(_ => game.Dispose());
+        }
     }
 
     [Fact]
     public void Streaming_walk_and_signpost_metrics()
     {
         using EngineTestHost host = CreateHostWithContent();
-        host.Call(engine =>
+        PreparationJobs realWorkers = new();
+        ChaosProduct game = host.Call(engine => ChaosProduct.CreateCountry(engine, jobs: realWorkers, includeTrees: false, loadsIn: 3));
+        try
         {
-            PreparationJobs realWorkers = new();
-            using ChaosProduct game = ChaosProduct.CreateCountry(engine, jobs: realWorkers, includeTrees: false, loadsIn: 3);
             ChaosWorld w = game.World;
             ChaosVoxelCountry country = game.Country;
 
@@ -948,10 +1107,14 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
             long walkStart = Stopwatch.GetTimestamp();
             for (int i = 0; i < 180; i++)
             {
-                long t0 = Stopwatch.GetTimestamp();
-                game.Step(walkForward, 1f / 60f);
-                country.Step(game.Player.Feet, playSeconds: 1f / 60f, underRoof: w.IsUnderRoof);
-                walkMs.Add(Stopwatch.GetElapsedTime(t0).TotalMilliseconds);
+                double dtMs = host.Call(_ =>
+                {
+                    long t0 = Stopwatch.GetTimestamp();
+                    game.Step(walkForward, 1f / 60f);
+                    country.Step(game.Player.Feet, playSeconds: 1f / 60f, underRoof: w.IsUnderRoof);
+                    return Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
+                });
+                walkMs.Add(dtMs);
             }
             double walkTotalMs = Stopwatch.GetElapsedTime(walkStart).TotalMilliseconds;
             walkMs.Sort();
@@ -959,38 +1122,55 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
             double walkMedianMs = walkMs[walkMs.Count / 2];
 
             // 2) Measure the Redgate -> Northbank signpost trip: longest single update & total time until colliders are ready.
-            Vector3 postInFront = w.Layout.NorthbankPost.At.Feet + Facing.Forward(w.Layout.NorthbankPost.At.Yaw) * 1.3f;
-            game.Player.Place(w.Roster.InScene(ChaosMap.Redgate, postInFront), yawDegrees: 0, onFloor: true);
-            game.Step(Still, 1f / 60f);
-            country.Step(game.Player.Feet, playSeconds: 1f / 60f, underRoof: w.IsUnderRoof);
+            host.Call(_ =>
+            {
+                Vector3 postInFront = w.Layout.NorthbankPost.At.Feet + Facing.Forward(w.Layout.NorthbankPost.At.Yaw) * 1.3f;
+                game.Player.Place(w.Roster.InScene(ChaosMap.Redgate, postInFront), yawDegrees: 0, onFloor: true);
+                game.Step(Still, 1f / 60f);
+                country.Step(game.Player.Feet, playSeconds: 1f / 60f, underRoof: w.IsUnderRoof);
 
-            Assert.Null(w.UseThing(w.Layout.NorthbankPost.Id));
-            Assert.True(w.Crossings.HoldsWorld);
+                Assert.Null(w.UseThing(w.Layout.NorthbankPost.Id));
+                Assert.True(w.Crossings.HoldsWorld);
+            });
 
             long signStart = Stopwatch.GetTimestamp();
             double signMaxMs = 0;
             int signUpdates = 0;
-            while (w.Crossings.HoldsWorld && Stopwatch.GetElapsedTime(signStart).TotalSeconds < 15.0)
+            bool holds = true;
+            while (holds && Stopwatch.GetElapsedTime(signStart).TotalSeconds < 15.0)
             {
                 signUpdates++;
-                long t0 = Stopwatch.GetTimestamp();
-                game.Step(Still, 1f / 60f);
-                if (!w.Crossings.HoldsWorld)
-                    country.Step(game.Player.Feet, playSeconds: 1f / 60f, underRoof: w.IsUnderRoof);
-                double dt = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
-                if (dt > signMaxMs) signMaxMs = dt;
-                if (w.Crossings.HoldsWorld) Thread.Sleep(4);
+                (holds, double dtMs) = host.Call(_ =>
+                {
+                    long t0 = Stopwatch.GetTimestamp();
+                    game.Step(Still, 1f / 60f);
+                    bool stillHeld = w.Crossings.HoldsWorld;
+                    if (!stillHeld)
+                        country.Step(game.Player.Feet, playSeconds: 1f / 60f, underRoof: w.IsUnderRoof);
+                    return (stillHeld, Stopwatch.GetElapsedTime(t0).TotalMilliseconds);
+                });
+                if (dtMs > signMaxMs) signMaxMs = dtMs;
+                if (holds) Thread.Sleep(4);
             }
             double signCollidersMs = Stopwatch.GetElapsedTime(signStart).TotalMilliseconds;
 
-            Assert.False(w.Crossings.HoldsWorld, $"Signpost crossing still held after {signCollidersMs:F0} ms ({signUpdates} updates).");
-            Assert.True(w.CubeGroundReady);
-            (double landX, _, double landZ) = country.WorldFromLocal(game.Player.Feet);
-            Assert.True(country.NearRing.CollidersReadyAround(landX, landZ, ChaosGround.CubeCarryRadius));
+            host.Call(e =>
+            {
+                _ = e;
+                Assert.False(w.Crossings.HoldsWorld, $"Signpost crossing still held after {signCollidersMs:F0} ms ({signUpdates} updates).");
+                Assert.True(w.CubeGroundReady);
+                (double landX, _, double landZ) = country.WorldFromLocal(game.Player.Feet);
+                Assert.True(country.NearRing.CollidersReadyAround(landX, landZ, ChaosGround.CubeCarryRadius));
+                Assert.Empty(w.Warned);
 
-            output.WriteLine(FormattableString.Invariant(
-                $"STREAM_BENCH walkMaxMs={walkMaxMs:F2} walkMedianMs={walkMedianMs:F2} walkTotalMs={walkTotalMs:F1} | signpostMaxUpdateMs={signMaxMs:F2} signpostUntilCollidersMs={signCollidersMs:F1} signpostUpdates={signUpdates}"));
-        });
+                output.WriteLine(FormattableString.Invariant(
+                    $"STREAM_BENCH walkMaxMs={walkMaxMs:F2} walkMedianMs={walkMedianMs:F2} walkTotalMs={walkTotalMs:F1} | signpostMaxUpdateMs={signMaxMs:F2} signpostUntilCollidersMs={signCollidersMs:F1} signpostUpdates={signUpdates}"));
+            });
+        }
+        finally
+        {
+            host.Call(_ => game.Dispose());
+        }
     }
 
     [Fact]
@@ -1018,8 +1198,18 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
                     });
                     if (!settled) Thread.Sleep(2);
                 }
-                string diag = host.Call(_ => $"{country.NearRing.DebugSettledState()} | {country.MidRing.DebugSettledState()} | {country.FarRing.DebugSettledState()}");
-                Assert.True(settled, $"All three rings must settle cleanly: {diag}");
+                if (!settled)
+                {
+                    string diag1 = host.Call(_ => $"{country.NearRing.DebugSettledState()} | {country.MidRing.DebugSettledState()} | {country.FarRing.DebugSettledState()}");
+                    Thread.Sleep(500);
+                    string diag2 = host.Call(_ =>
+                    {
+                        game.Step(Still, 1f / 60f);
+                        country.Step(game.Player.Feet, playSeconds: 1f / 60f, underRoof: w.IsUnderRoof);
+                        return $"{country.NearRing.DebugSettledState()} | {country.MidRing.DebugSettledState()} | {country.FarRing.DebugSettledState()}";
+                    });
+                    Assert.True(settled, $"All three rings must settle cleanly:\n  t0: {diag1}\n  t+500ms: {diag2}");
+                }
             }
 
             void AssertNoCoarseProtrusionOrGap(string label)
@@ -1124,10 +1314,10 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
     public void Townsfolk_and_range_soldiers_stay_grounded_after_signpost_jump_and_fast_run()
     {
         using EngineTestHost host = CreateHostWithContent();
-        host.Call(engine =>
+        PreparationJobs realWorkers = new();
+        ChaosProduct game = host.Call(engine => ChaosProduct.CreateCountry(engine, jobs: realWorkers, includeTrees: false, loadsIn: 2));
+        try
         {
-            PreparationJobs realWorkers = new();
-            using ChaosProduct game = ChaosProduct.CreateCountry(engine, jobs: realWorkers, includeTrees: false, loadsIn: 2);
             ChaosWorld w = game.World;
             ChaosVoxelCountry country = game.Country;
             ChaosLand land = country.Land;
@@ -1154,67 +1344,141 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
             }
 
             // 1) Signpost crossing Redgate -> Northbank: waking townsfolk (8–20 m away) must already have solid colliders and stay grounded.
-            TestCrossings.CrossToNorthbank(game);
-            AssertAwakeNpcsOnSolidGround("after-signpost-immediate", requireColliders: true);
+            TestCrossings.CrossToNorthbank(host, game);
+            host.Call(_ => AssertAwakeNpcsOnSolidGround("after-signpost-immediate", requireColliders: true));
             for (int i = 0; i < 60; i++)
             {
-                game.Step(Still, 1f / 60f);
-                country.Step(game.Player.Feet, playSeconds: 1f / 60f);
+                host.Call(_ =>
+                {
+                    game.Step(Still, 1f / 60f);
+                    country.Step(game.Player.Feet, playSeconds: 1f / 60f);
+                });
             }
-            AssertAwakeNpcsOnSolidGround("after-signpost-settled", requireColliders: true);
+            host.Call(_ => AssertAwakeNpcsOnSolidGround("after-signpost-settled", requireColliders: true));
 
             // 2) Jump to Firing Range: soldiers 12–32 m downrange must have solid colliders and stay grounded.
-            game.GoTo("range");
-            AssertAwakeNpcsOnSolidGround("after-range-jump-immediate", requireColliders: true);
+            host.Call(_ =>
+            {
+                game.GoTo("range");
+                AssertAwakeNpcsOnSolidGround("after-range-jump-immediate", requireColliders: true);
+            });
             for (int i = 0; i < 30; i++)
             {
-                game.Step(Still, 1f / 60f);
-                country.Step(game.Player.Feet, playSeconds: 1f / 60f);
+                host.Call(_ =>
+                {
+                    game.Step(Still, 1f / 60f);
+                    country.Step(game.Player.Feet, playSeconds: 1f / 60f);
+                });
             }
-            AssertAwakeNpcsOnSolidGround("after-range-jump-settled", requireColliders: true);
+            host.Call(_ => AssertAwakeNpcsOnSolidGround("after-range-jump-settled", requireColliders: true));
 
             // 3) Fast sprint from 70 m outside Northbank right into Northbank: Bram wakes 8–36 m away and must never step on missing ground.
             Road road = w.Convoy.OutboundRoad;
-            var approach = road.At(70.0);
-            Vector3 approachLocal = country.JumpToWorld(approach.Feet.X, approach.Feet.Z);
-            float yawToDepot = MathF.Atan2((float)(land.Northbank.X - approach.Feet.X), -(float)(land.Northbank.Z - approach.Feet.Z)) * (180f / MathF.PI);
-            game.Player.Place(approachLocal, yawToDepot, onFloor: true);
-            w.SyncCubeGroundAfterJump(country, approachLocal, yawToDepot * MathF.PI / 180f);
-            Assert.Equal(Presence.Away, w.Roster.PresenceOf(w.People.Bram));
+            host.Call(_ =>
+            {
+                var approach = road.At(70.0);
+                Vector3 approachLocal = country.JumpToWorld(approach.Feet.X, approach.Feet.Z);
+                float yawToDepot = MathF.Atan2((float)(land.Northbank.X - approach.Feet.X), -(float)(land.Northbank.Z - approach.Feet.Z)) * (180f / MathF.PI);
+                game.Player.Place(approachLocal, yawToDepot, onFloor: true);
+                w.SyncCubeGroundAfterJump(country, approachLocal, yawToDepot * MathF.PI / 180f);
+                Assert.Equal(Presence.Away, w.Roster.PresenceOf(w.People.Bram));
+            });
 
             FpsInputFrame sprint = new(new Vector2(0, 1), true, false, false, false, false, false, Vector2.Zero, Vector2.Zero);
             double along = 70.0;
             bool sawBramWake = false;
-            for (int step = 0; step < 1800 && along > 6.0; step++)
+            int totalSteps = 0;
+            while (totalSteps < 1800 && along > 6.0)
             {
-                (double wx, _, double wz) = country.WorldFromLocal(game.Player.Feet);
-                while (along - 0.5 >= 0.0)
+                bool ready = host.Call(e =>
                 {
-                    var cur = road.At(along).Feet;
-                    var nxt = road.At(along - 0.5).Feet;
-                    if (Vector2.Distance(new((float)wx, (float)wz), new(nxt.X, nxt.Z)) <= Vector2.Distance(new((float)wx, (float)wz), new(cur.X, cur.Z)) + 0.05f)
-                        along -= 0.5;
-                    else break;
-                }
-                var look = road.At(Math.Max(0.0, along - 2.5)).Feet;
-                float wantYaw = MathF.Atan2(look.X - (float)wx, -(look.Z - (float)wz)) * (180f / MathF.PI);
-                float dy = wantYaw - game.Player.YawDegrees;
-                while (dy > 180f) dy -= 360f;
-                while (dy < -180f) dy += 360f;
-                if (MathF.Abs(dy) > 0.1f) game.Player.LookBy(dy, 0f);
+                    _ = e;
+                    for (int batch = 0; batch < 30 && totalSteps < 1800 && along > 6.0; batch++, totalSteps++)
+                    {
+                        (double wx, _, double wz) = country.WorldFromLocal(game.Player.Feet);
+                        while (along - 0.5 >= 0.0)
+                        {
+                            var cur = road.At(along).Feet;
+                            var nxt = road.At(along - 0.5).Feet;
+                            if (Vector2.Distance(new((float)wx, (float)wz), new(nxt.X, nxt.Z)) <= Vector2.Distance(new((float)wx, (float)wz), new(cur.X, cur.Z)) + 0.05f)
+                                along -= 0.5;
+                            else break;
+                        }
+                        var look = road.At(Math.Max(0.0, along - 2.5)).Feet;
+                        float wantYaw = MathF.Atan2(look.X - (float)wx, -(look.Z - (float)wz)) * (180f / MathF.PI);
+                        float dy = wantYaw - game.Player.YawDegrees;
+                        while (dy > 180f) dy -= 360f;
+                        while (dy < -180f) dy += 360f;
+                        if (MathF.Abs(dy) > 0.1f) game.Player.LookBy(dy, 0f);
 
-                if (!w.CubeGroundReady) Thread.Sleep(4);
-                game.Step(sprint, 1f / 60f);
-                country.Step(game.Player.Feet, playSeconds: 1f / 60f);
+                        game.Step(sprint, 1f / 60f);
+                        country.Step(game.Player.Feet, playSeconds: 1f / 60f);
 
-                if (w.Roster.PresenceOf(w.People.Bram) == Presence.Awake)
-                {
-                    sawBramWake = true;
-                    AssertAwakeNpcsOnSolidGround($"fast-run-step-{step}", requireColliders: true);
-                }
+                        if (w.Roster.PresenceOf(w.People.Bram) == Presence.Awake)
+                        {
+                            sawBramWake = true;
+                            AssertAwakeNpcsOnSolidGround($"fast-run-step-{totalSteps}", requireColliders: true);
+                        }
+                        if (!w.CubeGroundReady) return false;
+                    }
+                    return w.CubeGroundReady;
+                });
+                if (!ready) Thread.Sleep(4);
             }
-            Assert.True(sawBramWake, "Expected Bram to wake while running into Northbank.");
-            Assert.Empty(w.Warned);
-        });
+            host.Call(_ =>
+            {
+                Assert.True(sawBramWake, "Expected Bram to wake while running into Northbank.");
+                Assert.Empty(w.Warned);
+            });
+        }
+        finally
+        {
+            host.Call(_ => game.Dispose());
+        }
+    }
+
+    [Fact]
+    public void Deferred_colliders_install_across_host_calls_even_when_streamer_batch_is_empty()
+    {
+        using EngineTestHost host = CreateHostWithContent();
+        ChaosProduct game = host.Call(engine => ChaosProduct.CreateCountry(engine, includeTrees: false));
+        try
+        {
+            ChaosWorld w = game.World;
+            ChaosVoxelCountry country = game.Country;
+
+            // Place the player onto unstreamed ground 120 m down the road without calling FillNow/MakeNow,
+            // then pump deferred streaming across separate host.Call frames. Even once all chunks are admitted
+            // (so VoxelStreamer's residency batch is empty), Engine begin_services installs the deferred
+            // colliders and CubeGroundReady becomes true promptly.
+            host.Call(_ =>
+            {
+                var spot = w.Convoy.ReturnRoad.At(120.0);
+                Vector3 local = country.LocalFromWorld(spot.Feet.X, spot.Feet.Y, spot.Feet.Z);
+                game.Player.Place(local, yawDegrees: 0, onFloor: true);
+                w.SyncCubeGroundAfterJump(country, local, 0);
+            });
+
+            long start = Stopwatch.GetTimestamp();
+            bool ready = false;
+            while (!ready && Stopwatch.GetElapsedTime(start).TotalSeconds < 10.0)
+            {
+                ready = host.Call(_ =>
+                {
+                    country.Step(game.Player.Feet, playSeconds: 1f / 60f);
+                    game.Step(Still, 1f / 60f);
+                    return w.CubeGroundReady;
+                });
+                if (!ready) Thread.Sleep(4);
+            }
+
+            string diag = host.Call(_ => country.NearRing.DebugSettledState());
+            Assert.True(ready, $"CubeGroundReady must recover promptly across host.Call boundaries once deferred colliders finish ({diag}).");
+            Assert.Empty(host.Call(_ => w.Warned.ToArray()));
+        }
+        finally
+        {
+            host.Call(_ => game.Dispose());
+        }
     }
 }

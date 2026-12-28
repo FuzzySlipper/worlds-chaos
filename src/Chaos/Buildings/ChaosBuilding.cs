@@ -459,8 +459,9 @@ internal sealed class ChaosBuilding
         int sizeX = sizeEl[0].GetInt32();
         int sizeZ = sizeEl[1].GetInt32();
         int sizeY = sizeEl[2].GetInt32();
-        if (sizeX <= 0 || sizeY <= 0 || sizeZ <= 0)
-            throw new InvalidDataException($"{id}: 'size' dimensions must be positive.");
+        const int limit = ChaosBuildingValidator.MaxModelEdge;
+        if (sizeX is < 1 or > limit || sizeY is < 1 or > limit || sizeZ is < 1 or > limit)
+            throw new InvalidDataException($"{id}: 'size' dimensions must be 1 to {limit} cells.");
 
         if (!root.TryGetProperty("legend", out JsonElement legendEl) || legendEl.ValueKind != JsonValueKind.Object)
             throw new InvalidDataException($"{id}: missing 'legend' object.");

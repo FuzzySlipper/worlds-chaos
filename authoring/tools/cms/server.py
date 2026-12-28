@@ -78,6 +78,14 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_bytes(target.read_bytes(), ctype)
                 return
 
+            if path == "/api/cottages":
+                self.send_json(self.store.cottage_rules())
+                return
+
+            if path == "/api/cottages/atlas":
+                self.send_bytes((self.store.repo / "content/textures/cottage-room.png").read_bytes(), "image/png")
+                return
+
             if path == "/api/buildings":
                 self.send_json(self.store.list_overview())
                 return
@@ -112,6 +120,10 @@ class Handler(SimpleHTTPRequestHandler):
         path = unquote(parts.path)
         try:
             body = self.read_json_body()
+            if path == "/api/cottages/preview":
+                self.send_json(self.store.cottage_preview(
+                    body.get("rules"), body.get("id", ""), body.get("lod", "near"), bool(body.get("model"))))
+                return
             if path.startswith("/api/buildings/"):
                 tail = path.removeprefix("/api/buildings/").strip("/").split("/")
                 key = tail[0]
@@ -140,6 +152,10 @@ class Handler(SimpleHTTPRequestHandler):
         path = unquote(parts.path)
         try:
             body = self.read_json_body()
+            if path == "/api/cottages":
+                allow_main = bool(body.get("allowMain")) or self.headers.get("X-Studio-Allow-Main-Edit") == "true"
+                self.send_json(self.store.save_cottages(body.get("rules"), body.get("sha256"), allow_main))
+                return
             if path.startswith("/api/buildings/"):
                 tail = path.removeprefix("/api/buildings/").strip("/").split("/")
                 if len(tail) == 1:

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Numerics;
 using Chaos.Saving;
 using Rusty.Engine;
+using Rusty.Engine.Entities;
 using RustyWorlds.Actors;
 using RustyWorlds.Handling;
 using RustyWorlds.Places;
@@ -355,6 +356,8 @@ internal sealed class ChaosPeople : IPostRules
         {
             if (roster.PresenceOf(patrol.Who) != Presence.Awake) continue;
             if (roster.StandingOf(patrol.Who).Fate != Fate.Alive) continue;
+            if (roster.TryGet(patrol.Who, out Actor? actor) && actor.TryGet(out Doing? doing) && doing.IsComing)
+                continue;
             Walker walker = roster.WalkerOf(patrol.Who);
 
             // Pause and face the player when they come within conversation range.

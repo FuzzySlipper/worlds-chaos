@@ -2,140 +2,34 @@ using RustyWorlds.Land;
 
 namespace Chaos.Land;
 
-/// <summary>Ground micro-relief trial presets built purely on <see cref="WalkedSettings"/> and <see cref="ReliefLayer"/>.</summary>
-internal enum ChaosGroundDetail : byte
-{
-    /// <summary>Current shipped WalkedGround settings on main (two Uneven-weighted fBm layers).</summary>
-    Base,
-
-    /// <summary>Plainly visible 1–2 m slope ledges, crouch-deep (~1.8 m) hollows, and rocky risers while flat land stays calm.</summary>
-    Clear,
-
-    /// <summary>Bolder 1.8–3.2 m stepped ledges, deeper (~2.7 m) hollows, and sharper crags on steep slopes while keeping roads and most hills walkable.</summary>
-    Strong,
-}
-
 /// <summary>
-/// Relief layer recipes for <see cref="ChaosGroundDetail"/> trials.
+/// Shipped ground micro-relief recipe built purely on <see cref="WalkedSettings"/> and <see cref="ReliefLayer"/>:
+/// plainly visible 1–2 m slope ledges, crouch-deep (~1.8 m) walkable hollows, and ridged rocky outcrops on
+/// sloped hills while flat plains, roads, bridges, and town pads stay calm and level.
 /// Every layer is deterministic, thread-safe, allocation-free, and zero on flat plains.
 /// </summary>
-internal static class ChaosGroundDetailRecipes
+internal static class ChaosGroundDetail
 {
-    internal const double BaseHummockWave = 28, BaseHummockAmp = 1.1;
-    internal const double BaseLumpWave = 9, BaseLumpAmp = 0.28;
-    internal const ulong HummockSalt = 0xA24BAED4963EE407UL;
-    internal const ulong LumpSalt = 0x9FB21C651E98DF25UL;
+    private const double HummockWave = 28.0, HummockAmp = 1.35;
+    private const double LumpWave = 9.0, LumpAmp = 0.40;
+    private const double LedgePeriod = 2.8, LedgeStrength = 0.88, LedgeWarpAmp = 2.8;
+    private const double LedgeSlopeFrom = 0.06, LedgeSlopeFull = 0.17;
+    private const double HollowCell = 30.0, HollowDepth = 2.1, HollowChance = 0.58;
+    private const double HollowMinRadius = 7.5, HollowMaxRadius = 12.0;
+    private const double HollowSlopeFrom = 0.04, HollowSlopeFull = 0.10;
+    private const double OutcropWave = 22.0, OutcropHeight = 1.2;
+    private const double OutcropSlopeFrom = 0.13, OutcropSlopeFull = 0.32;
+
+    private const ulong HummockSalt = 0xA24BAED4963EE407UL;
+    private const ulong LumpSalt = 0x9FB21C651E98DF25UL;
     private const ulong LedgeSalt = 0xD1B54A32D192ED03UL;
     private const ulong LedgePatchSalt = 0x7A4D9B2E5C81F361UL;
     private const ulong HollowSalt = 0x94D049BB133111EBUL;
     private const ulong OutcropSalt = 0xBF58476D1CE4E5B9UL;
 
-    private static readonly WalkedSettings BaseSettings = new()
-    {
-        Layers =
-        [
-            new(BaseHummockWave, BaseHummockAmp) { Salt = HummockSalt },
-            new(BaseLumpWave, BaseLumpAmp) { Salt = LumpSalt },
-        ],
-    };
+    internal static readonly WalkedSettings Settings = BuildSettings();
 
-    private static readonly WalkedSettings ClearSettings = BuildTrialSettings(
-        hummockAmp: 1.35,
-        lumpAmp: 0.40,
-        ledgePeriod: 2.8,
-        ledgeStrength: 0.88,
-        ledgeWarpAmp: 2.8,
-        ledgeSlopeFrom: 0.06,
-        ledgeSlopeFull: 0.17,
-        hollowCell: 30.0,
-        hollowDepth: 2.1,
-        hollowChance: 0.58,
-        hollowMinRadius: 7.5,
-        hollowMaxRadius: 12.0,
-        hollowSlopeFrom: 0.04,
-        hollowSlopeFull: 0.10,
-        outcropWave: 22.0,
-        outcropHeight: 1.2,
-        outcropSlopeFrom: 0.13,
-        outcropSlopeFull: 0.32);
-
-    private static readonly WalkedSettings StrongSettings = BuildTrialSettings(
-        hummockAmp: 1.65,
-        lumpAmp: 0.55,
-        ledgePeriod: 3.6,
-        ledgeStrength: 0.98,
-        ledgeWarpAmp: 3.2,
-        ledgeSlopeFrom: 0.05,
-        ledgeSlopeFull: 0.15,
-        hollowCell: 28.0,
-        hollowDepth: 3.0,
-        hollowChance: 0.66,
-        hollowMinRadius: 7.5,
-        hollowMaxRadius: 12.5,
-        hollowSlopeFrom: 0.035,
-        hollowSlopeFull: 0.09,
-        outcropWave: 20.0,
-        outcropHeight: 1.8,
-        outcropSlopeFrom: 0.11,
-        outcropSlopeFull: 0.30);
-
-    internal static WalkedSettings For(ChaosGroundDetail detail) => detail switch
-    {
-        ChaosGroundDetail.Clear => ClearSettings,
-        ChaosGroundDetail.Strong => StrongSettings,
-        _ => BaseSettings,
-    };
-
-    internal static bool TryParse(string text, out ChaosGroundDetail detail)
-    {
-        switch (text.Trim().ToLowerInvariant())
-        {
-            case "base" or "default" or "now":
-                detail = ChaosGroundDetail.Base;
-                return true;
-            case "clear":
-                detail = ChaosGroundDetail.Clear;
-                return true;
-            case "strong":
-                detail = ChaosGroundDetail.Strong;
-                return true;
-            default:
-                detail = ChaosGroundDetail.Base;
-                return false;
-        }
-    }
-
-    /// <summary>Human-readable summary of each layer's parameters for reports and picture captions.</summary>
-    internal static string Describe(ChaosGroundDetail detail) => detail switch
-    {
-        ChaosGroundDetail.Base =>
-            "Base (main): Hummock 28m/1.10m (Uneven) + Lump 9m/0.28m (Uneven)",
-        ChaosGroundDetail.Clear =>
-            "Clear: Hummock 28m/1.35m + Lump 9m/0.40m + Ledges step=2.8m str=0.88 (slope 0.06..0.17, warp 64m/2.8m, patch 54m) + Hollows cell=30m depth=2.1m r=7.5..12m (slope 0.04..0.10..0.72) + Outcrops 22m/1.20m (slope 0.13..0.32)",
-        ChaosGroundDetail.Strong =>
-            "Strong: Hummock 28m/1.65m + Lump 9m/0.55m + Ledges step=3.6m str=0.98 (slope 0.05..0.15, warp 64m/3.2m, patch 54m) + Hollows cell=28m depth=3.0m r=7.5..12.5m (slope 0.035..0.09..0.72) + Outcrops 20m/1.80m (slope 0.11..0.30)",
-        _ => detail.ToString(),
-    };
-
-    private static WalkedSettings BuildTrialSettings(
-        double hummockAmp,
-        double lumpAmp,
-        double ledgePeriod,
-        double ledgeStrength,
-        double ledgeWarpAmp,
-        double ledgeSlopeFrom,
-        double ledgeSlopeFull,
-        double hollowCell,
-        double hollowDepth,
-        double hollowChance,
-        double hollowMinRadius,
-        double hollowMaxRadius,
-        double hollowSlopeFrom,
-        double hollowSlopeFull,
-        double outcropWave,
-        double outcropHeight,
-        double outcropSlopeFrom,
-        double outcropSlopeFull)
+    private static WalkedSettings BuildSettings()
     {
         const double riserStart = 0.68;
         const double benchSlope = 0.14;
@@ -144,14 +38,14 @@ internal static class ChaosGroundDetailRecipes
             + (1.0 - riserStart) * (benchSlope * riserStart + 0.5 * (1.0 - benchSlope * riserStart))
             - 0.5;
 
-        double ledgeHeight = ledgePeriod * ledgeStrength;
+        double ledgeHeight = LedgePeriod * LedgeStrength;
 
         return new WalkedSettings
         {
             Layers =
             [
-                new(BaseHummockWave, hummockAmp) { Salt = HummockSalt },
-                new(BaseLumpWave, lumpAmp) { Salt = LumpSalt },
+                new(HummockWave, HummockAmp) { Salt = HummockSalt },
+                new(LumpWave, LumpAmp) { Salt = LumpSalt },
                 new(64.0, ledgeHeight)
                 {
                     Salt = LedgeSalt,
@@ -162,7 +56,7 @@ internal static class ChaosGroundDetailRecipes
                         double waterSurface = Math.Max(ChaosLandRecipe.Heights.WaterLevel, Math.Max(at.Ground.LakeSurface, at.Ground.RiverSurface));
                         double waterFade = LandNoise.Ease(1.5, 6.0, at.Ground.Elevation - waterSurface);
                         if (waterFade <= 0) return 0;
-                        double slopeW = LandNoise.Ease(ledgeSlopeFrom, ledgeSlopeFull, at.Slope);
+                        double slopeW = LandNoise.Ease(LedgeSlopeFrom, LedgeSlopeFull, at.Slope);
                         return slopeW * waterFade;
                     },
                     Shape = (seed, at) =>
@@ -171,8 +65,8 @@ internal static class ChaosGroundDetailRecipes
                         double patchN = LandNoise.Fbm(seed ^ LedgePatchSalt, at.X / 54.0, at.Z / 54.0, octaves: 2, persistence: 0.5);
                         // Pinch ledges out into walkable turf ramps between rocky outcrops so uphill travel stays open.
                         double patch = 0.22 + 0.78 * LandNoise.Ease(-0.18, 0.42, patchN);
-                        double bed = at.Ground.Elevation + ledgeWarpAmp * warp;
-                        double phase = bed / ledgePeriod;
+                        double bed = at.Ground.Elevation + LedgeWarpAmp * warp;
+                        double phase = bed / LedgePeriod;
                         double u = phase - Math.Floor(phase);
                         double stair = u < riserStart
                             ? benchSlope * u
@@ -180,7 +74,7 @@ internal static class ChaosGroundDetailRecipes
                         return (stair - u - stairMean) * patch;
                     },
                 },
-                new(hollowCell, hollowDepth)
+                new(HollowCell, HollowDepth)
                 {
                     Salt = HollowSalt,
                     ReadsSlope = true,
@@ -190,26 +84,26 @@ internal static class ChaosGroundDetailRecipes
                         double waterSurface = Math.Max(ChaosLandRecipe.Heights.WaterLevel, Math.Max(at.Ground.LakeSurface, at.Ground.RiverSurface));
                         double waterFade = LandNoise.Ease(2.5, 7.5, at.Ground.Elevation - waterSurface);
                         if (waterFade <= 0) return 0;
-                        double slopeW = LandNoise.Ease(hollowSlopeFrom, hollowSlopeFull, at.Slope);
+                        double slopeW = LandNoise.Ease(HollowSlopeFrom, HollowSlopeFull, at.Slope);
                         if (slopeW <= 0) return 0;
                         // Fade hollows off on very sheer cliffs so rock ledges dominate there.
                         double cliffFade = 1.0 - LandNoise.Ease(0.45, 0.72, at.Slope);
                         return slopeW * cliffFade * waterFade;
                     },
-                    Shape = (seed, at) => SampleHollowBowl(seed, at.X, at.Z, hollowCell, hollowChance, hollowMinRadius, hollowMaxRadius),
+                    Shape = (seed, at) => SampleHollowBowl(seed, at.X, at.Z, HollowCell, HollowChance, HollowMinRadius, HollowMaxRadius),
                 },
-                new(outcropWave, outcropHeight)
+                new(OutcropWave, OutcropHeight)
                 {
                     Salt = OutcropSalt,
                     ReadsSlope = true,
                     Weight = at =>
                     {
                         if (at.Ground.InLake) return 0;
-                        return LandNoise.Ease(outcropSlopeFrom, outcropSlopeFull, at.Slope);
+                        return LandNoise.Ease(OutcropSlopeFrom, OutcropSlopeFull, at.Slope);
                     },
                     Shape = (seed, at) =>
                     {
-                        double n = LandNoise.Fbm(seed, at.X / outcropWave, at.Z / outcropWave, octaves: 2, persistence: 0.5);
+                        double n = LandNoise.Fbm(seed, at.X / OutcropWave, at.Z / OutcropWave, octaves: 2, persistence: 0.5);
                         // Ridged shoulder/crag shape centred near zero.
                         return 0.45 - 1.65 * Math.Abs(n);
                     },

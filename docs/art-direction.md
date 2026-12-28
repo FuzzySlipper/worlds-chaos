@@ -16,6 +16,10 @@ together as the light changes. Look to classic Westwood and Sierra portraits
 for how a few connected marks describe the planes of a face. Carry that
 economy into a moving camera, changing light and physical scenery.
 
+For the landscape and buildings, see [Environment art](environment-art.md).
+It follows the light from the meadow into the woods and up to the cottage
+door, with the in-game views and starting colours for each material.
+
 ## Compose in colour
 
 - **Block in three distances.** Give the thing in the hand a strong silhouette,
@@ -62,10 +66,28 @@ resolution.
 turret. The same trunks carry both treatments. The cards break up the
 skyline, while the cubes give the clumps a more solid underside.*
 
-Try **8**, then **T**. Let the trees finish loading and walk past a branch
-to see it edge-on. The [leaf cards](../content/shaders/foliage-cards.wgsl)
-share canopy lighting and dissolve at grazing angles. The choice of
-foliage treatment is still open.
+### Foliage study
+
+| Dagger grass and hybrid trees | Painted grass and trees |
+| --- | --- |
+| [![Tall grass at the party's feet](art/party-dagger.png)](art/party-dagger.png) | [![Low turf across the path and shaded oak branches](art/party-painted.png)](art/party-painted.png) |
+
+Try **8** for the path or **9** for the party, then **Shift+T**. This
+switches between the Dagger grass with hybrid trees and the painted
+treatment. Give the trees a moment to load. Compare each pair from the
+same spot. The party has its own exposure range and green balance.
+
+Look for a low verge beside the flagstones and taller, wind-bent fans in
+the field beyond the well. The [turf](../content/shaders/meadow.wgsl)
+carries the colour between tufts and beyond the last one. On the oaks,
+follow a dark fork out to the sky. Look for small sprays of leaves breaking
+the edge of the heavier masses. Walk under a branch and turn slowly to
+check the [cutouts](../content/shaders/foliage-cards.wgsl) edge-on.
+
+The [environment guide](environment-art.md) follows this study into the
+woods, including the new forked oak trunks and the atlas rebuild. Press
+**T** to compare all three treatments at the same tree positions. Outside
+the party, **G** lets you compare just the grass.
 
 ## Keep the person under the paint
 

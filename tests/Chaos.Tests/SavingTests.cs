@@ -555,38 +555,49 @@ public sealed class SavingTests
     public void Jumping_from_watchhouse_to_site_returns_to_valley_and_rebases_cleanly()
     {
         using EngineTestHost host = CreateHostWithContent();
-        host.Call(engine =>
+        ChaosProduct game = host.Call(engine => new ChaosProduct(engine));
+        try
         {
-            using ChaosProduct game = new(engine);
-            ChaosWorld world = game.World;
+            host.Call(_ =>
+            {
+                ChaosWorld world = game.World;
 
-            // Enter the apart Watchhouse interior.
-            Vector3 doorInFront = world.Layout.WatchhouseDoor.At.Feet + Facing.Forward(world.Layout.WatchhouseDoor.At.Yaw) * 1.2f;
-            game.Player.Place(world.Roster.InScene(ChaosMap.Redgate, doorInFront), yawDegrees: 0, onFloor: true);
-            game.Step(Still, 1f / 60);
-            Assert.Null(world.UseThing(world.Layout.WatchhouseDoor.Id));
-            TestCrossings.WaitForCrossing(game);
-            game.Step(Still, 1f / 60);
-            Assert.Equal(ChaosMap.Watchhouse, world.PlayerSpot.Place);
+                // Enter the apart Watchhouse interior.
+                Vector3 doorInFront = world.Layout.WatchhouseDoor.At.Feet + Facing.Forward(world.Layout.WatchhouseDoor.At.Yaw) * 1.2f;
+                game.Player.Place(world.Roster.InScene(ChaosMap.Redgate, doorInFront), yawDegrees: 0, onFloor: true);
+                game.Step(Still, 1f / 60);
+                Assert.Null(world.UseThing(world.Layout.WatchhouseDoor.Id));
+            });
+            TestCrossings.WaitForCrossing(host, game);
+            host.Call(_ =>
+            {
+                ChaosWorld world = game.World;
+                game.Step(Still, 1f / 60);
+                Assert.Equal(ChaosMap.Watchhouse, world.PlayerSpot.Place);
 
-            // Calling PrepareOrigin directly for Valley while loaded ground is apart Watchhouse must throw (never silently ignore).
-            Assert.Throws<InvalidOperationException>(() => world.PrepareOriginWorld(world.Land.Redgate.X, world.Land.Redgate.Z));
+                // Calling PrepareOrigin directly for Valley while loaded ground is apart Watchhouse must throw (never silently ignore).
+                Assert.Throws<InvalidOperationException>(() => world.PrepareOriginWorld(world.Land.Redgate.X, world.Land.Redgate.Z));
 
-            // Jumping to Redgate returns loaded ground to Valley and rebases cleanly near Redgate (NOT stuck at Watchhouse's 0, -448).
-            game.JumpToSite(game.Country.Land.Redgate);
-            Assert.True(world.IsOnValley);
-            Assert.Equal(0, game.Country.OriginX % ChaosWorld.OriginQuantum);
-            Assert.Equal(0, game.Country.OriginZ % ChaosWorld.OriginQuantum);
-            Assert.True(Math.Abs(game.Country.OriginX - game.Country.Land.Redgate.X) <= 64);
-            Assert.True(Math.Abs(game.Country.OriginZ - game.Country.Land.Redgate.Z) <= 64);
+                // Jumping to Redgate returns loaded ground to Valley and rebases cleanly near Redgate (NOT stuck at Watchhouse's 0, -448).
+                game.JumpToSite(game.Country.Land.Redgate);
+                Assert.True(world.IsOnValley);
+                Assert.Equal(0, game.Country.OriginX % ChaosWorld.OriginQuantum);
+                Assert.Equal(0, game.Country.OriginZ % ChaosWorld.OriginQuantum);
+                Assert.True(Math.Abs(game.Country.OriginX - game.Country.Land.Redgate.X) <= 64);
+                Assert.True(Math.Abs(game.Country.OriginZ - game.Country.Land.Redgate.Z) <= 64);
 
-            // Jumping to Northbank rebases cleanly and lands grounded.
-            game.JumpToSite(game.Country.Land.Northbank);
-            Assert.True(Math.Abs(game.Country.OriginX - game.Country.Land.Northbank.X) <= 64);
-            Assert.True(Math.Abs(game.Country.OriginZ - game.Country.Land.Northbank.Z) <= 64);
-            for (int i = 0; i < 20; i++) game.Step(Still, 1f / 60);
-            Assert.True(game.Player.Grounded);
-        });
+                // Jumping to Northbank rebases cleanly and lands grounded.
+                game.JumpToSite(game.Country.Land.Northbank);
+                Assert.True(Math.Abs(game.Country.OriginX - game.Country.Land.Northbank.X) <= 64);
+                Assert.True(Math.Abs(game.Country.OriginZ - game.Country.Land.Northbank.Z) <= 64);
+                for (int i = 0; i < 20; i++) game.Step(Still, 1f / 60);
+                Assert.True(game.Player.Grounded);
+            });
+        }
+        finally
+        {
+            host.Call(_ => game.Dispose());
+        }
     }
 
     private static void AdvancePlay(ChaosProduct game, double seconds)
@@ -595,9 +606,9 @@ public sealed class SavingTests
         for (int i = 0; i < steps; i++) game.Step(Still, 1f / 60);
     }
 
-    private static void CrossToNorthbank(ChaosProduct game) => TestCrossings.CrossToNorthbank(game);
+    private static void CrossToNorthbank(EngineTestHost host, ChaosProduct game) => TestCrossings.CrossToNorthbank(host, game);
 
-    private static void CrossToRedgate(ChaosProduct game) => TestCrossings.CrossToRedgate(game);
+    private static void CrossToRedgate(EngineTestHost host, ChaosProduct game) => TestCrossings.CrossToRedgate(host, game);
 
     private static TownOutcome ReadOutcome(ChaosWorld world) => new(
         world.Clock.Now,

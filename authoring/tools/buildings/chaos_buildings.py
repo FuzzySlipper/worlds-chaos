@@ -2,7 +2,7 @@
 """Chaos Buildings CLI & Proof-Sheet Renderer (Guideline 12).
 
 Everything the Asset Studio Chaos Buildings page can do also works from the command line:
-  - list            List authored buildings, palettes, and parametric variants
+  - list            List authored buildings, palettes, parametric variants and cottages
   - check           Run Chaos's own BuildingCheck validator across all buildings (or one candidate)
   - inspect         Inspect metadata, metrics, and validation of one building / variant / palette / LOD
   - compare         Compare 12.5 cm vs 6.25 cm costs for one house and a street of 20
@@ -22,6 +22,7 @@ import math
 import subprocess
 import sys
 import tempfile
+from functools import cache
 from pathlib import Path
 
 import numpy as np
@@ -33,12 +34,18 @@ CHECK_PROJECT = REPO / "authoring" / "tools" / "buildings" / "BuildingCheck"
 CHECK_DLL = CHECK_PROJECT / "bin" / "Release" / "net10.0" / "BuildingCheck.dll"
 
 
+@cache
 def ensure_check_built() -> Path:
-    if CHECK_DLL.is_file():
+    # A previous checkout's CLI can still apply the old 128-cell limit.
+    sources = [CHECK_PROJECT / "Program.cs", CHECK_PROJECT / "BuildingCheck.csproj", REPO / "Directory.Build.props"]
+    for folder in ("Buildings", "Voxels", "Land"):
+        sources.extend((REPO / "src" / "Chaos" / folder).glob("*.cs"))
+    if CHECK_DLL.is_file() and CHECK_DLL.stat().st_mtime >= max(p.stat().st_mtime for p in sources):
         return CHECK_DLL
     subprocess.run(
         ["dotnet", "build", "-c", "Release", str(CHECK_PROJECT), "--nologo"],
         cwd=REPO,
+        stdout=sys.stderr,
         check=True,
     )
     return CHECK_DLL
@@ -316,7 +323,7 @@ def render_building_sheet(
         lod_panel.paste(sub, (i * sub_w + 2, 26))
         ldraw.text(
             (i * sub_w + 8, ph - 20),
-            f"{ring['ring']} ({ring['cube']*100:.0f}cm) {ring['silhouetteRetention']*100:.0f}%",
+            f"{ring['ring']} {ring['cube']*100:g}cm {ring['silhouetteRetention']*100:.0f}%",
             fill=(206, 214, 228),
             font=font_small,
         )
@@ -332,7 +339,7 @@ def render_building_sheet(
         ("Side Elevation", render_ortho_boxes(boxes, side_view, pw, ph, bounds)),
         ("Back Elevation", render_ortho_boxes(boxes, back_view, pw, ph, bounds)),
         ("Top Plan (+Y)", render_ortho_boxes(boxes, "top", pw, ph, bounds)),
-        ("Interior Cutaway (Floor & Stairs)", render_ortho_boxes(boxes, "iso", pw, ph, bounds, cutaway_axis="z", cutaway_max=bounds[2] * 0.56)),
+        ("Interior Cutaway", render_ortho_boxes(boxes, "iso", pw, ph, bounds, cutaway_axis="z", cutaway_max=bounds[2] * 0.56)),
         ("Distance LODs (Near / 50 cm / 2 m)", lod_panel),
         (
             f"Blast (r={br:.1f}m): {blast_data['removedByBlast']:,} cut, {blast_data['unsupportedCollapseCubes']:,} fall, {blast_data['roofShelterFraction']*100:.0f}% roof",
@@ -412,7 +419,7 @@ def render_comparison_sheet(out_path: Path, palette: str = "redgate") -> Path:
         f"MEASURED COST COMPARISON (1 house & Street of 20 across 5 variants):",
         f"  12.5 cm (Ring 0):  1 house = {m125['solidCubes']:>9,} cubes | {m125['greedyFaces']:>6,} greedy faces | {m125['buildMs']:>5.1f} ms   ||   Street of 20 = {s20['scale125']['solidCubes']:>10,} cubes | {s20['scale125']['greedyFaces']:>7,} faces",
         f"  6.25 cm (Session): 1 house = {m0625['solidCubes']:>9,} cubes | {m0625['greedyFaces']:>6,} greedy faces | {m0625['buildMs']:>5.1f} ms   ||   Street of 20 = {s20['scale0625']['solidCubes']:>10,} cubes | {s20['scale0625']['greedyFaces']:>7,} faces",
-        f"  Ratio (6.25 / 12.5): {cmp_data['cubeRatio']:.2f}x solid cubes, {cmp_data['faceRatio']:.2f}x greedy faces  (in-game Street of 20 live build: ~0.93 s at 12.5 cm vs ~4.73 s / 1,300 chunks at 6.25 cm).",
+        f"  Ratio (6.25 / 12.5): {cmp_data['cubeRatio']:.2f}x solid cubes, {cmp_data['faceRatio']:.2f}x greedy faces. Run both streets in game to time the live build.",
         f"  In-game commands: `chaos.compare {palette}` (side-by-side)  ·  `chaos.street 125 poor_quarter rich_quarter 20`  ·  `chaos.street 0625 poor_quarter rich_quarter 20`",
     ]
     for i, line in enumerate(lines):
@@ -423,7 +430,7 @@ def render_comparison_sheet(out_path: Path, palette: str = "redgate") -> Path:
     return out_path
 
 
-def render_street_variants_sheet(out_path: Path, scale: str = "125", pal_a: str = "poor_quarter", pal_b: str = "rich_quarter") -> Path:
+def render_street_variants_sheet(out_path: Path, scale: str = "0625", pal_a: str = "poor_quarter", pal_b: str = "rich_quarter") -> Path:
     """Order 3: Render all 5 parametric house variants across 2 town palettes side by side."""
     base_id = "townhouse_0625" if scale in ("0625", "6.25", "fine") else "townhouse_125"
     variants = ["narrow", "standard", "cottage_one", "tall", "wide_merchant"]
@@ -474,6 +481,11 @@ def _split_pair(left: Image.Image, right: Image.Image) -> Image.Image:
     return out
 
 
+def cottage_forms() -> dict:
+    path = BUILDINGS_DIR / "rules" / "cottages.json"
+    return json.loads(path.read_text(encoding="utf-8"))["homes"] if path.is_file() else {}
+
+
 def cmd_list(_args: argparse.Namespace) -> int:
     palettes = json.loads((BUILDINGS_DIR / "palettes.json").read_text(encoding="utf-8"))
     print("Palettes:", ", ".join(palettes["palettes"].keys()))
@@ -489,12 +501,18 @@ def cmd_list(_args: argparse.Namespace) -> int:
             f"doors={len(chaos.get('doors', []))} spots={len(chaos.get('spots', []))} "
             f"variants={variants}"
         )
+    for key, form in cottage_forms().items():
+        print(f"  {key:20s} cottage={form['name']} household={form['household']}")
     return 0
 
 
 def cmd_check(args: argparse.Namespace) -> int:
-    extra = [args.id, str(BUILDINGS_DIR / f"{args.id}.json")] if args.id else []
-    res = run_check_cli("check", str(BUILDINGS_DIR), *extra)
+    path = BUILDINGS_DIR / f"{args.id}.json"
+    if args.id and not path.is_file() and args.id in cottage_forms():
+        res = run_check_cli("cottage", str(BUILDINGS_DIR), "--id", args.id)
+    else:
+        extra = [args.id, str(path)] if args.id else []
+        res = run_check_cli("check", str(BUILDINGS_DIR), *extra)
     print(json.dumps(res, indent=2))
     return 0 if res.get("ok") else 1
 
@@ -627,7 +645,7 @@ def main() -> int:
     p_rcmp.set_defaults(func=lambda a: (render_comparison_sheet(Path(a.out), a.palette), print(f"Wrote {a.out}"), 0)[-1])
 
     p_rst = sub.add_parser("render-street")
-    p_rst.add_argument("--scale", default="125")
+    p_rst.add_argument("--scale", default="0625")
     p_rst.add_argument("--palette-a", default="poor_quarter")
     p_rst.add_argument("--palette-b", default="rich_quarter")
     p_rst.add_argument("--out", required=True)

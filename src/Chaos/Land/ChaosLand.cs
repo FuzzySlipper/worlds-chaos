@@ -31,6 +31,8 @@ internal sealed class ChaosLand
     private const double BridgeClearanceMetres = 1.0;
     internal const double BridgeDeckThicknessMetres = 0.5;
 
+    private static readonly WalkedSettings GroundSettings = ChaosGroundDetail.Settings;
+
     private static readonly RoadRules PrimaryRoadRules = new()
     {
         Steepest = 0.09,
@@ -40,11 +42,10 @@ internal sealed class ChaosLand
         FordTo = 0.0,
     };
 
-    private const int MaxCachedSeeds = 8;
+    private const int MaxCachedSeeds = 4;
     private const double WagonMinPassableStripMetres = 1.25; // 10 × 12.5 cm cubes (wagon width is 1.2 m)
 
     private sealed record CachedSeedData(
-        ChaosGroundDetail Detail,
         LandFields Fields,
         LandMap Map,
         WalkedGround Walked,
@@ -64,8 +65,8 @@ internal sealed class ChaosLand
         ChaosStructures Structures);
 
     private static readonly object SeedCacheLock = new();
-    private static readonly Dictionary<(ulong Seed, ChaosGroundDetail Detail), CachedSeedData> SeedCache = [];
-    private static readonly Queue<(ulong Seed, ChaosGroundDetail Detail)> SeedCacheOrder = [];
+    private static readonly Dictionary<ulong, CachedSeedData> SeedCache = [];
+    private static readonly Queue<ulong> SeedCacheOrder = [];
 
     private readonly WalkedGround walked;
     private readonly ChaosRock rock;
@@ -89,12 +90,11 @@ internal sealed class ChaosLand
     private volatile bool hasVoxelEdits;
     private long editVersion;
 
-    private ChaosLand(ulong seed, LandFields fields, ChaosGroundDetail detail = ChaosGroundDetail.Base)
+    private ChaosLand(ulong seed, LandFields fields)
     {
         Seed = seed;
-        Detail = detail;
         Fields = fields;
-        CachedSeedData built = BuildSeedData(seed, fields, detail);
+        CachedSeedData built = BuildSeedData(seed, fields);
         Map = built.Map;
         walked = built.Walked;
         rock = new(ChaosRock.Next, seed, walked);
@@ -117,7 +117,6 @@ internal sealed class ChaosLand
     private ChaosLand(ulong seed, CachedSeedData cached)
     {
         Seed = seed;
-        Detail = cached.Detail;
         Fields = cached.Fields;
         Map = cached.Map;
         walked = cached.Walked;
@@ -138,7 +137,7 @@ internal sealed class ChaosLand
         structures = cached.Structures.CloneForInstance();
     }
 
-    private static CachedSeedData BuildSeedData(ulong seed, LandFields f, ChaosGroundDetail detail)
+    private static CachedSeedData BuildSeedData(ulong seed, LandFields f)
     {
         LandMap m = ChaosLandRecipe.MakeMap(f, seed);
         ChaosSite[] st = ChooseSites(m, seed);
@@ -151,52 +150,41 @@ internal sealed class ChaosLand
             places[i] = LevelPlace.Round(pd[i].Id, pd[i].X, pd[i].Z, pd[i].Radius, pd[i].Elevation, pd[i].BlendWidth);
         }
 
-        WalkedGround wg = new(m, seed, ChaosGroundDetailRecipes.For(detail), places);
+        WalkedGround wg = new(m, seed, GroundSettings, places);
         (Vector3[] pts, ChaosRoadSegment[] rds, ChaosBridgeCrossing[] br, Dictionary<RoadCrossing, int> crossMap, double len, double grade, int redQ, int northQ, double wgOut, double wgBack) =
             BuildRoutedPrimaryRoad(m, wg, st, pd, seed);
         ChaosStructures str = BuildStructures(wg, st, redQ, northQ, rds);
-        return new CachedSeedData(detail, f, m, wg, padMap, crossMap, st, pd, pts, rds, br, len, grade, redQ, northQ, wgOut, wgBack, str);
+        return new CachedSeedData(f, m, wg, padMap, crossMap, st, pd, pts, rds, br, len, grade, redQ, northQ, wgOut, wgBack, str);
     }
 
     /// <summary>Generates a fresh country from <paramref name="seed"/> (reusing bounded cached fields/ground/routing/structures per seed; mutable cube edits are per instance).</summary>
-    internal static ChaosLand Generate(ulong seed, ChaosGroundDetail detail = ChaosGroundDetail.Base)
+    internal static ChaosLand Generate(ulong seed)
     {
-        (ulong, ChaosGroundDetail) key = (seed, detail);
-        LandFields? existingFields = null;
         lock (SeedCacheLock)
         {
-            if (SeedCache.TryGetValue(key, out CachedSeedData? hit))
+            if (SeedCache.TryGetValue(seed, out CachedSeedData? hit))
                 return new ChaosLand(seed, hit);
-            foreach (var entry in SeedCache)
-            {
-                if (entry.Key.Seed == seed)
-                {
-                    existingFields = entry.Value.Fields;
-                    break;
-                }
-            }
         }
 
-        LandFields f = existingFields ?? ChaosLandRecipe.MakeFields(seed);
-        CachedSeedData built = BuildSeedData(seed, f, detail);
+        LandFields f = ChaosLandRecipe.MakeFields(seed);
+        CachedSeedData built = BuildSeedData(seed, f);
 
         lock (SeedCacheLock)
         {
-            if (SeedCache.TryGetValue(key, out CachedSeedData? existing))
+            if (SeedCache.TryGetValue(seed, out CachedSeedData? existing))
                 return new ChaosLand(seed, existing);
-            while (SeedCache.Count >= MaxCachedSeeds && SeedCacheOrder.TryDequeue(out (ulong Seed, ChaosGroundDetail Detail) oldest))
+            while (SeedCache.Count >= MaxCachedSeeds && SeedCacheOrder.TryDequeue(out ulong oldest))
                 SeedCache.Remove(oldest);
-            SeedCache[key] = built;
-            SeedCacheOrder.Enqueue(key);
+            SeedCache[seed] = built;
+            SeedCacheOrder.Enqueue(seed);
         }
         return new ChaosLand(seed, built);
     }
 
     /// <summary>Restores the exact same country from saved <see cref="LandFields"/>.</summary>
-    internal static ChaosLand FromFields(ulong seed, LandFields fields, ChaosGroundDetail detail = ChaosGroundDetail.Base) => new(seed, fields, detail);
+    internal static ChaosLand FromFields(ulong seed, LandFields fields) => new(seed, fields);
 
     internal ulong Seed { get; }
-    internal ChaosGroundDetail Detail { get; }
     internal LandFields Fields { get; }
     internal LandMap Map { get; }
     internal WalkedGround Ground => walked;
@@ -844,7 +832,7 @@ internal sealed class ChaosLand
         }
         else
         {
-            (top, subsurface, soilDepth) = BiomeStrata(biome, g.Rock, slope);
+            (top, subsurface, soilDepth) = BiomeStrata(biome, g.Rock, slope, bedrock);
         }
 
         if (overrideTop is null && rock.TryShape(spot, wx, wz, slope, waterY, fine, out surface, out RockKind brokenKind))
@@ -958,7 +946,8 @@ internal sealed class ChaosLand
         _ => ChaosTerrainMaterial.Granite,
     };
 
-    private static (ChaosTerrainMaterial Top, ChaosTerrainMaterial Subsurface, double Depth) BiomeStrata(Biome biome, double rock, double slope)
+    private static (ChaosTerrainMaterial Top, ChaosTerrainMaterial Subsurface, double Depth) BiomeStrata(
+        Biome biome, double rock, double slope, ChaosTerrainMaterial bedrock)
     {
         double depthScale = Math.Clamp(1.0 - rock * .7 - slope * .6, .25, 1.0);
         return biome switch
@@ -969,7 +958,10 @@ internal sealed class ChaosLand
             Biome.TemperateForest or Biome.Rainforest => (ChaosTerrainMaterial.ForestFloor, ChaosTerrainMaterial.Soil, 1.8 * depthScale),
             Biome.Grassland => (ChaosTerrainMaterial.Grass, ChaosTerrainMaterial.Soil, 1.8 * depthScale),
             Biome.ColdSteppe or Biome.Shrubland => (ChaosTerrainMaterial.Meadow, ChaosTerrainMaterial.Clay, 1.3 * depthScale),
-            Biome.Desert => (ChaosTerrainMaterial.Sand, ChaosTerrainMaterial.Sandstone, 1.1 * depthScale),
+            // Dry rocky hills carry weathered scree/gravel in the hillside's stone family rather than bright yellow beach sand.
+            Biome.Desert => rock >= 0.20
+                ? (ChaosTerrainMaterial.Gravel, bedrock, 0.8 * depthScale)
+                : (ChaosTerrainMaterial.Sand, ChaosTerrainMaterial.Sandstone, 1.1 * depthScale),
             _ => (ChaosTerrainMaterial.Grass, ChaosTerrainMaterial.Soil, 1.2 * depthScale),
         };
     }

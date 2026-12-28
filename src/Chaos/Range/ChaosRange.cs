@@ -50,6 +50,16 @@ internal sealed class ChaosRange : IDisposable
     private static readonly Color TargetCoat = new(.58f, .22f, .19f, 1);
     private static readonly Color Skin = new(.86f, .72f, .60f, 1);
     private static readonly Color HatDark = new(.22f, .20f, .18f, 1);
+    private static readonly Color SabreSteel = new(.82f, .84f, .88f, 1);
+    private static readonly Color SabreHilt = new(.76f, .62f, .24f, 1);
+    private static readonly Color WarningFlash = new(.95f, .76f, .26f, 1);
+    private static readonly Color OpenTint = new(.88f, .46f, .34f, 1);
+    private static readonly Color FlinchTint = new(.74f, .30f, .54f, 1);
+    private static readonly Vector3 RightShoulderLocal = new(0.26f, 1.36f, 0.02f);
+    private static readonly WeaponArm ArmAtRest = WeaponArm.Posed(new(0.28f, 1.05f, 0.32f), 0f, 48f);
+    private static readonly WeaponArm ArmOnGuard = WeaponArm.Posed(new(0.24f, 1.18f, 0.46f), -58f, 38f);
+    private static readonly WeaponArm ArmThrownOut = WeaponArm.Posed(new(0.62f, 1.12f, 0.22f), 78f, 4f);
+    private static readonly WeaponArm ArmFlinched = WeaponArm.Posed(new(0.42f, 0.84f, -0.05f), 25f, -40f);
 
     private readonly ChaosLand land;
     private readonly BoxWorld boxes;
@@ -61,6 +71,14 @@ internal sealed class ChaosRange : IDisposable
     private IDisposable? diagWallHandle;
     private long wallsOriginX = long.MinValue;
     private long wallsOriginZ = long.MinValue;
+    private bool duelActive;
+    private bool duelSoldierGuards;
+    private float duelWaitSeconds;
+    private float duelGuardHoldSeconds;
+    private DoingIs lastDuelState = DoingIs.Free;
+    private uint duelRngState = 1;
+    private readonly List<DuelWrongNote> wrongNotes = [];
+    private int nextWrongNote;
 
     internal ChaosRange(ChaosLand land, BoxWorld boxes, Ledger<ActorKept, string> ledger, Roster roster)
     {
@@ -106,6 +124,13 @@ internal sealed class ChaosRange : IDisposable
     internal IReadOnlyList<RangeTargetState> Targets => targets;
     internal bool EastWallUp { get; private set; }
     internal bool DiagonalWallUp { get; private set; }
+    internal bool DuelActive => duelActive;
+    internal bool DuelSoldierGuards
+    {
+        get => duelSoldierGuards;
+        set => duelSoldierGuards = value;
+    }
+    internal IReadOnlyList<DuelWrongNote> WrongNotes => wrongNotes;
 
     internal bool IsNearRange(double wx, double wz) =>
         double.Hypot(wx - FiringPoint.X, wz - FiringPoint.Z) <= 56.0;
@@ -179,7 +204,147 @@ internal sealed class ChaosRange : IDisposable
         }
     }
 
-    internal void Draw(BoxWorld drawBoxes, ref ulong id)
+    /// <summary>Starts or stops the one-soldier sabre duel on the firing range (places CloseSoldier ~3.2 m north of the firing line facing you).</summary>
+    internal void SetDuelActive(bool active, ChaosWorld world)
+    {
+        duelActive = active;
+        if (!active)
+        {
+            world.Strikes.FightIsOver(world.Player);
+            if (world.TryDoingOf(CloseSoldier) is Doing d && d.Guard is Guard g) g.Release();
+            return;
+        }
+
+        world.Harm.Heal(world.Player, 100, "duel-start");
+        world.Harm.Heal(CloseSoldier, 100, "duel-start");
+        world.ResetDuelState(world.Player);
+        world.ResetDuelState(CloseSoldier);
+        duelWaitSeconds = 0.6f;
+        duelGuardHoldSeconds = 0f;
+        lastDuelState = DoingIs.Free;
+        duelRngState = 1;
+
+        // Place CloseSoldier 3.2 m due east of the firing point facing west (-X) straight toward the player's GoTo("range") view.
+        Vector3 startWorld = GroundAt(FiringPoint.X + 3.2, FiringPoint.Z);
+        float facePlayerYaw = -MathF.PI / 2f;
+        Spot duelSpot = new(ChaosMap.Valley, startWorld, facePlayerYaw);
+        roster.Send(CloseSoldier, Whereabouts.At(duelSpot));
+        roster.Step(world.Clock.Now);
+        if (roster.PresenceOf(CloseSoldier) == Presence.Awake)
+        {
+            Vector3 sceneFeet = roster.InScene(ChaosMap.Valley, startWorld);
+            roster.Walk(CloseSoldier, sceneFeet, facePlayerYaw);
+        }
+        world.Strikes.IsAfter(CloseSoldier, world.Player);
+    }
+
+    /// <summary>
+    /// Advances the single duelling soldier on the firing range using Worlds' shared <see cref="Strikes"/>,
+    /// <see cref="Doing"/>, <see cref="Lunging"/>, and <see cref="Pressure"/>. Leaves his feet untouched while
+    /// <see cref="Doing.IsComing"/> is true.
+    /// </summary>
+    internal void StepDuel(float seconds, ChaosWorld world)
+    {
+        if (!duelActive || seconds <= 0f) return;
+        if (roster.PresenceOf(CloseSoldier) != Presence.Awake) return;
+        if (ledger.FateOf(CloseSoldier) != Fate.Alive || ledger.FateOf(world.Player) != Fate.Alive) return;
+        if (world.TryDoingOf(CloseSoldier) is not Doing doing) return;
+
+        SoldierBlowSpec blow = world.SoldierBlows.Get(SoldierBlowIds.SabreFromRight);
+        DoingIs state = doing.Is;
+        if (state == DoingIs.Free && lastDuelState is DoingIs.Recovery or DoingIs.Flinch or DoingIs.Stagger or DoingIs.Strike or DoingIs.Warning or DoingIs.Committed)
+            duelWaitSeconds = MathF.Max(0f, blow.Waits + blow.WaitsLonger * NextDuelUnit());
+        lastDuelState = state;
+
+        // While a lunge owns his feet (from warning until hit point), never walk or turn him beside Strikes.
+        if (doing.IsComing) return;
+
+        Standing he = roster.StandingOf(CloseSoldier);
+        Standing you = roster.StandingOf(world.Player);
+        Vector3 toYou = you.Feet - he.Feet;
+        toYou.Y = 0f;
+        float dist = toYou.Length();
+        if (dist < 1e-4f) return;
+
+        float wantYaw = RustyWorlds.Walking.Facing.Yaw(toYou);
+        (float nextYaw, float yawOff) = doing.Lunging.Between(he.Yaw, wantYaw, blow.Turns, seconds);
+
+        // Optional reactive guard when DuelSoldierGuards is toggled on and the player is winding up a swing.
+        if (doing.Guard is Guard soldierGuard)
+        {
+            if (duelGuardHoldSeconds > 0f)
+                duelGuardHoldSeconds = MathF.Max(0f, duelGuardHoldSeconds - seconds);
+
+            bool playerSwinging = world.TryDoingOf(world.Player) is Doing pd && pd.IsUnderWay;
+            if (duelSoldierGuards && playerSwinging && dist <= 3.0f && state is DoingIs.Free or DoingIs.Guard)
+            {
+                if (!soldierGuard.Held) soldierGuard.Press();
+                duelGuardHoldSeconds = MathF.Max(duelGuardHoldSeconds, 0.55f);
+            }
+            else if (soldierGuard.Held && duelGuardHoldSeconds <= 0f)
+            {
+                soldierGuard.Release();
+            }
+        }
+
+        Vector3 nextFeet = he.Feet;
+        if (state == DoingIs.Free)
+        {
+            if (duelWaitSeconds > 0f)
+                duelWaitSeconds = MathF.Max(0f, duelWaitSeconds - seconds);
+
+            const float walkSpeed = 2.2f;
+            const float nearDeadzone = 0.15f;
+            float wants = dist - blow.Threatens;
+            if (dist <= 18.0f && MathF.Abs(wants) > nearDeadzone)
+            {
+                float step = Math.Clamp(wants, -walkSpeed * seconds, walkSpeed * seconds);
+                if (step < 0f && duelWaitSeconds <= 0.25f) step = 0f;
+                if (MathF.Abs(step) > 1e-4f)
+                {
+                    Vector3 delta = (toYou / dist) * step;
+                    nextFeet = world.MoveActorStoppingAtWalls(CloseSoldier, he.Feet, delta);
+                }
+            }
+            roster.Walk(CloseSoldier, nextFeet, nextYaw);
+
+            // Ask Strikes for our turn once the shared pause has passed, he faces you, and he is within threaten reach.
+            bool guarding = doing.Guard?.Held == true;
+            if (!guarding && duelWaitSeconds <= 0f && dist <= blow.Threatens + 0.45f && MathF.Abs(yawOff) <= 0.6f)
+            {
+                Vector3 aim = Vector3.Normalize(toYou);
+                world.Strikes.Begin(CloseSoldier, blow.Id, aim, at: world.Player);
+            }
+        }
+        else if (state == DoingIs.Guard)
+        {
+            roster.Walk(CloseSoldier, nextFeet, nextYaw);
+        }
+    }
+
+    private float NextDuelUnit()
+    {
+        duelRngState = duelRngState * 1664525u + 1013904223u;
+        return (duelRngState >> 8) / (float)(1 << 24);
+    }
+
+    internal DuelWrongNote RecordWrongNote(ChaosWorld world, string note = "")
+    {
+        Standing you = roster.StandingOf(world.Player);
+        Standing he = roster.PresenceOf(CloseSoldier) == Presence.Awake ? roster.StandingOf(CloseSoldier) : default;
+        float dist = roster.PresenceOf(CloseSoldier) == Presence.Awake ? Vector3.Distance(you.Feet, he.Feet) : -1f;
+        Doing? yourDoing = world.TryDoingOf(world.Player);
+        Doing? hisDoing = world.TryDoingOf(CloseSoldier);
+        string lastBlow = world.Blows.Last is { } b ? $"{b.Weapon}: {b.Summary}" : "none";
+        string summary = string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"dist={dist:0.00}m | you={yourDoing?.Is} hp={world.HealthOf(world.Player):0.#} breath={world.BreathOf(world.Player):0} guard={(yourDoing?.Guard?.Height ?? 0f):0.00} | soldier={hisDoing?.Is}{(hisDoing?.IsOpen == true ? "(OPEN)" : "")} hp={world.HealthOf(CloseSoldier):0.#} breath={world.BreathOf(CloseSoldier):0} | last=[{lastBlow}]");
+        DuelWrongNote entry = new(++nextWrongNote, world.Clock.Now, string.IsNullOrWhiteSpace(note) ? "that was wrong" : note.Trim(), summary);
+        if (wrongNotes.Count >= 20) wrongNotes.RemoveAt(0);
+        wrongNotes.Add(entry);
+        return entry;
+    }
+
+    internal void Draw(BoxWorld drawBoxes, ref ulong id, ChaosWorld? world = null)
     {
         Vector3 valleyOffset = roster.InScene(ChaosMap.Valley, Vector3.Zero);
         Vector3 fireScene = FiringWorld + valleyOffset;
@@ -200,12 +365,12 @@ internal sealed class ChaosRange : IDisposable
             drawBoxes.Draw(id++, new Box(c, bullSize, BullseyeRed), yaw);
         }
 
-        DrawSoldier(drawBoxes, ref id, EastSoldier);
-        DrawSoldier(drawBoxes, ref id, DiagonalSoldier);
-        DrawSoldier(drawBoxes, ref id, CloseSoldier);
+        DrawSoldier(drawBoxes, ref id, EastSoldier, world);
+        DrawSoldier(drawBoxes, ref id, DiagonalSoldier, world);
+        DrawSoldier(drawBoxes, ref id, CloseSoldier, world);
     }
 
-    private void DrawSoldier(BoxWorld drawBoxes, ref ulong id, ActorId who)
+    private void DrawSoldier(BoxWorld drawBoxes, ref ulong id, ActorId who, ChaosWorld? world)
     {
         if (roster.PresenceOf(who) == Presence.Away) return;
         Standing s = roster.StandingOf(who);
@@ -214,11 +379,97 @@ internal sealed class ChaosRange : IDisposable
             drawBoxes.Draw(id++, new Box(s.Feet + Vector3.UnitY * 0.15f, new Vector3(0.50f, 0.30f, 1.6f), TargetCoat), s.Yaw);
             return;
         }
+
+        Doing? doing = world?.TryDoingOf(who);
         Vector3 forward = RustyWorlds.Walking.Facing.Forward(s.Yaw);
-        drawBoxes.Draw(id++, new Box(s.Feet + new Vector3(0, 0.72f, 0), new Vector3(0.50f, 1.44f, 0.34f), TargetCoat), s.Yaw);
-        drawBoxes.Draw(id++, new Box(s.Feet + new Vector3(0, 1.58f, 0), new Vector3(0.28f, 0.30f, 0.28f), Skin), s.Yaw);
-        drawBoxes.Draw(id++, new Box(s.Feet + new Vector3(0, 1.75f, 0), new Vector3(0.36f, 0.10f, 0.36f), HatDark), s.Yaw);
-        drawBoxes.Draw(id++, new Box(s.Feet + new Vector3(0, 1.58f, 0) + forward * 0.15f, new Vector3(0.16f, 0.08f, 0.04f), HatDark), s.Yaw);
+
+        Color coat = doing is { IsOpen: true } or { Is: DoingIs.Stagger } ? OpenTint
+            : doing is { Is: DoingIs.Flinch } ? FlinchTint
+            : doing is { Is: DoingIs.Warning or DoingIs.Committed } && who == CloseSoldier && duelActive ? WarningFlash
+            : TargetCoat;
+
+        float leanBack = doing?.Is switch
+        {
+            DoingIs.Flinch => MathF.Sin(MathF.PI * Math.Clamp(doing.Over, 0f, 1f)) * 0.20f,
+            DoingIs.Stagger => MathF.Sin(MathF.PI * Math.Clamp(doing.Over, 0f, 1f)) * 0.34f,
+            _ => 0f,
+        };
+        Vector3 torsoBack = -forward * (leanBack * 0.35f);
+        Quaternion bodyTurn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, -s.Yaw);
+        if (leanBack > 1e-4f)
+            bodyTurn *= Quaternion.CreateFromAxisAngle(Vector3.UnitX, leanBack);
+
+        drawBoxes.Draw(id++, new Box(s.Feet + new Vector3(0, 0.72f, 0) + torsoBack, new Vector3(0.50f, 1.44f, 0.34f), coat), bodyTurn);
+        drawBoxes.Draw(id++, new Box(s.Feet + new Vector3(0, 1.58f, 0) + torsoBack * 1.4f, new Vector3(0.28f, 0.30f, 0.28f), Skin), bodyTurn);
+        drawBoxes.Draw(id++, new Box(s.Feet + new Vector3(0, 1.75f, 0) + torsoBack * 1.5f, new Vector3(0.36f, 0.10f, 0.36f), HatDark), bodyTurn);
+        drawBoxes.Draw(id++, new Box(s.Feet + new Vector3(0, 1.58f, 0) + torsoBack * 1.4f + forward * 0.15f, new Vector3(0.16f, 0.08f, 0.04f), HatDark), bodyTurn);
+
+        // Plain figure-agnostic stand-in arm (2 boxes) + sabre aligned to the blow's BlowPath (replaced by Motion Builder clips later).
+        if (duelActive && who == CloseSoldier && doing is not null && world is not null)
+            DrawStandInSabre(drawBoxes, ref id, s, doing, world.SoldierBlows.Get(SoldierBlowIds.SabreFromRight), coat);
+    }
+
+    private static void DrawStandInSabre(BoxWorld drawBoxes, ref ulong id, in Standing s, Doing doing, SoldierBlowSpec blow, Color sleeve)
+    {
+        BlowPath path = blow.ToBlowPath();
+        WeaponArm arm = doing.Is switch
+        {
+            DoingIs.Warning => LerpArm(ArmAtRest, path.At(0f), SmoothStep(doing.Over)),
+            DoingIs.Committed => path.At(0f),
+            DoingIs.Strike => path.At(doing.IntoStrike),
+            DoingIs.Recovery when doing.IsOpen => LerpArm(ArmThrownOut, ArmAtRest, SmoothStep((doing.Over - 0.5f) / 0.5f)),
+            DoingIs.Recovery => doing.Over < 0.25f
+                ? path.At(1f + doing.Over)
+                : LerpArm(path.At(1.25f), ArmAtRest, SmoothStep((doing.Over - 0.25f) / 0.75f)),
+            DoingIs.Guard => LerpArm(ArmAtRest, ArmOnGuard, doing.Guard?.Height ?? 1f),
+            DoingIs.Flinch or DoingIs.Stagger => LerpArm(ArmFlinched, ArmAtRest, SmoothStep(doing.Over)),
+            _ => ArmAtRest,
+        };
+
+        Striker stance = new(s.Feet, s.Yaw);
+        Vector3 shoulder = stance.At(RightShoulderLocal);
+        Vector3 hand = stance.At(arm.Hand);
+        Vector3 elbowLocal = Vector3.Lerp(RightShoulderLocal, arm.Hand, 0.5f) + new Vector3(0.08f, -0.10f, -0.05f);
+        Vector3 elbow = stance.At(elbowLocal);
+
+        // Two boxes joining shoulder -> elbow -> hand so the sabre never floats disconnected from the body.
+        DrawLimb(drawBoxes, ref id, shoulder, elbow, 0.11f, sleeve);
+        DrawLimb(drawBoxes, ref id, elbow, hand, 0.095f, sleeve);
+
+        Vector3 bladeDir = Vector3.Normalize(Striker.Turned(arm.Blade, s.Yaw));
+        float bladeLength = path.LengthFor(blow.Drawn);
+        DrawLimb(drawBoxes, ref id, hand - bladeDir * 0.12f, hand + bladeDir * 0.06f, 0.055f, SabreHilt);
+        drawBoxes.Draw(id++, new Box(hand + bladeDir * 0.08f, new Vector3(0.20f, 0.05f, 0.04f), SabreHilt), AlongWorld(bladeDir));
+        DrawLimb(drawBoxes, ref id, hand + bladeDir * 0.10f, hand + bladeDir * bladeLength, 0.05f, SabreSteel);
+    }
+
+    private static void DrawLimb(BoxWorld drawBoxes, ref ulong id, Vector3 from, Vector3 to, float thick, Color color)
+    {
+        Vector3 delta = to - from;
+        float length = MathF.Max(0.02f, delta.Length());
+        drawBoxes.Draw(id++, new Box((from + to) * 0.5f, new Vector3(thick, thick, length), color), AlongWorld(delta));
+    }
+
+    private static Quaternion AlongWorld(Vector3 dir)
+    {
+        if (dir.LengthSquared() < 1e-8f) return Quaternion.Identity;
+        Vector3 to = Vector3.Normalize(dir);
+        float right = MathF.Atan2(-to.X, -to.Z);
+        float up = MathF.Asin(Math.Clamp(to.Y, -1f, 1f));
+        return Quaternion.CreateFromAxisAngle(Vector3.UnitY, right) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, up);
+    }
+
+    private static WeaponArm LerpArm(in WeaponArm from, in WeaponArm to, float t)
+    {
+        float f = Math.Clamp(t, 0f, 1f);
+        Vector3 blade = Vector3.Lerp(from.Blade, to.Blade, f);
+        return new(Vector3.Lerp(from.Hand, to.Hand, f), blade.LengthSquared() < 1e-4f ? to.Blade : Vector3.Normalize(blade));
+    }
+
+    private static float SmoothStep(float t)
+    {
+        float f = Math.Clamp(t, 0f, 1f);
+        return f * f * (3f - 2f * f);
     }
 
     private void RebuildWalls(long originX, long originZ, bool force)

@@ -22,6 +22,7 @@ CHECK_DLL = CHECK_PROJECT / "bin" / "Release" / "net10.0" / "BuildingCheck.dll"
 CHECK_SOURCES = (
     CHECK_PROJECT,
     REPO / "src" / "Chaos" / "Buildings",
+    REPO / "src" / "Chaos" / "Voxels",
     REPO / "src" / "Chaos" / "Land" / "ChaosLandColumns.cs",
     REPO / "src" / "Chaos" / "Land" / "ChaosStructures.cs",
     REPO / "Directory.Build.props",
@@ -42,6 +43,7 @@ class BuildingStore:
         self.repo = repo
         self.buildings_dir = repo / "content" / "buildings"
         self.build_lock = threading.Lock()
+        self.cottage_write_lock = threading.Lock()
 
     def _newest_mtime(self, path: Path) -> float:
         if not path.exists():
@@ -246,6 +248,44 @@ class BuildingStore:
         if palette:
             cmd += ["--palette", palette]
         return self.run_check(*cmd)
+
+    def cottage_rules(self) -> dict:
+        path = self.buildings_dir / "rules" / "cottages.json"
+        text = path.read_text(encoding="utf-8")
+        # As with building metadata, don't overwrite another author's edits
+        # in a shared household while this tab has a draft open.
+        return {"rules": json.loads(text), "sha256": hashlib.sha256(text.encode()).hexdigest()}
+
+    def cottage_preview(self, draft: dict, key: str = "", lod: str = "near", model: bool = False) -> dict:
+        with tempfile.TemporaryDirectory(prefix="cottage-") as folder:
+            path = Path(folder) / "cottages.json"
+            path.write_text(json.dumps(draft), encoding="utf-8")
+            args = ["cottage", str(self.buildings_dir), "--rules", str(path), "--strict"]
+            if key:
+                args.extend(["--id", key, "--model" if model else "--boxes", "--lod", lod])
+            else:
+                args.append("--all")
+            result = self.run_check(*args)
+        if result.get("problems"):
+            raise ApiError(400, result["problems"][0]["message"], issues=result["problems"])
+        return result
+
+    def save_cottages(self, draft: dict, expected_sha: str, allow_main: bool) -> dict:
+        if self.editing_status()["mainCheckoutGuard"] and not allow_main:
+            raise ApiError(403, "Unlock main or save in a worktree.")
+        # Editing one household changes every house that uses it.
+        check = self.cottage_preview(draft)
+        if not check["ok"]:
+            problems = [dict(p, id=h["id"]) for h in check["homes"] for p in h["problems"]]
+            raise ApiError(400, "Fix the cottage errors before saving.", issues=problems)
+        with self.cottage_write_lock:
+            if self.cottage_rules()["sha256"] != expected_sha:
+                raise ApiError(409, "Cottage rules changed on disk. Reload before saving.")
+            path = self.buildings_dir / "rules" / "cottages.json"
+            tmp = path.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(draft, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            os.replace(tmp, path)
+            return {**self.cottage_rules(), "checked": len(check["homes"])}
 
     def _run_candidate_check(self, key: str, doc: dict) -> dict:
         text = json.dumps(doc, indent=2) + "\n"

@@ -58,25 +58,32 @@ public sealed class GrainEconomyTests
         });
 
         // Run B: player crosses to Northbank (away from Redgate) and passes the same week in irregular pieces.
-        host.Call(engine =>
+        ChaosProduct runB = host.Call(engine => new ChaosProduct(engine));
+        try
         {
-            using ChaosProduct game = new(engine);
-            CrossToNorthbank(game);
-            double targetEnd = 12 * 3600 + OneWeek;
-            double start = game.Clock.Now;
-            double[] chunks = [6 * 3600, 18 * 3600, 11 * 3600, 13 * 3600, 36 * 3600, 24 * 3600, 60 * 3600];
-            foreach (double chunk in chunks)
+            CrossToNorthbank(host, runB);
+            host.Call(_ =>
             {
-                double step = Math.Min(chunk, targetEnd - game.Clock.Now);
-                if (step > 0) game.World.Rest(step);
-            }
-            double remaining = targetEnd - game.Clock.Now;
-            if (remaining > 0) game.World.Rest(remaining);
-            awayChunked = ReadWeek(game);
-            Assert.Equal(slept, awayChunked);
-            Assert.Empty(game.World.Warned);
-            Assert.True(start >= 12 * 3600);
-        });
+                double targetEnd = 12 * 3600 + OneWeek;
+                double start = runB.Clock.Now;
+                double[] chunks = [6 * 3600, 18 * 3600, 11 * 3600, 13 * 3600, 36 * 3600, 24 * 3600, 60 * 3600];
+                foreach (double chunk in chunks)
+                {
+                    double step = Math.Min(chunk, targetEnd - runB.Clock.Now);
+                    if (step > 0) runB.World.Rest(step);
+                }
+                double remaining = targetEnd - runB.Clock.Now;
+                if (remaining > 0) runB.World.Rest(remaining);
+                awayChunked = ReadWeek(runB);
+                Assert.Equal(slept, awayChunked);
+                Assert.Empty(runB.World.Warned);
+                Assert.True(start >= 12 * 3600);
+            });
+        }
+        finally
+        {
+            host.Call(_ => runB.Dispose());
+        }
 
         // Run C: watch Day 0's convoy arrive frame-by-frame in Redgate, save & resume mid-week (Day 3), then finish the week.
         host.Call(engine =>
@@ -325,121 +332,176 @@ public sealed class GrainEconomyTests
         (WeekOutcome Outcome, BramOrder? FirstOrder) savedOnRebaseStep = default;
 
         // Run 1: On foot in Country mode — walk past 192 m along the routed road so SceneOrigin rebases by 64 m while the single world clock ticks.
-        host.Call(engine =>
+        ChaosProduct walkGame = host.Call(engine => ChaosProduct.CreateCountry(engine, includeTrees: false));
+        try
         {
-            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
-            int rebasesBefore = game.World.OriginRebases;
-            var road = game.World.Convoy.ReturnRoad;
+            int rebasesBefore = 0;
             double along = 32;
-            var startSpot = road.At(along);
-            var heading = road.At(along + 4).Feet - startSpot.Feet;
-            float yawDeg = MathF.Atan2(heading.X, -heading.Z) * (180f / MathF.PI);
-            Vector3 startLocal = game.Country.LocalFromWorld(startSpot.Feet.X, startSpot.Feet.Y, startSpot.Feet.Z);
-            game.Player.Place(startLocal, yawDeg, onFloor: true);
-            game.World.SyncCubeGroundAfterJump(game.Country, startLocal, yawDeg * MathF.PI / 180f);
-
-            FpsInputFrame sprint = new(new Vector2(0, 1), true, false, false, false, false, false, Vector2.Zero, Vector2.Zero);
-            for (int i = 0; i < 6000 && game.World.OriginRebases == rebasesBefore; i++)
+            host.Call(_ =>
             {
-                (double wx, _, double wz) = game.Country.WorldFromLocal(game.Player.Feet);
-                double curDist = Vector2.Distance(new((float)wx, (float)wz), new(road.At(along).Feet.X, road.At(along).Feet.Z));
-                while (along + 0.5 <= road.Length)
-                {
-                    var wp = road.At(along + 0.5).Feet;
-                    double nextDist = Vector2.Distance(new((float)wx, (float)wz), new(wp.X, wp.Z));
-                    if (nextDist <= curDist + 0.05) { along += 0.5; curDist = nextDist; }
-                    else break;
-                }
-                var target = road.At(Math.Min(road.Length, along + 2.5)).Feet;
-                float wantYaw = MathF.Atan2(target.X - (float)wx, -(target.Z - (float)wz)) * (180f / MathF.PI);
-                float yawDelta = wantYaw - game.Player.YawDegrees;
-                while (yawDelta > 180f) yawDelta -= 360f;
-                while (yawDelta < -180f) yawDelta += 360f;
-                if (MathF.Abs(yawDelta) > 0.1f) game.Player.LookBy(yawDelta, 0f);
-                game.Step(sprint, 1f / 60f);
-                game.Country.Step(game.Player.Feet, playSeconds: 1f / 60f);
-                if (!game.Country.NearRing.CollidersReadyAround(wx, wz, 16.0))
-                    Thread.Sleep(2);
-            }
-            Assert.True(game.World.OriginRebases > rebasesBefore, "Expected 64 m SceneOrigin rebase while walking on foot.");
-            (long ox, long oz) = game.World.CurrentOrigin;
-            Assert.Equal(0, ox % ChaosWorld.OriginQuantum);
-            Assert.Equal(0, oz % ChaosWorld.OriginQuantum);
-
-            game.RestFor(endAt - game.Clock.Now);
-            onFoot = (ReadWeek(game), game.World.Reports.FirstOrder);
-            Assert.Empty(game.World.Warned);
-        });
-
-        // Run 2: By signpost between Redgate and Northbank.
-        host.Call(engine =>
-        {
-            using ChaosProduct game = new(engine);
-            CrossToNorthbank(game);
-            game.World.Rest(endAt - game.Clock.Now);
-            bySignpost = (ReadWeek(game), game.World.Reports.FirstOrder);
-            Assert.Equal(onFoot.Outcome, bySignpost.Outcome);
-            Assert.Equal(onFoot.FirstOrder, bySignpost.FirstOrder);
-            Assert.Empty(game.World.Warned);
-        });
-
-        // Run 3: Save on the wagon's RETURN journey in the exact step in which the 64 m SceneOrigin moves, reload, and finish week!
-        host.Call(engine =>
-        {
-            using InMemorySaveStore store = new();
-            using (ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false, saveStore: store))
-            {
-                // Rest until Day 0's convoy has delivered and is on its empty return journey.
-                double oneWay = game.World.Convoy.OutboundTravelSeconds;
-                game.RestFor(oneWay + 60);
-                Assert.True(game.World.Convoy.Returning);
-
-                // Walk on foot along the routed road outside Redgate until the exact step that triggers a 64 m SceneOrigin rebase while returning.
-                int rebasesBefore = game.World.OriginRebases;
-                var road = game.World.Convoy.ReturnRoad;
-                double along = 32;
+                rebasesBefore = walkGame.World.OriginRebases;
+                var road = walkGame.World.Convoy.ReturnRoad;
                 var startSpot = road.At(along);
                 var heading = road.At(along + 4).Feet - startSpot.Feet;
                 float yawDeg = MathF.Atan2(heading.X, -heading.Z) * (180f / MathF.PI);
-                Vector3 startLocal = game.Country.LocalFromWorld(startSpot.Feet.X, startSpot.Feet.Y, startSpot.Feet.Z);
-                game.Player.Place(startLocal, yawDeg, onFloor: true);
-                game.World.SyncCubeGroundAfterJump(game.Country, startLocal, yawDeg * MathF.PI / 180f);
+                Vector3 startLocal = walkGame.Country.LocalFromWorld(startSpot.Feet.X, startSpot.Feet.Y, startSpot.Feet.Z);
+                walkGame.Player.Place(startLocal, yawDeg, onFloor: true);
+                walkGame.World.SyncCubeGroundAfterJump(walkGame.Country, startLocal, yawDeg * MathF.PI / 180f);
+            });
 
-                FpsInputFrame sprint = new(new Vector2(0, 1), true, false, false, false, false, false, Vector2.Zero, Vector2.Zero);
-                bool rebasedThisStep = false;
-                for (int i = 0; i < 6000; i++)
+            FpsInputFrame sprint = new(new Vector2(0, 1), true, false, false, false, false, false, Vector2.Zero, Vector2.Zero);
+            int walkSteps = 0;
+            while (walkSteps < 6000)
+            {
+                (bool done, bool ready) = host.Call(e =>
                 {
-                    (double wx, _, double wz) = game.Country.WorldFromLocal(game.Player.Feet);
-                    double curDist = Vector2.Distance(new((float)wx, (float)wz), new(road.At(along).Feet.X, road.At(along).Feet.Z));
-                    while (along + 0.5 <= road.Length)
+                    _ = e;
+                    for (int batch = 0; batch < 30 && walkSteps < 6000; batch++, walkSteps++)
                     {
-                        var wp = road.At(along + 0.5).Feet;
-                        double nextDist = Vector2.Distance(new((float)wx, (float)wz), new(wp.X, wp.Z));
-                        if (nextDist <= curDist + 0.05) { along += 0.5; curDist = nextDist; }
-                        else break;
+                        if (walkGame.World.OriginRebases > rebasesBefore) return (true, true);
+                        var road = walkGame.World.Convoy.ReturnRoad;
+                        (double wx, _, double wz) = walkGame.Country.WorldFromLocal(walkGame.Player.Feet);
+                        double curDist = Vector2.Distance(new((float)wx, (float)wz), new(road.At(along).Feet.X, road.At(along).Feet.Z));
+                        while (along + 0.5 <= road.Length)
+                        {
+                            var wp = road.At(along + 0.5).Feet;
+                            double nextDist = Vector2.Distance(new((float)wx, (float)wz), new(wp.X, wp.Z));
+                            if (nextDist <= curDist + 0.05) { along += 0.5; curDist = nextDist; }
+                            else break;
+                        }
+                        var target = road.At(Math.Min(road.Length, along + 2.5)).Feet;
+                        float wantYaw = MathF.Atan2(target.X - (float)wx, -(target.Z - (float)wz)) * (180f / MathF.PI);
+                        float yawDelta = wantYaw - walkGame.Player.YawDegrees;
+                        while (yawDelta > 180f) yawDelta -= 360f;
+                        while (yawDelta < -180f) yawDelta += 360f;
+                        if (MathF.Abs(yawDelta) > 0.1f) walkGame.Player.LookBy(yawDelta, 0f);
+                        walkGame.Step(sprint, 1f / 60f);
+                        walkGame.Country.Step(walkGame.Player.Feet, playSeconds: 1f / 60f);
+                        if (walkGame.World.OriginRebases > rebasesBefore) return (true, true);
+                        if (!walkGame.World.CubeGroundReady) return (false, false);
                     }
-                    var target = road.At(Math.Min(road.Length, along + 2.5)).Feet;
-                    float wantYaw = MathF.Atan2(target.X - (float)wx, -(target.Z - (float)wz)) * (180f / MathF.PI);
-                    float yawDelta = wantYaw - game.Player.YawDegrees;
-                    while (yawDelta > 180f) yawDelta -= 360f;
-                    while (yawDelta < -180f) yawDelta += 360f;
-                    if (MathF.Abs(yawDelta) > 0.1f) game.Player.LookBy(yawDelta, 0f);
-                    game.Step(sprint, 1f / 60f);
-                    if (game.Country.Step(game.Player.Feet, playSeconds: 1f / 60f))
+                    return (walkGame.World.OriginRebases > rebasesBefore, walkGame.World.CubeGroundReady);
+                });
+                if (done) break;
+                if (!ready) Thread.Sleep(4);
+            }
+            host.Call(_ =>
+            {
+                Assert.True(walkGame.World.OriginRebases > rebasesBefore, "Expected 64 m SceneOrigin rebase while walking on foot.");
+                (long ox, long oz) = walkGame.World.CurrentOrigin;
+                Assert.Equal(0, ox % ChaosWorld.OriginQuantum);
+                Assert.Equal(0, oz % ChaosWorld.OriginQuantum);
+
+                walkGame.RestFor(endAt - walkGame.Clock.Now);
+                onFoot = (ReadWeek(walkGame), walkGame.World.Reports.FirstOrder);
+                Assert.Empty(walkGame.World.Warned);
+            });
+        }
+        finally
+        {
+            host.Call(_ => walkGame.Dispose());
+        }
+
+        // Run 2: By signpost between Redgate and Northbank.
+        ChaosProduct signpostGame = host.Call(engine => new ChaosProduct(engine));
+        try
+        {
+            CrossToNorthbank(host, signpostGame);
+            host.Call(_ =>
+            {
+                signpostGame.World.Rest(endAt - signpostGame.Clock.Now);
+                bySignpost = (ReadWeek(signpostGame), signpostGame.World.Reports.FirstOrder);
+                Assert.Equal(onFoot.Outcome, bySignpost.Outcome);
+                Assert.Equal(onFoot.FirstOrder, bySignpost.FirstOrder);
+                Assert.Empty(signpostGame.World.Warned);
+            });
+        }
+        finally
+        {
+            host.Call(_ => signpostGame.Dispose());
+        }
+
+        // Run 3: Save on the wagon's RETURN journey in the exact step in which the 64 m SceneOrigin moves, reload, and finish week!
+        using InMemorySaveStore store = new();
+        ChaosProduct rebaseSaveGame = host.Call(engine => ChaosProduct.CreateCountry(engine, includeTrees: false, saveStore: store));
+        try
+        {
+            int rebasesBefore = 0;
+            double along = 32;
+            host.Call(_ =>
+            {
+                // Rest until Day 0's convoy has delivered and is on its empty return journey.
+                double oneWay = rebaseSaveGame.World.Convoy.OutboundTravelSeconds;
+                rebaseSaveGame.RestFor(oneWay + 60);
+                Assert.True(rebaseSaveGame.World.Convoy.Returning);
+
+                // Walk on foot along the routed road outside Redgate until the exact step that triggers a 64 m SceneOrigin rebase while returning.
+                rebasesBefore = rebaseSaveGame.World.OriginRebases;
+                var road = rebaseSaveGame.World.Convoy.ReturnRoad;
+                var startSpot = road.At(along);
+                var heading = road.At(along + 4).Feet - startSpot.Feet;
+                float yawDeg = MathF.Atan2(heading.X, -heading.Z) * (180f / MathF.PI);
+                Vector3 startLocal = rebaseSaveGame.Country.LocalFromWorld(startSpot.Feet.X, startSpot.Feet.Y, startSpot.Feet.Z);
+                rebaseSaveGame.Player.Place(startLocal, yawDeg, onFloor: true);
+                rebaseSaveGame.World.SyncCubeGroundAfterJump(rebaseSaveGame.Country, startLocal, yawDeg * MathF.PI / 180f);
+            });
+
+            FpsInputFrame sprint = new(new Vector2(0, 1), true, false, false, false, false, false, Vector2.Zero, Vector2.Zero);
+            bool rebasedThisStep = false;
+            int returnSteps = 0;
+            while (returnSteps < 6000)
+            {
+                (bool rebased, bool ready) = host.Call(e =>
+                {
+                    _ = e;
+                    for (int batch = 0; batch < 30 && returnSteps < 6000; batch++, returnSteps++)
                     {
-                        rebasedThisStep = true;
-                        break;
+                        var road = rebaseSaveGame.World.Convoy.ReturnRoad;
+                        (double wx, _, double wz) = rebaseSaveGame.Country.WorldFromLocal(rebaseSaveGame.Player.Feet);
+                        double curDist = Vector2.Distance(new((float)wx, (float)wz), new(road.At(along).Feet.X, road.At(along).Feet.Z));
+                        while (along + 0.5 <= road.Length)
+                        {
+                            var wp = road.At(along + 0.5).Feet;
+                            double nextDist = Vector2.Distance(new((float)wx, (float)wz), new(wp.X, wp.Z));
+                            if (nextDist <= curDist + 0.05) { along += 0.5; curDist = nextDist; }
+                            else break;
+                        }
+                        var target = road.At(Math.Min(road.Length, along + 2.5)).Feet;
+                        float wantYaw = MathF.Atan2(target.X - (float)wx, -(target.Z - (float)wz)) * (180f / MathF.PI);
+                        float yawDelta = wantYaw - rebaseSaveGame.Player.YawDegrees;
+                        while (yawDelta > 180f) yawDelta -= 360f;
+                        while (yawDelta < -180f) yawDelta += 360f;
+                        if (MathF.Abs(yawDelta) > 0.1f) rebaseSaveGame.Player.LookBy(yawDelta, 0f);
+                        rebaseSaveGame.Step(sprint, 1f / 60f);
+                        if (rebaseSaveGame.Country.Step(rebaseSaveGame.Player.Feet, playSeconds: 1f / 60f))
+                            return (true, true);
+                        if (!rebaseSaveGame.World.CubeGroundReady) return (false, false);
                     }
-                    if (!game.Country.NearRing.CollidersReadyAround(wx, wz, 16.0))
-                        Thread.Sleep(2);
+                    return (false, rebaseSaveGame.World.CubeGroundReady);
+                });
+                if (rebased)
+                {
+                    rebasedThisStep = true;
+                    break;
                 }
-                Assert.True(rebasedThisStep && game.World.OriginRebases > rebasesBefore, "Expected 64 m SceneOrigin rebase while returning on foot.");
-                Assert.True(game.World.Convoy.Returning);
+                if (!ready) Thread.Sleep(4);
+            }
+            host.Call(_ =>
+            {
+                Assert.True(rebasedThisStep && rebaseSaveGame.World.OriginRebases > rebasesBefore, "Expected 64 m SceneOrigin rebase while returning on foot.");
+                Assert.True(rebaseSaveGame.World.Convoy.Returning);
 
                 // Save in that exact rebase step!
-                game.Shutdown();
-            }
+                rebaseSaveGame.Shutdown();
+            });
+        }
+        finally
+        {
+            host.Call(_ => rebaseSaveGame.Dispose());
+        }
 
+        host.Call(engine =>
+        {
             using ChaosProduct resumed = ChaosProduct.ResumeFromStore(engine, store, includeTrees: false);
             Assert.True(resumed.World.Convoy.Returning);
             resumed.RestFor(endAt - resumed.Clock.Now);
@@ -463,5 +525,5 @@ public sealed class GrainEconomyTests
         game.World.Grain.ReplacementsDispatched,
         game.World.Reports.Orders.Count);
 
-    private static void CrossToNorthbank(ChaosProduct game) => TestCrossings.CrossToNorthbank(game);
+    private static void CrossToNorthbank(EngineTestHost host, ChaosProduct game) => TestCrossings.CrossToNorthbank(host, game);
 }
