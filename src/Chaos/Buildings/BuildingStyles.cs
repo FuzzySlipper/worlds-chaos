@@ -15,6 +15,9 @@ internal sealed record BuildingStyles(float BlockSide, Dictionary<string, Buildi
     Dictionary<string, FrontageBlock> Blocks)
 {
     internal const string FileName = "rules/style-sets.json";
+    // The old frontages have their own 36 m pitch. They are useful studies
+    // in their own right, independent of the square blocks in a town.
+    public TownCatalogue? Town { get; init; }
     internal static BuildingStyles Read(string path) =>
         JsonSerializer.Deserialize<BuildingStyles>(File.ReadAllText(path), JsonSerializerOptions.Web)
             ?? new(0, [], []);
@@ -105,13 +108,26 @@ internal sealed record BuildingStyles(float BlockSide, Dictionary<string, Buildi
             try { _ = new BlockSet(BlockSide, ["street"], Blocks.Keys.Select(id => MakeBlock(id, inventory))); }
             catch (ArgumentException e) { Error("blocks", e.Message); }
         }
+        if (problems.Count == 0) Town?.Check(this, inventory, problems);
         return problems;
     }
 }
 
 // Stable keys identify the saved design, never a translated label or a voxel colour.
 internal sealed record StylePiece(string Name, string Detail, float Width = 0, float Depth = 0, float Height = 0,
-    string? Interior = null);
+    string? Interior = null, string Kind = "", float Door = 0)
+{
+    // Distance to the right of centre looking out of the front.
+    internal static float Offset(ChaosBuilding model)
+    {
+        var front = model.Meta.Front;
+        var door = model.Meta.Doors.FirstOrDefault(d => d.Side == front);
+        if (door == null) return 0;
+        float dx = (door.DoorstepX + .5f) * model.CubeSize - model.WidthMetres / 2;
+        float dz = (door.DoorstepZ + .5f) * model.CubeSize - model.DepthMetres / 2;
+        return front switch { "east" => dz, "west" => -dz, "south" => -dx, _ => dx };
+    }
+}
 
 internal sealed class StyleInventory
 {
@@ -144,7 +160,7 @@ internal sealed class StyleInventory
         bool side = building.Meta.Front is "west" or "east";
         Buildings[$"model/{key}"] = new(label, $"{building.CubeSize * 100:g} cm · {building.Meta.Kind}",
             side ? building.DepthMetres : building.WidthMetres, side ? building.WidthMetres : building.DepthMetres,
-            building.HeightMetres);
+            building.HeightMetres, Kind: building.Meta.Kind, Door: StylePiece.Offset(building));
         foreach (var room in building.Meta.Rooms)
             Interiors[$"room/{key}/{room.Id}"] = new(room.Name,
                 variant is null ? label : $"{label} · {building.CubeSize * 100:g} cm");
@@ -156,7 +172,8 @@ internal sealed class StyleInventory
             plan.Canal ? "Still Current" : plan.Celestial ? "Court of Hours" :
             plan.DeadLabour ? "Necromancer study" : plan.IsUrban ? "Utilitarian study" :
             plan.HasVeranda ? "Veranda study" : $"Cottage · {plan.Form.Upkeep}",
-            model.WidthMetres, model.DepthMetres, model.HeightMetres, $"household/{plan.Form.Household}");
+            model.WidthMetres, model.DepthMetres, model.HeightMetres, $"household/{plan.Form.Household}",
+            plan.Form.Urban ?? plan.Form.Veranda ?? "cottage", StylePiece.Offset(model));
 
     public void AddHouseholds(CottageRules rules)
     {

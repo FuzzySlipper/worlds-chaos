@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { StudioPluginContext } from '@asset-studio/plugin-kit';
 import css from '../../style.css';
 import styleSetsCss from './style-sets.css';
+import townCss from './town.css';
 import { BuildingViewport } from '../BuildingViewport';
 import { CottageEditor } from './CottageEditor';
 import { StyleStudio, styleMode } from './StyleStudio';
@@ -310,7 +311,7 @@ function BuildingsApp({ ctx }: { ctx: StudioPluginContext }) {
             Style sets{styleDirty ? ' •' : ''}
           </button>
           <button type="button" class={`cb-btn ${tab === 'blocks' ? 'active' : ''}`} onClick={() => setTab('blocks')}>
-            Town blocks
+            Town blocks{styleDirty ? ' •' : ''}
           </button>
           <button type="button" class={`cb-btn ${tab === 'compare' ? 'active' : ''}`} onClick={() => setTab('compare')}>
             Cube sizes
@@ -344,6 +345,7 @@ function BuildingsApp({ ctx }: { ctx: StudioPluginContext }) {
         onSaved={()=>setRevision(n=>n+1)} onMembership={showMembership}
         locked={!!overview?.editing.mainCheckoutGuard && !allowMain} />
       <StyleStudio atlas={api('/api/cottages/atlas')} active={tab === 'styles' || tab === 'blocks'}
+        frontages={section==='frontages'} switchBlocks={legacy=>setTab('blocks',legacy?'frontages':undefined)}
         mode={styleMode(section)} setMode={mode=>setTab('styles',mode)}
         blocks={tab==='blocks'} api={fetchJson} locked={!overview || overview.editing.mainCheckoutGuard && !allowMain}
         palettes={overview?.palettes ?? {}} focus={styleTarget} revision={revision} onDirty={setStyleDirty}/>
@@ -893,7 +895,7 @@ function BuildingsApp({ ctx }: { ctx: StudioPluginContext }) {
 /** Asset Studio `tab` slot entry point. */
 export function mount(container: HTMLElement, ctx: StudioPluginContext) {
   const styleEl = document.createElement('style');
-  styleEl.textContent = css + styleSetsCss;
+  styleEl.textContent = css + styleSetsCss + townCss;
   container.appendChild(styleEl);
 
   const root = document.createElement('div');

@@ -129,6 +129,9 @@ class Handler(SimpleHTTPRequestHandler):
         path = unquote(parts.path)
         try:
             body = self.read_json_body()
+            if path == "/api/styles/town":
+                self.send_json(self.store.check_styles(body.get("rules"), town=body))
+                return
             if path == "/api/styles/check":
                 self.send_json(self.store.check_styles(body.get("rules")))
                 return

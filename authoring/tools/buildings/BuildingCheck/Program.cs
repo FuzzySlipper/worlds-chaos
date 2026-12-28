@@ -32,6 +32,7 @@ try
     return command switch
     {
         "styles" => Styles(dir, args[2..], jsonOpts),
+        "town" => Styles(dir, args[2..], jsonOpts, true),
         "style-view" => StyleView(dir, args[2..], jsonOpts),
         "cottage" => Cottage(dir, args[2..], jsonOpts),
         "check" => RunCheck(dir, args[2..], jsonOpts),
@@ -63,6 +64,7 @@ static void PrintUsage()
 {
     Console.Error.WriteLine("usage:");
     Console.Error.WriteLine("  BuildingCheck styles <content/buildings> [--rules file] [--strict]");
+    Console.Error.WriteLine("  BuildingCheck town <content/buildings> [--rules file] [--set id] [--seed n] [--rows 2|3] [--tiers] [--pin block --turn 0..7] [--strict]");
     Console.Error.WriteLine("  BuildingCheck style-view <content/buildings> <piece> [--palette p] [--lod near|mid|far]");
     Console.Error.WriteLine("  BuildingCheck cottage <content/buildings> [--id home | --seed n --plot n | --all] [--rules file] [--boxes] [--lod near|mid|far] [--model] [--strict]");
     Console.Error.WriteLine("  BuildingCheck check <content/buildings> [<id> <candidate.json>] [--strict]");
@@ -389,13 +391,21 @@ static IEnumerable<object> EncodeBoxes(ChaosBuilding b, ChaosBuildingPalette pal
     });
 }
 
-static int Styles(string dir, string[] rest, JsonSerializerOptions json)
+static int Styles(string dir, string[] rest, JsonSerializerOptions json, bool town = false)
 {
     var styles = BuildingStyles.Read(Flag(rest, "--rules") ?? Path.Combine(dir, BuildingStyles.FileName));
     var lib = ChaosBuildingLibrary.Load(dir);
     var rules = Flag(rest, "--cottages") is string cottages ? CottageRules.Read(cottages) : CottageRules.Load(dir);
     var inventory = StyleInventory.Collect(lib, rules);
     var problems = styles.Check(inventory, lib.Palettes);
+    TownSketch? sketch=null;
+    if(town && problems.Count==0)
+    {
+        int Number(string flag,int fallback)=>Flag(rest,flag) is string s?int.Parse(s):fallback;
+        sketch=TownSketch.Make(styles,inventory,Flag(rest,"--set")??"winter_porte",Number("--seed",7),
+            Number("--rows",3),HasFlag(rest,"--tiers"),out string why,Flag(rest,"--pin"),Number("--turn",0));
+        if(sketch==null)problems.Add(new("error","town.preview",why));
+    }
     bool ok = problems.Count == 0;
     // Supply the real plot centres to the editor, including the setback from the street.
     // One unfinished row shouldn't hide the good comparisons in other sets.
@@ -403,7 +413,8 @@ static int Styles(string dir, string[] rest, JsonSerializerOptions json)
         .Where(id => !problems.Any(p => p.Where == "blocks." + id || p.Where == "blockSide" || p.Where.StartsWith("sets")))
         .ToDictionary(id => id, id =>
             styles.MakeBlock(id, inventory).Plots.Select(p => new { x = p.At.X, z = p.At.Y }));
-    Console.WriteLine(JsonSerializer.Serialize(new { ok, problems, inventory, layouts, rules = styles }, json));
+    Console.WriteLine(JsonSerializer.Serialize(new { ok, problems, inventory, layouts, rules = styles,
+        preview=sketch?.Describe(),propSizes=TownCatalogue.Sizes }, json));
     return !ok && HasFlag(rest, "--strict") ? 1 : 0;
 }
 

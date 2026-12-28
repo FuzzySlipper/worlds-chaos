@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { BuildingProblem, PaletteEntry } from '../types';
 import { StylePainter, type StyleApi, type Distance } from './StylePreview';
 import { StyleBlocks } from './StyleBlocks';
+import { TownEditor } from './TownEditor';
 import { Assignment, CompareSets, Gallery, PieceDetail } from './StyleGallery';
 import { blankSet, memberships, nextId, switchKey, type Check, type Member, type Rules, type Style, type StyleDoc } from './styleTypes';
 
@@ -13,13 +14,15 @@ export function styleMode(value: string): Mode {
 }
 const distances = {near:'Native',mid:'50 cm',far:'2 m'};
 const count = (n: number, item: string) => n+' '+item+(n===1?'':'s');
-const layoutKey = (r: Rules) => JSON.stringify([r.blockSide, r.blocks]);
+const layoutKey = (r: Rules) => JSON.stringify([r.blockSide, r.blocks, r.town, r.sets]);
 
 interface Props {
   active: boolean;
   mode: Mode;
   setMode: (mode: Mode)=>void;
   blocks: boolean;
+  frontages:boolean;
+  switchBlocks:(legacy:boolean)=>void;
   api: StyleApi;
   atlas: string;
   locked: boolean;
@@ -48,7 +51,8 @@ function SetDetails({set, palettes, patch, remove}:
   </div>;
 }
 
-export function StyleStudio({active, blocks, api, atlas, locked, palettes, focus, revision, onDirty, mode, setMode}: Props) {
+export function StyleStudio({active, blocks, frontages, switchBlocks, api, atlas, locked, palettes, focus, revision, onDirty, mode, setMode}: Props) {
+  const drawing=blocks&&!frontages;
   const [doc, setDoc] = useState<StyleDoc>();
   const [draft, setDraft] = useState<Rules>();
   const [report,setReport] = useState<Check>();
@@ -107,7 +111,7 @@ export function StyleStudio({active, blocks, api, atlas, locked, palettes, focus
       setReport(doc);
       lastLayout.current = layoutKey(doc.rules);
     }
-    if (!active || !dirty || !draft || (signature===lastLayout.current && seen.current===revision)) {
+    if (!active || drawing || !dirty || !draft || (signature===lastLayout.current && seen.current===revision)) {
       setChecking(false);
       return;
     }
@@ -125,7 +129,7 @@ export function StyleStudio({active, blocks, api, atlas, locked, palettes, focus
       finally { if (!controller.signal.aborted) setChecking(false); }
     },280);
     return ()=>{ clearTimeout(timer); controller.abort(); };
-  },[signature,revision,active,dirty]);
+  },[signature,revision,active,dirty,drawing]);
 
   async function save() {
     setBusy(true);
@@ -193,9 +197,13 @@ export function StyleStudio({active, blocks, api, atlas, locked, palettes, focus
   const header = blocks ? rules.blocks[blockId]?.name ?? 'Blocks' : isSkyline ? 'Compare skylines' :
     member ? 'Set membership' : set.name;
   const showViews = blocks || mode==='skylines' || mode==='collection' && member?.group!=='interiors';
+  if(drawing) return <TownEditor rules={rules} report={report} api={api} busy={busy} error={error} locked={locked}
+    dirty={dirty} saved={doc.sha256} change={town=>change({...rules,town})} showRows={()=>switchBlocks(true)}
+    save={save} reload={load} />;
   return <div class="ss-layout">
     <aside class="ss-nav">
-      <h3>{blocks ? 'Town blocks' : 'Style sets'}</h3>
+      {blocks && <button class="cb-btn" onClick={()=>switchBlocks(false)}>← Town blocks</button>}
+      <h3>{blocks ? 'Frontages' : 'Style sets'}</h3>
       {blocks ? Object.entries(rules.blocks).map(([id,b])=>
         <button type="button" key={id} class="ss-item" aria-pressed={id===blockId} onClick={()=>{setBlock(id); setCreating(false);}}>
           <strong>{b.name}</strong><small>{count(b.frontage.length,'plot')} · {count(memberships(rules,'blocks',id).length,'set')}</small>

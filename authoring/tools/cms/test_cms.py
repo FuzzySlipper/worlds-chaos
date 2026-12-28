@@ -175,6 +175,44 @@ class ChaosBuildingsApiTests(unittest.TestCase):
         self.assertTrue(guide["fittings"]["uv"])
         self.assertEqual(guide["widthMetres"], self.get_json(view + "home/council")["widthMetres"])
 
+    def test_town_current_draft_preview_mirroring_and_save(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            store = Handler.store
+            original = store.buildings_dir
+            try:
+                store.buildings_dir = shutil.copytree(original, Path(d) / "buildings")
+                doc = self.get_json("/api/styles")
+                doc["allowMain"] = True
+                rules = doc["rules"]
+                block = rules["town"]["blocks"]["market_square"]
+                block["props"][0]["name"] = "market_well"
+                request = dict(rules=rules, set="winter_porte", seed=7, pin="market_square", turn=5, tiers=True)
+                status, result = self.post_json("/api/styles/town", request)
+                self.assertEqual(status, 200)
+                self.assertTrue(result["ok"], result["problems"])
+                preview = result["preview"]
+                self.assertEqual(len(preview["cells"]), 9)
+                self.assertTrue(preview["steps"])
+                cell = preview["cells"][4]
+                self.assertEqual((cell["id"], cell["turn"]), ("market_square", 5))
+                self.assertEqual(cell["objects"][0]["name"], "market_well")
+                path = store.buildings_dir / "rules" / "style-sets.json"
+                self.assertNotIn("market_well", path.read_text())
+                block["props"][0]["x"] = 9
+                status, failure = self.post_json("/api/styles", doc, method="PUT")
+                self.assertEqual(status, 400)
+                self.assertIn("market_well", str(failure))
+                self.assertNotIn("market_well", path.read_text())
+                block["props"][0]["x"] = 14
+                status, saved = self.post_json("/api/styles", doc, method="PUT")
+                self.assertEqual(status, 200)
+                self.assertEqual(saved["rules"]["town"], rules["town"])
+                self.assertEqual(saved["rules"]["blocks"], rules["blocks"])
+                status, _ = self.post_json("/api/styles", doc, method="PUT")
+                self.assertEqual(status, 409)
+            finally:
+                store.buildings_dir = original
+
     def test_style_draft_shared_membership_block_fit_and_stale_saves(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             store = Handler.store

@@ -265,11 +265,18 @@ class BuildingStore:
         doc = self._rules("style-sets.json")
         return {**self.check_styles(doc["rules"]), **doc}
 
-    def check_styles(self, draft: dict, cottages: dict | None = None) -> dict:
+    def check_styles(self, draft: dict, cottages: dict | None = None, town: dict | None = None) -> dict:
         with tempfile.TemporaryDirectory(prefix="building-styles-") as folder:
             path = Path(folder) / "style-sets.json"
             path.write_text(json.dumps(draft), encoding="utf-8")
             args = ["styles", str(self.buildings_dir), "--rules", str(path), "--strict"]
+            if town is not None:
+                args[0] = "town"
+                for field in ("set", "rows", "seed", "pin", "turn"):
+                    if field in town and town[field] != "":
+                        args.extend(["--" + field, str(town[field])])
+                if town.get("tiers"):
+                    args.append("--tiers")
             if cottages is not None:
                 other = Path(folder) / "cottages.json"
                 other.write_text(json.dumps(cottages), encoding="utf-8")
@@ -292,6 +299,10 @@ class BuildingStore:
         # would silently undo the first author's assignments.
         with self.rules_write_lock:
             name = "style-sets.json"
+            # A frontage-only tab left open across the upgrade has no copy of
+            # the new drawings. Don't let it erase them on its next save.
+            if self._rules(name)["rules"].get("town") and not draft.get("town"):
+                raise ApiError(409, "This draft omits the town blocks. Reload before saving.")
             report = self.check_styles(draft)
             if not report["ok"]:
                 raise ApiError(400, "Check the set members and plot sizes.", issues=report["problems"])

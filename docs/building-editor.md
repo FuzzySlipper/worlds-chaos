@@ -47,17 +47,28 @@ Named rooms from authored buildings appear as cutaways of their own storey.
 
 [![Five households compared at the same desk using the room atlas](art/style-sets/rooms.webp)](art/style-sets/rooms.webp)
 
-## Make a block study
+## Draw a town block
 
 [Town blocks](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=blocks)
-lets you add and order plots along one south-facing frontage. A new block
+opens the [28 m block editor](town-blocks.md). Draw both sides of a street,
+reserve a yard, choose where the doors go and give each plot a fixed house
+or a selection. **Seeded town** puts six or nine of the drawings together
+using the same plan the game uses for the walk.
+
+[![Winter Porte block with plots on both sides](art/town-blocks/editor.webp)](town-blocks.md)
+
+## Keep a frontage study
+
+**Town blocks → [Frontages](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=blocks%2Ffrontages)**
+keeps the thirteen original comparisons. Here you can add and order
+plots along one south-facing frontage. A new frontage
 joins the selected set. Change its memberships independently. A borrowed
 house is labelled in the block editor and the collection flags a mixed
 frontage. Changing a block's tags leaves its individual buildings alone.
 
 [![Four south-facing plots, their measured widths and the editing controls](art/style-sets/block.webp)](art/style-sets/block.webp)
 
-The trial side length of 36 m is shared by all blocks in this catalogue.
+The trial side length of 36 m is shared by the frontage collection.
 It fits the three cottage shells on Mill Lane. The game places a 4 m
 east–west street through the centre, allows a metre of pavement and spreads
 the remaining width between plots. The [builder](../src/Chaos/Buildings/BuildingStyles.cs)
@@ -70,7 +81,7 @@ The [style catalogue](../content/buildings/rules/style-sets.json) keeps
 stable IDs for sets, named blocks and members. The editor, CLI and strict
 building check read the same file. The generated Worlds block carries the
 matching set IDs in `Block.Words` and each plot names its requested design
-in `Plot.Words`. The editor builds a flat frontage. The separate
+in `Plot.Words`. The frontage tool builds a flat row. The separate
 [Painted Heights study](#climb-the-painted-heights) uses the same house
 catalogue to try a terraced town. Site ownership and selection of a
 faction's buildings in the running world remain open.
@@ -209,7 +220,7 @@ real depth in the [builder](../src/Chaos/Voxels/ChaosQuayHouses.cs).
 - `chaos.home warehouse` shows the house alone. As with the verandas, these
   studies stay outside the six seeded rural choices.
 - `chaos.row railway_cut` loads the ordered frontage from
-  [Town blocks](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=blocks).
+  [Town blocks → Frontages](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=blocks%2Ffrontages).
   This works with any saved row of urban studies, including the fantasy sets. The
   [comparison](../src/Chaos/Voxels/CottageComparison.cs) uses the Worlds
   plot centres across the block, turns the row toward the camera, aligns
