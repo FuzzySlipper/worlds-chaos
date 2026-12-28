@@ -35,7 +35,7 @@ internal sealed partial class ChaosCottage
         Run(Wall.Gable, 333, .8f, (-39, 24), (-36, 26), (-31, 24));
 
         // Leave the lancet open. Split at the sill and follow one side of the arch.
-        Run(Wall.Tower, 307, 1.24f, (41, GroundLocalY(41, -56) - 1), (40, 1), (44, 6), (44, 12),
+        Run(Wall.Tower, 307, 1.24f, (41, GroundLocalY(41 + Plan.East, -56) - 1), (40, 1), (44, 6), (44, 12),
             (46, 16), (43, 23), (44, 30), (47, 35), (46, 39), (49, 43), (49, 49), (53, 54));
         Run(Wall.Tower, 327, 1.04f, (40, 1), (36, 4), (35, 8), (31, 9));
         Run(Wall.Tower, 337, 1, (44, 12), (49, 12), (52, 10), (57, 10));
@@ -44,13 +44,13 @@ internal sealed partial class ChaosCottage
         Run(Wall.Tower, 347, 1.1f, (43, 23), (39, 26), (37, 31), (34, 32));
         Run(Wall.Tower, 348, 1, (44, 30), (41, 32), (43, 36), (42, 41));
         Run(Wall.Tower, 349, .84f, (47, 35), (50, 37), (55, 37));
-        Run(Wall.Tower, 311, 1.09f, (71, GroundLocalY(71, -54) - 1), (67, 3), (66, 9),
+        Run(Wall.Tower, 311, 1.09f, (71, GroundLocalY(71 + Plan.East, -54) - 1), (67, 3), (66, 9),
             (68, 14), (65, 18), (63, 21));
         Run(Wall.Tower, 350, 1, (67, 3), (70, 7), (74, 8), (76, 6));
         Run(Wall.Tower, 351, .94f, (66, 9), (63, 10), (60, 7), (55, 6));
         Run(Wall.Tower, 353, 1, (68, 14), (71, 17), (72, 21), (75, 23));
 
-        Run(Wall.Rear, 317, 1.12f, (49, GroundLocalY(49, 44) - 1), (47, 4), (50, 10),
+        Run(Wall.Rear, 317, 1.12f, (49, GroundLocalY(49 + Plan.East, 44 + Plan.Rear) - 1), (47, 4), (50, 10),
             (47, 16), (47, 21), (43, 25), (42, 32), (38, 35), (31, 34), (28, 31));
         Run(Wall.Rear, 357, 1, (47, 4), (43, 1), (38, 2), (35, 5));
         Run(Wall.Rear, 359, .85f, (47, 16), (42, 18), (40, 23), (36, 24));
@@ -66,9 +66,10 @@ internal sealed partial class ChaosCottage
         // nearest faces would run a diagonal stem through the corner of a stone.
         Vector3 Surface(Wall wall, Vector2 p)
         {
+            if (wall is Wall.Rear or Wall.Tower) p.X += Plan.East;
             int u = (int)MathF.Floor(p.X), y = (int)MathF.Floor(p.Y);
             int outward = wall == Wall.Rear ? 1 : -1;
-            int limit = wall switch { Wall.Tower => 66, Wall.Gable => 60, _ => 49 };
+            int limit = wall switch { Wall.Tower => 66, Wall.Gable => 60, Wall.Rear => 49 + Plan.Rear, _ => 49 };
             float depth = 0;
             for (int v = y - 1; v <= y + 1; v++)
             for (int h = u - 1; h <= u + 1; h++)
@@ -84,6 +85,8 @@ internal sealed partial class ChaosCottage
 
         void Run(Wall wall, int seed, float vigour, params (float Across, float Up)[] path)
         {
+            if (wall == Wall.Tower && !Plan.Form.Turret) return;
+            if (Plan.Form.Upkeep == "overgrown") vigour *= 1.16f;
             Random rng = new(seed);
             Vector2 start = new(path[0].Across, path[0].Up);
             Vector3 previous = Surface(wall, start);
@@ -105,7 +108,7 @@ internal sealed partial class ChaosCottage
                     Vector3 point = Surface(wall, at);
                     Vector3 normal = wall switch
                     {
-                        Wall.Tower => Vector3.Normalize(new(point.X - TurretX - .5f, 0, point.Z - TurretZ - .5f)),
+                        Wall.Tower => Vector3.Normalize(new(point.X - Plan.East - TurretX - .5f, 0, point.Z - TurretZ - .5f)),
                         Wall.Front => -Vector3.UnitZ,
                         Wall.Rear => Vector3.UnitZ,
                         _ => -Vector3.UnitX,

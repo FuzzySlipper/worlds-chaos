@@ -1452,6 +1452,33 @@ public sealed class CottagePartyTests
     }
 
     [Fact]
+    public void Switching_cottages_rebuilds_the_latch_and_only_blocks_a_tower_when_present()
+    {
+        using EngineTestHost host = AtCottage();
+        host.Call(engine =>
+        {
+            using var game = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
+            game.Start();
+            var cottage = game.Country.Cottage;
+            Assert.Equal("mapmaker", cottage.Plan.Id);
+            Assert.Contains("fieldoffice", game.PreviewHome("list"));
+            Assert.Same(cottage, game.Country.Cottage);
+            game.GoTo("latch");
+            int withTower = game.Latch!.ObstacleCount;
+            var entrance = cottage.HingeWorld;
+
+            Assert.Contains("home=fieldoffice", game.PreviewHome("fieldoffice"));
+            Assert.Null(game.Latch);
+            game.GoTo("latch");
+            Assert.Equal(withTower - 2, game.Latch!.ObstacleCount);
+            Assert.Equal(entrance, game.Country.Cottage.HingeWorld);
+            Assert.Contains("home=mapmaker", game.PreviewHome("seeded"));
+            game.GoTo("latch");
+            Assert.Equal(withTower, game.Latch!.ObstacleCount);
+        });
+    }
+
+    [Fact]
     public void Door_click_commits_once_and_the_player_can_walk_through_the_opening()
     {
         using EngineTestHost host = AtCottage();

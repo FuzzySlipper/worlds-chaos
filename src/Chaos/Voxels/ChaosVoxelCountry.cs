@@ -106,7 +106,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
     private readonly ChaosGrassSystem grass;
     private readonly ChaosWeather weather;
     private readonly ChaosAtmosphere atmosphere;
-    private readonly ChaosCottage cottage;
+    private ChaosCottage cottage;
     private readonly ChaosBuildingShowcase buildingShowcase;
     private readonly ChaosSite coastSite;
     private readonly float coastYawDegrees;
@@ -226,6 +226,15 @@ internal sealed class ChaosVoxelCountry : IDisposable
     internal ChaosSite CoastSite => coastSite;
     internal float CoastYawDegrees => coastYawDegrees;
     internal ChaosCottage Cottage => cottage;
+
+    internal void PreviewCottage(Buildings.CottagePlan plan)
+    {
+        engine.Graphics.PublishSnapshot([]);
+        cottage.Dispose();
+        cottage = new ChaosCottage(engine, land, originX, originZ, plan);
+        cottage.ShowClosedDoor(originX, originZ);
+        RefreshGrassExclusions(originX, originZ);
+    }
     internal ChaosSite CottageSite => cottage.Site;
     internal float CottageYawDegrees => cottage.ApproachYawDegrees;
     internal SpatialSession CollisionSession => near.Session;
@@ -313,7 +322,8 @@ internal sealed class ChaosVoxelCountry : IDisposable
     internal void AttachCamera(Camera? camera, double viewerX, double viewerZ)
     {
         if (!includeTrees || trees is not null || disposed) return;
-        trees = new ChaosCubeTrees(engine, near.Session, land, palette, camera, viewerX, viewerZ, treeMode, cottage.ExcludesTree);
+        trees = new ChaosCubeTrees(engine, near.Session, land, palette, camera, viewerX, viewerZ, treeMode,
+            (x, z) => cottage.ExcludesTree(x, z));
     }
 
     internal void AttachCamera(Camera? camera) => AttachCamera(camera, land.Redgate.X, land.Redgate.Z);
@@ -678,13 +688,18 @@ internal sealed class ChaosVoxelCountry : IDisposable
         far.RebaseOrigin(targetX, targetZ, refresh: false);
         cottage.RebaseOrigin(targetX, targetZ, refresh: false);
         buildingShowcase.RebaseOrigin(targetX, targetZ, refresh: false);
-        VoxelSceneScatterExclusion[] exclusions = cottage.LocalScatterExclusions(targetX, targetZ);
-        engine.VoxelScenePresentation.SetScatterExclusions(new VoxelSceneScatterExclusionRequest(near.Presentation, exclusions));
-        engine.VoxelScenePresentation.SetScatterExclusions(new VoxelSceneScatterExclusionRequest(mid.Presentation, exclusions));
+        RefreshGrassExclusions(targetX, targetZ);
         engine.VoxelScenePresentation.RefreshScene(near.Presentation);
         originX = targetX;
         originZ = targetZ;
         if (countAsRebase) originRebases++;
+    }
+
+    private void RefreshGrassExclusions(long x, long z)
+    {
+        var exclusions = cottage.LocalScatterExclusions(x, z);
+        engine.VoxelScenePresentation.SetScatterExclusions(new(near.Presentation, exclusions));
+        engine.VoxelScenePresentation.SetScatterExclusions(new(mid.Presentation, exclusions));
     }
 
     private void FillAll(double worldX, double worldZ)

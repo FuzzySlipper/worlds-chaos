@@ -67,14 +67,14 @@ fn bounce(p: vec3<f32>, n: vec3<f32>, source: vec3<f32>, radius: f32) -> f32 {
 // the edges in the same small steps as the marks in the grain.
 fn window_light(p: vec3<f32>) -> f32 {
     let q = floor(p * 6.) / 6.;
-    let pane = q.xy + (40. - q.z) * frame.sun.xy / max(frame.sun.z,.01);
-    let x = min(abs(pane.x + 23.5), abs(pane.x - 18.5));
+    let pane = q.xy + (40. + material.parameters[1].z - q.z) * frame.sun.xy / max(frame.sun.z,.01);
+    let x = min(abs(pane.x + 23.5), abs(pane.x - 18.5 - material.parameters[1].y));
     let y = pane.y;
     let outer = min(8.4 - x, min(y - 15., 29. - y));
     let cross = min(min(x, abs(x - 4.)), min(abs(y - 20.5),abs(y - 25.5))) - .38;
     // The writing table interrupts the beam before it reaches the rug.
     let top = p.xz + (14. - p.y) * frame.sun.xz / max(frame.sun.y,.01);
-    let edge = abs(top - vec2<f32>(7.,14.)) - vec2<f32>(15.,9.);
+    let edge = abs(top - material.parameters[1].yz * .5 - vec2<f32>(7.,14.)) - vec2<f32>(15.,9.);
     let open = select(smoothstep(-.5,.5,max(edge.x,edge.y)),1.,p.y >= 14.);
     return smoothstep(-.5,.71,min(outer,cross)) * open * smoothstep(1.5,4.2,frame.sun_color.w);
 }
@@ -96,23 +96,24 @@ fn shade(surface: Surface) -> vec4<f32> {
 
     // Cool light at the two north windows. A smaller, warmer reflection
     // from below the mantel keeps colour on the underside of the table.
-    let day = bounce(p, n, vec3<f32>(-24., 25., 35.), 33.)
-            + bounce(p, n, vec3<f32>(18., 25., 35.), 33.);
+    let added = material.parameters[1].yz;
+    let day = bounce(p, n, vec3<f32>(-24., 25., 35. + added.y), 33.)
+            + bounce(p, n, vec3<f32>(18. + added.x, 25., 35. + added.y), 33.);
     let flicker = 1. + .058 * sin(frame.time.x * 5.) + .035 * sin(frame.time.x * 13.4);
     let warmth = bounce(p, n, vec3<f32>(-40., 10., 8.), 23.) * flicker;
     let lamplight = bounce(p, n, vec3<f32>(-33., 22., -35.), 28.);
     let lit = standard_shade(s);
     let dye = pow(max(s.base.rgb, vec3<f32>(0.)),vec3<f32>(1./2.2));
-    let wall = min(50. - abs(p.x), 37. - abs(p.z));
+    let wall = min(50. + added.x * .5 - abs(p.x - added.x * .5), 37. + added.y * .5 - abs(p.z - added.y * .5));
     let edges = (.8 + .2 * smoothstep(0.,12.,wall)) * (1. - .28 * smoothstep(30.,42.,p.y));
     let light = vec3<f32>(.39, .42, .55) + .13 * n.y + day * vec3<f32>(.43, .55, .63)
               + warmth * vec3<f32>(1.03,.49,.12) + lamplight * vec3<f32>(.53,.29,.13);
     var colour = dye * light + vec3<f32>(.038,.027,.052);
     let key = window_light(p) * max(0.,dot(n, frame.sun.xyz));
     colour += key * (dye + vec3<f32>(.19,.16,.08)) * vec3<f32>(.93,.79,.45);
-    let candle = bounce(p, n, vec3<f32>(-2.5,21.,20.), 10.);
+    let candle = bounce(p, n, vec3<f32>(-2.5 + added.x * .5,21.,20. + added.y * .5), 10.);
     colour += (dye + .06) * candle * flicker * vec3<f32>(.87,.42,.10);
-    if p.y < 2.2 { colour *= shade_under_table(p.xz); }
+    if p.y < 2.2 { colour *= shade_under_table(p.xz - .5 * added); }
     colour *= edges * mix(.37,1.,s.occlusion);
     let lum = dot(colour,vec3<f32>(.28,.55,.17));
     colour += (floor(lum*28.+.5)/28.-lum)*.57;

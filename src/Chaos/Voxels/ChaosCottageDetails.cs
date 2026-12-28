@@ -1,3 +1,4 @@
+using Chaos.Buildings;
 using System.Numerics;
 using Rusty.Engine;
 using static Chaos.Voxels.ChaosRoomSlot;
@@ -53,19 +54,21 @@ internal sealed partial class ChaosCottage
         }
     }
 
+    internal sealed record TurnedPiece(Vector3 Corner, int Side, int Height, uint[] Cells);
+    internal sealed record RoomFittings(List<TurnedPiece> Pieces, Vector3[] Positions, Vector3[] Normals,
+        Vector2[] Uv, uint[] Indices, uint LitCount);
+
     private void BuildRoomDetails()
     {
-        // A hand can pass all the way round these. Turn their profiles in
-        // quarter-size cubes, including the lip and hollow of the ink bottle.
-        Turn(new(12.8f, 14, 9.3f), Bottle, [3, 4, 4, 4, 4, 3, 2, 3], Brass);
-        Turn(new(-2.5f, 14, 20), Brass, [6, 5, 3, 2, 2, 2, 3, 2, 2, 2, 2, 2, 4, 4], Brass);
-        Turn(new(-2.5f, 17.5f, 20), Wax, [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2], Wax);
-        Turn(new(-44, 15, -19), Glaze, [5, 6, 7, 8, 8, 8, 8, 8, 8, 8, 8, 7, 7, 6, 5, 4, 4, 5], Indigo);
-        Turn(new(-44, 15, -13), Ochre, [4, 5, 6, 6, 6, 6, 5, 4, 3, 3, 4], Walnut);
-        Turn(new(-45, 15, -27), Linen, [4, 5, 6, 7, 7, 7, 7, 7, 7, 7, 7, 6, 6, 5, 5, 5, 5, 6], Green);
-        Turn(new(-39, 25, 18), Bottle, [4, 5, 6, 6, 6, 6, 5, 4, 3, 3, 3, 4], Glaze);
-        Turn(new(44, 15, 6), Glaze, [4, 6, 6, 6, 6, 6, 5, 5, 4, 4, 4, 4, 5], Indigo);
-
+        RoomFittings room = LayOutRoom(Plan);
+        foreach (var item in room.Pieces)
+        {
+            uint side = (uint)item.Side;
+            var turned = Keep(engine.Graphics.CreateCubeMesh(new CubeMeshRequest(
+                new(side, (uint)item.Height, side), VoxelSize / 4, default, item.Cells, palette.Bindings)
+            { CornerOcclusion = ChaosCottagePalette.CornerShade }));
+            AddDetail(turned, item.Corner);
+        }
         RenderResource atlas, shade, flame;
         try
         {
@@ -85,7 +88,7 @@ internal sealed partial class ChaosCottage
             new MaterialRequest(white, new RenderResourceReference(atlas), .95f, white, Vector3.Zero, 0, true)
             {
                 AlphaMode = MaterialAlphaMode.Mask, AlphaCutoff = .45f,
-                Shader = ChaosCottagePalette.RoomShader(shade, WorldFromLocalCube(0, 0, 0)),
+                Shader = ChaosCottagePalette.RoomShader(shade, WorldFromLocalCube(0, 0, 0), Plan),
             }));
         Material fire = Keep(engine.Graphics.CreateMaterial(
             new MaterialRequest(white, default, 1, white, Vector3.Zero, 0, true)
@@ -94,38 +97,92 @@ internal sealed partial class ChaosCottage
                 Shader = new MaterialShader(flame, Vector4.Zero) { TextureA = atlas },
             }));
 
+        var mesh = Keep(engine.Graphics.CreateMeshResource(new MeshResourceCreateRequest(
+            room.Positions, room.Normals, room.Uv,
+            Enumerable.Repeat(white, room.Positions.Length).ToArray(), room.Indices,
+            new MeshGroup[] { new(0, 0, room.LitCount), new(1, room.LitCount, (uint)room.Indices.Length - room.LitCount) },
+            new MeshMaterialBinding[] { new(0, paper), new(1, fire) })));
+        AddDetail(mesh);
+
+    }
+
+    // Shared with Studio. All placements are relative to the same desk,
+    // dresser, seat and window positions as the solid room.
+    internal static RoomFittings LayOutRoom(CottagePlan plan)
+    {
+        List<TurnedPiece> pieces = [];
+        // A hand can pass all the way round these. Turn their profiles in
+        // quarter-size cubes, including the lip and hollow of the ink bottle.
+        var home = plan.Household;
+        var desk = plan.Desk;
+        if (home.Trade is "mapmaker" or "binder")
+            Turn(desk + new Vector3(12.8f, 14, 9.3f), Bottle, [3, 4, 4, 4, 4, 3, 2, 3], Brass);
+        if (home.Trade is "potter" or "herbalist")
+        {
+            Turn(desk + new Vector3(1, 14, 13), Glaze, [5,6,7,8,8,8,8,7,7,6,5,4,4,4,5], Indigo);
+            Turn(desk + new Vector3(10, 14, 15), Ochre, [4,5,6,6,6,6,5,4,4,5], Walnut);
+            Turn(desk + new Vector3(15, 14, 11), Linen, [3,4,5,5,5,4,3,4], Green);
+        }
+        if (home.Means == "prosperous")
+            Turn(new(-39, 25, -3), Brass, [4,5,5,5,4,3,2,2,3], Walnut);
+        Turn(desk + new Vector3(-2.5f, 14, 20), Brass, [6, 5, 3, 2, 2, 2, 3, 2, 2, 2, 2, 2, 4, 4], Brass);
+        Turn(desk + new Vector3(-2.5f, 17.5f, 20), Wax, [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2], Wax);
+        Turn(new(-44, 15, -19), Glaze, [5, 6, 7, 8, 8, 8, 8, 8, 8, 8, 8, 7, 7, 6, 5, 4, 4, 5], Indigo);
+        Turn(new(-44, 15, -13), Ochre, [4, 5, 6, 6, 6, 6, 5, 4, 3, 3, 4], Walnut);
+        Turn(new(-45, 15, -27), Linen, [4, 5, 6, 7, 7, 7, 7, 7, 7, 7, 7, 6, 6, 5, 5, 5, 5, 6], Green);
+        Turn(new(-39, 25, 18), Bottle, [4, 5, 6, 6, 6, 6, 5, 4, 3, 3, 3, 4], Glaze);
+        Turn(plan.Dresser + new Vector3(44, 15, 6), Glaze, [4, 6, 6, 6, 6, 6, 5, 5, 4, 4, 4, 4, 5], Indigo);
+
         List<Vector3> positions = [], normals = [];
         List<Vector2> uv = [];
         List<uint> indices = [];
 
         // Atlas rectangles are in scripts/atelier/room.mjs. The rug rests just
         // above the floor. Turn the sheet and curl its near edge up from the desk.
-        Print((0, 0, 256, 144), new(28, 2.045f, 24), new(-61, 0, 0), new(0, 0, -34));
-        Vector3 map = new(10.6f, 14.05f, 18.6f);
-        Vector3 across = new(-15.6f, 0, -1.2f);
-        Print((264, 0, 240, 133), map, across, new(.65f, 0, -9));
-        Print((264, 133, 240, 19), map + new Vector3(.65f, 0, -9), across, new(.1f, .15f, -1.28f));
-        // The feather's nib is six pixels in from the left, just inside the neck.
-        Print((408, 160, 48, 80), new(12.28f, 21.94f, 9.16f), new(4, 0, -.35f),
-            new(0, -6.4f, .18f), new Vector3(0, .35f, -.94f));
-        Print((128, 248, 64, 48), new(20, 16.045f, 19), new(-6, 0, 0), new(0, 0, -5));
-        Print((376, 352, 72, 12), new(20, 16, 13.96f), new(-6, 0, 0), new(0, -1, 0));
-        Print((376, 352, 72, 12), new(21, 15, 13.96f), new(-6, 0, 0), new(0, -1, 0));
-        Print((56, 248, 64, 80), new(16.3f, 14.04f, 13), new(-3.6f, 0, -.75f), new(1, 0, -4.6f));
+        if (home.Rug)
+            Print((0, 0, 256, 144), desk + new Vector3(28, 2.045f, 24), new(-61, 0, 0), new(0, 0, -34));
+        if (home.Trade == "mapmaker")
+        {
+            Vector3 map = desk + new Vector3(10.6f, 14.05f, 18.6f);
+            Vector3 across = new(-15.6f, 0, -1.2f);
+            Print((264, 0, 240, 133), map, across, new(.65f, 0, -9));
+            Print((264, 133, 240, 19), map + new Vector3(.65f, 0, -9), across, new(.1f, .15f, -1.28f));
+        }
+        if (home.Trade == "binder")
+            Print((128, 248, 64, 48), desk + new Vector3(6, 17.04f, 16), new(-10, 0, 0), new(0, 0, -7));
+        if (home.Trade is "binder" or "mapmaker")
+        {
+            // The feather's nib is six pixels in from the left, just inside the neck.
+            Print((408, 160, 48, 80), desk + new Vector3(12.28f, 21.94f, 9.16f), new(4, 0, -.35f),
+                new(0, -6.4f, .18f), new Vector3(0, .35f, -.94f));
+            Print((128, 248, 64, 48), desk + new Vector3(20, 16.045f, 19), new(-6, 0, 0), new(0, 0, -5));
+            Print((376, 352, 72, 12), desk + new Vector3(20, 16, 13.96f), new(-6, 0, 0), new(0, -1, 0));
+            Print((376, 352, 72, 12), desk + new Vector3(21, 15, 13.96f), new(-6, 0, 0), new(0, -1, 0));
+            Print((56, 248, 64, 80), desk + new Vector3(16.3f, 14.04f, 13), new(-3.6f, 0, -.75f), new(1, 0, -4.6f));
+        }
+        if (home.Trade == "herbalist")
+        {
+            Print((56, 336, 96, 88), desk + new Vector3(5.6f, 25, 13), new(-9, 0, 0), new(0, -7.8f, 0));
+            Print((192, 160, 40, 72), desk + new Vector3(13, 14.05f, 9), new(-3, 0, -1), new(-1, 0, 5));
+        }
 
         // Portrait of the valley in the solid mantel frame, a note between windows.
-        Print((0, 160, 144, 80), new(-41.95f, 39.4f, 16.5f), new(0, 0, -17), new(0, -9.8f, 0));
-        Print((56, 248, 64, 80), new(1, 29, 34.93f), new(-6, 0, 0), new(0, -7.5f, -.5f));
+        if (home.Means != "modest")
+            Print((0, 160, 144, 80), new(-41.95f, 39.4f, 16.5f), new(0, 0, -17), new(0, -9.8f, 0));
+        Print((56, 248, 64, 80), new(1 + plan.DeskX, 29, 34.93f + plan.Rear), new(-6, 0, 0), new(0, -7.5f, -.5f));
         Print((56, 336, 96, 88), new(-39, 35, 22.6f), new(.4f, 0, -9.5f), new(-.25f, -8, 0));
         Print((320, 248, 52, 52), new(-40.5f, 30, 4), new(0, 0, -5), new(1, -5, 0));
 
         // Tied curtains catch the light inside each deep reveal.
-        foreach (int x in (int[])[-24, 18])
-        foreach (int side in (int[])[-1, 1])
-            Print((0, 248, 48, 144), new(x + 5 * side, 34, 33.8f),
-                new(side * 8f, 0, -.55f), new(0, -22, -1.2f), -Vector3.UnitZ);
-        Print((200, 248, 112, 64), new(-30, 12.06f, 34), new(-7, 0, 0), new(0, 0, -6));
-        Print((200, 248, 112, 28), new(-30, 12, 27.95f), new(-7, 0, 0), new(0, -2, 0));
+        if (home.Curtains)
+        {
+            foreach (int x in (int[])[-24, plan.EastWindow])
+            foreach (int side in (int[])[-1, 1])
+                Print((0, 248, 48, 144), new(x + 5 * side, 34, 33.8f + plan.Rear),
+                    new(side * 8f, 0, -.55f), new(0, -22, -1.2f), -Vector3.UnitZ);
+        }
+        Print((200, 248, 112, 64), new(-30, 12.06f, 34 + plan.Rear), new(-7, 0, 0), new(0, 0, -6));
+        Print((200, 248, 112, 28), new(-30, 12, 27.95f + plan.Rear), new(-7, 0, 0), new(0, -2, 0));
 
         // Peg rail. Give a bunch a second spray leaning away from the wall.
         for (int i = 0; i < 3; i++)
@@ -147,22 +204,17 @@ internal sealed partial class ChaosCottage
         // Dresser. The bindings are painted onto existing voxel books.
         for (int i = 0; i < 3; i++) Spines(15 + i * 7, 18, 8 + i * 2);
         Spines(22, 4, 8);
-        Print((320, 248, 52, 52), new(45, 20.5f, 9), new(0, 0, 5.5f), new(-.6f, -5.5f, 0));
-        Print((320, 312, 48, 32), new(39.95f, 11.5f, 7), new(0, 0, 5), new(0, -3, 0));
-        Print((320, 312, 48, 32), new(39.95f, 11.5f, 22), new(0, 0, 5), new(0, -3, 0));
+        Print((320, 248, 52, 52), plan.Dresser + new Vector3(45, 20.5f, 9), new(0, 0, 5.5f), new(-.6f, -5.5f, 0));
+        Print((320, 312, 48, 32), plan.Dresser + new Vector3(39.95f, 11.5f, 7), new(0, 0, 5), new(0, -3, 0));
+        Print((320, 312, 48, 32), plan.Dresser + new Vector3(39.95f, 11.5f, 22), new(0, 0, 5), new(0, -3, 0));
 
         uint litCount = (uint)indices.Count;
         Print((0, 432, 64, 80), new(-44.5f, 17, 15.5f), new(0, 0, -15), new(0, -11, 0));
         Print((0, 432, 64, 80), new(-43.4f, 12, 1.7f), new(0, 0, 10), new(.35f, -5.6f, 0));
-        Print((464, 160, 40, 80), new(-1.96f, 22.1f, 20), new(-1.08f, 0, 0), new(0, -1.8f, 0));
-        Print((464, 160, 40, 80), new(-2.5f, 22.1f, 20.48f), new(0, 0, -.96f), new(0, -1.8f, 0));
+        Print((464, 160, 40, 80), desk + new Vector3(-1.96f, 22.1f, 20), new(-1.08f, 0, 0), new(0, -1.8f, 0));
+        Print((464, 160, 40, 80), desk + new Vector3(-2.5f, 22.1f, 20.48f), new(0, 0, -.96f), new(0, -1.8f, 0));
 
-        var mesh = Keep(engine.Graphics.CreateMeshResource(new MeshResourceCreateRequest(
-            positions.ToArray(), normals.ToArray(), uv.ToArray(),
-            Enumerable.Repeat(white, positions.Count).ToArray(), indices.ToArray(),
-            new MeshGroup[] { new(0, 0, litCount), new(1, litCount, (uint)indices.Count - litCount) },
-            new MeshMaterialBinding[] { new(0, paper), new(1, fire) })));
-        AddDetail(mesh);
+        return new(pieces, positions.ToArray(), normals.ToArray(), uv.ToArray(), indices.ToArray(), litCount);
 
         void Jar(float x, float y, float z, int type, float w, float h) =>
             Print((280 + type * 32, 160, 32, 64), new(x, y+h, z+w*.5f),
@@ -173,7 +225,7 @@ internal sealed partial class ChaosCottage
             for (int i = 0; i < count; i++)
             {
                 int h = 3 + (int)(Hash01(44, i, y, 43) * 3);
-                Print((160 + i * 12, 344, 12, 48), new(43.96f, y+h, z+i), Vector3.UnitZ, new(0, -h, 0));
+                Print((160 + i * 12, 344, 12, 48), plan.Dresser + new Vector3(43.96f, y+h, z+i), Vector3.UnitZ, new(0, -h, 0));
             }
         }
 
@@ -189,24 +241,21 @@ internal sealed partial class ChaosCottage
             uv.AddRange([new(x, y), new(x, v), new(u, v), new(u, y)]);
             indices.AddRange([start, start+1, start+2, start, start+2, start+3]);
         }
-    }
 
-    private void Turn(Vector3 foot, uint clay, int[] radii, uint rim)
-    {
-        int side = radii.Max() * 2, height = radii.Length;
-        uint[] cells = new uint[side * height * side];
-        for (int y = 0; y < height; y++)
-        for (int x = 0; x < side; x++)
-        for (int z = 0; z < side; z++)
+        void Turn(Vector3 foot, uint clay, int[] radii, uint rim)
         {
-            float dx = x + .5f - side / 2, dz = z + .5f - side / 2;
-            float r = MathF.Sqrt(dx * dx + dz * dz);
-            if (r > radii[y] || (clay != Wax && y >= height - 2 && r < radii[y] - 1)) continue;
-            cells[x + side * (y + height * z)] = y == height - 1 ? rim : clay;
+            int side = radii.Max() * 2, height = radii.Length;
+            uint[] cells = new uint[side * height * side];
+            for (int y = 0; y < height; y++)
+            for (int x = 0; x < side; x++)
+            for (int z = 0; z < side; z++)
+            {
+                float dx = x + .5f - side / 2, dz = z + .5f - side / 2;
+                float r = MathF.Sqrt(dx * dx + dz * dz);
+                if (r > radii[y] || (clay != Wax && y >= height - 2 && r < radii[y] - 1)) continue;
+                cells[x + side * (y + height * z)] = y == height - 1 ? rim : clay;
+            }
+            pieces.Add(new(foot - new Vector3(side / 8f, 0, side / 8f), side, height, cells));
         }
-        var mesh = Keep(engine.Graphics.CreateCubeMesh(new CubeMeshRequest(
-            new((uint)side, (uint)height, (uint)side), VoxelSize / 4, default, cells, palette.Bindings)
-        { CornerOcclusion = ChaosCottagePalette.CornerShade }));
-        AddDetail(mesh, foot - new Vector3(side / 8f, 0, side / 8f));
     }
 }

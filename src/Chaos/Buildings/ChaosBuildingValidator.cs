@@ -9,7 +9,7 @@ internal readonly record struct ChaosBuildingProblem(string Severity, string Whe
 /// </summary>
 internal static class ChaosBuildingValidator
 {
-    internal const int MaxModelEdge = 128;
+    internal const int MaxModelEdge = 256;
     internal const float PersonDoorMinWidthMetres = 0.75f;
     internal const float PersonDoorMinHeightMetres = 1.875f;
     internal const float WagonGateMinWidthMetres = 1.25f;

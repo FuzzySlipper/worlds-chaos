@@ -291,3 +291,41 @@
   color: #9ba7be;
   font-weight: 600;
 }
+
+/* Cottage rules use the existing building canvas and selection colours. */
+.chaos-buildings-root:has(.cottage-editor) { min-height: 0; }
+.cottage-editor { grid-template-columns: minmax(185px, 17%) 1fr minmax(254px, 23%); }
+.cottage-editor .cb-card { gap: 5px; }
+.cottage-editor .cb-inspector { padding: 9px; gap: 8px; }
+.cr-elements label { white-space: nowrap; }
+.cottage-editor fieldset { min-inline-size: 0; margin: 0; }
+.cottage-editor small, .cr-item span { color: #b0bdd0; font-size: 12px; line-height: 1.45; }
+.cr-heading, .cr-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cr-heading span { color: #9ba7be; }
+.cr-list { display: grid; gap: 5px; }
+.cr-item {
+  display: grid; gap: 4px; text-align: left; font: inherit; color: inherit;
+  background: #1c202c; border: 1px solid #30384a; padding: 10px; border-radius: 6px; cursor: pointer;
+}
+.cr-item:hover { background: #232b3a; }
+.cr-item[aria-pressed=true] { background: #273d39; border-color: #68a38c; }
+.cr-item strong { font-weight: 550; overflow-wrap: anywhere; }
+.cottage-editor code { color: #eac38d; overflow-wrap: anywhere; }
+.cottage-editor label { font-size: 12px; line-height: 1.8; }
+.cottage-editor input[type=checkbox] { accent-color: #68a38c; vertical-align: middle; margin: 0 3px 0 0; }
+.cr-tools, .cr-foot {
+  padding: 9px 12px; display: flex; align-items: center; gap: 6px;
+  flex-wrap: wrap; background: #181b23; border-bottom: 1px solid #2b3140;
+}
+.cr-tools .cb-select { width: auto; margin-left: auto; }
+.cr-foot { font-size: 12px; gap: 10px; }
+.cr-foot .cb-row { flex-wrap: wrap; }
+.cr-foot .cb-problem { max-height: 72px; overflow: auto; }
+.cottage-editor .cb-viewport-wrap { overflow: hidden; min-height: 220px; }
+@media (max-width: 920px) {
+  .cottage-editor { grid-template-columns: 1fr 248px; grid-template-rows: auto 1fr; }
+  .cottage-editor .cb-sidebar { grid-column: 1 / -1; flex-direction: row; align-items: center; }
+  .cr-list { display: flex; }
+  .cr-item { min-width: 142px; padding: 6px; }
+  .cr-heading, .cottage-editor .cb-sidebar .cb-card { display: none; }
+}

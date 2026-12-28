@@ -60,11 +60,13 @@ internal static class ChaosBuildingVariants
         float cube = 0.125f / s;
         storeys = Math.Clamp(storeys, 1, 3);
 
-        // Snap body dimensions to whole cubes, keeping generous margins for eaves/porch/chimney and <= 128 cap
-        int maxBodyX = (ChaosBuildingValidator.MaxModelEdge - 10 * s);
-        int maxBodyZ = (ChaosBuildingValidator.MaxModelEdge - 12 * s);
-        int bodyW = Math.Clamp((int)MathF.Round(widthMetres / cube), 34 * s, maxBodyX);
-        int bodyD = Math.Clamp((int)MathF.Round(depthMetres / cube), 34 * s, maxBodyZ);
+        // Include both eaves in the limit. Shrinking only the fine version
+        // changes the merchant's frontage and can cut the top off a hip roof.
+        const int limit = ChaosBuildingValidator.MaxModelEdge;
+        int bodyW = (int)MathF.Round(widthMetres / cube);
+        int bodyD = (int)MathF.Round(depthMetres / cube);
+        if (bodyW < 34 * s || bodyD < 34 * s || bodyW > limit - 10 * s || bodyD > limit - 12 * s)
+            throw new InvalidDataException($"{id}: {widthMetres} × {depthMetres} m cannot fit the bays and eaves. At {cube} m per cube use a body of 4.25–{(limit-10*s)*cube} m by 4.25–{(limit-12*s)*cube} m.");
         int wt = 3 * s; // 37.5 cm wall thickness
 
         int groundH = 22 * s; // 2.75 m
@@ -73,20 +75,12 @@ internal static class ChaosBuildingVariants
         int roofRise = Math.Clamp(bodyD / 2, 12 * s, 20 * s);
         int capTop = eavesY + roofRise + 5 * s;
 
-        // Ensure height fits within 128 even for 3-storey at 6.25 cm
-        if (capTop > ChaosBuildingValidator.MaxModelEdge)
-        {
-            int excess = capTop - ChaosBuildingValidator.MaxModelEdge;
-            roofRise = Math.Max(8 * s, roofRise - excess);
-            capTop = Math.Min(ChaosBuildingValidator.MaxModelEdge, eavesY + roofRise + 5 * s);
-        }
-
         int marginX = 5 * s;
         int marginZBack = 5 * s;
         int marginZFront = 7 * s;
-        int sx = Math.Min(ChaosBuildingValidator.MaxModelEdge, bodyW + marginX * 2);
-        int sz = Math.Min(ChaosBuildingValidator.MaxModelEdge, bodyD + marginZBack + marginZFront);
-        int sy = Math.Min(ChaosBuildingValidator.MaxModelEdge, capTop);
+        int sx = bodyW + marginX * 2;
+        int sz = bodyD + marginZBack + marginZFront;
+        int sy = capTop;
 
         int bx0 = marginX;
         int bx1 = Math.Min(sx - 4 * s, bx0 + bodyW);

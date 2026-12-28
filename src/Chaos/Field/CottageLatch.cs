@@ -15,7 +15,7 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
     internal const float Click = 1.24f;
     internal const float Released = 1.57f;
     internal const float Regrip = 2.52f;
-    internal const int ObstacleCount = 19;
+    internal int ObstacleCount => country.Cottage.Plan.Form.Turret ? 19 : 17;
     private const float ShutAt = 4.8f;
     private const float End = 6.1f;
     private float spring;
@@ -125,28 +125,30 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
         boxes[2] = Block(12, new(-4, -32, -26), new(23, -2, -23));
         boxes[3] = Block(13, new(-4, -32, -29), new(23, -4, -26));
         // Floor and the five wall spans either side of the opening.
-        boxes[4] = Block(14, new(-40, -32, 0), new(61, -1, 75));
+        var plan = country.Cottage.Plan;
+        boxes[4] = Block(14, new(-40, -32, 0), new(61 + plan.East, -1, 75 + plan.Rear));
         boxes[5] = Block(15, new(-45, -4, -5), new(0, 37, 0));
-        boxes[6] = Block(16, new(ChaosCottage.DoorWidth, -4, -5), new(66, 37, 0));
-        boxes[7] = Block(17, new(-45, -4, 0), new(-40, 37, 75));
-        boxes[8] = Block(18, new(61, -4, 0), new(66, 37, 75));
-        boxes[9] = Block(19, new(-45, -4, 75), new(66, 37, 80));
+        boxes[6] = Block(16, new(ChaosCottage.DoorWidth, -4, -5), new(66 + plan.East, 37, 0));
+        boxes[7] = Block(17, new(-45, -4, 0), new(-40, 37, 75 + plan.Rear));
+        boxes[8] = Block(18, new(61 + plan.East, -4, 0), new(66 + plan.East, 37, 75 + plan.Rear));
+        boxes[9] = Block(19, new(-45, -4, 75 + plan.Rear), new(66 + plan.East, 37, 80 + plan.Rear));
 
         // Furnishings are measured in the builder's cells, relative to
         // the floor grid. The hinged leaf starts at (-11, 3, -37) there.
         Vector3 hinge = new(-11, 3, -37);
-        CharacterObstacle Furniture(ulong id, Vector3 low, Vector3 high) =>
-            Block(id, low - hinge, high - hinge);
-        boxes[10] = Furniture(20, new(-8, 2, 5), new(22, 14, 23));    // table
-        boxes[11] = Furniture(21, new(11, 2, -5), new(20, 10, 4));    // seat
-        boxes[12] = Furniture(22, new(11, 10, -5), new(20, 18, -4));  // chair back
-        boxes[13] = Furniture(23, new(-39, 2, 26), new(-11, 13, 35)); // settle
+        CharacterObstacle Furniture(ulong id, Vector3 low, Vector3 high, Vector3 shift = default) =>
+            Block(id, low + shift - hinge, high + shift - hinge);
+        boxes[10] = Furniture(20, new(-8, 2, 5), new(22, 14, 23), plan.Desk);    // table
+        boxes[11] = Furniture(21, new(11, 2, -5), new(20, 10, 4), plan.Desk);    // seat
+        boxes[12] = Furniture(22, new(11, 10, -5), new(20, 18, -4), plan.Desk);  // chair back
+        boxes[13] = Furniture(23, new(-39, 2, 26), new(-11, 13, 35), plan.Seat); // settle
         boxes[14] = Furniture(24, new(-51, 2, -6), new(-37, 25, 22)); // hearth
         boxes[15] = Furniture(25, new(-51, 2, -35), new(-40, 15, -8));
-        boxes[16] = Furniture(26, new(40, 2, 0), new(50, 36, 34));
+        boxes[16] = Furniture(26, new(40, 2, 0), new(50, 36, 34), plan.Dresser);
         // The round tower occupies the front corner.
-        boxes[17] = Furniture(27, new(28, 2, -37), new(50, 42, -17));
-        boxes[18] = Furniture(28, new(35, 2, -17), new(50, 42, -7));
+        if (!plan.Form.Turret) return;
+        boxes[17] = Furniture(27, new(28, 2, -37), new(50, 42, -17), plan.Tower);
+        boxes[18] = Furniture(28, new(35, 2, -17), new(50, 42, -7), plan.Tower);
     }
 
     // CharacterObstacle expects world-aligned bounds relative to its

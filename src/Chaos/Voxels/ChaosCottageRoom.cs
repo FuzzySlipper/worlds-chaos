@@ -8,12 +8,16 @@ internal sealed partial class ChaosCottage
     // the front door (x -11..7, z -37) clear of its inward swing.
     private static void BuildRoom(CubeCanvas c)
     {
-        c.Box(-51, 0, -37, 50, 2, 38, Floor);
-        c.Box(-53, 42, -39, 52, 45, 40, Oak);
+        var plan = c.Plan;
+        int east = plan.East, rear = plan.Rear;
+        var desk = c.Shift(plan.DeskX, plan.DeskZ);
+        var seat = c.Shift(0, rear);
+        c.Box(-51, 0, -37, 50 + east, 2, 38 + rear, Floor);
+        c.Box(-53, 42, -39, 52 + east, 45, 40 + rear, Oak);
         // The inner arc is in the shadow of the loft. Change the finish
         // on the room side of those stones only.
-        for (int z = -37; z < 0; z++)
-        for (int x = 25; x < 50; x++)
+        for (int z = -37; plan.Form.Turret && z < 0; z++)
+        for (int x = 25 + east; x < 50 + east; x++)
         for (int y = 2; y < 42; y++)
         {
             uint slot = c.Get(x, y, z);
@@ -21,56 +25,71 @@ internal sealed partial class ChaosCottage
                 or ChaosCottageSlot.StoneDark or ChaosCottageSlot.StoneMoss)
                 c.Set(x, y, z, Fieldstone);
         }
-        foreach (int x in (int[])[-50, -37, -11, 5, 31, 46])
+        foreach (int x in (int[])[-50, -37, -11, 5, 31, 46, .. Enumerable.Range(1, plan.Form.EastBays).Select(i => 46 + 8 * i)])
         {
-            c.Box(x, 39, -38, x + 3, 43, 39, Joist);
+            c.Box(x, 39, -38, x + 3, 43, 39 + rear, Joist);
             for (int i = 0; i < 5; i++)
             {
-                c.Box(x, 35 + i, 34 - i, x + 3, 37 + i, 37 - i, Walnut);
+                c.Box(x, 35 + i, 34 + rear - i, x + 3, 37 + i, 37 + rear - i, Walnut);
                 c.Box(x, 35 + i, -37 + i, x + 3, 37 + i, -34 + i, Walnut);
             }
         }
 
         // Limewash with a low, panelled timber dado. Leave the original
         // curved stone of the tower visible inside the front corner.
-        WallRun(-51, 50, 37, -1);
+        WallRun(-51, 50 + east, 37 + rear, -1);
         WallRun(-51, -11, -37, 1);
-        WallRun(8, 31, -37, 1);
-        foreach (int x in (int[])[-51, 49])
+        WallRun(8, (plan.Form.Turret ? 31 : 50) + east, -37, 1);
+        foreach (int x in (int[])[-51, 49 + east])
         {
-            int start = x > 0 ? -7 : -37;
-            c.Box(x, 2, start, x + 1, 42, 38, Lime);
-            c.Box(x, 2, start, x + 1, 12, 38, Walnut);
+            int start = x > 0 && plan.Form.Turret ? -7 : -37;
+            c.Box(x, 2, start, x + 1, 42, 38 + rear, Lime);
+            c.Box(x, 2, start, x + 1, 12, 38 + rear, Walnut);
             int rail = x > 0 ? x - 1 : x + 1;
-            c.Box(rail, 11, start, rail + 1, 12, 38, Joist);
-            c.Box(rail, 2, start, rail + 1, 4, 38, Joist);
-            c.Box(rail, 37, start, rail + 1, 42, 38, Frame);
+            c.Box(rail, 11, start, rail + 1, 12, 38 + rear, Joist);
+            c.Box(rail, 2, start, rail + 1, 4, 38 + rear, Joist);
+            c.Box(rail, 37, start, rail + 1, 42, 38 + rear, Frame);
         }
-        foreach (int x in (int[])[-50, 47])
-            c.Box(x, 2, 34, x + 2, 40, 37, Joist);
+        foreach (int x in (int[])[-50, 47 + east])
+            seat.Box(x, 2, 34, x + 2, 40, 37, Joist);
         c.Box(-14, 2, -37, -11, 37, -35, Joist);
         c.Box(8, 2, -37, 11, 37, -35, Joist);
         c.Box(-14, 36, -37, 11, 40, -35, Frame);
 
         Window(-24, 8, 29, rear: true);
-        Window(18, 8, 29, rear: true);
+        Window(plan.EastWindow, 8, 29, rear: true);
         Window(-34, 10, 31, rear: false);
+        if (!plan.Form.Turret) Window(32 + east, 8, 29, rear: false);
         BuildChimneyBreast(c);
-        BuildDesk(c);
-        BuildSettle(c);
-        BuildDresser(c);
+        BuildDesk(desk);
+        BuildSettle(seat);
+        BuildDresser(c.Shift(east, plan.DeskZ));
         BuildCupboard(c);
         // A framed oil, cup hooks and curtain rods give the painted surfaces real edges.
-        c.Box(-43, 29, -1, -42, 40, 17, Frame);
-        foreach (int x in (int[])[-24, 18])
+        if (plan.Household.Means != "modest") c.Box(-43, 29, -1, -42, 40, 17, Frame);
+        if (plan.Household.Curtains)
         {
-            c.Box(x - 13, 33, 34, x + 14, 34, 35, Frame);
-            c.Set(x - 14, 33, 34, Brass);
-            c.Set(x + 14, 33, 34, Brass);
+            foreach (int x in (int[])[-24, plan.EastWindow])
+            {
+                seat.Box(x - 13, 33, 34, x + 14, 34, 35, Frame);
+                seat.Box(x - 11, 33, 35, x - 10, 34, 37, Frame);
+                seat.Box(x + 11, 33, 35, x + 12, 34, 37, Frame);
+                seat.Set(x - 14, 33, 34, Brass);
+                seat.Set(x + 14, 33, 34, Brass);
+            }
         }
-        c.Box(-5, 29, 35, 1, 30, 37, Walnut);
-        c.Box(15, 14, 14, 21, 15, 19, Madder);
-        c.Box(14, 15, 14, 20, 16, 19, Indigo);
+        seat.Box(-5 + plan.DeskX, 29, 35, 1 + plan.DeskX, 30, 37, Walnut);
+        if (plan.Household.Trade is "binder" or "mapmaker")
+        {
+            desk.Box(15, 14, 14, 21, 15, 19, Madder);
+            desk.Box(14, 15, 14, 20, 16, 19, Indigo);
+        }
+        if (plan.Household.Trade == "binder")
+        {
+            desk.Box(-4, 14, 9, 6, 15, 16, Walnut);
+            desk.Box(-3, 15, 9, 5, 16, 16, Linen);
+            desk.Box(-4, 16, 9, 6, 17, 16, Madder);
+        }
         c.Box(-49, 31, -24, -45, 32, -18, Madder);
         c.Box(-49, 32, -25, -45, 33, -18, Indigo);
 
@@ -89,7 +108,7 @@ internal sealed partial class ChaosCottage
         void Window(int cx, int half, int top, bool rear)
         {
             int lo = cx - half, hi = cx + half + 1;
-            int z = rear ? 36 : -37;
+            int z = rear ? plan.BackWall - 6 : -37;
             c.Box(lo - 2, 13, z, hi + 2, top + 2, z + 2, Walnut);
             c.Box(lo - 3, top + 1, z - 1, hi + 3, top + 3, z + 2, Joist);
             c.Box(lo - 3, 13, z - 2, hi + 3, 14, z + 3, Oak);
@@ -97,11 +116,11 @@ internal sealed partial class ChaosCottage
             {
                 // Open the reveal through to the real meadow. Set the sash
                 // back into the wall so the jambs have depth from both sides.
-                c.Box(lo, 15, 36, hi, top, 43, 0);
+                seat.Box(lo, 15, 36, hi, top, 43, 0);
                 foreach (int x in (int[])[cx - 4, cx, cx + 4])
-                    c.Box(x, 15, 40, x + 1, top, 41, Frame);
+                    seat.Box(x, 15, 40, x + 1, top, 41, Frame);
                 foreach (int y in (int[])[20, 25])
-                    c.Box(lo, y, 40, hi, y + 1, 41, Frame);
+                    seat.Box(lo, y, 40, hi, y + 1, 41, Frame);
             }
             else
             {

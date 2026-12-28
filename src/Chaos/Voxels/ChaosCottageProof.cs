@@ -1,0 +1,135 @@
+using Chaos.Buildings;
+using static Chaos.Voxels.ChaosCottageSlot;
+
+namespace Chaos.Voxels;
+
+// Flat plot for the Buildings tab and headless checks. BuildHouse also runs
+// in the clearing. Its buried footings, detached garden and moving door
+// are deliberately outside the sculptable, above-grade volume.
+internal sealed record CottageProof(ChaosBuilding Model, ChaosBuildingPalette Paint, int ZeroX, int ZeroZ,
+    IReadOnlyList<ChaosBuildingProblem> Problems);
+
+internal sealed partial class ChaosCottage
+{
+    internal static CottageProof Prove(CottagePlan plan)
+    {
+        CubeCanvas c = new(0, 0, 0, plan, (_, _) => 0);
+        BuildHouse(c);
+        int minX = 0, minZ = 0, maxX = 0, maxZ = 0, maxY = 0;
+        SortedSet<uint> slots = [];
+        Visit((x, y, z, slot) =>
+        {
+            minX = Math.Min(minX, x);
+            minZ = Math.Min(minZ, z);
+            maxX = Math.Max(maxX, x);
+            maxZ = Math.Max(maxZ, z);
+            maxY = Math.Max(maxY, y);
+            slots.Add(slot);
+        });
+        int sx = maxX - minX + 1, sz = maxZ - minZ + 1, sy = maxY + 1;
+        byte[] grid = new byte[sx * sz * sy];
+        Dictionary<uint, byte> indices = [];
+        Dictionary<string, ChaosRoleMaterial> colours = [];
+        foreach (uint slot in slots)
+        {
+            indices[slot] = (byte)(indices.Count + 1);
+            string role = SurfaceRole(slot);
+            colours.Add($"{role}_{slot}", new(role, slot, $"#{ChaosCottagePalette.Colour(slot):X6}"));
+        }
+        Visit((x, y, z, slot) => grid[(y * sz + z - minZ) * sx + x - minX] = indices[slot]);
+        int east = plan.East, rear = plan.Rear;
+        ChaosSpotSpec Spot(string id, string use, int x, int z, string facing) =>
+            new(id, id, use, plan.Household.Trade, "ground", x - minX, 2, z - minZ, facing, true);
+        const string paintId = "cottage";
+        var paint = new ChaosBuildingPalette(paintId, "Cottage", plan.Form.Name, plan.Household.Means, colours);
+        var palettes = new ChaosBuildingPaletteSet(paintId, new() { [paintId] = paint });
+        var meta = new ChaosBuildingMeta("cottage", plan.Form.Name, sx * VoxelSize, sz * VoxelSize,
+            "north", paintId, 16, true, [new("ground", "Furnished hall", 2, 37)],
+            [new("front", "Porch", "door", "north", -11 - minX, 3, -40 - minZ,
+                DoorWidth, 30, -2 - minX, 3, -46 - minZ)],
+            [new("hall", "Hearth room", "ground", -50 - minX, 2, -36 - minZ, 49 + east - minX, 37, 37 + rear - minZ)],
+            [Spot("desk", "work", 2 + plan.DeskX, -1 + plan.DeskZ, "south"),
+             Spot("settle", "rest", -21, 20 + rear, "south"), Spot("hearth", "warm", -30, 8, "west"),
+             Spot("dresser", "store", 31 + east, 14 + plan.DeskZ, "east")], null);
+        const string alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+        var building = new ChaosBuilding(plan.Id, plan.Form.Name, VoxelSize, sx, sy, sz, [.. colours.Keys],
+            alphabet[..slots.Count].ToCharArray(), grid, meta);
+        List<ChaosBuildingProblem> problems = ChaosBuildingValidator.Check(building, palettes);
+        CheckAisles(building, -2 - minX, -32 - minZ, problems);
+        return new(building, paint, -minX, -minZ, problems);
+
+        void Visit(Action<int, int, int, uint> emit)
+        {
+            foreach (var ((cx, cy, cz), cells) in c.Chunks)
+            {
+                if (cy < 0) continue;
+                for (int i = 0; i < cells.Length; i++)
+                {
+                    if (cells[i] == 0) continue;
+                    emit(cx * ChunkEdge + i % ChunkEdge, cy * ChunkEdge + i / ChunkEdge % ChunkEdge,
+                        cz * ChunkEdge + i / (ChunkEdge * ChunkEdge), cells[i]);
+                }
+            }
+        }
+    }
+
+    // A clear cell at a chair is useless if the furniture traps it. Erode
+    // the walkable floor by a standing person's width, then walk from the door.
+    internal static void CheckAisles(ChaosBuilding b, int startX, int startZ, List<ChaosBuildingProblem> problems)
+    {
+        bool[,] clear = new bool[b.SizeX, b.SizeZ];
+        for (int z = 0; z < b.SizeZ; z++)
+        for (int x = 0; x < b.SizeX; x++)
+        {
+            if (b.At(x, 1, z) == 0) continue;
+            int y = 2;
+            while (y < 30 && b.At(x, y, z) == 0) y++;
+            clear[x, z] = y == 30;
+        }
+        bool Fits(int x, int z)
+        {
+            for (int dz = -4; dz <= 4; dz++)
+            for (int dx = -4; dx <= 4; dx++)
+                if (dx*dx + dz*dz <= 16 && !clear[x + dx, z + dz]) return false;
+            return true;
+        }
+        bool[,] reached = new bool[b.SizeX, b.SizeZ];
+        Queue<(int X, int Z)> toVisit = new();
+        void Step(int x, int z)
+        {
+            if (x < 4 || z < 4 || x >= b.SizeX - 4 || z >= b.SizeZ - 4 || reached[x,z] || !Fits(x,z)) return;
+            reached[x,z] = true;
+            toVisit.Enqueue((x,z));
+        }
+        Step(startX, startZ);
+        while (toVisit.TryDequeue(out var p))
+        {
+            Step(p.X + 1, p.Z);
+            Step(p.X - 1, p.Z);
+            Step(p.X, p.Z + 1);
+            Step(p.X, p.Z - 1);
+        }
+        foreach (var spot in b.Meta.Spots)
+            if (!reached[spot.X, spot.Z])
+                problems.Add(new("error", $"spots.{spot.Id}", "No clear aisle from the front door."));
+    }
+
+    // Voxel Lab snapshots use the ordinary role surfaces. The preview uses
+    // the exact cottage swatches, retaining different colours within a role.
+    private static string SurfaceRole(uint slot) => slot switch
+    {
+        StoneQuoin or ChimneyCap => "quoin",
+        Stone or StoneDark or StoneMoss or ChaosRoomSlot.Fieldstone => "wall",
+        Plaster or PlasterWarm or ChaosRoomSlot.Lime => "wall_upper",
+        Shingle or ShingleDark or ShingleMoss => "roof",
+        Timber or TimberDark or ChaosRoomSlot.Joist => "beam",
+        DoorWood => "door",
+        WindowGlow or LanternGlow or UpperGlass => "window_glass",
+        WindowLead => "window_frame",
+        ShutterGreen => "shutter",
+        ChimneyBrick or ChaosRoomSlot.Brick or ChaosRoomSlot.Soot => "chimney",
+        Flagstone or SlateFlag or ChaosRoomSlot.Floor or ChaosRoomSlot.Slate => "floor",
+        Iron or ChaosRoomSlot.Frame or ChaosRoomSlot.Brass => "trim",
+        _ => "crate",
+    };
+}

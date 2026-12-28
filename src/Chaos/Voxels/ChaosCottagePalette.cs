@@ -1,3 +1,4 @@
+using Chaos.Buildings;
 using System.Numerics;
 using Rusty.Engine;
 
@@ -567,13 +568,13 @@ internal sealed partial class ChaosCottagePalette : IDisposable
     // Matches the finish numbers in the COTTAGE variant of cubes.wgsl.
     private enum Finish { Plain, Stone, Tile, Flagstone, Joinery }
 
-    internal ChaosCottagePalette(IEngineContext engine, int originVx, int floorVy, int originVz)
+    internal ChaosCottagePalette(IEngineContext engine, int originVx, int floorVy, int originVz, CottagePlan plan)
     {
         RenderResource? plain = TryOpenCubeShader(engine);
         RenderResource? cottage = plain is null ? null : TryOpenCubeShader(engine, "COTTAGE");
         // Centres run through the middle of the column at dx = dz = 0.
         Vector4 centres = new Vector4(
-            originVx + ChaosCottage.TurretX + .5f, originVz + ChaosCottage.TurretZ + .5f,
+            originVx + plan.East + ChaosCottage.TurretX + .5f, originVz + ChaosCottage.TurretZ + .5f,
             originVx + ChaosCottage.WellX + .5f, originVz + ChaosCottage.WellZ + .5f) * ChaosCottage.VoxelSize;
         List<VoxelSceneMaterialBinding> bindings = new(Looks.Count);
         int reliefCount = 0;
@@ -615,7 +616,7 @@ internal sealed partial class ChaosCottagePalette : IDisposable
                         new Vector4(ChaosVoxelPalette.Linear(look.Grime.Color), look.Grime.Amount)) with
                     {
                         Parameter4 = detailed
-                            ? new Vector4(ChaosCottage.TurretRadius * ChaosCottage.VoxelSize, ChaosCottage.WellRadius * ChaosCottage.VoxelSize,
+                            ? new Vector4(plan.Form.Turret ? ChaosCottage.TurretRadius * ChaosCottage.VoxelSize : -10f, ChaosCottage.WellRadius * ChaosCottage.VoxelSize,
                                 ChaosVoxelCountry.RebaseQuantum, (float)finish)
                             : new Vector4(ChaosVoxelPalette.Linear(look.Odd.Color), look.Odd.Share),
                         Parameter5 = new Vector4(look.Patch, look.Stretch, look.Odd.Clump),
@@ -645,7 +646,7 @@ internal sealed partial class ChaosCottagePalette : IDisposable
             }
         }
 
-        AddRoomMaterials(engine, bindings, new Vector3(originVx, floorVy, originVz) * ChaosCottage.VoxelSize);
+        AddRoomMaterials(engine, bindings, new Vector3(originVx, floorVy, originVz) * ChaosCottage.VoxelSize, plan);
         Bindings = [.. bindings];
         ReliefMaterialCount = reliefCount;
     }

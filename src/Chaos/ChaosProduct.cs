@@ -1,4 +1,5 @@
 using System.Numerics;
+using Chaos.Buildings;
 using Chaos.Field;
 using Chaos.Land;
 using Chaos.Player;
@@ -585,6 +586,19 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return $"Unknown site '{siteName}'. Sites: {string.Join(", ", country.Land.Sites.Select(s => s.Name))}, Range, Coast, Cottage, Party, Latch, Reload, Carbine, Sword, Pickaxe, Flint-pistol, Flint-rifle, Fists, Spell, Hands.";
     }
 
+    [DebugCommand("chaos.home", Description = "Try a furnished cottage at the clearing. Use list, seeded or a home id.")]
+    public string PreviewHome(string id)
+    {
+        var rules = CottageRules.Load(ChaosBuildingLibrary.Default.RootDirectory);
+        if (id != "seeded" && !rules.Homes.ContainsKey(id))
+            return $"Homes: {string.Join(", ", rules.Homes.Keys)} or seeded";
+        CottagePlan plan = id == "seeded" ? rules.Pick(country!.Land.Seed) : rules.Plan(id);
+        LeaveParty();
+        country!.PreviewCottage(plan);
+        GoTo("cottage");
+        return $"home={plan.Id} trade={plan.Household.Trade} {InspectCottage()}";
+    }
+
     [DebugCommand("chaos.cottage", Description = "Reports the wilderness cottage world position, chunk count, voxels, and half-cube relief materials.")]
     public string InspectCottage()
     {
@@ -725,7 +739,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     }
 
     [DebugCommand("chaos.building", Description = "Places an authored building on the showcase plot east of Redgate: chaos.building <id> [palette] [variant].")]
-    public string PlaceBuilding(string id = "townhouse_125", string palette = "", string variant = "")
+    public string PlaceBuilding(string id = "townhouse_0625", string palette = "", string variant = "")
     {
         ChaosShowcasePlacement result = country!.BuildingShowcase.PlaceSingle(
             id.Trim(),
@@ -751,7 +765,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     }
 
     [DebugCommand("chaos.street", Description = "Places a street of 5 house variants across 2 palettes: chaos.street [125|0625] [paletteA] [paletteB] [count].")]
-    public string PlaceBuildingStreet(string scale = "125", string paletteA = "poor_quarter", string paletteB = "rich_quarter", int count = 10)
+    public string PlaceBuildingStreet(string scale = "0625", string paletteA = "poor_quarter", string paletteB = "rich_quarter", int count = 10)
     {
         bool useFine = scale.Trim() is "0625" or "6.25" or "fine";
         ChaosShowcasePlacement result = country!.BuildingShowcase.PlaceStreet(

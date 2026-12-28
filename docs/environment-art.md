@@ -191,6 +191,12 @@ unsupported growth.
 
 ## Inside the mapmaker’s cottage
 
+Use the [six cottage examples](building-editor.md#six-homes-in-the-clearing)
+to test the same choices across a settlement. Compare the mapmaker and
+field office first. Their walls move, but the candle, ink and river chart
+still belong together. Then try the potter. Take away the turret and
+textiles and see whether the roof, recesses and firelight still carry the room.
+
 | Bare boards | Rug and curtains |
 | --- | --- |
 | [![Firelight and two patches of sun on the boards beside a writing table](art/mapmakers-plain.webp)](art/mapmakers-plain.webp) | [![An indigo rug and gathered rust curtains pick up the colours of the books](art/mapmakers-room.webp)](art/mapmakers-room.webp) |

@@ -4,8 +4,10 @@
 from __future__ import annotations
 
 import json
+import tempfile
 import threading
 import unittest
+from pathlib import Path
 from http.server import ThreadingHTTPServer
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -49,7 +51,8 @@ class ChaosBuildingsApiTests(unittest.TestCase):
             with urlopen(req, timeout=30) as resp:
                 return resp.status, json.loads(resp.read().decode("utf-8"))
         except HTTPError as err:
-            return err.code, json.loads(err.read().decode("utf-8"))
+            with err:
+                return err.code, json.loads(err.read().decode("utf-8"))
 
     def test_health_and_plugin_bundle_served(self) -> None:
         health = self.get_json("/health")
@@ -83,6 +86,51 @@ class ChaosBuildingsApiTests(unittest.TestCase):
         cmp = self.get_json("/api/buildings/compare?palette=redgate")
         self.assertGreater(cmp["cubeRatio"], 6.0)
         self.assertLess(cmp["cubeRatio"], 10.0)
+
+    def test_cottage_preview_reuses_furnishings_and_exports_a_full_height_model(self) -> None:
+        doc = self.get_json("/api/cottages")
+        plan = doc["rules"]["homes"]["mapmaker"]
+        self.assertEqual(doc["rules"]["reference"], "mapmaker")
+        plan["eastBays"] = 2
+        plan["household"] = "herbalist"
+        status, report = self.post_json("/api/cottages/preview", {**doc, "id": "mapmaker"})
+        self.assertEqual(status, 200)
+        home = report["homes"][0]
+        self.assertEqual(home["metrics"]["size"], [174, 121, 158])
+        self.assertEqual(home["household"]["trade"], "herbalist")
+        self.assertEqual(len(home["meta"]["spots"]), 4)
+        self.assertGreater(len(home["fittings"]["positions"]), 12)
+        self.assertTrue(home["fittings"]["boxes"])
+        status, model = self.post_json("/api/cottages/preview", {**doc, "id": "mapmaker", "model": True})
+        self.assertEqual(status, 200)
+        self.assertEqual(model["type"], "voxel_model")
+        self.assertEqual(sum(row["times"] for row in model["layers"]), 158)
+        self.assertEqual(doc["sha256"], self.get_json("/api/cottages")["sha256"])
+
+    def test_cottage_save_checks_other_homes_and_detects_an_older_draft(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            store = Handler.store
+            original = store.buildings_dir
+            try:
+                store.buildings_dir = Path(d)
+                (Path(d) / "rules").mkdir()
+                path = Path(d) / "rules" / "cottages.json"
+                path.write_bytes((original / "rules" / "cottages.json").read_bytes())
+                doc = self.get_json("/api/cottages")
+                doc["allowMain"] = True
+                other = doc["rules"]["homes"]["bindery"]
+                other["eastBays"] = 7
+                status, _ = self.post_json("/api/cottages", doc, method="PUT")
+                self.assertEqual(status, 400)
+                other["eastBays"] = 1
+                status, result = self.post_json("/api/cottages", doc, method="PUT")
+                self.assertEqual(status, 200)
+                self.assertEqual(result["checked"], len(doc["rules"]["homes"]))
+                self.assertEqual(self.get_json("/api/cottages")["rules"], doc["rules"])
+                status, _ = self.post_json("/api/cottages", doc, method="PUT")
+                self.assertEqual(status, 409)
+            finally:
+                store.buildings_dir = original
 
     def test_check_and_safe_save_rejects_invalid_and_stale_sha(self) -> None:
         detail = self.get_json("/api/buildings/townhouse_125")

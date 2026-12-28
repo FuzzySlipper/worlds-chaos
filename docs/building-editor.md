@@ -1,53 +1,147 @@
-# Chaos Building & Town Editor
+# Buildings and towns
 
-Chaos and Opportunity's Asset Studio authoring suite for destructible small-cube buildings (Phase 1, active now) and square town blocks (Phase 2, awaiting Crossroads `#12974` and Rusty Worlds `#12973`).
+**Build new architecture at 6.25 cm per cube.** Sixteen cells make a metre.
+Chaos and Asset Studio’s Voxel Lab accept **256 cells on each axis**, so
+one model can span 16 m including eaves, steps and the top of the chimney.
+The terrain, Redgate granary and coarse comparison house keep their 12.5 cm
+cells. Half-cell surface relief is finer again.
 
-## Architecture (One Truth)
+Open [Asset Studio](https://asset-studio.dragonden.stream/?p=worlds-chaos)
+and choose **Buildings → Cottage rules**. The best first comparison is the
+mapmaker and field office. One surveyor inhabits both. Watch what happens to
+the writing table, its light and the route around the chair as the room grows.
 
-- **Role surfaces & half-cube reliefs:** [content/buildings/surfaces.json](../content/buildings/surfaces.json) (`surface_set` `chaos_roles`). Buildings name architectural roles (`wall`, `wall_upper`, `plinth`, `quoin`, `trim`, `beam`, `roof`, `floor`, `stair`, `door`, `shutter`, `window_frame`, `window_glass`, `chimney`, `crate`), never hard-coded town colours.
-- **Town palettes:** [content/buildings/palettes.json](../content/buildings/palettes.json) maps each role to Chaos's concrete `ChaosStructureSlot` materials (`redgate`, `poor_quarter`, `rich_quarter`, `northbank`), complete with Engine half-cube surface reliefs in `ChaosVoxelPalette`.
-- **Authored building files (`content/buildings/*.json`):** Standard Asset Studio Voxel Lab `voxel_model` files carrying a `chaos` metadata block (`kind`, `plot`, `front`, `palette`, `blockMetres`, `hollow`, `storeys`, `doors`, `rooms`, `spots`, `parametric`).
-  - **Sculpting cubes & reliefs:** Open the **Voxel Lab** tab in Asset Studio (`preset: "voxel-kit"`), or click **Sculpt Cubes in Voxel Lab** from the Buildings tab. No second cube editor is written.
-  - **Architectural metadata, palettes, variants, LODs & blast tests:** Open the **Buildings** tab in Asset Studio (`authoring/tools/cms/server.py` + `authoring/tools/cms/web/dist/buildings.mjs`).
-- **Authoritative game check:** `authoring/tools/buildings/BuildingCheck` compiles against `src/Chaos` directly (`ChaosBuilding`, `ChaosBuildingValidator`, `ChaosBuildingVariants`, `ChaosBuildingLod`, `ChaosBuildingDestruction`). Studio refuses any save that fails `BuildingCheck`, detects disk changes via SHA-256 (`409 Conflict`), and locks writes on `main` unless unlocked or working in a git worktree. `scripts/check.sh` runs `BuildingCheck check content/buildings --strict` automatically.
+[![The Buildings tab showing the mapmaker’s cottage, architectural controls and linked household](art/cottages/checked-editor.webp)](art/cottages/checked-editor.webp)
 
-## Order of Proofs
+## Make a variation
 
-1. **Redgate Granary (`content/buildings/redgate_granary.json`):** Loaded directly by `ChaosStructures.AppendRedgate`; `BuildingTests.Redgate_granary_file_matches_original_hardcoded_cubes_voxel_for_voxel` proves 100% cube-for-cube identity across >200,000 12.5 cm cubes (59,325 solid cubes, 9 greedy boxes, 44 greedy faces).
-2. **Cube-Size Comparison (`townhouse_125.json` vs `townhouse_0625.json`):** Same 7.5 × 7.0 × 8.0 m hollow two-storey 19th-century town house (interior floors, climbable stairs, front & back doors, recessed windows with shutters, brick chimney, 6 fixed spots) in both sizes:
-   - **12.5 cm** (in land's Ring 0 + 6.25 cm half-cube relief): `36,984` solid cubes, `2,068` greedy faces. Street of 20 (5 variants × 2 palettes): `644,264` cubes, `31,190` faces, `~0.93 s` live build in Ring 0/1/2.
-   - **6.25 cm** (dedicated `SpatialSession` + 3.125 cm relief): `292,835` solid cubes (`7.92×`), `3,294` greedy faces (`1.59×`), `86` chunks. Street of 20: `5,066,420` cubes, `43,730` faces, `1,300` chunks, `~4.73 s` live build.
-3. **5 Parametric Variants × 2 Palettes:** `narrow`, `standard`, `cottage_one`, `tall` (3-storey hipped), and `wide_merchant` (stepped gable) generated from numbers in `ChaosBuildingVariants.cs` and swappable across `poor_quarter`, `rich_quarter`, `redgate`, and `northbank`.
-4. **Doors, Floors, Stairs & Spots:** Checked by `ChaosBuildingValidator` (person doors ≥ 0.75 m, wagon gates ≥ 1.25 m, clear openings & doorsteps, hollow rooms ≥ 50% open air, climbable multi-storey stair BFS, standable spots with headroom, 6-connected ground support).
-5. **Blast Holes & Distance LODs:** `ChaosBuildingDestruction` carves spherical shell cavities, flood-fills structural support from `y = 0`, marks unsupported falling cubes, and recomputes surviving roof shelter & spots. `ChaosBuildingLod` previews Near (12.5/6.25 cm), Mid (50 cm, >40 m), and Far (2 m, >180 m).
+1. Pick **Mapmaker’s cottage** and **Duplicate home**. Give the copy a name.
+   The code under **In the game** uses the stable ID, independent of the name.
+2. Add up to three half-metre bays to the east and rear. The front door and
+   chimney corner stay put. The ridge follows the depth. Removing the stone
+   turret makes room for another window. Try the porch roof, dormer, shutters
+   and boxes one at a time. Upkeep changes moss and climbing ivy.
+3. Choose a household or **Make independent copy** before changing the trade,
+   means or textiles for just this house. A shared household carries its things
+   to every home that uses it. The controls show how many homes share it.
+4. In **Floor plan**, turn on **Spots**. Each marker needs standing room and a
+   clear walk from just inside the entrance. Look through **Inside** for the
+   table, mantel and window treatments. Check the roof at 50 cm and 2 m.
+5. **Save family** checks all the homes together. On main, unlock editing in the
+   header first. If someone changed the file, keep a copy of your changes and
+   reload before saving. Run the command shown in the sidebar in the same
+   checkout to see the garden, moving door, weather, light and final shading.
 
-## Judge in the Running Game
+| Floor plan with a turret added to a stillroom draft | Mapmaker’s room in the editor |
+| --- | --- |
+| [![Cutaway with a green entrance and four gold work and rest markers](art/cottages/edited-layout.webp)](art/cottages/edited-layout.webp) | [![Mapped paper, fire, curtains and rug in the unlit model preview](art/cottages/room-real.webp)](art/cottages/room-real.webp) |
 
-In `rusty dev --live-debug`, open the console (`` ` ``) and run:
+The source is [rules/cottages.json](../content/buildings/rules/cottages.json).
+[The plan](../src/Chaos/Buildings/CottageRules.cs) keeps form and household
+separate. [The shell](../src/Chaos/Voxels/ChaosCottage.cs),
+[furniture](../src/Chaos/Voxels/ChaosCottageRoom.cs), collision, lighting and
+[small objects and painted surfaces](../src/Chaos/Voxels/ChaosCottageDetails.cs)
+share the same anchors. See [environment art](environment-art.md) for the
+balance of painted and solid detail.
+
+**Export model** bakes a separate Voxel Lab copy of the above-ground solids on
+a flat plot. Put [surfaces.json](../content/buildings/surfaces.json) beside it.
+The copy uses the general building material roles. It includes the furniture
+and room metadata. The moving door leaf, buried foundations, garden, fine
+pottery, painted details and lights stay with the procedural cottage. Sculpting
+the copy leaves the rules unchanged.
+
+## Six homes in the clearing
+
+In `rusty dev --live-debug`, open the console with the backtick key. Use
+`chaos.home list`, then `chaos.home mapmaker` or another ID below. Close the
+console, press **L** to go to the latch, **E** to open the door, then walk
+with **W**. **8** returns to the path. Each command reloads the saved rules
+and replaces the current study in the same clearing.
+
+The captures below come from the running game. Select a view for full size.
+
+| Home | From the path | At the table |
+| --- | --- | --- |
+| **Mapmaker’s cottage** · `mapmaker`<br>Reference with a rug and curtains | [![Mapmaker’s turret, dormer and porch](art/cottages/mapmaker-front.webp)](art/cottages/mapmaker-front.webp) | [![River chart, candle, rug and curtains](art/cottages/mapmaker-inside.webp)](art/cottages/mapmaker-inside.webp) |
+| **Surveyor’s field office** · `fieldoffice`<br>Same household, 1.5 m wider and 1 m deeper | [![Broad front with a second window and clean roof](art/cottages/fieldoffice-front.webp)](art/cottages/fieldoffice-front.webp) | [![Surveyor’s table in the larger room](art/cottages/fieldoffice-inside.webp)](art/cottages/fieldoffice-inside.webp) |
+| **Herbalist’s stillroom** · `stillroom`<br>Overgrown, with curtains and bare boards | [![Shuttered windows under a dormer](art/cottages/stillroom-front.webp)](art/cottages/stillroom-front.webp) | [![Herbs and jars on the work surface](art/cottages/stillroom-inside.webp)](art/cottages/stillroom-inside.webp) |
+| **Potter’s croft** · `kiln`<br>Simple roof and no textiles | [![A plain gable without a turret or dormer](art/cottages/kiln-front.webp)](art/cottages/kiln-front.webp) | [![Glazed pots and a bare window](art/cottages/kiln-inside.webp)](art/cottages/kiln-inside.webp) |
+| **Riverside bindery** · `bindery`<br>Books, brass and both textiles | [![Well-kept roof with a turret and porch](art/cottages/bindery-front.webp)](art/cottages/bindery-front.webp) | [![Stacked books in the bindery](art/cottages/bindery-inside.webp)](art/cottages/bindery-inside.webp) |
+| **Old tollhouse** · `tollhouse`<br>Clerk’s books, a rug and uncovered windows | [![Ivy against the tollhouse tower](art/cottages/tollhouse-front.webp)](art/cottages/tollhouse-front.webp) | [![Clerk’s desk and hearth](art/cottages/tollhouse-inside.webp)](art/cottages/tollhouse-inside.webp) |
+
+`chaos.home seeded` restores the choice for the world seed. Seed 7, plot 0
+keeps the reference home. Other seed and plot pairs score the stable home IDs
+independently of file order and cosmetic rolls. Adding a home can change which
+one wins. This proves one furnished ground floor in the clearing. Town plots,
+persistent assignment to residents and an accessible upper floor are future work.
+
+## Structural checks and cost
+
+[BuildingCheck](../authoring/tools/buildings/BuildingCheck/Program.cs) compiles
+against the game. [The cottage proof](../src/Chaos/Voxels/ChaosCottageProof.cs)
+builds the same walls and furniture as the clearing, then checks face-connected
+support, openings, doorstep, floor and headroom. The ground-floor route test
+uses a 25 cm radius and 1.75 m of headroom. It visits the desk, settle,
+hearth and dresser. Test the moving door in the game as well.
+
+The mapmaker’s model measures 158 × 121 × 158 cells (width × depth × height)
+with 398,618 solid cells. The live count includes the yard and foundations.
+[Inspect the elevations, cutaway, distance models and blast](art/cottages/proof-sheet.webp).
+
+For other buildings, the **Buildings** tab edits the `chaos` metadata of
+[authored Voxel Lab models](../content/buildings). **Sculpt Cubes in Voxel Lab**
+opens the solid geometry. [Surfaces](../content/buildings/surfaces.json)
+name roles such as wall, quoin and beam. [Palettes](../content/buildings/palettes.json)
+assign them to Redgate, the poor quarter, the rich quarter and Northbank.
+The granary matches the original 59,325 solid cells. The two townhouses both
+measure 7.5 × 7 × 8 m. The five variants now keep the same envelope at either
+pitch, including the [closed 10.375 m hip roof](art/cottages/tall-0625.webp)
+and the 8.75 m merchant frontage. A design too large for its eaves reports
+the usable body dimensions.
+
+| Pitch | Base house solids | Base greedy faces | Street solids | Street greedy faces |
+| --- | ---: | ---: | ---: | ---: |
+| 12.5 cm | 36,984 | 2,068 | 654,040 | 31,134 |
+| 6.25 cm | 292,835 | 3,294 | 5,349,928 | 46,070 |
+
+The street counts come from 20 live townhouses using five forms and two
+palettes. The fine street occupied 1,362 chunks in its own spatial session.
+One run on a shared machine took 11.45 s to build at 6.25 cm and 3.54 s at
+12.5 cm. The editor comparison projects one palette across the whole street,
+so the number of faces that merge can differ. Measure before filling a town.
 
 ```text
-chaos.compare redgate                           # Side-by-side 12.5 cm vs 6.25 cm townhouse
-chaos.building townhouse_125 rich_quarter tall  # Single building + palette + variant on showcase plot
-chaos.street 125 poor_quarter rich_quarter 10   # 5 variants x 2 palettes along a street (use 20 for benchmark)
-chaos.street 0625 poor_quarter rich_quarter 20  # 6.25 cm street of 20 benchmark
-chaos.building.clear                            # Clear showcase plot
+chaos.compare redgate
+chaos.building townhouse_0625 rich_quarter tall
+chaos.street 125 poor_quarter rich_quarter 20
+chaos.street 0625 poor_quarter rich_quarter 20
+chaos.building.clear
 ```
 
-## Agent & Command-Line Workflow
+## Reproduce the checks
 
 ```bash
-# Validate all buildings and variants (runs in scripts/check.sh)
-dotnet authoring/tools/buildings/BuildingCheck/bin/Release/net10.0/BuildingCheck.dll check content/buildings --strict
+dotnet build -c Release authoring/tools/buildings/BuildingCheck
+check=authoring/tools/buildings/BuildingCheck/bin/Release/net10.0/BuildingCheck.dll
+dotnet "$check" check content/buildings --strict
+dotnet "$check" cottage content/buildings --all --strict
+dotnet "$check" cottage content/buildings --seed 91 --plot 3
+dotnet "$check" cottage content/buildings --id mapmaker --model --strict > /tmp/mapmaker.json
+cp content/buildings/surfaces.json /tmp/surfaces.json
+studio voxel validate /tmp/mapmaker.json
+dotnet "$check" check content/buildings mapmaker /tmp/mapmaker.json --strict
+dotnet test tests/Chaos.Tests --filter 'FullyQualifiedName~CottageRulesTests|FullyQualifiedName~BuildingTests'
 
-# List, inspect, compare, blast, or render proof sheets
-python3 authoring/tools/buildings/chaos_buildings.py list
-python3 authoring/tools/buildings/chaos_buildings.py compare
-python3 authoring/tools/buildings/chaos_buildings.py render-sheet townhouse_125 --out /tmp/townhouse-proof.png
-python3 authoring/tools/buildings/chaos_buildings.py render-compare --out /tmp/cube-size-compare.png
-python3 authoring/tools/buildings/chaos_buildings.py render-street --out /tmp/street-variants.png
-
-# Studio Voxel Lab CLI check
-studio voxel validate content/buildings/redgate_granary.json
-studio voxel validate content/buildings/townhouse_125.json
-studio voxel validate content/buildings/townhouse_0625.json
+cli=authoring/tools/buildings/chaos_buildings.py
+python3 "$cli" list
+python3 "$cli" check stillroom
+python3 "$cli" compare
+python3 "$cli" render-sheet mapmaker --out /tmp/mapmaker-proof.png
+python3 "$cli" render-sheet townhouse_0625 --variant tall --out /tmp/townhouse-proof.png
+python3 "$cli" render-compare --out /tmp/cube-size-compare.png
+python3 "$cli" render-street --out /tmp/street-variants.png
 ```
+
+`scripts/check.sh` runs the strict catalogue check. Use `--rules path/to/draft.json`
+on the cottage command to check a draft without changing the saved family.

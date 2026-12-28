@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { StudioPluginContext } from '@asset-studio/plugin-kit';
 import css from '../../style.css';
 import { BuildingViewport } from '../BuildingViewport';
+import { CottageEditor } from './CottageEditor';
 import type {
   BlastResult,
   BuildingDetailResponse,
@@ -15,7 +16,7 @@ import type {
   SpotSpec,
 } from '../types';
 
-type TopTab = 'editor' | 'compare' | 'blocks';
+type TopTab = 'editor' | 'cottages' | 'compare' | 'blocks';
 
 class UndoHistory<T> {
   private entries: T[] = [];
@@ -62,7 +63,7 @@ function BuildingsApp({ ctx }: { ctx: StudioPluginContext }) {
 
   const [tab, setTab] = useState<TopTab>('editor');
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
-  const [selectedId, setSelectedId] = useState<string>('townhouse_125');
+  const [selectedId, setSelectedId] = useState<string>('townhouse_0625');
   const [palette, setPalette] = useState<string>('redgate');
   const [variant, setVariant] = useState<string>('base');
   const [lod, setLod] = useState<'near' | 'mid' | 'far'>('near');
@@ -283,6 +284,9 @@ function BuildingsApp({ ctx }: { ctx: StudioPluginContext }) {
           <button type="button" class={`cb-btn ${tab === 'editor' ? 'active' : ''}`} onClick={() => setTab('editor')}>
             Buildings
           </button>
+          <button type="button" class={`cb-btn ${tab === 'cottages' ? 'active' : ''}`} onClick={() => setTab('cottages')}>
+            Cottage rules
+          </button>
           <button type="button" class={`cb-btn ${tab === 'compare' ? 'active' : ''}`} onClick={() => setTab('compare')}>
             12.5 cm vs 6.25 cm
           </button>
@@ -306,6 +310,7 @@ function BuildingsApp({ ctx }: { ctx: StudioPluginContext }) {
             type="button"
             class="cb-btn"
             onClick={() => ctx.openPlugin('voxel-lab', selectedId ? `${selectedId}` : '')}
+            hidden={tab !== 'editor'}
             title="Open this building file in Asset Studio's Voxel Lab to sculpt cubes and reliefs directly"
           >
             Sculpt Cubes in Voxel Lab ↗
@@ -313,6 +318,8 @@ function BuildingsApp({ ctx }: { ctx: StudioPluginContext }) {
         </div>
       </header>
 
+      <CottageEditor atlas={api('/api/cottages/atlas')} active={tab === 'cottages'} api={fetchJson}
+        locked={!!overview?.editing.mainCheckoutGuard && !allowMain} />
       {tab === 'editor' && (
         <div class="cb-layout">
           {/* Left sidebar: building catalog + palette + variant + LOD */}
@@ -806,7 +813,7 @@ function BuildingsApp({ ctx }: { ctx: StudioPluginContext }) {
       {tab === 'compare' && (
         <div class="cb-compare-wrap">
           <div class="cb-card">
-            <h4>Cube Size Decision: 12.5 cm (in land) vs 6.25 cm (dedicated session)</h4>
+            <h4>Architecture at 6.25 cm · Land at 12.5 cm</h4>
             <p style={{ margin: 0, color: '#cbd5e1' }}>
               Same 7.5 × 7.0 × 8.0 m hollow 2-storey town house built in both scales. Use <code>chaos.compare {palette}</code> in the running game to walk beside both houses under real sunlight and half-cube relief.
             </p>
@@ -837,7 +844,7 @@ function BuildingsApp({ ctx }: { ctx: StudioPluginContext }) {
                     <td>{compareData.house0625.greedyFaces.toLocaleString()} ({compareData.faceRatio}×)</td>
                     <td>{compareData.streetOf20.scale0625.solidCubes.toLocaleString()}</td>
                     <td>{compareData.streetOf20.scale0625.greedyFaces.toLocaleString()}</td>
-                    <td>Separate SpatialSession beside land with 3.125 cm relief (~1,300 chunks for 20)</td>
+                    <td>Architecture target in a separate SpatialSession with 3.125 cm relief</td>
                   </tr>
                 </tbody>
               </table>
