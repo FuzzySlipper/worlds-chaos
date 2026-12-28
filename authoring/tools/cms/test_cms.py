@@ -148,6 +148,19 @@ class ChaosBuildingsApiTests(unittest.TestCase):
         self.assertTrue(post["fittings"]["uv"])
         self.assertTrue(post["fittings"]["boxes"])
 
+    def test_caravan_trades_show_the_round_room_and_the_sails_on_their_mast(self) -> None:
+        styles = self.get_json("/api/styles")
+        family = styles["rules"]["sets"]["long_caravan"]
+        self.assertEqual(len(styles["layouts"]["wind_road"]), 4)
+        self.assertEqual(family["interiors"],
+                         [styles["inventory"]["buildings"][key]["interior"] for key in family["buildings"]])
+        view = "/api/styles/view?piece="
+        mill = self.get_json(view + "home/sailmill")
+        self.assertTrue(any(b.get("rotation") for b in mill["boxes"]))
+        guide = self.get_json(view + "household/guide")
+        self.assertTrue(guide["fittings"]["uv"])
+        self.assertEqual(guide["widthMetres"], self.get_json(view + "home/council")["widthMetres"])
+
     def test_style_draft_shared_membership_block_fit_and_stale_saves(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             store = Handler.store

@@ -7,7 +7,6 @@ namespace Chaos.Voxels;
 
 internal sealed partial class ChaosCottage
 {
-    internal List<(Vector3 Min, Vector3 Max)> FortBounds { get; } = [];
     internal Vector3 FortStart { get; private set; }
 
     // Local cells about the centre of the fort. The summit door is one
@@ -17,7 +16,7 @@ internal sealed partial class ChaosCottage
         int middle = -Cells(Side);
         var c = canvas.Shift(0, middle);
         void Solid(int x, int y, int z, int end, int top, int back) =>
-            FortBounds.Add((new(x, y, z + middle), new(end, top, back + middle)));
+            SiteBounds.Add((new(x, y, z + middle), new(end, top, back + middle)));
         int half = Cells(Side / 2);
         int[] levels = Enumerable.Range(0, 3).Select(row => Cells(town.MiddleOf(new(1, row)).Y)).ToArray();
         var curtain = town.Plan.Walls.First(w => w.Name == "curtain");

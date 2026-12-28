@@ -1,17 +1,22 @@
 using System.Numerics;
 using Chaos.Land;
+using Chaos.Voxels;
 using Rusty.Engine;
+using RustyWorlds.Actors;
 
 namespace Chaos.World;
 
 /// <summary>Saved in valley metres, independent of the current streaming origin.</summary>
-internal readonly record struct CaseState(Vector3 Centre, Quaternion Rotation, Vector3 Velocity = default, Vector3 Spin = default);
+internal readonly record struct CaseState(Vector3 Centre, Quaternion Rotation, Vector3 Velocity = default, Vector3 Spin = default, float Damage = 0);
 
 /// <summary>Loose trade cases on the Northbank wharf and short-lived chunks
 /// knocked out of the landscape. Dynamics owns motion and collision.</summary>
 internal sealed class LooseCargo : IDisposable
 {
     private const int Limit = 32;
+    private const ulong FirstKey = 510_000;
+    private const float SplitAt = 2;
+    private const int Depot = 3;
     private const float CaseMass = 4.5f;
     private readonly IDynamicsService dynamics;
     private readonly SpatialSession session;
@@ -30,11 +35,16 @@ internal sealed class LooseCargo : IDisposable
         dynamics = engine.Dynamics;
         this.session = session;
         this.land = land;
-        cases = saved is null ? OnWharf() : (CaseState[])saved.Clone();
+        cases = OnWharf();
+        // Older saves have only the three quay cases.
+        if (saved is not null) saved.AsSpan(0, Math.Min(cases.Length, saved.Length)).CopyTo(cases);
     }
 
     internal int Count => count;
     internal Vector3 StandingPoint => Wharf(new(-9.75f, 0, -8.04f));
+    internal Vector3 ShootingPoint => Wharf(new(-9.75f, 0, -3.25f));
+    internal Vector3 DepotStand => Wharf(new(4.375f, 0, -2.125f));
+    internal Vector3 DepotTarget => Wharf(new(9, .28f, -2.125f));
     internal Vector3 Target => Wharf(new(-9.75f, 1.52f, -9.53f));
 
     private Vector3 Wharf(Vector3 offset) =>
@@ -45,16 +55,19 @@ internal sealed class LooseCargo : IDisposable
     {
         Quaternion turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, -land.NorthbankQuarterTurns * MathF.PI / 2);
         return [new(Target, turn), new(Wharf(new(-10.47f, 1.52f, -10.28f)), turn),
-            new(Wharf(new(-9.02f, 1.52f, -10.28f)), turn)];
+            new(Wharf(new(-9.02f, 1.52f, -10.28f)), turn),
+            new(DepotTarget, turn * Quaternion.CreateFromAxisAngle(Vector3.UnitY, -MathF.PI / 2))];
     }
 
     internal CaseState[] Save() => (CaseState[])cases.Clone();
 
-    internal void ResetWharf()
+    internal void ResetWharf(bool depot = false)
     {
         for (int i = count - 1; i >= 0; i--)
-            if (pieces[i].Case >= 0) Remove(i);
-        OnWharf().CopyTo(cases, 0);
+            if (pieces[i].Case >= 0 && (pieces[i].Case == Depot) == depot) Remove(i);
+        var start = OnWharf();
+        for (int i = 0; i < cases.Length; i++)
+            if ((i == Depot) == depot) cases[i] = start[i];
     }
 
     internal void Rebase(WorldOriginCommitReceipt moved)
@@ -100,24 +113,31 @@ internal sealed class LooseCargo : IDisposable
         pieces[index] = pieces[count];
     }
 
-    internal void Step(float seconds, Vector3 viewer, Vector3 origin, bool valley)
+    internal void Step(float seconds, Vector3 viewer, Vector3 origin, ChaosVoxelCountry? country)
     {
         // Only simulate where the walkable voxel ring supplies a floor.
         // The last poses of distant cargo stay in valley coordinates.
+        bool Ready(Vector3 point)
+        {
+            if (country is null) return false;
+            float distance = Vector3.DistanceSquared(point, viewer);
+            return distance < 8 * 8 || distance <= ChaosGround.CubeStretchRadius * ChaosGround.CubeStretchRadius
+                && country.NearRing.CollidersReadyAround(point.X + origin.X, point.Z + origin.Z, 1);
+        }
         int present = 0;
         for (int i = count - 1; i >= 0; i--)
         {
             ref Piece piece = ref pieces[i];
-            if (!valley || Vector3.DistanceSquared(viewer, piece.Pose.Translation) > 8 * 8 ||
+            if (!Ready(piece.Pose.Translation) ||
                 (piece.Case < 0 && (piece.Life -= seconds) <= 0))
                 Remove(i);
             else if (piece.Case >= 0) present |= 1 << piece.Case;
         }
-        if (!valley) return;
+        if (country is null) return;
         for (int i = 0; i < cases.Length; i++)
         {
             var c = cases[i];
-            if ((present & (1 << i)) == 0 && Vector3.DistanceSquared(c.Centre - origin, viewer) < 7 * 7)
+            if (c.Damage < SplitAt && (present & (1 << i)) == 0 && Ready(c.Centre - origin))
                 Add(i, c.Centre - origin, c.Rotation, WharfCase.Half, default, c.Velocity, c.Spin);
         }
         if (count == 0) return;
@@ -130,8 +150,55 @@ internal sealed class LooseCargo : IDisposable
             piece.Pose = state.Transform;
             if (piece.Case >= 0)
                 cases[piece.Case] = new(state.Transform.Translation + origin, state.Transform.Rotation,
-                    state.LinearVelocity, state.AngularVelocity);
+                    state.LinearVelocity, state.AngularVelocity, cases[piece.Case].Damage);
         }
+    }
+
+    internal static bool IsCase(ulong key) => key >= FirstKey && key <= FirstKey + Depot;
+
+    // Strikes asks for this step's bounds on every segment. Keep flying
+    // fragments out of the list so they cannot intercept the next shot.
+    internal void CollectBreakables(Vector3 at, float reach, List<Breakable> into)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            var part = pieces[i];
+            if (part.Case < 0) continue;
+            Vector3 centre = part.Pose.Translation;
+            if (Vector3.DistanceSquared(centre, at) > (reach + .5f) * (reach + .5f)) continue;
+            var turn = part.Pose.Rotation;
+            Vector3 half = Vector3.Abs(Vector3.Transform(Vector3.UnitX, turn)) * part.Half.X
+                + Vector3.Abs(Vector3.Transform(Vector3.UnitY, turn)) * part.Half.Y
+                + Vector3.Abs(Vector3.Transform(Vector3.UnitZ, turn)) * part.Half.Z;
+            into.Add(new(FirstKey + (ulong)part.Case, centre - half, centre + half));
+        }
+    }
+
+    internal bool Shoot(ulong key, Vector3 point, Vector3 impulse, float damage)
+    {
+        int index = (int)(key - FirstKey);
+        for (int i = 0; i < count; i++)
+        {
+            var part = pieces[i];
+            if (part.Case != index) continue;
+            Push(i, point, impulse);
+            var hit = cases[index] with { Damage = cases[index].Damage + damage };
+            cases[index] = hit;
+            if (hit.Damage < SplitAt) return false;
+
+            Remove(i);
+            // Turn the slats into short-lived physical pieces. Their initial
+            // motion includes the translation and rotation of the struck case.
+            for (int plank = 0; plank < 6; plank++)
+            {
+                Vector3 offset = Vector3.Transform(new Vector3((plank % 3 - 1) * .18f, 0, plank < 3 ? -.16f : .16f), hit.Rotation);
+                var speed = hit.Velocity + Vector3.Cross(hit.Spin, offset) + offset * 6 + Vector3.UnitY * (1.5f + .4f * (plank % 3));
+                Add(-1, part.Pose.Translation + offset, hit.Rotation, new(.069f, .21f, .028f),
+                    ChaosVoxelPalette.Opaque(plank % 2 == 0 ? 0x925B30u : 0xB88048u), speed, hit.Spin + offset * 28);
+            }
+            return true;
+        }
+        return false;
     }
 
     internal DynamicsRayHit Cast(Vector3 eyes, Vector3 aim, float reach)
@@ -147,17 +214,20 @@ internal sealed class LooseCargo : IDisposable
         {
             if (hit.Body != bodies[i]) continue;
             if (pieces[i].Case < 0 && impulse.Length() > 1.6f) impulse = Vector3.Normalize(impulse) * 1.6f;
-            dynamics.ApplyPointImpulse(new(bodies[i], hit.Point, impulse));
-            int index = pieces[i].Case;
-            if (index >= 0)
-            {
-                // A save or departure on this very step must retain the blow.
-                var state = dynamics.Read(new(bodies[i]));
-                cases[index] = cases[index] with { Velocity = state.LinearVelocity, Spin = state.AngularVelocity };
-            }
+            Push(i, hit.Point, impulse);
             return impulse;
         }
         return default;
+    }
+
+    private void Push(int i, Vector3 point, Vector3 impulse)
+    {
+        dynamics.ApplyPointImpulse(new(bodies[i], point, impulse));
+        int index = pieces[i].Case;
+        if (index < 0) return;
+        // A save or departure on this very step must retain the blow.
+        var state = dynamics.Read(new(bodies[i]));
+        cases[index] = cases[index] with { Velocity = state.LinearVelocity, Spin = state.AngularVelocity };
     }
 
     internal void Scatter(Vector3 point, Vector3 normal, Vector3 motion, Color color, int removed)
@@ -192,7 +262,7 @@ internal sealed class LooseCargo : IDisposable
         {
             var state = cases[i];
             Vector3 centre = state.Centre - origin;
-            if (Vector3.DistanceSquared(viewer, centre) < 40 * 40)
+            if (state.Damage < SplitAt && Vector3.DistanceSquared(viewer, centre) < 40 * 40)
                 WharfCase.Draw(boxes, ref id, new(centre, state.Rotation, Vector3.One), i);
         }
     }

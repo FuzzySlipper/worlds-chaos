@@ -80,6 +80,8 @@ internal sealed partial class ChaosCottage : IDisposable
         originVx = (int)Math.Round(WorldX * PerMetre);
         floorVy = (int)Math.Round(FloorY * PerMetre);
         originVz = (int)Math.Round(WorldZ * PerMetre);
+        if (comparison?.Camp == true)
+            this.comparison = comparison = GroundCamp(comparison);
 
         // Approach along the garden path looking south (+Z, yaw 180).
         double approach = comparison?.Approach ?? 14.5;
@@ -139,6 +141,9 @@ internal sealed partial class ChaosCottage : IDisposable
 
     internal bool HasStreetClearing => comparison?.Neighbours.Length > 1;
     internal bool IsFort => comparison?.Fort != null;
+    internal bool IsCamp => comparison?.Camp == true;
+    internal bool HasWideClearing => IsFort || IsCamp;
+    internal List<(Vector3 Min, Vector3 Max)> SiteBounds { get; } = [];
     internal double ClearingZ => WorldZ - (IsFort ? HeightsPlan.Side : 0);
     internal double ClearingX => WorldX + (comparison?.CentreOffset ?? 0);
     internal const double StreetHalfWidth = 19, StreetFront = -20, StreetBack = 8;
@@ -148,7 +153,7 @@ internal sealed partial class ChaosCottage : IDisposable
     {
         double dx = wx - ClearingX;
         double dz = wz - ClearingZ;
-        if (IsFort && Math.Abs(dx) < 36 && dz is > -54 and < 36) return true;
+        if (HasWideClearing && Math.Abs(dx) < 36 && dz is > -54 and < 36) return true;
         if (HasStreetClearing && dz is > StreetFront and < StreetBack && Math.Abs(dx) < StreetHalfWidth) return true;
         if (dx * dx + dz * dz < TreeClearRadiusMetres * TreeClearRadiusMetres) return true;
         // Keep the front meadow approach path open for an unobstructed establishing view of the cottage.
@@ -277,6 +282,16 @@ internal sealed partial class ChaosCottage : IDisposable
 
     private void BuildScatterExclusions()
     {
+        if (IsCamp)
+        {
+            AddExclusionBox(-4.4f, -4, -4.6f, 4.6f, 12, 4.8f);
+            foreach (var n in comparison!.Neighbours)
+            {
+                float x = n.X * VoxelSize, z = n.Z * VoxelSize;
+                AddExclusionBox(x-4, -9, z-4, x+4, 10, z+4);
+            }
+            return;
+        }
         if (IsFort)
         {
             AddExclusionBox(-31, -30, -46, 31, 25, 19);
@@ -349,6 +364,7 @@ internal sealed partial class ChaosCottage : IDisposable
     private static uint[] BuildHouse(CubeCanvas c)
     {
         var plan = c.Plan;
+        if (plan.Caravan) return BuildCaravanHouse(c);
         if (plan.Heights) return BuildHeightsHouse(c);
         if (plan.Canal) return BuildCanalShop(c);
         if (plan.Celestial) return BuildCourtHouse(c);
@@ -411,8 +427,10 @@ internal sealed partial class ChaosCottage : IDisposable
         FrontDoor = Keep(engine.Graphics.CreateMeshAppearance(doorMesh));
 
         // 10. Living wilderness yard: winding flagstones, roofed stone well, fenced kitchen garden, firewood shelter, barrel, bench & climbing ivy!
-        if (comparison?.Fort != null) BuildFort(c, comparison.Fort);
+        if (IsCamp) PitchCamp(c);
+        else if (comparison?.Fort != null) BuildFort(c, comparison.Fort);
         else BuildFlagstonePath(c);
+        if (Plan.Caravan) RoundRoomBounds();
         bool sharedWalk = Plan.Canal && comparison?.Neighbours is { Length: > 0 } row && row.All(n => n.Home.Canal);
         foreach (var next in comparison?.Neighbours ?? []) Neighbour(next);
         if (sharedWalk) ShopWalk = PaveStreet(c, comparison!.Neighbours);
@@ -433,7 +451,7 @@ internal sealed partial class ChaosCottage : IDisposable
             var neighbour = next.Home;
             int dx = next.X;
             var other = new CubeCanvas(originVx + dx, floorVy + next.Y, originVz + next.Z, neighbour,
-                (x, z) => IsFort ? 0 : GroundLocalY(x + dx, z)) { Chunks = c.Chunks };
+                (x, z) => IsFort ? 0 : GroundLocalY(x + dx, z + next.Z) - next.Y) { Chunks = c.Chunks };
             uint[] leaf = BuildHouse(other);
             // Only the visited house has a live latch. The neighbouring
             // facades include their closed leaves on the same cube grid.
@@ -445,7 +463,7 @@ internal sealed partial class ChaosCottage : IDisposable
                 if (slot != 0) other.Set(x-11, y+3, z-40, slot);
             }
             if (sharedWalk || IsFort) return;
-            BuildFlagstonePath(other);
+            if (!IsCamp) BuildFlagstonePath(other);
             if (neighbour.IsUrban) ExtendSteps(other);
             if (neighbour.Ivy) BuildClimbingIvy(other, dx);
         }
@@ -1603,8 +1621,8 @@ internal sealed partial class ChaosCottage : IDisposable
         internal CottagePlan Plan => plan;
         internal int Ground(int x, int z) => ground(x, z);
         internal Dictionary<(int X, int Y, int Z), uint[]> Chunks { get; init; } = [];
-        internal CubeCanvas Shift(int dx, int dz) =>
-            new(originVx + dx, floorVy, originVz + dz, plan, ground) { Chunks = Chunks };
+        internal CubeCanvas Shift(int dx, int dz, int dy = 0) =>
+            new(originVx + dx, floorVy + dy, originVz + dz, plan, ground) { Chunks = Chunks };
 
         internal void Set(int lx, int ly, int lz, uint slot)
         {

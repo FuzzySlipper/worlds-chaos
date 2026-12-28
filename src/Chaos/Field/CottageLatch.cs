@@ -17,7 +17,7 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
     internal const float Regrip = 2.52f;
     internal int ObstacleCount => country.Cottage.Plan switch
     {
-        { Heights: true } => 19 + country.Cottage.StreetSteps + country.Cottage.FortBounds.Count,
+        { Heights: true } or { Caravan: true } => 19 + country.Cottage.StreetSteps + country.Cottage.SiteBounds.Count,
         { HasVeranda: true } => 25,
         { IsUrban: true } plan => 19 + country.Cottage.StreetSteps + (plan.Form.Urban == "warehouse" ? 1 : 0)
             + (country.Cottage.ShopWalk is { } walk ? 3 + walk.Lamps.Length : 0),
@@ -183,14 +183,20 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
                 boxes[17] = Furniture(27, new(left-19,-28,-68), new(left+20,42,-42));
                 boxes[18] = Furniture(28, new(right-19,-28,-68), new(right+20,42,-42));
             }
-            else if (plan.Heights)
+            else if (plan.Heights || plan.Caravan)
             {
-                int reach = plan.Form.Urban == "cacao" ? -61 : plan.Form.Urban == "raincourt" ? -56 : -54;
-                int side = plan.Form.Urban is "cacao" or "raincourt" ? 56 : 21;
-                boxes[17] = Furniture(27, new(-side, -30, reach), new(-13, 38, -42));
-                boxes[18] = Furniture(28, new(10, -30, reach), new(side + plan.East, 38, -42));
+                (int reach, int side) = plan.Form.Urban switch
+                {
+                    "cacao" => (-61, 56), "raincourt" => (-56, 56),
+                    "sailmill" or "wheelwright" => (-56, 55),
+                    "council" => (-65, 39), "silkyard" => (-64, 57),
+                    _ => (-54, 21)
+                };
+                int cut = plan.Caravan ? 18 : 13;
+                boxes[17] = Furniture(27, new(-side, -30, reach), new(-cut, 38, -42));
+                boxes[18] = Furniture(28, new(cut - 3, -30, reach), new(side + plan.East, 38, -42));
                 int k = 0;
-                foreach (var b in country.Cottage.FortBounds)
+                foreach (var b in country.Cottage.SiteBounds)
                 {
                     boxes[19 + k] = Furniture((ulong)(200 + k), b.Min, b.Max);
                     k++;

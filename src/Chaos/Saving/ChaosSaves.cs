@@ -16,6 +16,7 @@ internal sealed class ChaosSaves : IDisposable
     internal const string InOrOut = "going in or out";
     internal const string Resting = "before a rest";
     internal const string Crater = "after a blast";
+    internal const string Impact = "after impact damage";
     internal const string Playing = "every ten minutes";
     internal const string Quitting = "quitting";
 
@@ -204,7 +205,7 @@ internal sealed class ChaosSaves : IDisposable
     private Autosave Make()
     {
         Autosave autosave = new(tuning.LeastApartSeconds, () => IsOn);
-        foreach (string reason in new[] { Arriving, InOrOut, Resting, Crater, Quitting })
+        foreach (string reason in new[] { Arriving, InOrOut, Resting, Crater, Impact, Quitting })
             autosave.For(reason);
         autosave.Every(Playing, () => tuning.AutosaveEverySeconds);
         configureBadMoments(autosave);

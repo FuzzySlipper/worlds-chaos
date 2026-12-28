@@ -12,6 +12,8 @@ internal sealed record CottageNeighbour(CottagePlan Home, int X)
 }
 internal sealed record CottageComparison(double CentreOffset, double Approach, CottageNeighbour[] Neighbours, BlockTown? Fort = null)
 {
+    internal bool Camp { get; init; }
+
     internal static CottageComparison Pair(CottagePlan cottage) =>
         new(6.5, 21.5, [new(cottage, 208)]);
 

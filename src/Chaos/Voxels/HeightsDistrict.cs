@@ -9,7 +9,7 @@ internal sealed partial class ChaosCottage
     private void FurnishTerraces(CubeCanvas c, int[] levels, int middle)
     {
         void Bound(int x, int z, int y, int w, int depth, int height) =>
-            FortBounds.Add((new(x - w, y - 3, z + middle - depth), new(x + w + 1, y + height, z + middle + depth + 1)));
+            SiteBounds.Add((new(x - w, y - 3, z + middle - depth), new(x + w + 1, y + height, z + middle + depth + 1)));
         void Annex(int x, int z, int floor, int width, int depth, int storeys, uint colour)
         {
             int left = x - width, right = x + width, front = z - depth, back = z + depth;

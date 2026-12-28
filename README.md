@@ -21,15 +21,15 @@ physical, destructible landscape.
 
 ## Status
 
-Early playable slice on pinned Rusty Worlds (`0.1.70-dev`) and Rusty Engine releases:
+Early playable slice on pinned Rusty Worlds (`0.1.88-dev`) and Rusty Engine releases:
 
 - **One unified small-cube voxel world:**
   8,192 m seeded country on `RustyWorlds.Land` (`Chaos.Land`) rendered with
   three concentric streaming `GreedyCubes` rings (`12.5 cm` walkable/destructible
   near ring, `50 cm` mid ring, `2 m` ~1.4 km horizon ring), procedural per-cube
   shading (`content/shaders/cubes.wgsl`), planted oak & pine forests
-  (`engine.Vegetation`), 64 m-quantized `WorldOrigin` rebasing, free flight (`F`),
-  site teleport (`1`–`6`), persistent stratified crater & wall blasting (`B`),
+  (`engine.Vegetation`), 64 m-quantized `WorldOrigin` rebasing, free flight,
+  site teleport, persistent stratified crater and wall blasting,
   and moving weather fronts with rain-washed wheel tracks. See [docs/land-and-voxels.md](docs/land-and-voxels.md).
 - **Redgate, Northbank & the grain convoy (in the same voxel world):**
   **Redgate** (walled stone town, Granary with grain bin, controllable West Gate
@@ -39,41 +39,21 @@ Early playable slice on pinned Rusty Worlds (`0.1.70-dev`) and Rusty Engine rele
   **grain wagon convoy** running the valley road via `RustyWorlds.Roads` and
   `RustyWorlds.Containers` on a single `RustyWorlds.Time.Clock` (`E` to use
   doors, signposts, levers, wagons, and speak).
-- **[Cottage party](docs/cottage-party.md)** — press `9` for
-  three animated figures in painted uniforms. Use `X` and `Z` to cycle through
-  six weapons, fists, casting gloves and a free hand, `I` to inspect, `0` for portraits
-  and `8` for the empty path. See the illustrated [art direction guide](docs/art-direction.md).
-  Press `Shift+8` for [use and throw](docs/cottage-party.md#try-use-and-throw).
-  Use `O` to switch hands, `E` to reach and `Enter` to throw.
-  Hold `Q` to aim and release it to throw.
-  Press `Shift+9` for [spellcasting](docs/cottage-party.md#try-spellcasting).
-  Use `O` to choose both hands, left or right. Left-click for a quick cast,
-  middle-click for a longer cast or hold right-click to channel.
-  Try `Shift+L` for fists. Left-click to alternate a jab and a cross,
-  middle-click to hook and hold right-click to cover. Hold `G` to guard
-  with fists or a weapon in the study.
-  Press `Y` for the carbine by the well and
-  left-click or press `U` to fire. On either rifle, press `O` to fix or remove the bayonet.
-  Middle-click or press `Enter` for a bayonet thrust, a buttstock bash or a
-  pistol whip with either handgun.
-  From the carbine, press `Z` for the sabre. Left-click to alternate
-  forehand and backhand cuts, or middle-click to thrust.
-  Use `I` to see the blade and lock in profile.
-  Press `L` for the porch and `E` to try the carbine hand on the moving latch.
-  From the carbine, press `X` for the revolver. Left-click or press `U` for
-  one shot. In the study, `K` reloads or interrupts the selected firearm.
-  Use `Shift+K` for the flintlock pistol and `Shift+Y` for the flintlock rifle.
-  Fire in inspect view to see the sparks and pan flare before recoil.
-  From the revolver, press `X` for the pickaxe. Left-click for a two-handed
-  swing or hold to repeat.
-- **[First-person combat](docs/first-person-combat.md)** — use `chaos.goto range`
-  to test weapon hits. In the country, `R` starts, pauses or resumes a reload.
-  Each gun keeps its progress through melee, swaps and saves. The guide maps
-  armory state to the hands and explains how to tune the motion.
-  Press `Shift+B` to try [melee impacts](docs/first-person-combat.md#melee-impacts)
-  on the Northbank wharf. Cut with `U` or thrust with `Enter`. Reset the loose
-  cases with `Shift+B`, then try the next cut from the same spot. Aim lower
-  to carve the wooden stack. Cuts in the landscape persist.
+- **Developer menu** — run `rusty dev --live-debug` and press **~** (the
+  backquote key). **World** contains travel, flight, graphics, weather and
+  vegetation comparisons. **Studies** opens the [cottage party](docs/cottage-party.md),
+  portraits, door latch, free hands, spellcasting and weapon previews.
+  Choose **Return to the path** to leave a study.
+- **[First-person combat](docs/first-person-combat.md)** — in country play,
+  left-click or press **U** to attack. Middle-click or **Enter** uses the
+  second blow. **Z/X** cycles weapons. **R** starts, pauses or resumes a
+  reload. Each gun keeps its progress through melee, swaps and saves.
+  Under **~ → Range**, try **Shoot through oak** at the Northbank loading
+  door, **Shoot loose cases** or **Melee at the wharf**. Choose **Restock
+  ammo** between trials. The two shooting stations equip a carbine.
+  Terrain damage persists. **Repair loading door** restores just that leaf.
+  The [art guide](docs/art-direction.md) covers the look of the hands,
+  equipment and characters.
 
 Distant-battle handoffs and rival seats will follow once `rusty-worlds #12740`
 settles the cross-game contract.

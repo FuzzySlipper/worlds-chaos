@@ -19,32 +19,39 @@ internal sealed partial class ShiftMotion
         wheel = ShiftMesh.Wheel(), beam = ShiftMesh.Beam(), cage = ShiftMesh.Cage();
     private readonly Dictionary<uint, ShiftMesh> blocks = [];
     private readonly List<ShiftPart> parts = new(224);
-    private readonly (CottagePlan Home, int X)[] sites;
+    private readonly (CottagePlan Home, Vector3 Offset)[] sites;
     private readonly bool fort;
-    private int shift;
+    private readonly Vector3? chimeBeam;
+    private Vector3 shift;
 
-    internal ShiftMotion(CottagePlan plan, CottageComparison? comparison = null)
+    internal ShiftMotion(CottagePlan plan, CottageComparison? comparison = null, Vector3? chimeBeam = null)
     {
+        this.chimeBeam = chimeBeam;
         fort = comparison?.Fort != null;
-        List<(CottagePlan Home, int X)> row = [];
-        if (plan.HasMotion) row.Add((plan, 0));
+        List<(CottagePlan Home, Vector3 Offset)> row = [];
+        if (plan.HasMotion) row.Add((plan, Vector3.Zero));
         foreach (var n in comparison?.Neighbours ?? [])
-            if (n.Home.HasMotion) row.Add((n.Home, n.X));
+            if (n.Home.HasMotion) row.Add((n.Home, new(n.X, n.Y, n.Z)));
         sites = row.ToArray();
     }
 
     internal IReadOnlyList<ShiftPart> Pose(double seconds)
     {
         parts.Clear();
+        if (chimeBeam is { } pin)
+        {
+            shift = Vector3.Zero;
+            Chimes(pin, (float)(seconds % 12 * Math.Tau/12));
+        }
         if (fort)
         {
-            shift = 0;
+            shift = Vector3.Zero;
             WallGuns();
             FreightCar((float)(seconds % 14 / 14));
         }
-        foreach (var (home, x) in sites)
+        foreach (var (home, offset) in sites)
         {
-            shift = x;
+            shift = offset;
             switch (home.Form.Urban)
             {
                 case "pump": Drainage(home, (float)(seconds % 4 * Math.Tau / 4)); break;
@@ -58,7 +65,11 @@ internal sealed partial class ShiftMotion
                 case "teahouse": PourTea((float)(seconds % 9 / 9)); break;
                 case "silk": Weave(home, (float)(seconds % 3 / 3)); break;
                 case "signal": SignalArms(home, (float)(seconds % 12)); break;
+                case "sailmill":
+                    TurnSails(home,(float)(seconds % 18 * Math.Tau/18));
+                    break;
             }
+            if(home.Caravan) WindCords(home,(float)(seconds % 6 * Math.Tau/6));
         }
         return parts;
     }
@@ -66,7 +77,7 @@ internal sealed partial class ShiftMotion
     private void Place(ShiftMesh mesh, Vector3 at, Quaternion turn, Vector3 scale)
     {
         Vector3 corner = at - Vector3.Transform(mesh.Foot * mesh.PitchCells * scale, turn);
-        corner.X += shift;
+        corner += shift;
         parts.Add(new(mesh, corner, turn, scale));
     }
 

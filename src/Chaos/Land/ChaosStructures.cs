@@ -437,6 +437,20 @@ internal sealed class ChaosStructures
         Add(new(-4.875f, 0, -4.875f), new(-3.125f, 1.0f, -3.125f), ChaosStructureSlot.StoneMasonry);
     }
 
+    internal static IEnumerable<ChaosStructureBox> LoadingDoor(Vector3 origin, int turns)
+    {
+        ChaosStructureBox Part(Vector3 min, Vector3 max, uint slot)
+        {
+            var box = TransformBox(min, max, origin, turns);
+            return new(box.Min, box.Max, slot);
+        }
+
+        yield return Part(new(6, 0, -3), new(6.25f, 2.375f, -1.25f), ChaosStructureSlot.DoorOak);
+        foreach (float height in new[] { .25f, 1.875f })
+            yield return Part(new(5.875f, height, -3), new(6, height + .125f, -1.25f), ChaosStructureSlot.TimberBeam);
+        yield return Part(new(5.875f, 1.125f, -1.5f), new(6, 1.25f, -1.375f), ChaosStructureSlot.IronTrim);
+    }
+
     private static void AppendNorthbank(List<ChaosStructureBox> into, Vector3 origin, int q)
     {
         const float wall = 0.375f;
@@ -456,7 +470,10 @@ internal sealed class ChaosStructures
         Add(new(3, 0, 14), new(16, 2.875f, 14.5f), ChaosStructureSlot.StoneMasonry);
         Add(new(-3, 2.75f, 14), new(3, 3.25f, 14.5f), ChaosStructureSlot.TimberBeam);
 
-        // Guild depot warehouse on the east side (open doorway facing west at z in [-3, 1]).
+        // The north leaf of the loading door is shut. Keep the other side
+        // of the four-metre opening clear for passage.
+        into.AddRange(LoadingDoor(origin, q));
+        // Guild depot warehouse on the east side.
         Add(new(6, 0, -8), new(6 + wall, 3.25f, -3), ChaosStructureSlot.TimberBeam);
         Add(new(6, 0, 1), new(6 + wall, 3.25f, 6), ChaosStructureSlot.TimberBeam);
         Add(new(6, 2.375f, -3), new(6 + wall, 3.25f, 1), ChaosStructureSlot.TimberBeam);

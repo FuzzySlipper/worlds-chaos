@@ -95,6 +95,11 @@ internal sealed partial class ChaosCottage
         if (plan.Household.Mosaic) TileStudy(c);
         if (plan.Household.CanalTrade) FitCanalRoom(c);
         if (plan.Household.HeightsTrade) FitHeightsRoom(c);
+        if (plan.Household.CaravanTrade)
+        {
+            HangingRug(seat,plan.DeskX,29,33,12,15,Indigo);
+            CaravanGoods(c,desk,Madder);
+        }
 
         void WallRun(int left, int right, int z, int inward)
         {

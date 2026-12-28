@@ -66,7 +66,14 @@ public sealed class CottageRulesTests
                 Assert.NotEqual(0, model.At(proof.ZeroX + 54 + plan.East, 157, proof.ZeroZ - 32));
             }
             var room = ChaosCottage.LayOutRoom(plan);
-            Assert.Contains(room.Pieces, p => p.Corner.Y == 17.5f && p.Corner.X == plan.DeskX - 3f);
+            // Check that the table setting travels with the extra bays.
+            // The round hall carries a glazed pot in place of the candle.
+            if (plan.Caravan)
+                Assert.Contains(room.Pieces, p => p.Corner.Y == 14 && p.Cells.Contains(ChaosRoomSlot.Glaze)
+                    && p.Corner.X + p.Side / 8f == plan.DeskX - 4
+                    && p.Corner.Z + p.Side / 8f == plan.DeskZ + 17);
+            else
+                Assert.Contains(room.Pieces, p => p.Corner.Y == 17.5f && p.Corner.X == plan.DeskX - 3f);
             Assert.Equal(room.Positions.Length, room.Uv.Length);
         }
         Assert.True(footprints.Count >= 5);

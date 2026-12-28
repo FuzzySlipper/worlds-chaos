@@ -303,7 +303,7 @@ internal sealed class CottageParty : IDisposable
     private void FramePortrait(PhysicalInputState keys, PlayerBody player, Vector3 eyes, bool aiming)
     {
         if (keys.Pressed(KeyboardControl.KeyI) || keys.Pressed(KeyboardControl.KeyR) || keys.Pressed(KeyboardControl.KeyX)
-            || keys.Pressed(KeyboardControl.KeyZ) || aiming || player.Moving || keys.Pressed(KeyboardControl.KeyF))
+            || keys.Pressed(KeyboardControl.KeyZ) || aiming || player.Moving)
             portrait = -1;
         if (!Busy && keys.Pressed(KeyboardControl.Digit0))
         {

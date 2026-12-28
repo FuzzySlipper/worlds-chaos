@@ -1,8 +1,8 @@
 # The cottage party
 
-Run `rusty dev` and press **9**. The three people stand on the
+Run `rusty dev --live-debug` and choose **~ → Studies → Cottage party**. The three people stand on the
 path at the wilderness cottage. The dev console command is `chaos.goto party`.
-The same path without the party is **8**. No Studio process is needed to play.
+Choose **Return to the path** to leave the study. No Studio process is needed to play.
 See [Art direction](art-direction.md) for visual references and drawing,
 material and motion choices. For gameplay wiring, see
 [Integrating procedural first-person animation with combat](first-person-combat.md).
@@ -12,27 +12,18 @@ material and motion choices. For gameplay wiring, see
 | Mouse, WASD | Move around the figures. Walk up to see the paint on the coat and cuffs. |
 | 0 | Frame Bruce, Jelena, Zuri, then the group. Walking also exits the portrait lens. |
 | E | Reach with a free hand, greet a person or operate the latch with the carbine. Press again to leave the latch. |
-| L | Go straight to the porch and reset the latch. |
-| Shift+L | Raise both fists by the well. |
-| Shift+8 | Use or throw with either hand. |
-| Shift+9 | Equip the casting gloves by the well. |
-| Hold G | Guard with a weapon or both fists. Outside the study G cycles grass. |
-| Y | Equip the carbine by the well and clear the study's powder smoke. |
-| Shift+K / Shift+Y | Equip the flintlock pistol or rifle by the well. |
+| Hold G | Guard with a weapon or both fists. |
 | O | Switch the free hand, change casting hands or toggle a rifle bayonet. |
 | Middle click or Enter | Throw, long cast, hook, sabre or bayonet thrust, buttstock bash or pistol whip. |
 | Left click or U | Reach, quick cast, jab or cross, fire the drawn gun, cut with the sabre or swing the pickaxe. Hold to repeat pickaxe swings. |
-| K | Reload or interrupt the selected firearm. With another type of item, equip the revolver by the well. |
+| K | Reload or interrupt the selected firearm. |
 | J / N | Pause or resume the hand and weapon animation. Advance the paused action by 1/30 second. |
 | X / Z | Cycle through the carbine, revolver, pickaxe, flintlock pistol, flintlock rifle, casting gloves, free hand, fists and sabre. |
 | I | Turn the item to inspect it. Cycle while inspecting to compare details. |
 | Hold right mouse or Q | Aim a throw, channel a spell, sight a gun, brace the pick, or guard with the sabre or both fists. |
 | R | Stow or draw the selected item. |
-| V | Cycle fine weather, mist, rain and storm. |
-| T | Compare cube and hybrid sprite trees. |
-| P | Toggle the final pixel sampling and grade. The paint stays on the models. |
 | H | Hide or restore the control hints. |
-| 1–8 | Leave the study for another destination. |
+| ~ → World | Compare grass, trees, weather and the post-process grade. |
 
 This is a visual study. The figures have collision, an idle pose, blinking and
 a greeting. They have no jobs or combat behaviour. The sleeves and skirt use
@@ -41,7 +32,7 @@ shoulder before using them.
 
 ## Try use and throw
 
-Press **Shift+8** or run `chaos.goto hands`. The hand starts below the
+Choose **~ → Studies → Use and throw** or run `chaos.goto hands`. The hand starts below the
 frame. Tap **O** between actions to switch sides.
 
 - **E**, left click or **U** reaches towards the centre of the view. The
@@ -68,7 +59,7 @@ effects. The porch latch keeps its own handle-specific motion.
 
 ## Try spellcasting
 
-Press **Shift+9** or run `chaos.goto spell`. Start with both hands, then
+Choose **~ → Studies → Casting** or run `chaos.goto spell`. Start with both hands, then
 tap **O** between casts to try left, right and both again. Repeat the same
 gesture to compare the silhouettes. **J** pauses and **N** steps the hands
 and light together. For a paused channel, hold **Q** as you step, then
@@ -98,7 +89,7 @@ The spark is visual only. Spell costs, targeting and hits belong to combat.
 
 ## Try the punches and guards
 
-Press **Shift+L** or run `chaos.goto fists`. Left-click for a left jab,
+Choose **~ → Studies → Fists** or run `chaos.goto fists`. Left-click for a left jab,
 then again for a right cross. Middle-click for a heavier right hook.
 Press after contact to queue one follow-up. A hook preserves the next
 straight punch. Hold right mouse or **Q** through the exchange to have
@@ -128,7 +119,7 @@ firing range are separate.
 
 ## Try the carbine
 
-Press **Y** or run `chaos.goto carbine` to face the meadow.
+Choose **~ → Studies → Carbine** or run `chaos.goto carbine` to face the meadow.
 Left-click or press **U** to fire. Hold **Q** for a braced shot through the
 sights. Press **I** to see the mechanism in profile. To examine the strike,
 pause with **J**, press **U** and tap **N** three times. The smoke, sparks
@@ -145,7 +136,7 @@ After recoil, press **K** to [reload](../src/Chaos/Field/CarbineReload.cs).
 The stock drops below the frame as the left hand reaches for a paper
 cartridge. The hand changes grip twice on the rod, returns it under the
 barrel and brings a fresh copper cap to the lock. The reload takes
-6.98 seconds. Press **Y** to reset at any point. This is a visual sequence
+6.98 seconds. Choose **Carbine** again to reset. This is a visual sequence
 with no projectile, damage or ammunition count.
 
 The flash and sparks use the Engine's Skirmish effects tuned for a close
@@ -156,7 +147,7 @@ through walls. Resetting the study or leaving it clears the plume.
 
 ## Try the flintlocks
 
-Use **Shift+K** for the pistol or **Shift+Y** for the rifle. The console
+Choose **Flintlock pistol** or **Flintlock rifle** under **~ → Studies**. The console
 commands are `chaos.goto flint-pistol` and `chaos.goto flint-rifle`.
 Press **I** to turn the lock into profile. Left-click or press **U** to
 fire. Hold **Q** or the right mouse button to fire through the sights.
@@ -181,13 +172,12 @@ then leaves the pistol or returns to the rifle stock.
 | Flintlock rifle | 10.58 s |
 
 Press **K** after recoil to reload either flintlock. Selecting the same
-shortcut again resets the pose and clears the smoke. For persistent
+study again resets the pose and clears the smoke. For persistent
 reloads use [country play](first-person-combat.md#resuming-a-reload).
 
 ## Try the bayonet
 
-Press **Y** for the carbine or **Shift+Y** for the flintlock rifle,
-then **O**. The left hand lets go of the stock and draws
+Choose **Carbine** or **Flintlock rifle** under **~ → Studies**, then press **O**. The left hand lets go of the stock and draws
 the bayonet from below the frame. The right hand rolls the rifle to
 bring the side bar within reach. The ring slips over the muzzle and the
 catch seats on the bar. Press **I** to see the curved blade in profile.
@@ -208,7 +198,7 @@ The stock drops on the return. Fix the blade with **O**, then use the
 same control to draw back and drive the point toward the centre of the
 view. Try either from the sights or inspection view.
 
-Equip the revolver with **K** or the flintlock pistol with **Shift+K**.
+Choose **Revolver** or **Flintlock pistol** under **~ → Studies**.
 The same input delivers a [pistol whip](../src/Chaos/Field/PistolWhip.cs).
 The grip rises on the right, strikes through the centre and returns low.
 The flintlock takes longer to lift and recover. The finger stays clear of
@@ -232,8 +222,7 @@ animations only, with no hit detection or damage.
 
 ## Try the sabre
 
-Run `chaos.goto sword`, or press **Y** and then **Z** once the carbine is
-drawn. Left-click or press **U** to cut. The first cut travels from right
+Choose **~ → Studies → Sabre** or run `chaos.goto sword`. Left-click or press **U** to cut. The first cut travels from right
 to left. The next turns the edge over for a backhand. Middle-click or
 press **Enter** to thrust. A thrust leaves the next cut direction unchanged.
 Hold **Q** or the right mouse button to start and finish in guard.
@@ -251,8 +240,7 @@ pause and step through the three animations. These strokes do no damage.
 
 ## Try the pickaxe
 
-Run `chaos.goto pickaxe`, or press **K** and then **X** once the revolver
-is drawn. Left-click or press **U** for one blow. The left hand takes the
+Choose **~ → Studies → Pickaxe** or run `chaos.goto pickaxe`. Left-click or press **U** for one blow. The left hand takes the
 lower grip as the right lifts the head. The right hand slides down the
 haft during the downswing and climbs back up as the pick comes free.
 
@@ -269,11 +257,10 @@ and the swing does not change the terrain.
 
 ## Try the revolver
 
-Use `chaos.goto reload` or cycle to the revolver. With a non-firearm
-selected, **K** also opens this study. Left-click or
+Choose **~ → Studies → Revolver** or run `chaos.goto reload`. Left-click or
 press **U** for one shot. Hold **Q** or the right mouse button to aim.
 Press **I** to watch the hammer and the brass diamond on the cylinder.
-Press **K** again to reload where you stand, including after drawing the
+Press **K** to reload where you stand, including after drawing the
 revolver with **X** or **Z**. **R** stows or draws the weapon.
 
 [RevolverShot](../src/Chaos/Field/RevolverShot.cs) drives the index finger,
@@ -315,10 +302,10 @@ on the ground.
 
 ## Try the latch
 
-Press **L** or run `chaos.goto latch`. This puts the carbine
+Choose **~ → Studies → Door latch** or run `chaos.goto latch`. This puts the carbine
 in your hands on the porch. Press **E** and keep looking at the latch. When
 the door swings clear, **W** takes you inside. The door waits for you to come
-back out before closing. Press **L** at any time to reset the test.
+back out before closing. Choose **Door latch** again to reset the test.
 
 Try a short sidestep first, or crouch and look up at the handle. Press **E**
 a second time while reaching. Before the latch trips, the hand lets go and
@@ -327,7 +314,7 @@ walking out of reach, aiming or changing equipment also interrupts the reach.
 
 **J** pauses and resumes the latch action. While paused, **N** advances the
 action by 1/30 second. You can still look and move. To see how the fingers
-leave the stock, press **L**, **J**, **E**, then tap **N**.
+leave the stock, choose **Door latch**, press **J**, **E**, then tap **N**.
 
 [SupportHand](../src/Chaos/Field/SupportHand.cs) drives the carbine glove
 directly. The closed grasp is the model's rest pose. Each finger opens in

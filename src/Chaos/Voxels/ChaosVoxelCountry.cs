@@ -230,13 +230,13 @@ internal sealed class ChaosVoxelCountry : IDisposable
     internal void PreviewCottage(Buildings.CottagePlan plan, CottageComparison? comparison = null)
     {
         bool hadStreet = cottage.HasStreetClearing;
-        bool hadFort = cottage.IsFort;
+        bool hadWideClearing = cottage.HasWideClearing;
         engine.Graphics.PublishSnapshot([]);
         cottage.Dispose();
         cottage = new ChaosCottage(engine, land, originX, originZ, plan, comparison);
         // The comparison uses the same clearing centre even when the
         // active house moves. Resample the planted plots in both directions.
-        if (hadFort != cottage.IsFort) trees?.RefreshFort(cottage.ClearingX, cottage.ClearingZ);
+        if (hadWideClearing != cottage.HasWideClearing) trees?.RefreshWideClearing(cottage.ClearingX, cottage.ClearingZ);
         else if (hadStreet != cottage.HasStreetClearing) trees?.RefreshStreet(cottage.ClearingX, cottage.ClearingZ);
         cottage.ShowClosedDoor(originX, originZ);
         RefreshGrassExclusions(originX, originZ);

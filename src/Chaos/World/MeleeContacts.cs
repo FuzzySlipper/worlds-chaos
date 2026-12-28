@@ -61,7 +61,9 @@ internal sealed class MeleeContacts(ChaosWorld world)
         // of this surface. It creates no projectile and applies no damage.
         Shot line = new(world.Player, swing with { Girth = 0 }, ChaosMap.Valley, eyes + origin, aim, 0);
         var first = world.Strikes.Meets(line, swing.Reach);
-        solid = first is not { } other || (other.Who is null && other.Thing is null) || other.After > distance;
+        // The melee query above already tested the actual rotated bodies.
+        solid = first is not { } other || other.After > distance ||
+            other.Who is null && (other.Thing is null || LooseCargo.IsCase(other.Thing.Value.Key));
     }
 
     // Once a surface stops the swing, its remaining contact window may

@@ -374,7 +374,58 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     {
         registrar.Register(this);
         registrar.Register(RangeDebug);
-        registrar.Register(new MenuDebugModule(() => [RangeDebug.BuildRangePage()]));
+        registrar.Register(new MenuDebugModule(() => [RangeDebug.BuildRangePage(), WorldPage(), StudiesPage()]));
+    }
+
+    internal DeveloperPage WorldPage() => new("world", "World", page =>
+    {
+        var land = country!;
+        page.Under("Travel");
+        page.Switch("Free flight", flying, "chaos.fly true", "chaos.fly false", "Space rises, C descends and Shift flies faster.");
+        foreach (var site in land.Land.Sites) page.Button(site.Name, PageLines.Command("chaos.goto", site.Id));
+        page.Button("Coast", "chaos.goto coast");
+        page.Button("Cottage path", "chaos.goto cottage");
+        page.Under("Atmosphere");
+        page.Choice("Weather", land.Weather, new[] { "Fine", "Mist", "Rain", "Storm" }
+            .Select(name => (name, PageLines.Command("chaos.weather", name))));
+        page.Switch("Maximum graphics", land.MaxGraphics, "chaos.graphics max", "chaos.graphics classic");
+        page.Switch("Post processing", land.PostEnabled, "chaos.post true", "chaos.post false");
+        page.Switch("Indirect light probes", land.ProbesEnabled, "chaos.probes true", "chaos.probes false");
+        page.Switch("Show weapon", !hideViewmodel, "chaos.gun true", "chaos.gun false");
+        page.Under("Vegetation");
+        page.Choice("Grass", land.GrassMode.ToString(), Enum.GetNames<ChaosGrassMode>()
+            .Select(name => (name, PageLines.Command("chaos.grass", name))));
+        page.Choice("Trees", land.TreeMode.ToString(), Enum.GetNames<ChaosTreeMode>()
+            .Select(name => (name, PageLines.Command("chaos.trees", name))));
+        page.Button("Painted grass and trees", "chaos.foliage true");
+        page.Button("Dagger grass and hybrid trees", "chaos.foliage false");
+    });
+
+    internal static DeveloperPage StudiesPage() => new("studies", "Studies", page =>
+    {
+        page.Says("Animation previews use separate equipment. Return to the path to resume country combat.");
+        page.Button("Return to the path", "chaos.goto cottage");
+        page.Button("Cottage party", "chaos.goto party");
+        page.Button("Door latch", "chaos.goto latch");
+        page.Under("Handling");
+        page.Button("Carbine", "chaos.goto carbine");
+        page.Button("Revolver", "chaos.goto reload");
+        page.Button("Flintlock pistol", "chaos.goto flint-pistol");
+        page.Button("Flintlock rifle", "chaos.goto flint-rifle");
+        page.Button("Sabre", "chaos.goto sword");
+        page.Button("Pickaxe", "chaos.goto pickaxe");
+        page.Button("Fists", "chaos.goto fists");
+        page.Button("Casting", "chaos.goto spell");
+        page.Button("Use and throw", "chaos.goto hands");
+    });
+
+    [DebugCommand("chaos.foliage", Description = "Compare the painted pair with Dagger grass and hybrid trees.")]
+    public string CompareFoliage(bool painted)
+    {
+        country!.SetGrassMode(painted ? ChaosGrassMode.Painted : ChaosGrassMode.DaggerFlora, flying ? flyEyes : player.Feet);
+        country.SetTreeMode(painted ? ChaosTreeMode.Painted : ChaosTreeMode.HybridSprites);
+        PublishUi();
+        return Inspect();
     }
 
     [DebugCommand("chaos.inspect", Description = "Read-only snapshot of place, convoy, position, rings, origin, and streaming.")]
@@ -499,7 +550,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         ChaosTreeMode? parsed = name.ToLowerInvariant() switch
         {
             "cubes" or "cube" or "voxels" => ChaosTreeMode.Cubes,
-            "hybrid" or "sprites" or "hybrid-sprites" => ChaosTreeMode.HybridSprites,
+            "hybrid" or "sprites" or "hybrid-sprites" or "hybridsprites" => ChaosTreeMode.HybridSprites,
             "painted" => ChaosTreeMode.Painted,
             _ => null,
         };
@@ -563,16 +614,18 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return Inspect();
     }
 
-    [DebugCommand("chaos.goto", Description = "Jumps to a named country site (redgate, northbank, millford, stonebridge, ashvale, highwatch, range, impacts, coast, cottage, party, latch, reload, carbine, sword, pickaxe, flint-pistol, flint-rifle, fists, spell, hands).")]
+    [DebugCommand("chaos.goto", Description = "Jumps to a named country site (redgate, northbank, millford, stonebridge, ashvale, highwatch, range, impacts, powder, penetration, coast, cottage, party, latch, reload, carbine, sword, pickaxe, flint-pistol, flint-rifle, fists, spell, hands).")]
     public string GoTo(string siteName)
     {
-        if (siteName.Equals("impacts", StringComparison.OrdinalIgnoreCase))
+        if (siteName.ToLowerInvariant() is "impacts" or "powder" or "penetration")
         {
+            bool melee = siteName.Equals("impacts", StringComparison.OrdinalIgnoreCase);
+            bool door = siteName.Equals("penetration", StringComparison.OrdinalIgnoreCase);
             var cargo = world!.Cargo;
-            Vector3 at = cargo.StandingPoint;
+            Vector3 target = door ? cargo.DepotTarget : cargo.Target;
+            Vector3 at = door ? cargo.DepotStand : melee ? cargo.StandingPoint : cargo.ShootingPoint;
             JumpToSite(world.Land.Northbank with { X = at.X, Z = at.Z });
-            world.ResetWharf();
-            Vector3 target = cargo.Target;
+            world.ResetWharf(melee, door);
             player.LookAt(country!.LocalFromWorld(target.X, target.Y, target.Z));
             hudDirty = true;
             return Inspect();
@@ -630,7 +683,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 return Inspect();
             }
         }
-        return $"Unknown site '{siteName}'. Sites: {string.Join(", ", country.Land.Sites.Select(s => s.Name))}, Range, Impacts, Coast, Cottage, Party, Latch, Reload, Carbine, Sword, Pickaxe, Flint-pistol, Flint-rifle, Fists, Spell, Hands.";
+        return $"Unknown site '{siteName}'. Sites: {string.Join(", ", country.Land.Sites.Select(s => s.Name))}, Range, Impacts, Powder, Penetration, Coast, Cottage, Party, Latch, Reload, Carbine, Sword, Pickaxe, Flint-pistol, Flint-rifle, Fists, Spell, Hands.";
     }
 
     [DebugCommand("chaos.pair", Description = "Place a veranda study beside the reference cottage in the clearing.")]
@@ -643,6 +696,25 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         country!.PreviewCottage(rules.Plan(id), CottageComparison.Pair(rules.Plan(rules.Reference)));
         GoTo("cottage");
         return $"comparison={rules.Reference}/{id} {InspectCottage()}";
+    }
+
+    [DebugCommand("chaos.camp", Description = "Walk in from the wagons to the meeting hall of the Long Caravan.")]
+    public string VisitCaravan()
+    {
+        var rules = CottageRules.Load(ChaosBuildingLibrary.Default.RootDirectory);
+        if (ChaosCottage.CaravanCourt(rules, out var hall) is not { } camp || hall == null)
+            return "Restore the four Long Caravan homes in Cottage rules to visit Wind Road.";
+        LeaveParty();
+        country!.PreviewCottage(hall, camp);
+        VisitStudy(FieldStudy.Latch);
+        // Keep the party portrait group down the road, behind this walk.
+        var site = country.CottageSite with { X=country.Cottage.WorldX-.125, Z=country.Cottage.WorldZ-32 };
+        player.Place(country.SpawnFeetAt(site),180,onFloor:true);
+        player.LookBy(0, 5);
+        flyEyes = player.Eyes;
+        player.Publish(0);
+        PublishUi();
+        return $"camp=wind_road entrance={hall.Id} {InspectCottage()}";
     }
 
     [DebugCommand("chaos.fort", Description = "Enter the Painted Heights at the foot of the gate stairs. Optional town seed.")]
@@ -999,13 +1071,15 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             OnBeforeTimePass = reason => saves.Before(reason),
             OnPlayerAttackBegan = deed =>
             {
-                if (world is not null) countryArms?.TriggerAttack(deed, world.Armory);
+                if (world is not null) countryArms?.TriggerAttack(deed, world.Armory, world.Powder.SmokeScale);
                 hudDirty = true;
             },
         };
+        world.Powder.OnHit = hit => countryArms?.Ball?.Impact(hit);
+        world.Powder.OnFlight = (point, way, gone) => countryArms?.Ball?.Fly(point, way, gone);
         world.Melee.OnContact = hit =>
         {
-            if (hit.Removed > 0) saves.Autosave.Ask(ChaosSaves.Crater);
+            if (hit.Removed > 0) saves.Autosave.Ask(ChaosSaves.Impact);
             countryArms?.Response.Contact(hit.Impulse, player.Forward, hit.Loose);
         };
         world.SetOriginMovedListener(null);
@@ -1136,100 +1210,6 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
     private void UpdateWorld(FpsInputFrame frame, PhysicalInputState keys, ProductUpdateFacts facts)
     {
-        if (keys.Pressed(KeyboardControl.KeyF)) { SetFlying(!flying); hudDirty = true; }
-        if (keys.Pressed(KeyboardControl.KeyB))
-        {
-            if (keys.Held(KeyboardControl.ShiftLeft) || keys.Held(KeyboardControl.ShiftRight)) GoTo("impacts");
-            else BlastAhead();
-            hudDirty = true;
-        }
-        if (party is null && keys.Pressed(KeyboardControl.KeyG))
-        {
-            ChaosGrassMode next = country!.GrassMode switch
-            {
-                ChaosGrassMode.None => ChaosGrassMode.Voxels,
-                ChaosGrassMode.Voxels => ChaosGrassMode.CubeFlora,
-                ChaosGrassMode.CubeFlora => ChaosGrassMode.DaggerFlora,
-                ChaosGrassMode.DaggerFlora => ChaosGrassMode.Painted,
-                _ => ChaosGrassMode.None,
-            };
-            country.SetGrassMode(next, flying ? flyEyes : player.Feet);
-            notice = $"Grass mode: {next}";
-            hudDirty = true;
-        }
-        if (keys.Pressed(KeyboardControl.KeyV))
-        {
-            RustyWorlds.Weather.WeatherKind next = country!.Weather switch
-            {
-                "Fine" => ChaosWeather.Mist,
-                "Mist" => ChaosWeather.Rain,
-                "Rain" => ChaosWeather.Storm,
-                _ => ChaosWeather.Fine,
-            };
-            country.SetWeather(next, flying ? flyEyes : player.Feet);
-            notice = $"Weather: {next.Name}";
-            hudDirty = true;
-        }
-        if (keys.Pressed(KeyboardControl.KeyP))
-        {
-            bool next = !country!.PostEnabled;
-            country.SetPostEnabled(next);
-            notice = $"Post-process grade: {(next ? "ON" : "OFF")}";
-            hudDirty = true;
-        }
-        if (keys.Pressed(KeyboardControl.KeyM))
-        {
-            bool next = !country!.MaxGraphics;
-            country.SetMaxGraphics(next, flying ? flyEyes : player.Feet);
-            notice = next ? "Graphics: MAX (11/11)" : "Graphics: Classic crisp";
-            hudDirty = true;
-        }
-
-        IReadOnlyList<ChaosSite> sites = country!.Land.Sites;
-        if (keys.Pressed(KeyboardControl.Digit1) && sites.Count > 0) { JumpToSite(sites[0]); hudDirty = true; }
-        if (keys.Pressed(KeyboardControl.Digit2) && sites.Count > 1) { JumpToSite(sites[1]); hudDirty = true; }
-        if (keys.Pressed(KeyboardControl.Digit3) && sites.Count > 2) { JumpToSite(sites[2]); hudDirty = true; }
-        if (keys.Pressed(KeyboardControl.Digit4) && sites.Count > 3) { JumpToSite(sites[3]); hudDirty = true; }
-        if (keys.Pressed(KeyboardControl.Digit5) && sites.Count > 4) { JumpToSite(sites[4]); hudDirty = true; }
-        if (keys.Pressed(KeyboardControl.Digit6) && sites.Count > 5) { JumpToSite(sites[5]); hudDirty = true; }
-        if (keys.Pressed(KeyboardControl.Digit7)) { JumpToSite(country.CoastSite, country.CoastYawDegrees); hudDirty = true; }
-        bool shift = keys.Held(KeyboardControl.ShiftLeft) || keys.Held(KeyboardControl.ShiftRight);
-        if (keys.Pressed(KeyboardControl.Digit8))
-        {
-            if (shift) VisitStudy(FieldStudy.Hands);
-            else JumpToSite(country.CottageSite, country.CottageYawDegrees);
-            hudDirty = true;
-        }
-        if (keys.Pressed(KeyboardControl.Digit9))
-        {
-            if (shift) VisitStudy(FieldStudy.Spell);
-            else VisitParty();
-            hudDirty = true;
-        }
-        if (keys.Pressed(KeyboardControl.KeyL)) VisitStudy(shift ? FieldStudy.Fists : FieldStudy.Latch);
-        if (keys.Pressed(KeyboardControl.KeyY)) VisitStudy(shift ? FieldStudy.FlintRifle : FieldStudy.Carbine);
-        if (keys.Pressed(KeyboardControl.KeyK) && (shift || party?.SelectedFirearm != true))
-            VisitStudy(shift ? FieldStudy.FlintPistol : FieldStudy.Reload);
-        if (keys.Pressed(KeyboardControl.KeyT))
-        {
-            if (shift)
-            {
-                bool paint = country!.TreeMode != ChaosTreeMode.Painted || country.GrassMode != ChaosGrassMode.Painted;
-                country.SetGrassMode(paint ? ChaosGrassMode.Painted : ChaosGrassMode.DaggerFlora, flying ? flyEyes : player.Feet);
-                country.SetTreeMode(paint ? ChaosTreeMode.Painted : ChaosTreeMode.HybridSprites);
-            }
-            else
-            {
-                country!.SetTreeMode(country.TreeMode switch
-                {
-                    ChaosTreeMode.Cubes => ChaosTreeMode.HybridSprites,
-                    ChaosTreeMode.HybridSprites => ChaosTreeMode.Painted,
-                    _ => ChaosTreeMode.Cubes,
-                });
-            }
-            notice = $"Trees: {country.TreeMode} · grass: {country.GrassMode}";
-            hudDirty = true;
-        }
         if (party is not null && (keys.Pressed(KeyboardControl.KeyH) || keys.Pressed(KeyboardControl.KeyX) || keys.Pressed(KeyboardControl.KeyZ)))
             hudDirty = true;
 
@@ -1249,7 +1229,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
         Vector3 viewer = flying ? flyEyes : player.Feet;
         if (world.IsOnValley && !world.Crossings.HoldsWorld)
-            country.Step(viewer, ShiftLocalViewer, (float)(facts.AdmittedStepCount * facts.FixedDeltaSeconds), underRoof: world.IsUnderRoof);
+            country!.Step(viewer, ShiftLocalViewer, (float)(facts.AdmittedStepCount * facts.FixedDeltaSeconds), underRoof: world.IsUnderRoof);
 
         double sampleTime = (facts.SimulationStep + facts.AdmittedStepCount) * facts.FixedDeltaSeconds;
         if (party is not null)
@@ -1262,8 +1242,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             ReadOnlySpan<AppearanceFact> armFacts = !hideViewmodel && countryArms is not null
                 ? countryArms.BuildFacts(world.Armory, keys, player, flying ? flyEyes : player.Eyes, sampleTime, (float)facts.HostElapsedSeconds, flying, world.PlayerGuardHeight)
                 : [];
-            if (world.IsOnValley) armFacts = country.Cottage.WithShift(armFacts, sampleTime, country.OriginX, country.OriginZ);
-            world.Publish(world.IsOnValley ? country.Cottage.ClosedDoorFact(country.OriginX, country.OriginZ) : null, armFacts);
+            countryArms?.Ball?.Present();
+            if (world.IsOnValley) armFacts = country!.Cottage.WithShift(armFacts, sampleTime, country.OriginX, country.OriginZ);
+            world.Publish(world.IsOnValley ? country!.Cottage.ClosedDoorFact(country.OriginX, country.OriginZ) : null, armFacts);
         }
         if (flying)
             player.PublishAt(flyEyes, sampleTime);
@@ -1411,16 +1392,16 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 : (party.Selected == FieldItem.Pistol || party.Reload.Active)
                 ? $"Revolver   {party.Reload.Drum.Rounds} / 6   ·   LMB / U fire   ·   RMB / Q aim   ·   G guard   ·   MMB / Enter whip   ·   K reload / cancel   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips"
                 : party.Selected is FieldItem.FlintPistol or FieldItem.FlintRifle
-                ? $"Flintlock {(party.Selected == FieldItem.FlintPistol ? "pistol" : "rifle")}   ·   LMB / U fire   ·   RMB / Q aim   ·   G guard   ·   {(party.Selected == FieldItem.FlintPistol ? "MMB / Enter whip" : blade)}   ·   K reload / cancel   ·   Shift+K pistol   ·   Shift+Y rifle   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips"
+                ? $"Flintlock {(party.Selected == FieldItem.FlintPistol ? "pistol" : "rifle")}   ·   LMB / U fire   ·   RMB / Q aim   ·   G guard   ·   {(party.Selected == FieldItem.FlintPistol ? "MMB / Enter whip" : blade)}   ·   K reload / cancel   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips"
                 : party.Selected == FieldItem.Pickaxe
                 ? $"Pickaxe   ·   LMB / U swing or hold to repeat   ·   RMB / Q brace   ·   G guard   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips"
                 : party.Selected == FieldItem.Sword
                 ? $"Sabre   ·   LMB / U cut   ·   MMB / Enter thrust   ·   RMB / Q / G guard   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips"
                 : porch
-                ? $"{party.Selected}   ·   {(party.CarryingCarbine ? $"E latch / cancel   ·   {blade}   ·   L reset" : "L equip carbine and reset")}   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   H tips   ·   9 path"
+                ? $"{party.Selected}   ·   {(party.CarryingCarbine ? $"E latch / cancel   ·   {blade}" : "~ Studies for carbine")}   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   H tips   ·   ~ Studies"
                 : party.Selected == FieldItem.Carbine
-                ? $"Carbine   ·   LMB / U fire   ·   RMB / Q aim   ·   G guard   ·   {blade}   ·   K reload / cancel   ·   Y reset   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   Shift+L fists   ·   L porch   ·   H tips"
-                : $"{party.Selected}   ·   Z / X cycle   ·   I inspect   ·   RMB ready   ·   R stow   ·   0 portraits   ·   E greet   ·   K revolver   ·   L porch   ·   V weather   ·   H tips   ·   8 leave";
+                ? $"Carbine   ·   LMB / U fire   ·   RMB / Q aim   ·   G guard   ·   {blade}   ·   K reload / cancel   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips"
+                : $"{party.Selected}   ·   Z / X cycle   ·   I inspect   ·   RMB ready   ·   R stow   ·   0 portraits   ·   E greet   ·   H tips   ·   ~ Studies";
             if (lastHud.Header == "party" && lastHud.Notice == help && lastHud.Saving == saves.Sign) return;
             lastHud = ("party", "", "", help, "", saves.Sign);
             page.Publish(values, values.Object(("worlds", SampleNotice.Write(values)), ("mode", values.String("party")),
@@ -1468,6 +1449,6 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             ("notice", values.String(activeNotice)),
             ("prompt", values.String(prompt)),
             ("saving", values.String(saves.Sign)),
-            ("controls", values.String("LMB strike/shoot · RMB aim · MMB second blow · Z/X weapon · R reload · O bayonet · WASD move · E use · C crouch · F fly · F5/F9 save/load · ` menu"))));
+            ("controls", values.String("LMB strike/shoot · RMB aim · MMB second blow · Z/X weapon · R reload · O bayonet · WASD move · E use · C crouch · F5/F9 save/load · ~ menu"))));
     }
 }
