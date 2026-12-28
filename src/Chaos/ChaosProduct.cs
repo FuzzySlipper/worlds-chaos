@@ -508,8 +508,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     }
 
     [DebugCommand("chaos.rock", Description = "Trial (rusty-worlds #13021): bare rock as today, in slabs, or in slabs with broken places made of cubes, pieces, relief, both (cubes and pieces) or cubesrelief.")]
-    public string SetRock(string way)
+    public string SetRock(string way, bool gullies = true)
     {
+        ChaosRock.HasWays = gullies;
         if (way == "state") return $"rock={ChaosRock.Next} {country!.DescribeRock()}";
         if (!Enum.TryParse(way, true, out ChaosRockWay next)) return $"Ways: {string.Join(", ", Enum.GetNames<ChaosRockWay>())}.";
         ChaosRock.Next = next;

@@ -41,6 +41,10 @@ internal sealed class ChaosRock(ChaosRockWay way, ulong seed, WalkedGround walke
     internal double Reach => way == ChaosRockWay.Today ? 0 : 8;
 
     private static readonly SlabSettings Settings = new();
+    private static readonly WaySettings Ways = new();
+
+    /// <summary>Whether gullies lead through the rock. Off only to compare.</summary>
+    internal static bool HasWays { get; set; } = true;
 
     private readonly ulong slabSeed = seed ^ 0x5AB5_0F40_C713_021DUL;
 
@@ -94,7 +98,9 @@ internal sealed class ChaosRock(ChaosRockWay way, ulong seed, WalkedGround walke
         bool bare = IsBare(spot.Land, slope);
         if (!bare && !known.Bare) return false;
 
-        double top = (known.Top - (fine ? RockSlabs.Missing(known.Slab, cx, cz, Settings) : 0)) * Cube;
+        double cubes = known.Top - (fine ? RockSlabs.Missing(known.Slab, cx, cz, Settings) : 0);
+        if (HasWays) cubes = RockWays.Top(slabSeed, (int)Math.Floor(x / Cube), (int)Math.Floor(z / Cube), cubes, spot.Height / Cube, Ways);
+        double top = cubes * Cube;
         top = Math.Max(top, waterY + .5);
         if (!bare && top <= spot.Height + Cube * .5)
         {

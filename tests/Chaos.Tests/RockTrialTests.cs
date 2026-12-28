@@ -222,7 +222,8 @@ public sealed class RockTrialTests(ITestOutputHelper output)
     [Fact]
     public void How_much_of_the_land_can_be_walked()
     {
-        const int wide = 8, around = 12, rocky = 6;
+        const int wide = 8, rocky = 6;
+        int around = Environment.GetEnvironmentVariable("ROCK_ONLY") is null ? 12 : 0;
         float step = 0;
         using (EngineTestHost host = EngineTestHost.Create())
             step = host.Call(engine => engine.Spatial.DefaultCharacterControllerConfig().Surface.MaximumStepHeight);
