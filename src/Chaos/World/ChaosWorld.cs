@@ -1402,7 +1402,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             bool ready = world.ground.PrepareCubeArrival(valleyFeet, fillNow: false, carryRadius: carryRadius);
             if (!ready && remaining == 0 && System.Diagnostics.Stopwatch.GetElapsedTime(startedAt).TotalSeconds >= ArrivalTimeoutSeconds)
             {
-                world.Warn($"Crossing to {to.Place} waited over {ArrivalTimeoutSeconds:0} s for cube colliders; forcing immediate MakeNow.");
+                world.Warn($"Crossing to {to.Place} waited over {ArrivalTimeoutSeconds:0} s for cube colliders ({world.ground.CubeRingsDebugState()}); forcing immediate MakeNow.");
                 ready = world.ground.PrepareCubeArrival(valleyFeet, fillNow: true, carryRadius: carryRadius);
             }
             return ready && remaining == 0 ? Readiness.Ready : Readiness.NotYet;

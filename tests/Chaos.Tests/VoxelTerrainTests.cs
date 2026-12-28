@@ -1198,8 +1198,18 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
                     });
                     if (!settled) Thread.Sleep(2);
                 }
-                string diag = host.Call(_ => $"{country.NearRing.DebugSettledState()} | {country.MidRing.DebugSettledState()} | {country.FarRing.DebugSettledState()}");
-                Assert.True(settled, $"All three rings must settle cleanly: {diag}");
+                if (!settled)
+                {
+                    string diag1 = host.Call(_ => $"{country.NearRing.DebugSettledState()} | {country.MidRing.DebugSettledState()} | {country.FarRing.DebugSettledState()}");
+                    Thread.Sleep(500);
+                    string diag2 = host.Call(_ =>
+                    {
+                        game.Step(Still, 1f / 60f);
+                        country.Step(game.Player.Feet, playSeconds: 1f / 60f, underRoof: w.IsUnderRoof);
+                        return $"{country.NearRing.DebugSettledState()} | {country.MidRing.DebugSettledState()} | {country.FarRing.DebugSettledState()}";
+                    });
+                    Assert.True(settled, $"All three rings must settle cleanly:\n  t0: {diag1}\n  t+500ms: {diag2}");
+                }
             }
 
             void AssertNoCoarseProtrusionOrGap(string label)

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using Chaos.World;
 using Rusty.Engine.Input;
 using Rusty.Engine.Testing;
@@ -16,6 +17,19 @@ namespace Chaos.Tests;
 /// </summary>
 internal static class TestCrossings
 {
+    /// <summary>
+    /// Ensures the .NET ThreadPool always has worker headroom above xUnit's parallel synchronous test threads.
+    /// Otherwise, on 2–4 core runners, xUnit occupies all <c>MinThreads</c> slots with synchronous <c>EngineTestHost.Call</c>
+    /// polling loops and <c>FillNow</c> calls, starving <c>EngineWorker.Run</c> (<c>Task.Run</c>) voxel sampler work for 15+ s.
+    /// </summary>
+    [ModuleInitializer]
+    internal static void EnsureWorkerHeadroom()
+    {
+        ThreadPool.GetMinThreads(out int workers, out int io);
+        int want = Math.Max(16, Environment.ProcessorCount * 4 + 8);
+        if (workers < want)
+            ThreadPool.SetMinThreads(want, Math.Max(io, want));
+    }
     internal static readonly FpsInputFrame Still = new(Vector2.Zero, false, false, false, false, false, false, Vector2.Zero, Vector2.Zero);
 
     internal static int WaitForCrossing(EngineTestHost host, ChaosProduct game, double maxSeconds = 25.0, Action? onHeldTick = null)

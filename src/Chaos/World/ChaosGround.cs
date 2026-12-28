@@ -52,6 +52,11 @@ internal sealed class ChaosGround(ChaosValleyLayout layout, BoxWorld boxes, Grou
     /// <summary>Whether the live cube stretch around the player has all colliders installed (CollisionRevision caught up).</summary>
     internal bool CubeGroundReady => cubeStretch is { Ready: true };
 
+    /// <summary>Diagnostic snapshot of all three voxel rings (in-flight count, age, and progress).</summary>
+    internal string CubeRingsDebugState() => cubeCountry is null
+        ? "no-cube-country"
+        : $"{cubeCountry.NearRing.DebugSettledState()} | {cubeCountry.MidRing.DebugSettledState()} | {cubeCountry.FarRing.DebugSettledState()}";
+
     /// <summary>Active moving WalkGrid on live cube ground (exposed for tests/inspection).</summary>
     internal WalkGrid? CubeWalkGrid => cubeGrid;
 

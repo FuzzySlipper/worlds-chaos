@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using Chaos.Land;
 using Chaos.Saving;
 using Rusty.Engine;
@@ -53,6 +55,13 @@ internal sealed class ChaosVoxelRing : IDisposable
 
     private InnerHole? activeHole;
     private long evictedChunks;
+    private long lastProgressCommitted;
+    private long lastProgressEvicted;
+    private long lastProgressSamplerDone;
+    private long lastProgressTicks = Stopwatch.GetTimestamp();
+    private long inFlightStartedTicks;
+    private int lastInFlight;
+    private int progressChanges;
     private bool disposed;
 
     internal readonly record struct InnerHole(double X, double Z, double Radius);
@@ -91,10 +100,41 @@ internal sealed class ChaosVoxelRing : IDisposable
     internal int ResidentColumns => ResidentChunks;
     internal bool Settled => streamer.AllIsIn;
     internal int InFlight => streamer.InFlight;
+
+    private void RecordFlightProgress()
+    {
+        long now = Stopwatch.GetTimestamp();
+        int inFlight = streamer.InFlight;
+        long committed = streamer.Committed;
+        long samplerDone = sampler.CompletedCalls;
+
+        if (inFlight > 0 && lastInFlight == 0)
+            inFlightStartedTicks = now;
+        else if (inFlight == 0)
+            inFlightStartedTicks = 0;
+
+        if (committed != lastProgressCommitted || evictedChunks != lastProgressEvicted || samplerDone != lastProgressSamplerDone)
+        {
+            lastProgressCommitted = committed;
+            lastProgressEvicted = evictedChunks;
+            lastProgressSamplerDone = samplerDone;
+            lastProgressTicks = now;
+            progressChanges++;
+        }
+        lastInFlight = inFlight;
+    }
+
     internal string DebugSettledState()
     {
+        RecordFlightProgress();
         VoxelSceneReadout s = engine.Voxel.ReadScene(new VoxelSceneReadRequest(session));
-        return $"{spec.Name}:settled={streamer.AllIsIn},inFlight={streamer.InFlight},res={streamer.Resident},src={s.SourceRevision},mesh={s.MeshRevision},col={s.CollisionRevision}";
+        double noProgressMs = Stopwatch.GetElapsedTime(lastProgressTicks).TotalMilliseconds;
+        double flightAgeMs = inFlightStartedTicks > 0 ? Stopwatch.GetElapsedTime(inFlightStartedTicks).TotalMilliseconds : 0;
+        (int activeSamplers, double oldestSamplerMs, long extStarted, long extDone, long fillStarted, long fillDone) = sampler.ReadDiagnostics();
+        ThreadPool.GetAvailableThreads(out int availW, out _);
+        ThreadPool.GetMinThreads(out int minW, out _);
+        return FormattableString.Invariant(
+            $"{spec.Name}:settled={streamer.AllIsIn},inFlight={streamer.InFlight},flightAgeMs={flightAgeMs:F0},noProgressMs={noProgressMs:F0},progChanges={progressChanges},activeSamplers={activeSamplers},oldestSamplerMs={oldestSamplerMs:F0},ext={extStarted}/{extDone},fill={fillStarted}/{fillDone},res={streamer.Resident},comm={streamer.Committed},evict={evictedChunks},src={s.SourceRevision},mesh={s.MeshRevision},col={s.CollisionRevision},tp=(cnt={ThreadPool.ThreadCount},pend={ThreadPool.PendingWorkItemCount},avail={availW},min={minW})");
     }
     internal double SampleMilliseconds => streamer.SampleMilliseconds;
 
@@ -242,6 +282,7 @@ internal sealed class ChaosVoxelRing : IDisposable
         streamer.SetCentres([new VoxelStreamCentre(worldX, wy, worldZ, reachMetres)]);
         bool changed = streamer.Update();
         evictedChunks += streamer.Went.Count;
+        RecordFlightProgress();
         return changed;
     }
 
@@ -430,8 +471,25 @@ internal sealed class ChaosVoxelRing : IDisposable
         private volatile bool voxelGrassEnabled;
         private volatile HoleBox? innerHole;
         private int recipeVersion;
+        private long nextCallToken;
+        private long extStarted, extDone, fillStarted, fillDone;
+        private readonly ConcurrentDictionary<long, long> activeCalls = new();
 
         internal bool VoxelGrassEnabled => voxelGrassEnabled;
+        internal long CompletedCalls => Volatile.Read(ref extDone) + Volatile.Read(ref fillDone);
+
+        internal (int Active, double OldestMs, long ExtStarted, long ExtDone, long FillStarted, long FillDone) ReadDiagnostics()
+        {
+            long oldest = long.MaxValue;
+            int active = 0;
+            foreach (long ts in activeCalls.Values)
+            {
+                active++;
+                if (ts < oldest) oldest = ts;
+            }
+            double oldestMs = active > 0 ? Stopwatch.GetElapsedTime(oldest).TotalMilliseconds : 0;
+            return (active, oldestMs, Volatile.Read(ref extStarted), Volatile.Read(ref extDone), Volatile.Read(ref fillStarted), Volatile.Read(ref fillDone));
+        }
 
         internal void SetVoxelGrass(bool enabled)
         {
@@ -447,11 +505,22 @@ internal sealed class ChaosVoxelRing : IDisposable
 
         public VoxelColumnExtent Extent(long x, long z)
         {
-            HoleBox? hole = innerHole;
-            if (hole is not null && IsWhollyInside(x, z, hole.Value, chunkMetres))
-                return VoxelColumnExtent.Empty;
-            ColumnCache cache = GetOrPrepareColumn((int)x, (int)z);
-            return new VoxelColumnExtent(cache.LowChunkY, cache.HighChunkY);
+            long token = Interlocked.Increment(ref nextCallToken);
+            activeCalls[token] = Stopwatch.GetTimestamp();
+            Interlocked.Increment(ref extStarted);
+            try
+            {
+                HoleBox? hole = innerHole;
+                if (hole is not null && IsWhollyInside(x, z, hole.Value, chunkMetres))
+                    return VoxelColumnExtent.Empty;
+                ColumnCache cache = GetOrPrepareColumn((int)x, (int)z);
+                return new VoxelColumnExtent(cache.LowChunkY, cache.HighChunkY);
+            }
+            finally
+            {
+                activeCalls.TryRemove(token, out _);
+                Interlocked.Increment(ref extDone);
+            }
         }
 
         internal uint[] SampleRawChunk(long cx, long cy, long cz)
@@ -461,8 +530,21 @@ internal sealed class ChaosVoxelRing : IDisposable
             return mats;
         }
 
-        public void Fill(VoxelChunkSamples chunk) =>
-            FillRaw((int)chunk.Chunk.X, (int)chunk.Chunk.Y, (int)chunk.Chunk.Z, chunk.Materials);
+        public void Fill(VoxelChunkSamples chunk)
+        {
+            long token = Interlocked.Increment(ref nextCallToken);
+            activeCalls[token] = Stopwatch.GetTimestamp();
+            Interlocked.Increment(ref fillStarted);
+            try
+            {
+                FillRaw((int)chunk.Chunk.X, (int)chunk.Chunk.Y, (int)chunk.Chunk.Z, chunk.Materials);
+            }
+            finally
+            {
+                activeCalls.TryRemove(token, out _);
+                Interlocked.Increment(ref fillDone);
+            }
+        }
 
         private void FillRaw(int colX, int cy, int colZ, uint[] materials)
         {
