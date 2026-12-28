@@ -737,6 +737,9 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
         if (IsOnValley)
         {
+            // Broken rock and craters differ from the height the land gives, so the cubes come first, where they are loaded.
+            if (Walk.FloorUnder(next, .5f, 1) is float floor)
+                return next with { Y = floor };
             (long ox, long oz) = CurrentOrigin;
             double standY = Land.StandHeightAt(next.X + ox, next.Z + oz);
             next.Y = (float)Chaos.Land.ChaosVoxelPitch.Snap(standY, Chaos.Land.ChaosVoxelPitch.Medium);

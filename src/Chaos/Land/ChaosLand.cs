@@ -728,7 +728,8 @@ internal sealed class ChaosLand
     [ThreadStatic] private static WalkedSpot[]? restSpots;
     /// <summary>
     /// Fast chunk-grid sampler backed by <see cref="WalkedGround.Fill"/>: every cell matches <see cref="ColumnAt"/>
-    /// to the last digit so terrain chunks, colliders, grass, trees, and walkers never disagree.
+    /// to the last digit away from rock. In and beside rock the pieces of land differ from it: they take the rock's shape for a whole piece at
+    /// once and break its edges. Whatever has to stand on the cubes there asks for the cubes.
     /// <paramref name="columns"/> must have length <c>size * size</c> (indexed <c>z * size + x</c>).
     /// </summary>
     internal void SampleChunkColumns(double originX, double originZ, double step, int size, Span<ChaosColumn> columns, out double minHaloY)
@@ -765,7 +766,7 @@ internal sealed class ChaosLand
 
     /// <summary>
     /// Samples the full stratified terrain column at (x, z) from the single <see cref="WalkedGround"/>.
-    /// Thread-safe and identical to <see cref="SampleChunkColumns"/> to the last digit.
+    /// Thread-safe, and the same as <see cref="SampleChunkColumns"/> except in and beside rock, as told there.
     /// </summary>
     internal ChaosColumn ColumnAt(double x, double z)
     {

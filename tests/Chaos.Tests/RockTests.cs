@@ -183,6 +183,103 @@ public sealed class RockTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// The land is a few metres thick, with nothing below it. Charge after charge straight down, on soil and on rock, and across the edges
+    /// of pieces: something always stays under one's feet.
+    /// </summary>
+    [Fact]
+    public void Blasting_down_never_goes_through_the_floor_of_the_land()
+    {
+        using EngineTestHost host = Host();
+        host.Call(engine =>
+        {
+            using InMemorySaveStore store = new();
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false, saveStore: store);
+            ChaosLand land = game.Country.Land;
+            Random random = new(4);
+            List<(double X, double Z)> places = [.. FlatRock(3)];
+            while (places.Count < 9)
+            {
+                // Every other one beside a corner where four pieces meet.
+                double x = Math.Floor((random.NextDouble() - .5) * 1250) * 4 + (places.Count % 2 == 0 ? .06 : 2.06), z = Math.Floor((random.NextDouble() - .5) * 1250) * 4 + .06;
+                ChaosColumn column = land.ColumnAt(x, z);
+                if (column.IsDryLand && !column.IsOnRoad && !column.IsOnSitePad && column.Slope < .2) places.Add((x, z));
+            }
+            int dug = 0;
+            foreach ((double x, double z) in places)
+            {
+                game.SetView(x, z, 0, 0, 0);
+                double top = Top(x, z), first = top;
+                for (int shot = 0; shot < 9; shot++)
+                {
+                    game.Country.BlastCrater(game.Country.LocalFromWorld(x, top + 1.6, z), -Vector3.UnitY, 1.6f, 8);
+                    top = Top(x, z);
+                }
+                dug += (int)((first - top) / .125);
+                int open = 0;
+                for (int dz = -20; dz <= 20; dz += 2)
+                for (int dx = -20; dx <= 20; dx += 2)
+                    if (double.IsNaN(Top(x + dx * .125, z + dz * .125))) open++;
+                output.WriteLine($"{x:0} {z:0} {land.ColumnAt(x, z).TopMaterial}: {first - top:0.0} m deep, {open} columns open");
+                Assert.Equal(0, open);
+            }
+            Assert.True(dug > 60);
+
+            double Top(double x, double z)
+            {
+                SpatialHit hit = engine.Spatial.PickVoxel(new SpatialPickRequest(game.Country.CollisionSession, game.Country.LocalFromWorld(x, land.HeightAt(x, z) + 6, z), -Vector3.UnitY, 80));
+                return hit.Present ? hit.Point.Y : double.NaN;
+            }
+        });
+    }
+
+    /// <summary>Strokes with a pick and shots all over broken rock, which take a few cubes each: what they held up goes with them.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Strokes_and_shots_leave_no_rock_hanging_in_the_air(bool shoots)
+    {
+        using EngineTestHost host = Host();
+        host.Call(engine =>
+        {
+            using InMemorySaveStore store = new();
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false, saveStore: store);
+            ShotDamage shots = new(engine.Voxel);
+            Random random = new(2);
+            int hits = 0;
+            List<double> took = [];
+            foreach ((int px, int pz) in RockyPieces(game.Country.Land, 8))
+            {
+                double x = px * Metres + 2, z = pz * Metres + 2;
+                game.SetView(x, z, 0, 0, 0);
+                double top = game.Country.Land.HeightAt(x, z);
+                for (int i = 0; i < 150; i++)
+                {
+                    double yaw = random.NextDouble() * 2 * Math.PI;
+                    Vector3 way = Vector3.Normalize(new((float)Math.Cos(yaw), (float)(random.NextDouble() * .8 - .6), (float)Math.Sin(yaw)));
+                    Vector3 from = game.Country.LocalFromWorld(x + random.NextDouble() * 4 - 2, top + 1 + random.NextDouble() * 2, z + random.NextDouble() * 4 - 2);
+                    SpatialHit hit = engine.Spatial.PickVoxel(new SpatialPickRequest(game.Country.CollisionSession, from, way, 6));
+                    if (!hit.Present) continue;
+                    int taken;
+                    long since = System.Diagnostics.Stopwatch.GetTimestamp();
+                    if (shoots)
+                    {
+                        taken = shots.Drill(game.Country, hit, way, 5, 2).Removed;
+                        shots.Apply(game.Country);
+                    }
+                    else taken = game.Country.Cut(hit, way * 60, 3.5f, out _);
+                    if (taken == 0) continue;
+                    hits++;
+                    took.Add(System.Diagnostics.Stopwatch.GetElapsedTime(since).TotalMilliseconds);
+                }
+                Assert.Equal(0, Loose(game.Country.NearRing.CubesOf, (int)(x * 8), (int)(top * 8), (int)(z * 8), 44));
+            }
+            took.Sort();
+            output.WriteLine($"{hits} hits, half of them within {took[hits / 2]:0.00} ms, 99 of 100 within {took[hits * 99 / 100]:0.0} ms, the slowest {took[^1]:0.0} ms");
+            Assert.True(hits > 200);
+        });
+    }
+
+    /// <summary>
     /// A game saved before the rock had its shape: its craters were cut out of the plain ground. In the rock as it is now they leave cubes in
     /// the air until <see cref="ChaosRockCrater.SettleOld"/> has been there.
     /// </summary>

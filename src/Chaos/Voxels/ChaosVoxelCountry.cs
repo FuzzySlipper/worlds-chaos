@@ -443,6 +443,20 @@ internal sealed class ChaosVoxelCountry : IDisposable
         far.RebuildResidentInArea(minX, maxX, minZ, maxZ);
     }
 
+    /// <summary>
+    /// Takes a few cubes out of what is loaded, as a stroke or a shot does, and whatever ground no longer has a hold without them. Gives how
+    /// many went besides.
+    /// </summary>
+    internal int TakeOut(ReadOnlySpan<(int X, int Y, int Z, ushort Slot)> cubes)
+    {
+        ChaosRockCrater crater = near.NewCut();
+        foreach ((int x, int y, int z, _) in cubes) crater.Clear(x, y, z);
+        List<(int X, int Y, int Z)> hanging = crater.Hanging();
+        if (hanging.Count == 0) ApplyExternalEdits(cubes);
+        else ApplyExternalEdits([.. cubes, .. hanging.Select(cube => (cube.X, cube.Y, cube.Z, (ushort)0))]);
+        return hanging.Count;
+    }
+
     /// <summary>Removes external 12.5 cm cube edits (e.g. from <see cref="ChaosWorld.RestoreBridge"/>) across all loaded rings.</summary>
     internal void ClearExternalEdits(ReadOnlySpan<(int X, int Y, int Z)> coords)
     {
@@ -479,13 +493,9 @@ internal sealed class ChaosVoxelCountry : IDisposable
         if (power > 3 && normal.LengthSquared() > .5f && CanCut(-normal, power * .76f, out var behind))
             cut[count++] = behind;
 
-        ChaosRockCrater taken = near.NewCut();
-        foreach ((int cx, int cy, int cz, _) in cut[..count]) taken.Clear(cx, cy, cz);
-        List<(int X, int Y, int Z)> hanging = taken.Hanging();
-        if (hanging.Count == 0) ApplyExternalEdits(cut[..count]);
-        else ApplyExternalEdits([.. cut[..count], .. hanging.Select(cube => (cube.X, cube.Y, cube.Z, (ushort)0))]);
+        count += TakeOut(cut[..count]);
         onVoxelsEdited?.Invoke();
-        return count + hanging.Count;
+        return count;
 
         bool CanCut(Vector3 offset, float force, out (int, int, int, ushort) cell)
         {
