@@ -214,7 +214,8 @@ export function BuildingViewport(props: ViewportProps) {
     if (!st) return;
     disposeGroup(st.buildingGroup);
 
-    const maxY = props.heightMetres * props.cutawayY + 0.001;
+    // Moving ornaments can stand above the structural roof line.
+    const maxY = props.cutawayY >= 1 ? Infinity : props.heightMetres * props.cutawayY + 0.001;
     const maxZ = props.depthMetres * props.cutawayZ + 0.001;
 
     addSolids(st.buildingGroup, props.boxes, maxY, maxZ);

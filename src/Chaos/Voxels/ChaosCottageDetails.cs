@@ -145,11 +145,16 @@ internal sealed partial class ChaosCottage
         {
             Vector3 map = desk + new Vector3(10.6f, 14.05f, 18.6f);
             Vector3 across = new(-15.6f, 0, -1.2f);
-            Print((264, 0, 240, 133), map, across, new(.65f, 0, -9));
-            Print((264, 133, 240, 19), map + new Vector3(.65f, 0, -9), across, new(.1f, .15f, -1.28f));
+            if (home.Mosaic) Print((312, 366, 128, 64), map, across, new(.65f, 0, -9));
+            else
+            {
+                Print((264, 0, 240, 133), map, across, new(.65f, 0, -9));
+                Print((264, 133, 240, 19), map + new Vector3(.65f, 0, -9), across, new(.1f, .15f, -1.28f));
+            }
         }
         if (home.Trade == "binder")
-            Print((128, 248, 64, 48), desk + new Vector3(6, 17.04f, 16), new(-10, 0, 0), new(0, 0, -7));
+            Print(home.Mosaic ? (444, 366, 64, 60) : (128, 248, 64, 48),
+                desk + new Vector3(6, 17.04f, 16), new(-10, 0, 0), new(0, 0, -7));
         if (home.Trade is "binder" or "mapmaker")
         {
             // The feather's nib is six pixels in from the left, just inside the neck.
@@ -166,10 +171,12 @@ internal sealed partial class ChaosCottage
             Print((192, 160, 40, 72), desk + new Vector3(13, 14.05f, 9), new(-3, 0, -1), new(-1, 0, 5));
         }
 
-        // Portrait of the valley in the solid mantel frame, a note between windows.
+        // The court hangs a celestial chart and a painted folio in the same frames.
         if (home.Means != "modest")
-            Print((0, 160, 144, 80), new(-41.95f, 39.4f, 16.5f), new(0, 0, -17), new(0, -9.8f, 0));
-        Print((56, 248, 64, 80), new(1 + plan.DeskX, 29, 34.93f + plan.Rear), new(-6, 0, 0), new(0, -7.5f, -.5f));
+            Print(home.Mosaic ? (312, 366, 128, 64) : (0, 160, 144, 80),
+                new(-41.95f, 39.4f, 16.5f), new(0, 0, -17), new(0, -9.8f, 0));
+        Print(home.Mosaic ? (444, 366, 64, 60) : (56, 248, 64, 80),
+            new(1 + plan.DeskX, 29, 34.93f + plan.Rear), new(-6, 0, 0), new(0, -7.5f, -.5f));
         Print((56, 336, 96, 88), new(-39, 35, 22.6f), new(.4f, 0, -9.5f), new(-.25f, -8, 0));
         Print((320, 248, 52, 52), new(-40.5f, 30, 4), new(0, 0, -5), new(1, -5, 0));
 

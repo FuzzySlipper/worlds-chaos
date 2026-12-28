@@ -180,6 +180,12 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
                 boxes[17] = Furniture(27, new(left-19,-28,-68), new(left+20,42,-42));
                 boxes[18] = Furniture(28, new(right-19,-28,-68), new(right+20,42,-42));
             }
+            else if (plan.Celestial)
+            {
+                bool gallery = plan.Form.Urban == "lodge";
+                boxes[17] = Furniture(27, new(gallery ? -59 : -30,-28,-61), new(-18,42,-42));
+                boxes[18] = Furniture(28, new(15,-28,-61), new(gallery ? 58+plan.East : 27,42,-42));
+            }
             else
             {
                 boxes[17] = Furniture(27, new(-19,3,-60), new(-17,19,-42));

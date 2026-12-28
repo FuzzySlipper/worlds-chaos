@@ -47,6 +47,9 @@ internal static class ChaosCottageSlot
         OchreWash = 94, LamplitGlass = 95;
     internal const uint Clinker = 100, Tile = 101, Patina = 102, Copper = 103, Charge = 104,
         Porcelain = 105, Phosphor = 106, Bone = 107, BoneShade = 108, Pitch = 109, Core = 110;
+    internal const uint BakedClay = 120, Alabaster = 121, Cobalt = 122, Lapis = 123, Peacock = 124,
+        Turquoise = 125, Pearl = 126, Gilt = 127, OchreTile = 128, Garnet = 129, Night = 130,
+        HoneyGlass = 131, Starlight = 132, Flame = 133;
 }
 
 /// <summary>
@@ -295,6 +298,12 @@ internal sealed partial class ChaosCottagePalette : IDisposable
         Tones = (.04f, .13f, .09f), Patch = new(4, 2), Stretch = 25,
         Lean = (0x725059, 0xF9C48A), Odd = (burnt, .055f, .6f),
         Grime = (0x403034, .47f), Grain = .08f,
+    };
+
+    private static Look Glaze(uint colour) => new(colour)
+    {
+        Tones = (.054f, .11f, .05f), Patch = new(5, 4), Roughness = .71f,
+        Lean = (0x425184, 0xFFF0B7), Grime = (0x231E3E, .38f), Grain = .07f,
     };
 
     private static readonly IReadOnlyDictionary<uint, Look> Looks = new Dictionary<uint, Look>
@@ -685,6 +694,23 @@ internal sealed partial class ChaosCottagePalette : IDisposable
         [ChaosCottageSlot.Bone] = new(0xDBCAA6) { Tones = (.045f,.08f,.04f), Emission = new(.095f,.08f,.052f), Grime = (0x574332,.42f) },
         [ChaosCottageSlot.BoneShade] = new(0x9E8057) { Tones = (.06f,.07f,.07f) },
         [ChaosCottageSlot.Pitch] = new(0x151823) { Tones = (.03f,.055f,.03f) },
+        [ChaosCottageSlot.BakedClay] = Stock(0xAA764F, 0x92583E),
+        [ChaosCottageSlot.Alabaster] = new(0xC3A27C)
+        {
+            Tones = (.025f, .082f, .12f), Patch = new(9, 6), Grime = (0x5E342A, .45f),
+        },
+        [ChaosCottageSlot.Cobalt] = Glaze(0x172443),
+        [ChaosCottageSlot.Lapis] = Glaze(0x264275),
+        [ChaosCottageSlot.Peacock] = Glaze(0x125260),
+        [ChaosCottageSlot.Turquoise] = Glaze(0x29878B),
+        [ChaosCottageSlot.Pearl] = Glaze(0xC9C1A6),
+        [ChaosCottageSlot.OchreTile] = Glaze(0xAD6634),
+        [ChaosCottageSlot.Garnet] = Glaze(0x75352B),
+        [ChaosCottageSlot.Night] = Glaze(0x211B37),
+        [ChaosCottageSlot.Gilt] = Glaze(0xBB863F) with { Metalness = .29f, Roughness = .59f },
+        [ChaosCottageSlot.HoneyGlass] = Glaze(0xAC5D2F) with { Emission = new(.076f, .024f, .006f) },
+        [ChaosCottageSlot.Starlight] = Glaze(0xFDD396) with { Emission = new(1.14f, .54f, .164f) },
+        [ChaosCottageSlot.Flame] = Glaze(0xE46826) with { Emission = new(.52f, .083f, .008f), Flicker = (.19f, 5f) },
         [ChaosCottageSlot.Firewood] = new(0xA6845C)
         {
             Roughness = 0.92f,
@@ -711,6 +737,8 @@ internal sealed partial class ChaosCottagePalette : IDisposable
         bool includeVeranda = plan.HasVeranda || neighbours.Any(p => p.Home.HasVeranda);
         bool includeUrban = plan.IsUrban || neighbours.Any(p => p.Home.IsUrban);
         bool includeWorks = plan.DeadLabour || neighbours.Any(p => p.Home.DeadLabour);
+        bool includeCourt = plan.Celestial || plan.Household.Mosaic
+            || neighbours.Any(p => p.Home.Celestial || p.Home.Household.Mosaic);
         RenderResource? plain = TryOpenCubeShader(engine);
         RenderResource? cottage = plain is null ? null : TryOpenCubeShader(engine, "COTTAGE");
         // Centres run through the middle of the column at dx = dz = 0.
@@ -722,8 +750,9 @@ internal sealed partial class ChaosCottagePalette : IDisposable
 
         foreach ((uint slot, Look look) in Looks)
         {
-            if (slot >= ChaosCottageSlot.RedStock && !includeUrban) continue;
-            if (slot >= ChaosCottageSlot.Clinker && !includeWorks) continue;
+            if (slot is >= ChaosCottageSlot.RedStock and < ChaosCottageSlot.Clinker && !includeUrban) continue;
+            if (slot is >= ChaosCottageSlot.Clinker and < ChaosCottageSlot.BakedClay && !includeWorks) continue;
+            if (slot >= ChaosCottageSlot.BakedClay && !includeCourt) continue;
             if (slot is >= ChaosCottageSlot.Weatherboard and < ChaosCottageSlot.RedStock && !includeVeranda) continue;
             MaterialRequest request = new MaterialRequest(
                 ChaosVoxelPalette.Opaque(look.BaseColor),
@@ -731,7 +760,8 @@ internal sealed partial class ChaosCottagePalette : IDisposable
                 look.Roughness,
                 White,
                 look.Emission,
-                slot is ChaosCottageSlot.Phosphor or ChaosCottageSlot.Core or ChaosCottageSlot.Charge ? 1 : 0,
+                slot is ChaosCottageSlot.Phosphor or ChaosCottageSlot.Core or ChaosCottageSlot.Charge
+                    or ChaosCottageSlot.HoneyGlass or ChaosCottageSlot.Starlight or ChaosCottageSlot.Flame ? 1 : 0,
                 false) with
             {
                 Metalness = look.Metalness,

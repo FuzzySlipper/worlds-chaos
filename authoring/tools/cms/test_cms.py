@@ -123,6 +123,18 @@ class ChaosBuildingsApiTests(unittest.TestCase):
         self.assertEqual(pose, [b for b in data["homes"][0]["boxes"] if b.get("rotation")])
         self.assertFalse(any(b.get("rotation") for b in self.get_json(view + "&lod=mid")["boxes"]))
 
+    def test_court_preview_includes_the_brass_rings_above_the_sculptable_roof(self) -> None:
+        doc = self.get_json("/api/cottages")
+        self.assertTrue(doc["rules"]["households"]["astronomer"]["mosaic"])
+        status, report = self.post_json("/api/cottages/preview", {**doc, "id": "astrolabe"})
+        self.assertEqual(status, 200)
+        home = report["homes"][0]
+        high = max(b["max"][1] for b in home["boxes"])
+        self.assertGreater(high, home["metrics"]["heightMetres"])
+        self.assertLessEqual(high, 16)
+        view = self.get_json("/api/styles/view?piece=home/astrolabe")
+        self.assertEqual(high, max(b["max"][1] for b in view["boxes"]))
+
     def test_style_draft_shared_membership_block_fit_and_stale_saves(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             store = Handler.store

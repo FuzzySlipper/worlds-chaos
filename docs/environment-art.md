@@ -100,10 +100,11 @@ travel well and where we still need a new design.
 | 19th-century colonial | A broad, low run of roofs, measured gaps, an occasional raised centre | Try a deep, continuous gallery throwing shade on pale plaster. Carry its dark timber into airy rooms with linen, maps and fitted writing surfaces. Choose a specific place and period before settling the details. |
 | European utilitarian | Close frontages, taller service buildings and stacks breaking the ridge | Let the width of a loading door or a stair window explain the proportions. Try brick reveals, ironwork, work-worn cabinets, ledgers and plain serviceable cloth. |
 | European rural | A relaxed, uneven edge of clay roofs, garden gaps and a single tower | Let a path bend past a low wall to a sheltered door. Warm the oak and limewash with a hearth, a bench in the window and cloth pieced together over years. |
-| Necromancer works | A slow beam, tall winding wheels, low wires and a glint of green glass | Leave the work bays open to the street. The dead still need boots, a sound grip and a place to sit. The living still need to keep accounts. |
+| Necromancer works | A slow beam, tall winding wheels, low wires and a glint of green glass | Ordered entrances and repeated green brickwork suggest municipal ownership. Test how much of the shift is visible from the street. |
+| Court of Hours | A brass sky turning over a high turquoise dome, a slotted wind tower and a low dome sheltering a light | Let the glazed geometry tighten as you approach a deep portal. Repeat one motif in the book, instrument or chart on the desk. |
 
 Keep the sun broken, shadow cool and wear local to the material across
-all four. A surveyor can carry the same river chart from a village to a
+all five. A surveyor can carry the same river chart from a village to a
 port. Look for the change in window depth and the daylight on the desk.
 Keep the bright accents small enough that they reward walking up close.
 
@@ -199,6 +200,14 @@ the brick. In a final town, vary the entrances and paving further.
 
 ## Night shift
 
+**Carry forward the civic character.** Patch liked the green brickwork,
+dark clinker, oxidised copper and hint of science. Aim for a cool, organised
+public service with a proto-socialist character. Let standard fittings,
+shared workshops and orderly façades suggest who commissioned the street.
+The eccentric inventor is a poor reference here. Patch is still deciding
+how much of the skeletal workforce should be visible outdoors. The open
+bays below test that question.
+
 What would a town put the dead to work doing at three in the morning?
 Keep the river out of the cellars. Unload a late boat. Pass a message
 down the line. Give each job a shape you can recognise above the trees.
@@ -233,6 +242,52 @@ white we lost the little charge moving inside.
 
 [Watch the crews at work](art/night-shift/working.mp4) or
 [visit the block in game](building-editor.md#visit-the-necromancer-works).
+
+## Court of Hours
+
+These wizards put their finest work where a traveller can see it against
+the sky. Keep the great dome and turning brass rings rare. The shaded
+benches of the lodge, the coloured window heads and the modest brick
+rooms below the towers could carry an entire neighbourhood.
+
+[![A windcatcher, the high blue observatory and the open fire pavilion in the clearing](art/court/day.webp)](art/court/day.webp)
+
+This is an invented school of magic. The three buildings draw on
+different Iranian traditions. Use the architectural references to decide
+where people gather, where light enters and how a craftsperson makes a
+surface. The wizards have their own instruments and signs. Keep prayers,
+sacred inscriptions and ritual emblems out of the spell effects.
+
+| From the approach | Against the sky | At the desk |
+| --- | --- | --- |
+| [![House of Listening, a broad reading gallery under a wind tower](art/court/lodge.webp)](art/court/lodge.webp) | [![Five swaying lamps and the smaller dome](art/court/wind.webp)](art/court/wind.webp) | [![The poet’s painted folio](art/court/poet.webp)](art/court/poet.webp) |
+| [![Tower of the Wandering Star, a tall round observatory above a deep tiled entrance](art/court/astrolabe.webp)](art/court/astrolabe.webp) | [![Pierced brass rings turning over a lobed blue dome](art/court/star.webp)](art/court/star.webp) | [![Two charts of an invented sky](art/court/astronomer.webp)](art/court/astronomer.webp) |
+| [![Pavilion of the Last Ember and its round entry arch](art/court/ember.webp)](art/court/ember.webp) | [![A suspended flame above a dish between four brick piers](art/court/fire.webp)](art/court/fire.webp) | [![The lampmaker’s glazes beside the hearth](art/court/lampmaker.webp)](art/court/lampmaker.webp) |
+
+**House of Listening.** The mix of study, hospitality and retreat draws
+on the [Sufi lodge at Ardabil](https://whc.unesco.org/en/list/1345/).
+Set a book down on the bench before entering. The slot pattern above
+comes from the [bādgīr](https://www.iranicaonline.org/articles/badgir-traditional-structure-for-passive-air-conditioning/),
+a windcatcher used for cooling. The five pendants trace the passing air.
+
+**Tower of the Wandering Star.** [A brass astrolabe attributed to Mashhad](https://www.metmuseum.org/art/collection/search/451699)
+suggested the fine work and pierced metal. Our rooftop instrument is a
+fantasy armillary sphere. Its circling stars appear again in the chart
+above the hearth. Study [geometric interlace in Iranian buildings](https://www.iranicaonline.org/articles/gereh-sazi-ii-architecture/)
+for the relationship between the wood screens and the [glazed portal](art/court/portal.webp).
+The same two rotated squares can give a jewelled border at hand scale
+and large, legible petals when laid in courses around the dome.
+
+**Pavilion of the Last Ember.** The [čahārṭāq](https://www.iranicaonline.org/articles/cahartaq/cahartaq-i-in-pre-islamic-iran/)
+gives the room its four arches and domed centre. This form had many uses.
+The idea of tending a lasting light draws separately on the
+[Zoroastrian house of fire](https://www.iranicaonline.org/articles/ataskada/).
+The open rooftop, floating flame and bowl belong to this fictional order.
+Keep the light small enough to see the opposite arch through the room.
+
+[Watch the three roof studies](art/court/hours.mp4), check
+[the same frontage in rain](art/court/rain.webp) or
+[repeat the walk](building-editor.md#visit-the-court-of-hours).
 
 ## From the gate to the doorstep
 

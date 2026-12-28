@@ -11,7 +11,7 @@ internal sealed partial class ChaosCottage
 
     private void PrepareShift()
     {
-        if (!Plan.DeadLabour && comparison?.Neighbours.Any(n => n.Home.DeadLabour) != true) return;
+        if (!Plan.HasMotion && comparison?.Neighbours.Any(n => n.Home.HasMotion) != true) return;
         shiftMotion = new(Plan, comparison);
         var parts = shiftMotion.Pose(0);
         shiftLooks = new Appearance[parts.Count];

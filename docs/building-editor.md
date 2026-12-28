@@ -9,7 +9,7 @@ cells. Half-cell surface relief is finer again.
 ## Compare style sets
 
 Open [Buildings → Style sets](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=styles).
-The catalogue includes three period studies and the necromancer works. Patch
+The catalogue includes three period studies, the necromancer works and the Court of Hours. Patch
 wants a town's allegiance to read from a distance while the buildings still
 belong to the same world. See [the art direction for towns](environment-art.md#reading-a-town-from-the-road).
 
@@ -202,7 +202,7 @@ real depth in the [builder](../src/Chaos/Voxels/ChaosQuayHouses.cs).
   studies stay outside the six seeded rural choices.
 - `chaos.row railway_cut` loads the ordered frontage from
   [Town blocks](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=blocks).
-  This works with any saved row of urban studies, including the necromancer works. The
+  This works with any saved row of urban studies, including the two fantasy sets. The
   [comparison](../src/Chaos/Voxels/CottageComparison.cs) uses the Worlds
   plot centres across the block, turns the row toward the camera, aligns
   the thresholds and continues each stair down to the ground. Keep the
@@ -277,6 +277,49 @@ follow the handles and keys. Moving parts share one clock with the view
 and a fixed obstacle per work bay at the live door. These are scenic
 cycles. No actor, cargo transfer, water flow or telegram is simulated.
 The six seeded homes are unchanged.
+
+## Visit the Court of Hours
+
+Select **Wizards of the Court of Hours** under [Style sets](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=styles).
+The [three designs](environment-art.md#court-of-hours) are available
+under **Court of Hours** in the Cottage rules house type menu. Choose
+**Glazed mosaic interior** on the household to bring the tile dado,
+ceiling inlay and painted sheets to another room. Household edits apply
+to all its homes. The desk contents follow the existing trades of
+binder, mapmaker and potter.
+
+| Compare with the cottage and double gallery | Household | Shell in X, Z, Y cells | Above-ground solids |
+| --- | --- | --- | ---: |
+| [`chaos.row lodge`](art/court/lodge-mixed.webp) | Poet | 147 × 120 × 173 | 459,144 |
+| [`chaos.row astrolabe`](art/court/astrolabe-mixed.webp) | Astronomer | 129 × 126 × 235 | 502,089 |
+| [`chaos.row ember`](art/court/ember-mixed.webp) | Lampmaker | 137 × 126 × 192 | 537,419 |
+
+On seed 7 use the following views for the complete row, then the lamps,
+brass instrument and fire. The middle door works with **L**, **E**, **W**.
+Use `chaos.home lodge` or `chaos.home ember` for the other ground floors.
+The upper chambers are exterior studies. All three are opt-in.
+
+```text
+chaos.gun false
+chaos.weather fine
+chaos.sun 66 37
+chaos.row court_of_hours
+chaos.view -1923.5 60.7 5.64 169.4 6.2
+chaos.view -1909.43 71.99 7.29 174 5.25
+chaos.view -1918.68 72.41 13.35 -168 .6
+chaos.view -1930.11 73.29 7.84 -164 2
+chaos.home seeded
+chaos.sun 0 -1
+chaos.gun true
+```
+
+The [portals and rooms](../src/Chaos/Voxels/ChaosCourtOfHours.cs) and
+[towers](../src/Chaos/Voxels/ChaosCourtTowers.cs) use 6.25 cm cells.
+[Moving ornaments](../src/Chaos/Voxels/CourtMotion.cs) use separate meshes.
+The upper ring rises above the last fixed course. Native previews show
+the full instrument at rest. Structural counts, coarse previews and model
+exports omit moving parts. The [paintings](../scripts/atelier/room.mjs)
+use the same room atlas and regeneration path as the cottage.
 
 ## Structural checks and cost
 

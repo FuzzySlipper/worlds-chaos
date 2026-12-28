@@ -30,15 +30,25 @@
     },
     "necromancers": {
       "name": "Necromancer works",
-      "skyline": "Follow the overhead power lines from the rocking beam to the winding house and the relay poles. Look for pale ceramic bands on dark clinker brick.",
-      "inside": "A registrar keeps the books. Beyond the counter the dead keep the machines moving. Reserve the cold light for the current passing between them.",
+      "skyline": "Read a coordinated civic service in repeated dark clinker bays, oxidised copper and numbered entrances. A beam, winding wheels and relay poles distinguish each job.",
+      "inside": "Quiet order, standard fittings and small lights where the current passes. A registrar keeps the books. The street-facing crews are a study in visibility.",
       "palette": "northbank",
       "buildings": ["home/pump", "home/lift", "home/exchange"],
       "interiors": ["household/registrar"],
       "blocks": ["night_shift"]
+    },
+    "celestial": {
+      "name": "Wizards of the Court of Hours",
+      "skyline": "A wind tower, a moving brass sky above a blue dome, then four open arches around a flame. Give each room in the skyline.",
+      "inside": "Carry the geometry of the portal into a low band of glazed tiles. Keep the desk and books in the light between the windows.",
+      "palette": "redgate",
+      "buildings": ["home/lodge", "home/astrolabe", "home/ember"],
+      "interiors": ["household/poet", "household/astronomer", "household/lampmaker"],
+      "blocks": ["court_of_hours"]
     }
   },
   "blocks": {
+    "court_of_hours": { "name": "Court of Hours", "frontage": ["home/lodge", "home/astrolabe", "home/ember"] },
     "night_shift": { "name": "Night shift", "frontage": ["home/pump", "home/lift", "home/exchange"] },
     "railway_cut": { "name": "Railway Cut", "frontage": ["home/station", "home/lodgings", "home/warehouse", "home/works"] },
     "river_pair": { "name": "River & cottage", "frontage": ["home/mapmaker", "home/bungalow"] },

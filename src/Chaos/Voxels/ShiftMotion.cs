@@ -8,7 +8,7 @@ namespace Chaos.Voxels;
 // starts at its grid corner, in exactly the space used by the static shell.
 internal readonly record struct ShiftPart(ShiftMesh Mesh, Vector3 Corner, Quaternion Turn, Vector3 Scale);
 
-internal sealed class ShiftMotion
+internal sealed partial class ShiftMotion
 {
     internal const int Left = -37;
     internal static int Right(CottagePlan plan) => 33 + plan.East;
@@ -25,9 +25,9 @@ internal sealed class ShiftMotion
     internal ShiftMotion(CottagePlan plan, CottageComparison? comparison = null)
     {
         List<(CottagePlan Home, int X)> row = [];
-        if (plan.DeadLabour) row.Add((plan, 0));
+        if (plan.HasMotion) row.Add((plan, 0));
         foreach (var n in comparison?.Neighbours ?? [])
-            if (n.Home.DeadLabour) row.Add((n.Home, n.X));
+            if (n.Home.HasMotion) row.Add((n.Home, n.X));
         sites = row.ToArray();
     }
 
@@ -42,6 +42,9 @@ internal sealed class ShiftMotion
                 case "pump": Drainage(home, (float)(seconds % 4 * Math.Tau / 4)); break;
                 case "lift": Hoist(home, (float)(seconds % 10 * Math.Tau / 10)); break;
                 case "exchange": Exchange(home, (float)(seconds % 5 * Math.Tau / 5)); break;
+                case "astrolabe": Orrery(home, (float)(seconds % 16 * Math.Tau / 16)); break;
+                case "lodge": WindLamps(home, (float)(seconds % 6 * Math.Tau / 6)); break;
+                case "ember": FloatingFire(home, (float)(seconds % 4 * Math.Tau / 4)); break;
             }
         }
         return parts;

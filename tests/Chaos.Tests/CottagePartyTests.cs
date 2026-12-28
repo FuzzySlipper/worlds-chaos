@@ -1487,11 +1487,14 @@ public sealed class CottagePartyTests
             Assert.Contains("houses=3", game.CompareQuayHouse("night_shift"));
             var cottage = game.Country.Cottage;
             Assert.Equal("lift", cottage.Plan.Id);
+            double x = cottage.ClearingX - 13, z = cottage.WorldZ - 12;
+            Assert.True(cottage.ExcludesTree(x, z));
             Assert.True(cottage.WithShift([], 1.25, 0, 0).Length > 0);
             game.GoTo("latch");
             Assert.Equal(19 + cottage.StreetSteps, game.Latch!.ObstacleCount);
             Assert.Contains("home=mapmaker", game.PreviewHome("seeded"));
             Assert.True(game.Country.Cottage.WithShift([], 1.25, 0, 0).IsEmpty);
+            Assert.False(game.Country.Cottage.ExcludesTree(x, z));
         });
     }
 
