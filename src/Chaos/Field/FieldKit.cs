@@ -108,15 +108,27 @@ internal sealed class FieldKit(FieldItem initial = FieldItem.Carbine)
         Slung = false;
     }
 
-    internal Transform Pose(float delta, double seconds, bool walking, bool aiming, bool bayonet = false)
+    // In country play the input controller owns the draw, even offscreen.
+    internal void FollowDraw(FieldItem selected, FieldItem showing, float lowered)
+    {
+        if (Showing != showing) aim = 0;
+        Selected = selected;
+        Showing = showing;
+        down = lowered;
+    }
+
+    internal Transform Pose(float delta, double seconds, bool walking, bool aiming, bool bayonet = false, bool advanceDraw = true)
     {
         if (aiming && !Slung) Inspecting = false;
         inspect = Approach(inspect, Inspecting, delta / .52f);
         aim = Approach(aim, aiming && !Slung, delta / .27f);
         // Preserve the selected view across a swap. Change the mesh only below the frame.
-        bool switching = Selected != Showing;
-        down = Approach(down, Slung || switching, delta / (switching ? .18f : .37f));
-        if (down == 1) Showing = Selected;
+        if (advanceDraw)
+        {
+            bool switching = Selected != Showing;
+            down = Approach(down, Slung || switching, delta / (switching ? .18f : .37f));
+            if (down == 1) Showing = Selected;
+        }
         walk = Approach(walk, walking, delta / .18f);
         stride = (stride + delta * walk * 10) % MathF.Tau;
 
@@ -155,9 +167,24 @@ internal sealed class FieldKit(FieldItem initial = FieldItem.Carbine)
         }
         float sway = (1 - raise) * (1 - lower) * (1 - .6f * Guard);
         pose.X += sway * (.006f * walk * MathF.Sin(stride) + .001f * (float)Math.Sin(seconds * 1.8));
-        pose.Y += sway * (.004f * walk * MathF.Cos(2 * stride) + .002f * (float)Math.Sin(seconds * 2.5)) - lower * item.Drop;
-        angles.X -= .45f * lower;
+        pose.Y += sway * (.004f * walk * MathF.Cos(2 * stride) + .002f * (float)Math.Sin(seconds * 2.5));
+        if (advanceDraw)
+        {
+            pose.Y -= lower * item.Drop;
+            angles.X -= .45f * lower;
+        }
         return new Transform(pose, Quaternion.CreateFromYawPitchRoll(angles.Y, angles.X, angles.Z), Vector3.One);
+    }
+
+    // Country can stow an action mid-stroke. Lower the solved assembly,
+    // including any hand which was reaching to a camera-space target.
+    internal Transform ApplyDraw(Transform pose)
+    {
+        if (down == 0) return pose;
+        float lower = Ease(down);
+        Quaternion tip = Quaternion.CreateFromAxisAngle(Vector3.UnitX, -.45f * lower);
+        Vector3 drop = Vector3.UnitY * (lower * Holds[(int)Showing].Drop);
+        return new(Vector3.Transform(pose.Translation, tip) - drop, tip * pose.Rotation, pose.Scale);
     }
 
     internal static float Smooth(float start, float end, float t)

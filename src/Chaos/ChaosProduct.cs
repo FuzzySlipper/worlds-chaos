@@ -326,6 +326,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private void VisitParty()
     {
         JumpToSite(country!.CottageSite, country.CottageYawDegrees);
+        world!.Armory.Handling.ClearBuffer();
         countryArms?.Dispose();
         countryArms = null;
         party = new CottageParty(engine, country);
@@ -347,6 +348,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (country is null || world is null || !world.IsOnValley || flying == enabled) return;
         if (enabled)
         {
+            world.Armory.Handling.ClearBuffer();
             flying = true;
             flyEyes = player.Eyes;
             notice = "Flight enabled (WASD + look, Space up, C down, Shift fast).";
@@ -1243,26 +1245,46 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (flying)
         {
             StepFlyCamera(frame, seconds);
-            world!.StepCubeGround(seconds, flyEyes, player.Looks.YawRadians, flying: true);
+            if (world!.StepCubeGround(seconds, flyEyes, player.Looks.YawRadians, flying: true))
+                countryArms?.Step(seconds, world.Armory, hidden: true);
             return;
         }
 
+        float landing = 0;
         if (world!.Play.HeldBy is null && (world.CubeGroundReady || !world.IsOnValley))
         {
+            float fall = player.Grounded ? 0 : player.FallSpeed;
             player.Step(frame, seconds, world.Obstacles);
+            if (player.Grounded && !player.Swims) landing = fall;
             if (player.Crouched != world.PlayerCrouches) world.ReshapePlayer(player.Size);
             world.AimPlayerAttack(player.Forward);
-            countryArms?.Step(seconds, world.Armory);
         }
-        world.StepCubeGround(seconds, player.Feet, player.Looks.YawRadians, flying: false);
+        if (!world.StepCubeGround(seconds, player.Feet, player.Looks.YawRadians, flying: false)) return;
+        Vector3 displacement = Vector3.Zero;
         Vector3 push = world.ConsumePlayerPush();
         if (push.LengthSquared() > 1e-8f)
         {
             Vector3 pushed = world.MoveActorStoppingAtWalls(world.Player, player.Feet, push);
-            if (Vector3.DistanceSquared(pushed, player.Feet) > 1e-8f)
+            displacement = pushed - player.Feet;
+            if (displacement.LengthSquared() > 1e-8f)
                 player.Place(pushed, player.YawDegrees, onFloor: true, crouched: player.Crouched);
         }
-        countryArms?.SyncFromArmory(world.Armory);
+        if (landing > 0 || displacement != Vector3.Zero)
+            countryArms?.Response.Impulse(landing, displacement, player.Forward);
+        countryArms?.Step(seconds, world.Armory, hideViewmodel);
+        // The new grip can be ready a few ticks before the last strike
+        // releases the player. Let Worlds decide when recovery is over.
+        if (world.Armory.Handling.DrawnPress is { } press && world.TryDoingOf(world.Player)?.Is != DoingIs.Recovery)
+        {
+            world.Armory.Handling.ClearBuffer();
+            StartAttack(press);
+        }
+    }
+
+    private void StartAttack(WeaponPress press)
+    {
+        string deed = press == WeaponPress.Melee ? world!.Armory.MeleeDeed() : world!.Armory.PrimaryDeed();
+        world.BeginPlayerAttack(deed, player.Forward, player.Eyes);
     }
 
     private void HandleCountryWeaponInput(PhysicalInputState keys)
@@ -1272,7 +1294,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (keys.Pressed(KeyboardControl.KeyO))
         {
             (bool changed, _, string msg) = world!.Armory.ToggleBayonet();
-            if (changed) countryArms?.TriggerBayonet(world.Armory);
+            if (changed) countryArms?.TriggerBayonet();
             notice = msg;
             hudDirty = true;
         }
@@ -1281,18 +1303,13 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             if (world!.Armory.IsReloading)
             {
                 world.Armory.CancelReload();
-                countryArms?.CancelReload();
-                notice = "Reload cancelled.";
-            }
-            else if (world.Armory.BeginReload(world.Weapons) is string err)
-            {
-                notice = err;
+                notice = "";
             }
             else
             {
-                countryArms?.TriggerReload(world.Armory);
-                notice = world.Armory.ReloadStatus(world.Weapons);
+                notice = world.Armory.BeginReload(world.Weapons) ?? "";
             }
+            countryArms?.SyncFromArmory(world.Armory);
             hudDirty = true;
         }
 
@@ -1302,10 +1319,11 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
         bool primary = keys.Pressed(PointerButton.Primary) || keys.Pressed(KeyboardControl.KeyU);
         bool melee = keys.Pressed(PointerButton.Middle) || keys.Pressed(KeyboardControl.Enter);
-        if (primary)
-            world!.BeginPlayerAttack(world.Armory.PrimaryDeed(), player.Forward, player.Eyes);
-        else if (melee)
-            world!.BeginPlayerAttack(world.Armory.MeleeDeed(), player.Forward, player.Eyes);
+        if (primary || melee)
+        {
+            var press = primary ? WeaponPress.Primary : WeaponPress.Melee;
+            if (!world.Armory.Handling.BufferDuringDraw(press)) StartAttack(press);
+        }
     }
 
     private void StepFlyCamera(FpsInputFrame frame, float seconds)
@@ -1392,6 +1410,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         string reloadStatus = world.Armory.ReloadStatus(world.Weapons);
         string activeNotice = string.IsNullOrEmpty(world.LastNotice) ? notice : world.LastNotice;
         string prompt = reloadStatus.Length > 0 ? reloadStatus : world.Prompt;
+        if (prompt.Length == 0) prompt = world.Armory.ResumeHint;
         (string, string, string, string, string, string) nextHud = (header, placeLine, convoyLine, activeNotice, prompt, saves.Sign);
         if (nextHud == lastHud) return;
         lastHud = nextHud;

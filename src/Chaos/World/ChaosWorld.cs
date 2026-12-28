@@ -557,7 +557,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     }
 
     /// <summary>Advances live simulation (people, gate, wagon, clock, uses, following WalkGrid) directly on the 12.5 cm cube ground or active Apart interior.</summary>
-    internal void StepCubeGround(float seconds, Vector3 playerSceneFeet, float playerYawRadians, bool flying, bool allowDeferredGrid = true)
+    internal bool StepCubeGround(float seconds, Vector3 playerSceneFeet, float playerYawRadians, bool flying, bool allowDeferredGrid = true)
     {
         bool onValley = IsOnValley;
         (long curOx, long curOz) = CurrentOrigin;
@@ -568,8 +568,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             : ground.Here is { Stretch.Ready: true };
         bool wasHeld = Play.HeldBy is not null;
         StepCrossings();
-        if (wasHeld || Play.HeldBy is not null) return;
-        if (!ready && !flying) return;
+        if (wasHeld || Play.HeldBy is not null) return false;
+        if (!ready && !flying) return false;
 
         step++;
         if (Roster.PresenceOf(Player) == Presence.Awake)
@@ -600,6 +600,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Uses.Step(seconds);
         Contents.Step();
         edges.Step();
+        return true;
     }
 
     internal Doing? TryDoingOf(ActorId who) =>

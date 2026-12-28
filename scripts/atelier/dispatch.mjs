@@ -255,7 +255,11 @@ export function speedloader(t, rig) {
   }
   for (let i = start; i < pts.length; i++) rig.weights[i] = [tool];
   const load = rig.pivot('Cartridges', [0, 0, 0]);
-  start = pts.length;
-  for (const { x, y } of seats) round(t, x, y, 0, true);
-  for (let i = start; i < pts.length; i++) rig.weights[i] = [load];
+  // Each cartridge can leave the loader separately when reserves run low.
+  for (const [index, { x, y }] of seats.entries()) {
+    const cartridge = rig.pivot('Round ' + index, [x, y, 0], load);
+    start = pts.length;
+    round(t, x, y, 0, true);
+    for (let i = start; i < pts.length; i++) rig.weights[i] = [cartridge];
+  }
 }

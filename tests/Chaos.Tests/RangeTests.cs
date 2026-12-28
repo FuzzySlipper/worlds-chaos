@@ -253,17 +253,17 @@ public sealed class RangeTests
                 Assert.Equal(ChaosStrikeOutcome.Refused, world.Blows.Last?.Outcome);
                 Assert.Contains("empty", world.Blows.Last!.Summary);
 
-                // Start reload, advance past eject midpoint (45%), then interrupt -> chambers stay empty and reserve is unspent.
+                // Interrupt between ejection and seating. All the ejected cases were spent.
                 Assert.True(game.RangeDebug.Reload().Succeeded);
                 Assert.True(world.Armory.IsReloading);
-                StepSeconds(game, world.Weapons.Get(WeaponIds.Revolver).ReloadSeconds * 0.55f);
+                StepSeconds(game, world.Weapons.Get(WeaponIds.Revolver).ReloadSeconds * 0.4f);
                 Assert.False(world.Armory.RevolverHasCases);
                 world.Armory.CancelReload();
                 Assert.False(world.Armory.IsReloading);
                 Assert.Equal(0, world.Armory.RevolverRounds);
                 Assert.Equal(36, world.Armory.ReserveRevolver);
 
-                // Complete a full reload -> seats 6 rounds and consumes 6 from reserve (36 -> 30).
+                // Resume the same reload and seat six rounds.
                 Assert.True(game.RangeDebug.Reload().Succeeded);
                 StepSeconds(game, world.Weapons.Get(WeaponIds.Revolver).ReloadSeconds + 0.1f);
                 Assert.False(world.Armory.IsReloading);
@@ -510,12 +510,7 @@ public sealed class RangeTests
     [Fact]
     public void Country_firearms_split_fire_and_reload_and_cancel_cleanly()
     {
-        string contentRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "content"));
-        using EngineTestHost host = EngineTestHost.Create(new EngineTestHostOptions
-        {
-            Content = Directory.EnumerateFiles(contentRoot, "*", SearchOption.AllDirectories)
-                .ToDictionary(file => Path.GetRelativePath(contentRoot, file).Replace('\\', '/'), file => (ReadOnlyMemory<byte>)File.ReadAllBytes(file)),
-        });
+        using EngineTestHost host = CountryWeaponInput.CreateHost();
         host.Call(engine =>
         {
             using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
@@ -524,24 +519,9 @@ public sealed class RangeTests
             ChaosCountryArms arms = game.CountryArms!;
             Assert.True(arms.HasVisuals, arms.LoadWarning ?? "Expected real weapon models to load.");
 
-            ulong tick = 0;
-            void Press(KeyboardControl key)
-            {
-                ProductUpdateFacts facts = new(ProductLifecycleState.Running, 1, 1, 0, tick++, 60, 1, 0, 1.0 / 60);
-                game.Update(new ProductUpdate(facts, key == KeyboardControl.None ? [] : [
-                    new ProductInputEvent { Kind = InputEventKind.Key, Keyboard = key, Edge = InputEdge.Pressed },
-                    new ProductInputEvent { Kind = InputEventKind.Key, Keyboard = key, Edge = InputEdge.Released },
-                ]));
-            }
-            void Advance(float seconds)
-            {
-                int steps = (int)MathF.Ceiling(seconds * 60f);
-                for (int i = 0; i < steps; i++)
-                {
-                    ProductUpdateFacts facts = new(ProductLifecycleState.Running, 1, 1, 0, tick++, 60, 1, 0, 1.0 / 60);
-                    game.Update(new ProductUpdate(facts, []));
-                }
-            }
+            CountryWeaponInput input = new(game);
+            void Press(KeyboardControl key) => input.Press(key);
+            void Advance(float seconds) => input.Advance((int)MathF.Ceiling(seconds * 60f));
 
             // Test carbine, flintlock pistol, and flintlock rifle: fire stops after recoil in spent state,
             // never auto-reloads, R triggers the visual + armory reload in lockstep, and R cancels both cleanly.
@@ -582,11 +562,14 @@ public sealed class RangeTests
                 Assert.True(gun.Spent(), $"{gun.WeaponId} must remain spent after cancelled reload.");
                 Assert.Equal(0, world.Armory.LoadedFor(gun.WeaponId));
 
-                // Start reload with R and run to completion -> armory and visual controller finish together.
+                // Resume the interrupted motion. A restart would still have over a second left.
+                var work = world.Armory.ReloadFor(gun.WeaponId);
+                Assert.NotNull(work);
                 float reloadSeconds = world.Weapons.Get(gun.WeaponId).ReloadSeconds;
                 Press(KeyboardControl.KeyR);
                 Assert.True(gun.Reloading());
-                Advance(reloadSeconds + 0.1f);
+                Assert.Equal(work, world.Armory.CurrentReload);
+                Advance(reloadSeconds - (float)work.Value.Elapsed + .18f);
                 Assert.False(world.Armory.IsReloading);
                 Assert.False(gun.Reloading(), $"{gun.WeaponId} visual reload should finish with armory.");
                 Assert.False(gun.Spent(), $"{gun.WeaponId} should be ready/cocked after reload.");

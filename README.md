@@ -60,15 +60,16 @@ Early playable slice on pinned Rusty Worlds (`0.1.70-dev`) and Rusty Engine rele
   forehand and backhand cuts, or middle-click to thrust.
   Use `I` to see the blade and lock in profile.
   Press `L` for the porch and `E` to try the carbine hand on the moving latch.
-  Press `K` for the revolver. Left-click or press `U` for one shot.
-  Press `K` again to reload or interrupt the reload.
+  From the carbine, press `X` for the revolver. Left-click or press `U` for
+  one shot. In the study, `K` reloads or interrupts the selected firearm.
   Use `Shift+K` for the flintlock pistol and `Shift+Y` for the flintlock rifle.
   Fire in inspect view to see the sparks and pan flare before recoil.
   From the revolver, press `X` for the pickaxe. Left-click for a two-handed
   swing or hold to repeat.
 - **[First-person combat](docs/first-person-combat.md)** — use `chaos.goto range`
-  to test weapon hits. The integration guide maps the cottage animations to
-  country combat and covers the remaining work on punches, guards and reloads.
+  to test weapon hits. In the country, `R` starts, pauses or resumes a reload.
+  Each gun keeps its progress through melee, swaps and saves. The guide maps
+  armory state to the hands and explains how to tune the motion.
 
 Distant-battle handoffs and rival seats will follow once `rusty-worlds #12740`
 settles the cross-game contract.

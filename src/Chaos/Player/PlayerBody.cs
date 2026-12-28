@@ -81,6 +81,7 @@ internal sealed class PlayerBody : IDisposable
     internal Vector3 Eyes => Position + Vector3.UnitY * (Size.Height / 2 - tuning.EyeBelowTop);
     internal Gaze Gaze => new(Eyes, Forward);
     internal bool Grounded => motion.Grounded;
+    internal float FallSpeed => MathF.Max(0, -motion.ControlledVelocity.Y - motion.ExternalVelocity.Y);
 
     /// <summary>Whether they swam in the last step.</summary>
     internal bool Swims { get; private set; }

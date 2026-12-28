@@ -1,3 +1,4 @@
+using Chaos.Range;
 using System.Numerics;
 using Rusty.Engine;
 using static Chaos.Field.FieldKit;
@@ -30,14 +31,14 @@ internal sealed class MuzzleWork
     // it moves, and take a new grip while the shaft rests.
     private static float RodLift(float t) =>
         .272f * Smooth(2.16f, 2.51f, t) + .275f * Smooth(2.76f, 3.06f, t)
-        - .218f * Smooth(3.26f, 3.54f, t) - .227f * Smooth(3.76f, 4.04f, t)
+        - .218f * Smooth(3.26f, 3.54f, t) - .227f * Smooth(3.76f, GunReload.Rammed, t)
         + .043f * (Smooth(4.05f, 4.18f, t) - Smooth(4.18f, 4.31f, t))
         + .227f * Smooth(4.34f, 4.61f, t) + .218f * Smooth(4.79f, 5.03f, t)
-        - .547f * Smooth(5.23f, 5.59f, t);
+        - .547f * Smooth(5.23f, GunReload.Stowed, t);
 
     private static float GripAlongRod(float t) =>
         .459f - .245f * Smooth(2.51f, 2.76f, t) + .245f * Smooth(3.54f, 3.76f, t)
-        - .245f * Smooth(4.61f, 4.79f, t) + .245f * Smooth(5.36f, 5.59f, t);
+        - .245f * Smooth(4.61f, 4.79f, t) + .245f * Smooth(5.36f, GunReload.Stowed, t);
 
     internal static Transform Hold(Transform carry, Vector3 muzzle, float t, bool bayonet = false)
     {
@@ -67,13 +68,13 @@ internal sealed class MuzzleWork
 
     // The pistol rod clears the barrel in a single grasp.
     private float Lift(float t) => !shortRod ? RodLift(t) * scale : scale * (
-        .547f * Smooth(2.16f, 3.06f, t) - .445f * Smooth(3.26f, 4.04f, t)
+        .547f * Smooth(2.16f, 3.06f, t) - .445f * Smooth(3.26f, GunReload.Rammed, t)
         + .043f * (Smooth(4.05f, 4.18f, t) - Smooth(4.18f, 4.31f, t))
-        + .445f * Smooth(4.34f, 5.03f, t) - .547f * Smooth(5.23f, 5.59f, t));
+        + .445f * Smooth(4.34f, 5.03f, t) - .547f * Smooth(5.23f, GunReload.Stowed, t));
 
     internal (Vector3 Hand, Quaternion Turn, float Curl, float Open) Pose(
         Span<JointOverride> joints, Transform hold, float t, bool bayonet = false,
-        bool cancelling = false, float cancelBlend = 1f)
+        float cancelBlend = 1f)
     {
         Quaternion inverse = Quaternion.Conjugate(hold.Rotation);
         Vector3 pocket = Vector3.Transform(Pocket - hold.Translation, inverse);
@@ -82,21 +83,26 @@ internal sealed class MuzzleWork
         // Bring the roll up from below the frame, clear the rim, and turn
         // it into line. Let the roll slip out of the fingers as it seats.
         float bring = Smooth(.99f, 1.61f, t);
-        float feed = Smooth(1.62f, 1.98f, t);
+        float feed = Smooth(1.62f, GunReload.Feed, t);
         // The round cartridge and rod can turn inside the hand. Keep the
         // original wrist angle when the right hand cants the stock.
         Quaternion upright = bayonet ? Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -BayonetCant) : Quaternion.Identity;
         Quaternion paperTurn = Quaternion.Slerp(low, upright, Smooth(1.22f, 1.6f, t));
         Vector3 roll = Vector3.Lerp(pocket, muzzle + Vector3.UnitZ * (.089f * feed - .037f * (1 - feed)), bring);
         roll += Vector3.Transform(new Vector3(-.124f, .076f, .035f), inverse) * MathF.Sin(MathF.PI * bring);
-        joints[0] = !cancelling && t is >= .8f and < 2f
+        if (cancelBlend < 1 && t < GunReload.Feed)
+        {
+            roll = Vector3.Lerp(pocket, roll, cancelBlend);
+            paperTurn = Quaternion.Slerp(low, paperTurn, cancelBlend);
+        }
+        joints[0] = cancelBlend > .08f && t is >= .8f and < GunReload.Feed
             ? JointOverride.Place(paper, PoseSpace.Model, roll, paperTurn) : JointOverride.LocalScale(paper, 0);
 
         // Cross from the ferrules to the muzzle only once the rod is clear.
         float over = Smooth(3.06f, 3.26f, t) - Smooth(5.03f, 5.23f, t);
         Vector3 foot = stowed * new Vector3(1, 1 - over, 1) - Vector3.UnitZ * Lift(t);
         foot.X -= .023f * MathF.Sin(over * MathF.PI);
-        Vector3 rodAt = cancelling ? Vector3.Lerp(stowed, foot, Smooth(.18f, 1f, cancelBlend)) : foot;
+        Vector3 rodAt = cancelBlend < 1 ? Vector3.Lerp(stowed, foot, Smooth(.18f, 1f, cancelBlend)) : foot;
         joints[1] = JointOverride.Place(rod, PoseSpace.Model, rodAt, Quaternion.Identity);
 
         float takeRod = Smooth(1.78f, 2.15f, t);
@@ -108,7 +114,7 @@ internal sealed class MuzzleWork
         Quaternion turn = paperTurn * wrap;
         Vector3 hand = roll - Vector3.Transform(Vector3.UnitZ * (.058f + .031f * feed), paperTurn)
             - Vector3.Transform(new Vector3(.009f, -.003f, 0), turn);
-        Vector3 shaft = foot - Vector3.UnitZ * (shortRod ? .234f : GripAlongRod(t) * scale) - Vector3.Transform(new Vector3(.015f, -.003f, 0), turn);
+        Vector3 shaft = rodAt - Vector3.UnitZ * (shortRod ? .234f : GripAlongRod(t) * scale) - Vector3.Transform(new Vector3(.015f, -.003f, 0), turn);
         hand = Vector3.Lerp(hand, shaft, takeRod);
         hand += Vector3.Transform(new Vector3(-.05f, .01f, .039f), inverse) * MathF.Sin(takeRod * MathF.PI);
         float slide = shortRod ? 0 : Smooth(2.44f, 2.61f, t) - Smooth(2.61f, 2.82f, t)

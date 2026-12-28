@@ -45,6 +45,13 @@ internal sealed class RifleBayonet
         Active = fixing ? phase < Duration : phase > 0;
     }
 
+    internal void SetMounted(bool mounted)
+    {
+        Mounted = mounted;
+        phase = mounted ? Duration : 0;
+        Active = false;
+    }
+
     internal void Reset() => Active = false;
 
     internal Transform Hold(Transform carry)

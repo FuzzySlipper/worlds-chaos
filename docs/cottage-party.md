@@ -22,7 +22,7 @@ material and motion choices. For gameplay wiring, see
 | O | Switch the free hand, change casting hands or toggle a rifle bayonet. |
 | Middle click or Enter | Throw, long cast, hook, sabre or bayonet thrust, buttstock bash or pistol whip. |
 | Left click or U | Reach, quick cast, jab or cross, fire the drawn gun, cut with the sabre or swing the pickaxe. Hold to repeat pickaxe swings. |
-| K | Equip the revolver by the well. With the revolver drawn, reload or interrupt the reload. |
+| K | Reload or interrupt the selected firearm. With another type of item, equip the revolver by the well. |
 | J / N | Pause or resume the hand and weapon animation. Advance the paused action by 1/30 second. |
 | X / Z | Cycle through the carbine, revolver, pickaxe, flintlock pistol, flintlock rifle, casting gloves, free hand, fists and sabre. |
 | I | Turn the item to inspect it. Cycle while inspecting to compare details. |
@@ -141,11 +141,11 @@ of the hammer. At the strike the shot takes the muzzle position and barrel
 direction from the pose before recoil, compensating for the two camera
 lenses. Both gloves stay on the stock as it kicks back and rises.
 
-The [reload](../src/Chaos/Field/CarbineReload.cs) follows automatically.
+After recoil, press **K** to [reload](../src/Chaos/Field/CarbineReload.cs).
 The stock drops below the frame as the left hand reaches for a paper
 cartridge. The hand changes grip twice on the rod, returns it under the
-barrel and brings a fresh copper cap to the lock. The whole action takes
-7.26 seconds. Press **Y** to reset at any point. This is a visual sequence
+barrel and brings a fresh copper cap to the lock. The reload takes
+6.98 seconds. Press **Y** to reset at any point. This is a visual sequence
 with no projectile, damage or ammunition count.
 
 The flash and sparks use the Engine's Skirmish effects tuned for a close
@@ -174,14 +174,15 @@ the rifle uses two grasps. Both turn the pan toward the player for the
 brass flask. The left hand closes the cover and draws the cock back,
 then leaves the pistol or returns to the rifle stock.
 
-| Weapon | Time from trigger pull to ready |
+| Weapon | Time from pressing K to ready in the study |
 | --- | ---: |
-| Percussion carbine | 7.26 s |
-| Flintlock pistol | 9.67 s |
-| Flintlock rifle | 11.30 s |
+| Percussion carbine | 6.98 s |
+| Flintlock pistol | 9.04 s |
+| Flintlock rifle | 10.58 s |
 
-These are visual studies with automatic reloads. Selecting the same
-shortcut again resets the pose and clears the smoke.
+Press **K** after recoil to reload either flintlock. Selecting the same
+shortcut again resets the pose and clears the smoke. For persistent
+reloads use [country play](first-person-combat.md#resuming-a-reload).
 
 ## Try the bayonet
 
@@ -268,7 +269,8 @@ and the swing does not change the terrain.
 
 ## Try the revolver
 
-Press **K** or run `chaos.goto reload`. Left-click or
+Use `chaos.goto reload` or cycle to the revolver. With a non-firearm
+selected, **K** also opens this study. Left-click or
 press **U** for one shot. Hold **Q** or the right mouse button to aim.
 Press **I** to watch the hammer and the brass diamond on the cylinder.
 Press **K** again to reload where you stand, including after drawing the

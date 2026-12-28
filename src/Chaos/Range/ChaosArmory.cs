@@ -14,11 +14,15 @@ internal sealed record ArmorySave(
     bool FlintRifleBayonet = false,
     int ReserveCarbine = 24,
     int ReserveRevolver = 36,
-    int ReserveFlint = 24);
+    int ReserveFlint = 24,
+    GunReload[]? Reloads = null,
+    string? ActiveReload = null,
+    int Chamber = 0,
+    int? Cases = null);
 
 /// <summary>
 /// Authoritative player weapon &amp; ammunition state across the whole world (Redgate, firing range, open country, cottage).
-/// Rounds count, reloads take real time and can be interrupted before seating, and everything loaded in each weapon is saved.
+/// Each gun keeps its own work through interruptions. Only the selected gun can advance.
 /// </summary>
 internal sealed class ChaosArmory
 {
@@ -33,7 +37,9 @@ internal sealed class ChaosArmory
     internal string Selected { get; private set; } = "carbine";
     internal bool CarbineLoaded { get; private set; } = true;
     internal int RevolverRounds { get; private set; } = RevolverCapacity;
-    internal bool RevolverHasCases { get; private set; } = true;
+    internal int Chamber { get; private set; }
+    internal int Cases { get; private set; } = RevolverCapacity;
+    internal bool RevolverHasCases => Cases > 0;
     internal bool FlintPistolLoaded { get; private set; } = true;
     internal bool FlintRifleLoaded { get; private set; } = true;
     internal bool CarbineBayonet { get; private set; }
@@ -42,13 +48,14 @@ internal sealed class ChaosArmory
     internal int ReserveRevolver { get; private set; } = 36;
     internal int ReserveFlint { get; private set; } = 24;
 
+    private readonly Dictionary<string, GunReload> reloads = new(4);
+    internal WeaponHandling Handling { get; } = new();
     internal string? ReloadingWeapon { get; private set; }
-    internal float ReloadElapsed { get; private set; }
-    internal float ReloadDuration { get; private set; }
-    internal bool ReloadEjected { get; private set; }
-    internal bool LastReloadCancelled { get; private set; }
     internal bool IsReloading => ReloadingWeapon is not null;
-    internal float ReloadProgress => ReloadDuration > 0f ? Math.Clamp(ReloadElapsed / ReloadDuration, 0f, 1f) : 0f;
+    internal GunReload? ReloadFor(string weapon) => reloads.TryGetValue(weapon, out var work) ? work : null;
+    internal GunReload? CurrentReload => ReloadingWeapon is { } id ? ReloadFor(id) : null;
+    internal float ReloadElapsed => (float)(CurrentReload?.Elapsed ?? 0);
+    internal float ReloadProgress => CurrentReload?.Progress ?? 0;
 
     internal bool TrySelect(string item, out string? error)
     {
@@ -61,6 +68,7 @@ internal sealed class ChaosArmory
         if (norm == Selected) return true;
         CancelReload();
         Selected = norm;
+        Handling.Switch(norm);
         return true;
     }
 
@@ -115,12 +123,21 @@ internal sealed class ChaosArmory
         _ => 0,
     };
 
+    // A shared flintlock pouch can run dry while the other gun is holstered.
+    // A charge which already entered a barrel belongs to that weapon.
+    private bool NeedsCartridge(GunReload work) => work.Stage == ReloadStage.Charge && ReserveFor(work.Weapon) == 0;
+
     internal bool CanBegin(string deed, out string? refusal)
     {
         refusal = null;
         if (ReloadingWeapon == deed)
         {
             refusal = "reloading";
+            return false;
+        }
+        if (ReloadFor(deed) is { } work && LoadedFor(deed) == 0 && !NeedsCartridge(work))
+        {
+            refusal = "reload paused (R to resume)";
             return false;
         }
         switch (deed)
@@ -150,7 +167,11 @@ internal sealed class ChaosArmory
 
     internal void OnAttackBegan(string deed, WeaponSpec spec)
     {
-        if (ReloadingWeapon is not null && ReloadingWeapon != deed) CancelReload();
+        if (IsReloading) CancelReload();
+        // A shot uses the interrupted gun as it stands. Melee leaves its
+        // saved work intact, including a charge already inside the barrel.
+        reloads.Remove(deed);
+        Handling.Began(spec);
         switch (deed)
         {
             case WeaponIds.Carbine:
@@ -158,6 +179,7 @@ internal sealed class ChaosArmory
                 break;
             case WeaponIds.Revolver:
                 if (RevolverRounds > 0) RevolverRounds--;
+                Chamber = (Chamber + 1) % RevolverCapacity;
                 break;
             case WeaponIds.FlintPistol:
                 FlintPistolLoaded = false;
@@ -180,87 +202,86 @@ internal sealed class ChaosArmory
         }
     }
 
-    internal string? BeginReload(ChaosWeaponTable table, string? weaponId = null)
+    internal string? BeginReload(ChaosWeaponTable table)
     {
-        string target = weaponId ?? Selected switch
-        {
-            "carbine" => WeaponIds.Carbine,
-            "pistol" => WeaponIds.Revolver,
-            "flint-pistol" => WeaponIds.FlintPistol,
-            "flint-rifle" => WeaponIds.FlintRifle,
-            _ => "",
-        };
-        if (string.IsNullOrEmpty(target)) return "Nothing to reload.";
+        string target = PrimaryDeed();
         if (ReloadingWeapon is not null) return "Already reloading.";
 
         WeaponSpec spec = table.Get(target);
-        if (spec.Capacity <= 0) return $"{spec.Label} does not reload.";
+        if (spec.Capacity <= 0) return "Nothing to reload.";
 
-        int loaded = LoadedFor(target);
-        if (loaded >= spec.Capacity) return $"{spec.Label} is already loaded.";
-        if (ReserveFor(target) <= 0) return $"No reserve rounds left for {spec.Label}.";
+        if (!reloads.TryGetValue(target, out var saved))
+        {
+            if (LoadedFor(target) >= spec.Capacity) return $"{spec.Label} is already loaded.";
+            if (ReserveFor(target) <= 0) return $"No reserve rounds left for {spec.Label}.";
+            reloads[target] = new(target, MathF.Max(.1f, spec.ReloadSeconds));
+        }
+        else if (NeedsCartridge(saved))
+        {
+            return $"No reserve rounds left for {spec.Label}.";
+        }
 
+        Handling.StartReload(saved.Elapsed > 0);
         ReloadingWeapon = target;
-        ReloadElapsed = 0f;
-        ReloadDuration = MathF.Max(0.1f, spec.ReloadSeconds);
-        ReloadEjected = false;
-        LastReloadCancelled = false;
         return null;
     }
 
     internal void CancelReload()
     {
-        if (ReloadingWeapon is not null) LastReloadCancelled = true;
-        ClearReloadState();
-    }
-
-    private void ClearReloadState()
-    {
+        if (CurrentReload is { } work)
+        {
+            if (work.Elapsed == 0) reloads.Remove(work.Weapon);
+            // Withdrawal closes the frame. A seated cylinder only needs
+            // its catch checked on return, even after another save/load.
+            else if (work.Stage == ReloadStage.Close) reloads[work.Weapon] = work with { Latched = true };
+        }
         ReloadingWeapon = null;
-        ReloadElapsed = 0f;
-        ReloadDuration = 0f;
-        ReloadEjected = false;
     }
 
     internal void Step(float seconds)
     {
-        if (ReloadingWeapon is null || seconds <= 0f) return;
-        ReloadElapsed += seconds;
+        if (seconds <= 0) return;
+        float available = Handling.Step(seconds);
+        if (available <= 0 || CurrentReload is not { } before) return;
 
-        // Revolver ejects brass partway through the break-open reload; cancelling after eject leaves chambers empty.
-        if (ReloadingWeapon == WeaponIds.Revolver && !ReloadEjected && ReloadElapsed >= ReloadDuration * 0.45f)
+        var after = before with { Elapsed = Math.Min(before.Duration, before.Elapsed + available) };
+        // Test each irreversible crossing, in order. One step may cover all
+        // of them. Pausing retains the exact position on this same timeline.
+        if (before.Weapon == WeaponIds.Revolver)
         {
-            ReloadEjected = true;
-            RevolverHasCases = false;
-            RevolverRounds = 0;
+            if (before.CurveTime < GunReload.Eject && after.CurveTime >= GunReload.Eject)
+            {
+                // Keep unfired rounds from a partial cylinder.
+                ReserveRevolver += RevolverRounds;
+                Cases = RevolverRounds = 0;
+            }
+            if (before.CurveTime < GunReload.Seat && after.CurveTime >= GunReload.Seat)
+            {
+                Cases = RevolverRounds = Math.Min(RevolverCapacity, ReserveRevolver);
+                ReserveRevolver -= RevolverRounds;
+                Chamber = (Chamber + 1) % RevolverCapacity;
+            }
+        }
+        else if (before.Stage == ReloadStage.Charge && after.Stage != ReloadStage.Charge)
+        {
+            if (before.Weapon == WeaponIds.Carbine) ReserveCarbine--;
+            else ReserveFlint--;
         }
 
-        if (ReloadElapsed < ReloadDuration) return;
-
-        string finished = ReloadingWeapon;
-        LastReloadCancelled = false;
-        ClearReloadState();
-        switch (finished)
+        if (after.Elapsed < after.Duration)
         {
-            case WeaponIds.Carbine when ReserveCarbine > 0:
-                ReserveCarbine--;
-                CarbineLoaded = true;
-                break;
-            case WeaponIds.Revolver when ReserveRevolver > 0:
-                int take = Math.Min(RevolverCapacity, ReserveRevolver);
-                ReserveRevolver -= take;
-                RevolverRounds = take;
-                RevolverHasCases = true;
-                break;
-            case WeaponIds.FlintPistol when ReserveFlint > 0:
-                ReserveFlint--;
-                FlintPistolLoaded = true;
-                break;
-            case WeaponIds.FlintRifle when ReserveFlint > 0:
-                ReserveFlint--;
-                FlintRifleLoaded = true;
-                break;
+            reloads[after.Weapon] = after;
+            return;
         }
+
+        switch (after.Weapon)
+        {
+            case WeaponIds.Carbine: CarbineLoaded = true; break;
+            case WeaponIds.FlintPistol: FlintPistolLoaded = true; break;
+            case WeaponIds.FlintRifle: FlintRifleLoaded = true; break;
+        }
+        reloads.Remove(after.Weapon);
+        ReloadingWeapon = null;
     }
 
     internal (bool Changed, bool Mounted, string Message) ToggleBayonet(string? weaponId = null)
@@ -281,11 +302,21 @@ internal sealed class ChaosArmory
 
     internal string ReloadStatus(ChaosWeaponTable table)
     {
-        if (ReloadingWeapon is null) return "";
-        string label = table.TryGet(ReloadingWeapon, out WeaponSpec spec) ? spec.Label : ReloadingWeapon;
-        float left = MathF.Max(0f, ReloadDuration - ReloadElapsed);
+        if (CurrentReload is not { } work) return "";
+        string label = table.TryGet(work.Weapon, out WeaponSpec spec) ? spec.Label : work.Weapon;
+        string stage = Handling.CanReload && Handling.Grip == 1 ? work.Label : "readying";
         return string.Create(CultureInfo.InvariantCulture,
-            $"Reloading {label} — {ReloadProgress * 100:0}% ({left:0.0} s left) · R cancel");
+            $"Reloading {label} — {stage} · {work.Progress * 100:0}% ({work.Duration - work.Elapsed:0.0} s left) · R pause");
+    }
+
+    internal string ResumeHint
+    {
+        get
+        {
+            if (IsReloading || ReloadFor(PrimaryDeed()) is not { } work) return "";
+            if (NeedsCartridge(work)) return "Reload paused · no reserve rounds";
+            return string.Create(CultureInfo.InvariantCulture, $"R resume reload · {work.Label} · {work.Progress * 100:0}%");
+        }
     }
 
     private static string DisplayItemName(string item) => item switch
@@ -303,9 +334,12 @@ internal sealed class ChaosArmory
     internal void Restock(int carbine = 24, int revolver = 36, int flint = 24)
     {
         CancelReload();
+        reloads.Clear();
+        Handling.ClearBuffer();
+        Chamber = 0;
         CarbineLoaded = true;
         RevolverRounds = RevolverCapacity;
-        RevolverHasCases = true;
+        Cases = RevolverCapacity;
         FlintPistolLoaded = true;
         FlintRifleLoaded = true;
         ReserveCarbine = carbine;
@@ -316,6 +350,7 @@ internal sealed class ChaosArmory
     internal void SetLoadedAndReserve(string weaponId, int loaded, int reserve)
     {
         CancelReload();
+        reloads.Remove(weaponId);
         switch (weaponId)
         {
             case WeaponIds.Carbine:
@@ -324,7 +359,7 @@ internal sealed class ChaosArmory
                 break;
             case WeaponIds.Revolver:
                 RevolverRounds = Math.Clamp(loaded, 0, RevolverCapacity);
-                RevolverHasCases = RevolverRounds > 0;
+                Cases = RevolverRounds;
                 ReserveRevolver = Math.Max(0, reserve);
                 break;
             case WeaponIds.FlintPistol:
@@ -356,17 +391,22 @@ internal sealed class ChaosArmory
         FlintRifleBayonet,
         ReserveCarbine,
         ReserveRevolver,
-        ReserveFlint);
+        ReserveFlint,
+        reloads.Count == 0 ? null : reloads.Values.ToArray(),
+        ReloadingWeapon, Chamber, Cases);
 
     internal void Restore(ArmorySave? saved)
     {
-        CancelReload();
+        ReloadingWeapon = null;
+        reloads.Clear();
+        Chamber = 0;
         if (saved is null)
         {
             Selected = "carbine";
+            Handling.Equip(Selected);
             CarbineLoaded = true;
             RevolverRounds = RevolverCapacity;
-            RevolverHasCases = true;
+            Cases = RevolverCapacity;
             FlintPistolLoaded = true;
             FlintRifleLoaded = true;
             CarbineBayonet = false;
@@ -380,7 +420,8 @@ internal sealed class ChaosArmory
         Selected = NormalizeItem(saved.Selected);
         CarbineLoaded = saved.CarbineLoaded;
         RevolverRounds = Math.Clamp(saved.RevolverRounds, 0, RevolverCapacity);
-        RevolverHasCases = saved.RevolverHasCases;
+        Cases = Math.Clamp(saved.Cases ?? (saved.RevolverHasCases ? RevolverCapacity : 0), RevolverRounds, RevolverCapacity);
+        Chamber = saved.Chamber % RevolverCapacity;
         FlintPistolLoaded = saved.FlintPistolLoaded;
         FlintRifleLoaded = saved.FlintRifleLoaded;
         CarbineBayonet = saved.CarbineBayonet;
@@ -388,6 +429,11 @@ internal sealed class ChaosArmory
         ReserveCarbine = Math.Max(0, saved.ReserveCarbine);
         ReserveRevolver = Math.Max(0, saved.ReserveRevolver);
         ReserveFlint = Math.Max(0, saved.ReserveFlint);
+        Handling.Equip(Selected);
+        if (saved.Reloads is { } progress)
+            foreach (var work in progress) reloads[work.Weapon] = work;
+        if (saved.ActiveReload == PrimaryDeed() && reloads.ContainsKey(saved.ActiveReload))
+            ReloadingWeapon = saved.ActiveReload;
     }
 
     private static string? TryNormalizeItem(string raw) => raw.Trim().ToLowerInvariant() switch

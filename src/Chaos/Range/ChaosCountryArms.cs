@@ -105,6 +105,7 @@ internal sealed class ChaosCountryArms : IDisposable
         }
     }
 
+    internal HandResponse Response { get; } = new();
     internal bool HasVisuals { get; }
     internal string? LoadWarning { get; }
     internal bool CarbineFiring => carbineShot?.Firing == true;
@@ -140,90 +141,101 @@ internal sealed class ChaosCountryArms : IDisposable
 
     internal void ShiftOrigin(Vector3 delta) => effects?.Shift(delta);
 
+    internal FieldItem Showing => kit.Showing;
+    internal bool LoaderVisible => kit.Showing == FieldItem.Pistol && revolverReload?.ShowLoader == true;
+    internal bool BladeVisible => ActiveBayonet?.Mounted == true;
+    internal RevolverReload? Revolver => revolverReload;
+    internal float CarbineTime => carbineShot?.Time ?? 0;
+
     internal void SyncFromArmory(ChaosArmory armory)
     {
         if (!HasVisuals) return;
-        FieldItem want = ItemFromName(armory.Selected);
-        while (kit.Selected != want) kit.Cycle(1);
-
-        if (armory.ReloadingWeapon is string reloading)
+        var handling = armory.Handling;
+        FieldItem showing = ItemFromName(handling.Showing);
+        if (showing != kit.Showing)
         {
-            if (activeReloadWeapon != reloading)
+            // The old grip is below the frame. No attachment or loader
+            // should follow the new weapon back up.
+            StopActions();
+        }
+        kit.FollowDraw(ItemFromName(armory.Selected), showing, handling.Lowered);
+        if (!support!.Bayonet.Active) support.Bayonet.SetMounted(armory.CarbineBayonet);
+        if (!flintRifle!.Rifle!.Bayonet.Active) flintRifle.Rifle.Bayonet.SetMounted(armory.FlintRifleBayonet);
+
+        GunReload? current = handling.CanReload ? armory.CurrentReload : null;
+        if (activeReloadWeapon is { } prior && prior != current?.Weapon)
+        {
+            bool interrupted = armory.ReloadFor(prior) is not null;
+            activeReloadWeapon = null;
+            if (interrupted) CancelReload();
+            else
             {
-                if (activeReloadWeapon is not null) CancelReload();
-                if (!IsWeaponFiring(reloading))
-                {
-                    float remaining = MathF.Max(0.1f, armory.ReloadDuration - armory.ReloadElapsed);
-                    StartReload(reloading, armory, remaining);
-                }
+                carbineShot!.AbortReload();
+                flintPistol!.AbortReload();
+                flintRifle.AbortReload();
+                revolverReload!.Reset();
+                restorePistol = true;
             }
         }
-        else if (activeReloadWeapon is not null)
+
+        if (!revolverShot!.Active)
+            restorePistol |= revolverReload!.Drum.Sync(armory.RevolverRounds, armory.Cases, armory.Chamber);
+        if (current is { } work)
         {
-            if (armory.LastReloadCancelled) CancelReload();
-            else activeReloadWeapon = null;
+            activeReloadWeapon = work.Weapon;
+            switch (work.Weapon)
+            {
+                case WeaponIds.Carbine:
+                    support.Bayonet.SetMounted(armory.CarbineBayonet);
+                    carbineShot!.FollowReload(work, armory.CarbineBayonet, handling.Grip);
+                    break;
+                case WeaponIds.Revolver:
+                    revolverReload!.Follow(work, armory.ReserveRevolver, handling.Grip);
+                    break;
+                case WeaponIds.FlintPistol:
+                    flintPistol!.FollowReload(work, handling.Grip);
+                    break;
+                case WeaponIds.FlintRifle:
+                    flintRifle.Rifle.Bayonet.SetMounted(armory.FlintRifleBayonet);
+                    flintRifle.FollowReload(work, handling.Grip);
+                    break;
+            }
         }
 
-        if (!carbineShot!.Active) carbineShot.SetSpent(!armory.CarbineLoaded);
-        if (!flintPistol!.Active) flintPistol.SetSpent(!armory.FlintPistolLoaded);
-        if (!flintRifle!.Active) flintRifle.SetSpent(!armory.FlintRifleLoaded);
-        if (!revolverReload!.Active && !revolverShot!.Active)
-            revolverReload.Drum.Sync(armory.RevolverRounds, armory.RevolverHasCases);
+        static bool Primed(GunReload? work) => work?.Stage is ReloadStage.Cock or ReloadStage.Recover;
+        carbineShot!.SetSpent(!armory.CarbineLoaded, Primed(armory.ReloadFor(WeaponIds.Carbine)));
+        flintPistol!.SetSpent(!armory.FlintPistolLoaded, Primed(armory.ReloadFor(WeaponIds.FlintPistol)));
+        flintRifle.SetSpent(!armory.FlintRifleLoaded, Primed(armory.ReloadFor(WeaponIds.FlintRifle)));
     }
 
-    private bool IsWeaponFiring(string weaponId) => weaponId switch
+    private void StopActions()
     {
-        WeaponIds.Carbine => carbineShot!.Firing,
-        WeaponIds.Revolver => revolverShot!.Active,
-        WeaponIds.FlintPistol => flintPistol!.Firing,
-        WeaponIds.FlintRifle => flintRifle!.Firing,
-        _ => false,
-    };
-
-    private void StartReload(string weaponId, ChaosArmory armory, float duration)
-    {
-        switch (weaponId)
-        {
-            case WeaponIds.Carbine:
-                if (!carbineShot!.Active)
-                {
-                    carbineShot.BeginReload(armory.CarbineBayonet, duration);
-                    activeReloadWeapon = weaponId;
-                }
-                break;
-            case WeaponIds.Revolver:
-                if (!revolverReload!.Active)
-                {
-                    revolverReload.Drum.Sync(armory.RevolverRounds, armory.RevolverHasCases);
-                    revolverReload.Begin(duration);
-                    activeReloadWeapon = weaponId;
-                }
-                break;
-            case WeaponIds.FlintPistol:
-                if (!flintPistol!.Active)
-                {
-                    flintPistol.BeginReload(duration);
-                    activeReloadWeapon = weaponId;
-                }
-                break;
-            case WeaponIds.FlintRifle:
-                if (!flintRifle!.Active)
-                {
-                    flintRifle.BeginReload(duration);
-                    activeReloadWeapon = weaponId;
-                }
-                break;
-        }
+        activeReloadWeapon = null;
+        carbineShot!.Reset();
+        support!.Bayonet.Reset();
+        support.Melee.Reset();
+        revolverShot!.Reset();
+        revolverReload!.Reset();
+        flintPistol!.Reset();
+        flintRifle!.Reset();
+        sabre!.Reset();
+        fists!.Reset();
+        pick!.Reset();
+        restorePistol = restorePick = restoreSword = true;
     }
 
     internal void TriggerAttack(string deed, ChaosArmory armory)
     {
         if (!HasVisuals) return;
         SyncFromArmory(armory);
+        if (!kit.Drawn) return;
+        if (ActiveBayonet!.Active)
+            ActiveBayonet.SetMounted(kit.Showing == FieldItem.FlintRifle ? armory.FlintRifleBayonet : armory.CarbineBayonet);
         switch (deed)
         {
             case WeaponIds.Carbine:
-                carbineShot!.Begin(armory.CarbineBayonet);
+                carbineShot!.AbortReload();
+                carbineShot.Begin(armory.CarbineBayonet);
                 break;
             case WeaponIds.CarbineBayonet:
                 carbineShot!.AbortReload();
@@ -234,23 +246,29 @@ internal sealed class ChaosCountryArms : IDisposable
                 support!.Melee.Begin(mounted: false);
                 break;
             case WeaponIds.Revolver:
-                // Armory already decremented RevolverRounds on acceptance; keep at least one live round for Strike().
-                revolverReload!.Drum.Sync(Math.Max(1, armory.RevolverRounds + 1), true);
-                revolverShot!.Begin();
+                // Start the visual stroke on the previous chamber. The
+                // accepted attack has already turned the armory's cylinder.
+                revolverReload!.Reset();
+                revolverShot!.Reset();
+                revolverReload.Drum.Sync(armory.RevolverRounds + 1, armory.Cases,
+                    (armory.Chamber + RevolverCylinder.Capacity - 1) % RevolverCylinder.Capacity);
+                revolverShot.Begin();
                 break;
             case WeaponIds.RevolverWhip:
                 revolverReload!.Reset();
                 revolverShot!.Whip.Begin();
                 break;
             case WeaponIds.FlintPistol:
-                flintPistol!.Begin();
+                flintPistol!.AbortReload();
+                flintPistol.Begin();
                 break;
             case WeaponIds.FlintPistolWhip:
                 flintPistol!.AbortReload();
                 flintPistol.Whip!.Begin();
                 break;
             case WeaponIds.FlintRifle:
-                flintRifle!.Begin();
+                flintRifle!.AbortReload();
+                flintRifle.Begin();
                 break;
             case WeaponIds.FlintRifleBayonet:
                 flintRifle!.AbortReload();
@@ -284,33 +302,25 @@ internal sealed class ChaosCountryArms : IDisposable
         }
     }
 
-    internal void TriggerReload(ChaosArmory armory)
+    private void CancelReload()
     {
-        if (!HasVisuals) return;
-        SyncFromArmory(armory);
-    }
-
-    internal void CancelReload()
-    {
-        if (!HasVisuals) return;
-        activeReloadWeapon = null;
         carbineShot!.CancelReload();
         flintPistol!.CancelReload();
         flintRifle!.CancelReload();
         revolverReload!.Cancel(force: true);
     }
 
-    internal void TriggerBayonet(ChaosArmory armory)
+    internal void TriggerBayonet()
     {
         if (!HasVisuals) return;
-        SyncFromArmory(armory);
+        if (!kit.Drawn || Busy) return;
         ActiveBayonet?.Begin();
     }
 
-    internal void Step(float seconds, ChaosArmory? armory = null)
+    internal void Step(float seconds, ChaosArmory armory, bool hidden)
     {
         if (!HasVisuals || disposed) return;
-        if (armory is not null) SyncFromArmory(armory);
+        Response.Step(seconds);
         carbineShot!.Step(seconds);
         revolverShot!.Step(seconds);
         flintPistol!.Step(seconds);
@@ -325,6 +335,16 @@ internal sealed class ChaosCountryArms : IDisposable
         pick!.Step(seconds);
         fists!.Step(seconds);
         revolverReload!.Step(seconds);
+        SyncFromArmory(armory);
+        if (hidden)
+        {
+            // A muzzle flash that happened off camera cannot be delivered
+            // when the player lands or turns the model back on.
+            carbineShot.Presented();
+            revolverShot.Presented();
+            flintPistol.Presented();
+            flintRifle.Presented();
+        }
     }
 
     internal ReadOnlySpan<AppearanceFact> BuildFacts(
@@ -343,7 +363,7 @@ internal sealed class ChaosCountryArms : IDisposable
         bool aiming = keys.Held(PointerButton.Secondary) || keys.Held(KeyboardControl.KeyQ);
         bool raisePose = aiming || guardHeight > 0.05f;
         bool mounted = kit.Showing == FieldItem.FlintRifle ? armory.FlintRifleBayonet : armory.CarbineBayonet;
-        Transform carry = kit.Pose(Busy ? 0 : delta, seconds, player.Moving, raisePose && !Busy, mounted);
+        Transform carry = kit.Pose(Busy ? 0 : delta, seconds, player.Moving, raisePose && !Busy, mounted, advanceDraw: false);
         Transform hold = carbineShot!.Active ? carbineShot.Hold(carry, kit.ThumbRoll) : carry;
         if (revolverShot!.Active) hold = revolverShot.Hold(carry, kit.ThumbRoll);
         if (ActiveFlint is { Active: true } firing) hold = firing.Hold(carry, kit.ThumbRoll);
@@ -367,19 +387,23 @@ internal sealed class ChaosCountryArms : IDisposable
 
         if (!kit.Visible) return [];
 
+        // Solve contacts in the undisturbed frame. Apply draw and body
+        // response once to all of its meshes and to the effect sockets.
+        Transform root = kit.ApplyDraw(Response.Apply(hold, kit.ThumbRoll));
+        Transform release = kit.ApplyDraw(Response.Apply(carry, kit.ThumbRoll));
         int slot = (int)kit.Showing;
         if (slot < 0 || slot >= equipment.Length) return [];
         ulong weaponObjectId = FirstId + (ulong)slot;
-        factBuffer[0] = new(weaponObjectId, false, 0, hold, equipment[slot], true, RenderLayer.Viewmodel, ShadowCasting.None);
+        factBuffer[0] = new(weaponObjectId, false, 0, root, equipment[slot], true, RenderLayer.Viewmodel, ShadowCasting.None);
         int count = 1;
-        if (revolverReload.ShowLoader && loader is not null)
+        if (LoaderVisible && loader is not null)
         {
-            factBuffer[1] = new(FirstId + 20, false, 0, hold, loader, true, RenderLayer.Viewmodel, ShadowCasting.None);
+            factBuffer[1] = new(FirstId + 20, false, 0, root, loader, true, RenderLayer.Viewmodel, ShadowCasting.None);
             count = 2;
         }
 
-        UpdatePoses(hold, carry, eyes, player, seconds, weaponObjectId, guardHeight);
-        effects!.Present(hold, seconds);
+        UpdatePoses(hold, release, eyes, player, seconds, weaponObjectId, guardHeight);
+        effects!.Present(root, seconds);
         return factBuffer.AsSpan(0, count);
     }
 
@@ -446,10 +470,10 @@ internal sealed class ChaosCountryArms : IDisposable
                 revolverReload!.Pose(hold);
                 engine.Animation.SetPose(new(pistolGrip, default, revolverReload.Gun));
             }
-            if (revolverReload!.ShowLoader && loader is not null)
+            if (LoaderVisible && loader is not null)
             {
                 loadHand ??= engine.Animation.CreateInstance(new(loader, FirstId + 20));
-                engine.Animation.SetPose(new(loadHand, default, revolverReload.Left));
+                engine.Animation.SetPose(new(loadHand, default, revolverReload!.Left));
             }
             restorePistol = revolverReload.Active || revolverShot.Active || revolverShot.Whip.Active;
         }

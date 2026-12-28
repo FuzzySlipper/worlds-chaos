@@ -1,3 +1,4 @@
+using Chaos.Range;
 using System.Numerics;
 using Rusty.Engine;
 using static Chaos.Field.FieldKit;
@@ -11,18 +12,21 @@ internal sealed class RevolverReload
     // Hinge and cylinder face in pistol.glb, metres in the closed pose.
     private static readonly Vector3 Pivot = new(0, .0497f, -.1002f);
     private static readonly Vector3 Face = new(0, .0796f, -.0256f);
-    internal const float Eject = .70f;
-    internal const float Seat = 1.93f;
-    internal const float Duration = 3.48f;
+    internal const float Eject = GunReload.Eject;
+    internal const float Seat = GunReload.Seat;
+    internal const float Duration = GunReload.CylinderDuration;
     private const float Open = -1.29f;
     private static readonly Transform Launch = HoldAt(new(Vector3.Zero, Quaternion.Identity, Vector3.One), Eject, 0, 0);
     private readonly uint hinge, cylinder, catchLever, extractor, thumb, index, loader, rounds;
     private readonly uint[] cases = new uint[RevolverCylinder.Capacity];
+    private readonly uint[] cartridges = new uint[RevolverCylinder.Capacity];
     private readonly SupportGlove glove;
     private readonly JointOverride[] gun = new JointOverride[12];
-    private readonly JointOverride[] left = new JointOverride[2 + SupportGlove.Count];
-    private bool startedWithBrass;
-    private float withdrawal, startAngle, timeScale = 1f;
+    private readonly JointOverride[] left = new JointOverride[2 + SupportGlove.Count + RevolverCylinder.Capacity];
+    private readonly bool[] departing = new bool[RevolverCylinder.Capacity];
+    private int loadCount;
+    private bool driven, latched;
+    private float withdrawal, startAngle;
 
     internal RevolverReload(ReadOnlyMemory<AnimationJointInfo> pistol, ReadOnlyMemory<AnimationJointInfo> tool)
     {
@@ -36,6 +40,7 @@ internal sealed class RevolverReload
         for (int i = 0; i < cases.Length; i++) cases[i] = Joint($"Case {i}");
         loader = AnimationJoints.IndexOf(tool.Span, "Loader");
         rounds = AnimationJoints.IndexOf(tool.Span, "Cartridges");
+        for (int i = 0; i < cartridges.Length; i++) cartridges[i] = AnimationJoints.IndexOf(tool.Span, $"Round {i}");
         glove = new(tool);
     }
 
@@ -46,15 +51,34 @@ internal sealed class RevolverReload
     internal float Time { get; private set; }
     internal ReadOnlyMemory<JointOverride> Gun => gun;
     internal ReadOnlyMemory<JointOverride> Left => left;
-    internal bool ShowLoader => Active && Time >= .90f && Time < 3.04f;
+    internal bool ShowLoader => Active && !latched && Time >= .90f && Time < 3.04f;
 
-    internal void Begin(float? duration = null)
+    internal void Begin()
     {
         if (Active) return;
-        startedWithBrass = Drum.HasCases;
+        for (int i = 0; i < cases.Length; i++) departing[i] = Drum.HasCase(i);
         startAngle = Drum.Angle;
-        timeScale = duration is float d ? Duration / MathF.Max(.1f, d) : 1f;
+        loadCount = RevolverCylinder.Capacity;
         Active = true;
+    }
+
+    // The armory already committed ejection or seating before this call.
+    // Keep the departing cases just for the toss. Resuming an emptied gun
+    // never launches its old brass a second time.
+    internal void Follow(GunReload work, int available, float grip)
+    {
+        Time = work.CurveTime;
+        latched = work.Latched;
+        float retreat = (1 - grip) * (CloseDelay + .55f);
+        withdrawal = Active ? Math.Min(withdrawal, retreat) : retreat;
+        if (!Active || Cancelling)
+        {
+            for (int i = 0; i < cases.Length; i++) departing[i] = work.CurveTime < Eject && Drum.HasCase(i);
+            startAngle = Drum.Angle;
+            Active = driven = true;
+            Cancelling = false;
+        }
+        loadCount = Math.Min(available, RevolverCylinder.Capacity);
     }
 
     internal void Cancel(bool force = false)
@@ -67,7 +91,7 @@ internal sealed class RevolverReload
     {
         Active = Cancelling = false;
         withdrawal = Time = 0;
-        timeScale = 1f;
+        driven = latched = false;
     }
 
     internal void Step(float seconds)
@@ -76,19 +100,20 @@ internal sealed class RevolverReload
         if (Cancelling)
         {
             // Keep the grip and action at the interruption until the tool clears.
-            withdrawal += seconds;
+            withdrawal += driven ? seconds * (CloseDelay + .55f) / .23f : seconds;
             if (withdrawal >= CloseDelay + .55f) Reset();
             return;
         }
+        if (driven) return;
         float previous = Time;
-        Time += seconds * timeScale;
+        Time += seconds;
         if (previous < Eject && Time >= Eject) Drum.Eject();
         if (previous < Seat && Time >= Seat) Drum.Seat();
         if (Time >= Duration) Reset();
     }
 
     private float CloseDelay => Time >= .96f ? .47f : 0;
-    private float Closing => Smooth(CloseDelay, CloseDelay + .31f, withdrawal);
+    private float Closing => latched ? 1 : Smooth(CloseDelay, CloseDelay + .31f, withdrawal);
     private float HingeAngle => Open * Smooth(.31f, Eject, Time) * (1 - Smooth(2.64f, 2.90f, Time)) * (1 - Closing);
 
     internal Transform Hold(Transform carry) => HoldAt(carry, Time, Closing,
@@ -123,6 +148,8 @@ internal sealed class RevolverReload
         Vector3 axis = Vector3.Transform(Vector3.UnitZ, tilt);
         float latch = Smooth(.06f, .32f, t) * (1 - Smooth(.38f, .74f, t)) * (1 - Closing);
         float press = Smooth(.02f, .27f, t) * (1 - Smooth(.42f, .8f, t)) * (1 - Closing);
+        if (latched)
+            press = .6f * Smooth(Seat, 2.42f, t) * (1 - Smooth(2.54f, 2.83f, t)) * (1 - Smooth(0, .55f, withdrawal));
         float spin = !Active || t >= Seat ? Drum.Angle
             : startAngle + Smooth(.84f, 1.34f, t) * (1 - Closing) * RevolverCylinder.Pitch;
         gun[0] = JointOverride.AddLocalRotation(hinge, tilt);
@@ -132,12 +159,12 @@ internal sealed class RevolverReload
         gun[4] = JointOverride.AddLocalRotation(index, Quaternion.CreateFromAxisAngle(Vector3.UnitY, .032f * HingeAngle));
         float lift = .029f * Smooth(.57f, Eject, t) * (1 - Smooth(Eject, .85f, t + withdrawal)) * (1 - Closing);
         gun[5] = JointOverride.Place(extractor, PoseSpace.Model, rear + axis * lift, tilt * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, spin));
-        bool seated = Active ? startedWithBrass && t < Eject : Drum.HasCases;
+        bool seated = driven || !Active || t < Eject;
         for (int i = 0; i < cases.Length; i++)
         {
-            if (seated)
+            if (seated && Drum.HasCase(i))
                 gun[6 + i] = JointOverride.LocalScale(cases[i], 1);
-            else if (Active && startedWithBrass && t >= Eject && t + withdrawal < Eject + .7f)
+            else if (Active && departing[i] && t >= Eject && t + withdrawal < Eject + .7f)
                 gun[6 + i] = Toss(i, hold, t + withdrawal - Eject);
             else
                 gun[6 + i] = JointOverride.LocalScale(cases[i], 0);
@@ -179,6 +206,14 @@ internal sealed class RevolverReload
         Quaternion lockTurn = turn * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, twist);
         left[0] = JointOverride.Place(loader, PoseSpace.Model, tool, lockTurn);
         left[1] = JointOverride.Place(rounds, PoseSpace.Model, t < Seat ? tool : rear, t < Seat ? turn : tilt);
+
+        // In country play the cylinder owns the cartridges from the seat
+        // cue onward. The cottage preview keeps its original handoff.
+        // Position zero is already under the hammer at seating. Fill
+        // forward from the next chamber in the loader's local frame.
+        for (int i = 0; i < cartridges.Length; i++)
+            left[2 + SupportGlove.Count + i] = JointOverride.LocalScale(cartridges[i],
+                (i == 0 ? cartridges.Length : i) <= loadCount && (!driven || t < Seat) ? 1 : 0);
 
         Span<JointOverride> fingers = left.AsSpan(2);
         // Thumb and index at the cap, little finger at the cartridge collar.

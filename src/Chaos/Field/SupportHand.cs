@@ -13,7 +13,7 @@ internal sealed class SupportHand
     private readonly uint shootingThumb;
     private readonly JointOverride[] joints = new JointOverride[2 + CarbineShot.JointCount];
     private float lastRoll = -1;
-    private bool lastMounted, lastSpent;
+    private bool lastMounted, lastSpent, lastCapped;
     private Transform target;
     private readonly RifleHandling rifle;
     internal RifleBayonet Bayonet => rifle.Bayonet;
@@ -57,7 +57,7 @@ internal sealed class SupportHand
     {
         bool spent = shot is { Spent: true };
         if (guard == 0 && !door.Active && !Bayonet.Active && !Melee.Active && shot?.Active != true
-            && lastRoll == roll && lastMounted == Bayonet.Mounted && lastSpent == spent)
+            && lastRoll == roll && lastMounted == Bayonet.Mounted && lastSpent == spent && lastCapped == (shot?.Capped == true))
             return default;
         lastRoll = -1;
         float thumb = shot is { Active: true } ? roll * (1 - shot.SupportRelease) : rifle.Thumb(roll);
@@ -84,6 +84,7 @@ internal sealed class SupportHand
             lastRoll = roll;
             lastMounted = Bayonet.Mounted;
             lastSpent = spent;
+            lastCapped = shot?.Capped == true;
             if (spent)
             {
                 shot!.PoseSpent(joints.AsSpan(2));

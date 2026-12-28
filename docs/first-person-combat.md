@@ -1,19 +1,20 @@
-# Integrating procedural first-person animation with combat
+# First-person combat and procedural animation
 
-**Start with the attack acceptance path.** The game already plays the six
-weapon models in country combat. The [cottage study](cottage-party.md)
-also has punches, a high guard and a guard for every weapon. Those poses
-are ready to reuse. The country armory still has six items, no punch
-deeds and no rule for mitigating a blow with a guard.
+In country play, **R** starts, pauses or resumes work on the selected
+firearm. **X** and **Z** switch items. Fire with left mouse or **U**.
+Use middle mouse or **Enter** for the second blow, including a bash or
+pistol whip during a reload. With a rifle, **O** toggles the bayonet.
+Right mouse or **Q** aims a gun or guards with fists or sabre.
 
-This describes the code at `5cedce4`. The integration steps below are
-recommendations. Damage, reach, guard coverage and interruption costs
-are gameplay decisions still to make.
+Try this at `chaos.goto range`. Fire once, start reloading and pause
+when the ramrod comes out. Switch to the revolver, fire, then return
+to the carbine. Press **R** as it comes up. Watch for the rod to return
+to the interrupted stroke and the reserve to stay unchanged.
 
-For the later [spellcasting study](cottage-party.md#try-spellcasting), see
-[SpellCast](../src/Chaos/Field/SpellCast.cs). A single motion can drive
-either arm or the pair. A channel keeps a wrapping visual phase, so
-measure gameplay duration and costs independently of that phase.
+The [cottage study](cottage-party.md) has separate controls and its own
+preview clocks. Use **K** there to try the motion without changing country
+inventory. [SpellCast](../src/Chaos/Field/SpellCast.cs) and the free-hand
+studies are also previews.
 
 | Where to look | What it owns today |
 | --- | --- |
@@ -21,6 +22,8 @@ measure gameplay duration and costs independently of that phase.
 | [ChaosProduct](../src/Chaos/ChaosProduct.cs) | `HandleCountryWeaponInput`, `StepWorld` and the choice between the study and normal play. Entering the study disposes the country arms. |
 | [ChaosWorld](../src/Chaos/World/ChaosWorld.cs) | `BeginPlayerAttack`, live aim, Rusty Worlds `Strikes` and `Harm`, actor and breakable outcomes. |
 | [ChaosArmory](../src/Chaos/Range/ChaosArmory.cs) | Selected item, ammunition, reserves, reload progress, sabre alternation and each rifle's bayonet state. |
+| [WeaponHandling](../src/Chaos/Range/WeaponHandling.cs) | Which item is visible, draw progress, the pending attack press, recovery and regrip. |
+| [GunReload](../src/Chaos/Range/GunReload.cs) | One gun's elapsed work and duration, with the mapping to the authored motion, transfer cues and HUD stage. |
 | [ChaosCountryArms](../src/Chaos/Range/ChaosCountryArms.cs) | Country presentation. Loads the rigs, steps motion, publishes viewmodel facts and applies joint overrides. Extend this path with the existing [Field](../src/Chaos/Field) controllers. |
 
 ## How the motion is built
@@ -32,7 +35,7 @@ or a reload in C# without opening Studio or rebaking the mesh.
 
 | Phase | What to keep together |
 | --- | --- |
-| Start | Keep one controller per item across frames. Resolve joints by name when loading the rig. Call `Begin` once for the chosen action, or `Input` for the pick. |
+| Start | Keep one controller per item across frames. Resolve joints by name when loading the rig. Start accepted strikes once. Sample an active country reload from the armory. |
 | Step | Advance elapsed seconds with `Step`. Detect a cue when `previous < cue && current >= cue`. A long step may cross several cues. |
 | Position | `FieldKit.Pose` gives the base carry. The action's `Hold` moves the whole item and its fixed grip. Publish that transform on `RenderLayer.Viewmodel`. Punches keep the common root and move the two arms through joints. |
 | Articulate | Pass the same final hold to the hand solver. Submit the returned overrides with `engine.Animation.SetPose`. The buffers are reused, so consume them before sampling again. An empty cached result from `SupportHand.Pose` means leave the last pose alone. |
@@ -48,36 +51,96 @@ shows the wrist and silhouette checks.
 
 ## One accepted action, one visual start
 
-1. **Separate an attempt from a start.** `HandleCountryWeaponInput`
-   currently calls `TriggerAttack` when `BeginPlayerAttack` returns
-   `true`. That can mean a refusal was handled. The unmounted bayonet
-   case in [RangeTests](../tests/Chaos.Tests/RangeTests.cs) returns
-   `true` **and** records `Refused`. Use the player branch of
-   `ChaosWorld.Began` as the positive signal. It already calls
-   `Armory.OnAttackBegan` once to pay the cost. Pass the accepted
-   `attack.Name` and its start time to the presentation once, replacing
-   the old trigger. Keep rendering calls out of the world. The optional
-   blow log is useful for diagnosis only.
-2. **Choose the stroke once.** Pass through the accepted forehand,
-   backhand, jab, cross or hook. The study's `Sabre.Begin` and
-   `Fists.Begin` choose the next side internally. Give combat a way to
-   start the explicit stroke so a refused press, swap or recreated rig
-   cannot reverse the sequence. A buffered press requests another action
-   when eligible. Start its motion only on acceptance. Each repeated pick
-   blow also needs its own accepted attack.
-3. **Advance on admitted game time.** Keep `AimPlayerAttack` updating
-   through wind-up. A flintlock can turn between the pan flash and the
-   shot. Step the motion once per fixed step alongside the attack. Use
-   host elapsed time for visual transitions such as inspection. Rendering
-   twice without a step must leave ammo, damage and action time unchanged.
-   When catching up after a delayed start, account for the elapsed steps
-   once. Avoid advancing the same interval again in `ChaosCountryArms.Step`.
-4. **Let combat resolve contact.** The animation puts the striking end
-   on the centre ray at the intended instant. World reach, arc, occlusion,
-   projectile flight and damage belong to `Strikes` and the game rules.
-   The short distances used to frame hands in front of the camera are
-   unsuitable as world hit distances. Combat must also work with
-   `HasVisuals == false`.
+1. `HandleCountryWeaponInput` requests an attack. A press during a draw
+   waits for the new grip. There is room for one press. Another selection,
+   starting a reload or entering flight clears it. When drawn, wait out
+   any remaining `DoingIs.Recovery` from the previous strike, then use
+   the current aim and the deed for that item.
+2. `BeginPlayerAttack` can return true for a handled refusal. Only
+   `ChaosWorld.Began` for the player spends ammunition, alternates the
+   stroke and invokes `OnPlayerAttackBegan`. Pass the accepted name to
+   `TriggerAttack`. A refused attack gets no shot or recoil.
+3. `StepCubeGround` returns whether the world took the step. Advance
+   handling, work and motion on those same steps. Keep aiming through
+   wind-up, including between pan flash and discharge. Flight hides
+   the viewmodel while the world continues. Consume hidden effect cues
+   so they cannot flash when the hands return. A redraw with zero steps
+   can sample a pose without changing ammunition or elapsed work.
+4. `Strikes` and Chaos resolve reach, arc, occlusion, projectile flight
+   and damage. A viewmodel uses a separate lens and shortened distances.
+   Combat must work even with `HasVisuals == false`.
+
+## Resuming a reload
+
+`ChaosArmory` keeps a `GunReload` for each unfinished gun. The active
+weapon is the only one that advances. `CancelReload` releases the hands
+and retains the exact elapsed time, including partial strokes. A queued
+start with no work can simply disappear. Changing items or beginning
+a melee attack pauses work. Selecting a gun never starts reloading it
+on its own. **R** resumes. The HUD shows the stage and percentage, with
+a resume hint when no interaction prompt needs the space.
+
+`WeaponHandling` lowers the old grip in 140 ms and raises the new one in
+220 ms. A swap can start after contact. An early **R** waits for the
+draw or the active stroke to finish. On resuming, the hand returns to
+the saved pose over 140 ms before work advances. Only the remaining part
+of a step counts toward work. Pausing withdraws the tool in about a
+quarter second. A new action can take over during withdrawal.
+
+| Gun | What changes in the armory | What the hands follow |
+| --- | --- | --- |
+| Dispatch revolver | At ejection return unfired rounds to reserve and empty the cylinder. At seating transfer up to six reserve rounds and turn one notch. Spent brass stays in its chamber until ejection. | [RevolverReload](../src/Chaos/Field/RevolverReload.cs) samples the hinge, extractor, hand and loader. Six separate cartridge joints match a partial cylinder. The cylinder owns the rounds from the seat cue. |
+| Percussion carbine | Debit one cartridge as the paper enters the muzzle. The weapon becomes fireable at the end of the reload. | [MuzzleWork](../src/Chaos/Field/MuzzleWork.cs) feeds, rams and returns the rod. [CarbineReload](../src/Chaos/Field/CarbineReload.cs) sets the cap. A fitted cap remains visible through interruption. |
+| Both flintlocks | Debit one shared cartridge at feed. Once charged, either can finish with an empty pouch. A gun paused before feed still needs a cartridge. | Map the shared muzzle work into each gun's timing. The flask, pan cover and cock follow the remainder of [FlintlockShot](../src/Chaos/Field/FlintlockShot.cs). |
+
+After pausing a revolver, firing a retained or newly seated round
+supersedes the unfinished action. Between ejection and seating the
+cylinder stays empty. Pausing after seating closes the frame. On
+resume the thumb checks the latch with the loader already put away.
+For a one-shot gun, pause after feed and the
+charge remains inside, even if the player uses the stock in melee.
+
+`ArmorySave` records the selected item, both bayonet flags, cylinder
+position and brass count, ammunition, active gun and all unfinished
+timelines. Reload duration is captured when the work starts. Tuning
+changes apply to the next fresh load. On restore, sample the saved pose
+directly. A paused gun stays paused. An active gun continues. Older
+saves without these fields start with no unfinished work and use the
+old brass flag. Draw transitions, queued input and flying brass are
+transient. Each rifle restores its own blade from its mounted flag.
+Toggling **O** still sets that flag immediately while the glove plays
+the fit or removal.
+
+### Tuning checks
+
+Change `ReloadSeconds` in [weapons.json](../content/tuning/weapons.json)
+or use `range.set revolver reload 4` to stretch a whole sequence.
+Change the shared cue in `GunReload` to move a transfer relative to the
+hands. Cross cues in order in `ChaosArmory.Step`, including when one
+step passes several. Keep presentation side effects out of that method.
+
+At the default 2.60 s, the revolver ejects at about 0.52 s and seats
+at 1.44 s. Both come from the same 3.48 s study curve. After one shot
+from a fresh gun, pause near 0.85 s and expect 0 loaded and 41 in
+reserve. Resume to 1.70 s of work and expect 6 loaded and 35 in
+reserve. Repeated pauses or a save between those points must preserve
+the counts.
+
+### Motion from the world
+
+[HandResponse](../src/Chaos/Field/HandResponse.cs) takes landing speed
+from the player controller and the actual displacement of a shove
+after collision resolution. A critically damped response produces a
+short camera-space lag, bounded to 32 mm per axis. Aiming fades it out
+to keep the sights centred. Tune impulse strength and damping there.
+
+Solve the hand contacts first. Apply the response and draw to the
+whole assembly, including the loader. Pass the same adjustment to
+the unrecoiled release transform for the muzzle effects. Keep the
+aim ray and collision results independent of that cosmetic offset.
+For a later wall interaction, use a world-space contact from the
+controller and feed it to the pose. The camera mesh has no collision
+body and cannot itself report a hit.
 
 ## Timing to preserve
 
@@ -93,10 +156,10 @@ authored return to rest. A legal next input can come earlier.
 | Revolver / flintlock pistol whip | [PistolWhip](../src/Chaos/Field/PistolWhip.cs) | 8/30, 10/30 | 0.76, 0.88 |
 | Pickaxe | [PickaxeSwing](../src/Chaos/Field/PickaxeSwing.cs) | 0.60 | 1.56 |
 | Revolver | [RevolverShot](../src/Chaos/Field/RevolverShot.cs) | 4/30 | 0.49 (reload 3.48 via [RevolverReload](../src/Chaos/Field/RevolverReload.cs)) |
-| Percussion carbine | [CarbineShot](../src/Chaos/Field/CarbineShot.cs) | 0.095 | 0.785 shot; 6.98 reload (scaled to `ReloadSeconds`) |
-| Flintlock pistol / rifle | [FlintlockShot](../src/Chaos/Field/FlintlockShot.cs) | 0.20 | 0.88 shot; 9.04 / 10.58 reload (scaled to `ReloadSeconds`) |
+| Percussion carbine | [CarbineShot](../src/Chaos/Field/CarbineShot.cs) | 0.095 | 0.785 shot, 6.98 reload (scaled to `ReloadSeconds`) |
+| Flintlock pistol / rifle | [FlintlockShot](../src/Chaos/Field/FlintlockShot.cs) | 0.20 | 0.88 shot, 9.04 / 10.58 reload (scaled to `ReloadSeconds`) |
 
-The fourteen existing deeds in [weapons.json](../content/tuning/weapons.json)
+The attack deeds in [weapons.json](../content/tuning/weapons.json)
 start with `WindUp` matching these cues. [WeaponSpec.ToAttack](../src/Chaos/Range/ChaosWeaponData.cs)
 also carries `Lasts` for the melee contact window and `Recovery` for
 gameplay readiness. Changing `windup` with `range.set` leaves the procedural
@@ -114,60 +177,17 @@ Treat these as visual transition points. Check that a new legal attack
 actually starts a new pose, especially where a controller ignores
 `Begin` while active.
 
-## Bring fists and guards into country play
+## Guards
 
-| High guard | Pistol guard |
+| High guard | Pistol guard in the cottage |
 | --- | --- |
 | [![Both gloves covering the face](art/high-guard.jpg)](art/high-guard.jpg) | [![The left arm covers while the revolver drops](art/pistol-guard.jpg)](art/pistol-guard.jpg) |
 
-1. Add fists to the armory's item order, normalization, primary and melee
-   choices, saved selection and `ChaosCountryArms.ItemFromName`. Add the
-   three punch deeds to `WeaponIds`, built-in defaults and JSON. Today
-   an unknown item can silently select the carbine. The inventory key
-   `pistol` already maps to the `revolver` deed.
-2. Load [fists.glb](../content/atelier/fists.glb) as in `CottageParty`.
-   Use finish rows **2, 3, 5, 6, 7, 8, 9, 10** in that order. The mesh
-   uses eight slots. Append its appearance at `(int)FieldItem.Fists`.
-   [FieldKit](../src/Chaos/Field/FieldKit.cs) cycles fists before the
-   sabre but stores the fists slot after it. Verify `HasVisuals` with
-   real content since the country constructor catches load failures.
-3. Keep guard intent, the visual blend and effective protection distinct.
-   Call `kit.StepGuard(seconds, held)` once per step when the hands are
-   available. Release it on stow or swap. The study raises fists in
-   0.15 s, rifles in 0.25 s, the pick in 0.28 s and the other weapons
-   in 0.19 s. All lower in 0.17 s. It permits punches and sabre attacks
-   from guard and keeps guns and pick idle until guard clears.
-4. In `BuildFacts` and `UpdatePoses`, pass `kit.Guard` to
-   `SupportHand.Pose`, `FlintlockShot.Pose` and `PickaxeSwing.Pose`.
-   The pick needs updates throughout the lift and one after release.
-   The sabre uses its raised hold. For fists call `Fists.Pose(hold, guard)`.
-   For either pistol, publish a second viewmodel with its own stable ID,
-   the fists appearance and an identity root. Use that root for
-   `Fists.Pose(identity, guard, offHandOnly: true)`. The pistol already
-   has the right glove. Keep the loader and this block mutually exclusive.
-5. Decide the country binding explicitly. **G** guards in the study and
-   cycles grass outside it. Right mouse and **Q** aim guns. If guard
-   reduces damage, evaluate defender state, facing and timing when the
-   incoming blow resolves. `ChaosWorld.BlowOf` is the current game rule
-   for actor damage. Keep those decisions independent of camera pose and
-   the availability of a rendered player.
-
-## Resolve state differences before relying on the pictures
-
-| Area | Current difference | Integration guidance |
-| --- | --- | --- |
-| Selection | The armory changes immediately. `FieldKit.Selected` can differ from `Showing` until the weapon drops out of frame. `Busy` freezes that draw. | Resolve a press during a swap before accepting a deed. Keep one item in charge of both hands. Cover input, debug selection, save/load and returning from the cottage. |
-| Bayonet | `ToggleBayonet` changes the combat flag immediately. [RifleBayonet](../src/Chaos/Field/RifleBayonet.cs) seats at 1.51 s of a 2.52 s fit and reverses faster on removal. | Restrict the toggle to rifles. Agree on when the fitted deed becomes available. Restore each blade directly from its own flag, including after an interrupted fit. |
-| Carbine and flintlocks | Split: firing plays only recoil and leaves the lock spent (half-cock, cap gone / frizzen open). Reload (`R` in country play, `K` in the cottage study) triggers [muzzle work](../src/Chaos/Field/MuzzleWork.cs), capping/priming, and smooth cancellation in lockstep with `ChaosArmory`. | Preserve the mounted bayonet cant, cap or priming work, spent lock state across swaps/saves, and regrip. |
-| Revolver | [RevolverReload](../src/Chaos/Field/RevolverReload.cs) scales its pacing to `ChaosArmory.ReloadDuration`, syncs brass/rounds when idle, and routes cancellation to both hands and armory. | Still future work: drive eject/seat milestones from one shared event if partial-stage resumable reloads are added. |
-
-For the planned ability to fumble out of a reload, keep completed stages
-on the weapon. Record irreversible changes once. After ejection, cancelling
-must leave empty chambers. Once rounds are transferred, resuming must
-neither seat them twice nor refund the spent reserve. Withdraw the tool
-and recover the hands before another grip takes over. `ArmorySave`
-currently saves load, cases, reserves, selection and bayonets. Resumable
-reload stages are future work.
+In the country, the world supplies guard height for fists and sabre.
+Resolve protection with the defender state, facing and timing in
+`ChaosWorld.Guards`. The study also has **G** guards for the other
+weapons. To use the pistol block, the off hand needs the fists mesh
+with `offHandOnly: true` and must be free of the loader.
 
 ## Effects and verification
 
@@ -182,21 +202,20 @@ and let smoke drift independently of the hands.
 Run the focused baselines from the repository root.
 
 ```sh
-dotnet test tests/Chaos.Tests --filter 'FullyQualifiedName~CottagePartyTests|FullyQualifiedName~RangeTests'
+dotnet test tests/Chaos.Tests --filter 'FullyQualifiedName~CottagePartyTests|FullyQualifiedName~RangeTests|FullyQualifiedName~ReloadTests'
 ```
 
 The [pose tests](../tests/Chaos.Tests/CottagePartyTests.cs) sample real
 rigs. The [range tests](../tests/Chaos.Tests/RangeTests.cs) exercise
-combat directly. Add a test through normal product input that observes
-both the accepted deed and the displayed motion. Try a refused attack,
-a fast follow-up, a switch during recovery and a cancelled reload on
-each side of a transfer. Check one outcome per accepted action and no
-attack effects on refusal.
+combat directly. [Reload tests](../tests/Chaos.Tests/ReloadTests.cs)
+cover save/load at each stage, ammunition accounting, the actual input
+and GLB path during draws, the flight camera, the restored bayonet and
+a landing with the real player controller.
 
 Compare `chaos.goto fists` and the [other study controls](cottage-party.md)
 with `chaos.goto range`. Use `range.select pistol`, `range.restock`,
 `range.blows true` and `range.blows list`. Test actual country input too.
-Use **U** to fire, **Enter** for melee and **R** to reload or cancel.
+Use **U** to fire, **Enter** for melee and **R** to start, pause or resume.
 The [debug commands](../src/Chaos/Range/ChaosRangeDebug.cs) can change the
 armory directly, bypassing visual triggers. Compare the close board with
 the soldier, turn during a flintlock wind-up and check a wall with
