@@ -6,6 +6,9 @@ internal static class ChaosRockSlot
     internal const uint Dark = 70;
     internal const uint Moss = 74;
 
+    internal static bool IsRock(uint slot) => slot is >= (uint)ChaosTerrainMaterial.Shale and <= (uint)ChaosTerrainMaterial.Granite
+        or >= Dark and <= Moss;
+
     internal static uint Of(uint first, ChaosTerrainMaterial rock) => first + (uint)(rock - ChaosTerrainMaterial.Shale);
 }
 

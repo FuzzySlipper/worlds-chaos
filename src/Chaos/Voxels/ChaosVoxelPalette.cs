@@ -809,11 +809,13 @@ internal sealed partial class ChaosVoxelPalette : IDisposable
     private readonly Dictionary<uint, MaterialRequest> requests = [];
     private readonly RenderResource? bark;
 
-    internal ChaosVoxelPalette(IEngineContext engine)
+    internal ChaosVoxelPalette(IEngineContext engine, ChaosLand land, PreparationJobs? jobs)
     {
         RenderResource? shader = TryOpenShader(engine, "shaders/cubes.wgsl");
         RenderResource? meadow = TryOpenShader(engine, "shaders/meadow.wgsl");
         bark = TryOpenShader(engine, "shaders/bark.wgsl");
+        if (jobs != null && TryOpenShader(engine, "shaders/rock.wgsl") is { } rock)
+            Rock = Keep(new RockLight(engine, rock, land, jobs));
         List<VoxelSceneMaterialBinding> bindings = new(Looks.Count);
         List<VoxelSceneMaterialBinding> painted = new(Looks.Count);
         foreach ((uint slot, Look look) in Looks)
@@ -822,7 +824,10 @@ internal sealed partial class ChaosVoxelPalette : IDisposable
             {
                 Metalness = look.Metalness,
             };
-            if (shader is not null)
+            RockLight? stone = ChaosRockSlot.IsRock(slot) ? Rock : null;
+            if (stone != null)
+                request = request with { Shader = stone.Stone(slot) };
+            else if (shader is not null)
             {
                 request = request with
                 {
@@ -840,6 +845,7 @@ internal sealed partial class ChaosVoxelPalette : IDisposable
             }
             requests[slot] = request;
             Material material = Keep(engine.Graphics.CreateMaterial(request));
+            stone?.Add(material, request);
             if (look.Relief is ReliefSpec relief)
                 engine.Graphics.SetCubeRelief(new CubeReliefRequest(material, relief.Picture, relief.Border, relief.Wear));
             bindings.Add(new VoxelSceneMaterialBinding(slot, material));
@@ -871,6 +877,7 @@ internal sealed partial class ChaosVoxelPalette : IDisposable
     internal VoxelSceneMaterialBinding[] Bindings { get; }
     internal VoxelSceneMaterialBinding[] PaintedBindings { get; }
     internal bool HasCubeShader { get; }
+    internal RockLight? Rock { get; }
 
     internal static void ConfigureSession(IEngineContext engine, SpatialSession session, bool collides)
     {

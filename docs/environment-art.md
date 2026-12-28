@@ -46,6 +46,24 @@ windows can each work in isolation. Put the same little highlight on all
 of them and a town starts to look like a toy. First take detail out of
 the surface that is drawing the eye away from the action.
 
+## Exposed rock above the lake
+
+[![Light on the broken sandstone and moss in the sheltered joints above the lake](art/lakeside-rock.jpg)](art/lakeside-rock.jpg)
+
+A single ledge can catch a band of warm light across many small cubes.
+Keep the line of that ledge as you turn the corner. Let a mineral seam
+break across its face and leave cooler pockets for moss under the lip.
+
+The [rock shader](../content/shaders/rock.wgsl) uses the slope of the hill
+at a distance. Up close, a [local map](../src/Chaos/Voxels/RockLightMap.cs)
+of the actual cubes carries the light around corners and into cuts.
+A worker updates that map as the player moves or breaks rock. The cubes
+still determine where a boot lands and what a shot hits.
+
+On seed 7 use `chaos.view 2100 621 0 335 -6` to look up the climb.
+Turn left to 261° for the broad wall, or right to 65° for the shelf over
+the water. Compare the same climb in fine weather and rain.
+
 ## From the verge into the woods
 
 [![Pine in a clearing among lower spreading oaks, with a band of sunlight across the grass](art/northbank-pine.webp)](art/northbank-pine.webp)

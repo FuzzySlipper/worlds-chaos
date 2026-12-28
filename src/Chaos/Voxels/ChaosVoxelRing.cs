@@ -617,9 +617,10 @@ internal sealed class ChaosVoxelRing : IDisposable
             };
         }
 
-        internal uint[] SampleRawChunk(long cx, long cy, long cz)
+        internal uint[] SampleRawChunk(long cx, long cy, long cz, uint[]? reuse = null)
         {
-            uint[] mats = new uint[ChunkVolume];
+            uint[] mats = reuse ?? new uint[ChunkVolume];
+            if (reuse != null) Array.Clear(mats);
             FillRaw((int)cx, (int)cy, (int)cz, mats);
             return mats;
         }

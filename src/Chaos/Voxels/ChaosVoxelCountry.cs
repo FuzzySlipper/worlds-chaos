@@ -162,7 +162,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         this.onVoxelsEdited = onVoxelsEdited;
 
         (coastSite, coastYawDegrees) = FindScenicCoast(land);
-        palette = new ChaosVoxelPalette(engine);
+        palette = new ChaosVoxelPalette(engine, land, jobs);
 
         near = new ChaosVoxelRing(engine, jobs, land, palette, NearSpec, sharedSession);
         mid = new ChaosVoxelRing(engine, jobs, land, palette, MidSpec);
@@ -310,6 +310,17 @@ internal sealed class ChaosVoxelCountry : IDisposable
         atmosphere.SyncWeather(weather, localViewer, originX, originZ, clock.Now, clock.Pace, 0, forceRefresh: true);
     }
 
+    // Voxel presentations copy the material descriptors when bound.
+    private void BindTerrain(bool painted)
+    {
+        var bindings = painted ? palette.PaintedBindings : palette.Bindings;
+        void Bind(ChaosVoxelRing ring) => engine.VoxelScenePresentation.UpdateSceneDirectional(
+            new(ring.Presentation, bindings, ReadOnlyMemory<VoxelSceneFaceMaterialBinding>.Empty));
+        Bind(near);
+        Bind(mid);
+        Bind(far);
+    }
+
     /// <summary>Switches between bare terrain, voxel grass and the scatter treatments live.</summary>
     internal void SetGrassMode(ChaosGrassMode next, Vector3 localViewer)
     {
@@ -317,15 +328,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         bool wasVoxels = grassMode == ChaosGrassMode.Voxels;
         bool wantVoxels = next == ChaosGrassMode.Voxels;
         bool paint = next == ChaosGrassMode.Painted;
-        if ((grassMode == ChaosGrassMode.Painted) != paint)
-        {
-            var bindings = paint ? palette.PaintedBindings : palette.Bindings;
-            void Bind(ChaosVoxelRing ring) => engine.VoxelScenePresentation.UpdateSceneDirectional(
-                new(ring.Presentation, bindings, ReadOnlyMemory<VoxelSceneFaceMaterialBinding>.Empty));
-            Bind(near);
-            Bind(mid);
-            Bind(far);
-        }
+        if ((grassMode == ChaosGrassMode.Painted) != paint) BindTerrain(paint);
         grassMode = next;
 
         grass.ApplyMode(next);
@@ -403,9 +406,14 @@ internal sealed class ChaosVoxelCountry : IDisposable
             (hx, hz) => NearCoversMiddle(worldX, worldZ) && mid.AreaIsIn(hx, hz, 150.0));
         bool farChanged = far.Follow(worldX, worldZ);
         long tRef = Stopwatch.GetTimestamp();
-        if (nearChanged) engine.VoxelScenePresentation.RefreshScene(near.Presentation);
-        if (midChanged) engine.VoxelScenePresentation.RefreshScene(mid.Presentation);
-        if (farChanged) engine.VoxelScenePresentation.RefreshScene(far.Presentation);
+        if (palette.Rock?.Follow(new((float)worldX, localViewer.Y, (float)worldZ)) == true)
+            BindTerrain(grassMode == ChaosGrassMode.Painted);
+        else
+        {
+            if (nearChanged) engine.VoxelScenePresentation.RefreshScene(near.Presentation);
+            if (midChanged) engine.VoxelScenePresentation.RefreshScene(mid.Presentation);
+            if (farChanged) engine.VoxelScenePresentation.RefreshScene(far.Presentation);
+        }
         long tW = Stopwatch.GetTimestamp();
 
         if (includeTrees && trees is null) AttachCamera(null, worldX, worldZ);
@@ -880,7 +888,12 @@ internal sealed class ChaosVoxelCountry : IDisposable
         cottage.RebaseOrigin(targetX, targetZ, refresh: false);
         buildingShowcase.RebaseOrigin(targetX, targetZ, refresh: false);
         RefreshGrassExclusions(targetX, targetZ);
-        engine.VoxelScenePresentation.RefreshScene(near.Presentation);
+        if (palette.Rock is { } rock)
+        {
+            rock.Rebase(targetX, targetZ);
+            BindTerrain(grassMode == ChaosGrassMode.Painted);
+        }
+        else engine.VoxelScenePresentation.RefreshScene(near.Presentation);
         originX = targetX;
         originZ = targetZ;
         if (countAsRebase) originRebases++;
