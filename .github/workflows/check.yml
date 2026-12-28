@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [walk, long, rest]
+        part: [walk, terrain, long, rest]
     timeout-minutes: 15
     steps:
       - name: Look whether this commit has passed already
