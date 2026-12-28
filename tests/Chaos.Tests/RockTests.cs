@@ -325,7 +325,7 @@ public sealed class RockTests(ITestOutputHelper output)
     /// <summary>
     /// How much of the land one can walk, on the cubes themselves: floors with room for a body over them, joined where the step is low
     /// enough. The same places with and without shaped rock: twelve anywhere on dry land, six in bare rock, each of 32 m. On all 25 lands,
-    /// 1 of 150 rocky places has no way across on the plain ground; with shaped rock it may be 3 (Patch's trial, 2026-12-28).
+    /// 1 of 150 rocky places has no way across on the plain ground; with shaped rock it may be 3.
     /// </summary>
     [Fact]
     public void Rock_can_be_crossed_on_foot()
