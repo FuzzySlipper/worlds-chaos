@@ -2,66 +2,26 @@ using RustyWorlds.Land;
 
 namespace Chaos.Land;
 
-/// <summary>How bare rock is made: a trial for Patch (rusty-worlds #13021).</summary>
-internal enum ChaosRockWay : byte
-{
-    /// <summary>As it was: the ground's height, rounded to a cube.</summary>
-    Today,
-
-    /// <summary>Slabs with calm faces.</summary>
-    Slabs,
-
-    /// <summary>A: broken places in the ground's own cubes.</summary>
-    Cubes,
-
-    /// <summary>B: broken places as fine pieces set onto the slabs.</summary>
-    Pieces,
-
-    /// <summary>C: broken places in the Engine's relief of half cubes.</summary>
-    Relief,
-
-    /// <summary>B once more with cubes half as wide (3 cm), to see whether that is worth anything.</summary>
-    FinerPieces,
-
-    /// <summary>A with B on top, and A with C on top.</summary>
-    Both,
-    CubesRelief,
-}
-
-/// <summary>Gives the bare rock of one country the shape of <see cref="RockSlabs"/>. Everything that asks for a column gets the same.</summary>
-internal sealed class ChaosRock(ChaosRockWay way, ulong seed, WalkedGround walked)
+/// <summary>
+/// Gives the bare rock of one country its shape: the blocks of <see cref="RockSlabs"/> with the gullies of <see cref="RockWays"/>
+/// through them. Everything that asks for a column gets the same.
+/// </summary>
+internal sealed class ChaosRock(ulong seed, WalkedGround walked, bool isShaped)
 {
     private const double Cube = ChaosVoxelPitch.Medium;
     private const double SoilOnRock = .4;
 
-    /// <summary>What the next country is made with. Only the trial's command sets it.</summary>
-    internal static ChaosRockWay Next
-    {
-        get => Here.Value ?? next;
-        set => next = value;
-    }
-
-    /// <summary>The same for one test alone, because tests run side by side.</summary>
-    internal static AsyncLocal<ChaosRockWay?> Here { get; } = new();
-    private static ChaosRockWay next;
-
     /// <summary>How far a block may lie below the ground it was cut from, in metres. A piece of land reaches so much deeper, or its side would show a hole.</summary>
-    internal double Reach => way == ChaosRockWay.Today ? 0 : 8;
+    internal double Reach => isShaped ? 8 : 0;
 
     private static readonly SlabSettings Settings = new();
     private static readonly WaySettings Ways = new();
 
-    /// <summary>Whether gullies lead through the rock. Off only to compare.</summary>
-    internal static bool HasWays { get; set; } = true;
-
     private readonly ulong slabSeed = seed ^ 0x5AB5_0F40_C713_021DUL;
 
     internal ulong BreakSeed => slabSeed;
-    internal bool IsShaped => way != ChaosRockWay.Today;
-    internal bool BreaksCubes => way is ChaosRockWay.Cubes or ChaosRockWay.Both or ChaosRockWay.CubesRelief;
-    internal bool HasRelief => way is ChaosRockWay.Relief or ChaosRockWay.CubesRelief;
-    internal bool HasPieces => way is ChaosRockWay.Pieces or ChaosRockWay.FinerPieces or ChaosRockWay.Both;
-    internal int PieceCubes => way == ChaosRockWay.FinerPieces ? 4 : 2;
+    /// <summary>False only where a test compares with the ground as it is without rock.</summary>
+    internal bool IsShaped => isShaped;
 
     /// <summary>A block with what the ground is like in its middle.</summary>
     private struct Known
@@ -97,17 +57,16 @@ internal sealed class ChaosRock(ChaosRockWay way, ulong seed, WalkedGround walke
     {
         height = spot.Height;
         kind = default;
-        if (way == ChaosRockWay.Today) return false;
-        if (IsSoil(spot.Land, slope)) return false;
+        if (!isShaped || IsSoil(spot.Land, slope)) return false;
         if (spot.RoadShare > 0 || spot.PlaceShare > 0 || spot.Water != WaterKind.None || spot.Height < waterY + .75) return false;
 
-        int cx = (int)Math.Floor(x / Cube), cz = (int)Math.Floor(z / Cube);
+        int ix = (int)Math.Floor(x / Cube), iz = (int)Math.Floor(z / Cube), cx = ix, cz = iz;
         ref readonly Known known = ref Find(ref cx, ref cz);
         bool bare = IsBare(spot.Land, slope);
         if (!bare && !known.Bare) return false;
 
         double cubes = known.Top - (fine ? RockSlabs.Missing(known.Slab, cx, cz, Settings) : 0);
-        if (HasWays) cubes = RockWays.Top(slabSeed, (int)Math.Floor(x / Cube), (int)Math.Floor(z / Cube), cubes, spot.Height / Cube, Ways);
+        if (RockWays.Reaches(slabSeed, ix, iz, cubes, spot.Height / Cube, Ways)) cubes = OnWay(ix, iz, cubes);
         double top = cubes * Cube;
         top = Math.Max(top, waterY + .5);
         if (!bare && top <= spot.Height + Cube * .5)
@@ -119,6 +78,34 @@ internal sealed class ChaosRock(ChaosRockWay way, ulong seed, WalkedGround walke
         height = top;
         kind = known.Kind;
         return true;
+    }
+
+    // The squares of gully met last on this thread.
+    private const int KeptGround = 16;
+    [ThreadStatic] private static (ChaosRock? Owner, WayGround? Ground)[]? grounds;
+    [ThreadStatic] private static WalkedSpot[]? groundSpots;
+
+    /// <summary>What a gully makes of a column whose block is <paramref name="top"/> cubes high.</summary>
+    private double OnWay(int x, int z, double top)
+    {
+        (int bentX, int bentZ) = RockSlabs.Bend(slabSeed ^ 0x6E77UL, x, z, Settings);
+        WayGround ground = GroundOf(WayGround.TileOf(bentX), WayGround.TileOf(bentZ));
+        return RockWays.Top(slabSeed, bentX, bentZ, top, ground.StoneAt(slabSeed, bentX, bentZ, Ways), ground, Ways);
+    }
+
+    private WayGround GroundOf(int tileX, int tileZ)
+    {
+        const int side = WayGround.Side, before = WayGround.Before * WayGround.Every;
+        ref (ChaosRock? Owner, WayGround? Ground) kept = ref (grounds ??= new (ChaosRock?, WayGround?)[KeptGround])[(tileX & 3) << 2 | tileZ & 3];
+        int west = tileX * WayGround.Tile, north = tileZ * WayGround.Tile;
+        WayGround ground = kept.Ground ??= new();
+        if (ReferenceEquals(kept.Owner, this) && ground.West == west && ground.North == north) return ground;
+        WalkedSpot[] spots = groundSpots ??= new WalkedSpot[side * side];
+        ground.Begin(west, north);
+        walked.Fill(new GroundPatch((west - before) * Cube, (north - before) * Cube, WayGround.Every * Cube, side, side), spots, slopes: false);
+        for (int i = 0; i < spots.Length; i++) ground.Heights[i] = spots[i].Height / Cube;
+        kept.Owner = this;
+        return ground;
     }
 
     private ref readonly Known Find(ref int cx, ref int cz)

@@ -118,8 +118,6 @@ internal sealed class ChaosVoxelCountry : IDisposable
     private readonly Action? onVoxelsEdited;
 
     private ChaosCubeTrees? trees;
-    private ChaosRockPieces? rockPieces;
-    internal string DescribeRock() => $"{near.DebugSettledState()} | {mid.DebugSettledState()} {mid.Hole} | {far.DebugSettledState()} {far.Hole} | {rockPieces?.Describe() ?? "no pieces"}";
     private ChaosGrassMode grassMode = ChaosGrassMode.None;
     private ChaosTreeMode treeMode = ChaosTreeMode.Painted;
     private long originX;
@@ -323,7 +321,6 @@ internal sealed class ChaosVoxelCountry : IDisposable
     /// <summary>Binds small-cube forests to the active camera so 64 m tiles stream around the viewer across rebases.</summary>
     internal void AttachCamera(Camera? camera, double viewerX, double viewerZ)
     {
-        if (!disposed && rockPieces is null && land.BareRock.HasPieces) rockPieces = new ChaosRockPieces(engine, near.Session, land, palette, camera, viewerX, viewerZ);
         if (!includeTrees || trees is not null || disposed) return;
         trees = new ChaosCubeTrees(engine, near.Session, land, palette, camera, viewerX, viewerZ, treeMode,
             (x, z) => cottage.ExcludesTree(x, z));
@@ -372,7 +369,6 @@ internal sealed class ChaosVoxelCountry : IDisposable
 
         if (includeTrees && trees is null) AttachCamera(null, worldX, worldZ);
         cottage.PlaceDetails();
-        rockPieces?.Step();
         trees?.Step();
         atmosphere.SyncWeather(weather, shiftedViewer, originX, originZ, clock.Now, clock.Pace, playSeconds, forceRefresh: rebased, underRoofNow: underRoof);
         long tEnd = Stopwatch.GetTimestamp();
@@ -395,7 +391,6 @@ internal sealed class ChaosVoxelCountry : IDisposable
     {
         prepareOrigin(worldX, worldZ);
         FillAll(worldX, worldZ);
-        rockPieces?.Step();
         trees?.Step();
         double surface = ChaosVoxelPitch.Snap(land.HeightAt(worldX, worldZ), ChaosVoxelPitch.Medium);
         Vector3 local = LocalFromWorld(worldX, surface, worldZ);
@@ -428,7 +423,6 @@ internal sealed class ChaosVoxelCountry : IDisposable
                     engine.VoxelScenePresentation.RefreshScene(near.Presentation);
             }
         }
-        rockPieces?.Step();
         trees?.Step();
         return near.CollidersReadyAround(worldX, worldZ, carryRadius);
     }
@@ -452,10 +446,6 @@ internal sealed class ChaosVoxelCountry : IDisposable
         mid.RebuildResidentInArea(minX, maxX, minZ, maxZ);
         far.RebuildResidentInArea(minX, maxX, minZ, maxZ);
     }
-
-    /// <summary>Counts the rock left without hold around a crater, from the ground as it is afterwards. For the trial's checks.</summary>
-    internal int HangingAround(Vector3 middle, float radiusMetres) =>
-        new ChaosRockCrater(near, (int)MathF.Floor(middle.X / ChaosVoxelPitch.Medium), (int)MathF.Floor(middle.Y / ChaosVoxelPitch.Medium), (int)MathF.Floor(middle.Z / ChaosVoxelPitch.Medium), (int)MathF.Ceiling(radiusMetres / ChaosVoxelPitch.Medium) + 4).Hanging().Count;
 
     /// <summary>
     /// Casts a ray into Ring 0's 12.5 cm cubes and carves a ragged, strength-weighted crater or breach
@@ -564,7 +554,6 @@ internal sealed class ChaosVoxelCountry : IDisposable
         ComputeBounds(recordedArray, out double minX, out double maxX, out double minZ, out double maxZ);
         mid.RebuildResidentInArea(minX, maxX, minZ, maxZ);
         far.RebuildResidentInArea(minX, maxX, minZ, maxZ);
-        rockPieces?.Renew(minX, maxX, minZ, maxZ);
         onVoxelsEdited?.Invoke();
 
         return new ChaosBlastResult(true, edits.Count, new Vector3((float)gx, (float)gy, (float)gz), deepest);
@@ -663,7 +652,6 @@ internal sealed class ChaosVoxelCountry : IDisposable
     {
         if (disposed) return;
         disposed = true;
-        rockPieces?.Dispose();
         trees?.Dispose();
         grass.Dispose();
         buildingShowcase.Dispose();

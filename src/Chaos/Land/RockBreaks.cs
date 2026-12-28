@@ -46,7 +46,7 @@ internal readonly record struct RockBreak(int Out, bool Dark, double Strength);
 /// <summary>
 /// Broken places in rock faces: courses of uneven blocks that stand out and lie back, with a dark bed set back between two
 /// courses. Strong in some places, running out to the calm face around them. Seed and place in, so it is the same rock
-/// whichever piece of land is made first, and whatever it is then made of: cubes, set-on pieces or relief.
+/// whichever piece of land is made first.
 /// </summary>
 internal static class RockBreaks
 {

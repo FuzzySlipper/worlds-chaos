@@ -272,11 +272,11 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         }
     }
 
-    internal ChaosBlastResult BlastAhead(float radiusMetres = 1.6f, float power = 3.2f)
+    internal ChaosBlastResult BlastAhead(float radiusMetres = 1.6f)
     {
         if (country is null || world is null || !world.IsOnValley) return default;
         Vector3 eye = flying ? flyEyes : player.Eyes;
-        ChaosBlastResult result = country.BlastCrater(eye, player.Forward, radiusMetres, power);
+        ChaosBlastResult result = country.BlastCrater(eye, player.Forward, radiusMetres);
         if (result.RemovedVoxels > 0)
         {
             party?.Place();
@@ -508,22 +508,6 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return Inspect();
     }
 
-    [DebugCommand("chaos.rock", Description = "Trial (rusty-worlds #13021): bare rock as today, in slabs, or in slabs with broken places made of cubes, pieces, relief, both (cubes and pieces) or cubesrelief.")]
-    public string SetRock(string way, bool gullies = true)
-    {
-        ChaosRock.HasWays = gullies;
-        if (way == "state") return $"rock={ChaosRock.Next} {country!.DescribeRock()}";
-        if (!Enum.TryParse(way, true, out ChaosRockWay next)) return $"Ways: {string.Join(", ", Enum.GetNames<ChaosRockWay>())}.";
-        ChaosRock.Next = next;
-        (double x, double y, double z) = country!.WorldFromLocal(flying ? flyEyes : player.Eyes);
-        float yaw = player.YawDegrees, pitch = player.PitchDegrees, above = MathF.Max(2.05f, (float)(y - world!.Land.HeightAt(x, z)));
-        ulong seed = world.Land.Seed;
-        DisposeAll();
-        EnterWorld(seed, countryIncludeTrees, loadsIn: defaultLoadsIn, pace: defaultPace, bramSchedule: defaultBramSchedule, grainTuning: defaultGrainTuning);
-        SetView(x, z, above, yaw, pitch);
-        return $"rock={next}";
-    }
-
     [DebugCommand("chaos.sun", Description = "Overrides sun direction (azimuthDeg 0=N/90=E/180=S/270=W, elevationDeg; negative resets default).")]
     public string SetSun(float azimuthDegrees, float elevationDegrees)
     {
@@ -702,11 +686,11 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     }
 
     [DebugCommand("chaos.blast", Description = "Blasts a stratified crater into 12.5 cm terrain cubes ahead of the crosshair.")]
-    public string Blast(float radiusMetres = 1.6f, float power = 3.2f)
+    public string Blast(float radiusMetres = 1.6f)
     {
-        ChaosBlastResult result = BlastAhead(Math.Clamp(radiusMetres, 0.4f, 6.0f), Math.Clamp(power, 0f, 40f));
+        ChaosBlastResult result = BlastAhead(Math.Clamp(radiusMetres, 0.4f, 6.0f));
         PublishUi();
-        return FormattableString.Invariant($"hit={result.Hit} removed={result.RemovedVoxels} exposed={result.DeepestExposed} hanging={country?.HangingAround(result.GlobalHitPoint, radiusMetres)}");
+        return FormattableString.Invariant($"hit={result.Hit} removed={result.RemovedVoxels} exposed={result.DeepestExposed}");
     }
 
     [DebugCommand("chaos.save", Description = "Saves the game by hand to slot 'mine' (never overwritten by autosaves).")]

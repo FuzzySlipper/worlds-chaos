@@ -90,14 +90,14 @@ internal sealed class ChaosLand
     private volatile bool hasVoxelEdits;
     private long editVersion;
 
-    private ChaosLand(ulong seed, LandFields fields)
+    private ChaosLand(ulong seed, LandFields fields, bool shapesRock)
     {
         Seed = seed;
         Fields = fields;
         CachedSeedData built = BuildSeedData(seed, fields);
         Map = built.Map;
         walked = built.Walked;
-        rock = new(ChaosRock.Next, seed, walked);
+        rock = new(seed, walked, shapesRock);
         padsByName = built.PadsByName;
         bridgesByCrossing = built.BridgesByCrossing;
         sites = built.Sites;
@@ -114,13 +114,13 @@ internal sealed class ChaosLand
         structures = built.Structures;
     }
 
-    private ChaosLand(ulong seed, CachedSeedData cached)
+    private ChaosLand(ulong seed, CachedSeedData cached, bool shapesRock)
     {
         Seed = seed;
         Fields = cached.Fields;
         Map = cached.Map;
         walked = cached.Walked;
-        rock = new(ChaosRock.Next, seed, walked);
+        rock = new(seed, walked, shapesRock);
         padsByName = cached.PadsByName;
         bridgesByCrossing = cached.BridgesByCrossing;
         sites = cached.Sites;
@@ -158,12 +158,12 @@ internal sealed class ChaosLand
     }
 
     /// <summary>Generates a fresh country from <paramref name="seed"/> (reusing bounded cached fields/ground/routing/structures per seed; mutable cube edits are per instance).</summary>
-    internal static ChaosLand Generate(ulong seed)
+    internal static ChaosLand Generate(ulong seed, bool shapesRock = true)
     {
         lock (SeedCacheLock)
         {
             if (SeedCache.TryGetValue(seed, out CachedSeedData? hit))
-                return new ChaosLand(seed, hit);
+                return new ChaosLand(seed, hit, shapesRock);
         }
 
         LandFields f = ChaosLandRecipe.MakeFields(seed);
@@ -172,17 +172,17 @@ internal sealed class ChaosLand
         lock (SeedCacheLock)
         {
             if (SeedCache.TryGetValue(seed, out CachedSeedData? existing))
-                return new ChaosLand(seed, existing);
+                return new ChaosLand(seed, existing, shapesRock);
             while (SeedCache.Count >= MaxCachedSeeds && SeedCacheOrder.TryDequeue(out ulong oldest))
                 SeedCache.Remove(oldest);
             SeedCache[seed] = built;
             SeedCacheOrder.Enqueue(seed);
         }
-        return new ChaosLand(seed, built);
+        return new ChaosLand(seed, built, shapesRock);
     }
 
     /// <summary>Restores the exact same country from saved <see cref="LandFields"/>.</summary>
-    internal static ChaosLand FromFields(ulong seed, LandFields fields) => new(seed, fields);
+    internal static ChaosLand FromFields(ulong seed, LandFields fields) => new(seed, fields, shapesRock: true);
 
     internal ulong Seed { get; }
     internal LandFields Fields { get; }
@@ -726,18 +726,6 @@ internal sealed class ChaosLand
     }
 
     [ThreadStatic] private static WalkedSpot[]? restSpots;
-    [ThreadStatic] private static ChaosColumn[]? pieceColumns;
-
-    /// <summary>The same for a caller that has not sampled the piece before.</summary>
-    internal bool TryShapeRockAt(int colX, int colZ, ChaosRockPatch into)
-    {
-        const double step = 2 * ChaosVoxelPitch.Medium;
-        const int size = ChaosRockPatch.Edge / 2;
-        SampleChunkColumns((colX * ChaosRockPatch.Edge + 1) * (double)ChaosVoxelPitch.Medium, (colZ * ChaosRockPatch.Edge + 1) * (double)ChaosVoxelPitch.Medium,
-            step, size, pieceColumns ??= new ChaosColumn[size * size], out _);
-        return TryShapeRock(colX, colZ, into);
-    }
-
     /// <summary>
     /// Fast chunk-grid sampler backed by <see cref="WalkedGround.Fill"/>: every cell matches <see cref="ColumnAt"/>
     /// to the last digit so terrain chunks, colliders, grass, trees, and walkers never disagree.

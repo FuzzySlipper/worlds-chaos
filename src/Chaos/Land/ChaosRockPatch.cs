@@ -1,11 +1,10 @@
 namespace Chaos.Land;
 
-/// <summary>Material slots of broken rock: a trial for Patch (rusty-worlds #13021). Four in a row, one for each kind of rock.</summary>
+/// <summary>Material slots of broken rock: a dark one for each kind of rock, and moss.</summary>
 internal static class ChaosRockSlot
 {
     internal const uint Dark = 70;
-    internal const uint Relief = 74;
-    internal const uint Moss = 78;
+    internal const uint Moss = 74;
 
     internal static uint Of(uint first, ChaosTerrainMaterial rock) => first + (uint)(rock - ChaosTerrainMaterial.Shale);
 }
@@ -16,7 +15,7 @@ internal static class ChaosRockSlot
 /// </summary>
 internal sealed class ChaosRockPatch
 {
-    internal const int Edge = 32, Pad = 6, Side = Edge + 2 * Pad;
+    internal const int Edge = 32, Pad = 8, Side = Edge + 2 * Pad;
 
     /// <summary>The topmost cube of each column, and the height its wall stands on.</summary>
     internal readonly int[] Tops = new int[Side * Side];
@@ -35,6 +34,10 @@ internal sealed class ChaosRockPatch
     // How far a cube is from the face: 1 to 3 outside, 0 to -2 inside, Deep behind that and Far in front.
     private const sbyte Deep = -9, Far = 9;
     private const int Below = 32;
+
+    // How many cubes away the hold may be that a cube has from the side. With the 3 a face reaches, it has to stay within the border, or
+    // two pieces would disagree about what falls.
+    private const int HeldOver = 5;
     private sbyte[] off = new sbyte[Side * Side], offBelow = new sbyte[Side * Side];
     private readonly bool[] solid = new bool[Side * Side], below = new bool[Side * Side], held = new bool[Side * Side];
     private readonly List<int> waiting = new(Side * Side);
@@ -44,7 +47,7 @@ internal sealed class ChaosRockPatch
     private RockBreak[] breaks = new RockBreak[Side * Side], breaksBelow = new RockBreak[Side * Side];
     private static readonly BreakSettings Broken = new();
 
-    /// <summary>Way A: breaks the faces between the heights in <paramref name="materials"/>, a cube of 32 with x fastest, then y, then z.</summary>
+    /// <summary>Breaks the faces between the heights in <paramref name="materials"/>, a cube of 32 with x fastest, then y, then z.</summary>
     internal void Break(ulong seed, int baseY, uint[] materials)
     {
         if (!HasRock) return;
@@ -85,14 +88,15 @@ internal sealed class ChaosRockPatch
                 waiting.Add(i);
             }
         }
-        for (int at = 0; at < waiting.Count; at++)
-        {
-            int i = waiting[at], x = i % Side, z = i / Side;
-            if (x > 0) Hold(i - 1);
-            if (x < Side - 1) Hold(i + 1);
-            if (z > 0) Hold(i - Side);
-            if (z < Side - 1) Hold(i + Side);
-        }
+        for (int round = 0, at = 0; round < HeldOver; round++)
+            for (int end = waiting.Count; at < end; at++)
+            {
+                int i = waiting[at], x = i % Side, z = i / Side;
+                if (x > 0) Hold(i - 1);
+                if (x < Side - 1) Hold(i + 1);
+                if (z > 0) Hold(i - Side);
+                if (z < Side - 1) Hold(i + Side);
+            }
         foreach (int i in near)
             if (solid[i] && !held[i]) solid[i] = false;
 
@@ -125,37 +129,6 @@ internal sealed class ChaosRockPatch
                 : breaksBelow[i].Dark ? ChaosRockSlot.Of(ChaosRockSlot.Dark, rock)
                 : (uint)rock;
         }
-    }
-
-    /// <summary>Way C: gives the broken places of the faces the material with relief. Where the cubes were broken before, it goes onto what stands.</summary>
-    internal void Mark(ulong seed, int baseY, bool broken, uint[] materials)
-    {
-        if (!HasRock) return;
-        (int low, int high) = Reaches();
-        int deep = broken ? RockBreaks.Most : 1;
-        for (int y = Math.Max(baseY, low + 1); y <= Math.Min(high, baseY + Edge - 1); y++)
-        for (int z = 0; z < Edge; z++)
-        for (int x = 0; x < Edge; x++)
-        {
-            ref uint cell = ref materials[(z * Edge + y - baseY) * Edge + x];
-            // Dark beds and moss keep their own look, and a hole stays a hole.
-            if (cell is < (uint)ChaosTerrainMaterial.Shale or > (uint)ChaosTerrainMaterial.Granite) continue;
-            int i = (z + Pad) * Side + x + Pad, wall = y <= Tops[i] ? i : -1;
-            bool atFace = false;
-            for (int d = 1; d <= deep; d++)
-                foreach (int beside in (ReadOnlySpan<int>)[i - d, i + d, i - d * Side, i + d * Side])
-                    if (Tops[beside] < y) atFace = true;
-                    else if (wall < 0) wall = beside;
-            if (!atFace || wall < 0 || Rocks[wall] == ChaosTerrainMaterial.Air) continue;
-            if (RockBreaks.Strength(seed, West + x, y, North + z, SpotOf(wall, y), Broken) > .3)
-                cell = ChaosRockSlot.Of(ChaosRockSlot.Relief, Rocks[wall]);
-        }
-    }
-
-    internal double StrengthAt(ulong seed, int x, int y, int z)
-    {
-        int i = (z + Pad) * Side + x + Pad;
-        return RockBreaks.Strength(seed, West + x, y, North + z, SpotOf(i, y), Broken);
     }
 
     private WallSpot SpotOf(int i, int y) => new(y - Foots[i], Tops[i] - Foots[i], AtEdge[i]);

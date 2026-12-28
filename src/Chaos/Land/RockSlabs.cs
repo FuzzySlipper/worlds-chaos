@@ -173,9 +173,9 @@ internal static class RockSlabs
         return turn < .27 ? -1 : turn > .73 ? 1 : 0;
     }
 
-    private static double Share(ulong id, int what) => (Hash(id, what, 0) >> 11) / (double)((1UL << 53) - 1UL);
+    internal static double Share(ulong id, int what) => (Hash(id, what, 0) >> 11) / (double)((1UL << 53) - 1UL);
 
-    private static ulong Hash(ulong seed, long a, long b)
+    internal static ulong Hash(ulong seed, long a, long b)
     {
         ulong v = seed ^ (unchecked((ulong)a) * 0x9E3779B185EBCA87UL) ^ (unchecked((ulong)b) * 0xC2B2AE3D27D4EB4FUL);
         v += 0x9E3779B97F4A7C15UL;

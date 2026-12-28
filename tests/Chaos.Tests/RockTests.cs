@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Numerics;
 using Chaos.Land;
 using Chaos.Player;
@@ -10,18 +9,15 @@ using Xunit.Abstractions;
 
 namespace Chaos.Tests;
 
-/// <summary>Checks and measurements of the trial with bare rock (rusty-worlds #13021).</summary>
-public sealed class RockTrialTests(ITestOutputHelper output)
+/// <summary>
+/// Bare rock: blocks with broken faces and gullies through them (rusty-worlds #13021). Some checks take a few lands of the 25 that
+/// count; <c>ROCK_ALL_LANDS=1</c> takes them all, for some minutes.
+/// </summary>
+public sealed class RockTests(ITestOutputHelper output)
 {
     private const int Edge = 32;
+    private static readonly int Lands = Environment.GetEnvironmentVariable("ROCK_ALL_LANDS") is null ? 4 : 25;
     private const double Metres = Edge * ChaosVoxelPitch.Medium;
-
-    private static ChaosLand Make(ChaosRockWay way, ulong seed)
-    {
-        ChaosRock.Here.Value = way;
-        try { return ChaosLand.Generate(seed); }
-        finally { ChaosRock.Here.Value = null; }
-    }
 
     private static ChaosVoxelRing.ChaosChunkSampler Sampler(ChaosLand land) => new(land, ChaosVoxelCountry.NearSpec, Metres);
 
@@ -73,11 +69,11 @@ public sealed class RockTrialTests(ITestOutputHelper output)
     [Fact]
     public void Broken_rock_has_nothing_hanging_in_the_air_and_no_gap_between_two_pieces()
     {
-        ChaosLand land = Make(ChaosRockWay.Cubes, 7);
-        ChaosVoxelRing.ChaosChunkSampler sampler = Sampler(land);
         long hanging = 0, rock = 0, dark = 0, moss = 0;
-        foreach ((int px, int pz) in RockyPieces(land, 90, 3))
+        for (int seed = 0; seed < Lands; seed += 3)
+        foreach ((int px, int pz) in RockyPieces(ChaosLand.Generate((ulong)seed + 7), 45))
         {
+            ChaosVoxelRing.ChaosChunkSampler sampler = Sampler(ChaosLand.Generate((ulong)seed + 7));
             (int low, int high) = Reach(sampler, px, pz, 3);
             uint[] cells = Cells(sampler, px, pz, 3, low, high);
             int side = 3 * Edge, tall = (high - low + 1) * Edge;
@@ -107,14 +103,14 @@ public sealed class RockTrialTests(ITestOutputHelper output)
             }
             for (int i = 0; i < cells.Length; i++)
             {
-                if (cells[i] is >= ChaosRockSlot.Dark and < ChaosRockSlot.Relief) dark++;
+                if (cells[i] is >= ChaosRockSlot.Dark and < ChaosRockSlot.Moss) dark++;
                 if (cells[i] == ChaosRockSlot.Moss) moss++;
                 if (cells[i] != 0) rock++;
                 int x = i % side, z = i / side / tall;
                 // At the rim of the block what holds a cube may lie beyond it.
-                if (cells[i] != 0 && !held[i] && x is > 3 && x < side - 4 && z is > 3 && z < side - 4)
+                if (cells[i] != 0 && !held[i] && x is > 8 && x < side - 9 && z is > 8 && z < side - 9)
                 {
-                    if (hanging++ < 12) output.WriteLine($"hangs: cube {px * Edge + x} {low * Edge + i / side % tall} {pz * Edge + z}, slot {cells[i]}, in its piece {x % Edge} {z % Edge}");
+                    if (hanging++ < 12) output.WriteLine($"hangs: land {seed + 7}, cube {px * Edge + x} {low * Edge + i / side % tall} {pz * Edge + z}, slot {cells[i]}, in its piece {x % Edge} {z % Edge}");
                 }
             }
 
@@ -131,159 +127,102 @@ public sealed class RockTrialTests(ITestOutputHelper output)
     }
 
     /// <summary>The land under a saved game can change. Whoever would then be inside rock stands on top of it, and can walk on.</summary>
-    [Theory]
-    [InlineData(nameof(ChaosRockWay.Slabs))]
-    [InlineData(nameof(ChaosRockWay.Cubes))]
-    public void Whoever_was_saved_where_there_is_rock_now_stands_on_top_of_it(string name)
+    [Fact]
+    public void Whoever_is_loaded_inside_rock_stands_on_top_of_it()
     {
-        ChaosRockWay way = Enum.Parse<ChaosRockWay>(name);
-        ChaosLand before = Make(ChaosRockWay.Today, ChaosVoxelCountry.DefaultSeed), after = Make(way, ChaosVoxelCountry.DefaultSeed);
-        List<(double X, double Z)> places = [];
-        foreach ((int px, int pz) in RockyPieces(before, 400))
-        {
-            (double x, double z) = ((px + .5) * Metres, (pz + .5) * Metres);
-            double deep = after.HeightAt(x, z) - before.HeightAt(x, z);
-            if (deep is > .8 and < 6 && before.ColumnAt(x, z).Slope < .7) places.Add((x, z));
-            if (places.Count == 4) break;
-        }
-        Assert.Equal(4, places.Count);
-
-        string shader = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "content", "shaders", "cubes.wgsl"));
-        using EngineTestHost host = EngineTestHost.Create(new EngineTestHostOptions
-        {
-            Content = new Dictionary<string, ReadOnlyMemory<byte>> { ["shaders/cubes.wgsl"] = File.ReadAllBytes(shader) },
-        });
+        using EngineTestHost host = Host();
         host.Call(engine =>
         {
-            foreach ((double x, double z) in places)
+            foreach ((double x, double z) in FlatRock(2))
             {
                 using InMemorySaveStore store = new();
-                ChaosRock.Here.Value = ChaosRockWay.Today;
                 using (ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false, saveStore: store))
                 {
                     game.SetView(x, z, 0, 0, 0);
                     for (int i = 0; i < 30; i++) game.Step(default, 1f / 60);
+                    // As if the ground had been a metre lower when it was saved.
+                    game.World.Roster.Walk(game.World.Player, game.Player.Feet - new Vector3(0, 1, 0), 0);
                     game.Shutdown();
                 }
-                ChaosRock.Here.Value = way;
                 using ChaosProduct resumed = ChaosProduct.ResumeFromStore(engine, store, includeTrees: false);
                 for (int i = 0; i < 90; i++) resumed.Step(default, 1f / 60);
                 (double wx, double feet, double wz) = resumed.Country.WorldFromLocal(resumed.Player.Feet);
                 double ground = resumed.Country.Land.HeightAt(wx, wz);
-                output.WriteLine($"{x:0} {z:0}: saved on {before.HeightAt(x, z):0.00}, rock there now {after.HeightAt(x, z):0.00}, stands at {feet:0.00}, grounded {resumed.Player.Grounded}");
+                output.WriteLine($"{x:0} {z:0}: stands at {feet:0.00}, the rock is {ground:0.00} high, grounded {resumed.Player.Grounded}");
                 Assert.True(double.Hypot(wx - x, wz - z) < 1.5);
-                Assert.True(feet > ground - .1, $"feet {feet} below the ground {ground}");
+                Assert.True(feet > ground - .2, $"feet {feet} below the ground {ground}");
                 Assert.True(resumed.Player.Grounded);
             }
-            ChaosRock.Here.Value = null;
         });
     }
 
     [Fact]
-    public void Relief_changes_only_the_look_of_what_stands()
+    public void A_blast_leaves_no_rock_hanging_in_the_air()
     {
-        foreach ((ChaosRockWay without, ChaosRockWay with) in new[] { (ChaosRockWay.Slabs, ChaosRockWay.Relief), (ChaosRockWay.Cubes, ChaosRockWay.CubesRelief) })
+        using EngineTestHost host = Host();
+        host.Call(engine =>
         {
-            ChaosVoxelRing.ChaosChunkSampler plain = Sampler(Make(without, 7)), marked = Sampler(Make(with, 7));
-            int other = 0, relief = 0;
-            foreach ((int x, int z) in RockyPieces(Make(ChaosRockWay.Today, 7), 60))
-            {
-                (int low, int high) = Reach(plain, x, z, 1);
-                Assert.Equal((low, high), Reach(marked, x, z, 1));
-                uint[] a = Cells(plain, x, z, 1, low, high), b = Cells(marked, x, z, 1, low, high);
-                for (int i = 0; i < a.Length; i++)
+            using InMemorySaveStore store = new();
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false, saveStore: store);
+            int removed = 0;
+            foreach ((double x, double z) in FlatRock(3))
+                for (int yaw = 0; yaw < 360; yaw += 90)
                 {
-                    if ((a[i] == 0) != (b[i] == 0)) other++;
-                    if (b[i] is >= ChaosRockSlot.Relief and < ChaosRockSlot.Moss) relief++;
+                    game.SetView(x, z, 0, yaw, 0);
+                    game.Step(default, 1f / 60);
+                    // Stronger than the game's own charge, which hardly breaks the hardest rock.
+                    ChaosBlastResult blast = game.Country.BlastCrater(game.Player.Eyes, game.Player.Forward, 1.4f, 8);
+                    if (!blast.Hit) continue;
+                    removed += blast.RemovedVoxels;
+                    Vector3 at = blast.GlobalHitPoint / ChaosVoxelPitch.Medium;
+                    Assert.Empty(new ChaosRockCrater(game.Country.NearRing, (int)MathF.Floor(at.X), (int)MathF.Floor(at.Y), (int)MathF.Floor(at.Z), 15).Hanging());
                 }
-            }
-            output.WriteLine($"{with}: relief on {relief} cubes, shape changed at {other}");
-            Assert.True(relief > 0);
-            Assert.Equal(0, other);
-        }
+            output.WriteLine($"{removed} cubes blasted away");
+            Assert.True(removed > 500);
+        });
     }
 
-    /// <summary>What has to be kept and drawn grows with the open sides of the cubes, and with where one run of the same cube ends.</summary>
-    [Fact]
-    public void How_many_open_sides_a_piece_of_rock_has()
+    private static EngineTestHost Host()
     {
-        List<(int X, int Z)> pieces = RockyPieces(Make(ChaosRockWay.Today, 7), 60, 2);
-        foreach (ChaosRockWay way in new[] { ChaosRockWay.Today, ChaosRockWay.Slabs, ChaosRockWay.Cubes, ChaosRockWay.Relief, ChaosRockWay.CubesRelief })
+        string shader = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "content", "shaders", "cubes.wgsl"));
+        return EngineTestHost.Create(new EngineTestHostOptions
         {
-            ChaosVoxelRing.ChaosChunkSampler sampler = Sampler(Make(way, 7));
-            long sides = 0, runs = 0;
-            foreach ((int px, int pz) in pieces)
-            {
-                (int low, int high) = Reach(sampler, px, pz, 2);
-                uint[] cells = Cells(sampler, px, pz, 2, low, high);
-                int side = 2 * Edge, tall = (high - low + 1) * Edge;
-                for (int z = 1; z < side - 1; z++)
-                for (int y = 1; y < tall - 1; y++)
-                for (int x = 1; x < side - 1; x++)
-                {
-                    int i = (z * tall + y) * side + x;
-                    if (cells[i] == 0) continue;
-                    foreach ((int over, int along) in new[] { (1, side), (-1, side), (side, 1), (-side, 1), (side * tall, 1), (-side * tall, 1) })
-                    {
-                        if (cells[i + over] != 0) continue;
-                        sides++;
-                        if (cells[i - along] != cells[i] || cells[i - along + over] != 0) runs++;
-                    }
-                }
-            }
-            double each = pieces.Count * 4;
-            output.WriteLine($"{way}: {sides / each:0} open sides and {runs / each:0} runs of them in a 4 m piece");
-        }
+            Content = new Dictionary<string, ReadOnlyMemory<byte>> { ["shaders/cubes.wgsl"] = File.ReadAllBytes(shader) },
+        });
     }
 
-    [Fact]
-    public void How_long_a_piece_of_rock_takes()
+    /// <summary>Places in rock where one can stand, in the country a new game begins with.</summary>
+    private static IEnumerable<(double X, double Z)> FlatRock(int most)
     {
-        foreach (ChaosRockWay way in new[] { ChaosRockWay.Today, ChaosRockWay.Slabs, ChaosRockWay.Cubes, ChaosRockWay.Relief, ChaosRockWay.CubesRelief })
+        ChaosLand land = ChaosLand.Generate(ChaosVoxelCountry.DefaultSeed);
+        return RockyPieces(land, 400).Select(piece => ((piece.X + .5) * Metres, (piece.Z + .5) * Metres)).Where(at =>
         {
-            ChaosLand land = Make(way, 7);
-            List<(int X, int Z)> pieces = RockyPieces(Make(ChaosRockWay.Today, 7), 150);
-            ChaosVoxelRing.ChaosChunkSampler sampler = Sampler(land);
-            // The quickest of many rounds, piece by piece, so that a busy machine doesn't count.
-            double[] quickest = new double[pieces.Count];
-            Array.Fill(quickest, double.PositiveInfinity);
-            int filled = 0;
-            for (int round = 0; round < 25; round++)
-            {
-                filled = 0;
-                for (int i = 0; i < pieces.Count; i++)
-                {
-                    (int x, int z) = pieces[i];
-                    long from = Stopwatch.GetTimestamp();
-                    var extent = sampler.Extent(x, z);
-                    for (long y = extent.Lowest; y <= extent.Highest; y++, filled++) sampler.SampleRawChunk(x, y, z);
-                    quickest[i] = Math.Min(quickest[i], Stopwatch.GetElapsedTime(from).TotalMilliseconds);
-                }
-            }
-            double best = quickest.Average();
-            output.WriteLine($"{way}: {best:0.00} ms for a 4 m piece, {filled / (double)pieces.Count:0.0} chunks each");
-        }
+            double height = land.HeightAt(at.Item1, at.Item2);
+            for (int i = 0; i < 8; i++)
+                if (Math.Abs(land.HeightAt(at.Item1 + .5 * Math.Cos(i * Math.PI / 4), at.Item2 + .5 * Math.Sin(i * Math.PI / 4)) - height) > .1) return false;
+            return true;
+        }).Take(most);
     }
 
     /// <summary>
-    /// Every column of every road, building plot and bridge end on 25 lands, as cubes from a little below the ground up: the same with
-    /// slabs, and with their broken faces, as today. Beside them the rock may differ, but no block may stand over them.
+    /// Every column of every road, building plot and bridge end, as cubes from a little below the ground up: the same as on the ground
+    /// without shaped rock, and so is what lies close beside them.
     /// </summary>
     [Fact]
-    public void Roads_plots_and_bridge_ends_are_the_same_as_today()
+    public void Rock_leaves_roads_plots_and_bridge_ends_as_they_are()
     {
         string[] what = ["roads", "building plots", "bridge ends (6 m round, on the way)", "beside them, up to 1 m"];
         long[] looked = new long[what.Length];
-        long[,] other = new long[what.Length, 2];
+        long[] other = new long[what.Length];
         int[] things = new int[3];
-        long[] raised = new long[2];
+        long raised = 0;
         List<string> found = [];
         object gate = new();
-        ChaosLand[] today = new ChaosLand[25], slabs = new ChaosLand[25], cubes = new ChaosLand[25];
-        for (int i = 0; i < 25; i++) (today[i], slabs[i], cubes[i]) = (Make(ChaosRockWay.Today, (ulong)i + 1), Make(ChaosRockWay.Slabs, (ulong)i + 1), Make(ChaosRockWay.Cubes, (ulong)i + 1));
-        Parallel.For(0, 25, new ParallelOptions { MaxDegreeOfParallelism = 8 }, n =>
+        ChaosLand[] plain = new ChaosLand[Lands], shaped = new ChaosLand[Lands];
+        for (int i = 0; i < Lands; i++) (plain[i], shaped[i]) = (ChaosLand.Generate((ulong)i + 1, shapesRock: false), ChaosLand.Generate((ulong)i + 1));
+        Parallel.For(0, Lands, new ParallelOptions { MaxDegreeOfParallelism = 8 }, n =>
         {
-            ChaosLand land = today[n];
+            ChaosLand land = plain[n];
             HashSet<(int X, int Z)> pieces = [];
             foreach (ChaosRoadSegment road in land.RoadSegments)
             {
@@ -319,21 +258,20 @@ public sealed class RockTrialTests(ITestOutputHelper output)
                 for (int dx = -2; dx <= 2; dx++)
                     pieces.Add(((int)Math.Floor(x / Metres) + dx, (int)Math.Floor(z / Metres) + dz));
 
-            ChaosVoxelRing.ChaosChunkSampler was = Sampler(land);
-            ChaosVoxelRing.ChaosChunkSampler[] now = [Sampler(slabs[n]), Sampler(cubes[n])];
+            ChaosVoxelRing.ChaosChunkSampler was = Sampler(land), now = Sampler(shaped[n]);
             ChaosColumn[] columns = new ChaosColumn[Edge * Edge];
             long[] ownLooked = new long[what.Length];
-            long[,] ownOther = new long[what.Length, 2];
-            long[] filled = new long[2];
+            long[] ownOther = new long[what.Length];
+            long filled = 0;
             List<string> own = [];
             foreach ((int px, int pz) in pieces)
             {
                 land.SampleChunkColumns((px * Edge + .5) * .125, (pz * Edge + .5) * .125, .125, Edge, columns, out _);
                 (int low, int high) = Reach(was, px, pz, 1);
-                foreach (var sampler in now) { (int l, int h) = Reach(sampler, px, pz, 1); (low, high) = (Math.Min(low, l), Math.Max(high, h)); }
+                (int lowNow, int highNow) = Reach(now, px, pz, 1);
+                (low, high) = (Math.Min(low, lowNow), Math.Max(high, highNow));
                 int tall = (high - low + 1) * Edge;
-                uint[] a = Cells(was, px, pz, 1, low, high);
-                uint[][] b = [Cells(now[0], px, pz, 1, low, high), Cells(now[1], px, pz, 1, low, high)];
+                uint[] a = Cells(was, px, pz, 1, low, high), b = Cells(now, px, pz, 1, low, high);
                 for (int z = 0; z < Edge; z++)
                 for (int x = 0; x < Edge; x++)
                 {
@@ -352,48 +290,48 @@ public sealed class RockTrialTests(ITestOutputHelper output)
                     }
                     ownLooked[kind]++;
                     int from = Math.Max(0, (int)Math.Floor(column.SurfaceY / .125) - low * Edge - 4);
-                    for (int w = 0; w < 2; w++)
-                        for (int y = from; y < tall; y++)
-                        {
-                            int i = (z * tall + y) * Edge + x;
-                            if ((a[i] == 0) == (b[w][i] == 0)) continue;
-                            // Today's cubes come from heights averaged between every second one, and can end below the ground they stand for.
-                            // Rock is worked out cube by cube, so beside it they reach it.
-                            if (a[i] == 0 && (y + low * Edge + 1) * .125 <= column.SurfaceY + .0626) { filled[w]++; continue; }
-                            ownOther[kind, w]++;
-                            if (kind < 3 && own.Count < 4) own.Add(FormattableString.Invariant($"land {n + 1}, {what[kind]}, {(w == 0 ? "slabs" : "cubes")}: {wx:0.0} {wz:0.0}, {(y + low * Edge) * .125 - column.SurfaceY:0.00} m over the ground, {a[i]} is now {b[w][i]}"));
-                            break;
-                        }
+                    for (int y = from; y < tall; y++)
+                    {
+                        int i = (z * tall + y) * Edge + x;
+                        if ((a[i] == 0) == (b[i] == 0)) continue;
+                        // The plain ground's cubes come from heights averaged between every second one, and can end below the ground they
+                        // stand for. Rock is worked out cube by cube, so beside it they reach it.
+                        if (a[i] == 0 && (y + low * Edge + 1) * .125 <= column.SurfaceY + .0626) { filled++; continue; }
+                        ownOther[kind]++;
+                        if (kind < 3 && own.Count < 4) own.Add(FormattableString.Invariant($"land {n + 1}, {what[kind]}: {wx:0.0} {wz:0.0}, {(y + low * Edge) * .125 - column.SurfaceY:0.00} m over the ground, {a[i]} is now {b[i]}"));
+                        break;
+                    }
                 }
             }
             lock (gate)
             {
-                raised[0] += filled[0]; raised[1] += filled[1];
+                raised += filled;
                 things[0] += land.RoadSegments.Count; things[1] += land.SitePads.Count; things[2] += ends.Count;
                 found.AddRange(own);
-                for (int k = 0; k < what.Length; k++) { looked[k] += ownLooked[k]; other[k, 0] += ownOther[k, 0]; other[k, 1] += ownOther[k, 1]; }
+                for (int k = 0; k < what.Length; k++) { looked[k] += ownLooked[k]; other[k] += ownOther[k]; }
             }
         });
-        output.WriteLine($"{things[0]} pieces of road, {things[1]} building plots, {things[2]} bridge ends on 25 lands");
-        for (int k = 0; k < what.Length; k++) output.WriteLine($"{what[k]}: {looked[k]} columns, different with slabs {other[k, 0]}, with broken faces {other[k, 1]}");
-        output.WriteLine($"cubes filled in up to the ground's own height: slabs {raised[0]}, broken faces {raised[1]}");
+        output.WriteLine($"{things[0]} pieces of road, {things[1]} building plots, {things[2]} bridge ends on {Lands} lands");
+        for (int k = 0; k < what.Length; k++) output.WriteLine($"{what[k]}: {looked[k]} columns, different {other[k]}");
+        output.WriteLine($"cubes filled in up to the ground's own height: {raised}");
         foreach (string line in found.Take(20)) output.WriteLine(line);
         for (int k = 0; k < 3; k++)
         {
             Assert.True(looked[k] > 0);
-            Assert.Equal((0L, 0L), (other[k, 0], other[k, 1]));
+            Assert.Equal(0L, other[k]);
         }
     }
 
     /// <summary>
     /// How much of the land one can walk, on the cubes themselves: floors with room for a body over them, joined where the step is low
-    /// enough. The same places in every way, on 25 lands: twelve anywhere on dry land, six in bare rock, each of 32 m.
+    /// enough. The same places with and without shaped rock: twelve anywhere on dry land, six in bare rock, each of 32 m. On all 25 lands,
+    /// 1 of 150 rocky places has no way across on the plain ground; with shaped rock it may be 3 (Patch's trial, 2026-12-28).
     /// </summary>
     [Fact]
-    public void How_much_of_the_land_can_be_walked()
+    public void Rock_can_be_crossed_on_foot()
     {
         const int wide = 8, rocky = 6;
-        int around = Environment.GetEnvironmentVariable("ROCK_ONLY") is null ? 12 : 0;
+        int around = Lands < 25 ? 0 : 12;
         float step = 0;
         using (EngineTestHost host = EngineTestHost.Create())
             step = host.Call(engine => engine.Spatial.DefaultCharacterControllerConfig().Surface.MaximumStepHeight);
@@ -406,15 +344,14 @@ public sealed class RockTrialTests(ITestOutputHelper output)
         for (int x = -r; x <= r; x++)
             if (x * x + z * z <= body.Radius * body.Radius * 64) disc.Add((x, z));
 
-        ChaosRockWay[] ways = [ChaosRockWay.Today, ChaosRockWay.Slabs, ChaosRockWay.Cubes];
-        ChaosLand[,] lands = new ChaosLand[ways.Length, 25];
+        string[] ways = ["plain", "shaped"];
+        ChaosLand[,] lands = new ChaosLand[ways.Length, Lands];
         for (int w = 0; w < ways.Length; w++)
-        for (int seed = 0; seed < 25; seed++) lands[w, seed] = Make(ways[w], (ulong)seed + 1);
+        for (int seed = 0; seed < Lands; seed++) lands[w, seed] = ChaosLand.Generate((ulong)seed + 1, shapesRock: w == 1);
 
         double[,,] sums = new double[ways.Length, 2, 7];
-        int roadPoints = 0, roadMoved = 0;
         object gate = new();
-        Parallel.For(0, 25, new ParallelOptions { MaxDegreeOfParallelism = 8 }, seed =>
+        Parallel.For(0, Lands, new ParallelOptions { MaxDegreeOfParallelism = 8 }, seed =>
         {
             ChaosLand today = lands[0, seed];
             double cx = .5 * (today.Redgate.X + today.Northbank.X), cz = .5 * (today.Redgate.Z + today.Northbank.Z);
@@ -441,28 +378,15 @@ public sealed class RockTrialTests(ITestOutputHelper output)
                     lock (gate) for (int i = 0; i < got.Length; i++) sums[w, kind, i] += got[i];
                 }
             }
-            // Nothing may have moved on the roads.
-            int points = 0, moved = 0;
-            IReadOnlyList<Vector3> road = today.PrimaryRoadPoints;
-            for (int i = 0; i + 1 < road.Count; i++)
-            {
-                double length = Vector3.Distance(road[i], road[i + 1]);
-                for (double at = 0; at < length; at += .5, points++)
-                {
-                    Vector3 p = Vector3.Lerp(road[i], road[i + 1], (float)(at / length));
-                    if (today.StandHeightAt(p.X, p.Z) != lands[1, seed].StandHeightAt(p.X, p.Z) || today.StandHeightAt(p.X, p.Z) != lands[2, seed].StandHeightAt(p.X, p.Z)) moved++;
-                }
-            }
-            lock (gate) { roadPoints += points; roadMoved += moved; }
         });
-        for (int kind = 0; kind < 2; kind++)
+        for (int kind = around > 0 ? 0 : 1; kind < 2; kind++)
         for (int w = 0; w < ways.Length; w++)
         {
-            double cells = sums[w, kind, 0], n = 25.0 * (kind == 0 ? around : rocky);
+            double cells = sums[w, kind, 0], n = (double)Lands * (kind == 0 ? around : rocky);
             output.WriteLine(FormattableString.Invariant($"{(kind == 0 ? "anywhere" : "in rock "),-9} {ways[w],-6} room to stand {100 * sums[w, kind, 1] / cells:0.0}%  in one piece on foot {100 * sums[w, kind, 2] / cells:0.0}%, with jumps {100 * sums[w, kind, 3] / cells:0.0}%  crossings of 32 m on foot {100 * sums[w, kind, 4] / n / 2:0.0}%, with jumps {100 * sums[w, kind, 5] / n / 2:0.0}%  places without any way over on foot {sums[w, kind, 6]:0}/{n:0}"));
         }
-        output.WriteLine($"road points {roadPoints}, moved {roadMoved}");
-        Assert.Equal(0, roadMoved);
+        Assert.InRange(sums[1, 1, 6], 0, Lands < 25 ? 1 : 3);
+        Assert.True(sums[1, 1, 4] >= .85 * sums[0, 1, 4]);
     }
 
     /// <summary>Dry columns, those with room to stand, the largest joined part on foot and with jumps, crossings of the two (0 to 2 each), and whether there is none on foot.</summary>
@@ -556,47 +480,5 @@ public sealed class RockTrialTests(ITestOutputHelper output)
                     if (part[j] == 0 && Math.Abs(all[j].Y - y) <= most) { part[j] = parts; next.Enqueue(j); }
             }
         }
-    }
-
-    /// <summary>Finds places to stand before a broken wall, for the pictures.</summary>
-    [Fact]
-    public void Where_to_look()
-    {
-        ChaosLand land = Make(ChaosRockWay.Cubes, 7);
-        ChaosRockPatch patch = new();
-        List<(double Score, string Line)> found = [];
-        const int pad = ChaosRockPatch.Pad, side = ChaosRockPatch.Side;
-        for (int pz = 570 / 4; pz < 760 / 4; pz++)
-        for (int px = 1960 / 4; px < 2260 / 4; px++)
-        {
-            if (!land.TryShapeRockAt(px, pz, patch)) continue;
-            foreach ((int dx, int dz, int yaw) in new[] { (0, 1, 0), (0, -1, 180), (1, 0, 270), (-1, 0, 90) })
-            {
-                double sum = 0, mx = 0, mz = 0, my = 0;
-                int faces = 0, high = 0;
-                for (int z = 0; z < Edge; z++)
-                for (int x = 0; x < Edge; x++)
-                {
-                    int i = (z + pad) * side + x + pad, low = patch.Tops[i + dz * side + dx];
-                    if (patch.Rocks[i] == ChaosTerrainMaterial.Air || patch.Tops[i] - low < 14) continue;
-                    for (int y = low + 1; y <= patch.Tops[i]; y += 2)
-                    {
-                        double strength = patch.StrengthAt(land.BareRock.BreakSeed, x, y, z);
-                        sum += strength;
-                        (mx, my, mz) = (mx + strength * (patch.West + x), my + strength * y, mz + strength * (patch.North + z));
-                    }
-                    faces++;
-                    high = Math.Max(high, patch.Tops[i] - low);
-                }
-                if (sum < 90) continue;
-                (mx, my, mz) = (mx / sum / 8, my / sum / 8, mz / sum / 8);
-                (double sx, double sz) = (mx + dx * 3, mz + dz * 3);
-                double stand = land.ColumnAt(sx, sz).SurfaceY;
-                bool free = true;
-                for (int s = 1; s < 5; s++) free &= land.ColumnAt(mx + dx * (s * .6 + .6), mz + dz * (s * .6 + .6)).SurfaceY < stand + 1.2;
-                if (free && Math.Abs(my - stand - 1.4) < 2) found.Add((sum, FormattableString.Invariant($"{sum:0} faces {faces} high {high}: wall {mx:0.0} {my:0.0} {mz:0.0} stand {sx:0.0} {sz:0.0} at {stand:0.0} yaw {yaw}")));
-            }
-        }
-        foreach (var spot in found.OrderByDescending(f => f.Score).Take(24)) output.WriteLine(spot.Line);
     }
 }

@@ -54,7 +54,6 @@ internal sealed class ChaosVoxelRing : IDisposable
     private readonly bool ownsSession;
 
     private InnerHole? activeHole;
-    internal InnerHole? Hole => activeHole;
     private long evictedChunks;
     private long lastProgressCommitted;
     private long lastProgressEvicted;
@@ -676,11 +675,7 @@ internal sealed class ChaosVoxelRing : IDisposable
                 }
             }
 
-            if (cache.HasRock && !straddlesHole)
-            {
-                if (land.BareRock.BreaksCubes) cache.Rock.Break(land.BareRock.BreakSeed, chunkBaseY, materials);
-                if (land.BareRock.HasRelief) cache.Rock.Mark(land.BareRock.BreakSeed, chunkBaseY, land.BareRock.BreaksCubes, materials);
-            }
+            if (cache.HasRock && !straddlesHole) cache.Rock.Break(land.BareRock.BreakSeed, chunkBaseY, materials);
 
             // Stamp town walls, buildings, and hollow bridges AFTER ground/water and BEFORE blasted craters/breaches.
             if (cache.HasStructures)
