@@ -1,6 +1,10 @@
 using System.Diagnostics;
+using System.Numerics;
 using Chaos.Land;
+using Chaos.Player;
 using Chaos.Voxels;
+using Rusty.Engine;
+using Rusty.Engine.Testing;
 using Xunit.Abstractions;
 
 namespace Chaos.Tests;
@@ -126,9 +130,33 @@ public sealed class RockTrialTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void Relief_changes_only_the_look_of_what_stands()
+    {
+        foreach ((ChaosRockWay without, ChaosRockWay with) in new[] { (ChaosRockWay.Slabs, ChaosRockWay.Relief), (ChaosRockWay.Cubes, ChaosRockWay.CubesRelief) })
+        {
+            ChaosVoxelRing.ChaosChunkSampler plain = Sampler(Make(without, 7)), marked = Sampler(Make(with, 7));
+            int other = 0, relief = 0;
+            foreach ((int x, int z) in RockyPieces(Make(ChaosRockWay.Today, 7), 60))
+            {
+                (int low, int high) = Reach(plain, x, z, 1);
+                Assert.Equal((low, high), Reach(marked, x, z, 1));
+                uint[] a = Cells(plain, x, z, 1, low, high), b = Cells(marked, x, z, 1, low, high);
+                for (int i = 0; i < a.Length; i++)
+                {
+                    if ((a[i] == 0) != (b[i] == 0)) other++;
+                    if (b[i] is >= ChaosRockSlot.Relief and < ChaosRockSlot.Moss) relief++;
+                }
+            }
+            output.WriteLine($"{with}: relief on {relief} cubes, shape changed at {other}");
+            Assert.True(relief > 0);
+            Assert.Equal(0, other);
+        }
+    }
+
+    [Fact]
     public void How_long_a_piece_of_rock_takes()
     {
-        foreach (ChaosRockWay way in new[] { ChaosRockWay.Today, ChaosRockWay.Slabs, ChaosRockWay.Cubes, ChaosRockWay.Relief })
+        foreach (ChaosRockWay way in new[] { ChaosRockWay.Today, ChaosRockWay.Slabs, ChaosRockWay.Cubes, ChaosRockWay.Relief, ChaosRockWay.CubesRelief })
         {
             ChaosLand land = Make(way, 7);
             List<(int X, int Z)> pieces = RockyPieces(Make(ChaosRockWay.Today, 7), 150);
@@ -147,6 +175,178 @@ public sealed class RockTrialTests(ITestOutputHelper output)
                 best = Math.Min(best, Stopwatch.GetElapsedTime(from).TotalMilliseconds / pieces.Count);
             }
             output.WriteLine($"{way}: {best:0.00} ms for a 4 m piece, {filled / (double)pieces.Count:0.0} chunks each");
+        }
+    }
+
+    /// <summary>
+    /// How much of the land one can walk, on the cubes themselves: floors with room for a body over them, joined where the step is low
+    /// enough. The same places in every way, on 25 lands: twelve anywhere on dry land, six in bare rock, each of 32 m.
+    /// </summary>
+    [Fact]
+    public void How_much_of_the_land_can_be_walked()
+    {
+        const int wide = 8, around = 12, rocky = 6;
+        float step = 0;
+        using (EngineTestHost host = EngineTestHost.Create())
+            step = host.Call(engine => engine.Spatial.DefaultCharacterControllerConfig().Surface.MaximumStepHeight);
+        PlayerTuning body = new();
+        int walk = (int)MathF.Floor(step / .125f + .01f), tall = (int)MathF.Ceiling(body.Height / .125f), jump = (int)(body.JumpSpeed * body.JumpSpeed / 2 / Math.Abs(body.Gravity) / .125f);
+        output.WriteLine($"step {step} m = {walk} cubes, jump {jump} cubes, body {tall} cubes high and {body.Radius} m to each side");
+        List<(int X, int Z)> disc = [];
+        int r = (int)MathF.Ceiling(body.Radius / .125f);
+        for (int z = -r; z <= r; z++)
+        for (int x = -r; x <= r; x++)
+            if (x * x + z * z <= body.Radius * body.Radius * 64) disc.Add((x, z));
+
+        ChaosRockWay[] ways = [ChaosRockWay.Today, ChaosRockWay.Slabs, ChaosRockWay.Cubes];
+        ChaosLand[,] lands = new ChaosLand[ways.Length, 25];
+        for (int w = 0; w < ways.Length; w++)
+        for (int seed = 0; seed < 25; seed++) lands[w, seed] = Make(ways[w], (ulong)seed + 1);
+
+        double[,,] sums = new double[ways.Length, 2, 7];
+        int roadPoints = 0, roadMoved = 0;
+        object gate = new();
+        Parallel.For(0, 25, new ParallelOptions { MaxDegreeOfParallelism = 8 }, seed =>
+        {
+            ChaosLand today = lands[0, seed];
+            double cx = .5 * (today.Redgate.X + today.Northbank.X), cz = .5 * (today.Redgate.Z + today.Northbank.Z);
+            Random random = new(seed);
+            List<(int X, int Z, int Kind)> places = [];
+            int[] left = [around, rocky];
+            for (int tries = 0; tries < 200_000 && left[0] + left[1] > 0; tries++)
+            {
+                double x = cx + (random.NextDouble() - .5) * 2048, z = cz + (random.NextDouble() - .5) * 2048;
+                ChaosColumn column = today.ColumnAt(x, z);
+                if (!column.IsDryLand || column.IsOnBridge) continue;
+                bool rock = column.TopMaterial is >= ChaosTerrainMaterial.Shale and <= ChaosTerrainMaterial.Granite;
+                int kind = left[0] > 0 ? 0 : 1;
+                if (kind == 1 && !rock) continue;
+                left[kind]--;
+                places.Add(((int)Math.Floor(x / Metres) - wide / 2, (int)Math.Floor(z / Metres) - wide / 2, kind));
+            }
+            for (int w = 0; w < ways.Length; w++)
+            {
+                ChaosVoxelRing.ChaosChunkSampler sampler = Sampler(lands[w, seed]);
+                foreach ((int px, int pz, int kind) in places)
+                {
+                    double[] got = Walk(lands[w, seed], sampler, px, pz, wide, walk, jump, tall, disc);
+                    lock (gate) for (int i = 0; i < got.Length; i++) sums[w, kind, i] += got[i];
+                }
+            }
+            // Nothing may have moved on the roads.
+            int points = 0, moved = 0;
+            IReadOnlyList<Vector3> road = today.PrimaryRoadPoints;
+            for (int i = 0; i + 1 < road.Count; i++)
+            {
+                double length = Vector3.Distance(road[i], road[i + 1]);
+                for (double at = 0; at < length; at += .5, points++)
+                {
+                    Vector3 p = Vector3.Lerp(road[i], road[i + 1], (float)(at / length));
+                    if (today.StandHeightAt(p.X, p.Z) != lands[1, seed].StandHeightAt(p.X, p.Z) || today.StandHeightAt(p.X, p.Z) != lands[2, seed].StandHeightAt(p.X, p.Z)) moved++;
+                }
+            }
+            lock (gate) { roadPoints += points; roadMoved += moved; }
+        });
+        for (int kind = 0; kind < 2; kind++)
+        for (int w = 0; w < ways.Length; w++)
+        {
+            double cells = sums[w, kind, 0], n = 25.0 * (kind == 0 ? around : rocky);
+            output.WriteLine(FormattableString.Invariant($"{(kind == 0 ? "anywhere" : "in rock "),-9} {ways[w],-6} room to stand {100 * sums[w, kind, 1] / cells:0.0}%  in one piece on foot {100 * sums[w, kind, 2] / cells:0.0}%, with jumps {100 * sums[w, kind, 3] / cells:0.0}%  crossings of 32 m on foot {100 * sums[w, kind, 4] / n / 2:0.0}%, with jumps {100 * sums[w, kind, 5] / n / 2:0.0}%  places without any way over on foot {sums[w, kind, 6]:0}/{n:0}"));
+        }
+        output.WriteLine($"road points {roadPoints}, moved {roadMoved}");
+        Assert.Equal(0, roadMoved);
+    }
+
+    /// <summary>Dry columns, those with room to stand, the largest joined part on foot and with jumps, crossings of the two (0 to 2 each), and whether there is none on foot.</summary>
+    private static double[] Walk(ChaosLand land, ChaosVoxelRing.ChaosChunkSampler sampler, int px, int pz, int wide, int walk, int jump, int bodyTall, List<(int X, int Z)> disc)
+    {
+        (int low, int high) = Reach(sampler, px, pz, wide);
+        uint[] cells = Cells(sampler, px, pz, wide, low, high);
+        int side = wide * Edge, tall = (high - low + 1) * Edge;
+        bool[] dry = new bool[side * side];
+        int dryColumns = 0;
+        for (int z = 0; z < side; z += 4)
+        for (int x = 0; x < side; x += 4)
+        {
+            bool isDry = land.ColumnAt((px * Edge + x + 2) * .125, (pz * Edge + z + 2) * .125).CanStandDry;
+            for (int i = 0; i < 16; i++) dry[(z + i / 4) * side + x + i % 4] = isDry;
+            if (isDry) dryColumns += 16;
+        }
+        // The floors of every column with room for a body, from below. Somebody who jumps is over what is no higher than the jump.
+        List<int>[] floors = new List<int>[side * side];
+        List<(int X, int Z, int Y)> all = [];
+        int stood = Find(walk);
+        (double foot, int footOver) = Join(walk);
+        Find(jump);
+        (double jumped, int jumpOver) = Join(jump);
+        return [dryColumns, stood, foot, jumped, footOver, jumpOver, footOver == 0 ? 1 : 0];
+
+        int Find(int over)
+        {
+            all.Clear();
+            int columns = 0;
+            for (int z = 0; z < side; z++)
+            for (int x = 0; x < side; x++)
+            {
+                List<int> own = floors[z * side + x] = [];
+                if (!dry[z * side + x]) continue;
+                for (int y = 0; y < tall; y++)
+                {
+                    if (cells[(z * tall + y) * side + x] == 0 || y + 1 < tall && cells[(z * tall + y + 1) * side + x] != 0) continue;
+                    if (Fits(x, y + 1, z, over)) { own.Add(all.Count); all.Add((x, z, y + 1)); }
+                }
+                if (own.Count > 0) columns++;
+            }
+            return columns;
+        }
+
+        bool Fits(int x, int y, int z, int over)
+        {
+            foreach ((int dx, int dz) in disc)
+            {
+                int ox = x + dx, oz = z + dz;
+                if (ox < 0 || oz < 0 || ox >= side || oz >= side) continue;
+                // What is no higher than that is stepped or jumped onto.
+                for (int h = dx == 0 && dz == 0 ? 0 : over; h < bodyTall; h++)
+                    if (y + h < tall && cells[(oz * tall + y + h) * side + ox] != 0) return false;
+            }
+            return true;
+        }
+
+        (double Largest, int Over) Join(int most)
+        {
+            int[] part = new int[all.Count];
+            Queue<int> next = new();
+            int parts = 0, over = 0;
+            double largest = 0;
+            bool eastWest = false, northSouth = false;
+            for (int first = 0; first < all.Count; first++)
+            {
+                if (part[first] != 0) continue;
+                part[first] = ++parts;
+                next.Enqueue(first);
+                int edges = 0;
+                HashSet<int> columns = [];
+                while (next.TryDequeue(out int i))
+                {
+                    (int x, int z, int y) = all[i];
+                    columns.Add(z * side + x);
+                    edges |= (x == 0 ? 1 : 0) | (x == side - 1 ? 2 : 0) | (z == 0 ? 4 : 0) | (z == side - 1 ? 8 : 0);
+                    To(x - 1, z, y); To(x + 1, z, y); To(x, z - 1, y); To(x, z + 1, y);
+                }
+                largest = Math.Max(largest, columns.Count);
+                eastWest |= (edges & 3) == 3;
+                northSouth |= (edges & 12) == 12;
+            }
+            over = (eastWest ? 1 : 0) + (northSouth ? 1 : 0);
+            return (largest, over);
+
+            void To(int x, int z, int y)
+            {
+                if (x < 0 || z < 0 || x >= side || z >= side) return;
+                foreach (int j in floors[z * side + x])
+                    if (part[j] == 0 && Math.Abs(all[j].Y - y) <= most) { part[j] = parts; next.Enqueue(j); }
+            }
         }
     }
 

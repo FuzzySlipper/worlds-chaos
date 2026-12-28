@@ -127,20 +127,28 @@ internal sealed class ChaosRockPatch
         }
     }
 
-    /// <summary>Way C: gives the broken places of the faces the material with relief.</summary>
-    internal void Mark(ulong seed, int baseY, uint[] materials)
+    /// <summary>Way C: gives the broken places of the faces the material with relief. Where the cubes were broken before, it goes onto what stands.</summary>
+    internal void Mark(ulong seed, int baseY, bool broken, uint[] materials)
     {
         if (!HasRock) return;
         (int low, int high) = Reaches();
+        int deep = broken ? RockBreaks.Most : 1;
         for (int y = Math.Max(baseY, low + 1); y <= Math.Min(high, baseY + Edge - 1); y++)
         for (int z = 0; z < Edge; z++)
         for (int x = 0; x < Edge; x++)
         {
-            int i = (z + Pad) * Side + x + Pad;
-            if (Rocks[i] == ChaosTerrainMaterial.Air || y > Tops[i]) continue;
-            if (Tops[i - 1] >= y && Tops[i + 1] >= y && Tops[i - Side] >= y && Tops[i + Side] >= y) continue;
-            if (RockBreaks.Strength(seed, West + x, y, North + z, SpotOf(i, y), Broken) > .3)
-                materials[(z * Edge + y - baseY) * Edge + x] = ChaosRockSlot.Of(ChaosRockSlot.Relief, Rocks[i]);
+            ref uint cell = ref materials[(z * Edge + y - baseY) * Edge + x];
+            // Dark beds and moss keep their own look, and a hole stays a hole.
+            if (cell is < (uint)ChaosTerrainMaterial.Shale or > (uint)ChaosTerrainMaterial.Granite) continue;
+            int i = (z + Pad) * Side + x + Pad, wall = y <= Tops[i] ? i : -1;
+            bool atFace = false;
+            for (int d = 1; d <= deep; d++)
+                foreach (int beside in (ReadOnlySpan<int>)[i - d, i + d, i - d * Side, i + d * Side])
+                    if (Tops[beside] < y) atFace = true;
+                    else if (wall < 0) wall = beside;
+            if (!atFace || wall < 0 || Rocks[wall] == ChaosTerrainMaterial.Air) continue;
+            if (RockBreaks.Strength(seed, West + x, y, North + z, SpotOf(wall, y), Broken) > .3)
+                cell = ChaosRockSlot.Of(ChaosRockSlot.Relief, Rocks[wall]);
         }
     }
 

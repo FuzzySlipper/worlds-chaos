@@ -119,7 +119,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
 
     private ChaosCubeTrees? trees;
     private ChaosRockPieces? rockPieces;
-    internal string DescribeRock() => rockPieces?.Describe() ?? "no pieces";
+    internal string DescribeRock() => $"{near.DebugSettledState()} | {mid.DebugSettledState()} {mid.Hole} | {far.DebugSettledState()} {far.Hole} | {rockPieces?.Describe() ?? "no pieces"}";
     private ChaosGrassMode grassMode = ChaosGrassMode.None;
     private ChaosTreeMode treeMode = ChaosTreeMode.Painted;
     private long originX;
@@ -453,6 +453,10 @@ internal sealed class ChaosVoxelCountry : IDisposable
         far.RebuildResidentInArea(minX, maxX, minZ, maxZ);
     }
 
+    /// <summary>Counts the rock left without hold around a crater, from the ground as it is afterwards. For the trial's checks.</summary>
+    internal int HangingAround(Vector3 middle, float radiusMetres) =>
+        new ChaosRockCrater(near, (int)MathF.Floor(middle.X / ChaosVoxelPitch.Medium), (int)MathF.Floor(middle.Y / ChaosVoxelPitch.Medium), (int)MathF.Floor(middle.Z / ChaosVoxelPitch.Medium), (int)MathF.Ceiling(radiusMetres / ChaosVoxelPitch.Medium) + 4).Hanging().Count;
+
     /// <summary>
     /// Casts a ray into Ring 0's 12.5 cm cubes and carves a ragged, strength-weighted crater or breach
     /// through terrain, town walls, buildings, and river bridge decks. Cleared cubes persist across chunk evictions.
@@ -481,7 +485,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         List<(int X, int Y, int Z, ushort Slot)> recorded = [];
         ChaosTerrainMaterial deepest = ChaosTerrainMaterial.Air;
         int lowestClearedY = int.MaxValue;
-        ChaosRockCrater? broken = land.BareRock.BreaksCubes ? new(near, cx, cy, cz, reach) : null;
+        ChaosRockCrater? broken = land.BareRock.IsShaped ? new(near, cx, cy, cz, reach) : null;
 
         for (int vz = cz - reach; vz <= cz + reach; vz++)
         for (int vx = cx - reach; vx <= cx + reach; vx++)
@@ -491,6 +495,8 @@ internal sealed class ChaosVoxelCountry : IDisposable
             ChaosColumn col = land.ColumnAt(wx, wz);
             int topY = ChaosVoxelRing.TopVoxelIndex(col.SurfaceY, pitch);
             int minSafeY = topY - (int)Math.Ceiling((NearSpec.PadUnderMetres - 0.5f) / pitch);
+            // The side of a high block is rock down to where its piece of land ends, far below its top.
+            if (broken is not null) minSafeY = Math.Min(minSafeY, near.LowestCubeAt(vx, vz) + 4);
             int yStart = Math.Max(cy - reach, minSafeY);
             int yEnd = cy + reach;
             if (yStart > yEnd) continue;
@@ -522,16 +528,12 @@ internal sealed class ChaosVoxelCountry : IDisposable
                 {
                     // Broken rock isn't one height for each column: what stands there is what goes.
                     uint slot = broken.At(vx, vy, vz);
-                    if (!ChaosRockCrater.IsRock(slot) || vy <= topY - 40) { if (slot == 0 || vy > topY) continue; }
-                    else
-                    {
-                        if (ChaosVoxelPalette.Strength(slot) > power * (1.28f - dist)) continue;
-                        broken.Clear(vx, vy, vz);
-                        edits.Add(new VoxelEdit(VoxelEditKind.Clear, new VoxelAddress(vx, vy, vz), 0));
-                        recorded.Add((vx, vy, vz, 0));
-                        if (vy < lowestClearedY) (lowestClearedY, deepest) = (vy, col.BedrockMaterial);
-                        continue;
-                    }
+                    if (slot is 0 or (uint)ChaosTerrainMaterial.Water || ChaosVoxelPalette.Strength(slot) > power * (1.28f - dist)) continue;
+                    broken.Clear(vx, vy, vz);
+                    edits.Add(new VoxelEdit(VoxelEditKind.Clear, new VoxelAddress(vx, vy, vz), 0));
+                    recorded.Add((vx, vy, vz, 0));
+                    if (vy < lowestClearedY) (lowestClearedY, deepest) = (vy, col.MaterialAtY((vy - 0.5) * pitch, pitch));
+                    continue;
                 }
                 if (vy > topY) continue;
                 ChaosTerrainMaterial mat = col.MaterialAtY(wy, pitch);

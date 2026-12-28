@@ -54,6 +54,7 @@ internal sealed class ChaosVoxelRing : IDisposable
     private readonly bool ownsSession;
 
     private InnerHole? activeHole;
+    internal InnerHole? Hole => activeHole;
     private long evictedChunks;
     private long lastProgressCommitted;
     private long lastProgressEvicted;
@@ -318,6 +319,9 @@ internal sealed class ChaosVoxelRing : IDisposable
 
     /// <summary>The cubes of one chunk as the land has them now, with what was blasted out of it.</summary>
     internal uint[] CubesOf(int chunkX, int chunkY, int chunkZ) => sampler.SampleRawChunk(chunkX, chunkY, chunkZ);
+
+    /// <summary>The lowest cube of the piece of land this column belongs to.</summary>
+    internal int LowestCubeAt(int x, int z) => (int)sampler.Extent(x >> 5, z >> 5).Lowest * ChunkEdge;
 
     /// <summary>Records external 12.5 cm edits (e.g. bridge destruction) and immediately updates any resident chunks.</summary>
     internal void ApplyLiveEdits(ReadOnlySpan<(int X, int Y, int Z, ushort Slot)> edits)
@@ -638,7 +642,7 @@ internal sealed class ChaosVoxelRing : IDisposable
             if (cache.HasRock && !straddlesHole)
             {
                 if (land.BareRock.BreaksCubes) cache.Rock.Break(land.BareRock.BreakSeed, chunkBaseY, materials);
-                if (land.BareRock.HasRelief) cache.Rock.Mark(land.BareRock.BreakSeed, chunkBaseY, materials);
+                if (land.BareRock.HasRelief) cache.Rock.Mark(land.BareRock.BreakSeed, chunkBaseY, land.BareRock.BreaksCubes, materials);
             }
 
             // Stamp town walls, buildings, and hollow bridges AFTER ground/water and BEFORE blasted craters/breaches.

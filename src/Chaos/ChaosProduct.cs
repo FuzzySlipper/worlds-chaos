@@ -272,11 +272,11 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         }
     }
 
-    internal ChaosBlastResult BlastAhead(float radiusMetres = 1.6f)
+    internal ChaosBlastResult BlastAhead(float radiusMetres = 1.6f, float power = 3.2f)
     {
         if (country is null || world is null || !world.IsOnValley) return default;
         Vector3 eye = flying ? flyEyes : player.Eyes;
-        ChaosBlastResult result = country.BlastCrater(eye, player.Forward, radiusMetres);
+        ChaosBlastResult result = country.BlastCrater(eye, player.Forward, radiusMetres, power);
         if (result.RemovedVoxels > 0)
         {
             party?.Place();
@@ -655,11 +655,11 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     }
 
     [DebugCommand("chaos.blast", Description = "Blasts a stratified crater into 12.5 cm terrain cubes ahead of the crosshair.")]
-    public string Blast(float radiusMetres = 1.6f)
+    public string Blast(float radiusMetres = 1.6f, float power = 3.2f)
     {
-        ChaosBlastResult result = BlastAhead(Math.Clamp(radiusMetres, 0.4f, 6.0f));
+        ChaosBlastResult result = BlastAhead(Math.Clamp(radiusMetres, 0.4f, 6.0f), Math.Clamp(power, 0f, 40f));
         PublishUi();
-        return FormattableString.Invariant($"hit={result.Hit} removed={result.RemovedVoxels} exposed={result.DeepestExposed}");
+        return FormattableString.Invariant($"hit={result.Hit} removed={result.RemovedVoxels} exposed={result.DeepestExposed} hanging={country?.HangingAround(result.GlobalHitPoint, radiusMetres)}");
     }
 
     [DebugCommand("chaos.save", Description = "Saves the game by hand to slot 'mine' (never overwritten by autosaves).")]

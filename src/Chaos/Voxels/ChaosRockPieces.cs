@@ -32,7 +32,7 @@ internal sealed class ChaosRockPieces : IDisposable
     internal string Describe()
     {
         VegetationReadout now = engine.Vegetation.Read(field);
-        return $"pieces placed={Placed} working={working.Count} pending={now.PendingTiles} {now} fault={LastFault}";
+        return $"planted={plantedTiles} tiles at {System.Diagnostics.Stopwatch.GetElapsedTime(0, plantTicks).TotalMilliseconds / Math.Max(1, plantedTiles):0.00} ms pieces placed={Placed} working={working.Count} pending={now.PendingTiles} {now} fault={LastFault}";
     }
 
     internal ChaosRockPieces(IEngineContext engine, SpatialSession session, ChaosLand land, ChaosVoxelPalette palette, Camera? camera, double x, double z)
@@ -112,6 +112,7 @@ internal sealed class ChaosRockPieces : IDisposable
 
     private VegetationRecord[] Plant(long tileX, long tileZ)
     {
+        long began = System.Diagnostics.Stopwatch.GetTimestamp();
         List<VegetationRecord> records = [];
         const int across = (int)(TileMetres / (ChaosRockPatch.Edge * ChaosVoxelPitch.Medium));
         ChaosRockPatch ground = patch ??= new();
@@ -119,8 +120,12 @@ internal sealed class ChaosRockPieces : IDisposable
         for (int px = 0; px < across; px++)
             if (land.TryShapeRockAt((int)tileX * across + px, (int)tileZ * across + pz, ground))
                 for (int side = 0; side < 4; side++) OnSide(ground, side, (int)tileX * across * ChaosRockPatch.Edge, (int)tileZ * across * ChaosRockPatch.Edge, records);
+        Interlocked.Add(ref plantTicks, System.Diagnostics.Stopwatch.GetTimestamp() - began);
+        Interlocked.Increment(ref plantedTiles);
         return [.. records];
     }
+
+    private long plantTicks, plantedTiles;
 
     /// <summary>Goes along every wall that looks to one side and sets pieces where the rock is broken.</summary>
     private void OnSide(ChaosRockPatch ground, int side, int tileWest, int tileNorth, List<VegetationRecord> records)
