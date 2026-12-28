@@ -131,6 +131,7 @@ export interface OverviewResponse {
 }
 
 export interface BuildingDetailResponse {
+  meta: {rooms: {id: string; name: string}[]};
   id: string;
   baseId: string;
   name: string;

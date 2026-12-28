@@ -6,8 +6,72 @@ one model can span 16 m including eaves, steps and the top of the chimney.
 The terrain, Redgate granary and coarse comparison house keep their 12.5 cm
 cells. Half-cell surface relief is finer again.
 
-Open [Asset Studio](https://asset-studio.dragonden.stream/?p=worlds-chaos)
-and choose **Buildings → Cottage rules**. The best first comparison is the
+## Compare style sets
+
+Open [Buildings → Style sets](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=styles).
+The three starter sets are working studies made with existing pieces. Patch
+wants a town's allegiance to read from a distance while the buildings still
+belong to the same world. See [the art direction for towns](environment-art.md#reading-a-town-from-the-road).
+
+[![Three frontages at the same scale in the Studio skyline comparison](art/style-sets/sky.webp)](art/style-sets/sky.webp)
+
+1. **Collection** shows the entire set. Filter to **Buildings**, **Interiors**
+   or **Blocks** to look across one kind. Switch sets to keep comparing
+   that kind. Select any piece to change which sets include it.
+2. **Assign** lists the saved catalogue with search, an unassigned filter
+   and the other sets that already use each piece. A townhouse variant has
+   its own membership. Each named room and each cottage household can be
+   shared independently of its building. The building and cottage editors
+   also link directly to the corresponding memberships.
+3. **New set** starts an empty collection. In **Set details**, write down
+   what to look for from the road and from inside. Pick a palette for
+   models built from material roles. Cottages keep their own paint.
+4. **Save sets & blocks** writes all the assignments together. On main,
+   unlock editing in the header first. The dot on the tab marks a draft.
+   Save a new building or household in its own editor before assigning it.
+5. Open [Skylines](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=styles%2Fskylines),
+   enable **Silhouette** and **Hide names**, then try to identify each
+   frontage. Reveal the names to check. Compare native, 50 cm and 2 m
+   models from the same angle and at the same scale. These are the game's
+   downsampled models in Studio lighting. Test actual sightlines, fog,
+   vegetation and movement in the game.
+
+In the interior comparison each household borrows the mapmaker's room,
+so trade, means and textile decisions are visible under the same conditions.
+Named rooms from authored buildings appear as cutaways of their own storey.
+
+[![Five households compared at the same desk using the room atlas](art/style-sets/rooms.webp)](art/style-sets/rooms.webp)
+
+## Make a block study
+
+[Town blocks](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=blocks)
+lets you add and order plots along one south-facing frontage. A new block
+joins the selected set. Change its memberships independently. A borrowed
+house is labelled in the block editor and the collection flags a mixed
+frontage. Changing a block's tags leaves its individual buildings alone.
+
+[![Four south-facing plots, their measured widths and the editing controls](art/style-sets/block.webp)](art/style-sets/block.webp)
+
+The trial side length of 36 m is shared by all blocks in this catalogue.
+It fits the three cottage shells on Mill Lane. The game places a 4 m
+east–west street through the centre, allows a metre of pavement and spreads
+the remaining width between plots. The [builder](../src/Chaos/Buildings/BuildingStyles.cs)
+uses the model bounds including eaves, turns the front toward the street
+and checks the result with Rusty Worlds' `BlockSet`. The garden, well and
+other detached scenery sit outside this test. The 16 m building model
+limit and a building's individual plot metadata are separate measurements.
+
+The [style catalogue](../content/buildings/rules/style-sets.json) keeps
+stable IDs for sets, named blocks and members. The editor, CLI and strict
+building check read the same file. The generated Worlds block carries the
+matching set IDs in `Block.Words` and each plot names its requested design
+in `Plot.Words`. This is a frontage study. Full town layout, site ownership
+and selection of a faction's buildings in the running world remain open.
+
+## Visit the reference cottage
+
+Open [Cottage rules](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=cottages).
+The best first comparison is the
 mapmaker and field office. One surveyor inhabits both. Watch what happens to
 the writing table, its light and the route around the chair as the room grows.
 
@@ -125,13 +189,16 @@ chaos.building.clear
 dotnet build -c Release authoring/tools/buildings/BuildingCheck
 check=authoring/tools/buildings/BuildingCheck/bin/Release/net10.0/BuildingCheck.dll
 dotnet "$check" check content/buildings --strict
+dotnet "$check" styles content/buildings --strict
+dotnet "$check" style-view content/buildings home/mapmaker --lod mid > /tmp/mapmaker-mid.json
+dotnet "$check" style-view content/buildings household/surveyor > /tmp/surveyor.json
 dotnet "$check" cottage content/buildings --all --strict
 dotnet "$check" cottage content/buildings --seed 91 --plot 3
 dotnet "$check" cottage content/buildings --id mapmaker --model --strict > /tmp/mapmaker.json
 cp content/buildings/surfaces.json /tmp/surfaces.json
 studio voxel validate /tmp/mapmaker.json
 dotnet "$check" check content/buildings mapmaker /tmp/mapmaker.json --strict
-dotnet test tests/Chaos.Tests --filter 'FullyQualifiedName~CottageRulesTests|FullyQualifiedName~BuildingTests'
+dotnet test tests/Chaos.Tests --filter 'FullyQualifiedName~BuildingStyleTests|FullyQualifiedName~CottageRulesTests|FullyQualifiedName~BuildingTests'
 
 cli=authoring/tools/buildings/chaos_buildings.py
 python3 "$cli" list

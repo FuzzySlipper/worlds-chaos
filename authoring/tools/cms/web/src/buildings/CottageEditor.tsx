@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { BuildingViewport, type RoomFittings } from '../BuildingViewport';
+import type { Member } from './styleTypes';
 import type { BuildingMetrics, BuildingProblem, ChaosEditableMeta, StructureBox } from '../types';
 
 interface Form {
@@ -41,7 +42,9 @@ function nextId(group: object, prefix: string) {
 
 // Keep unsaved drafts while switching between the building and rule tabs.
 // Only the selected home is rebuilt live. Saving checks the entire catalogue.
-export function CottageEditor({active, api, locked, atlas}: {active: boolean; api: Api; locked: boolean; atlas: string}) {
+export function CottageEditor({active, api, locked, atlas, onMembership, onSaved}: {
+  active: boolean; api: Api; locked: boolean; atlas: string; onMembership: (m:Member)=>void; onSaved: ()=>void;
+}) {
   const [saved, setSaved] = useState<Document>();
   const [rules, setRules] = useState<Rules>();
   const [id, setId] = useState('');
@@ -127,6 +130,7 @@ export function CottageEditor({active, api, locked, atlas}: {active: boolean; ap
         method:'PUT', body: JSON.stringify({rules, sha256: saved!.sha256}),
       });
       setSaved(result); setRules(result.rules);
+      onSaved();
       setMessage(`Saved · ${result.checked} homes checked`);
     } catch (e) {
       const issues = (e as {issues?: BuildingProblem[]}).issues ?? [];
@@ -156,6 +160,12 @@ export function CottageEditor({active, api, locked, atlas}: {active: boolean; ap
         ))}
       </div>
       <button class="cb-btn" disabled={saving} onClick={duplicate}>Duplicate home</button>
+      <div class="cb-card">
+        <h4>Style sets</h4>
+        <button class="cb-btn" disabled={dirty || saving} onClick={()=>onMembership({group:'buildings',key:'home/'+id})}>Building membership</button>
+        <button class="cb-btn" disabled={dirty || saving} onClick={()=>onMembership({group:'interiors',key:'household/'+home.household})}>Interior membership</button>
+        {dirty && <small>Save the family to compare the new design.</small>}
+      </div>
       <div class="cb-card">
         <h4>In the game</h4>
         <code>chaos.home {id}</code>

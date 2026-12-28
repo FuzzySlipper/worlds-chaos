@@ -37,10 +37,14 @@ CHECK_DLL = CHECK_PROJECT / "bin" / "Release" / "net10.0" / "BuildingCheck.dll"
 @cache
 def ensure_check_built() -> Path:
     # A previous checkout's CLI can still apply the old 128-cell limit.
-    sources = [CHECK_PROJECT / "Program.cs", CHECK_PROJECT / "BuildingCheck.csproj", REPO / "Directory.Build.props"]
+    cli_sources = [CHECK_PROJECT / "Program.cs", CHECK_PROJECT / "BuildingCheck.csproj"]
+    game = CHECK_DLL.with_name("Chaos.dll")
+    sources = [REPO / "Directory.Build.props"]
     for folder in ("Buildings", "Voxels", "Land"):
         sources.extend((REPO / "src" / "Chaos" / folder).glob("*.cs"))
-    if CHECK_DLL.is_file() and CHECK_DLL.stat().st_mtime >= max(p.stat().st_mtime for p in sources):
+    if (CHECK_DLL.is_file() and game.is_file()
+            and CHECK_DLL.stat().st_mtime >= max(p.stat().st_mtime for p in cli_sources)
+            and game.stat().st_mtime >= max(p.stat().st_mtime for p in sources)):
         return CHECK_DLL
     subprocess.run(
         ["dotnet", "build", "-c", "Release", str(CHECK_PROJECT), "--nologo"],

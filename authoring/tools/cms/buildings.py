@@ -19,8 +19,7 @@ REPO = Path(__file__).resolve().parents[3]
 BUILDINGS_DIR = REPO / "content" / "buildings"
 CHECK_PROJECT = REPO / "authoring" / "tools" / "buildings" / "BuildingCheck"
 CHECK_DLL = CHECK_PROJECT / "bin" / "Release" / "net10.0" / "BuildingCheck.dll"
-CHECK_SOURCES = (
-    CHECK_PROJECT,
+GAME_SOURCES = (
     REPO / "src" / "Chaos" / "Buildings",
     REPO / "src" / "Chaos" / "Voxels",
     REPO / "src" / "Chaos" / "Land" / "ChaosLandColumns.cs",
@@ -43,7 +42,7 @@ class BuildingStore:
         self.repo = repo
         self.buildings_dir = repo / "content" / "buildings"
         self.build_lock = threading.Lock()
-        self.cottage_write_lock = threading.Lock()
+        self.rules_write_lock = threading.Lock()
 
     def _newest_mtime(self, path: Path) -> float:
         if not path.exists():
@@ -59,11 +58,14 @@ class BuildingStore:
         return newest
 
     def ensure_check_built(self) -> Path:
-        dll = self.repo / "authoring" / "tools" / "buildings" / "BuildingCheck" / "bin" / "Release" / "net10.0" / "BuildingCheck.dll"
+        dll = self.repo / CHECK_DLL.relative_to(REPO)
         with self.build_lock:
-            dll_mtime = dll.stat().st_mtime if dll.is_file() else 0.0
-            src_mtime = max(self._newest_mtime(p) for p in CHECK_SOURCES)
-            if not dll.is_file() or src_mtime > dll_mtime:
+            # A change to a builder's implementation can update just Chaos.dll.
+            # Comparing it to the CLI's timestamp rebuilds for every thumbnail.
+            game = dll.with_name("Chaos.dll")
+            if (not dll.is_file() or not game.is_file()
+                    or self._newest_mtime(CHECK_PROJECT) > dll.stat().st_mtime
+                    or max(self._newest_mtime(p) for p in GAME_SOURCES) > game.stat().st_mtime):
                 proc = subprocess.run(
                     ["dotnet", "build", "-c", "Release", str(CHECK_PROJECT), "--nologo"],
                     cwd=self.repo,
@@ -249,12 +251,57 @@ class BuildingStore:
             cmd += ["--palette", palette]
         return self.run_check(*cmd)
 
-    def cottage_rules(self) -> dict:
-        path = self.buildings_dir / "rules" / "cottages.json"
+    def _rules(self, name: str) -> dict:
+        path = self.buildings_dir / "rules" / name
         text = path.read_text(encoding="utf-8")
         # As with building metadata, don't overwrite another author's edits
         # in a shared household while this tab has a draft open.
         return {"rules": json.loads(text), "sha256": hashlib.sha256(text.encode()).hexdigest()}
+
+    def cottage_rules(self) -> dict:
+        return self._rules("cottages.json")
+
+    def styles(self) -> dict:
+        doc = self._rules("style-sets.json")
+        return {**self.check_styles(doc["rules"]), **doc}
+
+    def check_styles(self, draft: dict, cottages: dict | None = None) -> dict:
+        with tempfile.TemporaryDirectory(prefix="building-styles-") as folder:
+            path = Path(folder) / "style-sets.json"
+            path.write_text(json.dumps(draft), encoding="utf-8")
+            args = ["styles", str(self.buildings_dir), "--rules", str(path), "--strict"]
+            if cottages is not None:
+                other = Path(folder) / "cottages.json"
+                other.write_text(json.dumps(cottages), encoding="utf-8")
+                args.extend(["--cottages", str(other)])
+            report = self.run_check(*args)
+        if "inventory" not in report:
+            raise ApiError(400, "Could not read the style sets.", issues=report.get("problems"))
+        return report
+
+    def style_view(self, key: str, palette: str, lod: str) -> dict:
+        report = self.run_check("style-view", str(self.buildings_dir), key, "--palette", palette, "--lod", lod)
+        if "boxes" not in report:
+            raise ApiError(400, report.get("error") or f"Cannot preview {key}.", issues=report.get("problems"))
+        return report
+
+    def save_styles(self, draft: dict, expected_sha: str, allow_main: bool) -> dict:
+        if self.editing_status()["mainCheckoutGuard"] and not allow_main:
+            raise ApiError(403, "Unlock main or save in a worktree.")
+        # Membership spans all sets and blocks. A second save from an old tab
+        # would silently undo the first author's assignments.
+        with self.rules_write_lock:
+            name = "style-sets.json"
+            report = self.check_styles(draft)
+            if not report["ok"]:
+                raise ApiError(400, "Check the set members and plot sizes.", issues=report["problems"])
+            if self._rules(name)["sha256"] != expected_sha:
+                raise ApiError(409, "Style sets changed on disk. Reload before saving.")
+            path = self.buildings_dir / "rules" / name
+            tmp = path.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(draft, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            os.replace(tmp, path)
+            return {**report, **self._rules(name)}
 
     def cottage_preview(self, draft: dict, key: str = "", lod: str = "near", model: bool = False) -> dict:
         with tempfile.TemporaryDirectory(prefix="cottage-") as folder:
@@ -278,7 +325,12 @@ class BuildingStore:
         if not check["ok"]:
             problems = [dict(p, id=h["id"]) for h in check["homes"] for p in h["problems"]]
             raise ApiError(400, "Fix the cottage errors before saving.", issues=problems)
-        with self.cottage_write_lock:
+        with self.rules_write_lock:
+            # A new bay can put the cottage through its neighbour's eaves.
+            if (self.buildings_dir / "rules" / "style-sets.json").is_file():
+                layout = self.check_styles(self._rules("style-sets.json")["rules"], cottages=draft)
+                if not layout["ok"]:
+                    raise ApiError(400, "Check the cottage against the style sets.", issues=layout["problems"])
             if self.cottage_rules()["sha256"] != expected_sha:
                 raise ApiError(409, "Cottage rules changed on disk. Reload before saving.")
             path = self.buildings_dir / "rules" / "cottages.json"

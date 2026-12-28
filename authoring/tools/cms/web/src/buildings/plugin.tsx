@@ -2,8 +2,11 @@ import { render } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { StudioPluginContext } from '@asset-studio/plugin-kit';
 import css from '../../style.css';
+import styleSetsCss from './style-sets.css';
 import { BuildingViewport } from '../BuildingViewport';
 import { CottageEditor } from './CottageEditor';
+import { StyleStudio, styleMode } from './StyleStudio';
+import type { Member } from './styleTypes';
 import type {
   BlastResult,
   BuildingDetailResponse,
@@ -16,7 +19,7 @@ import type {
   SpotSpec,
 } from '../types';
 
-type TopTab = 'editor' | 'cottages' | 'compare' | 'blocks';
+type TopTab = 'editor' | 'cottages' | 'compare' | 'blocks' | 'styles';
 
 class UndoHistory<T> {
   private entries: T[] = [];
@@ -61,7 +64,20 @@ class UndoHistory<T> {
 function BuildingsApp({ ctx }: { ctx: StudioPluginContext }) {
   const api = (path: string) => `${ctx.extBase.replace(/\/+$/, '')}${path}`;
 
-  const [tab, setTab] = useState<TopTab>('editor');
+  const [route, setRoute] = useState(ctx.route);
+  const [page, section] = route.split('/');
+  const tab = ['styles','blocks','cottages','compare'].includes(page) ? page as TopTab : 'editor';
+  const [styleTarget, setStyleTarget] = useState<Member>();
+  const [styleDirty, setStyleDirty] = useState(false);
+  const [revision, setRevision] = useState(0);
+  useEffect(()=>ctx.onRouteChange(path=>{ setRoute(path); setStyleTarget(undefined); }),[ctx]);
+  function setTab(page: TopTab, section?: string, target?: Member) {
+    setStyleTarget(target);
+    const next = section ? page+'/'+section : page;
+    setRoute(next);
+    if (next !== route) ctx.navigate(next);
+  }
+  const showMembership = (target: Member) => setTab('styles', undefined, target);
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
   const [selectedId, setSelectedId] = useState<string>('townhouse_0625');
   const [palette, setPalette] = useState<string>('redgate');
@@ -171,6 +187,7 @@ function BuildingsApp({ ctx }: { ctx: StudioPluginContext }) {
 
   // Keyboard undo/redo & save shortcuts
   useEffect(() => {
+    if (tab !== 'editor') return;
     const onKey = (ev: KeyboardEvent) => {
       const tag = (ev.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
@@ -232,6 +249,7 @@ function BuildingsApp({ ctx }: { ctx: StudioPluginContext }) {
       setDirty(false);
       setStatus(`Saved ${res.file} (passed BuildingCheck).`);
       ctx.toast(`Saved ${res.file}`);
+      setRevision(n=>n+1);
       void loadOverview();
     } catch (e) {
       const err = e as Error & { issues?: BuildingProblem[] };
@@ -275,6 +293,7 @@ function BuildingsApp({ ctx }: { ctx: StudioPluginContext }) {
   }, [selectedId, palette, variant]);
 
   const boxesToShow = blastResult ? blastResult.supportedBoxes : (detail?.boxes ?? []);
+  const designId = selectedId + (variant && variant !== 'base' ? '/' + variant : '');
   const unsupportedToShow = blastResult ? blastResult.unsupportedBoxes : [];
 
   return (
@@ -287,11 +306,14 @@ function BuildingsApp({ ctx }: { ctx: StudioPluginContext }) {
           <button type="button" class={`cb-btn ${tab === 'cottages' ? 'active' : ''}`} onClick={() => setTab('cottages')}>
             Cottage rules
           </button>
-          <button type="button" class={`cb-btn ${tab === 'compare' ? 'active' : ''}`} onClick={() => setTab('compare')}>
-            12.5 cm vs 6.25 cm
+          <button type="button" class={`cb-btn ${tab === 'styles' ? 'active' : ''}`} onClick={() => setTab('styles')}>
+            Style sets{styleDirty ? ' •' : ''}
           </button>
           <button type="button" class={`cb-btn ${tab === 'blocks' ? 'active' : ''}`} onClick={() => setTab('blocks')}>
-            Town Blocks (Phase 2)
+            Town blocks
+          </button>
+          <button type="button" class={`cb-btn ${tab === 'compare' ? 'active' : ''}`} onClick={() => setTab('compare')}>
+            Cube sizes
           </button>
         </div>
 
@@ -319,7 +341,12 @@ function BuildingsApp({ ctx }: { ctx: StudioPluginContext }) {
       </header>
 
       <CottageEditor atlas={api('/api/cottages/atlas')} active={tab === 'cottages'} api={fetchJson}
+        onSaved={()=>setRevision(n=>n+1)} onMembership={showMembership}
         locked={!!overview?.editing.mainCheckoutGuard && !allowMain} />
+      <StyleStudio atlas={api('/api/cottages/atlas')} active={tab === 'styles' || tab === 'blocks'}
+        mode={styleMode(section)} setMode={mode=>setTab('styles',mode)}
+        blocks={tab==='blocks'} api={fetchJson} locked={!overview || overview.editing.mainCheckoutGuard && !allowMain}
+        palettes={overview?.palettes ?? {}} focus={styleTarget} revision={revision} onDirty={setStyleDirty}/>
       {tab === 'editor' && (
         <div class="cb-layout">
           {/* Left sidebar: building catalog + palette + variant + LOD */}
@@ -385,6 +412,12 @@ function BuildingsApp({ ctx }: { ctx: StudioPluginContext }) {
             )}
 
             <div class="cb-card">
+              <h4>Style sets</h4>
+              <button class="cb-btn" onClick={()=>showMembership({group:'buildings',key:'model/'+designId})}>Building membership</button>
+              {detail?.meta?.rooms?.map(r=><button key={r.id} class="cb-btn"
+                onClick={()=>showMembership({group:'interiors',key:'room/'+designId+'/'+r.id})}>{r.name} · interior</button>)}
+            </div>
+            <div class="cb-card">
               <h4>Distance Ring LOD</h4>
               <div class="cb-row">
                 {(['near', 'mid', 'far'] as const).map((ring) => (
@@ -403,7 +436,7 @@ function BuildingsApp({ ctx }: { ctx: StudioPluginContext }) {
                 <div style={{ fontSize: '11px', color: '#9ba7be', display: 'flex', flexDirection: 'column', gap: '3px' }}>
                   {lodData.rings.map((r) => (
                     <div key={r.ring}>
-                      <strong>{r.ring}</strong> ({Math.round(r.cube * 100)} cm, &gt;{r.distanceHintMetres} m):{' '}
+                      <strong>{r.ring}</strong> ({r.cube * 100} cm, &gt;{r.distanceHintMetres} m) ·{' '}
                       {r.solidCubes.toLocaleString()} cubes · {Math.round(r.silhouetteRetention * 100)}% silhouette
                     </div>
                   ))}
@@ -853,19 +886,6 @@ function BuildingsApp({ ctx }: { ctx: StudioPluginContext }) {
         </div>
       )}
 
-      {tab === 'blocks' && (
-        <div class="cb-compare-wrap">
-          <div class="cb-card">
-            <h4>Town Blocks Editor — Phase 2 (Waiting on Crossroads #12974 &amp; Rusty Worlds #12973)</h4>
-            <p style={{ margin: 0, color: '#cbd5e1', lineHeight: 1.5 }}>
-              The square town-block editor (streets, plots, wall strips, gates, and rule-based assembly) will open here once Patch approves the walled town from Crossroads (#12974) and Rusty Worlds lands the shared block-laying rules (#12973).
-            </p>
-            <p style={{ margin: 0, color: '#9ba7be' }}>
-              Block side length is kept configurable per building and block (default <strong>{overview?.blockMetresDefault ?? 16} m</strong>) rather than hardcoded.
-            </p>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
@@ -873,7 +893,7 @@ function BuildingsApp({ ctx }: { ctx: StudioPluginContext }) {
 /** Asset Studio `tab` slot entry point. */
 export function mount(container: HTMLElement, ctx: StudioPluginContext) {
   const styleEl = document.createElement('style');
-  styleEl.textContent = css;
+  styleEl.textContent = css + styleSetsCss;
   container.appendChild(styleEl);
 
   const root = document.createElement('div');

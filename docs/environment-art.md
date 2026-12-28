@@ -83,6 +83,38 @@ grass fans, flowers and ivy. Change their shapes and colour steps there. Run
 `npm ci --prefix scripts/atelier` and `node scripts/atelier/foliage.mjs`
 from the repository root to rebuild them.
 
+## Reading a town from the road
+
+Try to name the town's allegiance before you can see a flag or read a
+sign. Give the eye a clue at each distance. Start with the gaps between
+roofs and the height of the street against the sky. At the gate, look at
+how the buildings meet the road. At the table, look for the local hand in
+how a shelf is made, how cloth hangs or where a lamp goes.
+
+These are **working directions** for the [style sets](building-editor.md#compare-style-sets).
+The first rows reuse the current catalogue so we can see which pieces
+travel well and where we still need a new design.
+
+| Study | Across the valley | At the door and inside |
+| --- | --- | --- |
+| 19th-century colonial | A broad, low run of roofs, measured gaps, an occasional raised centre | Try a deep, continuous gallery throwing shade on pale plaster. Carry its dark timber into airy rooms with linen, maps and fitted writing surfaces. Choose a specific place and period before settling the details. |
+| European utilitarian | Close frontages, taller service buildings and stacks breaking the ridge | Let the width of a loading door or a stair window explain the proportions. Try brick reveals, ironwork, work-worn cabinets, ledgers and plain serviceable cloth. |
+| European rural | A relaxed, uneven edge of clay roofs, garden gaps and a single tower | Let a path bend past a low wall to a sheltered door. Warm the oak and limewash with a hearth, a bench in the window and cloth pieced together over years. |
+
+Keep the sun broken, shadow cool and wear local to the material across
+all three. A surveyor can carry the same river chart from a village to a
+port. Look for the change in window depth and the daylight on the desk.
+Keep the bright accents small enough that they reward walking up close.
+
+| 50 cm silhouettes | 2 m silhouettes |
+| --- | --- |
+| [![The tower, tall roof and paired low wings read in the three rows](art/style-sets/half.webp)](art/style-sets/half.webp) | [![Coarse blocks reduce the tower and chimneys to larger steps](art/style-sets/far.webp)](art/style-sets/far.webp) |
+
+In the first [skyline comparison](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=styles%2Fskylines),
+the rural tower loses its point at 2 m. The paired low wings on Survey Row
+and the tight spacing on Warehouse Quay still read. Try changing a whole
+roof span or leaving a courtyard open before adding another small ornament.
+
 ## From the gate to the doorstep
 
 | Earlier cottage | Material study |

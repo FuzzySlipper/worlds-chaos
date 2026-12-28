@@ -1,0 +1,115 @@
+/* Comparison sheets live within the Studio tab, with one scrollable work area. */
+.chaos-buildings-root:has(.ss-layout) { min-height: 0; }
+.chaos-buildings-root .cb-tabs { flex-wrap: wrap; }
+.ss-layout {
+  display: grid; grid-template-columns: minmax(194px,22%) minmax(0,1fr); flex: 1;
+  min-height: 0; --ss-line: #303844; --ss-quiet: #acbbce; --ss-paper: #efdfc2;
+}
+.ss-layout h2, .ss-layout h3, .ss-layout h4 { margin: 0; font-weight: 600; }
+.ss-layout h2 { font-size: 17px; color: var(--ss-paper); margin-right: auto; overflow-wrap: anywhere; }
+.ss-layout h3 { font-size: 14px; }
+.ss-layout h4 { margin: 16px 0 8px; }
+.ss-layout p { margin: 5px 0 12px; color: #c6d0da; line-height: 1.5; max-width: 82ch; }
+.ss-layout small, .ss-sub { color: var(--ss-quiet); font-size: 12px; line-height: 1.45; }
+.ss-layout small { display: block; }
+.ss-layout input[type=checkbox] { accent-color: #7bb79f; vertical-align: middle; cursor: pointer; }
+.ss-layout .cb-btn[aria-pressed=true], .ss-item[aria-pressed=true] {
+  color: #e0f1e8; background: #283f3b; border-color: #6a9d8d;
+}
+.ss-layout .cb-select { min-width: 0; }
+.ss-nav {
+  background: #171a22; border-right: 1px solid var(--ss-line);
+  display: flex; flex-direction: column; gap: 8px; padding: 14px 12px; overflow-y: auto;
+}
+.ss-nav h3 { margin-bottom: 4px; }
+.ss-nav > small { padding-top: 7px; }
+.ss-create { display: flex; flex-wrap: wrap; gap: 6px; }
+.ss-item, .ss-tile {
+  font: inherit; color: inherit; text-align: left; border: 1px solid var(--ss-line); padding: 0;
+  border-radius: 6px; background: #1c202a; cursor: pointer; overflow-wrap: anywhere;
+}
+.ss-item:hover, .ss-tile:hover { border-color: #abb7c7; }
+.ss-item { padding: 10px; display: grid; gap: 5px; }
+.ss-layout strong { font-weight: 600; }
+.ss-swatches { display: flex; height: 8px; max-width: 120px; margin: 3px 0; overflow: hidden; border-radius: 2px; }
+.ss-swatches i { flex: 1; }
+.ss-work { display: flex; flex-direction: column; overflow: hidden; min-height: 0; container-type: size; }
+.ss-tabs, .ss-bar, .ss-bottom, .ss-search, .ss-sections {
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+}
+.ss-tabs, .ss-bottom {
+  background: #191d26; padding: 10px 16px; border-bottom: 1px solid var(--ss-line);
+}
+.ss-bar { gap: 12px; padding: 12px 16px 8px; font-size: 12px; }
+.ss-bar .cb-select { width: auto; }
+.ss-sections { margin: 0 0 12px; }
+.ss-sections .cb-btn { padding: 4px 9px; }
+.ss-search { justify-content: space-between; margin: 14px 0 8px; }
+.ss-search input[type=search] { width: clamp(180px,57%,500px); }
+.ss-content {
+  flex: 1; min-height: 0; min-inline-size: 0; margin: 0; border: 0;
+  padding: 4px 16px 26px; overflow-y: auto; scrollbar-gutter: stable;
+}
+.ss-section { margin: 12px 0 22px; }
+.ss-section > small { margin-bottom: 9px; }
+.ss-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(198px,100%),1fr)); gap: 12px; margin-top: 9px; }
+.ss-blocks { grid-template-columns: repeat(auto-fit,minmax(min(380px,100%),1fr)); }
+.ss-interiors { grid-template-columns: repeat(auto-fill,minmax(min(242px,100%),1fr)); }
+.ss-tile { overflow: hidden; display: flex; flex-direction: column; }
+.ss-caption { display: flex; align-items: baseline; gap: 3px 8px; flex-wrap: wrap; padding: 8px 10px; width: 100%; }
+.ss-caption > span { flex-basis: 100%; font-size: 11px; color: var(--ss-quiet); }
+.ss-caption small { margin-left: auto; font-size: 11px; color: #91c9b7; }
+.ss-layout .ss-mixed { color: #ebc188; }
+.ss-view { position: relative; width: 100%; background: #242b35; overflow: hidden; border-radius: 4px; }
+.ss-view canvas { display: block; width: 100%; height: auto; }
+.ss-view span, .ss-blank { padding: 18px; color: #bac4d5; text-align: center; }
+.ss-view span { position: absolute; inset: 0; display: grid; place-items: center; }
+.ss-skylines section {
+  display: grid; grid-template-columns: minmax(0,1fr) min(70%, max(320px, 100cqh - 208px));
+  gap: 16px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--ss-line);
+}
+.ss-skylines p { font-size: 12px; margin: 7px 0 0; }
+.ss-skylines .ss-sub { color: #93c2b3; margin-top: 4px; }
+.ss-check {
+  display: flex; gap: 10px; padding: 9px 6px; align-items: center; cursor: pointer;
+  border-bottom: 1px solid var(--ss-line); overflow-wrap: anywhere;
+}
+.ss-check:hover { background: #222936; }
+.ss-check > small { margin-left: auto; max-width: 43%; text-align: right; }
+.ss-check > span small { color: #9cabbf; font-size: 11px; }
+.ss-detail {
+  display: grid; grid-template-columns: minmax(0,1fr) minmax(200px,28%);
+  gap: 16px; align-items: start; overflow-wrap: anywhere;
+}
+.ss-detail h3 { margin: 12px 0 3px; }
+.ss-detail .ss-view { margin: 0; }
+.ss-detail p, .ss-content .danger { margin-top: 18px; }
+.ss-settings { display: grid; gap: 14px; max-width: 620px; }
+.ss-settings .danger { justify-self: start; }
+.ss-settings textarea { resize: vertical; font-family: inherit; line-height: 1.45; }
+.ss-settings label, .ss-block-data label { display: grid; gap: 5px; }
+.ss-block-data { display: grid; grid-template-columns: 1fr 185px; gap: 14px; margin: 12px 0 18px; }
+.ss-lot { display: grid; grid-template-columns: 20px 1fr 60px auto auto auto; gap: 7px; margin: 6px 0; align-items: center; }
+.ss-lot span { font-size: 12px; color: var(--ss-quiet); }
+.ss-lot + button { margin: 4px 0 20px; }
+.ss-bottom { border-top: 1px solid var(--ss-line); border-bottom: 0; }
+.ss-bottom [role=status] { font-size: 12px; color: var(--ss-paper); margin-right: auto; max-height: 66px; overflow-y: auto; }
+@container (max-width: 610px) {
+  .ss-skylines section { grid-template-columns: minmax(90px,1fr) min(64%, max(220px, 100cqh - 220px)); gap: 6px; }
+  .ss-skylines p { display: none; }
+  .ss-detail { grid-template-columns: 1fr; }
+}
+@media (max-width: 1000px) {
+  .ss-layout { grid-template-columns: 178px minmax(0,1fr); }
+  .ss-layout .ss-nav { padding: 9px; }
+  .ss-lot { grid-template-columns: 14px 1fr auto auto auto; }
+  .ss-lot span:nth-of-type(2) { display: none; }
+}
+@media (max-width: 740px) {
+  .ss-layout { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr); }
+  .ss-nav { flex-direction: row; overflow-x: auto; }
+  .ss-nav > * { flex: 0 0 auto; }
+  .ss-nav .ss-create { width: 156px; }
+  .ss-nav h3, .ss-nav small, .ss-nav .ss-swatches { display: none; }
+  .ss-block-data { grid-template-columns: 1fr; }
+}

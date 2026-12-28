@@ -1,0 +1,46 @@
+{
+  "blockSide": 36,
+  "sets": {
+    "rural": {
+      "name": "European rural",
+      "skyline": "Let a single round tower rise above a loose rhythm of clay gables, chimneys and orchards.",
+      "inside": "Dark oak at the hearth. Let madder curtains and worn indigo cloth warm the limewashed rooms.",
+      "palette": "poor_quarter",
+      "buildings": ["home/mapmaker", "home/stillroom", "home/kiln", "home/bindery", "home/tollhouse", "home/fieldoffice"],
+      "interiors": ["household/surveyor", "household/herbalist", "household/potter", "household/archivist", "household/clerk"],
+      "blocks": ["mill_lane"]
+    },
+    "colonial": {
+      "name": "19th-century colonial",
+      "skyline": "Long, low rooflines and a measured pace of openings. Try deep covered galleries against pale plaster.",
+      "inside": "Keep the window bays airy. Look for dark joinery, linen, survey tables and sun-faded maps.",
+      "palette": "redgate",
+      "buildings": ["model/townhouse_0625/cottage_one", "home/fieldoffice", "model/townhouse_0625/standard"],
+      "interiors": ["household/surveyor", "room/townhouse_0625/parlour"],
+      "blocks": ["survey_row"]
+    },
+    "utilitarian": {
+      "name": "European utilitarian",
+      "skyline": "Tight brick frontages, tall stacks and a stepped warehouse end. Keep the vertical rhythm deliberate.",
+      "inside": "Fitted storage and serviceable timber. Reserve small colour accents for ledgers, bindings and working brass.",
+      "palette": "rich_quarter",
+      "buildings": ["model/townhouse_0625/tall", "model/townhouse_0625/narrow", "model/townhouse_0625/wide_merchant", "model/redgate_granary"],
+      "interiors": ["household/clerk", "household/archivist", "room/redgate_granary/grain_hall"],
+      "blocks": ["warehouse_quay"]
+    }
+  },
+  "blocks": {
+    "mill_lane": {
+      "name": "Mill Lane",
+      "frontage": ["home/mapmaker", "home/kiln", "home/stillroom"]
+    },
+    "survey_row": {
+      "name": "Survey Row",
+      "frontage": ["model/townhouse_0625/cottage_one", "home/fieldoffice", "model/townhouse_0625/cottage_one"]
+    },
+    "warehouse_quay": {
+      "name": "Warehouse Quay",
+      "frontage": ["model/townhouse_0625/narrow", "model/townhouse_0625/tall", "model/townhouse_0625/narrow", "model/townhouse_0625/wide_merchant"]
+    }
+  }
+}

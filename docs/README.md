@@ -11,8 +11,8 @@ Opportunity** live here and are surfaced in
 - [environment-art.md](environment-art.md) — the broken-sun study, painted
   turf, oak and pine silhouettes, cottage materials, flowers, climbing ivy,
   the mapmaker’s room and views to check in motion.
-- [building-editor.md](building-editor.md) — build at 6.25 cm, vary the cottage
-  and its household, inspect the six examples and check the walk inside.
+- [building-editor.md](building-editor.md) — compare style sets and block
+  skylines, build at 6.25 cm, vary the cottage and check the walk inside.
 - [cottage-party.md](cottage-party.md) — playable visual study, costume and carbine
   sources, Studio Brushwork recipe, shaders and instructions for rebuilding the art.
 - [first-person-combat.md](first-person-combat.md) — integration guide for procedural
