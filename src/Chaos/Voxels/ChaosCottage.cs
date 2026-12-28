@@ -62,7 +62,10 @@ internal sealed partial class ChaosCottage : IDisposable
     private readonly int chunkCount;
     private bool disposed;
 
-    internal ChaosCottage(IEngineContext engine, ChaosLand land, long initialOriginX, long initialOriginZ, CottagePlan? plan = null)
+    private readonly CottageComparison? comparison;
+
+    internal ChaosCottage(IEngineContext engine, ChaosLand land, long initialOriginX, long initialOriginZ,
+        CottagePlan? plan = null, CottageComparison? comparison = null)
     {
         this.engine = engine;
         this.land = land;
@@ -70,18 +73,20 @@ internal sealed partial class ChaosCottage : IDisposable
 
         long started = Stopwatch.GetTimestamp();
         (double cx, double cy, double cz) = FindWildernessClearing(land);
-        WorldX = cx;
+        this.comparison = comparison;
+        WorldX = cx - (comparison?.CentreOffset ?? 0);
         FloorY = cy;
         WorldZ = cz;
-        originVx = (int)Math.Round(cx * PerMetre);
+        originVx = (int)Math.Round(WorldX * PerMetre);
         floorVy = (int)Math.Round(cy * PerMetre);
         originVz = (int)Math.Round(cz * PerMetre);
 
         // Approach along the garden path looking south (+Z, yaw 180).
-        Site = new ChaosSite("cottage", Plan.Form.Name, ChaosSiteKind.Outpost, 0, cx - 0.5, cz - 14.5, land.HeightAt(cx - 0.5, cz - 14.5), 1.0);
-        ApproachYawDegrees = 178f;
+        double approach = comparison?.Approach ?? 14.5;
+        Site = new ChaosSite("cottage", Plan.Form.Name, ChaosSiteKind.Outpost, 0, cx - 0.5, cz - approach, land.HeightAt(cx - 0.5, cz - approach), 1.0);
+        ApproachYawDegrees = comparison == null ? 178f : 180f;
 
-        palette = Keep(new ChaosCottagePalette(engine, originVx, floorVy, originVz, Plan));
+        palette = Keep(new ChaosCottagePalette(engine, originVx, floorVy, originVz, Plan, comparison));
         session = Keep(engine.Spatial.CreateSession(new SpatialSessionConfig(VoxelSize, ChunkEdge, VoxelSurfaceMode.GreedyCubes)));
         engine.Voxel.ConfigureVertexOcclusion(new VoxelVertexOcclusionRequest(session, ChaosCottagePalette.CornerShade));
         presentation = Keep(engine.VoxelScenePresentation.ProjectScene(new(session, palette.Bindings)));
@@ -91,6 +96,7 @@ internal sealed partial class ChaosCottage : IDisposable
 
         CubeCanvas canvas = new(originVx, floorVy, originVz, Plan, GroundLocalY);
         BuildCottageAndYard(canvas);
+        PrepareShift();
         chunkCount = AdmitCanvas(canvas);
         PlantFlowers();
         engine.VoxelScenePresentation.RefreshScene(presentation);
@@ -134,8 +140,9 @@ internal sealed partial class ChaosCottage : IDisposable
     /// <summary>Returns true if a candidate forest tree at world (wx, wz) should be skipped to preserve the cottage clearing and path sightline.</summary>
     internal bool ExcludesTree(double wx, double wz)
     {
-        double dx = wx - WorldX;
+        double dx = wx - WorldX - (comparison?.CentreOffset ?? 0);
         double dz = wz - WorldZ;
+        if (comparison?.Neighbours.Length > 1 && dz is > -20 and < 8 && Math.Abs(dx) < 19) return true;
         if (dx * dx + dz * dz < TreeClearRadiusMetres * TreeClearRadiusMetres) return true;
         // Keep the front meadow approach path open for an unobstructed establishing view of the cottage.
         if (dz < -6.0 && dz > -24.0 && Math.Abs(dx) < 7.5) return true;
@@ -197,7 +204,9 @@ internal sealed partial class ChaosCottage : IDisposable
         PointLightSpec[] specs =
         [
             // Hanging porch lantern right beside the recessed oak front door: warm cozy candle wash without blowing out stonework.
-            new(5201, WorldFromLocalCube(15f, 29f, -55f), new Vector3(1.00f, 0.68f, 0.28f), 2.1f, 6.5f, CastsShadows: true),
+            Plan.HasVeranda
+                ? new(5201, WorldFromLocalCube(-2, 32, -64), new(1f, .58f, .23f), .18f, 1.7f, CastsShadows: false)
+                : new(5201, WorldFromLocalCube(15f, 29f, -55f), new(1f, .68f, .28f), 2.1f, 6.5f, CastsShadows: true),
             // Gentle amber window spill kissing the sill, shutters, and flower box.
             new(5202, WorldFromLocalCube(-34f, 22f, -49f), new Vector3(1.00f, 0.64f, 0.24f), 0.85f, 4.5f, CastsShadows: false),
             // Subtle turret lancet glow on the curved stonework & ivy.
@@ -209,10 +218,25 @@ internal sealed partial class ChaosCottage : IDisposable
 
         foreach (PointLightSpec spec in specs)
         {
-            if ((spec.Id == 5203 && !Plan.Form.Turret) || (spec.Id == 5204 && !Plan.Form.Dormer)
+            if ((spec.Id == 5202 && Plan.Form.IsStudy)
+                || (spec.Id == 5203 && !Plan.Form.Turret) || (spec.Id == 5204 && !Plan.Form.Dormer)
                 || (spec.Id == 5201 && !Plan.Form.Porch)) continue;
             Light handle = Keep(engine.Graphics.CreateLight(BuildPointLight(spec, originX, originZ)));
             lights.Add((handle, spec));
+        }
+        ulong id = 5220;
+        LightBays(Plan, 0);
+        foreach (var n in comparison?.Neighbours ?? []) LightBays(n.Home, n.X);
+
+        void LightBays(CottagePlan home, int offset)
+        {
+            if (!home.DeadLabour) return;
+            foreach (int x in (int[])[ShiftMotion.Left, ShiftMotion.Right(home)])
+            {
+                PointLightSpec spec = new(id++, WorldFromLocalCube(offset + x, 31, -55),
+                    new(.14f, .86f, .62f), .24f, 1.85f, false);
+                lights.Add((Keep(engine.Graphics.CreateLight(BuildPointLight(spec, originX, originZ))), spec));
+            }
         }
     }
 
@@ -234,13 +258,27 @@ internal sealed partial class ChaosCottage : IDisposable
     private void BuildScatterExclusions()
     {
         // Main cottage + porch + chimney + woodpile footprint.
-        AddExclusionBox(-6.0f, -3.0f, -4.4f, 6.4f + Plan.East * VoxelSize, 8.0f, 3.6f + Plan.Rear * VoxelSize);
-        // Round stone turret.
+        if (Plan.IsUrban)
+            AddExclusionBox(-3.7f, -3, Plan.DeadLabour ? -4.32f : -2.95f, 3.65f + Plan.East * VoxelSize, 10, 2.84f + Plan.Rear * VoxelSize);
+        else
+            AddExclusionBox(-6.0f, -3.0f, -4.4f, 6.4f + Plan.East * VoxelSize, 8.0f, 3.6f + Plan.Rear * VoxelSize);
+        foreach (var next in comparison?.Neighbours ?? [])
+        {
+            float dx = next.X * VoxelSize;
+            if (next.Home.HasVeranda) AddExclusionBox(dx - 5.65f, -3, -5.1f, dx + 5.6f, 10, 4.2f);
+            else if (next.Home.IsUrban)
+                AddExclusionBox(dx-3.7f,-3,next.Home.DeadLabour ? -4.32f : -2.95f,dx+3.65f+next.Home.East*VoxelSize,10,2.84f+next.Home.Rear*VoxelSize);
+            else AddExclusionBox(dx - 4.2f, -3, -4.3f, dx + 5.1f, 8, 3.4f);
+        }
         if (Plan.Form.Turret) AddExclusionBox(1.8f, -3.0f, -4.6f, 5.8f + Plan.East * VoxelSize, 8.0f, -0.4f);
-        // Wishing well curb.
-        AddExclusionBox(-6.0f, -3.0f, -7.4f, -3.5f, 4.0f, -5.0f);
-        // Kitchen garden raised soil beds (keep wild grass out of tilled soil while framing the fence).
-        AddExclusionBox(1.8f, -3.0f, -10.0f, 6.8f, 3.0f, -5.2f);
+        if (Plan.HasVeranda)
+            AddExclusionBox(-5.65f, -3, -5.05f, 5.6f + Plan.East * VoxelSize, 8, 3.1f + Plan.Rear * VoxelSize);
+        else if (!Plan.IsUrban)
+        {
+            // Wishing well curb and kitchen garden.
+            AddExclusionBox(-6.0f, -3.0f, -7.4f, -3.5f, 4.0f, -5.0f);
+            AddExclusionBox(1.8f, -3.0f, -10.0f, 6.8f, 3.0f, -5.2f);
+        }
         // Winding flagstone path corridor.
         for (int step = 0; step < 12; step++)
         {
@@ -281,6 +319,9 @@ internal sealed partial class ChaosCottage : IDisposable
     private static uint[] BuildHouse(CubeCanvas c)
     {
         var plan = c.Plan;
+        if (plan.DeadLabour) return BuildMunicipalWorks(c);
+        if (plan.IsUrban) return BuildQuayHouse(c);
+        if (plan.HasVeranda) return BuildVerandaHouse(c);
         const int x0 = -56, z0 = -42;
         int x1 = TurretX + plan.East, z1 = plan.BackWall;
         const int wallThick = 5;    // 31.25 cm solid stone & timber walls
@@ -338,13 +379,37 @@ internal sealed partial class ChaosCottage : IDisposable
 
         // 10. Living wilderness yard: winding flagstones, roofed stone well, fenced kitchen garden, firewood shelter, barrel, bench & climbing ivy!
         BuildFlagstonePath(c);
-        BuildWishingWell(c, WellX, WellZ);
-        BuildKitchenGardenAndFence(c, xStart: 28, xEnd: 108, zNear: -80, zFar: -156);
-        BuildFirewoodAndBarrel(c, wallX: -56, wallZ: -42);
-        BuildGardenBench(c, cx: -42, cz: -96);
-        if (Plan.Ivy) BuildClimbingIvy(c);
+        if (Plan.IsUrban) StreetSteps = ExtendSteps(c);
+        foreach (var next in comparison?.Neighbours ?? []) Neighbour(next.Home, next.X);
+        if (!Plan.Form.IsStudy)
+        {
+            BuildWishingWell(c, WellX, WellZ);
+            BuildKitchenGardenAndFence(c, xStart: 28, xEnd: 108, zNear: -80, zFar: -156);
+            BuildFirewoodAndBarrel(c, wallX: -56, wallZ: -42);
+            BuildGardenBench(c, cx: -42, cz: -96);
+            if (Plan.Ivy) BuildClimbingIvy(c);
+        }
         BuildRoomDetails();
         RegisterDetails();
+
+        void Neighbour(CottagePlan neighbour, int dx)
+        {
+            var other = new CubeCanvas(originVx + dx, floorVy, originVz, neighbour,
+                (x,z) => GroundLocalY(x + dx, z)) { Chunks = c.Chunks };
+            uint[] leaf = BuildHouse(other);
+            // Only the visited house has a live latch. The neighbouring
+            // facades include their closed leaves on the same cube grid.
+            for (int z = 0; z < DoorDepth; z++)
+            for (int y = 0; y < DoorHeight; y++)
+            for (int x = 0; x < DoorWidth; x++)
+            {
+                uint slot = leaf[x + DoorWidth * (y + DoorHeight*z)];
+                if (slot != 0) other.Set(x-11, y+3, z-40, slot);
+            }
+            BuildFlagstonePath(other);
+            if (neighbour.IsUrban) ExtendSteps(other);
+            if (neighbour.Ivy) BuildClimbingIvy(other, dx);
+        }
     }
 
     private static void BuildFoundationAndGroundWalls(CubeCanvas c, int x0, int x1, int z0, int z1, int thick, int topY)
@@ -1113,10 +1178,10 @@ internal sealed partial class ChaosCottage : IDisposable
         c.Box(wallX - 6, 52, tieZ, wallX - 4, 61, tieZ + 1, ChaosCottageSlot.Iron);
     }
 
-    private void BuildFlagstonePath(CubeCanvas c)
+    private static void BuildFlagstonePath(CubeCanvas c)
     {
         // Winding irregular stepping flagstones leading from porch steps (z = -62) out into the meadow (z = -224).
-        for (int step = 0; step < 19; step++)
+        for (int step = c.Plan.HasVeranda ? 3 : 0; step < 19; step++)
         {
             int cz = -66 - step * 8;
             float cxMetres = PathCenterXMetres(cz * VoxelSize);
@@ -1132,7 +1197,7 @@ internal sealed partial class ChaosCottage : IDisposable
                 int rx = 3 + (Hash01(step, s, 3, 211) > 0.45f ? 1 : 0);
                 int rz = 3;
 
-                int gy = GroundLocalY(sx, sz);
+                int gy = c.Ground(sx, sz);
                 uint stone = Hash01(step, s, 0, 213) < .32f ? ChaosCottageSlot.SlateFlag : ChaosCottageSlot.Flagstone;
                 for (int dz = -rz; dz <= rz; dz++)
                 for (int dx = -rx; dx <= rx; dx++)
@@ -1140,7 +1205,7 @@ internal sealed partial class ChaosCottage : IDisposable
                     // Soft chamfered corners so each stone looks hand-quarried, never a rigid rectangle.
                     if (Math.Abs(dx) == rx && Math.Abs(dz) == rz) continue;
                     int x = sx + dx, z = sz + dz;
-                    int localG = GroundLocalY(x, z);
+                    int localG = c.Ground(x, z);
                     int topY = Math.Max(gy, localG) + 1;
                     for (int y = localG - 2; y <= topY; y++)
                         c.Set(x, y, z, y == topY ? stone : ChaosCottageSlot.StoneDark);
@@ -1498,7 +1563,7 @@ internal sealed partial class ChaosCottage : IDisposable
     {
         internal CottagePlan Plan => plan;
         internal int Ground(int x, int z) => ground(x, z);
-        internal Dictionary<(int X, int Y, int Z), uint[]> Chunks { get; private init; } = [];
+        internal Dictionary<(int X, int Y, int Z), uint[]> Chunks { get; init; } = [];
         internal CubeCanvas Shift(int dx, int dz) =>
             new(originVx + dx, floorVy, originVz + dz, plan, ground) { Chunks = Chunks };
 

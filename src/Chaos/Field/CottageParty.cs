@@ -462,7 +462,7 @@ internal sealed class CottageParty : IDisposable
         facts[^3] = new(FirstId + (ulong)(facts.Length - 3), false, 0, hold, loader, Reload.ShowLoader, RenderLayer.Viewmodel, ShadowCasting.None);
         facts[^2] = new(ChaosCottage.DoorId, false, 0, Door.Leaf, country.Cottage.FrontDoor, true, RenderLayer.Scene);
         facts[^1] = new(ChaosCottage.DoorId + 1, false, 0, Door.Lever, latch, true, RenderLayer.Scene);
-        engine.Graphics.PublishSnapshot(facts);
+        engine.Graphics.PublishSnapshot(country.Cottage.WithShift(facts, seconds, country.OriginX, country.OriginZ));
         hands ??= engine.Animation.CreateInstance(new(equipment[0], facts[cast.Length].ObjectId));
         if (kit.Showing == FieldItem.Hands)
         {

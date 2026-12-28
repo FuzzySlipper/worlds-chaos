@@ -99,16 +99,16 @@ internal sealed class BoxWorld : IDisposable
     {
         PlayerTuning body = new();
         CharacterControllerConfig standard = engine.Spatial.DefaultCharacterControllerConfig();
-        // Between two stairs a walker is up to a stair's height off either, and on a slope as far as the cell is wide.
-        float snap = MathF.Max(standard.Surface.MaximumStepHeight, cell);
-        return new WalkGrid(engine.Spatial, Session, engine.Spatial.DefaultCollisionNavigationConfig() with
+        // Between two stairs a walker is up to a stair's height off either; WalkGrid.ForSlopes widens snap for ramps and hills.
+        float snap = standard.Surface.MaximumStepHeight;
+        return new WalkGrid(engine.Spatial, Session, WalkGrid.ForSlopes(engine.Spatial.DefaultCollisionNavigationConfig() with
         {
             GridId = id,
             CellSize = cell,
             SnapAbove = snap,
             SnapBelow = snap,
             Character = standard with { Shape = standard.Shape with { StandingHeight = body.Height, Radius = body.Radius } },
-        }, parts);
+        }), parts);
     }
 
     /// <summary>

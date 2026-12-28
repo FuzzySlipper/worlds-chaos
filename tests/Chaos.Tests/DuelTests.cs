@@ -343,10 +343,10 @@ public sealed class DuelTests
             float gap = hitTimes[1] - hitTimes[0];
             Assert.True(gap >= 2.6f, $"Expected Waits pause between blows (gap >= 2.6s), got {gap:F2}s.");
 
-            // 2. Sidestep 3.2 m south while keeping him alive: he must turn toward us and walk after us into reach.
+            // 2. Sidestep 3.5 m south of the soldier while keeping him alive: he must turn toward us and walk after us into reach.
             world.Harm.Heal(world.Player, 100, "test-reset");
             Vector3 startSoldier = world.Roster.StandingOf(world.Range.CloseSoldier).Feet;
-            Vector3 movedPlayer = game.Player.Feet + new Vector3(0f, 0f, 3.2f);
+            Vector3 movedPlayer = new(game.Player.Feet.X, game.Player.Feet.Y, startSoldier.Z + 3.5f);
             game.Player.Place(movedPlayer, yawDegrees: 90f, onFloor: true);
 
             StepFor(game, 3.0f);
@@ -355,6 +355,160 @@ public sealed class DuelTests
                 $"Expected soldier to follow south after sidestep (start Z={startSoldier.Z:F2}, after Z={after.Feet.Z:F2}).");
             float distAfter = Vector3.Distance(after.Feet, game.Player.Feet);
             Assert.True(distAfter <= 3.0f, $"Expected soldier to close back within 3.0 m, ended at {distAfter:F2} m.");
+            Assert.Empty(world.Warned);
+        });
+    }
+
+    [Fact]
+    public void Sabre_from_left_sweeps_from_left_and_pushes_opposite_to_sabre_from_right()
+    {
+        using EngineTestHost host = CreateHostWithDuelContent();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            ChaosWorld world = game.World;
+            game.GoTo("range");
+            world.Armory.Select("sword");
+            game.Player.Place(game.Player.Feet, yawDegrees: 0f, onFloor: true);
+            StepFor(game, 0.05f);
+
+            SoldierBlowSpec left = world.SoldierBlows.Get(SoldierBlowIds.SabreFromLeft);
+            Assert.Equal("Left", left.From);
+            Assert.Equal(1.0f, left.HitTime, 0.001f);
+
+            ActorId he = world.Range.CloseSoldier;
+            Vector3 playerStart = game.Player.Feet;
+            PlaceSoldierAt(game, he, new Vector3(0f, 0f, -2.4f), yaw: MathF.PI);
+
+            Assert.True(world.Strikes.Begin(he, SoldierBlowIds.SabreFromLeft, Vector3.UnitZ, at: world.Player));
+            StepFor(game, 1.10f);
+
+            Assert.Equal(19.0, world.PlayerHealth, 0.01);
+            Assert.Equal(DoingIs.Flinch, world.DoingOf(world.Player).Is);
+            // Soldier faces +Z (south), so his left-to-right cut (+X in his space) pushes the player west (-X in world space).
+            Vector3 moved = game.Player.Feet - playerStart;
+            Assert.True(moved.X < -0.10f, $"Expected sabre-from-left push toward soldier's right (-X), got delta {moved}.");
+
+            // Fresh player guard parries sabre-from-left too, leaving him open.
+            world.Harm.Heal(world.Player, 100, "reset");
+            game.Player.Place(playerStart, yawDegrees: 0f, onFloor: true);
+            StepFor(game, 0.80f);
+            PlaceSoldierAt(game, he, new Vector3(0f, 0f, -2.4f), yaw: MathF.PI);
+            Assert.True(world.Strikes.Begin(he, SoldierBlowIds.SabreFromLeft, Vector3.UnitZ, at: world.Player));
+            StepFor(game, 0.75f);
+            world.SetPlayerGuard(true);
+            StepFor(game, 0.50f);
+            Assert.Equal(20.0, world.PlayerHealth, 0.01);
+            Assert.True(world.DoingOf(he).IsOpen);
+            Assert.Empty(world.Warned);
+        });
+    }
+
+    [Fact]
+    public void Sabre_from_above_is_heavy_staggers_unguarded_and_costs_more_guard_breath()
+    {
+        using EngineTestHost host = CreateHostWithDuelContent();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            ChaosWorld world = game.World;
+            game.GoTo("range");
+            world.Armory.Select("sword");
+            game.Player.Place(game.Player.Feet, yawDegrees: 0f, onFloor: true);
+            StepFor(game, 0.05f);
+
+            SoldierBlowSpec above = world.SoldierBlows.Get(SoldierBlowIds.SabreFromAbove);
+            Assert.True(above.Heavy);
+            Assert.Equal(1.08f, above.HitTime, 0.001f);
+            Assert.Equal(30f, above.Costs, 0.01f);
+
+            ActorId he = world.Range.CloseSoldier;
+            Vector3 playerStart = game.Player.Feet;
+            PlaceSoldierAt(game, he, new Vector3(0f, 0f, -2.4f), yaw: MathF.PI);
+
+            // 1. Unguarded heavy overhead cleave deals 1.5 hp and inflicts Stagger (not light Flinch).
+            Assert.True(world.Strikes.Begin(he, SoldierBlowIds.SabreFromAbove, Vector3.UnitZ, at: world.Player));
+            StepFor(game, 1.15f);
+            Assert.Equal(18.5, world.PlayerHealth, 0.01);
+            Assert.Equal(DoingIs.Stagger, world.DoingOf(world.Player).Is);
+
+            // 2. Tired guard stops the overhead cleave cleanly and spends breath (> light blow cost).
+            world.Harm.Heal(world.Player, 100, "reset");
+            world.ResetDuelState(world.Player);
+            game.Player.Place(playerStart, yawDegrees: 0f, onFloor: true);
+            StepFor(game, 1.20f);
+            PlaceSoldierAt(game, he, new Vector3(0f, 0f, -2.4f), yaw: MathF.PI);
+            world.SetPlayerGuard(true);
+            StepFor(game, 1.60f); // let guard become tired before the heavy blow lands
+            float breathBefore = world.PlayerBreath;
+            Assert.True(world.Strikes.Begin(he, SoldierBlowIds.SabreFromAbove, Vector3.UnitZ, at: world.Player));
+            StepFor(game, 1.20f);
+            Assert.Equal(20.0, world.PlayerHealth, 0.01);
+            Assert.True(breathBefore - world.PlayerBreath > 20f,
+                $"Expected tired guard vs heavy sabre-from-above to spend > 20 breath, spent {breathBefore - world.PlayerBreath:F1}.");
+            Assert.Empty(world.Warned);
+        });
+    }
+
+    [Fact]
+    public void Sabre_thrust_hits_faster_with_longer_reach_and_duel_uses_all_four_blows()
+    {
+        using EngineTestHost host = CreateHostWithDuelContent();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            ChaosWorld world = game.World;
+            game.GoTo("range");
+            world.Armory.Select("sword");
+            game.Player.Place(game.Player.Feet, yawDegrees: 0f, onFloor: true);
+            StepFor(game, 0.05f);
+
+            SoldierBlowSpec thrust = world.SoldierBlows.Get(SoldierBlowIds.SabreThrust);
+            Assert.Equal(0.88f, thrust.HitTime, 0.001f);
+            Assert.Equal(2.4f, thrust.Climax, 0.001f);
+            Assert.Equal(15f, thrust.Costs, 0.01f);
+
+            // 1. Direct thrust hits at 0.88 s and pushes straight back along +Z.
+            ActorId he = world.Range.CloseSoldier;
+            Vector3 playerStart = game.Player.Feet;
+            PlaceSoldierAt(game, he, new Vector3(0f, 0f, -2.5f), yaw: MathF.PI);
+            Assert.True(world.Strikes.Begin(he, SoldierBlowIds.SabreThrust, Vector3.UnitZ, at: world.Player));
+            StepFor(game, 0.95f);
+            Assert.Equal(19.0, world.PlayerHealth, 0.01);
+            Assert.Equal(DoingIs.Flinch, world.DoingOf(world.Player).Is);
+            Assert.True(game.Player.Feet.Z - playerStart.Z > 0.15f,
+                $"Expected sabre-thrust push straight south (+Z), got delta {game.Player.Feet - playerStart}.");
+
+            // 2. Active duel in "all" mode naturally cycles across all four sabre blows without back-to-back repeats.
+            Assert.True(game.RangeDebug.SetDuelBlow("all").Succeeded);
+            Assert.True(game.RangeDebug.StartDuel().Succeeded);
+            world.SoldierBlows.SetField(SoldierBlowIds.SabreFromRight, "waits", 0.3);
+            world.SoldierBlows.SetField(SoldierBlowIds.SabreFromLeft, "waits", 0.3);
+            world.SoldierBlows.SetField(SoldierBlowIds.SabreFromAbove, "waits", 0.3);
+            world.SoldierBlows.SetField(SoldierBlowIds.SabreThrust, "waits", 0.3);
+
+            HashSet<string> seen = new(StringComparer.Ordinal);
+            string? prevBlow = null;
+            for (int i = 0; i < 60 * 30; i++)
+            {
+                if (world.PlayerHealth < 10.0) world.Harm.Heal(world.Player, 100, "test-heal");
+                game.Step(Still, StepSeconds);
+                if (world.DoingOf(he).Is == DoingIs.Warning && world.DoingOf(he).Attack?.Name is string cur && cur != prevBlow)
+                {
+                    seen.Add(cur);
+                    prevBlow = cur;
+                    if (seen.Count == 4) break;
+                }
+            }
+
+            Assert.Contains(SoldierBlowIds.SabreFromRight, seen);
+            Assert.Contains(SoldierBlowIds.SabreFromLeft, seen);
+            Assert.Contains(SoldierBlowIds.SabreFromAbove, seen);
+            Assert.Contains(SoldierBlowIds.SabreThrust, seen);
+
+            // 3. Locking duel to one blow works via range.duel.blow.
+            Assert.True(game.RangeDebug.SetDuelBlow(SoldierBlowIds.SabreThrust).Succeeded);
+            Assert.Equal(SoldierBlowIds.SabreThrust, world.Range.DuelOnlyBlowId);
             Assert.Empty(world.Warned);
         });
     }

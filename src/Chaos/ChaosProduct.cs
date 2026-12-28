@@ -540,6 +540,14 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return FormattableString.Invariant($"Sun set to az={azimuthDegrees:0.#} deg, el={elevationDegrees:0.#} deg ({dir.X:0.00},{dir.Y:0.00},{dir.Z:0.00})");
     }
 
+    [DebugCommand("chaos.relief", Description = "Compare near surface relief off/on without rebuilding or editing any cubes.")]
+    public string ShowSurfaceRelief(bool on)
+    {
+        var settings = engine.RendererSettings.Read().Requested;
+        engine.RendererSettings.Set(settings with { SurfaceRelief = on });
+        return $"surfaceRelief={on} {InspectCottage()}";
+    }
+
     [DebugCommand("chaos.gun", Description = "Shows or hides the first-person weapon viewmodel (true/false).")]
     public string SetGunVisible(bool visible)
     {
@@ -625,6 +633,43 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             }
         }
         return $"Unknown site '{siteName}'. Sites: {string.Join(", ", country.Land.Sites.Select(s => s.Name))}, Range, Coast, Cottage, Party, Latch, Reload, Carbine, Sword, Pickaxe, Flint-pistol, Flint-rifle, Fists, Spell, Hands.";
+    }
+
+    [DebugCommand("chaos.pair", Description = "Place a veranda study beside the reference cottage in the clearing.")]
+    public string CompareVeranda(string id)
+    {
+        var rules = CottageRules.Load(ChaosBuildingLibrary.Default.RootDirectory);
+        if (!rules.Homes.ContainsKey(id) || !rules.Plan(id).HasVeranda)
+            return "Studies: " + string.Join(", ", rules.Homes.Keys.Where(key => rules.Plan(key).HasVeranda));
+        LeaveParty();
+        country!.PreviewCottage(rules.Plan(id), CottageComparison.Pair(rules.Plan(rules.Reference)));
+        GoTo("cottage");
+        return $"comparison={rules.Reference}/{id} {InspectCottage()}";
+    }
+
+    [DebugCommand("chaos.row", Description = "Compare an urban house with the cottage and gallery, or visit railway_cut or night_shift.")]
+    public string CompareQuayHouse(string id)
+    {
+        var rules = CottageRules.Load(ChaosBuildingLibrary.Default.RootDirectory);
+        CottagePlan? study;
+        CottageComparison? comparison;
+        if (rules.Homes.ContainsKey(id) && rules.Plan(id).IsUrban)
+        {
+            if (!rules.Homes.ContainsKey("gallery")) return "The double gallery is missing from this catalogue.";
+            study = rules.Plan(id);
+            comparison = CottageComparison.Row(rules.Plan(rules.Reference), rules.Plan("gallery"));
+        }
+        else
+        {
+            var styles = BuildingStyles.Read(Path.Combine(ChaosBuildingLibrary.Default.RootDirectory, BuildingStyles.FileName));
+            comparison = CottageComparison.Frontage(styles, rules, id, out study);
+            if (comparison == null || study == null)
+                return "Use an urban block ID or one of " + string.Join(", ", rules.Homes.Keys.Where(k => rules.Plan(k).IsUrban));
+        }
+        LeaveParty();
+        country!.PreviewCottage(study, comparison);
+        GoTo("cottage");
+        return $"row={id} entrance={study.Id} houses={comparison.Neighbours.Length+1} {InspectCottage()}";
     }
 
     [DebugCommand("chaos.home", Description = "Try a furnished cottage at the clearing. Use list, seeded or a home id.")]
@@ -1190,6 +1235,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             ReadOnlySpan<AppearanceFact> armFacts = !hideViewmodel && countryArms is not null
                 ? countryArms.BuildFacts(world.Armory, keys, player, flying ? flyEyes : player.Eyes, sampleTime, (float)facts.HostElapsedSeconds, flying, world.PlayerGuardHeight)
                 : [];
+            if (world.IsOnValley) armFacts = country.Cottage.WithShift(armFacts, sampleTime, country.OriginX, country.OriginZ);
             world.Publish(world.IsOnValley ? country.Cottage.ClosedDoorFact(country.OriginX, country.OriginZ) : null, armFacts);
         }
         if (flying)

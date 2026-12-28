@@ -24,6 +24,7 @@ export interface BuildingMetrics {
 }
 
 export interface StructureBox {
+  rotation?: [number, number, number, number] | null;
   min: [number, number, number];
   max: [number, number, number];
   slot: number;
@@ -131,6 +132,7 @@ export interface OverviewResponse {
 }
 
 export interface BuildingDetailResponse {
+  meta: {rooms: {id: string; name: string}[]};
   id: string;
   baseId: string;
   name: string;

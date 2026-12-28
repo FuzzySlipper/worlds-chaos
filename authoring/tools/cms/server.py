@@ -53,6 +53,9 @@ class Handler(SimpleHTTPRequestHandler):
             raise ApiError(400, f"Invalid JSON body: {err}") from err
 
     def handle_error(self, err: Exception) -> None:
+        # Changing a card or a layout cancels the previous preview mid-response.
+        if isinstance(err, (BrokenPipeError, ConnectionResetError)):
+            return
         if isinstance(err, ApiError):
             self.send_json({"error": err.message, "issues": err.issues}, status=err.status)
         else:
@@ -78,6 +81,12 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_bytes(target.read_bytes(), ctype)
                 return
 
+            if path == "/api/styles":
+                self.send_json(self.store.styles())
+                return
+            if path == "/api/styles/view":
+                self.send_json(self.store.style_view(query.get("piece", ""), query.get("palette", ""), query.get("lod", "near")))
+                return
             if path == "/api/cottages":
                 self.send_json(self.store.cottage_rules())
                 return
@@ -120,6 +129,9 @@ class Handler(SimpleHTTPRequestHandler):
         path = unquote(parts.path)
         try:
             body = self.read_json_body()
+            if path == "/api/styles/check":
+                self.send_json(self.store.check_styles(body.get("rules")))
+                return
             if path == "/api/cottages/preview":
                 self.send_json(self.store.cottage_preview(
                     body.get("rules"), body.get("id", ""), body.get("lod", "near"), bool(body.get("model"))))
@@ -152,15 +164,17 @@ class Handler(SimpleHTTPRequestHandler):
         path = unquote(parts.path)
         try:
             body = self.read_json_body()
+            allow_main = bool(body.get("allowMain")) or self.headers.get("X-Studio-Allow-Main-Edit") == "true"
+            if path == "/api/styles":
+                self.send_json(self.store.save_styles(body.get("rules"), body.get("sha256"), allow_main))
+                return
             if path == "/api/cottages":
-                allow_main = bool(body.get("allowMain")) or self.headers.get("X-Studio-Allow-Main-Edit") == "true"
                 self.send_json(self.store.save_cottages(body.get("rules"), body.get("sha256"), allow_main))
                 return
             if path.startswith("/api/buildings/"):
                 tail = path.removeprefix("/api/buildings/").strip("/").split("/")
                 if len(tail) == 1:
                     key = tail[0]
-                    allow_main = bool(body.get("allowMain")) or self.headers.get("X-Studio-Allow-Main-Edit") == "true"
                     self.send_json(
                         self.store.save_candidate(
                             key,

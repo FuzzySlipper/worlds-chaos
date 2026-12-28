@@ -1452,6 +1452,50 @@ public sealed class CottagePartyTests
     }
 
     [Fact]
+    public void The_street_study_keeps_one_usable_latch_and_restores_the_rural_visit()
+    {
+        using var host = AtCottage();
+        host.Call(engine =>
+        {
+            using var game = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
+            game.Start();
+            var reference = game.Country.Cottage;
+            var hinge = reference.HingeWorld;
+            Assert.Contains("station", game.CompareQuayHouse("list"));
+            Assert.Same(reference, game.Country.Cottage);
+            Assert.Contains("houses=3", game.CompareQuayHouse("station"));
+            Assert.Equal(hinge, game.Country.Cottage.HingeWorld);
+            Assert.True(game.Country.Cottage.Plan.IsUrban);
+            game.GoTo("latch");
+            Assert.Equal(19 + game.Country.Cottage.StreetSteps, game.Latch!.ObstacleCount);
+            Assert.Contains("houses=4", game.CompareQuayHouse("railway_cut"));
+            Assert.Null(game.Latch);
+            Assert.Contains("comparison=mapmaker/gallery", game.CompareVeranda("gallery"));
+            Assert.Contains("home=mapmaker", game.PreviewHome("seeded"));
+            Assert.Equal(hinge, game.Country.Cottage.HingeWorld);
+        });
+    }
+
+    [Fact]
+    public void Night_shift_shares_one_latch_and_drops_the_crew_on_return_to_the_cottage()
+    {
+        using var host = AtCottage();
+        host.Call(engine =>
+        {
+            using var game = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
+            game.Start();
+            Assert.Contains("houses=3", game.CompareQuayHouse("night_shift"));
+            var cottage = game.Country.Cottage;
+            Assert.Equal("lift", cottage.Plan.Id);
+            Assert.True(cottage.WithShift([], 1.25, 0, 0).Length > 0);
+            game.GoTo("latch");
+            Assert.Equal(19 + cottage.StreetSteps, game.Latch!.ObstacleCount);
+            Assert.Contains("home=mapmaker", game.PreviewHome("seeded"));
+            Assert.True(game.Country.Cottage.WithShift([], 1.25, 0, 0).IsEmpty);
+        });
+    }
+
+    [Fact]
     public void Switching_cottages_rebuilds_the_latch_and_only_blocks_a_tower_when_present()
     {
         using EngineTestHost host = AtCottage();

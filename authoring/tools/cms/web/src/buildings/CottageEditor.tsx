@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'preact/hooks';
 import { BuildingViewport, type RoomFittings } from '../BuildingViewport';
+import type { Member } from './styleTypes';
 import type { BuildingMetrics, BuildingProblem, ChaosEditableMeta, StructureBox } from '../types';
 
 interface Form {
   name: string;
+  veranda?: string;
+  urban?: string;
   eastBays: number;
   rearBays: number;
   turret: boolean;
@@ -41,7 +44,9 @@ function nextId(group: object, prefix: string) {
 
 // Keep unsaved drafts while switching between the building and rule tabs.
 // Only the selected home is rebuilt live. Saving checks the entire catalogue.
-export function CottageEditor({active, api, locked, atlas}: {active: boolean; api: Api; locked: boolean; atlas: string}) {
+export function CottageEditor({active, api, locked, atlas, onMembership, onSaved}: {
+  active: boolean; api: Api; locked: boolean; atlas: string; onMembership: (m:Member)=>void; onSaved: ()=>void;
+}) {
   const [saved, setSaved] = useState<Document>();
   const [rules, setRules] = useState<Rules>();
   const [id, setId] = useState('');
@@ -105,6 +110,14 @@ export function CottageEditor({active, api, locked, atlas}: {active: boolean; ap
   function form(part: Partial<Form>) {
     change({...rules!, homes: {...rules!.homes, [id]: {...home, ...part}}});
   }
+  function chooseExterior(key: string) {
+    const isUrban = ['station','warehouse','works','lodgings','pump','lift','exchange'].includes(key);
+    if (!key) form({veranda:undefined, urban:undefined});
+    else form({
+      veranda:isUrban ? undefined : key, urban:isUrban ? key : undefined,
+      porch:!isUrban, turret:false, dormer:false,
+    });
+  }
   function household(part: Partial<Household>) {
     change({...rules!, households: {...rules!.households, [home.household]: {...person, ...part}}});
   }
@@ -127,6 +140,7 @@ export function CottageEditor({active, api, locked, atlas}: {active: boolean; ap
         method:'PUT', body: JSON.stringify({rules, sha256: saved!.sha256}),
       });
       setSaved(result); setRules(result.rules);
+      onSaved();
       setMessage(`Saved · ${result.checked} homes checked`);
     } catch (e) {
       const issues = (e as {issues?: BuildingProblem[]}).issues ?? [];
@@ -151,14 +165,22 @@ export function CottageEditor({active, api, locked, atlas}: {active: boolean; ap
         {Object.entries(rules.homes).map(([key, h]) => (
           <button type="button" key={key} class="cr-item" aria-pressed={key===id} onClick={()=>setId(key)}>
             <strong>{h.name}</strong>
-            <span>{rules.households[h.household].trade}{rules.reference===key ? ' · reference' : ''}</span>
+            <span>{rules.households[h.household].trade}{rules.reference===key ? ' · reference' : h.veranda || h.urban ? ' · study' : ''}</span>
           </button>
         ))}
       </div>
       <button class="cb-btn" disabled={saving} onClick={duplicate}>Duplicate home</button>
       <div class="cb-card">
+        <h4>Style sets</h4>
+        <button class="cb-btn" disabled={dirty || saving} onClick={()=>onMembership({group:'buildings',key:'home/'+id})}>Building membership</button>
+        <button class="cb-btn" disabled={dirty || saving} onClick={()=>onMembership({group:'interiors',key:'household/'+home.household})}>Interior membership</button>
+        {dirty && <small>Save the family to compare the new design.</small>}
+      </div>
+      <div class="cb-card">
         <h4>In the game</h4>
         <code>chaos.home {id}</code>
+        {home.veranda && <code>chaos.pair {id}</code>}
+        {home.urban && <code>chaos.row {id}</code>}
         <small>Save first. Press L, then E, to open the door. Walk inside with W.</small>
       </div>
     </aside>
@@ -199,18 +221,41 @@ export function CottageEditor({active, api, locked, atlas}: {active: boolean; ap
       <fieldset disabled={saving} class="cb-card">
         <h4>Architecture</h4>
         <label>Name<input class="cb-input" value={home.name} onInput={e=>form({name:e.currentTarget.value})}/></label>
+        <label>House type<select class="cb-select" value={home.urban || home.veranda || ''}
+          onChange={e=>chooseExterior(e.currentTarget.value)}>
+          <option value="">European cottage</option>
+          <optgroup label="19th-century colonial">
+            <option value="bungalow">River bungalow</option>
+            <option value="gallery">Double gallery</option>
+            <option value="portico">Customs residence</option>
+          </optgroup>
+          <optgroup label="European utilitarian">
+            <option value="lodgings">Railway lodgings</option>
+            <option value="station">Station house</option>
+            <option value="warehouse">Canal warehouse</option>
+            <option value="works">Northlight works</option>
+          </optgroup>
+          <optgroup label="Necromancer works">
+            <option value="pump">Drainage station</option>
+            <option value="lift">Bonded freight lift</option>
+            <option value="exchange">Telegraph exchange</option>
+          </optgroup>
+        </select></label>
+        {home.veranda && <small>Study only · compare with <code>chaos.pair {id}</code></small>}
+        {home.urban && <small>{['pump','lift','exchange'].includes(home.urban)
+          ? 'Crew in still pose at 6.25 cm · see motion in ' : 'Study only · compare with '}<code>chaos.row {id}</code></small>}
         <div class="cb-grid-2">
           {(['eastBays','rearBays'] as const).map(k=><label key={k}>{k==='eastBays'?'East':'Rear'} bays
             <select class="cb-select" value={home[k]} onChange={e=>form({[k]:Number(e.currentTarget.value)})}>
               {[0,1,2,3].map(n=><option key={n} value={n}>{n} · +{n*.5} m</option>)}
             </select></label>)}
         </div>
-        <div class="cb-grid-2 cr-elements">
-          {(Object.keys(elements) as (keyof typeof elements)[]).map(k=><label key={k}>
-            <input type="checkbox" checked={home[k]} onChange={e=>form({[k]:e.currentTarget.checked})}/> {elements[k]}
+        {(!home.urban || home.urban==='lodgings') && <div class="cb-grid-2 cr-elements">
+          {(Object.keys(elements) as (keyof typeof elements)[]).filter(k=>home.urban ? k==='flowerBox' : !home.veranda || k==='shutters' || k==='flowerBox').map(k=><label key={k}>
+            <input type="checkbox" checked={home[k]} onChange={e=>form({[k]:e.currentTarget.checked})}/> {home.veranda && k==='flowerBox' ? 'Flower pots' : elements[k]}
           </label>)}
-        </div>
-        <label>Upkeep<select class="cb-select" value={home.upkeep} onChange={e=>form({upkeep:e.currentTarget.value})}>{options(['kept','lived-in','overgrown'])}</select></label>
+        </div>}
+        {!home.urban && (!home.veranda || home.veranda==='gallery') && <label>Upkeep<select class="cb-select" value={home.upkeep} onChange={e=>form({upkeep:e.currentTarget.value})}>{options(['kept','lived-in','overgrown'])}</select></label>}
       </fieldset>
       <fieldset class="cb-card" disabled={saving}>
         <h4>Household</h4>

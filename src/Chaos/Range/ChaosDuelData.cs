@@ -10,6 +10,9 @@ namespace Chaos.Range;
 internal static class SoldierBlowIds
 {
     internal const string SabreFromRight = "sabre-from-right";
+    internal const string SabreFromLeft = "sabre-from-left";
+    internal const string SabreFromAbove = "sabre-from-above";
+    internal const string SabreThrust = "sabre-thrust";
 }
 
 /// <summary>
@@ -46,12 +49,16 @@ internal sealed record SoldierBlowSpec(
     float Threatens = 2.4f,
     float Waits = 1.2f,
     float WaitsLonger = 0.8f,
-    bool FlinchStops = true)
+    bool FlinchStops = true,
+    bool Heavy = false,
+    float EndsUp = 0f,
+    float ToSide = 0f,
+    float[]? Way = null)
 {
     internal float HitTime => Back + Holds + Strike;
     internal float TotalTime => Back + Holds + Strike + Recovery;
     internal TurnValues Turns => new(TurnsInWarning, TurnsUntil, TurnsBetween, TurnsSmooth);
-    internal BlowPath ToBlowPath() => new(ToVec(HandFrom), ToVec(HandTo), BladeRight, BladeUp);
+    internal BlowPath ToBlowPath() => new(ToVec(HandFrom), ToVec(HandTo), BladeRight, BladeUp) { EndsUp = EndsUp };
 
     internal Attack ToAttack() => new(Id, new Lunge(
         new BlowTimes(Back, Strike, Recovery) { Holds = Holds },
@@ -60,6 +67,7 @@ internal sealed record SoldierBlowSpec(
         {
             From = Enum.Parse<SwingsFrom>(From, ignoreCase: true),
             Leads = Leads,
+            ToSide = ToSide,
             OutAt = OutAt,
             GrowsFrom = GrowsFrom,
         },
@@ -70,6 +78,8 @@ internal sealed record SoldierBlowSpec(
     })
     {
         Push = Push,
+        Heavy = Heavy,
+        Way = Way is { Length: >= 3 } ? Vector3.Normalize(ToVec(Way)) : Vector3.UnitZ,
     };
 
     internal static Vector3 ToVec(float[]? values) =>
@@ -121,7 +131,113 @@ internal sealed class ChaosSoldierBlowTable
             Threatens: 2.4f,
             Waits: 1.2f,
             WaitsLonger: 0.8f,
-            FlinchStops: true),
+            FlinchStops: true,
+            Heavy: false,
+            EndsUp: 0f,
+            ToSide: 0f,
+            Way: [-0.8f, 0f, 0.6f]),
+        new(
+            Id: SoldierBlowIds.SabreFromLeft,
+            Label: "Sabre Cut from Left",
+            Damage: 1.0,
+            Push: 0.4f,
+            Costs: 20f,
+            Back: 0.4f,
+            Holds: 0.48f,
+            Strike: 0.12f,
+            Recovery: 0.6f,
+            HandFrom: [-0.45f, 1.4f, 0.05f],
+            HandTo: [0.0f, 1.3f, 0.5f],
+            BladeRight: -125f,
+            BladeUp: 12f,
+            Drawn: 1.4f,
+            Climax: 2.0f,
+            From: "Left",
+            Leads: 16f,
+            ComesTo: 1.8f,
+            ComesAtMost: 1.5f,
+            TurnsInWarning: 60f,
+            TurnsUntil: 0.6f,
+            TurnsBetween: 150f,
+            TurnsSmooth: 0.25f,
+            OutAt: 0.6f,
+            GrowsFrom: 0.35f,
+            Threatens: 2.4f,
+            Waits: 1.2f,
+            WaitsLonger: 0.8f,
+            FlinchStops: true,
+            Heavy: false,
+            EndsUp: 0f,
+            ToSide: 0f,
+            Way: [0.8f, 0f, 0.6f]),
+        new(
+            Id: SoldierBlowIds.SabreFromAbove,
+            Label: "Sabre Cleave from Above",
+            Damage: 1.5,
+            Push: 0.5f,
+            Costs: 30f,
+            Back: 0.45f,
+            Holds: 0.50f,
+            Strike: 0.13f,
+            Recovery: 0.65f,
+            HandFrom: [0.20f, 1.95f, -0.05f],
+            HandTo: [0.05f, 1.40f, 0.55f],
+            BladeRight: 0f,
+            BladeUp: 140f,
+            Drawn: 1.4f,
+            Climax: 2.2f,
+            From: "Ahead",
+            Leads: 0f,
+            ComesTo: 1.8f,
+            ComesAtMost: 1.5f,
+            TurnsInWarning: 60f,
+            TurnsUntil: 0.6f,
+            TurnsBetween: 150f,
+            TurnsSmooth: 0.25f,
+            OutAt: 1.0f,
+            GrowsFrom: 0.35f,
+            Threatens: 2.4f,
+            Waits: 1.2f,
+            WaitsLonger: 0.8f,
+            FlinchStops: true,
+            Heavy: true,
+            EndsUp: -8f,
+            ToSide: 0.35f,
+            Way: [0f, -0.89f, 0.45f]),
+        new(
+            Id: SoldierBlowIds.SabreThrust,
+            Label: "Sabre Point Thrust",
+            Damage: 1.0,
+            Push: 0.45f,
+            Costs: 15f,
+            Back: 0.35f,
+            Holds: 0.42f,
+            Strike: 0.11f,
+            Recovery: 0.55f,
+            HandFrom: [0.58f, 0.94f, -0.38f],
+            HandTo: [0.05f, 1.32f, 0.62f],
+            BladeRight: 38f,
+            BladeUp: -10f,
+            Drawn: 1.5f,
+            Climax: 2.4f,
+            From: "Ahead",
+            Leads: 0f,
+            ComesTo: 1.8f,
+            ComesAtMost: 1.5f,
+            TurnsInWarning: 60f,
+            TurnsUntil: 0.6f,
+            TurnsBetween: 150f,
+            TurnsSmooth: 0.25f,
+            OutAt: 1.0f,
+            GrowsFrom: 0.35f,
+            Threatens: 2.4f,
+            Waits: 1.2f,
+            WaitsLonger: 0.8f,
+            FlinchStops: true,
+            Heavy: false,
+            EndsUp: 0f,
+            ToSide: 0.25f,
+            Way: [0f, 0f, 1f]),
     ];
 
     private readonly Dictionary<string, SoldierBlowSpec> specs = new(StringComparer.OrdinalIgnoreCase);
@@ -271,7 +387,7 @@ internal sealed class ChaosSoldierMoveTable
         new(SoldierBlowIds.SabreFromRight, "blow", 1.60f, 0.40f, 0.48f, 0.12f, 1.00f, 0.60f, [-1f, 0f, 0f]),
         new("sabre-from-left", "blow", 1.60f, 0.40f, 0.48f, 0.12f, 1.00f, 0.60f, [1f, 0f, 0f]),
         new("sabre-from-above", "blow", 1.73f, 0.45f, 0.50f, 0.13f, 1.08f, 0.65f, [0f, -1f, 0f]),
-        new("sabre-thrust", "blow", 1.43f, 0.35f, 0.42f, 0.11f, 0.88f, 0.55f, [0f, 0f, -1f]),
+        new("sabre-thrust", "blow", 1.43f, 0.35f, 0.42f, 0.11f, 0.88f, 0.55f, [0f, 0f, 1f]),
         new("guard", "guard", 0.40f, 0.13f, 0f, 0f, 0.13f, 0.27f),
         new("flinch", "reaction", 0.30f, 0f, 0f, 0f, 0f, 0.30f),
         new("stagger", "reaction", 0.90f, 0f, 0f, 0f, 0f, 0.90f),

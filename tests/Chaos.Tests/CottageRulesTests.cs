@@ -73,6 +73,65 @@ public sealed class CottageRulesTests
     }
 
     [Fact]
+    public void Railway_cut_uses_the_authored_order_with_clear_gaps_and_four_distinct_profiles()
+    {
+        var rules = Rules();
+        var styles = BuildingStyles.Read(Path.Combine(ChaosBuildingLibrary.Default.RootDirectory, BuildingStyles.FileName));
+        var cut = CottageComparison.Frontage(styles, rules, "railway_cut", out var active);
+        Assert.NotNull(cut);
+        Assert.NotNull(active);
+        var row = cut.Neighbours.Append(new CottageNeighbour(active, 0)).OrderByDescending(p => p.X).ToArray();
+        Assert.Equal(styles.Blocks["railway_cut"].Frontage, row.Select(p => "home/" + p.Home.Id));
+        var profiles = new HashSet<int>();
+        int last = int.MaxValue;
+        foreach (var house in row)
+        {
+            var proof = ChaosCottage.Prove(house.Home);
+            int left = house.X - proof.ZeroX;
+            Assert.True(left + proof.Model.SizeX < last);
+            last = left;
+            Assert.True(house.Home.IsUrban);
+            Assert.Empty(proof.Problems);
+            Assert.Equal("north", proof.Model.Meta.Front);
+            Assert.Equal(-11, proof.Model.Meta.Doors.Single().X - proof.ZeroX);
+            profiles.Add(proof.Model.SizeY);
+        }
+        Assert.Equal(4, profiles.Count);
+        Assert.Null(CottageComparison.Frontage(styles, rules, "mill_lane", out _));
+    }
+
+    [Fact]
+    public void Veranda_studies_share_the_entry_but_keep_their_profile_and_open_galleries()
+    {
+        var rules = Rules();
+        foreach (string id in new[] { "bungalow", "gallery", "portico" })
+        {
+            var plan = rules.Plan(id);
+            Assert.True(plan.HasVeranda);
+            var p = ChaosCottage.Prove(plan);
+            var b = p.Model;
+            byte At(int x, int y, int z) => b.At(x+p.ZeroX, y, z+p.ZeroZ);
+            Assert.Empty(p.Problems);
+            Assert.Equal(ChaosCottage.VoxelSize, b.CubeSize);
+            Assert.InRange(b.SizeX, 180, 256);
+            Assert.InRange(b.SizeZ, 128, 256);
+            Assert.Equal(id == "gallery", b.HeightMetres > 8);
+            Assert.Equal(id == "portico", At(-2, 58, -92) != 0 || At(-2, 58, -88) != 0);
+            Assert.NotEqual(0, At(-17, 24, -76)); // post
+            Assert.Equal(0, At(-34, 24, -76)); // open air between posts
+            for (int z = ChaosCottage.VerandaFront; z < -42; z++)
+            {
+                Assert.NotEqual(0, At(2, 2, z));
+                Assert.NotEqual(0, At(2, 47, z));
+                for (int y = 3; y < 31; y++) Assert.Equal(0, At(2,y,z));
+            }
+        }
+        Assert.Equal("mapmaker", rules.Pick(7,133).Id);
+        Assert.Equal("fieldoffice", rules.Pick(7,134).Id);
+        Assert.Equal("kiln", rules.Pick(7,135).Id);
+    }
+
+    [Fact]
     public void A_clear_spot_behind_a_barrier_fails_the_aisle_check()
     {
         var p = ChaosCottage.Prove(Rules().Pick(7));
@@ -95,7 +154,7 @@ public sealed class CottageRulesTests
         var reordered = rules with { Homes = rules.Homes.Reverse().ToDictionary() };
         string[] samples = [.. Enumerable.Range(0, 80).Select(i => rules.Pick(91, i).Id)];
         Assert.Equal(samples, Enumerable.Range(0, 80).Select(i => reordered.Pick(91, i).Id));
-        Assert.Equal(rules.Homes.Count, samples.Distinct().Count());
+        Assert.Equal(rules.Homes.Keys.Where(id => !rules.Homes[id].IsStudy).Order(), samples.Distinct().Order());
         var first = rules.Plan("mapmaker");
         var second = rules.Plan("fieldoffice");
         Assert.Same(first.Household, second.Household);

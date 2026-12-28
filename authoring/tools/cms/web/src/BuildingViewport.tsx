@@ -30,12 +30,13 @@ export interface ViewportProps {
   onBlastClick?: (point: [number, number, number]) => void;
 }
 
-function disposeGroup(group: THREE.Group): void {
+export function disposeGroup(group: THREE.Group): void {
   while (group.children.length > 0) {
     const child = group.children[0];
     group.remove(child);
     child.traverse((obj) => {
       if (obj instanceof THREE.Mesh || obj instanceof THREE.LineSegments) {
+        if (obj instanceof THREE.InstancedMesh) obj.dispose();
         obj.geometry?.dispose();
         const mat = obj.material;
         if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
@@ -43,6 +44,50 @@ function disposeGroup(group: THREE.Group): void {
       }
     });
   }
+}
+
+// Both the orbit view and the comparison sheets draw the actual compiled boxes.
+export function addSolids(group: THREE.Group, items: StructureBox[], maxY = Infinity, maxZ = Infinity,
+  overrideColor?: number, opacity = 1) {
+  const mat = new THREE.MeshStandardMaterial({
+    roughness: .88, metalness: .06, transparent: opacity < 1, opacity,
+  });
+  const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), mat, items.length);
+  const matrix = new THREE.Matrix4();
+  const turn = new THREE.Quaternion(), size = new THREE.Vector3();
+  const color = new THREE.Color();
+  let n = 0;
+  for (const { min, max, color: hex, rotation } of items) {
+    if (min[1] >= maxY || min[2] >= maxZ) continue;
+    const y = Math.min(max[1], maxY), z = Math.min(max[2], maxZ);
+    size.set(max[0] - min[0], y - min[1], z - min[2]);
+    if (rotation) matrix.makeRotationFromQuaternion(turn.fromArray(rotation)).scale(size);
+    else matrix.makeScale(size.x, size.y, size.z);
+    matrix.setPosition((min[0]+max[0])/2, (min[1]+y)/2, (min[2]+z)/2);
+    mesh.setMatrixAt(n, matrix);
+    mesh.setColorAt(n++, color.set(overrideColor ?? hex));
+  }
+  mesh.count = n;
+  group.add(mesh);
+}
+
+export function addFittings(group: THREE.Group, fittings: RoomFittings, atlas: THREE.Texture, maxY = Infinity, maxZ = Infinity) {
+  const { boxes, positions, uv, indices } = fittings;
+  addSolids(group, boxes, maxY, maxZ);
+  atlas.colorSpace = THREE.SRGBColorSpace;
+  atlas.magFilter = THREE.NearestFilter;
+  atlas.minFilter = THREE.NearestMipmapLinearFilter;
+  atlas.flipY = false;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  const visible: number[] = [];
+  for (let i = 0; i < indices.length; i += 6) {
+    if (positions[indices[i] * 3 + 1] <= maxY) visible.push(...indices.slice(i,i+6));
+  }
+  geo.setIndex(visible);
+  const paint = new THREE.MeshBasicMaterial({map:atlas, alphaTest:.45, side:THREE.DoubleSide});
+  group.add(new THREE.Mesh(geo, paint));
 }
 
 export function BuildingViewport(props: ViewportProps) {
@@ -172,74 +217,12 @@ export function BuildingViewport(props: ViewportProps) {
     const maxY = props.heightMetres * props.cutawayY + 0.001;
     const maxZ = props.depthMetres * props.cutawayZ + 0.001;
 
-    const addBoxBatch = (items: StructureBox[], overrideColor?: number, opacity = 1) => {
-      // Group by colour to minimize material draw calls
-      const byColor = new Map<string, StructureBox[]>();
-      for (const b of items) {
-        if (b.min[1] >= maxY || b.min[2] >= maxZ) continue;
-        const key = overrideColor !== undefined ? String(overrideColor) : b.color;
-        let list = byColor.get(key);
-        if (!list) {
-          list = [];
-          byColor.set(key, list);
-        }
-        list.push(b);
-      }
-
-      const unitGeo = new THREE.BoxGeometry(1, 1, 1);
-      const mat4 = new THREE.Matrix4();
-      const pos = new THREE.Vector3();
-      const scale = new THREE.Vector3();
-      const quat = new THREE.Quaternion();
-
-      for (const [colKey, groupBoxes] of byColor) {
-        const mat = new THREE.MeshStandardMaterial({
-          color: overrideColor !== undefined ? overrideColor : new THREE.Color(colKey),
-          roughness: 0.88,
-          metalness: 0.06,
-          transparent: opacity < 1,
-          opacity,
-        });
-        const inst = new THREE.InstancedMesh(unitGeo.clone(), mat, groupBoxes.length);
-        groupBoxes.forEach((b, idx) => {
-          const y1 = Math.min(b.max[1], maxY);
-          const z1 = Math.min(b.max[2], maxZ);
-          const sx = Math.max(0.01, b.max[0] - b.min[0]);
-          const sy = Math.max(0.01, y1 - b.min[1]);
-          const sz = Math.max(0.01, z1 - b.min[2]);
-          pos.set((b.min[0] + b.max[0]) * 0.5, (b.min[1] + y1) * 0.5, (b.min[2] + z1) * 0.5);
-          scale.set(sx, sy, sz);
-          mat4.compose(pos, quat, scale);
-          inst.setMatrixAt(idx, mat4);
-        });
-        inst.instanceMatrix.needsUpdate = true;
-        st.buildingGroup.add(inst);
-      }
-      unitGeo.dispose();
-    };
-
-    addBoxBatch(props.boxes);
+    addSolids(st.buildingGroup, props.boxes, maxY, maxZ);
     if (props.fittings && props.atlas) {
-      const { boxes, positions, uv, indices } = props.fittings;
-      addBoxBatch(boxes);
-      const atlas = new THREE.TextureLoader().load(props.atlas);
-      atlas.colorSpace = THREE.SRGBColorSpace;
-      atlas.magFilter = THREE.NearestFilter;
-      atlas.minFilter = THREE.NearestMipmapLinearFilter;
-      atlas.flipY = false;
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-      const visible: number[] = [];
-      for (let i = 0; i < indices.length; i += 6) {
-        if (positions[indices[i] * 3 + 1] <= maxY) visible.push(...indices.slice(i,i+6));
-      }
-      geo.setIndex(visible);
-      const paint = new THREE.MeshBasicMaterial({ map:atlas, alphaTest:.45, side:THREE.DoubleSide });
-      st.buildingGroup.add(new THREE.Mesh(geo, paint));
+      addFittings(st.buildingGroup, props.fittings, new THREE.TextureLoader().load(props.atlas), maxY, maxZ);
     }
-    if (props.unsupportedBoxes && props.unsupportedBoxes.length > 0) {
-      addBoxBatch(props.unsupportedBoxes, 0xe8483e, 0.9);
+    if (props.unsupportedBoxes?.length) {
+      addSolids(st.buildingGroup, props.unsupportedBoxes, maxY, maxZ, 0xe8483e, .9);
     }
 
     st.center.set(props.widthMetres * 0.5, props.heightMetres * 0.45, props.depthMetres * 0.5);

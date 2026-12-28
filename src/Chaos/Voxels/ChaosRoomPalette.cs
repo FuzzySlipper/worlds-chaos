@@ -47,7 +47,9 @@ internal sealed partial class ChaosCottagePalette
 
     internal static uint Colour(uint slot)
     {
-        if (slot == ChaosCottageSlot.WindowBoxSoil) slot = ChaosCottageSlot.GardenSoil;
+        if (slot is ChaosCottageSlot.WindowBoxSoil or ChaosCottageSlot.LavenderSoil
+            or ChaosCottageSlot.GeraniumSoil or ChaosCottageSlot.CalendulaSoil)
+            slot = ChaosCottageSlot.GardenSoil;
         if (Looks.TryGetValue(slot, out var paint)) return paint.BaseColor;
         return RoomPaints.First(p => p.Slot == slot).Colour;
     }

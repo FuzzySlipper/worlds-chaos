@@ -83,6 +83,157 @@ grass fans, flowers and ivy. Change their shapes and colour steps there. Run
 `npm ci --prefix scripts/atelier` and `node scripts/atelier/foliage.mjs`
 from the repository root to rebuild them.
 
+## Reading a town from the road
+
+Try to name the town's allegiance before you can see a flag or read a
+sign. Give the eye a clue at each distance. Start with the gaps between
+roofs and the height of the street against the sky. At the gate, look at
+how the buildings meet the road. At the table, look for the local hand in
+how a shelf is made, how cloth hangs or where a lamp goes.
+
+These are **working directions** for the [style sets](building-editor.md#compare-style-sets).
+The first rows reuse the current catalogue so we can see which pieces
+travel well and where we still need a new design.
+
+| Study | Across the valley | At the door and inside |
+| --- | --- | --- |
+| 19th-century colonial | A broad, low run of roofs, measured gaps, an occasional raised centre | Try a deep, continuous gallery throwing shade on pale plaster. Carry its dark timber into airy rooms with linen, maps and fitted writing surfaces. Choose a specific place and period before settling the details. |
+| European utilitarian | Close frontages, taller service buildings and stacks breaking the ridge | Let the width of a loading door or a stair window explain the proportions. Try brick reveals, ironwork, work-worn cabinets, ledgers and plain serviceable cloth. |
+| European rural | A relaxed, uneven edge of clay roofs, garden gaps and a single tower | Let a path bend past a low wall to a sheltered door. Warm the oak and limewash with a hearth, a bench in the window and cloth pieced together over years. |
+| Necromancer works | A slow beam, tall winding wheels, low wires and a glint of green glass | Leave the work bays open to the street. The dead still need boots, a sound grip and a place to sit. The living still need to keep accounts. |
+
+Keep the sun broken, shadow cool and wear local to the material across
+all four. A surveyor can carry the same river chart from a village to a
+port. Look for the change in window depth and the daylight on the desk.
+Keep the bright accents small enough that they reward walking up close.
+
+| 50 cm silhouettes | 2 m silhouettes |
+| --- | --- |
+| [![The tower, tall roof and paired low wings read in the three rows](art/style-sets/half.webp)](art/style-sets/half.webp) | [![Coarse blocks reduce the tower and chimneys to larger steps](art/style-sets/far.webp)](art/style-sets/far.webp) |
+
+In the first [skyline comparison](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=styles%2Fskylines),
+the rural tower loses its point at 2 m. The paired low wings on Survey Row
+and the tight spacing on Warehouse Quay still read. Try changing a whole
+roof span or leaving a courtyard open before adding another small ornament.
+
+## Three veranda houses
+
+The mapmaker’s cottage is the friendly rural reference. For a different
+family on the same road, take the shelter out to the edge of the house.
+Leave air between the posts and daylight through the railings. A pale
+cornice should run the length of the building above a band of cool shade.
+Look for the dark shutters behind that band. Keep the lamp small enough
+to see the front door in daylight.
+
+These are exploratory designs for the colonial set. All three use the
+same surveyor's room. Each comparison puts the two buildings 13 m apart
+in the running game with the same sun direction and camera.
+
+| Study | Beside the mapmaker’s cottage | From the path |
+| --- | --- | --- |
+| **River bungalow** · long zinc hip, crossed green rails and a low line against the trees. Try this for a quieter house out of town. | [![The low blue roof beside the tower](art/veranda/bungalow-row.webp)](art/veranda/bungalow-row.webp) | [![The porch turns both front corners](art/veranda/bungalow-house.webp)](art/veranda/bungalow-house.webp) |
+| **Double gallery** · two open bands of shade, red tiles and a pair of flower boxes. Try this silhouette where the street should identify the town. | [![Red roofs shared by the two houses, with a very different shape below each](art/veranda/gallery-row.webp)](art/veranda/gallery-row.webp) | [![Two levels of square posts and railings over a slatted skirt](art/veranda/gallery-full.webp)](art/veranda/gallery-full.webp) |
+| **Customs residence** · a projecting pediment, heavy piers and a fan vent. Try this for a house with a public duty. | [![Ochre and ivory portico beside the timber gable](art/veranda/portico-row.webp)](art/veranda/portico-row.webp) | [![The shadow under the pediment marks the entry](art/veranda/portico-house.webp)](art/veranda/portico-house.webp) |
+
+### What the surface relief buys
+
+| Relief off | Relief on |
+| --- | --- |
+| [![The porch with flat shutter panels and floor](art/veranda/detail-off.webp)](art/veranda/detail-off.webp) | [![Louvres, edge cuts and seams appear at the same viewing position](art/veranda/detail-on.webp)](art/veranda/detail-on.webp) |
+
+Both bungalow frames have 528,087 solid cells in 128 live chunks, including
+the footings and path. The [building palette](../src/Chaos/Voxels/ChaosCottagePalette.cs)
+registers `CubeReliefRequest` with `IGraphicsService.SetCubeRelief` before
+the scene takes its materials. In a picture, a dot cuts half a cube and a
+hash stays proud. Preserve the border of the patch and repeat its middle.
+On our 6.25 cm structure the cuts are 3.125 cm deep. This costs extra
+render geometry close up. The collision, damage and saved grid still work
+on whole cubes.
+
+The [Tales of Rust surface set](https://github.com/FuzzySlipper/tales-rust/blob/6972313/modules/rust-art/relief.json#L1914)
+names patterns for materials. Its [renderer](https://github.com/FuzzySlipper/rusty-tales/blob/5e47273f/src/RustyTales.Game/Presentation/Scene/VoxelSurfaceMaterials.cs#L190-L193)
+registers the same Engine requests. Chaos keeps its patterns with the
+materials in C#. Use this for louvres, weatherboard courses and dressed
+wood. Keep structural gaps, brackets, roof edges and anything you can walk
+through in the [solid model](../src/Chaos/Voxels/ChaosVeranda.cs). Small
+round objects like the candle and bottle use separate 1.5625 cm cube meshes.
+Use the game for this comparison. Studio's box preview shows the structural
+shapes without the close surface cuts.
+
+[Reproduce the veranda studies](building-editor.md#compare-the-verandas).
+
+## Railway Cut
+
+Four studies for the European utilitarian set. The stone under the steps,
+the height of the first window sill and the spacing of the iron bars tie
+the houses together. Each change in the roof has a job. The warehouse
+takes goods straight up from the quay. The upright panes on the workshop
+bring daylight deep into the hall.
+
+[![The station, lodgings, warehouse and northlight workshop together in the clearing](art/quay/railway-row.webp)](art/quay/railway-row.webp)
+
+Keep the mapmaker on the left and the double gallery on the right to judge
+the middle building. These are views from the same two camera positions in
+the game. Open a frame to see the brick courses, sill projections and
+recesses in the doors.
+
+| Study | From the meadow | On the approach |
+| --- | --- | --- |
+| **Railway lodgings** · a steep slate mansard, three dormers and narrow iron guards. One window box gives the street a domestic scale. | [![Lodgings with a pale upper floor between the two reference houses](art/quay/lodgings-wide.webp)](art/quay/lodgings-wide.webp) | [![A timber door, geraniums against the iron and the cellar grilles](art/quay/lodgings-close.webp)](art/quay/lodgings-close.webp) |
+| **Canal warehouse** · a stepped gable, hoist and two loading doors. Repeat this upright shape along a working waterfront. | [![A dark red stepped gable between the rural and veranda houses](art/quay/warehouse-wide.webp)](art/quay/warehouse-wide.webp) | [![Banded cases on the platform below the jib and hook](art/quay/warehouse-close.webp)](art/quay/warehouse-close.webp) |
+| **Station house** · a brick clock dormer, chimney pots, a pressed metal canopy and a cool stone band. Use the clock sparingly. | [![The smaller station clock and low slate roof in the three-house view](art/quay/station-wide.webp)](art/quay/station-wide.webp) | [![The canopy and brackets above the station door](art/quay/station-close.webp)](art/quay/station-close.webp) |
+| **Northlight works** · three glazed roof spans and a tapering stack. At street height, look for the low canopy and red valve on the riser. | [![The sawtooth roof and banded stack against the trees](art/quay/works-wide.webp)](art/quay/works-wide.webp) | [![The valve, iron windows and upright glazing](art/quay/works-close.webp)](art/quay/works-close.webp) |
+
+The strongest clue at a distance is the succession of roof profiles.
+Try the lodgings for the everyday street and keep the tower, clock and
+stack far enough apart that each marks a particular place. The common
+sill line still reads across the block when rain takes the colour out of
+the brick. In a final town, vary the entrances and paving further.
+
+| Looking along the row | The same view in rain |
+| --- | --- |
+| [![Dormers in sun above an iron rail and a loading platform](art/quay/railway-below.webp)](art/quay/railway-below.webp) | [![Cool rain and warm panes along the row](art/quay/railway-rain-near.webp)](art/quay/railway-rain-near.webp) |
+
+[See the whole row in rain](art/quay/railway-rain.webp) or
+[reproduce the comparison](building-editor.md#compare-the-utilitarian-houses).
+
+## Night shift
+
+What would a town put the dead to work doing at three in the morning?
+Keep the river out of the cellars. Unload a late boat. Pass a message
+down the line. Give each job a shape you can recognise above the trees.
+
+[![A rocking beam, winding wheels and telegraph lines over three numbered municipal buildings](art/night-shift/day.webp)](art/night-shift/day.webp)
+
+The unsettling part should be how ordinary the arrangement seems. A
+clerk can unlock the green door, put a ledger on the desk and close up
+for the day. The hands outside carry on. Give them worn boots, brass
+connections and the same well-made work surface you would give anyone.
+Let the machinery set their pace. Watch where the fingers meet the bar
+as the weight comes back down.
+
+| Municipal works | From the road | At the machine |
+| --- | --- | --- |
+| **№ 1 · Drainage station**. The two hands take opposite strokes. Follow the rod up through the guide to the beam and back down to the crank. | [![The beam and its flywheel against the sky](art/night-shift/pump.webp)](art/night-shift/pump.webp) | [![Boots planted on the iron bed, fingers over the bar](art/night-shift/operator.webp)](art/night-shift/operator.webp) |
+| **№ 2 · Bonded freight lift**. One porter rides with the crate. Across the doorway a second hand winds the wheel below the counterweight. | [![Freight cage and counterweight on either side of the registrar’s door](art/night-shift/lift.webp)](art/night-shift/lift.webp) | [![The winding wheel and the operator behind it](art/night-shift/wheel.webp)](art/night-shift/wheel.webp) |
+| **№ 3 · Telegraph exchange**. The sag of the wires gives this low building a skyline. Four seated operators work in different rhythms above strips of punched tape. | [![Wire, ceramic insulators and a row of glass jars on the roof](art/night-shift/exchange.webp)](art/night-shift/exchange.webp) | [![Two operators and the punched tape at their desks](art/night-shift/wire.webp)](art/night-shift/wire.webp) |
+
+The numbered plates and repeated dimensions belong to one municipal
+contract. Keep that repetition on this short frontage. Break it up with
+different entrances and unlit service yards before extending it across a
+town. Swap the [pump](art/night-shift/pump-mixed.webp),
+[lift](art/night-shift/comparison.webp) and [exchange](art/night-shift/exchange-mixed.webp)
+between the cottage and double gallery to see what carries across the sets.
+
+Use a dark field of clinker brick behind pale ceramic collars. Expose
+copper where a fitting gets handled and let the rest go green. In
+[rain](art/night-shift/rain.webp), check that the brightest green still
+fits inside a jar or the socket on a harness. When the whole vessel shone
+white we lost the little charge moving inside.
+
+[Watch the crews at work](art/night-shift/working.mp4) or
+[visit the block in game](building-editor.md#visit-the-necromancer-works).
+
 ## From the gate to the doorstep
 
 | Earlier cottage | Material study |

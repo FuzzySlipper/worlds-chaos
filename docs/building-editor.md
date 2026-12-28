@@ -6,8 +6,72 @@ one model can span 16 m including eaves, steps and the top of the chimney.
 The terrain, Redgate granary and coarse comparison house keep their 12.5 cm
 cells. Half-cell surface relief is finer again.
 
-Open [Asset Studio](https://asset-studio.dragonden.stream/?p=worlds-chaos)
-and choose **Buildings → Cottage rules**. The best first comparison is the
+## Compare style sets
+
+Open [Buildings → Style sets](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=styles).
+The catalogue includes three period studies and the necromancer works. Patch
+wants a town's allegiance to read from a distance while the buildings still
+belong to the same world. See [the art direction for towns](environment-art.md#reading-a-town-from-the-road).
+
+[![Three frontages at the same scale in the Studio skyline comparison](art/style-sets/sky.webp)](art/style-sets/sky.webp)
+
+1. **Collection** shows the entire set. Filter to **Buildings**, **Interiors**
+   or **Blocks** to look across one kind. Switch sets to keep comparing
+   that kind. Select any piece to change which sets include it.
+2. **Assign** lists the saved catalogue with search, an unassigned filter
+   and the other sets that already use each piece. A townhouse variant has
+   its own membership. Each named room and each cottage household can be
+   shared independently of its building. The building and cottage editors
+   also link directly to the corresponding memberships.
+3. **New set** starts an empty collection. In **Set details**, write down
+   what to look for from the road and from inside. Pick a palette for
+   models built from material roles. Cottages keep their own paint.
+4. **Save sets & blocks** writes all the assignments together. On main,
+   unlock editing in the header first. The dot on the tab marks a draft.
+   Save a new building or household in its own editor before assigning it.
+5. Open [Skylines](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=styles%2Fskylines),
+   enable **Silhouette** and **Hide names**, then try to identify each
+   frontage. Reveal the names to check. Compare native, 50 cm and 2 m
+   models from the same angle and at the same scale. These are the game's
+   downsampled models in Studio lighting. Test actual sightlines, fog,
+   vegetation and movement in the game.
+
+In the interior comparison each household borrows the mapmaker's room,
+so trade, means and textile decisions are visible under the same conditions.
+Named rooms from authored buildings appear as cutaways of their own storey.
+
+[![Five households compared at the same desk using the room atlas](art/style-sets/rooms.webp)](art/style-sets/rooms.webp)
+
+## Make a block study
+
+[Town blocks](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=blocks)
+lets you add and order plots along one south-facing frontage. A new block
+joins the selected set. Change its memberships independently. A borrowed
+house is labelled in the block editor and the collection flags a mixed
+frontage. Changing a block's tags leaves its individual buildings alone.
+
+[![Four south-facing plots, their measured widths and the editing controls](art/style-sets/block.webp)](art/style-sets/block.webp)
+
+The trial side length of 36 m is shared by all blocks in this catalogue.
+It fits the three cottage shells on Mill Lane. The game places a 4 m
+east–west street through the centre, allows a metre of pavement and spreads
+the remaining width between plots. The [builder](../src/Chaos/Buildings/BuildingStyles.cs)
+uses the model bounds including eaves, turns the front toward the street
+and checks the result with Rusty Worlds' `BlockSet`. The garden, well and
+other detached scenery sit outside this test. The 16 m building model
+limit and a building's individual plot metadata are separate measurements.
+
+The [style catalogue](../content/buildings/rules/style-sets.json) keeps
+stable IDs for sets, named blocks and members. The editor, CLI and strict
+building check read the same file. The generated Worlds block carries the
+matching set IDs in `Block.Words` and each plot names its requested design
+in `Plot.Words`. This is a frontage study. Full town layout, site ownership
+and selection of a faction's buildings in the running world remain open.
+
+## Visit the reference cottage
+
+Open [Cottage rules](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=cottages).
+The best first comparison is the
 mapmaker and field office. One surveyor inhabits both. Watch what happens to
 the writing table, its light and the route around the chair as the room grows.
 
@@ -76,6 +140,144 @@ independently of file order and cosmetic rolls. Adding a home can change which
 one wins. This proves one furnished ground floor in the clearing. Town plots,
 persistent assignment to residents and an accessible upper floor are future work.
 
+## Compare the verandas
+
+Open the [colonial set in Style sets](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=styles)
+or choose **House type** under [Cottage rules](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=cottages).
+The three studies share the ground floor, desk, door and latch. Their
+verandas are about 2.4 m deep. The upper gallery is an exterior study with
+no stair or furnished upper floor. The veranda designs are left out of
+seeded picks while the reference remains the mapmaker.
+
+| ID | House | Width × depth × height in cells | Above-ground solid cells |
+| --- | --- | --- | ---: |
+| `bungalow` | River bungalow | 191 × 160 × 92 | 437,089 |
+| `gallery` | Double gallery | 191 × 160 × 141 | 638,281 |
+| `portico` | Customs residence | 191 × 166 × 88 | 460,952 |
+
+Try each ID with `chaos.pair` for the [side-by-side views](environment-art.md#three-veranda-houses).
+The left house is a static reference with its own ivy and a closed door.
+Use `chaos.home` for a single house and the regular **L**, **E**, **W** walk.
+The comparison blocks in Studio include the rural reference as a borrowed
+building. Changing its tags is unnecessary.
+
+The seed 7 camera positions below are in world coordinates. After each
+`chaos.pair` repeat the first `chaos.view` for the same framing. On the porch,
+toggle relief without moving. This changes the renderer setting for the scene.
+
+```text
+chaos.gun false
+chaos.weather fine
+chaos.sun 66 37
+chaos.pair gallery
+chaos.view -1920 63.15 3.35 180 3
+chaos.home bungalow
+chaos.sun 69 38
+chaos.view -1923.05 75.7 2.44 130 -3
+chaos.relief false
+chaos.relief true
+chaos.sun 0 -1
+chaos.gun true
+chaos.home seeded
+```
+
+## Compare the utilitarian houses
+
+Under **European utilitarian** in [Cottage rules](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=cottages),
+choose a house type. The [four designs](environment-art.md#railway-cut)
+use the existing 6.25 cm grid with relief on the brickwork, ashlar, boards
+and slate. The arches, window bars, ironwork and changing roof shapes have
+real depth in the [builder](../src/Chaos/Voxels/ChaosQuayHouses.cs).
+
+| ID | Exterior | Household |
+| --- | --- | --- |
+| `lodgings` | Railway lodgings | Clerk |
+| `warehouse` | Canal warehouse | Archivist |
+| `station` | Station house | Clerk |
+| `works` | Northlight works | Clerk |
+
+- `chaos.row warehouse` places the selected study between the mapmaker’s
+  cottage and the double gallery. Substitute any of the four IDs.
+- `chaos.home warehouse` shows the house alone. As with the verandas, these
+  studies stay outside the six seeded rural choices.
+- `chaos.row railway_cut` loads the ordered frontage from
+  [Town blocks](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=blocks).
+  This works with any saved row of urban studies, including the necromancer works. The
+  [comparison](../src/Chaos/Voxels/CottageComparison.cs) uses the Worlds
+  plot centres across the block, turns the row toward the camera, aligns
+  the thresholds and continues each stair down to the ground. Keep the
+  strip within the clearing. There is no generated street surface or
+  adjoining town in this view.
+
+One door is live. In a mixed comparison it belongs to the middle house.
+On a saved frontage it belongs to the house nearest the centre, currently
+the warehouse. The console reports its ID. Use **L**, **E** and **W** to
+walk into the furnished ground floor. The neighbours, upper storeys,
+clock, hoist and valve are scenery.
+
+Use seed 7 and repeat the first two views after each change of house.
+
+```text
+chaos.gun false
+chaos.weather fine
+chaos.sun 66 37
+chaos.row warehouse
+chaos.view -1921.1 60.35 3.95 180 2.4
+chaos.view -1915.5 67.95 4.05 -160 2.5
+chaos.row railway_cut
+chaos.view -1920 59.6 4.45 180 2
+chaos.view -1912.55 67.5 2.34 -151 5
+chaos.weather rain
+chaos.weather fine
+chaos.sun 0 -1
+chaos.gun true
+chaos.home seeded
+```
+
+## Visit the necromancer works
+
+Open **Necromancer works** under [Style sets](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=styles)
+for the three buildings, the registrar’s room and the **Night shift** block.
+In **Cottage rules** choose a house type from the same group. The 6.25 cm
+view poses the equipment and crews at 2.75 seconds. The two coarser views,
+structural tests, cube counts and Voxel Lab exports cover the fixed shell.
+Use the [in-game views](environment-art.md#night-shift) for motion and light.
+
+| ID | Use | Fixed shell in X, Z, Y cells | Above-ground solids |
+| --- | --- | --- | ---: |
+| `pump` | Drainage station | 131 × 132 × 99 | 332,060 |
+| `lift` | Bonded freight lift | 139 × 134 × 139 | 430,547 |
+| `exchange` | Telegraph exchange | 147 × 124 × 111 | 331,048 |
+
+On seed 7 the first view below is the whole street. The next three move
+from the pump hand to the hoist and the telegraph desk. In the block the
+middle door opens into the [registrar’s office](art/night-shift/office.webp).
+Press **L**, **E**, then walk forward with **W**. Use `chaos.home exchange`
+to visit that office alone or `chaos.row lift` to see the lift between
+the cottage and double gallery.
+
+```text
+chaos.gun false
+chaos.weather fine
+chaos.sun 66 37
+chaos.row night_shift
+chaos.view -1920.25 62.25 4.95 180 1
+chaos.view -1909.27 74.48 2.7 -160 -3.6
+chaos.view -1920.62 67.65 4.94 175 3.8
+chaos.view -1928.55 73.76 2.12 -166 -4
+chaos.home seeded
+chaos.sun 0 -1
+chaos.gun true
+```
+
+The [fixed bays](../src/Chaos/Voxels/ChaosMunicipalWorks.cs) stand on
+the same grid as the cottage. [Small shared meshes](../src/Chaos/Voxels/ShiftMesh.cs)
+give the workers 1.5625 cm cells. [Their poses](../src/Chaos/Voxels/ShiftMotion.cs)
+follow the handles and keys. Moving parts share one clock with the view
+and a fixed obstacle per work bay at the live door. These are scenic
+cycles. No actor, cargo transfer, water flow or telegram is simulated.
+The six seeded homes are unchanged.
+
 ## Structural checks and cost
 
 [BuildingCheck](../authoring/tools/buildings/BuildingCheck/Program.cs) compiles
@@ -125,13 +327,16 @@ chaos.building.clear
 dotnet build -c Release authoring/tools/buildings/BuildingCheck
 check=authoring/tools/buildings/BuildingCheck/bin/Release/net10.0/BuildingCheck.dll
 dotnet "$check" check content/buildings --strict
+dotnet "$check" styles content/buildings --strict
+dotnet "$check" style-view content/buildings home/mapmaker --lod mid > /tmp/mapmaker-mid.json
+dotnet "$check" style-view content/buildings household/surveyor > /tmp/surveyor.json
 dotnet "$check" cottage content/buildings --all --strict
 dotnet "$check" cottage content/buildings --seed 91 --plot 3
 dotnet "$check" cottage content/buildings --id mapmaker --model --strict > /tmp/mapmaker.json
 cp content/buildings/surfaces.json /tmp/surfaces.json
 studio voxel validate /tmp/mapmaker.json
 dotnet "$check" check content/buildings mapmaker /tmp/mapmaker.json --strict
-dotnet test tests/Chaos.Tests --filter 'FullyQualifiedName~CottageRulesTests|FullyQualifiedName~BuildingTests'
+dotnet test tests/Chaos.Tests --filter 'FullyQualifiedName~BuildingStyleTests|FullyQualifiedName~CottageRulesTests|FullyQualifiedName~BuildingTests'
 
 cli=authoring/tools/buildings/chaos_buildings.py
 python3 "$cli" list

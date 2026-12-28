@@ -118,18 +118,24 @@ internal sealed partial class ChaosCottage
     // the exact cottage swatches, retaining different colours within a role.
     private static string SurfaceRole(uint slot) => slot switch
     {
-        StoneQuoin or ChimneyCap => "quoin",
-        Stone or StoneDark or StoneMoss or ChaosRoomSlot.Fieldstone => "wall",
-        Plaster or PlasterWarm or ChaosRoomSlot.Lime => "wall_upper",
-        Shingle or ShingleDark or ShingleMoss => "roof",
+        StoneQuoin or ChimneyCap or Freestone => "quoin",
+        RedStock or PurpleStock or BuffStock or ArchBrick or Clinker => "brick",
+        Tile => "wall",
+        Patina => "roof_trim",
+        Copper or Porcelain => "trim",
+        Charge or Phosphor or Core => "window_glass",
+        Pitch => "iron",
+        Stone or StoneDark or StoneMoss or Bluestone or ChaosRoomSlot.Fieldstone => "wall",
+        Plaster or PlasterWarm or Weatherboard or Sand or OchreWash or ChaosRoomSlot.Lime => "wall_upper",
+        Shingle or ShingleDark or ShingleMoss or Zinc or Seam or RoofSlate or RidgeSlate => "roof",
         Timber or TimberDark or ChaosRoomSlot.Joist => "beam",
-        DoorWood => "door",
-        WindowGlow or LanternGlow or UpperGlass => "window_glass",
+        DoorWood or Teak or GoodsDoor => "door",
+        WindowGlow or LanternGlow or UpperGlass or Sash or SkyGlass or SmokedGlass or LamplitGlass => "window_glass",
         WindowLead => "window_frame",
-        ShutterGreen => "shutter",
+        ShutterGreen or Louver or DeepGreen => "shutter",
         ChimneyBrick or ChaosRoomSlot.Brick or ChaosRoomSlot.Soot => "chimney",
-        Flagstone or SlateFlag or ChaosRoomSlot.Floor or ChaosRoomSlot.Slate => "floor",
-        Iron or ChaosRoomSlot.Frame or ChaosRoomSlot.Brass => "trim",
+        Flagstone or SlateFlag or Deck or ChaosRoomSlot.Floor or ChaosRoomSlot.Slate => "floor",
+        Iron or Ivory or CastIron or Enamel or ClockFace or ChaosRoomSlot.Frame or ChaosRoomSlot.Brass => "trim",
         _ => "crate",
     };
 }

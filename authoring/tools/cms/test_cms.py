@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import tempfile
 import threading
 import unittest
@@ -86,6 +87,73 @@ class ChaosBuildingsApiTests(unittest.TestCase):
         cmp = self.get_json("/api/buildings/compare?palette=redgate")
         self.assertGreater(cmp["cubeRatio"], 6.0)
         self.assertLess(cmp["cubeRatio"], 10.0)
+
+    def test_style_sets_compare_geometry_at_matching_resolutions_and_furnished_interiors(self) -> None:
+        doc = self.get_json("/api/styles")
+        self.assertTrue(doc["ok"])
+        self.assertIn("model/townhouse_0625/tall", doc["inventory"]["buildings"])
+        self.assertIn("room/townhouse_0625/parlour", doc["inventory"]["interiors"])
+        self.assertEqual(len(doc["layouts"]["mill_lane"]), 3)
+        view = "/api/styles/view?piece="
+        room = self.get_json(view + "room/townhouse_0625/parlour")
+        self.assertGreater(room["room"]["max"][1], room["room"]["min"][1])
+        desk = self.get_json(view + "household/surveyor")
+        self.assertTrue(desk["fittings"]["uv"])
+        self.assertTrue(desk["fittings"]["boxes"])
+        near = self.get_json(view + "home/mapmaker")
+        far = self.get_json(view + "home/mapmaker&lod=far")
+        self.assertLess(len(far["boxes"]), len(near["boxes"]))
+        self.assertEqual(far["widthMetres"], near["widthMetres"])
+        self.assertEqual(far["front"], "north")
+        model = self.get_json("/api/buildings/townhouse_0625")
+        model["chaosEditable"]["rooms"][0]["id"] = "sitting_room"
+        status, result = self.post_json("/api/buildings/townhouse_0625/check", {"chaos": model["chaosEditable"]})
+        self.assertEqual(status, 200)
+        self.assertTrue(any(p["where"] == "sets.colonial.interiors" for p in result["problems"]))
+
+    def test_working_crew_uses_the_same_native_pose_in_styles_and_house_preview(self) -> None:
+        view = "/api/styles/view?piece=home/pump"
+        near = self.get_json(view)
+        pose = [b for b in near["boxes"] if b.get("rotation")]
+        self.assertTrue(pose)
+        self.assertTrue(all(abs(sum(v*v for v in b["rotation"]) - 1) < .0001 for b in pose))
+        doc = self.get_json("/api/cottages")
+        status, data = self.post_json("/api/cottages/preview", {**doc, "id": "pump"})
+        self.assertEqual(status, 200)
+        self.assertEqual(pose, [b for b in data["homes"][0]["boxes"] if b.get("rotation")])
+        self.assertFalse(any(b.get("rotation") for b in self.get_json(view + "&lod=mid")["boxes"]))
+
+    def test_style_draft_shared_membership_block_fit_and_stale_saves(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            store = Handler.store
+            original = store.buildings_dir
+            try:
+                store.buildings_dir = shutil.copytree(original, Path(d) / "buildings")
+                doc = self.get_json("/api/styles")
+                rules = doc["rules"]
+                rules["sets"]["port"] = dict(rules["sets"]["colonial"], name="Harbour")
+                pieces = rules["sets"]["port"]
+                pieces["interiors"] = ["household/surveyor"]
+                pieces["buildings"] = ["home/kiln"]
+                pieces["blocks"] = ["new_row"]
+                rules["blocks"]["new_row"] = {"name": "Harbour", "frontage": ["home/mapmaker"] * 4}
+                status, checked = self.post_json("/api/styles/check", {"rules": rules})
+                self.assertEqual(status, 200)
+                self.assertFalse(checked["ok"])
+                self.assertNotIn("new_row", checked["layouts"])
+                self.assertIn("mill_lane", checked["layouts"])
+                doc["allowMain"] = True
+                status, _ = self.post_json("/api/styles", doc, method="PUT")
+                self.assertEqual(status, 400)
+                rules["blocks"]["new_row"]["frontage"] = ["home/kiln"]
+                status, saved = self.post_json("/api/styles", doc, method="PUT")
+                self.assertEqual(status, 200)
+                self.assertEqual(saved["rules"], rules)
+                self.assertEqual(self.get_json("/api/styles")["rules"], rules)
+                status, _ = self.post_json("/api/styles", doc, method="PUT")
+                self.assertEqual(status, 409)
+            finally:
+                store.buildings_dir = original
 
     def test_cottage_preview_reuses_furnishings_and_exports_a_full_height_model(self) -> None:
         doc = self.get_json("/api/cottages")

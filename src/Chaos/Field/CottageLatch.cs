@@ -15,7 +15,13 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
     internal const float Click = 1.24f;
     internal const float Released = 1.57f;
     internal const float Regrip = 2.52f;
-    internal int ObstacleCount => country.Cottage.Plan.Form.Turret ? 19 : 17;
+    internal int ObstacleCount => country.Cottage.Plan switch
+    {
+        { HasVeranda: true } => 25,
+        { IsUrban: true } plan => 19 + country.Cottage.StreetSteps + (plan.Form.Urban == "warehouse" ? 1 : 0),
+        { Form.Turret: true } => 19,
+        _ => 17
+    };
     private const float ShutAt = 4.8f;
     private const float End = 6.1f;
     private float spring;
@@ -145,6 +151,49 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
         boxes[14] = Furniture(24, new(-51, 2, -6), new(-37, 25, 22)); // hearth
         boxes[15] = Furniture(25, new(-51, 2, -35), new(-40, 15, -8));
         boxes[16] = Furniture(26, new(40, 2, 0), new(50, 36, 34), plan.Dresser);
+        if (plan.HasVeranda)
+        {
+            // The gallery replaces the short stone landing. Keep the centre
+            // open all the way to the steps and the side decks accessible.
+            const int left = ChaosCottage.VerandaLeft, front = ChaosCottage.VerandaFront;
+            int right = ChaosCottage.VerandaRight + plan.East, back = plan.BackWall + 6;
+            boxes[1] = Furniture(11, new(left,-28,front), new(right,3,-37));
+            boxes[2] = Furniture(12, new(-16,-20,front-4), new(13,1,front));
+            boxes[3] = Furniture(13, new(-17,-20,front-8), new(14,-1,front-4));
+            boxes[17] = Furniture(27, new(-18,-20,front-12), new(15,-3,front-8));
+            boxes[18] = Furniture(28, new(left,-28,-37), new(-56,3,back));
+            boxes[19] = Furniture(29, new(55+plan.East,-28,-37), new(right,3,back));
+            boxes[20] = Furniture(30, new(left,3,front), new(-14,36,front+7));
+            boxes[21] = Furniture(31, new(12,3,front), new(right,36,front+7));
+            boxes[22] = Furniture(32, new(left,3,front+7), new(left+7,36,back));
+            boxes[23] = Furniture(33, new(right-7,3,front+7), new(right,36,back));
+            boxes[24] = Furniture(34, new(-81,3,-57), new(-57,21,-47));
+            return;
+        }
+        if (plan.IsUrban)
+        {
+            if (plan.DeadLabour)
+            {
+                // The machine beds flank the steps. Keep the moving crew
+                // inside one fixed footprint on each side of the entrance.
+                int left = ShiftMotion.Left, right = ShiftMotion.Right(plan);
+                boxes[17] = Furniture(27, new(left-19,-28,-68), new(left+20,42,-42));
+                boxes[18] = Furniture(28, new(right-19,-28,-68), new(right+20,42,-42));
+            }
+            else
+            {
+                boxes[17] = Furniture(27, new(-19,3,-60), new(-17,19,-42));
+                boxes[18] = Furniture(28, new(15,3,-60), new(17,19,-42));
+            }
+            for (int i=0; i<country.Cottage.StreetSteps; i++)
+            {
+                var (top, back) = ChaosCottage.StreetTread(i);
+                boxes[19+i] = Furniture((ulong)(40+i), new(-15,top-12,back-4), new(12,top,back));
+            }
+            if (plan.Form.Urban == "warehouse")
+                boxes[^1] = Furniture(29, new(21+plan.East,-25,-63), new(55+plan.East,25,-42));
+            return;
+        }
         // The round tower occupies the front corner.
         if (!plan.Form.Turret) return;
         boxes[17] = Furniture(27, new(28, 2, -37), new(50, 42, -17), plan.Tower);
