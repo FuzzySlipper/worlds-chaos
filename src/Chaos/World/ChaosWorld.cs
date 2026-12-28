@@ -1184,10 +1184,15 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
     public HitSteps<BlowAt>? Steps => strikeSteps;
 
-    public ReelValues ReelsOf(ActorId who, Actor actor) =>
-        who == Player
-            ? personReels
-            : personReels with { FlinchStops = SoldierBlows.Get(SoldierBlowIds.SabreFromRight).FlinchStops };
+    public ReelValues ReelsOf(ActorId who, Actor actor)
+    {
+        if (who == Player) return personReels;
+        string? activeId = actor.TryGet(out Doing? d) ? d.Attack?.Name : null;
+        SoldierBlowSpec spec = activeId is not null && SoldierBlows.TryGet(activeId, out SoldierBlowSpec? active)
+            ? active
+            : SoldierBlows.Get(SoldierBlowIds.SabreFromRight);
+        return personReels with { FlinchStops = spec.FlinchStops };
+    }
 
     public StruckAt HowStruck(ActorId who, Actor actor) =>
         who == Player ? StruckAt.SeenFromInside : StruckAt.SeenFromOutside;
@@ -1213,7 +1218,9 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         if (struck.Guard is not Guard guard) return;
         Standing met = Roster.StandingOf(hit.Of.Met), by = Roster.StandingOf(hit.Of.By);
         GuardNow now = GuardNowOf(hit.Of.Met, actor);
-        float costs = SoldierBlows.TryGet(hit.Of.With.Name, out SoldierBlowSpec? soldierBlow) ? soldierBlow.Costs : 20f;
+        float costs = hit.Of.By != Player && SoldierBlows.TryGet(hit.Of.With.Name, out SoldierBlowSpec? soldierBlow)
+            ? soldierBlow.Costs
+            : 20f;
         GuardedBlow blow = guard.Meets(now, Guard.Off(met.Feet, Facing.Forward(met.Yaw), by.Feet), costs: costs);
         bool parried = blow.Stops > 0f && blow.Fresh && blow.Up <= 0.25f;
         if (parried && Roster.TryGet(hit.Of.By, out Actor? striker) && striker.TryGet(out Doing? strikerDoing))
@@ -1232,13 +1239,15 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     public Attack? AttackOf(ActorId who, Actor actor, string deed, out string? refusal)
     {
         refusal = null;
-        if (Weapons.TryGet(deed, out WeaponSpec spec))
+        if (who == Player && Weapons.TryGet(deed, out WeaponSpec spec))
         {
-            if (who == Player && !Armory.CanBegin(deed, out refusal)) return null;
+            if (!Armory.CanBegin(deed, out refusal)) return null;
             return spec.ToAttack();
         }
-        if (SoldierBlows.TryGet(deed, out SoldierBlowSpec? soldierBlow))
+        if (who != Player && SoldierBlows.TryGet(deed, out SoldierBlowSpec? soldierBlow))
             return soldierBlow.ToAttack();
+        if (Weapons.TryGet(deed, out WeaponSpec fallback))
+            return fallback.ToAttack();
         return null;
     }
 
@@ -1259,9 +1268,11 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             return null;
         }
         why = null;
-        double dmg = Weapons.TryGet(attack.Name, out WeaponSpec spec)
+        double dmg = who == Player && Weapons.TryGet(attack.Name, out WeaponSpec spec)
             ? spec.Damage
-            : SoldierBlows.TryGet(attack.Name, out SoldierBlowSpec? sb) ? sb.Damage : 1.0;
+            : SoldierBlows.TryGet(attack.Name, out SoldierBlowSpec? sb)
+                ? sb.Damage
+                : Weapons.TryGet(attack.Name, out WeaponSpec fallback) ? fallback.Damage : 1.0;
         return new Blow(dmg, attack.Name, who);
     }
 

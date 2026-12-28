@@ -149,6 +149,7 @@ internal sealed class ChaosRangeDebugModule(
     Action<string>? notify = null) : IDebugCommandModule
 {
     private string selectedWeapon = WeaponIds.Carbine;
+    private string selectedSoldierBlow = SoldierBlowIds.SabreFromRight;
 
     internal DeveloperPage BuildRangePage() => new("range", "Range", page =>
     {
@@ -208,7 +209,15 @@ internal sealed class ChaosRangeDebugModule(
         page.Says(string.Create(CultureInfo.InvariantCulture,
             $"You: {world.PlayerHealth:0.#} hp · breath {world.PlayerBreath:0} · guard {world.PlayerGuardHeight:0.00} · {yourDoing?.Is} | Soldier: {world.HealthOf(range.CloseSoldier):0.#} hp · breath {world.BreathOf(range.CloseSoldier):0} · {hisDoing?.Is}{(hisDoing?.IsOpen == true ? " (OPEN)" : "")}"));
 
-        SoldierBlowSpec blow = world.SoldierBlows.Get(SoldierBlowIds.SabreFromRight);
+        SoldierBlowSpec blow = world.SoldierBlows.TryGet(selectedSoldierBlow, out SoldierBlowSpec? selBlow)
+            ? selBlow
+            : world.SoldierBlows.Get(SoldierBlowIds.SabreFromRight);
+        page.Choice("Duel blow mode", range.DuelOnlyBlowId ?? "all",
+            new[] { ("all", "range.duel.blow all") }.Concat(world.SoldierBlows.All.Select(b => (b.Id, PageLines.Command("range.duel.blow", b.Id)))));
+        page.Choice("Tuning soldier blow", blow.Id,
+            world.SoldierBlows.All.Select(b => (b.Id, PageLines.Command("range.blow.inspect", b.Id))));
+        page.Says(string.Create(CultureInfo.InvariantCulture,
+            $"{blow.Label} ({blow.From}{(blow.Heavy ? ", heavy" : "")}) · hit {blow.HitTime:0.##} s · guard cost {blow.Costs:0.#}"));
         page.Slider("Soldier back", $"range.blow.set {blow.Id} back {PageLines.Value}", blow.Back, 0.1, 1.0, 0.02, "s");
         page.Slider("Soldier holds", $"range.blow.set {blow.Id} holds {PageLines.Value}", blow.Holds, 0.0, 1.0, 0.02, "s");
         page.Slider("Soldier strike", $"range.blow.set {blow.Id} strike {PageLines.Value}", blow.Strike, 0.05, 0.4, 0.01, "s");
@@ -278,6 +287,33 @@ internal sealed class ChaosRangeDebugModule(
     {
         getWorld().Range.DuelSoldierGuards = guards;
         return DebugCommandResult.Success($"DuelSoldierGuards={(guards ? "ON" : "OFF")}");
+    }
+
+    [DebugCommand("range.duel.blow", Description = "Locks the duelling soldier to one blow id, or 'all' for full variety.")]
+    public DebugCommandResult SetDuelBlow(string blowId)
+    {
+        ChaosWorld world = getWorld();
+        if (blowId.Trim().Equals("all", StringComparison.OrdinalIgnoreCase))
+        {
+            world.Range.DuelOnlyBlowId = null;
+            return DebugCommandResult.Success("Duel blow mode: all");
+        }
+        if (!world.SoldierBlows.TryGet(blowId.Trim(), out SoldierBlowSpec? spec))
+            return DebugCommandResult.Failure(DebugCommandStatus.InvalidArguments, $"Unknown soldier blow '{blowId}'.");
+        world.Range.DuelOnlyBlowId = spec.Id;
+        selectedSoldierBlow = spec.Id;
+        return DebugCommandResult.Success($"Duel blow mode: {spec.Id}");
+    }
+
+    [DebugCommand("range.blow.inspect", Description = "Selects a soldier blow on the Range developer page and prints its numbers.")]
+    public DebugCommandResult InspectSoldierBlow(string blowId)
+    {
+        ChaosWorld world = getWorld();
+        if (!world.SoldierBlows.TryGet(blowId.Trim(), out SoldierBlowSpec? spec))
+            return DebugCommandResult.Failure(DebugCommandStatus.InvalidArguments, $"Unknown soldier blow '{blowId}'.");
+        selectedSoldierBlow = spec.Id;
+        return DebugCommandResult.Success(string.Create(CultureInfo.InvariantCulture,
+            $"{spec.Id}: dmg={spec.Damage:0.##}, heavy={spec.Heavy}, hit={spec.HitTime:0.##}s, rec={spec.Recovery:0.##}s, costs={spec.Costs:0.#}, climax={spec.Climax:0.##}m"));
     }
 
     [DebugCommand("range.blow.set", Description = "Changes one soldier blow number live: range.blow.set <id> <field> <value>.")]

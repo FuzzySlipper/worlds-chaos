@@ -73,6 +73,8 @@ internal sealed class ChaosRange : IDisposable
     private long wallsOriginZ = long.MinValue;
     private bool duelActive;
     private bool duelSoldierGuards;
+    private string? duelOnlyBlowId;
+    private string lastDuelBlowId = SoldierBlowIds.SabreFromRight;
     private float duelWaitSeconds;
     private float duelGuardHoldSeconds;
     private DoingIs lastDuelState = DoingIs.Free;
@@ -130,6 +132,12 @@ internal sealed class ChaosRange : IDisposable
         get => duelSoldierGuards;
         set => duelSoldierGuards = value;
     }
+    internal string? DuelOnlyBlowId
+    {
+        get => duelOnlyBlowId;
+        set => duelOnlyBlowId = string.IsNullOrWhiteSpace(value) || value.Equals("all", StringComparison.OrdinalIgnoreCase) ? null : value.Trim();
+    }
+    internal string LastDuelBlowId => lastDuelBlowId;
     internal IReadOnlyList<DuelWrongNote> WrongNotes => wrongNotes;
 
     internal bool IsNearRange(double wx, double wz) =>
@@ -222,6 +230,7 @@ internal sealed class ChaosRange : IDisposable
         duelWaitSeconds = 0.6f;
         duelGuardHoldSeconds = 0f;
         lastDuelState = DoingIs.Free;
+        lastDuelBlowId = duelOnlyBlowId ?? SoldierBlowIds.SabreFromRight;
         duelRngState = 1;
 
         // Place CloseSoldier 3.2 m due east of the firing point facing west (-X) straight toward the player's GoTo("range") view.
@@ -250,10 +259,12 @@ internal sealed class ChaosRange : IDisposable
         if (ledger.FateOf(CloseSoldier) != Fate.Alive || ledger.FateOf(world.Player) != Fate.Alive) return;
         if (world.TryDoingOf(CloseSoldier) is not Doing doing) return;
 
-        SoldierBlowSpec blow = world.SoldierBlows.Get(SoldierBlowIds.SabreFromRight);
+        SoldierBlowSpec refBlow = world.SoldierBlows.TryGet(lastDuelBlowId, out SoldierBlowSpec? prevSpec)
+            ? prevSpec
+            : world.SoldierBlows.Get(SoldierBlowIds.SabreFromRight);
         DoingIs state = doing.Is;
         if (state == DoingIs.Free && lastDuelState is DoingIs.Recovery or DoingIs.Flinch or DoingIs.Stagger or DoingIs.Strike or DoingIs.Warning or DoingIs.Committed)
-            duelWaitSeconds = MathF.Max(0f, blow.Waits + blow.WaitsLonger * NextDuelUnit());
+            duelWaitSeconds = MathF.Max(0f, refBlow.Waits + refBlow.WaitsLonger * NextDuelUnit());
         lastDuelState = state;
 
         // While a lunge owns his feet (from warning until hit point), never walk or turn him beside Strikes.
@@ -267,7 +278,7 @@ internal sealed class ChaosRange : IDisposable
         if (dist < 1e-4f) return;
 
         float wantYaw = RustyWorlds.Walking.Facing.Yaw(toYou);
-        (float nextYaw, float yawOff) = doing.Lunging.Between(he.Yaw, wantYaw, blow.Turns, seconds);
+        (float nextYaw, float yawOff) = doing.Lunging.Between(he.Yaw, wantYaw, refBlow.Turns, seconds);
 
         // Optional reactive guard when DuelSoldierGuards is toggled on and the player is winding up a swing.
         if (doing.Guard is Guard soldierGuard)
@@ -295,12 +306,12 @@ internal sealed class ChaosRange : IDisposable
 
             const float walkSpeed = 2.2f;
             const float nearDeadzone = 0.15f;
-            float wants = dist - blow.Threatens;
+            float wants = dist - refBlow.Threatens;
             if (dist <= 18.0f && MathF.Abs(wants) > nearDeadzone)
             {
                 float step = Math.Clamp(wants, -walkSpeed * seconds, walkSpeed * seconds);
                 if (step < 0f && duelWaitSeconds <= 0.25f) step = 0f;
-                if (MathF.Abs(step) > 1e-4f)
+                if (Math.Abs(step) > 1e-4f)
                 {
                     Vector3 delta = (toYou / dist) * step;
                     nextFeet = world.MoveActorStoppingAtWalls(CloseSoldier, he.Feet, delta);
@@ -310,16 +321,32 @@ internal sealed class ChaosRange : IDisposable
 
             // Ask Strikes for our turn once the shared pause has passed, he faces you, and he is within threaten reach.
             bool guarding = doing.Guard?.Held == true;
-            if (!guarding && duelWaitSeconds <= 0f && dist <= blow.Threatens + 0.45f && MathF.Abs(yawOff) <= 0.6f)
+            if (!guarding && duelWaitSeconds <= 0f && dist <= refBlow.Threatens + 0.45f && MathF.Abs(yawOff) <= 0.6f)
             {
+                SoldierBlowSpec chosen = PickDuelBlow(world.SoldierBlows);
                 Vector3 aim = Vector3.Normalize(toYou);
-                world.Strikes.Begin(CloseSoldier, blow.Id, aim, at: world.Player);
+                if (world.Strikes.Begin(CloseSoldier, chosen.Id, aim, at: world.Player))
+                    lastDuelBlowId = chosen.Id;
             }
         }
         else if (state == DoingIs.Guard)
         {
             roster.Walk(CloseSoldier, nextFeet, nextYaw);
         }
+    }
+
+    private SoldierBlowSpec PickDuelBlow(ChaosSoldierBlowTable table)
+    {
+        if (duelOnlyBlowId is string only && table.TryGet(only, out SoldierBlowSpec? forced))
+            return forced;
+        IReadOnlyList<SoldierBlowSpec> all = table.All;
+        if (all.Count == 1) return all[0];
+
+        int pick = Math.Min(all.Count - 1, (int)(NextDuelUnit() * all.Count));
+        // Avoid repeating the same blow back-to-back when multiple blows exist so variety reads clearly.
+        if (all[pick].Id == lastDuelBlowId)
+            pick = (pick + 1 + (int)(NextDuelUnit() * (all.Count - 1))) % all.Count;
+        return all[pick];
     }
 
     private float NextDuelUnit()
@@ -404,9 +431,17 @@ internal sealed class ChaosRange : IDisposable
         drawBoxes.Draw(id++, new Box(s.Feet + new Vector3(0, 1.75f, 0) + torsoBack * 1.5f, new Vector3(0.36f, 0.10f, 0.36f), HatDark), bodyTurn);
         drawBoxes.Draw(id++, new Box(s.Feet + new Vector3(0, 1.58f, 0) + torsoBack * 1.4f + forward * 0.15f, new Vector3(0.16f, 0.08f, 0.04f), HatDark), bodyTurn);
 
-        // Plain figure-agnostic stand-in arm (2 boxes) + sabre aligned to the blow's BlowPath (replaced by Motion Builder clips later).
+        // Plain figure-agnostic stand-in arm (2 boxes) + sabre aligned to the active blow's BlowPath (replaced by Motion Builder clips later).
         if (duelActive && who == CloseSoldier && doing is not null && world is not null)
-            DrawStandInSabre(drawBoxes, ref id, s, doing, world.SoldierBlows.Get(SoldierBlowIds.SabreFromRight), coat);
+        {
+            string blowId = doing.Attack?.Name is string activeName && world.SoldierBlows.TryGet(activeName, out _)
+                ? activeName
+                : lastDuelBlowId;
+            SoldierBlowSpec activeBlow = world.SoldierBlows.TryGet(blowId, out SoldierBlowSpec? spec)
+                ? spec
+                : world.SoldierBlows.Get(SoldierBlowIds.SabreFromRight);
+            DrawStandInSabre(drawBoxes, ref id, s, doing, activeBlow, coat);
+        }
     }
 
     private static void DrawStandInSabre(BoxWorld drawBoxes, ref ulong id, in Standing s, Doing doing, SoldierBlowSpec blow, Color sleeve)
@@ -429,7 +464,8 @@ internal sealed class ChaosRange : IDisposable
         Striker stance = new(s.Feet, s.Yaw);
         Vector3 shoulder = stance.At(RightShoulderLocal);
         Vector3 hand = stance.At(arm.Hand);
-        Vector3 elbowLocal = Vector3.Lerp(RightShoulderLocal, arm.Hand, 0.5f) + new Vector3(0.08f, -0.10f, -0.05f);
+        float elbowY = arm.Hand.Y > 1.60f ? 0.06f : -0.10f;
+        Vector3 elbowLocal = Vector3.Lerp(RightShoulderLocal, arm.Hand, 0.5f) + new Vector3(0.08f, elbowY, -0.05f);
         Vector3 elbow = stance.At(elbowLocal);
 
         // Two boxes joining shoulder -> elbow -> hand so the sabre never floats disconnected from the body.

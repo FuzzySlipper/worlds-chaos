@@ -71,7 +71,7 @@
     "Strike": 0.11,
     "Hit": 0.88,
     "Recovery": 0.55,
-    "Way": [0.0, 0.0, -1.0],
+    "Way": [0.0, 0.0, 1.0],
     "Motion": null,
     "Notes": "Direct point thrust; hit point at 0.88 s."
   },
