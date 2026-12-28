@@ -1,6 +1,7 @@
 using System.Numerics;
 using Chaos.Buildings;
 using Chaos.Voxels;
+using Rusty.Engine.Input;
 using RustyWorlds.Towns.Blocks;
 
 namespace Chaos.Tests;
@@ -35,7 +36,7 @@ public sealed class FerryLayoutTests
                 Assert.Equal(4, s.Width);
                 Assert.Equal(pitch, s.Rise);
             });
-            Assert.InRange(town.Houses.Count, 19, 20);
+            Assert.Equal(20, town.Houses.Count);
             Assert.Single(town.Houses, h => h.House.Name == "home/customs");
             var harbour = town.Houses.Where(h => h.Plot.Cell.Row == 0).OrderBy(h => h.Foot.X).ToArray();
             Assert.Equal(["home/yali", "home/customs", "home/packet", "home/baths"], harbour.Select(h => h.House.Name));
@@ -47,6 +48,64 @@ public sealed class FerryLayoutTests
             patterns.Add(string.Join("/", town.Houses.Select(h => h.House.Name)));
         }
         Assert.True(patterns.Count > 1);
+    }
+
+    [Fact]
+    public void Valley_walk_descends_both_flights_and_returns_from_the_pier()
+    {
+        using var host = CountryWeaponInput.CreateHost();
+        host.Call(engine =>
+        {
+            using var game = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
+            game.Start();
+            var country = game.Country;
+            var town = country.ValleyTown;
+            game.GoTo("porte");
+            town.FillNow(country.OriginX, country.OriginZ);
+            var plan = town.Blueprint!;
+            Assert.Equal(9, plan.BlockCount);
+            Assert.Equal(20, plan.BuildingCount);
+            Assert.Equal(2, plan.Town!.Steps.Count);
+            Assert.Contains(plan.Meshes, m => m.Key == "gate");
+            Assert.Contains(plan.Instances, i => i.MeshKey.StartsWith("pier/"));
+            Assert.Single(plan.Meshes, m => m.Key == "home/mercer");
+            Assert.True(plan.Instances.Count(i => i.MeshKey == "home/mercer") >= 2);
+            Assert.NotEmpty(plan.StreetTrees);
+            Assert.Contains(plan.Motions, m =>
+            {
+                m.Motion.Pose(0);
+                return m.Motion.Funnel.HasValue;
+            });
+
+            // Local coordinates are relative to the artwork, independent
+            // of the last 64 m rebase. Go around the fountain on its east.
+            Vector3 At() => game.Player.Feet + new Vector3(country.OriginX, 0, country.OriginZ) - plan.Origin;
+            void Walk(float x, float z, float elevation)
+            {
+                for (int i = 0; i < 800; i++)
+                {
+                    var p = At();
+                    Vector2 to = new(x - p.X, p.Z - z);
+                    if (to.Length() < .14f) break;
+                    game.Step(new FpsInputFrame { Movement = Vector2.Normalize(to) }, 1f / 60);
+                    if (i % 40 == 0) country.Step(game.Player.Feet);
+                }
+                var end = At();
+                Assert.True(Vector3.Distance(end, new(x, elevation, z)) < .26f,
+                    $"Wanted ({x}, {elevation}, {z}), reached {end}");
+                Assert.True(game.Player.Grounded);
+            }
+            Walk(42, 68, 3);
+            Walk(42, 47, 1.5f);
+            Walk(46, 47, 1.5f);
+            Walk(46, 37, 1.5f);
+            Walk(42, 37, 1.5f);
+            Walk(42, 18, 0);
+            Walk(42, 3, 0);
+            Walk(42, -10, PorteLanding.Ice * ChaosCottage.VoxelSize);
+            Walk(42, 5, 0);
+            Walk(42, 32, 1.5f);
+        });
     }
 
     [Fact]

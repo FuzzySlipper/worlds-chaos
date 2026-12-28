@@ -137,13 +137,7 @@ internal sealed class StyleInventory
     public static StyleInventory Collect(ChaosBuildingLibrary library, CottageRules cottages, ChaosBuilding? replacement = null)
     {
         StyleInventory inventory = new();
-        foreach (var existing in library.Buildings.Values)
-        {
-            var model = existing.Id == replacement?.Id ? replacement : existing;
-            inventory.AddModel(model, model.Id);
-            foreach (var v in model.Meta.Parametric?.Variants ?? [])
-                inventory.AddModel(ChaosBuildingVariants.BuildVariant(model, v.Id, v), model.Id, v);
-        }
+        inventory.AddLibrary(library, replacement);
         inventory.AddHouseholds(cottages);
         foreach (string key in cottages.Homes.Keys)
         {
@@ -151,6 +145,17 @@ internal sealed class StyleInventory
             inventory.AddHome(plan, ChaosCottage.Prove(plan).Model);
         }
         return inventory;
+    }
+
+    internal void AddLibrary(ChaosBuildingLibrary library, ChaosBuilding? replacement = null)
+    {
+        foreach (var existing in library.Buildings.Values)
+        {
+            var model = existing.Id == replacement?.Id ? replacement : existing;
+            AddModel(model, model.Id);
+            foreach (var v in model.Meta.Parametric?.Variants ?? [])
+                AddModel(ChaosBuildingVariants.BuildVariant(model, v.Id, v), model.Id, v);
+        }
     }
 
     public void AddModel(ChaosBuilding building, string id, ChaosBuildingVariantSpec? variant = null)

@@ -58,6 +58,8 @@ internal sealed partial class ChaosCottage
             for (int i = 1; i < 5; i++)
                 Casement(rear, left + i * (right - left) / 5, 51, yali ? 82 : 62, 7, i % 2 == 1, true);
         }
+        else
+            InlandCounter(rear, p.DeskX - 1, p.East, packet);
         var door = BuildPorchAndDoorway(c, -2, front);
         for (int i = 0; i < door.Length; i++)
         {
@@ -92,6 +94,48 @@ internal sealed partial class ChaosCottage
         c.Box(-11, 3, -48, 8, 36, -37, 0);
         BuildRoom(c);
         return door;
+    }
+
+    // The public entrance faces the water. From the market there is a
+    // barred declarations window at customs and a timetable at the packet
+    // office. Keep the two real windows of the furnished hall clear.
+    private static void InlandCounter(QuayFace rear, int centre, int east, bool packet)
+    {
+        foreach (int x in (int[])[-43, -9, 5 + east, 41 + east])
+        {
+            rear.Box(x - 2, 0, 0, x + 3, 41, 3, packet ? Pile : Salt);
+            rear.Box(x - 3, 0, 0, x + 4, 10, 5, WharfStone);
+            rear.Box(x - 3, 9, 0, x + 4, 12, 5, Lace);
+            rear.Box(x - 3, 36, 0, x + 4, 40, 4, Lace);
+            rear.Box(x - 1, 12, 3, x + 2, 36, 4, packet ? Jetty : Lace);
+        }
+        int half = packet ? 9 : 7;
+        rear.Box(centre - half, 14, 0, centre + half + 1, 31, 4, Pile);
+        rear.Box(centre - half + 1, 15, 3, centre + half, 30, 5, packet ? BottleTin : SeaGlass);
+        rear.Box(centre - half - 2, 12, 0, centre + half + 3, 15, 8, Salt);
+        rear.Box(centre - half - 2, 31, 0, centre + half + 3, 33, 7, packet ? Jetty : Lace);
+        if (packet)
+        {
+            for (int y = 17; y < 30; y += 3)
+            {
+                rear.Box(centre - 7, y, 5, centre + 2, y + 1, 6, Lace);
+                rear.Box(centre + 4, y, 5, centre + 7, y + 1, 6, Locket);
+            }
+        }
+        else
+        {
+            for (int x = centre - 4; x <= centre + 4; x += 4) rear.Box(x, 17, 5, x + 1, 31, 6, Bilge);
+            rear.Box(centre - 6, 23, 5, centre + 7, 24, 6, Bilge);
+        }
+        // High lights and returning piers tie the upper band to the portico.
+        foreach (int x in (int[])[-47, -24, centre, 19 + east, 45 + east])
+        {
+            int top = packet ? 50 : 58;
+            rear.Box(x - 7, 45, 0, x + 8, top, 3, Pile);
+            rear.Box(x - 6, 46, 2, x + 7, top - 1, 4, SeaGlass);
+            for (int u = -3; u <= 3; u += 3) rear.Box(x + u, 46, 3, x + u + 1, top, 5, Jetty);
+            rear.Box(x - 8, top - 1, 0, x + 9, top + 1, 4, Lace);
+        }
     }
 
     private static void Casement(QuayFace face, int x, int low, int high, int half, bool lit, bool carved, bool open = false)
