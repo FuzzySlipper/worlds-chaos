@@ -517,6 +517,13 @@ chaos.gun true
 
 ## Cross to the Winter Porte
 
+For the [town in the valley](town-blocks.md#high-steps-to-the-ferry), use
+**~ → World → Winter Porte** or `chaos.goto porte`. The same four
+harbour designs line the quay here, with an opening for the street to
+the market. `chaos.goto porte-road` joins the road from Northbank.
+
+### Seasonal harbour study
+
 Open **~ → Studies → The Winter Porte** and choose **Ferry season** or
 **Ice road**. The console equivalents are `chaos.porte summer` and
 `chaos.porte winter`. Hold **W** from the end of the landing or follow
@@ -527,9 +534,9 @@ restores the usual clearing.
 
 [![A paddle steamer below the customs lantern](art/winter-porte/gold.webp)](art/winter-porte/gold.webp)
 
-The [landing](../src/Chaos/Voxels/PorteLanding.cs) looks for a
-north-facing coast with open water seaward and ground rising inland.
-On valley seed 7 the customs house is at X 1468, Z −2724 with the quay
+The [landing](../src/Chaos/Voxels/PorteLanding.cs) uses the valley’s
+harbour site. In this study the customs house stands on the pier axis.
+On valley seed 7 it is at X 1468, Z −2724 with the quay
 2.25 m above sea level. The front and rear rows, jib, lamps and boarding
 platform are a [district study](../src/Chaos/Voxels/PorteQuay.cs).
 Only the customs door opens in this view. Use `chaos.home yali`,
@@ -556,8 +563,8 @@ parts, room fittings on finer grids and the seasonal scenery.
 | Between cottage and gallery | Household | Width × depth × height in cells | Solid cells |
 | --- | --- | ---: | ---: |
 | [`chaos.row baths`](art/winter-porte/baths-mixed.webp) | Bath keeper | 125 × 127 × 124 | 384,670 |
-| [`chaos.row packet`](art/winter-porte/packet-mixed.webp) | Purser | 145 × 134 × 126 | 443,061 |
-| [`chaos.row customs`](art/winter-porte/customs-mixed.webp) | Customs inspector | 137 × 135 × 250 | 536,209 |
+| [`chaos.row packet`](art/winter-porte/packet-mixed.webp) | Purser | 145 × 134 × 126 | 448,988 |
+| [`chaos.row customs`](art/winter-porte/customs-mixed.webp) | Customs inspector | 137 × 135 × 250 | 543,527 |
 | [`chaos.row yali`](art/winter-porte/yali-mixed.webp) | Importer | 137 × 133 × 126 | 480,894 |
 | `chaos.row mercer` | Mercer | 112 × 104 × 143 | 351,355 |
 | `chaos.row chandler` | Chandler | 112 × 104 × 126 | 328,018 |

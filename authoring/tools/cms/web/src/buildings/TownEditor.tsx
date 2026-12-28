@@ -591,6 +591,7 @@ export function TownEditor({
                       value={area}
                       onChange={(e) => {
                         setArea(e.currentTarget.value);
+                        if (e.currentTarget.value === 'ferry') setTiers(true);
                         clearPlan();
                       }}
                     >
@@ -646,7 +647,13 @@ export function TownEditor({
                   </div>
                   {plan && (
                     <>
-                      <small>{dirty ? 'Save the draft before visiting in game.' : 'Visit this layout in game'}</small>
+                      {area === 'ferry' && (
+                        <>
+                          <small>Valley · world seed, local slope, road and ferry</small>
+                          <code class="tb-command">chaos.goto porte</code>
+                        </>
+                      )}
+                      <small>{dirty ? 'Save the draft before visiting in game.' : 'Isolated block study'}</small>
                       <code class="tb-command">{command}</code>
                       <h4>Selected blocks</h4>
                       {plan.cells.map((c) => (

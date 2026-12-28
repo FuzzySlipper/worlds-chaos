@@ -13,6 +13,71 @@ to see the allowed houses and the full dimensions including the eaves.
 
 [![A plot with three permitted Winter Porte houses](art/town-blocks/pool.webp)](art/town-blocks/pool.webp)
 
+## High Steps to the ferry
+
+[![The valley harbour from the water](art/ferry-steps/skyline.webp)](art/ferry-steps/skyline.webp)
+
+On world seed 7 the road from Northbank reaches Winter Porte on the
+south side. In **~ → World → Travel** choose **Winter Porte** to arrive at
+the arch. Use **Winter Porte road** to join the approach about 240 m
+out, or **Winter Porte quay** to look back up the steps. The console
+commands are `chaos.goto porte`, `chaos.goto porte-road` and
+`chaos.goto porte-quay`. To check the state of the scenery after a
+long jump use `chaos.porte.status`.
+
+| From the valley | From the sea |
+| --- | --- |
+| [![Road into the south arch](art/ferry-steps/gatefront.webp)](art/ferry-steps/gatefront.webp) | [![Ferry at the packet shed](art/ferry-steps/ferry.webp)](art/ferry-steps/ferry.webp) |
+| [![Lantern Row](art/ferry-steps/alley.webp)](art/ferry-steps/alley.webp) | [![Looking in from the jetty](art/ferry-steps/jetty.webp)](art/ferry-steps/jetty.webp) |
+| [![The first descent to the Silk Market](art/ferry-steps/downlook.webp)](art/ferry-steps/downlook.webp) | [![The steps behind the two offices](art/ferry-steps/deck.webp)](art/ferry-steps/deck.webp) |
+| [![The second flight and ferry landing](art/ferry-steps/sight.webp)](art/ferry-steps/sight.webp) | [![The tower, packet office and ship](art/ferry-steps/harbour.webp)](art/ferry-steps/harbour.webp) |
+
+Walk through the arch and along the shops. After the first flight, go
+around the fountain and return to the middle of the street. Look for
+the two lamps at the second flight. The street passes between the
+yellow customs house and the red packet office to the pier. The road
+through the gate is level. The steps beyond it are for people on foot.
+
+### How to edit it
+
+Choose **Seeded town → The Winter Porte → Market · Ferry steps** in
+Studio. Seed 7 and **Rise 1.5 m per row** match the valley layout on
+that seed. Click a numbered cell to edit the source drawing. The command
+`chaos.market 7 winter_porte ferry true` is the isolated block study.
+To see the actual wall, ship, road and terrain use the World commands
+above. The valley uses the world seed and the local rise. Reload the
+game after saving new drawings.
+
+The nine cells use the `ferry` entry under `town.quarters` in
+[style-sets.json](../content/buildings/rules/style-sets.json).
+Here the `choices` table lists which drawings may fill each letter.
+**Named layouts only** keeps the new waterfront pieces out of ordinary
+towns. The seed chooses matching turns, sides for the two courts and
+the gardens, and a house for each open plot.
+
+| Row from the water | West | Middle | East | Seed 7 floor |
+| --- | --- | --- | --- | ---: |
+| W Q E | Bale wharf | Packet steps | Bath wharf | 4.25 m |
+| c M c | Porters’ court | Silk Market | Sailmakers’ court | 5.75 m |
+| g + g | Walled orchard | Lantern Row | Gate garden | 7.25 m |
+
+The first row carries four buildings, the next two eight apiece.
+Keep the centre line clear at X 42 m from the west edge. On seed 7 the
+gate is at X 1468, Z −2650, and the pier axis reaches the water at the
+north edge. The sea is at Y 2 m. The wall ends on the two flanks above
+the quay. Compare the [gate and orchard](art/ferry-steps/abovegate.webp)
+with the [market axis](art/ferry-steps/fromtown.webp) and the
+[lower terrace](art/ferry-steps/backharbour.webp).
+
+The [site and road](../src/Chaos/Land/ChaosPorteSite.cs) supply the
+terrace heights to the same [Worlds plan](../src/Chaos/Buildings/TownSketch.cs)
+as Studio. [PorteTownArt](../src/Chaos/Voxels/PorteTownArt.cs) adds the
+gate, wall, piers, signals and boat. The [valley loader](../src/Chaos/Voxels/ChaosValleyTown.cs)
+prepares the mesh sources off the main thread. The houses share their
+models and have closed doors and simple collision bounds. This pass covers
+the walk. Opening interiors, persistent building damage and residents
+are later stages. The boat is moving scenery.
+
 ## The Silk Market
 
 [![The compact centre seen over the roofs towards the sea](art/silk-market/wharf-edge.webp)](art/silk-market/wharf-edge.webp)
@@ -175,6 +240,7 @@ check=authoring/tools/buildings/BuildingCheck/bin/Release/net10.0/BuildingCheck.
 dotnet "$check" styles content/buildings --strict
 dotnet "$check" town content/buildings --set winter_porte --seed 19 --rows 3 --strict
 dotnet "$check" town content/buildings --set winter_porte --seed 30 --quarter steps --tiers --strict
+dotnet "$check" town content/buildings --set winter_porte --seed 7 --quarter ferry --tiers --strict
 dotnet "$check" town content/buildings --rules /tmp/my-style-sets.json --set winter_porte --seed 7 --rows 2 --tiers --pin market_square --turn 5 --strict
 ```
 
@@ -198,4 +264,4 @@ and Dagger's `src/WorldRpg.Rulesets.Daggerfall/Content/DaggerfallLocationAssembl
 at 1b4bd78f5. Wandering separates ground, places for buildings, pieces
 and markers. Dagger places a whole authored block at a grid position.
 Chaos keeps these layers and leaves rotations, neighbours and seed
-selection to Worlds. All ten layouts here were drawn for Chaos.
+selection to Worlds. All the drawings here were made for Chaos.

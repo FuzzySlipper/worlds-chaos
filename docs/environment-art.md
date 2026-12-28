@@ -544,6 +544,24 @@ take over the work of framing the street. Compare the
 [three plans](town-blocks.md#the-silk-market) from above before
 adding more decoration.
 
+### From the arch to the ferry
+
+[![Winter Porte from the valley side](art/ferry-steps/abovegate.webp)](art/ferry-steps/abovegate.webp)
+
+Keep a view through the arch to the fountain. The customs tower stands
+just west of that line, so on the second descent you see the sea between
+the buildings. From the ferry the tower and its brass seal lead back to
+the arch. The upper shops sit shoulder to shoulder. Let the town thin out
+to an [orchard by the wall](art/ferry-steps/orchard.webp) and cargo yards
+beside the water. Check that you can still pick out the tower and the
+warm coffee house windows [in rain](art/ferry-steps/rainlane.webp).
+
+The inland faces of the customs house and packet office now carry a
+barred counter and a timetable. The two seasonal views keep the old
+harbour composition. The [valley walk](town-blocks.md#high-steps-to-the-ferry)
+uses the same piers, crane, lamps and paddle boat, with the actual streets
+in place of the twelve scenic wings behind the harbour.
+
 ## From the gate to the doorstep
 
 | Earlier cottage | Material study |

@@ -196,6 +196,21 @@ class ChaosBuildingsApiTests(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertEqual(result["problems"][0]["where"], "town.quarters.steps")
 
+    def test_ferry_preview_preserves_the_harbour_and_rejects_a_missing_drawing(self) -> None:
+        rules = self.get_json("/api/styles")["rules"]
+        body = dict(rules=rules, set="winter_porte", seed=7, quarter="ferry", tiers=True)
+        status, result = self.post_json("/api/styles/town", body)
+        self.assertEqual(status, 200)
+        self.assertTrue(result["ok"], result["problems"])
+        plan = result["preview"]
+        self.assertEqual([c["id"] for c in plan["cells"][:3]], ["bale_wharf", "packet_steps", "bath_wharf"])
+        self.assertEqual(len(plan["houses"]), 20)
+        self.assertEqual([s["rise"] for s in plan["steps"]], [1.5, 1.5])
+        del rules["town"]["blocks"]["packet_steps"]
+        _, result = self.post_json("/api/styles/check", body)
+        self.assertFalse(result["ok"])
+        self.assertIn("town.quarters.ferry.Q", [p["where"] for p in result["problems"]])
+
     def test_town_current_draft_preview_mirroring_and_save(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             store = Handler.store
