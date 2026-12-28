@@ -516,6 +516,34 @@ The design question for later is what happens when the channel stops
 being a barrier. Which towns keep collecting tolls when a winter road
 can make landfall a mile from the customs house?
 
+### The market streets
+
+[![A line of shops leading towards the fountain](art/silk-market/steps-lane.webp)](art/silk-market/steps-lane.webp)
+
+Let the street close in before the square opens out. On the
+[north approach](art/silk-market/steps-stairs.webp), light catches
+the stone edges of the steps. The [next flight](art/silk-market/steps-second.webp)
+frames the little roof over the water. From the west in the Elbow,
+the [customs lantern](art/silk-market/elbow-corner.webp) shows above it.
+Give the player a landmark that survives the turn.
+
+The [three shop designs](../src/Chaos/Voxels/PorteShops.cs) share a
+7 × 6.5 m footprint. Run the seams and rainwater to the street and
+yard. Keep the side walls blind and flush right up to the coping.
+Put the life of the upper rooms out front. Look for the mercer’s
+carpet over the balcony, the chandlery’s dormer and the coffee
+house’s timber screen [across the well](art/silk-market/across.webp).
+Keep the baths, packet station, merchant’s bay and customs tower
+freestanding. They have hip roofs, side windows or projecting work.
+
+Give the middle room for trade. Leave a clear walk round the
+[covered fountain](art/silk-market/steps-rain.webp) and keep the
+[cloth stalls](art/silk-market/elbow-road.webp) just off the road.
+At the [outer green](art/silk-market/elbow-green.webp), the trees
+take over the work of framing the street. Compare the
+[three plans](town-blocks.md#the-silk-market) from above before
+adding more decoration.
+
 ## From the gate to the doorstep
 
 | Earlier cottage | Material study |

@@ -52,8 +52,9 @@ Named rooms from authored buildings appear as cutaways of their own storey.
 [Town blocks](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=blocks)
 opens the [28 m block editor](town-blocks.md). Draw both sides of a street,
 reserve a yard, choose where the doors go and give each plot a fixed house
-or a selection. **Seeded town** puts six or nine of the drawings together
-using the same plan the game uses for the walk.
+or a selection. In **Seeded town**, compare an ordinary rectangle with
+the [three Silk Market outlines](town-blocks.md#the-silk-market). The
+editor and the game use the same plan.
 
 [![Winter Porte block with plots on both sides](art/town-blocks/editor.webp)](town-blocks.md)
 
@@ -544,8 +545,9 @@ this site only. It leaves the calendar, regional weather and normal
 settlements alone.
 
 The [Style sets](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=styles)
-collection **The Winter Porte** includes the four houses, their trades
-and the [Imperial quay](art/winter-porte/row.webp) frontage.
+collection **The Winter Porte** includes the four harbour houses, three
+adjoining shop designs, all seven trades and the
+[Imperial quay](art/winter-porte/row.webp) frontage.
 `chaos.row winter_quay` places the four on level ground. The 36 m
 frontage and the waterfront share the building rules but have different
 spacing. The fixed model figures below exclude the door leaf, animated
@@ -557,6 +559,9 @@ parts, room fittings on finer grids and the seasonal scenery.
 | [`chaos.row packet`](art/winter-porte/packet-mixed.webp) | Purser | 145 × 134 × 126 | 443,061 |
 | [`chaos.row customs`](art/winter-porte/customs-mixed.webp) | Customs inspector | 137 × 135 × 250 | 536,209 |
 | [`chaos.row yali`](art/winter-porte/yali-mixed.webp) | Importer | 137 × 133 × 126 | 480,894 |
+| `chaos.row mercer` | Mercer | 112 × 104 × 143 | 351,355 |
+| `chaos.row chandler` | Chandler | 112 × 104 × 126 | 328,018 |
+| `chaos.row coffee` | Coffee seller | 112 × 104 × 135 | 362,436 |
 
 For seed 7, compare the same skyline below in both seasons. The
 remaining views show the team on the ice and the watch gallery. Use a

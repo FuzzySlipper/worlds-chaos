@@ -6,11 +6,67 @@ hand. A seed chooses a connected arrangement of those pieces and fills
 the plots from the choices their authors left open.
 
 [Open Buildings → Town blocks](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=blocks).
-Start with **Bay window lane**. The two fixed houses set its character.
+Start with **Lantern Row** for adjoining shops or **Bay window lane**
+for detached houses. In the latter the two fixed houses set its character.
 The other two plots can borrow any of three neighbours. Choose a roof
 to see the allowed houses and the full dimensions including the eaves.
 
 [![A plot with three permitted Winter Porte houses](art/town-blocks/pool.webp)](art/town-blocks/pool.webp)
+
+## The Silk Market
+
+[![The compact centre seen over the roofs towards the sea](art/silk-market/wharf-edge.webp)](art/silk-market/wharf-edge.webp)
+
+In **Seeded town**, choose **The Winter Porte**, a **Market** layout
+and a seed. For High Steps, tick **Rise 1.5 m per row**. Click **Lay out
+town**. Click a roof to open the source drawing in its placed orientation.
+Use **Next seed** to change the streets and households within the same
+outline. Save any edits before following the game command below the map.
+
+In game open **~ → Studies → Town blocks**. Start on the north approach
+and hold **W** towards the fountain. Each of these three examples has
+33 buildings on nine blocks. The three view columns show the same place
+from the street, from just over the eaves and from directly overhead.
+
+| Market walk | On foot | Square | Outline |
+| --- | --- | --- | --- |
+| Wharf Street · `chaos.market 7 winter_porte wharf false` | [![Wharf shops](art/silk-market/wharf-shops.webp)](art/silk-market/wharf-shops.webp) | [![Market from the south](art/silk-market/wharf-edge.webp)](art/silk-market/wharf-edge.webp) | [![Long waterfront](art/silk-market/wharf-above.webp)](art/silk-market/wharf-above.webp) |
+| Elbow · `chaos.market 19 winter_porte elbow false` | [![Looking towards customs](art/silk-market/elbow-corner.webp)](art/silk-market/elbow-corner.webp) | [![West turn](art/silk-market/elbow-arcade.webp)](art/silk-market/elbow-arcade.webp) | [![Off-centre square](art/silk-market/elbow-above.webp)](art/silk-market/elbow-above.webp) |
+| High Steps · `chaos.market 30 winter_porte steps true` | [![Shop street on the first terrace](art/silk-market/steps-lane.webp)](art/silk-market/steps-lane.webp) | [![Looking down the upper stair](art/silk-market/steps-high.webp)](art/silk-market/steps-high.webp) | [![Four stepped rows](art/silk-market/steps-above.webp)](art/silk-market/steps-above.webp) |
+
+Compare the [long quay](art/silk-market/wharf-over.webp), the
+[crooked return](art/silk-market/elbow-over.webp) and the
+[terraced approach](art/silk-market/steps-over.webp). The outer blocks
+have zero to two houses each. Four inner streets have five to seven
+each. Lantern Row has a continuous side of four shops. Dyers’ Turn
+wraps a corner, Linen Fork makes a T and Weighhouse Lane lets a cart
+through to the yard. Silk Market has four corner shops, stalls and a
+covered fountain inside the wagon circuit.
+
+**Use in town** assigns a drawing to ordinary layouts, the market
+square, a market approach, or the outskirts. Outskirts also occur in
+ordinary layouts. In the three market plans, each new drawing has a
+maximum of one. The first four approaches therefore use all four
+different streets. Duplicate one and assign it the same role to offer
+another choice. Keep the north road clear into the square.
+
+The outlines are drawn in `town.quarters` in
+[style-sets.json](../content/buildings/rules/style-sets.json). For
+example, the columns and rows below are Wharf Street. A dot leaves
+the ground alone, `o` asks for an outer block, `+` for a dense street
+and `M` for the market.
+
+```text
+.o+..
+o+M+o
+..+o.
+```
+
+Worlds fills the market first and works outwards. For each drawing at
+each site we draw one turn per distinct set of edge connections. This
+keeps all the painted orientations in play without spending the search
+budget retrying identical road connections. Cell numbers are positions
+in the full grid, so the holes leave gaps in the numbering.
 
 ## What to decide by hand
 
@@ -37,7 +93,7 @@ to see the allowed houses and the full dimensions including the eaves.
   rotation. A house keeps its own handedness, including an off-centre
   door. Inspector numbers stay in the original drawing's coordinates.
 - **Occurrences.** Set a minimum and a maximum for a block in one town.
-  Both Customs green and Fountain market occur once. The orchard may
+  In ordinary layouts Customs green and Fountain market occur once. The orchard may
   occur once or be absent. Duplicate a block to try a variant, and
   assign it to one or more style sets.
 - **Check, Undo, Redo.** One brush stroke or drag is one edit. The town
@@ -56,8 +112,8 @@ building including its eaves, before leaving extra space for neighbours.
 
 | Side | Fits on either side of a street | Fits in a crossing quadrant | Winter Porte corners |
 | --- | ---: | ---: | ---: |
-| 24 m | 43 of 48 | 36 of 48 | 3 of 4 |
-| 28 m | 48 of 48 | 45 of 48 | 4 of 4 |
+| 24 m | 46 of 51 | 39 of 51 | 6 of 7 |
+| 28 m | 51 of 51 | 48 of 51 | 7 of 7 |
 
 [![The 9.0625 m packet station at both block sizes](art/town-blocks/sizes.webp)](art/town-blocks/sizes.webp)
 
@@ -69,7 +125,8 @@ their own dimensions.
 
 ## Three walks from the same ten drawings
 
-Select **Seeded town**, pick **The Winter Porte** and click **Lay out town**.
+Select **Seeded town**, pick **The Winter Porte**, choose **Ordinary · 3 × 3**
+and click **Lay out town**.
 Try **Next seed**. Pin a drawing at cell 5 when comparing its surroundings.
 Numbers on the map lead back to the drawing and its placed orientation.
 A raised row is 1.5 m higher than the preceding one. The darker line marks
@@ -87,7 +144,9 @@ to look down. Return to the path with **Studies → Return to the path**.
 | `chaos.town.plan 30 winter_porte 3 true auto 0` · 23 houses | [![Seed 30 plan](art/town-blocks/plan-30.webp)](art/town-blocks/plan-30.webp) | [![Seed 30 roofs](art/town-blocks/over-30.webp)](art/town-blocks/over-30.webp) | [![Seed 30 steps](art/town-blocks/street-30.webp)](art/town-blocks/street-30.webp) |
 
 The [model town](art/town-blocks/overview.webp) is a walkable layout
-study on a temporary platform in the seed 7 valley. Find the
+study on temporary ground at the seed 7 shore. A street leading out can
+end abruptly at the edge. These plans have no connections to valley roads.
+Find the
 [well](art/town-blocks/well.webp), compare [the terraces](art/town-blocks/lanes.webp)
 and climb [the first flight](art/town-blocks/steps.webp). The houses use
 their actual voxel designs, with shared meshes for repeated models.
@@ -115,6 +174,7 @@ dotnet build -c Release authoring/tools/buildings/BuildingCheck
 check=authoring/tools/buildings/BuildingCheck/bin/Release/net10.0/BuildingCheck.dll
 dotnet "$check" styles content/buildings --strict
 dotnet "$check" town content/buildings --set winter_porte --seed 19 --rows 3 --strict
+dotnet "$check" town content/buildings --set winter_porte --seed 30 --quarter steps --tiers --strict
 dotnet "$check" town content/buildings --rules /tmp/my-style-sets.json --set winter_porte --seed 7 --rows 2 --tiers --pin market_square --turn 5 --strict
 ```
 
