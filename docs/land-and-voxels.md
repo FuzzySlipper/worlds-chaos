@@ -80,7 +80,8 @@ seed 7 game on the pinned Linux CoreCLR host, with six logical processors
 reported to .NET, maximum graphics, painted trees and grass, the carbine
 visible and probe lighting off. The RX 9070 XT rendered a 1280 × 720
 Vulkan stream on a shared i7-12700K. Frame intervals include readback
-and encoding. Desktop window timing and the cost of a crowd remain open.
+and encoding. The next section
+has window timing; the cost of a crowd remains open.
 
 ```text
 chaos.street 125 poor_quarter rich_quarter 20
@@ -122,6 +123,67 @@ It delivered 28.86 FPS, a 51.5 ms p95 frame gap, two gaps over 100 ms,
 14.6 ms p95 terrain update and 2,901 MiB peak RAM. This single run
 changed both settings together, so it cannot identify which affected
 the long gaps. This last configuration is now the default.
+
+### 6 and 20 houses in 12.5 cm and 6.25 cm cubes
+
+In a window on a quiet machine, 20 houses of 6.25 cm cubes hold 60 frames
+a second, standing and walking, as do the other three streets. These runs
+used `4d88bad` with the default 80 m near ring, seed 7, maximum graphics
+and six logical processors, on the same machine as above. The window
+drew 1280 × 684 with vsync on, on a private 60 Hz KWin display. No
+residents or crowd were in the street, and larger windows were not measured.
+
+```text
+chaos.street 125|0625 poor_quarter rich_quarter 6|20
+chaos.weather fine
+chaos.sun 120 48
+```
+
+Each run started a new game, stood still for 20 seconds, then walked at
+4.5 m/s: 90 m and back with 20 houses, 29 m and back three times with 6.
+The table has the walks during which at least 75% of the machine's
+processor time was idle.
+
+| Street | Walks | Window FPS | Gaps over 25 ms | Processor drawing, median / p95 | GPU passes | p95 update | Peak process RAM |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 6 houses, 12.5 cm | 1 | 60.0 | 0.9% | 6.0 / 12.3 ms | 10.9 ms | 7.0 ms | 3,160 MiB |
+| 6 houses, 6.25 cm | 1 | 60.0 | 0.7% | 6.6 / 12.3 ms | 10.2 ms | 7.0 ms | 3,345 MiB |
+| 20 houses, 12.5 cm | 2 | 60.0 | 0.9% | 6.1 / 12.6 ms | 10.1–10.3 ms | 8.8–9.1 ms | 3,260–3,380 MiB |
+| 20 houses, 6.25 cm | 3 | 59.2–60.0 | 0.7–3.2% | 7.3–8.0 / 13.0–17.0 ms | 9.8–9.9 ms | 8.4–9.5 ms | 3,162–3,576 MiB |
+
+A gap over 25 ms means a missed refresh. GPU passes are the sum of the
+median pass times. The card lowered its clock to about 2.0–2.3 GHz under
+this load, so these times are not its limit.
+
+Other work on the machine mattered more than the street. With only 13–58%
+of the processor time idle, 6 coarse houses fell to 55.3 FPS, 6 fine to
+57.7, 20 coarse to 56.4–59.6 and 20 fine to 48.6.
+
+- **Graphics:** ray-traced direct light (3.6–3.9 ms) and the world pass
+  (3.0–3.7 ms) are the largest passes, whatever the street.
+- **Loading while walking:** the terrain's near ring brings in about 3,200
+  chunks on the long walk with either cube size. Updates averaged 6–12 ms
+  in frames over 25 ms and 1.2–1.5 ms in the others. Fine houses add
+  nothing here, because they stay loaded in a session of their own.
+- **Memory:** the street added 351–479 MiB of process RAM with coarse
+  houses and 412–715 MiB with fine ones. The ranges overlap and include
+  whatever else the game loaded meanwhile. GPU memory differed by about
+  30 MiB between all window walks.
+
+| Street | Cubes | Faces | Time to put up |
+| --- | ---: | ---: | ---: |
+| 6 houses, 12.5 cm | 183,254 | 8,896 | 1.0–1.2 s |
+| 6 houses, 6.25 cm | 1,492,528 | 13,235 | 2.0–2.2 s |
+| 20 houses, 12.5 cm | 654,040 | 31,134 | 1.3–1.4 s |
+| 20 houses, 6.25 cm | 5,349,928 | 46,070 | 4.8–6.4 s |
+
+One command builds all fine houses at once. On a busy machine 20 of them
+took up to 8.9 s.
+
+Through the 1280 × 720 stream the same streets reached 32–45 FPS at rest
+and 27–37 FPS walking, leaving out one walk at 16.0 FPS with only 10% idle.
+Reading back and encoding took a median of 16–20 ms per frame, so stream
+FPS says little about the window.
 
 ### View A — Meadow & River Valley Hillside (Ashvale, ~15M solid cubes resident across 3 rings)
 
