@@ -21,6 +21,7 @@ studies are also previews.
 | [CottageParty](../src/Chaos/Field/CottageParty.cs) | Visual reference. `Advance` steps the actions. `Present` handles study controls, root transforms, hands and effects. |
 | [ChaosProduct](../src/Chaos/ChaosProduct.cs) | `HandleCountryWeaponInput`, `StepWorld` and the choice between the study and normal play. Entering the study disposes the country arms. |
 | [ChaosWorld](../src/Chaos/World/ChaosWorld.cs) | `BeginPlayerAttack`, live aim, Rusty Worlds `Strikes` and `Harm`, actor and breakable outcomes. |
+| [ThrownBombs](../src/Chaos/World/ThrownBombs.cs) | Thrown cast-iron bombs: wind-up consumption from pack, substepped ballistic flight & bounce, fuse countdown, persistent voxel blasts, crate shattering, and save persistence. |
 | [ChaosArmory](../src/Chaos/Range/ChaosArmory.cs) | Selected item, ammunition, reserves, reload progress, sabre alternation and each rifle's bayonet state. |
 | [WeaponHandling](../src/Chaos/Range/WeaponHandling.cs) | Which item is visible, draw progress, the pending attack press, recovery and regrip. |
 | [GunReload](../src/Chaos/Range/GunReload.cs) | One gun's elapsed work and duration, with the mapping to the authored motion, transfer cues and HUD stage. |
@@ -247,7 +248,14 @@ leaves damage to the wharf intact. For masonry, switch to the pickaxe.
 * **Fixed surfaces.** [ChaosVoxelCountry.Cut](../src/Chaos/Voxels/ChaosVoxelCountry.cs)
   starts at the exact 12.5 cm cell. Material strength and tool power decide
   whether it gives way. Sideways travel can take adjacent cells along the
-  face. The pick can also bite one layer deeper. The ordinary terrain
+  face. The pick can also bite one layer deeper. The sapper sledgehammer
+  routes through [ChaosVoxelCountry.Smash](../src/Chaos/Voxels/ChaosVoxelCountry.cs)
+  with a wider destruction pocket (0.42 m overhead crush, 0.36 m sweep)
+  tuned to break masonry, brick, timber, and crates in heavy chunks. Iron
+  bombs route through [ThrownBombs](../src/Chaos/World/ThrownBombs.cs) and
+  [ChaosVoxelCountry.BlastAt](../src/Chaos/Voxels/ChaosVoxelCountry.cs) to
+  excavate 2.6 m persistent craters while shattering nearby loose cargo
+  and dealing line-of-sight-attenuated blast damage. The ordinary terrain
   edit path updates collision, distant rings, navigation, bridges and saves.
   A stopped blow still checks the hands. See `range.blows list` for the result.
 
@@ -268,6 +276,8 @@ authored return to rest. A legal next input can come earlier.
 | Both rifles, bayonet / stock | [RifleMelee](../src/Chaos/Field/RifleMelee.cs) | 0.30, 0.40 | 0.90, 1.10 |
 | Revolver / flintlock pistol whip | [PistolWhip](../src/Chaos/Field/PistolWhip.cs) | 8/30, 10/30 | 0.76, 0.88 |
 | Pickaxe | [PickaxeSwing](../src/Chaos/Field/PickaxeSwing.cs) | 0.60 | 1.56 |
+| Sapper sledgehammer crush / sweep | [SledgehammerSwing](../src/Chaos/Field/SledgehammerSwing.cs) | 0.72, 0.56 | 1.68, 1.46 |
+| Iron bomb throw / short lob | [HandAction](../src/Chaos/Field/HandAction.cs) | 19/30 | 1.17 (2.0 s / 1.5 s fuse via [ThrownBombs](../src/Chaos/World/ThrownBombs.cs)) |
 | Revolver | [RevolverShot](../src/Chaos/Field/RevolverShot.cs) | 4/30 | 0.49 (reload 3.48 via [RevolverReload](../src/Chaos/Field/RevolverReload.cs)) |
 | Percussion carbine | [CarbineShot](../src/Chaos/Field/CarbineShot.cs) | 0.095 | 0.785 shot, 6.98 reload (scaled to `ReloadSeconds`) |
 | Flintlock pistol / rifle | [FlintlockShot](../src/Chaos/Field/FlintlockShot.cs) | 0.20 | 0.88 shot, 9.04 / 10.58 reload (scaled to `ReloadSeconds`) |

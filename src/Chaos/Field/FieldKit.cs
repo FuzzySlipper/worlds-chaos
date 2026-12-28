@@ -3,8 +3,8 @@ using Rusty.Engine;
 
 namespace Chaos.Field;
 
-/// <summary>Matches the equipment slots in CottageParty.</summary>
-internal enum FieldItem { Carbine, Pistol, Pickaxe, FlintPistol, FlintRifle, Sword, Fists, Spell, Hands }
+/// <summary>Matches the equipment slots in CottageParty and ChaosCountryArms.</summary>
+internal enum FieldItem { Carbine, Pistol, Pickaxe, FlintPistol, FlintRifle, Sword, Fists, Spell, Hands, Sledgehammer, Bomb }
 
 /// <summary>Camera-space holds. Positions are in metres, turns in radians
 /// (pitch, yaw, roll). Each model carries its own fitted glove and cuff.</summary>
@@ -16,8 +16,8 @@ internal sealed class FieldKit(FieldItem initial = FieldItem.Carbine)
     private readonly record struct Poses(Hold Carry, Hold Inspect, Hold Raised, float Drop);
 
     // Keep the sabre and revolver one step either side of the carbine.
-    private static readonly FieldItem[] Order = [FieldItem.Carbine, FieldItem.Pistol, FieldItem.Pickaxe,
-        FieldItem.FlintPistol, FieldItem.FlintRifle, FieldItem.Spell, FieldItem.Hands, FieldItem.Fists, FieldItem.Sword];
+    private static readonly FieldItem[] Order = [FieldItem.Carbine, FieldItem.Pistol, FieldItem.Pickaxe, FieldItem.Sledgehammer,
+        FieldItem.Bomb, FieldItem.FlintPistol, FieldItem.FlintRifle, FieldItem.Spell, FieldItem.Hands, FieldItem.Fists, FieldItem.Sword];
 
     private static readonly Poses[] Holds =
     [
@@ -54,7 +54,15 @@ internal sealed class FieldKit(FieldItem initial = FieldItem.Carbine)
             new(Vector3.Zero, new(.025f, 0, 0)), .62f),
         new Poses(new(Vector3.Zero, Vector3.Zero),
             new(new(0, .242f, -.024f), new(.045f, 0, 0)),
-            new(Vector3.Zero, Vector3.Zero), .43f)
+            new(Vector3.Zero, Vector3.Zero), .43f),
+        // The sapper sledgehammer hangs lower and heavier than the pick, angled so the crowned head stays crisp on the right.
+        new Poses(new(new(.206f, -.156f, -.472f), new(.118f, 1.32f, -.62f)),
+            new(new(.062f, -.136f, -.362f), new(-.18f, 1.18f, -.58f)),
+            new(new(.162f, -.112f, -.435f), new(-.44f, .96f, -.90f)), .84f),
+        // The iron bomb sits in the cupped right glove via HandAction in camera space.
+        new Poses(new(Vector3.Zero, Vector3.Zero),
+            new(new(0, .06f, -.02f), new(.04f, 0, 0)),
+            new(Vector3.Zero, Vector3.Zero), .45f)
     ];
 
     private float inspect, aim, down, walk, stride, cover;
@@ -72,6 +80,8 @@ internal sealed class FieldKit(FieldItem initial = FieldItem.Carbine)
     internal bool CanFire => Drawn && Showing == FieldItem.Carbine;
     internal bool CanSwing => Drawn && Showing == FieldItem.Sword;
     internal bool CanPick => Drawn && Showing == FieldItem.Pickaxe;
+    internal bool CanSledge => Drawn && Showing == FieldItem.Sledgehammer;
+    internal bool CanBomb => Drawn && Showing == FieldItem.Bomb;
     internal bool CanFireFlintlock => Drawn && Showing is FieldItem.FlintPistol or FieldItem.FlintRifle;
     internal bool CanUseRifle => Drawn && Showing is FieldItem.Carbine or FieldItem.FlintRifle;
     internal bool CanWhip => Drawn && Showing is FieldItem.Pistol or FieldItem.FlintPistol;
@@ -83,6 +93,7 @@ internal sealed class FieldKit(FieldItem initial = FieldItem.Carbine)
         {
             FieldItem.Carbine or FieldItem.FlintRifle => .25f,
             FieldItem.Pickaxe => .28f,
+            FieldItem.Sledgehammer => .32f,
             FieldItem.Fists => .15f,
             _ => .19f
         };
@@ -159,6 +170,7 @@ internal sealed class FieldKit(FieldItem initial = FieldItem.Carbine)
                 FieldItem.Pistol => new(new(.214f, -.184f, -.354f), new(-.12f, .18f, -.35f)),
                 FieldItem.FlintPistol => new(new(.215f, -.109f, -.388f), new(-.12f, .18f, -.35f)),
                 FieldItem.Pickaxe => new(new(.119f, .022f, -.502f), new(.20f, .87f, -1.34f)),
+                FieldItem.Sledgehammer => new(new(.114f, .008f, -.522f), new(.18f, .84f, -1.28f)),
                 _ => item.Raised
             };
             pose = Vector3.Lerp(pose, block.Position, Guard);

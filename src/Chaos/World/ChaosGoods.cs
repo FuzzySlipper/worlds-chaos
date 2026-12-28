@@ -22,11 +22,13 @@ internal sealed class ChaosGoods(EntityStore entities, Action<string> warn) : IC
     internal static readonly ItemDefinition FlintRifle = Unique("flint-rifle", 5);
     internal static readonly ItemDefinition Sabre = Unique("sabre", 2);
     internal static readonly ItemDefinition Pickaxe = Unique("pickaxe", 3);
+    internal static readonly ItemDefinition Sledgehammer = Unique("sledgehammer", 6);
 
-    // Stackable ammunition (zero weight so pouches never crowd out bulk cargo like grain).
+    // Stackable ammunition and ordnance (ammo is zero weight; iron bombs weigh 1 each).
     internal static readonly ItemDefinition CarbineAmmo = Stack("carbine-ammo", 60, 0);
     internal static readonly ItemDefinition RevolverAmmo = Stack("revolver-ammo", 60, 0);
     internal static readonly ItemDefinition FlintAmmo = Stack("flint-ammo", 60, 0);
+    internal static readonly ItemDefinition Bomb = Stack("bomb", 12, 1);
 
     // Stackable supplies and trade goods.
     internal static readonly ItemDefinition Grain = Stack("grain", 60, 1);
@@ -35,7 +37,7 @@ internal sealed class ChaosGoods(EntityStore entities, Action<string> warn) : IC
 
     private static readonly ItemDefinition[] AllItems =
     [
-        Carbine, Revolver, FlintPistol, FlintRifle, Sabre, Pickaxe,
+        Carbine, Revolver, FlintPistol, FlintRifle, Sabre, Pickaxe, Sledgehammer, Bomb,
         CarbineAmmo, RevolverAmmo, FlintAmmo,
         Bandage, Hardtack, Grain,
     ];
@@ -44,7 +46,7 @@ internal sealed class ChaosGoods(EntityStore entities, Action<string> warn) : IC
     internal const ulong WagonLoad = 14, GranaryRoom = 120, PlayerCapacity = 60;
     internal const int PackSlots = 24, PackColumns = 6, HotbarSlots = 10;
     internal const ulong StartingCarbineAmmo = 24, StartingRevolverAmmo = 36, StartingFlintAmmo = 24;
-    internal const ulong StartingBandages = 3, StartingHardtack = 3;
+    internal const ulong StartingBombs = 6, StartingBandages = 3, StartingHardtack = 3;
     internal const string BagKind = "field-bag";
 
     private static readonly InventoryStackId[] PlayerSlotIds =
@@ -81,6 +83,8 @@ internal sealed class ChaosGoods(EntityStore entities, Action<string> warn) : IC
         "flint-rifle" => "Flintlock Rifle",
         "sabre" => "Survey Sabre",
         "pickaxe" => "Mining Pickaxe",
+        "sledgehammer" => "Sapper Sledgehammer",
+        "bomb" => "Iron Bomb",
         "carbine-ammo" => "Carbine Cartridges",
         "revolver-ammo" => "Revolver Rounds",
         "flint-ammo" => "Flintlock Charges",
@@ -108,6 +112,8 @@ internal sealed class ChaosGoods(EntityStore entities, Action<string> warn) : IC
         "flint-rifle" => "flint-rifle",
         "sabre" => "sword",
         "pickaxe" => "pickaxe",
+        "sledgehammer" => "sledgehammer",
+        "bomb" => "bomb",
         _ => null,
     };
 
@@ -119,6 +125,8 @@ internal sealed class ChaosGoods(EntityStore entities, Action<string> warn) : IC
         "flint-rifle" => FlintRifle,
         "sword" or "sabre" => Sabre,
         "pickaxe" => Pickaxe,
+        "sledgehammer" or "sledge" or "hammer" => Sledgehammer,
+        "bomb" or "bombs" or "grenade" or "grenades" => Bomb,
         _ => null,
     };
 
@@ -139,14 +147,15 @@ internal sealed class ChaosGoods(EntityStore entities, Action<string> warn) : IC
         }
         else if (populateDefault)
         {
-            // Place starting field-kit weapons in row 1 (slots 1..6 via PackLayout) and ammo + supplies in row 2 (slots 7..11).
+            // Place starting weapons/tools in slots 1..7, iron bombs in slot 8, and ammo + supplies in slots 9..13.
             Containers.Restore(pack, new ContainerContents(
                 [
-                    new InventoryStack(PlayerSlotIds[6], CarbineAmmo.Id, StartingCarbineAmmo),
-                    new InventoryStack(PlayerSlotIds[7], RevolverAmmo.Id, StartingRevolverAmmo),
-                    new InventoryStack(PlayerSlotIds[8], FlintAmmo.Id, StartingFlintAmmo),
-                    new InventoryStack(PlayerSlotIds[9], Bandage.Id, StartingBandages),
-                    new InventoryStack(PlayerSlotIds[10], Hardtack.Id, StartingHardtack),
+                    new InventoryStack(PlayerSlotIds[7], Bomb.Id, StartingBombs),
+                    new InventoryStack(PlayerSlotIds[8], CarbineAmmo.Id, StartingCarbineAmmo),
+                    new InventoryStack(PlayerSlotIds[9], RevolverAmmo.Id, StartingRevolverAmmo),
+                    new InventoryStack(PlayerSlotIds[10], FlintAmmo.Id, StartingFlintAmmo),
+                    new InventoryStack(PlayerSlotIds[11], Bandage.Id, StartingBandages),
+                    new InventoryStack(PlayerSlotIds[12], Hardtack.Id, StartingHardtack),
                 ],
                 [
                     new ItemState(entities.Create(), Carbine),
@@ -155,6 +164,7 @@ internal sealed class ChaosGoods(EntityStore entities, Action<string> warn) : IC
                     new ItemState(entities.Create(), FlintRifle),
                     new ItemState(entities.Create(), Sabre),
                     new ItemState(entities.Create(), Pickaxe),
+                    new ItemState(entities.Create(), Sledgehammer),
                 ]));
         }
         else
@@ -236,7 +246,7 @@ internal sealed class ChaosGoods(EntityStore entities, Action<string> warn) : IC
 
     private static int SortGroup(ItemDefinitionId id) => id.Value switch
     {
-        "carbine" or "revolver" or "flint-pistol" or "flint-rifle" or "sabre" or "pickaxe" => 0,
+        "carbine" or "revolver" or "flint-pistol" or "flint-rifle" or "sabre" or "pickaxe" or "sledgehammer" or "bomb" => 0,
         "carbine-ammo" or "revolver-ammo" or "flint-ammo" => 1,
         "bandage" or "hardtack" => 2,
         _ => 3,

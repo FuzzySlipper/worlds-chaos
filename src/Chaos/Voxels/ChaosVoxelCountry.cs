@@ -552,6 +552,53 @@ internal sealed class ChaosVoxelCountry : IDisposable
     }
 
     /// <summary>
+    /// Heavy demolition smash (e.g. 2H sledgehammer) that fractures a ragged cluster of 12.5 cm cubes
+    /// across masonry, timber, plaster, and earth, biased into the face and along the swing direction.
+    /// </summary>
+    internal int Smash(SpatialHit hit, Vector3 impulse, float power, float radiusMetres, out uint material)
+    {
+        int x = (int)hit.VoxelX, y = (int)hit.VoxelY, z = (int)hit.VoxelZ;
+        VoxelReadout first = engine.Voxel.Read(new(near.Session, new(x, y, z)));
+        material = first.MaterialSlot;
+        if (!first.Present || ChaosVoxelPalette.Strength(material) > power) return 0;
+
+        const float pitch = ChaosVoxelPitch.Medium;
+        Vector3 normal = hit.Normal.LengthSquared() > .5f ? Vector3.Normalize(hit.Normal) : Vector3.UnitY;
+        Vector3 tangent = impulse - normal * Vector3.Dot(impulse, normal);
+        Vector3 along = tangent.LengthSquared() > 1e-4f ? Vector3.Normalize(tangent) : Vector3.Zero;
+
+        // Shift the smash centre half a cell into the struck surface so walls fracture cleanly behind the face.
+        Vector3 center = new Vector3(x, y, z) - normal * 0.55f;
+        float radiusCells = Math.Max(1.4f, radiusMetres / pitch);
+        int reach = (int)MathF.Ceiling(radiusCells) + 1;
+        List<(int X, int Y, int Z, ushort Slot)> smashed = [];
+
+        for (int dz = -reach; dz <= reach; dz++)
+        for (int dy = -reach; dy <= reach; dy++)
+        for (int dx = -reach; dx <= reach; dx++)
+        {
+            int cx = x + dx, cy = y + dy, cz = z + dz;
+            Vector3 off = new Vector3(cx, cy, cz) - center;
+            // Slightly stretch the smash footprint along the swing tangent for wide breaching sweeps.
+            float alongComp = along != Vector3.Zero ? Vector3.Dot(off, along) : 0f;
+            Vector3 scaled = off - along * (alongComp * 0.22f);
+            float dist = scaled.Length() / radiusCells;
+            if (dist > 1.0f + 0.18f * CellNoise(cx, cy, cz)) continue;
+
+            VoxelReadout voxel = dx == 0 && dy == 0 && dz == 0 ? first : engine.Voxel.Read(new(near.Session, new(cx, cy, cz)));
+            if (!voxel.Present || voxel.MaterialSlot is 0 or (uint)ChaosTerrainMaterial.Water) continue;
+            float falloff = Math.Clamp(1.18f - 0.52f * dist, 0.50f, 1.15f);
+            if (ChaosVoxelPalette.Strength(voxel.MaterialSlot) > power * falloff) continue;
+            smashed.Add((cx, cy, cz, 0));
+        }
+
+        if (smashed.Count == 0) return 0;
+        int removed = TakeOut(CollectionsMarshal.AsSpan(smashed));
+        if (removed > 0) onVoxelsEdited?.Invoke();
+        return removed;
+    }
+
+    /// <summary>
     /// Casts a ray into Ring 0's 12.5 cm cubes and carves a ragged, strength-weighted crater or breach
     /// through terrain, town walls, buildings, and river bridge decks. Cleared cubes persist across chunk evictions.
     /// </summary>
@@ -563,6 +610,18 @@ internal sealed class ChaosVoxelCountry : IDisposable
         if (!hit.Present) return default;
 
         Vector3 localImpact = hit.Point + dir * (radiusMetres * 0.25f);
+        return BlastAt(localImpact, radiusMetres, power, out _);
+    }
+
+    /// <summary>
+    /// Carves a ragged, strength-weighted blast crater at an explicit local position (used by thrown iron bombs and <see cref="BlastCrater"/>).
+    /// Updates Ring 0 collision, rock overhangs, mid/far LOD rings, saves, bridges, and walk grids.
+    /// </summary>
+    internal ChaosBlastResult BlastAt(Vector3 localImpact, float radiusMetres, float power, out uint dominantSlot)
+    {
+        dominantSlot = (uint)ChaosTerrainMaterial.Soil;
+        if (disposed) return default;
+
         double gx = localImpact.X + originX;
         double gy = localImpact.Y;
         double gz = localImpact.Z + originZ;
@@ -579,6 +638,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         List<(int X, int Y, int Z, ushort Slot)> recorded = [];
         ChaosTerrainMaterial deepest = ChaosTerrainMaterial.Air;
         int lowestClearedY = int.MaxValue;
+        uint firstRemovedSlot = 0;
         ChaosRockCrater? broken = land.BareRock.IsShaped ? near.NewCrater() : null;
 
         for (int vz = cz - reach; vz <= cz + reach; vz++)
@@ -611,6 +671,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
                     broken?.Clear(vx, vy, vz);
                     edits.Add(new VoxelEdit(VoxelEditKind.Clear, new VoxelAddress(vx, vy, vz), 0));
                     recorded.Add((vx, vy, vz, 0));
+                    if (firstRemovedSlot == 0) firstRemovedSlot = structSlot;
                     if (vy < lowestClearedY)
                     {
                         lowestClearedY = vy;
@@ -627,6 +688,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
                     broken.Clear(vx, vy, vz);
                     edits.Add(new VoxelEdit(VoxelEditKind.Clear, new VoxelAddress(vx, vy, vz), 0));
                     recorded.Add((vx, vy, vz, 0));
+                    if (firstRemovedSlot == 0) firstRemovedSlot = slot;
                     if (vy < lowestClearedY) (lowestClearedY, deepest) = (vy, col.MaterialAtY((vy - 0.5) * pitch, pitch));
                     continue;
                 }
@@ -637,6 +699,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
 
                 edits.Add(new VoxelEdit(VoxelEditKind.Clear, new VoxelAddress(vx, vy, vz), 0));
                 recorded.Add((vx, vy, vz, 0));
+                if (firstRemovedSlot == 0) firstRemovedSlot = (uint)mat;
                 if (vy < lowestClearedY)
                 {
                     lowestClearedY = vy;
@@ -645,6 +708,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
             }
         }
 
+        if (firstRemovedSlot != 0) dominantSlot = firstRemovedSlot;
         if (broken is not null && edits.Count > 0)
             foreach ((int hx, int hy, int hz) in broken.Hanging())
             {

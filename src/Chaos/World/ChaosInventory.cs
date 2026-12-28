@@ -42,10 +42,10 @@ internal static class ChaosInventory
             new Asked(EquipVerb.Name, ChaosGoods.FlintRifle.Id.Value),
             new Asked(EquipVerb.Name, ChaosGoods.Sabre.Id.Value),
             new Asked(EquipVerb.Name, ChaosGoods.Pickaxe.Id.Value),
+            new Asked(EquipVerb.Name, ChaosGoods.Sledgehammer.Id.Value),
+            new Asked(EquipVerb.Name, ChaosGoods.Bomb.Id.Value),
             new Asked(ApplyVerb.Name, ChaosGoods.Bandage.Id.Value),
             new Asked(EatVerb.Name, ChaosGoods.Hardtack.Id.Value),
-            null,
-            null,
         ],
         Chosen: 1);
 
@@ -72,7 +72,7 @@ internal static class ChaosInventory
         return asked?.ToString() ?? "";
     }
 
-    private static bool TryResolveItemId(Asked? asked, Lot? lot, out ItemDefinitionId id)
+    internal static bool TryResolveItemId(Asked? asked, Lot? lot, out ItemDefinitionId id)
     {
         if (lot is Lot pile)
         {
@@ -99,6 +99,8 @@ internal static class ChaosInventory
             "flint-rifle" => "Flint Rifle",
             "sabre" => "Sabre",
             "pickaxe" => "Pickaxe",
+            "sledgehammer" => "Sledge",
+            "bomb" => "Iron Bomb",
             "bandage" => "Bandage",
             "hardtack" => "Hardtack",
             "grain" => "Grain",
@@ -117,6 +119,7 @@ internal static class ChaosInventory
             "flint-rifle" => string.Create(CultureInfo.InvariantCulture, $"{(world.Armory.FlintRifleLoaded ? 1 : 0)}/1 · {world.Armory.ReserveFlint}"),
             "sabre" => "Blade",
             "pickaxe" => "Tool",
+            "sledgehammer" => "Heavy",
             _ => world.PlayerItemCount(id) is ulong n && n > 0 ? n.ToString(CultureInfo.InvariantCulture) : "0",
         };
     }
@@ -190,6 +193,8 @@ internal sealed class ChaosPackWords(ChaosWorld world) : IPackWords
                 "revolver" => string.Create(CultureInfo.InvariantCulture, $"{world.Armory.RevolverRounds}/6 (+{world.Armory.ReserveRevolver})"),
                 "flint-pistol" => string.Create(CultureInfo.InvariantCulture, $"{(world.Armory.FlintPistolLoaded ? 1 : 0)}/1 (+{world.Armory.ReserveFlint})"),
                 "flint-rifle" => string.Create(CultureInfo.InvariantCulture, $"{(world.Armory.FlintRifleLoaded ? 1 : 0)}/1 (+{world.Armory.ReserveFlint}){(world.Armory.FlintRifleBayonet ? " · bayonet" : "")}"),
+                "sledgehammer" => "demolish · 2H",
+                "bomb" => "explosive · 2.6m blast",
                 _ => "melee",
             };
             return JoinParts(inHand ? "Equipped" : "", detail, wtText);

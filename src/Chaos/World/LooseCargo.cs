@@ -208,16 +208,59 @@ internal sealed class LooseCargo : IDisposable
         return hit.Body.Value == 0 ? default : hit;
     }
 
-    internal Vector3 Strike(DynamicsRayHit hit, Vector3 impulse)
+    internal Vector3 Strike(DynamicsRayHit hit, Vector3 impulse, float damage = 0f)
     {
         for (int i = 0; i < count; i++)
         {
             if (hit.Body != bodies[i]) continue;
             if (pieces[i].Case < 0 && impulse.Length() > 1.6f) impulse = Vector3.Normalize(impulse) * 1.6f;
             Push(i, hit.Point, impulse);
+            if (damage > 0f && pieces[i].Case >= 0)
+                DamageCase(i, damage);
             return impulse;
         }
         return default;
+    }
+
+    /// <summary>Applies radial blast impulse and structural damage to every loose case within <paramref name="radius"/>.</summary>
+    internal int Blast(Vector3 localCentre, float radius, float maxImpulse, float maxDamage)
+    {
+        if (count == 0 || radius <= 0f) return 0;
+        int broken = 0;
+        for (int i = count - 1; i >= 0; i--)
+        {
+            var part = pieces[i];
+            Vector3 diff = part.Pose.Translation - localCentre;
+            float dist = diff.Length();
+            if (dist > radius) continue;
+            float falloff = Math.Clamp(1f - dist / radius, 0.15f, 1f);
+            Vector3 dir = dist > 1e-4f ? diff / dist : Vector3.UnitY;
+            Vector3 impulse = Vector3.Normalize(dir + Vector3.UnitY * 0.45f) * (maxImpulse * falloff * (part.Case < 0 ? 0.08f : 0.7f));
+            Push(i, part.Pose.Translation, impulse);
+            if (part.Case >= 0 && DamageCase(i, maxDamage * falloff))
+                broken++;
+        }
+        return broken;
+    }
+
+    private bool DamageCase(int i, float damage)
+    {
+        var part = pieces[i];
+        int index = part.Case;
+        if (index < 0) return false;
+        var hit = cases[index] with { Damage = cases[index].Damage + damage };
+        cases[index] = hit;
+        if (hit.Damage < SplitAt) return false;
+
+        Remove(i);
+        for (int plank = 0; plank < 6; plank++)
+        {
+            Vector3 offset = Vector3.Transform(new Vector3((plank % 3 - 1) * .18f, 0, plank < 3 ? -.16f : .16f), hit.Rotation);
+            var speed = hit.Velocity + Vector3.Cross(hit.Spin, offset) + offset * 6 + Vector3.UnitY * (1.5f + .4f * (plank % 3));
+            Add(-1, part.Pose.Translation + offset, hit.Rotation, new(.069f, .21f, .028f),
+                ChaosVoxelPalette.Opaque(plank % 2 == 0 ? 0x925B30u : 0xB88048u), speed, hit.Spin + offset * 28);
+        }
+        return true;
     }
 
     private void Push(int i, Vector3 point, Vector3 impulse)

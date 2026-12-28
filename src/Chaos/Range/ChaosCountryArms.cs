@@ -24,6 +24,7 @@ internal sealed class ChaosCountryArms : IDisposable
     private readonly Stack<IDisposable> owned = [];
     private readonly Appearance[] equipment = [];
     private readonly Appearance? loader;
+    private readonly Appearance? bombProp;
     private readonly SupportHand? support;
     private readonly CottageLatch? inertDoor;
     private readonly CarbineShot? carbineShot;
@@ -33,14 +34,17 @@ internal sealed class ChaosCountryArms : IDisposable
     private readonly FlintlockShot? flintRifle;
     private readonly Sabre? sabre;
     private readonly PickaxeSwing? pick;
+    private readonly SledgehammerSwing? sledge;
+    private readonly HandAction? handAction;
     private readonly Fists? fists;
     private readonly ShotEffects? effects;
-    private readonly AppearanceFact[] factBuffer = new AppearanceFact[2];
+    private readonly AppearanceFact[] factBuffer = new AppearanceFact[24];
+    private readonly List<Transform> bombPoses = [];
 
     private readonly FieldKit kit = new();
-    private AnimationInstance? hands, pistolGrip, loadHand, swordArm, pickArms, flintGrip, flintStock, boxing;
+    private AnimationInstance? hands, pistolGrip, loadHand, swordArm, pickArms, sledgeArms, freeHand, flintGrip, flintStock, boxing;
     private string? activeReloadWeapon;
-    private bool restorePistol, restoreSword, restorePick;
+    private bool restorePistol, restoreSword, restorePick, restoreSledge;
     private bool disposed;
 
     internal ChaosCountryArms(IEngineContext engine, ChaosVoxelCountry country, bool warnWhenMissing = false, Action<string>? onWarning = null)
@@ -82,10 +86,21 @@ internal sealed class ChaosCountryArms : IDisposable
             Appearance pickLook = Load("pickaxe", finishes, out RenderResource pickaxe);
             pick = new(engine.Animation.ReadJoints(pickaxe));
 
+            Appearance sledgeLook = Load("sledgehammer", finishes, out RenderResource sledgeModel);
+            sledge = new(engine.Animation.ReadJoints(sledgeModel));
+
             Appearance gloves = Load("fists", [finishes[2], finishes[3], .. finishes[5..11]], out RenderResource fistsModel);
             fists = new(engine.Animation.ReadJoints(fistsModel));
 
-            equipment = [rifle, pistol, pickLook, shortArm, longArm, sword, gloves];
+            Appearance openHands = Load("casting", [finishes[0], finishes[2], finishes[3], .. finishes[5..11]], out RenderResource castModel);
+            handAction = new(engine.Animation.ReadJoints(castModel));
+
+            bombProp = Load("bomb",
+                [FinishRow(0, 1.1f, false), FinishRow(1, 1.43f, false), FinishRow(2, .4f, false), FinishRow(3, .74f, false),
+                 FinishRow(8, 0, false), FinishRow(9, 0, false), FinishRow(10, 0, false)],
+                out _);
+
+            equipment = [rifle, pistol, pickLook, shortArm, longArm, sword, gloves, openHands, openHands, sledgeLook, openHands];
             var rifleRig = engine.Animation.ReadJoints(carbine);
             support = new(rifleRig);
             carbineShot = new(rifleRig);
@@ -123,6 +138,11 @@ internal sealed class ChaosCountryArms : IDisposable
     internal bool FlintRifleSpent => flintRifle?.Spent == true;
     internal bool RevolverReloading => revolverReload?.Active == true && !revolverReload.Cancelling;
     internal bool RevolverCancellingReload => revolverReload?.Cancelling == true;
+    internal bool SledgeActive => sledge?.Active == true;
+    internal bool BombThrowActive => handAction?.Active == true;
+
+    internal void FuseSpark(Vector3 at, Vector3 dir) => effects?.FuseSpark(at, dir);
+    internal void Detonate(BombDetonation blast) => effects?.Detonate(blast);
 
     private FlintlockShot? ActiveFlint => kit.Showing switch
     {
@@ -138,7 +158,7 @@ internal sealed class ChaosCountryArms : IDisposable
     internal bool Busy => HasVisuals && (
         revolverReload!.Active || revolverShot!.Active || carbineShot!.Active ||
         ActiveBayonet!.Active || ActiveMelee!.Active || ActiveWhip!.Active ||
-        fists!.Active || sabre!.Active || pick!.Active || ActiveFlint?.Active == true);
+        fists!.Active || sabre!.Active || pick!.Active || sledge!.Active || handAction!.Active || ActiveFlint?.Active == true);
 
     internal void ShiftOrigin(Vector3 delta) => effects?.Shift(delta);
 
@@ -222,7 +242,9 @@ internal sealed class ChaosCountryArms : IDisposable
         sabre!.Reset();
         fists!.Reset();
         pick!.Reset();
-        restorePistol = restorePick = restoreSword = true;
+        sledge!.Reset();
+        handAction!.Reset();
+        restorePistol = restorePick = restoreSword = restoreSledge = true;
     }
 
     internal void TriggerAttack(string deed, ChaosArmory armory, float smokeScale)
@@ -296,6 +318,17 @@ internal sealed class ChaosCountryArms : IDisposable
             case WeaponIds.Pickaxe:
                 pick!.Input(press: true, hold: false);
                 break;
+            case WeaponIds.Sledgehammer:
+                sledge!.Begin(SledgeStroke.Overhead);
+                break;
+            case WeaponIds.SledgehammerSweep:
+                sledge!.Begin(SledgeStroke.Sweep);
+                break;
+            case WeaponIds.BombThrow:
+            case WeaponIds.BombLob:
+                handAction!.Reset();
+                handAction.Begin(HandMotion.Throw);
+                break;
             case WeaponIds.FistJab:
                 fists!.Begin(Punch.Jab);
                 break;
@@ -339,6 +372,9 @@ internal sealed class ChaosCountryArms : IDisposable
         flintPistol.Whip!.Step(seconds);
         sabre!.Step(seconds);
         pick!.Step(seconds);
+        sledge!.Step(seconds);
+        handAction!.Step(seconds, held: false);
+        handAction.Presented();
         fists!.Step(seconds);
         revolverReload!.Step(seconds);
         SyncFromArmory(armory);
@@ -361,59 +397,88 @@ internal sealed class ChaosCountryArms : IDisposable
         double seconds,
         float delta,
         bool flying,
-        float guardHeight = 0f)
+        float guardHeight = 0f,
+        bool hideViewmodel = false,
+        ThrownBombs? bombs = null)
     {
-        if (!HasVisuals || disposed || flying) return [];
+        if (!HasVisuals || disposed) return [];
         SyncFromArmory(armory);
 
-        bool aiming = keys.Held(PointerButton.Secondary) || keys.Held(KeyboardControl.KeyQ);
-        bool raisePose = aiming || guardHeight > 0.05f;
-        bool mounted = kit.Showing == FieldItem.FlintRifle ? armory.FlintRifleBayonet : armory.CarbineBayonet;
-        Transform carry = kit.Pose(Busy ? 0 : delta, seconds, player.Moving, raisePose && !Busy, mounted, advanceDraw: false);
-        Transform hold = carbineShot!.Active ? carbineShot.Hold(carry, kit.ThumbRoll) : carry;
-        if (revolverShot!.Active) hold = revolverShot.Hold(carry, kit.ThumbRoll);
-        if (ActiveFlint is { Active: true } firing) hold = firing.Hold(carry, kit.ThumbRoll);
-        if (ActiveBayonet!.Active) hold = ActiveBayonet.Hold(carry);
-        if (ActiveMelee!.Active) hold = ActiveMelee.Hold(carry);
-        if (ActiveWhip!.Active) hold = ActiveWhip.Hold(carry);
-        if (sabre!.Active) hold = sabre.Hold(carry);
-        else if (kit.Showing == FieldItem.Sword && guardHeight > 0.001f)
+        int count = 0;
+        if (!flying && !hideViewmodel)
         {
-            // Raise and angle the sabre blade into a diagonal ward without the sleeve obscuring the opponent.
-            float g = Math.Clamp(guardHeight, 0f, 1f);
-            Vector3 guardOffset = new(-0.12f * g, -0.03f * g, -0.04f * g);
-            Quaternion guardTilt = Quaternion.CreateFromYawPitchRoll(0.14f * g, -0.08f * g, 0.58f * g);
-            hold = new Transform(
-                hold.Translation + Vector3.Transform(guardOffset, hold.Rotation),
-                hold.Rotation * guardTilt,
-                hold.Scale);
+            bool aiming = keys.Held(PointerButton.Secondary) || keys.Held(KeyboardControl.KeyQ);
+            bool raisePose = (aiming || guardHeight > 0.05f) && kit.Showing != FieldItem.Bomb;
+            bool mounted = kit.Showing == FieldItem.FlintRifle ? armory.FlintRifleBayonet : armory.CarbineBayonet;
+            Transform carry = kit.Pose(Busy ? 0 : delta, seconds, player.Moving, raisePose && !Busy, mounted, advanceDraw: false);
+            Transform hold = carbineShot!.Active ? carbineShot.Hold(carry, kit.ThumbRoll) : carry;
+            if (revolverShot!.Active) hold = revolverShot.Hold(carry, kit.ThumbRoll);
+            if (ActiveFlint is { Active: true } firing) hold = firing.Hold(carry, kit.ThumbRoll);
+            if (ActiveBayonet!.Active) hold = ActiveBayonet.Hold(carry);
+            if (ActiveMelee!.Active) hold = ActiveMelee.Hold(carry);
+            if (ActiveWhip!.Active) hold = ActiveWhip.Hold(carry);
+            if (sabre!.Active) hold = sabre.Hold(carry);
+            else if (kit.Showing == FieldItem.Sword && guardHeight > 0.001f)
+            {
+                // Raise and angle the sabre blade into a diagonal ward without the sleeve obscuring the opponent.
+                float g = Math.Clamp(guardHeight, 0f, 1f);
+                Vector3 guardOffset = new(-0.12f * g, -0.03f * g, -0.04f * g);
+                Quaternion guardTilt = Quaternion.CreateFromYawPitchRoll(0.14f * g, -0.08f * g, 0.58f * g);
+                hold = new Transform(
+                    hold.Translation + Vector3.Transform(guardOffset, hold.Rotation),
+                    hold.Rotation * guardTilt,
+                    hold.Scale);
+            }
+            if (pick!.Active) hold = pick.Hold(carry);
+            if (sledge!.Active) hold = sledge.Hold(carry);
+            if (handAction!.Active) hold = handAction.Hold(carry);
+            if (revolverReload!.Active) hold = revolverReload.Hold(hold);
+
+            if (kit.Visible)
+            {
+                // Solve contacts in the undisturbed frame. Apply draw and body
+                // response once to all of its meshes and to the effect sockets.
+                Transform root = kit.ApplyDraw(Response.Apply(hold, kit.ThumbRoll));
+                Transform release = kit.ApplyDraw(Response.Apply(carry, kit.ThumbRoll));
+                int slot = (int)kit.Showing;
+                if (slot >= 0 && slot < equipment.Length)
+                {
+                    ulong weaponObjectId = FirstId + (ulong)slot;
+                    factBuffer[count++] = new(weaponObjectId, false, 0, root, equipment[slot], true, RenderLayer.Viewmodel, ShadowCasting.None);
+                    if (LoaderVisible && loader is not null)
+                        factBuffer[count++] = new(FirstId + 20, false, 0, root, loader, true, RenderLayer.Viewmodel, ShadowCasting.None);
+                    if (kit.Showing == FieldItem.Bomb && bombProp is not null)
+                    {
+                        bool holdingBomb = handAction.Active ? handAction.Carrying : armory.HasCarried("bomb");
+                        if (holdingBomb)
+                        {
+                            Transform propPose = handAction.Prop(root, carryingIdle: !handAction.Active);
+                            factBuffer[count++] = new(FirstId + 21, false, 0, propPose, bombProp, true, RenderLayer.Viewmodel, ShadowCasting.None);
+                        }
+                    }
+
+                    UpdatePoses(armory, hold, release, eyes, player, seconds, weaponObjectId, guardHeight);
+                    effects!.Present(root, seconds);
+                }
+            }
         }
-        if (pick!.Active) hold = pick.Hold(carry);
-        if (revolverReload!.Active) hold = revolverReload.Hold(hold);
-
-        if (!kit.Visible) return [];
-
-        // Solve contacts in the undisturbed frame. Apply draw and body
-        // response once to all of its meshes and to the effect sockets.
-        Transform root = kit.ApplyDraw(Response.Apply(hold, kit.ThumbRoll));
-        Transform release = kit.ApplyDraw(Response.Apply(carry, kit.ThumbRoll));
-        int slot = (int)kit.Showing;
-        if (slot < 0 || slot >= equipment.Length) return [];
-        ulong weaponObjectId = FirstId + (ulong)slot;
-        factBuffer[0] = new(weaponObjectId, false, 0, root, equipment[slot], true, RenderLayer.Viewmodel, ShadowCasting.None);
-        int count = 1;
-        if (LoaderVisible && loader is not null)
+        else
         {
-            factBuffer[1] = new(FirstId + 20, false, 0, root, loader, true, RenderLayer.Viewmodel, ShadowCasting.None);
-            count = 2;
+            effects!.Present(new Transform(Vector3.Zero, Quaternion.Identity, Vector3.One), seconds);
         }
 
-        UpdatePoses(hold, release, eyes, player, seconds, weaponObjectId, guardHeight);
-        effects!.Present(root, seconds);
+        if (bombs is not null && bombProp is not null && bombs.ActiveCount > 0)
+        {
+            bombPoses.Clear();
+            bombs.ReadVisualPoses(bombPoses);
+            for (int i = 0; i < bombPoses.Count && count < factBuffer.Length; i++)
+                factBuffer[count++] = new(FirstId + 40 + (ulong)i, false, 0, bombPoses[i], bombProp, true, RenderLayer.Scene);
+        }
+
         return factBuffer.AsSpan(0, count);
     }
 
-    private void UpdatePoses(Transform hold, Transform carry, Vector3 eyes, PlayerBody player, double seconds, ulong weaponObjectId, float guardHeight)
+    private void UpdatePoses(ChaosArmory armory, Transform hold, Transform carry, Vector3 eyes, PlayerBody player, double seconds, ulong weaponObjectId, float guardHeight)
     {
         if (kit.Showing == FieldItem.Carbine)
         {
@@ -452,6 +517,19 @@ internal sealed class ChaosCountryArms : IDisposable
             engine.Animation.SetPose(new(pickArms, default, pick!.Pose(hold)));
             restorePick = pick.Active;
         }
+        else if (kit.Showing == FieldItem.Sledgehammer && (restoreSledge || sledge!.Active || sledgeArms is null || guardHeight > 0))
+        {
+            const int sl = (int)FieldItem.Sledgehammer;
+            sledgeArms ??= engine.Animation.CreateInstance(new(equipment[sl], FirstId + (ulong)sl));
+            engine.Animation.SetPose(new(sledgeArms, default, sledge!.Pose(hold, guardHeight)));
+            restoreSledge = sledge.Active || guardHeight > 0;
+        }
+        else if (kit.Showing == FieldItem.Bomb)
+        {
+            const int b = (int)FieldItem.Bomb;
+            freeHand ??= engine.Animation.CreateInstance(new(equipment[b], FirstId + (ulong)b));
+            engine.Animation.SetPose(new(freeHand, default, handAction!.Pose(hold, carryingIdle: !handAction.Active && armory.HasCarried("bomb"))));
+        }
         else if (kit.Showing == FieldItem.Fists)
         {
             const int f = (int)FieldItem.Fists;
@@ -489,6 +567,8 @@ internal sealed class ChaosCountryArms : IDisposable
     {
         "pistol" => FieldItem.Pistol,
         "pickaxe" => FieldItem.Pickaxe,
+        "sledgehammer" => FieldItem.Sledgehammer,
+        "bomb" => FieldItem.Bomb,
         "flint-pistol" => FieldItem.FlintPistol,
         "flint-rifle" => FieldItem.FlintRifle,
         "fists" => FieldItem.Fists,
@@ -523,6 +603,8 @@ internal sealed class ChaosCountryArms : IDisposable
         loadHand?.Dispose(); loadHand = null;
         swordArm?.Dispose(); swordArm = null;
         pickArms?.Dispose(); pickArms = null;
+        sledgeArms?.Dispose(); sledgeArms = null;
+        freeHand?.Dispose(); freeHand = null;
         flintGrip?.Dispose(); flintGrip = null;
         flintStock?.Dispose(); flintStock = null;
         boxing?.Dispose(); boxing = null;

@@ -144,7 +144,7 @@ const STYLE = `
     box-shadow: 0 8px 28px rgb(0 0 0 / 0.45);
   }
   .worlds-pack .side { width: min(44em, 47vw); }
-  .worlds-pack .sides:has(> .open[hidden]) .side.own { width: min(52em, 90vw); }
+  .worlds-pack .sides:has(> .open[hidden]) .side.own { width: min(60em, 92vw); }
   .worlds-pack .side.chosen { border-color: #d8a657; }
   .worlds-pack .head {
     display: flex;

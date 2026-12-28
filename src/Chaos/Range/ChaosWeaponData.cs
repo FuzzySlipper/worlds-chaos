@@ -23,9 +23,15 @@ internal static class WeaponIds
     internal const string SabreBackhand = "sabre-backhand";
     internal const string SabreThrust = "sabre-thrust";
     internal const string Pickaxe = "pickaxe";
+    internal const string Sledgehammer = "sledgehammer";
+    internal const string SledgehammerSweep = "sledgehammer-sweep";
+    internal const string BombThrow = "bomb-throw";
+    internal const string BombLob = "bomb-lob";
     internal const string FistJab = "fist-jab";
     internal const string FistCross = "fist-cross";
     internal const string FistHook = "fist-hook";
+
+    internal static bool IsBomb(string id) => id is BombThrow or BombLob;
 }
 
 /// <summary>Data-driven weapon and stroke numbers (in metres, seconds, degrees, and health points).</summary>
@@ -46,7 +52,9 @@ internal sealed record WeaponSpec(
     float ReloadSeconds,
     string? AmmoKind,
     float Penetration = 0,
-    float Impulse = 0)
+    float Impulse = 0,
+    float BlastRadius = 0,
+    float Power = 0)
 {
     internal Attack ToAttack() => new(Id, Reach, WindUp, Recovery)
     {
@@ -59,13 +67,15 @@ internal sealed record WeaponSpec(
         As = Reaching.Blow,
         Push = IsShot ? Impulse * .016f : Id switch
         {
+            WeaponIds.Sledgehammer => 0.55f,
+            WeaponIds.SledgehammerSweep => 0.50f,
             WeaponIds.Pickaxe or WeaponIds.CarbineBayonet or WeaponIds.FlintRifleBayonet => 0.30f,
             WeaponIds.CarbineStock or WeaponIds.FlintRifleStock => 0.35f,
             _ => 0.20f,
         },
         // Worlds turns this relative direction with the actor and applies
         // its own guard, weight and horizontal movement rules.
-        Way = IsShot ? default : MeleeStroke.For(Id).Way,
+        Way = IsShot || Id is WeaponIds.BombThrow or WeaponIds.BombLob ? default : MeleeStroke.For(Id).Way,
     };
 }
 
@@ -128,6 +138,22 @@ internal sealed class ChaosWeaponTable
         new(WeaponIds.Pickaxe, "Pickaxe Swing", IsShot: false, Damage: 0.9, Reach: 1.9f, Speed: 0f, Girth: 0.05f,
             WindUp: 0.60f, Lasts: 0.05f, Recovery: 0.39f, HalfArcDegrees: 18f, StartsHeight: 0.75f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: null),
 
+        // Sapper 2H sledgehammer (SledgehammerSwing.Contact = 0.72 s overhead, 0.56 s wide sweep — specialized in heavy voxel demolition)
+        new(WeaponIds.Sledgehammer, "Sledgehammer Crush", IsShot: false, Damage: 1.6, Reach: 2.15f, Speed: 0f, Girth: 0.08f,
+            WindUp: 0.72f, Lasts: 0.06f, Recovery: 0.48f, HalfArcDegrees: 22f, StartsHeight: 0.76f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: null,
+            Impulse: 32f, BlastRadius: 0.42f, Power: 4.5f),
+        new(WeaponIds.SledgehammerSweep, "Sledgehammer Demolish Sweep", IsShot: false, Damage: 1.35, Reach: 2.25f, Speed: 0f, Girth: 0.08f,
+            WindUp: 0.56f, Lasts: 0.07f, Recovery: 0.44f, HalfArcDegrees: 42f, StartsHeight: 0.76f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: null,
+            Impulse: 30f, BlastRadius: 0.36f, Power: 4.0f),
+
+        // Sapper cast-iron black-powder hand bomb (HandAction.Release = 19/30 s)
+        new(WeaponIds.BombThrow, "Iron Bomb Throw", IsShot: false, Damage: 4.5, Reach: 24f, Speed: 0f, Girth: 0.065f,
+            WindUp: 19f / 30f, Lasts: 0.04f, Recovery: 0.55f, HalfArcDegrees: 0f, StartsHeight: 0.88f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: "bomb",
+            Impulse: 32f, BlastRadius: 2.6f, Power: 4.6f),
+        new(WeaponIds.BombLob, "Iron Bomb Short Lob", IsShot: false, Damage: 4.5, Reach: 12f, Speed: 0f, Girth: 0.065f,
+            WindUp: 19f / 30f, Lasts: 0.04f, Recovery: 0.50f, HalfArcDegrees: 0f, StartsHeight: 0.88f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: "bomb",
+            Impulse: 32f, BlastRadius: 2.6f, Power: 4.6f),
+
         // Bare-knuckle / gloved fists (Fists.Contact = 5/30 jab, 0.20 cross, 0.30 hook)
         new(WeaponIds.FistJab, "Left Jab", IsShot: false, Damage: 0.45, Reach: 1.45f, Speed: 0f, Girth: 0.05f,
             WindUp: 5f / 30f, Lasts: 0.05f, Recovery: 0.24f, HalfArcDegrees: 24f, StartsHeight: 0.80f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: null),
@@ -178,14 +204,16 @@ internal sealed class ChaosWeaponTable
             "reach" => cur with { Reach = (float)Math.Clamp(value, 0.5, MaxReach) },
             "speed" => cur.IsShot ? cur with { Speed = (float)Math.Clamp(value, 10.0, 1400.0) } : cur,
             "penetration" when cur.IsShot => cur with { Penetration = (float)Math.Clamp(value, 0, 12) },
-            "impulse" when cur.IsShot => cur with { Impulse = (float)Math.Clamp(value, 0, 50) },
+            "impulse" => cur with { Impulse = (float)Math.Clamp(value, 0, 50) },
+            "radius" => cur with { BlastRadius = (float)Math.Clamp(value, 0, 6.0) },
+            "power" => cur with { Power = (float)Math.Clamp(value, 0, 12.0) },
             "windup" => cur with { WindUp = (float)Math.Clamp(value, 0.0, 2.0) },
             "halfarc" => cur with { HalfArcDegrees = (float)Math.Clamp(value, 2.0, 90.0) },
             "reload" => cur with { ReloadSeconds = (float)Math.Clamp(value, 0.2, 20.0) },
             _ => null,
         };
         if (updated is null)
-            return $"Unknown weapon field '{field}'. Use: damage, reach, speed, penetration, impulse, windup, halfarc, reload.";
+            return $"Unknown weapon field '{field}'. Use: damage, reach, speed, penetration, impulse, radius, power, windup, halfarc, reload.";
 
         specs[cur.Id] = updated;
         return string.Create(CultureInfo.InvariantCulture,

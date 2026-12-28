@@ -61,7 +61,7 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
         FieldKit kit = new();
         kit.ToggleInspect();
         kit.Pose(1, 0, false, false);
-        foreach (FieldItem next in new[] { FieldItem.Pistol, FieldItem.Pickaxe, FieldItem.FlintPistol, FieldItem.FlintRifle, FieldItem.Spell, FieldItem.Hands, FieldItem.Fists, FieldItem.Sword, FieldItem.Carbine })
+        foreach (FieldItem next in new[] { FieldItem.Pistol, FieldItem.Pickaxe, FieldItem.Sledgehammer, FieldItem.Bomb, FieldItem.FlintPistol, FieldItem.FlintRifle, FieldItem.Spell, FieldItem.Hands, FieldItem.Fists, FieldItem.Sword, FieldItem.Carbine })
         {
             FieldItem old = kit.Showing;
             kit.Cycle(1);

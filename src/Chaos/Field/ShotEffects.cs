@@ -19,7 +19,8 @@ internal sealed class ShotEffects : IDisposable
     internal float SmokeScale { get; set; } = 1;
     private FieldItem weapon;
     private bool panLight;
-    private float FlashSeconds => panLight ? .107f : weapon == FieldItem.Pistol ? .073f : .105f;
+    private bool blastLight;
+    private float FlashSeconds => blastLight ? .34f : panLight ? .107f : weapon == FieldItem.Pistol ? .073f : .105f;
 
     internal ShotEffects(IEngineContext engine)
     {
@@ -112,8 +113,87 @@ internal sealed class ShotEffects : IDisposable
         litUntil = seconds + FlashSeconds;
     }
 
+    internal void FuseSpark(Vector3 at, Vector3 dir)
+    {
+        var spark = ParticleEffects.MuzzleSparks(at, dir, ++seed, .09f, 4);
+        engine.Presentation.EmitParticles(spark with
+        {
+            SignalId = "bomb.fuse",
+            LifetimeMinSeconds = .06f,
+            LifetimeMaxSeconds = .18f,
+            Motion = spark.Motion with { ConeDegrees = 68, ConeSpeedMin = .35f, ConeSpeedMax = 1.6f, StretchSeconds = .008f },
+        });
+    }
+
+    internal void Detonate(Chaos.World.BombDetonation blast)
+    {
+        Vector3 at = blast.LocalPos + Vector3.UnitY * 0.16f;
+        float scale = Math.Clamp(blast.BlastRadius / 2.2f, 0.7f, 2.2f);
+        // Blinding black-powder fireball core.
+        var fire = ParticleEffects.MuzzleFlash(at, Vector3.UnitY, ++seed, 1.35f * scale);
+        engine.Presentation.EmitParticles(fire with
+        {
+            SignalId = "bomb.fireball",
+            BurstCount = 22,
+            MaxParticles = 22,
+            LifetimeMinSeconds = .14f,
+            LifetimeMaxSeconds = .38f,
+            ColorCurve = new PresentationParticleColorKey[]
+            {
+                new(0, new(24, 11, 2.5f, 1)), new(.45f, new(12, 3.2f, .45f, .9f)), new(1, new(2.5f, .35f, .06f, 0))
+            },
+            Motion = fire.Motion with { ConeDegrees = 165, ConeSpeedMin = 1.8f * scale, ConeSpeedMax = 7.5f * scale, Drag = 3.5f },
+        });
+        // Hot orange shrapnel sparks showering outward.
+        var sparks = ParticleEffects.MuzzleSparks(at, Vector3.UnitY, ++seed, 1.1f * scale, 56);
+        engine.Presentation.EmitParticles(sparks with
+        {
+            SignalId = "bomb.sparks",
+            LifetimeMinSeconds = .28f,
+            LifetimeMaxSeconds = .95f,
+            Motion = sparks.Motion with { ConeDegrees = 145, ConeSpeedMin = 4.5f * scale, ConeSpeedMax = 16f * scale, StretchSeconds = .022f },
+        });
+        // Heavy dark-slate blast dust & debris plume.
+        Color dust = Chaos.Voxels.ChaosVoxelPalette.ChipColor(blast.DominantMaterial);
+        var cloud = ParticleEffects.Impact(at, Vector3.UnitY, ++seed, 0.85f * scale, dust);
+        engine.Presentation.EmitParticles(cloud with
+        {
+            SignalId = "bomb.dust",
+            BurstCount = 36,
+            MaxParticles = 36,
+            LifetimeMinSeconds = .65f,
+            LifetimeMaxSeconds = 2.1f,
+            Acceleration = new(0, 1.1f, 0),
+            Motion = cloud.Motion with { ConeDegrees = 135, ConeSpeedMin = 2.2f * scale, ConeSpeedMax = 8.5f * scale, Drag = 2.2f, Wind = .35f, Turbulence = 1.1f },
+        });
+        var chips = ParticleEffects.Chips(at, Vector3.UnitY, ++seed, 0.055f * scale, 40, dust);
+        engine.Presentation.EmitParticles(chips with
+        {
+            SignalId = "bomb.chips",
+            LifetimeMinSeconds = .55f,
+            LifetimeMaxSeconds = 1.75f,
+            Motion = chips.Motion with { ConeDegrees = 125, ConeSpeedMin = 4.0f * scale, ConeSpeedMax = 13.5f * scale },
+        });
+        if (SmokeScale > 0)
+            engine.PowderSmoke.Fire(at, Vector3.UnitY, 18f * scale * SmokeScale, 0.3f);
+
+        blastLight = true;
+        panLight = false;
+        lamp = at + Vector3.UnitY * 0.45f;
+        litUntil = double.NaN;
+        engine.Graphics.UpdateLight(new(light, Flash(1)));
+    }
+
     internal void Present(Transform hold, double seconds)
     {
+        if (blastLight)
+        {
+            if (double.IsNaN(litUntil)) litUntil = seconds + FlashSeconds;
+            float blastFade = Math.Clamp((float)(litUntil - seconds) / FlashSeconds, 0, 1);
+            engine.Graphics.UpdateLight(new(light, Flash(blastFade * blastFade)));
+            if (blastFade == 0) blastLight = false;
+            return;
+        }
         if (litGun is null) return;
         float fade = Math.Clamp((float)(litUntil - seconds) / FlashSeconds, 0, 1);
         Vector3 local = weapon switch
@@ -206,9 +286,10 @@ internal sealed class ShotEffects : IDisposable
 
     private LightRequest Flash(float brightness)
     {
-        float power = panLight ? 2.5f : weapon switch { FieldItem.Pistol => .75f, FieldItem.FlintPistol => 3f, _ => 17 };
+        float power = blastLight ? 65f : panLight ? 2.5f : weapon switch { FieldItem.Pistol => .75f, FieldItem.FlintPistol => 3f, _ => 17 };
+        float range = blastLight ? 24f : 8f;
         return new(5003, false, 0, new LightDescriptor(LightKind.Point, new(1, .48f, .14f), power * brightness,
-            brightness > 0, lamp, Vector3.UnitY, true, 8, 2, 0, 0, LightShadowIntent.Disabled));
+            brightness > 0, lamp, Vector3.UnitY, true, range, 2, 0, 0, LightShadowIntent.Disabled));
     }
 
     internal void Shift(Vector3 delta)

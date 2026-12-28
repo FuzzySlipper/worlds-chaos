@@ -6,7 +6,7 @@ using Rusty.Engine.Input;
 
 namespace Chaos.Field;
 
-internal enum FieldStudy { Latch, Reload, Carbine, Sword, Pickaxe, FlintPistol, FlintRifle, Fists, Spell, Hands }
+internal enum FieldStudy { Latch, Reload, Carbine, Sword, Pickaxe, Sledgehammer, Bomb, FlintPistol, FlintRifle, Fists, Spell, Hands }
 
 /// <summary>Three local figures on the cottage path, independent of the town roster.</summary>
 internal sealed class CottageParty : IDisposable
@@ -20,9 +20,9 @@ internal sealed class CottageParty : IDisposable
     private FieldKit kit = new();
     private readonly Appearance[] equipment;
     private readonly SupportHand support;
-    private readonly Appearance latch, loader, ball;
-    private AnimationInstance? hands, pistolGrip, loadHand, swordArm, pickArms;
-    private AnimationInstance? flintGrip, flintStock, boxing, casting, freeHand;
+    private readonly Appearance latch, loader, ball, bomb;
+    private AnimationInstance? hands, pistolGrip, loadHand, swordArm, pickArms, sledgeArms;
+    private AnimationInstance? flintGrip, flintStock, boxing, casting, freeHand, bombHand;
     private readonly FlintlockShot flintPistol, flintRifle;
     internal FlintlockShot? Flint => kit.Showing switch
     {
@@ -46,9 +46,10 @@ internal sealed class CottageParty : IDisposable
     private bool guarding;
     internal Sabre Sabre { get; }
     internal PickaxeSwing Pick { get; }
+    internal SledgehammerSwing Sledge { get; }
     internal bool Busy => Door.Active || Reload.Active || PistolShot.Active || Shot.Active || Bayonet.Active ||
-        Melee.Active || Whip.Active || Fists.Active || Spell.Active || Action.Active || Sabre.Active || Pick.Active || Flint?.Active == true;
-    private bool restorePistol, restoreSword, restorePick;
+        Melee.Active || Whip.Active || Fists.Active || Spell.Active || Action.Active || Sabre.Active || Pick.Active || Sledge.Active || Flint?.Active == true;
+    private bool restorePistol, restoreSword, restorePick, restoreSledge;
     private double heldAt;
     internal CottageLatch Door { get; }
     internal bool Paused { get; private set; }
@@ -101,6 +102,8 @@ internal sealed class CottageParty : IDisposable
         for (int i = 0; i < 2; i++) finishes[i] = FinishRow(i, 1.43f, skinned: true);
         Appearance pick = Load("pickaxe", finishes, out RenderResource pickaxe);
         Pick = new(engine.Animation.ReadJoints(pickaxe));
+        Appearance sledge = Load("sledgehammer", finishes, out RenderResource sledgeModel);
+        Sledge = new(engine.Animation.ReadJoints(sledgeModel));
         // Only the glove, trim and sleeve finishes are present on the fists.
         Appearance gloves = Load("fists", [finishes[2], finishes[3], .. finishes[5..11]], out RenderResource fists);
         Fists = new(engine.Animation.ReadJoints(fists));
@@ -108,8 +111,11 @@ internal sealed class CottageParty : IDisposable
         var gloveRig = engine.Animation.ReadJoints(spell);
         Spell = new(gloveRig);
         Action = new(gloveRig);
-        equipment = [rifle, pistol, pick, shortArm, longArm, sword, gloves, openHands, openHands];
+        equipment = [rifle, pistol, pick, shortArm, longArm, sword, gloves, openHands, openHands, sledge, openHands];
         ball = Load("practice-ball", [FinishRow(8, 0, false), FinishRow(9, 0, false), FinishRow(10, 0, false)], out _);
+        bomb = Load("bomb",
+            [FinishRow(0, 1.1f, false), FinishRow(1, 1.43f, false), FinishRow(2, .4f, false), FinishRow(3, .74f, false),
+             FinishRow(8, 0, false), FinishRow(9, 0, false), FinishRow(10, 0, false)], out _);
         var rifleRig = engine.Animation.ReadJoints(carbine);
         support = new(rifleRig);
         Shot = new(rifleRig);
@@ -219,6 +225,8 @@ internal sealed class CottageParty : IDisposable
             FieldStudy.Spell => FieldItem.Spell,
             FieldStudy.Hands => FieldItem.Hands,
             FieldStudy.Pickaxe => FieldItem.Pickaxe,
+            FieldStudy.Sledgehammer => FieldItem.Sledgehammer,
+            FieldStudy.Bomb => FieldItem.Bomb,
             FieldStudy.FlintPistol => FieldItem.FlintPistol,
             FieldStudy.FlintRifle => FieldItem.FlintRifle,
             _ => FieldItem.Carbine
@@ -241,6 +249,7 @@ internal sealed class CottageParty : IDisposable
         Ball.Reset();
         Sabre.Reset();
         Pick.Reset();
+        Sledge.Reset();
         portrait = -1;
         Paused = false;
         player.PortraitFov = null;
@@ -280,6 +289,7 @@ internal sealed class CottageParty : IDisposable
         Whip.Step(delta);
         Sabre.Step(delta);
         Pick.Step(delta);
+        Sledge.Step(delta);
         Reload.Step(delta);
         Door.Step(delta, feet);
         obstacles[cast.Length] = Door.DoorObstacle();
@@ -327,7 +337,7 @@ internal sealed class CottageParty : IDisposable
         if (keys.Pressed(KeyboardControl.KeyR)) kit.ToggleSling();
         if (keys.Pressed(KeyboardControl.KeyH)) Help = !Help;
         bool unarmed = kit.Showing == FieldItem.Fists;
-        bool handling = kit.Showing == FieldItem.Hands;
+        bool handling = kit.Showing is FieldItem.Hands or FieldItem.Bomb;
         bool spell = kit.Showing == FieldItem.Spell;
         bool secondary = kit.Drawn && portrait < 0 &&
             (aiming || keys.Pressed(PointerButton.Secondary) || keys.Pressed(KeyboardControl.KeyQ));
@@ -393,17 +403,34 @@ internal sealed class CottageParty : IDisposable
         if (kit.CanPick && !blocking && portrait < 0)
             Pick.Input(primary, keys.Held(PointerButton.Primary) || keys.Held(KeyboardControl.KeyU));
         else Pick.StopRepeating();
+        if (kit.CanSledge && !blocking && portrait < 0)
+        {
+            if (melee) Sledge.Begin(SledgeStroke.Sweep);
+            else Sledge.Input(primary, keys.Held(PointerButton.Primary) || keys.Held(KeyboardControl.KeyU));
+        }
+        else Sledge.StopRepeating();
         if (!Busy && !blocking && portrait < 0)
         {
             if (handling && kit.Drawn)
             {
-                if (keys.Pressed(KeyboardControl.KeyO)) Action.Swap();
-                if (melee || throwHeld)
+                if (kit.Showing == FieldItem.Bomb)
                 {
-                    Ball.Reset();
-                    Action.Begin(HandMotion.Throw, throwHeld);
+                    if (primary || melee || throwHeld)
+                    {
+                        Ball.Reset();
+                        Action.Begin(HandMotion.Throw, throwHeld);
+                    }
                 }
-                else if (use || primary) Action.Begin(HandMotion.Use);
+                else
+                {
+                    if (keys.Pressed(KeyboardControl.KeyO)) Action.Swap();
+                    if (melee || throwHeld)
+                    {
+                        Ball.Reset();
+                        Action.Begin(HandMotion.Throw, throwHeld);
+                    }
+                    else if (use || primary) Action.Begin(HandMotion.Use);
+                }
             }
             else if (spell && kit.Drawn)
             {
@@ -435,6 +462,7 @@ internal sealed class CottageParty : IDisposable
         if (Whip.Active) hold = Whip.Hold(carry);
         if (Sabre.Active) hold = Sabre.Hold(carry);
         if (Pick.Active) hold = Pick.Hold(carry);
+        if (Sledge.Active) hold = Sledge.Hold(carry);
         if (Action.Active) hold = Action.Hold(carry);
         if (Door.Active) hold = SupportHand.Lower(hold, Door);
         if (Reload.Active) hold = Reload.Hold(hold);
@@ -456,8 +484,10 @@ internal sealed class CottageParty : IDisposable
             Ball.Launch(Action.Prop(hold), eyes, player.Forward, player.ViewFov, Action.Time - HandAction.Release);
             Action.Presented();
         }
-        Transform prop = Ball.Flying ? Ball.Pose() : Action.ShowProp ? Action.Prop(hold) : hold;
-        facts[^4] = new(FirstId + (ulong)(facts.Length - 4), false, 0, prop, ball, Ball.Flying || Action.ShowProp,
+        bool isBomb = kit.Showing == FieldItem.Bomb;
+        bool holdBomb = isBomb && kit.Visible && portrait < 0 && (!Action.Active || Action.Carrying);
+        Transform prop = Ball.Flying ? Ball.Pose() : (Action.ShowProp || holdBomb) ? Action.Prop(hold, carryingIdle: isBomb && !Action.Active) : hold;
+        facts[^4] = new(FirstId + (ulong)(facts.Length - 4), false, 0, prop, isBomb ? bomb : ball, Ball.Flying || Action.ShowProp || holdBomb,
             Ball.Flying ? RenderLayer.Scene : RenderLayer.Viewmodel, ShadowCasting.None);
         facts[^3] = new(FirstId + (ulong)(facts.Length - 3), false, 0, hold, loader, Reload.ShowLoader, RenderLayer.Viewmodel, ShadowCasting.None);
         facts[^2] = new(ChaosCottage.DoorId, false, 0, Door.Leaf, country.Cottage.FrontDoor, true, RenderLayer.Scene);
@@ -469,6 +499,12 @@ internal sealed class CottageParty : IDisposable
             const int slot = (int)FieldItem.Hands;
             freeHand ??= engine.Animation.CreateInstance(new(equipment[slot], facts[cast.Length + slot].ObjectId));
             engine.Animation.SetPose(new(freeHand, default, Action.Pose(hold)));
+        }
+        if (kit.Showing == FieldItem.Bomb)
+        {
+            const int slot = (int)FieldItem.Bomb;
+            bombHand ??= engine.Animation.CreateInstance(new(equipment[slot], facts[cast.Length + slot].ObjectId));
+            engine.Animation.SetPose(new(bombHand, default, Action.Pose(hold, carryingIdle: !Action.Active)));
         }
         if (kit.Showing == FieldItem.Spell)
         {
@@ -517,6 +553,13 @@ internal sealed class CottageParty : IDisposable
             pickArms ??= engine.Animation.CreateInstance(new(equipment[pick], facts[cast.Length + pick].ObjectId));
             engine.Animation.SetPose(new(pickArms, default, Pick.Pose(hold, Guard)));
             restorePick = Pick.Active || (kit.Showing == FieldItem.Pickaxe && Guard > 0);
+        }
+        if (restoreSledge || Sledge.Active || (kit.Showing == FieldItem.Sledgehammer && (sledgeArms is null || Guard > 0)))
+        {
+            const int sl = (int)FieldItem.Sledgehammer;
+            sledgeArms ??= engine.Animation.CreateInstance(new(equipment[sl], facts[cast.Length + sl].ObjectId));
+            engine.Animation.SetPose(new(sledgeArms, default, Sledge.Pose(hold, Guard)));
+            restoreSledge = Sledge.Active || (kit.Showing == FieldItem.Sledgehammer && Guard > 0);
         }
         if (Reload.Active || PistolShot.Active || PistolShot.Whip.Active || PistolShot.Discharge || restorePistol)
         {
@@ -578,12 +621,14 @@ internal sealed class CottageParty : IDisposable
         boxing?.Dispose();
         casting?.Dispose();
         freeHand?.Dispose();
+        bombHand?.Dispose();
         pistolGrip?.Dispose();
         flintGrip?.Dispose();
         flintStock?.Dispose();
         loadHand?.Dispose();
         swordArm?.Dispose();
         pickArms?.Dispose();
+        sledgeArms?.Dispose();
         engine.Graphics.PublishSnapshot([]);
         country.Atmosphere.SetFieldStudy(false);
         while (owned.TryPop(out IDisposable? resource)) resource.Dispose();

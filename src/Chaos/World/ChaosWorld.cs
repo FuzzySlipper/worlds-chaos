@@ -52,7 +52,8 @@ internal sealed record ChaosSave(
     ArmorySave? Armory = null,
     CaseState[]? LooseCases = null,
     bool RockHasShape = false,
-    HotbarState? Hotbar = null);
+    HotbarState? Hotbar = null,
+    ThrownBombState[]? ThrownBombs = null);
 
 /// <summary>
 /// Owns the Chaos world simulation: single world clock, places, loaded ground pieces, residents,
@@ -177,6 +178,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Range = new ChaosRange(Land, boxes, Ledger, Roster);
         Cargo = new LooseCargo(engine, Session, Land, saved?.LooseCases);
         Melee = new MeleeContacts(this);
+        Bombs = new ThrownBombs(this);
+        Bombs.Restore(saved?.ThrownBombs, Vector3.Zero);
         Powder = new PowderShots(this, engine.Voxel);
         Blows = new ChaosStrikeLog();
         Strikes = new Strikes(Ledger, Roster, Harm, Walk.Barriers, this);
@@ -241,7 +244,6 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         {
             Pack = PackPlaces,
             GoesInHand = ChaosInventory.GoesInHand,
-            DoesAtOnce = static (_, _) => true,
         };
         Arranging = new Arranging(new ArrangedRow("the hotbar", Hotbar))
         {
@@ -333,6 +335,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             {
                 Cargo.Rebase(moved);
                 Melee.Rebase(moved.LocalDelta);
+                Bombs.Rebase(moved.LocalDelta);
                 originRebases++;
                 onOriginMoved?.Invoke(moved);
             }),
@@ -427,6 +430,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal ChaosRange Range { get; }
     internal LooseCargo Cargo { get; }
     internal MeleeContacts Melee { get; }
+    internal ThrownBombs Bombs { get; }
     internal PowderShots Powder { get; }
     internal ChaosStrikeLog Blows { get; }
     internal Strikes Strikes { get; }
@@ -461,6 +465,36 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal bool PlayerCrouches { get; private set; }
     internal float PlayerPitchDegrees { get; private set; }
     internal string LastNotice { get; private set; } = "";
+
+    internal void SetNotice(string message) => LastNotice = message;
+
+    internal bool ConsumePlayerItem(ItemDefinition item, ulong count)
+    {
+        if (count == 0) return true;
+        if (!TryGetPlayerPack(out HoldsThings? pack)) return false;
+        if (goods.Count(pack.Container, item) < count) return false;
+        using (ContainerEdit edit = goods.Containers.Edit())
+        {
+            edit.Use(pack.Container, item.Id, count);
+            edit.Publish();
+        }
+        return true;
+    }
+
+    internal void ApplyBlastPush(ActorId who, Vector3 push)
+    {
+        if (push.LengthSquared() <= 1e-8f) return;
+        if (who == Player)
+        {
+            pendingPlayerPush += push;
+            return;
+        }
+        if (Roster.PresenceOf(who) != Presence.Awake) return;
+        Standing cur = Roster.StandingOf(who);
+        Vector3 next = MoveActorStoppingAtWalls(who, cur.Feet, push);
+        if (Vector3.DistanceSquared(next, cur.Feet) > 1e-8f)
+            Roster.Walk(who, next, cur.Yaw);
+    }
 
     internal void ResetWharf(bool melee, bool door)
     {
@@ -524,6 +558,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             return "You can't equip that.";
         if (!Armory.TrySelect(armoryItem, out string? error))
             return error ?? "You don't carry that.";
+        if (armoryItem != "bomb") Bombs.CancelWindUp();
         LastNotice = $"Equipped {ChaosGoods.Label(item)}.";
         OnEquipmentChanged?.Invoke();
         return null;
@@ -585,6 +620,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         if (Hotbar.IsEmpty(place))
         {
             _ = Hotbar.Press(place);
+            Bombs.CancelWindUp();
             if (Armory.Selected != "fists")
             {
                 Armory.Select("fists");
@@ -593,18 +629,31 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             LastNotice = "Bare hands.";
             return null;
         }
+        Asked? before = Hotbar[place];
+        Lot? beforeLot = before is { Do: PackPlaces.Name, Much: double p } ? PackPlaces.At((int)p) : null;
+        bool goesInHand = before is Asked beforeAsked && ChaosInventory.GoesInHand(beforeAsked, beforeLot);
         Refusal? direct = Hotbar.Press(place);
+        if (goesInHand)
+        {
+            if (ChaosInventory.TryResolveItemId(before, beforeLot, out ItemDefinitionId itemId))
+            {
+                string? err = EquipFromPack(itemId);
+                if (err is not null)
+                {
+                    if (Armory.Selected != "fists" && !Armory.HasCarried(Armory.Selected))
+                    {
+                        Armory.Select("fists");
+                        OnEquipmentChanged?.Invoke();
+                    }
+                    LastNotice = err;
+                    return new Refusal(RefusalKind.AgainstTheRules, err);
+                }
+                return null;
+            }
+        }
         Refusal? refusal = direct ?? LastPackRefusal;
         if (refusal is not null)
-        {
-            // If the pressed hotbar weapon is no longer in the pack, switch to fists and report clearly.
-            if (Hotbar[place] is Asked asked && asked.Do == ChaosInventory.EquipVerb.Name && Armory.Selected != "fists" && !Armory.HasCarried(Armory.Selected))
-            {
-                Armory.Select("fists");
-                OnEquipmentChanged?.Invoke();
-            }
             LastNotice = refusal.Why;
-        }
         return refusal;
     }
 
@@ -631,9 +680,9 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             int slot = i + 1;
             HotbarPlace place = places[i];
             bool empty = Hotbar.IsEmpty(slot);
-            bool activeWeapon = !empty && place.Asks is { Do: "equip", To: string itemName }
-                && ChaosGoods.TryGet(itemName, out ItemDefinition def)
-                && ChaosGoods.ArmoryItemOf(def.Id) == Armory.Selected;
+            bool activeWeapon = !empty
+                && ChaosInventory.TryResolveItemId(place.Asks, place.Lot, out ItemDefinitionId hudItemId)
+                && ChaosGoods.ArmoryItemOf(hudItemId) == Armory.Selected;
             bool chosen = activeWeapon || (empty && place.Chosen && Armory.Selected == "fists");
             result[i] = new HotbarHudSlot(
                 slot,
@@ -855,6 +904,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Vector3 sceneOrigin = new(curOx, 0, curOz);
         Cargo.Step(seconds, playerSceneFeet, sceneOrigin, onValley && ready ? ground.Country : null);
         Melee.Prepare(seconds, sceneOrigin);
+        Bombs.Step(seconds, sceneOrigin);
         Strikes.Step(seconds);
         Powder.Finish();
         Melee.Finish();
@@ -909,10 +959,10 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         }
     }
 
-    /// <summary>Drives the player's shared <see cref="Guard"/> from input edges (forbidden while holding a firearm).</summary>
+    /// <summary>Drives the player's shared <see cref="Guard"/> from input edges (forbidden while holding a firearm or bomb).</summary>
     internal void SetPlayerGuard(bool held)
     {
-        bool allowed = held && Armory.Selected is "sword" or "fists";
+        bool allowed = held && Armory.Selected is "sword" or "fists" or "sledgehammer";
         if (allowed == playerGuardHeld) return;
         playerGuardHeld = allowed;
         if (TryDoingOf(Player)?.Guard is not Guard guard) return;
@@ -1010,7 +1060,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     private GuardNow GuardNowOf(ActorId who, Actor actor)
     {
         Doing? doing = actor.TryGet(out Doing? d) ? d : null;
-        bool forbidden = who == Player && Armory.Selected is not ("sword" or "fists");
+        bool forbidden = who == Player && Armory.Selected is not ("sword" or "fists" or "sledgehammer");
         return new GuardNow
         {
             Values = guardValues,
@@ -1251,8 +1301,11 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         else boxes.Publish(extra, more);
     }
 
-    internal ChaosSave Save() =>
-        new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.HasVoxelEdits ? Land.ExportChunkEdits() : null, Armory.Save(), Cargo.Save(), RockHasShape: true, Hotbar: Hotbar.Save());
+    internal ChaosSave Save()
+    {
+        (long ox, long oz) = CurrentOrigin;
+        return new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.HasVoxelEdits ? Land.ExportChunkEdits() : null, Armory.Save(), Cargo.Save(), RockHasShape: true, Hotbar: Hotbar.Save(), ThrownBombs: Bombs.Save(new(ox, 0, oz)));
+    }
 
     internal string SaveJson() => JsonSerializer.Serialize(Save(), JsonOptions);
 
@@ -1289,6 +1342,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
                     goods.Put(filling.Edit, filling.Container, ChaosGoods.CarbineAmmo, 24);
                     goods.Put(filling.Edit, filling.Container, ChaosGoods.RevolverAmmo, 36);
                     goods.Put(filling.Edit, filling.Container, ChaosGoods.FlintAmmo, 24);
+                    goods.Put(filling.Edit, filling.Container, ChaosGoods.Bomb, 6);
                     goods.Put(filling.Edit, filling.Container, ChaosGoods.Bandage, 4);
                     goods.Put(filling.Edit, filling.Container, ChaosGoods.Hardtack, 4);
                     goods.Put(filling.Edit, filling.Container, ChaosGoods.Grain, 2);
@@ -1308,6 +1362,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
                     goods.Put(filling.Edit, filling.Container, ChaosGoods.CarbineAmmo, 40);
                     goods.Put(filling.Edit, filling.Container, ChaosGoods.RevolverAmmo, 48);
                     goods.Put(filling.Edit, filling.Container, ChaosGoods.FlintAmmo, 40);
+                    goods.Put(filling.Edit, filling.Container, ChaosGoods.Bomb, 8);
                     goods.Put(filling.Edit, filling.Container, ChaosGoods.Bandage, 3);
                     goods.Put(filling.Edit, filling.Container, ChaosGoods.Hardtack, 3);
                 },
@@ -1547,7 +1602,11 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Blows.NoteAttempt(spec.Id, spec.IsShot, spec.Reach);
         Attack attack = spec.ToAttack();
         ActorId? target = null;
-        if (!spec.IsShot)
+        if (WeaponIds.IsBomb(deed))
+        {
+            target = null;
+        }
+        else if (!spec.IsShot)
         {
             strikeReachBuffer.Clear();
             Strikes.InReach(Player, attack, eyes, aim, MathF.Max(attack.HalfArc, 0.25f), who => !Spares(Player, who), strikeReachBuffer);
@@ -1562,13 +1621,15 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             target = Strikes.Ahead(Player, attack, aim);
         }
         Melee.Aim(eyes, aim);
+        Bombs.Aim(eyes, aim);
         return Strikes.Begin(Player, deed, aim, target);
     }
 
-    /// <summary>Updates live aim for an in-progress wind-up (e.g. flintlock pan-to-bore delay so the shot leaves along the current barrel line).</summary>
+    /// <summary>Updates live aim for an in-progress wind-up (e.g. flintlock pan-to-bore delay or bomb throw release).</summary>
     internal void AimPlayerAttack(Vector3 aim, Vector3 eyes)
     {
         Melee.Aim(eyes, aim);
+        Bombs.Aim(eyes, aim);
         Strikes.Aim(Player, aim);
     }
 
@@ -1635,6 +1696,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             // The camera is a fixed distance below the crown. Using the same
             // percentage of standing and crouched height can miss by half a cell.
             var attack = spec.ToAttack();
+            if (WeaponIds.IsBomb(deed))
+                return attack with { Reach = 0.05f, HalfArc = 0f };
             return spec.IsShot
                 ? attack with { Starts = 1 - eyeBelowTop / Roster.StandingOf(who).Body.Height }
                 : attack;
@@ -1651,7 +1714,10 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         if (who == Player && Weapons.TryGet(attack.Name, out WeaponSpec spec))
         {
             Armory.OnAttackBegan(attack.Name, spec);
-            Melee.Begin(attack);
+            if (WeaponIds.IsBomb(attack.Name))
+                Bombs.BeginThrow(spec, shortLob: attack.Name == WeaponIds.BombLob);
+            else
+                Melee.Begin(attack);
             if (spec.IsShot) Powder.Begin();
             OnPlayerAttackBegan?.Invoke(attack.Name);
         }
@@ -1659,6 +1725,11 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
     public Blow? BlowOf(ActorId who, Attack attack, ActorId met, out string? why)
     {
+        if (WeaponIds.IsBomb(attack.Name))
+        {
+            why = "thrown";
+            return null;
+        }
         if (who == Player && Melee.Stops(attack))
         {
             why = "blocked";
@@ -1699,6 +1770,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
     public void Struck(ActorId who, Attack attack, Breakable met)
     {
+        if (WeaponIds.IsBomb(attack.Name)) return;
         if (who == Player && Melee.Stops(attack)) return;
         if (Range.RecordBreakableHit(met.Key, attack.Name))
         {

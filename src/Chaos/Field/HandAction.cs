@@ -80,6 +80,7 @@ internal sealed class HandAction
     }
 
     private static readonly HandGesture Low = new(new(.159f, -.419f, -.355f), .83f, 0, .29f, new(.17f, .27f, .35f, .46f));
+    private static readonly HandGesture CarryProp = new(new(.172f, -.148f, -.382f), -.66f, -.16f, 0, Vector4.Zero, 1);
 
     // Settle out of inspection before reaching the target. The throw
     // takes its grip below the frame, even when starting from inspection.
@@ -130,19 +131,21 @@ internal sealed class HandAction
         return Low.To(hand, Smooth(0, .084f, t));
     }
 
-    internal ReadOnlyMemory<JointOverride> Pose(Transform hold)
+    internal ReadOnlyMemory<JointOverride> Pose(Transform hold, bool carryingIdle = false)
     {
-        HandGesture hand = !Active ? Low : Motion == HandMotion.Use ? Reach(Time) : Throw(Time);
+        HandGesture hand = !Active ? (carryingIdle ? CarryProp : Low) : Motion == HandMotion.Use ? Reach(Time) : Throw(Time);
         int n = left.Place(joints, hold, hand, Left);
         right.Place(joints.AsSpan(n), hold, hand, !Left);
         return joints;
     }
 
-    internal Transform Prop(Transform hold)
+    internal Transform Prop(Transform hold, bool carryingIdle = false)
     {
         // The first frame after release can already be part way into the
         // follow-through. Always sample the launch from the release pose.
-        HandGesture gesture = Motion == HandMotion.Use ? Reach(Time) : Throw(Math.Min(Time, Release));
+        HandGesture gesture = !Active && carryingIdle
+            ? CarryProp
+            : Motion == HandMotion.Use ? Reach(Time) : Throw(Math.Min(Time, Release));
         Transform hand = (Left ? left : right).Palm(hold, gesture);
         Vector3 offset = new(Left ? .0475f : -.0475f, .0017f, -.0845f);
         Vector3 centre = hand.Translation + Vector3.Transform(offset, hand.Rotation);

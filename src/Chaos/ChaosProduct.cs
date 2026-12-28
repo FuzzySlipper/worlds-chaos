@@ -191,6 +191,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     internal float Guard => party?.Guard ?? 0;
     internal Sabre? Sabre => party?.Sabre;
     internal PickaxeSwing? Pick => party?.Pick;
+    internal SledgehammerSwing? Sledge => party?.Sledge;
 
     public void Start()
     {
@@ -481,6 +482,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         page.Button("Flintlock rifle", "chaos.goto flint-rifle");
         page.Button("Sabre", "chaos.goto sword");
         page.Button("Pickaxe", "chaos.goto pickaxe");
+        page.Button("Sledgehammer", "chaos.goto sledgehammer");
+        page.Button("Iron bomb", "chaos.goto bomb");
         page.Button("Fists", "chaos.goto fists");
         page.Button("Casting", "chaos.goto spell");
         page.Button("Use and throw", "chaos.goto hands");
@@ -689,7 +692,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return Inspect();
     }
 
-    [DebugCommand("chaos.goto", Description = "Jumps to a named country site (redgate, northbank, millford, stonebridge, ashvale, highwatch, range, impacts, powder, penetration, coast, cottage, party, latch, reload, carbine, sword, pickaxe, flint-pistol, flint-rifle, fists, spell, hands).")]
+    [DebugCommand("chaos.goto", Description = "Jumps to a named country site (redgate, northbank, millford, stonebridge, ashvale, highwatch, range, impacts, powder, penetration, coast, cottage, party, latch, reload, carbine, sword, pickaxe, sledgehammer, bomb, flint-pistol, flint-rifle, fists, spell, hands).")]
     public string GoTo(string siteName)
     {
         if (siteName.ToLowerInvariant() is "impacts" or "powder" or "penetration")
@@ -721,6 +724,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             "spell" => FieldStudy.Spell,
             "hands" => FieldStudy.Hands,
             "pickaxe" => FieldStudy.Pickaxe,
+            "sledgehammer" or "sledge" => FieldStudy.Sledgehammer,
+            "bomb" or "grenade" => FieldStudy.Bomb,
             "flint-pistol" => FieldStudy.FlintPistol,
             "flint-rifle" => FieldStudy.FlintRifle,
             _ => null,
@@ -1278,6 +1283,12 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             if (hit.Removed > 0) saves.Autosave.Ask(ChaosSaves.Impact);
             countryArms?.Response.Contact(hit.Impulse, player.Forward, hit.Loose);
         };
+        world.Bombs.OnDetonated = blast =>
+        {
+            countryArms?.Detonate(blast);
+            hudDirty = true;
+        };
+        world.Bombs.OnFuseSpark = (at, dir) => countryArms?.FuseSpark(at, dir);
         world.SetOriginMovedListener(null);
         world.SetBridgeCubeListeners(null, null);
         world.SetWheelTrackListener(null);
@@ -1446,8 +1457,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         else
         {
             world.Look(player.Gaze);
-            ReadOnlySpan<AppearanceFact> armFacts = !hideViewmodel && countryArms is not null
-                ? countryArms.BuildFacts(world.Armory, keys, player, flying ? flyEyes : player.Eyes, sampleTime, (float)facts.HostElapsedSeconds, flying, world.PlayerGuardHeight)
+            ReadOnlySpan<AppearanceFact> armFacts = countryArms is not null
+                ? countryArms.BuildFacts(world.Armory, keys, player, flying ? flyEyes : player.Eyes, sampleTime, (float)facts.HostElapsedSeconds, flying, world.PlayerGuardHeight, hideViewmodel, world.Bombs)
                 : [];
             countryArms?.Ball?.Present();
             if (world.IsOnValley) armFacts = country!.WithScenery(armFacts, sampleTime);
@@ -1630,7 +1641,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         }
 
         bool guardHeld = (keys.Held(PointerButton.Secondary) || keys.Held(KeyboardControl.KeyQ))
-            && world!.Armory.Selected is "sword" or "fists";
+            && world!.Armory.Selected is "sword" or "fists" or "sledgehammer";
         world!.SetPlayerGuard(guardHeld);
 
         bool primary = keys.Pressed(PointerButton.Primary) || keys.Pressed(KeyboardControl.KeyU);
@@ -1686,6 +1697,10 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 ? $"Flintlock {(party.Selected == FieldItem.FlintPistol ? "pistol" : "rifle")}   ·   LMB / U fire   ·   RMB / Q aim   ·   G guard   ·   {(party.Selected == FieldItem.FlintPistol ? "MMB / Enter whip" : blade)}   ·   K reload / cancel   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips"
                 : party.Selected == FieldItem.Pickaxe
                 ? $"Pickaxe   ·   LMB / U swing or hold to repeat   ·   RMB / Q brace   ·   G guard   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips"
+                : party.Selected == FieldItem.Sledgehammer
+                ? $"Sledgehammer   ·   LMB / U overhead crush   ·   MMB / Enter demolish sweep   ·   G guard   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips"
+                : party.Selected == FieldItem.Bomb
+                ? $"Iron Bomb   ·   LMB / U throw   ·   Hold RMB / Q aim, release to throw   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   Z / X cycle   ·   H tips"
                 : party.Selected == FieldItem.Sword
                 ? $"Sabre   ·   LMB / U cut   ·   MMB / Enter thrust   ·   RMB / Q / G guard   ·   J {(party.Paused ? "resume" : "pause")}   ·   N step   ·   I inspect   ·   R stow   ·   Z / X cycle   ·   H tips"
                 : porch

@@ -139,6 +139,16 @@ internal sealed class ChaosStrikeLog
         }
     }
 
+    internal void RecordBlast(double clockNow, in BombDetonation blast)
+    {
+        if (!IsOn) return;
+        ChaosStrikeOutcome outcome = blast.RemovedVoxels > 0
+            ? ChaosStrikeOutcome.CutVoxels
+            : (blast.ActorsHit > 0 ? ChaosStrikeOutcome.HitActor : ChaosStrikeOutcome.HitTarget);
+        Add(clockNow, WeaponIds.BombThrow, isShot: false, outcome,
+            string.Create(CultureInfo.InvariantCulture, $"iron bomb blasted {blast.RemovedVoxels} cubes (r={blast.BlastRadius:0.#} m, {blast.ActorsHit} hit, {blast.CratesBroken} crates)"));
+    }
+
     internal void RecordNews(double clockNow, in News news)
     {
         if (!IsOn) return;
@@ -153,7 +163,7 @@ internal sealed class ChaosStrikeLog
             // Shots reaching unready ground are logged authoritatively in RecordShotEnd(EndedOn.NoGround).
             return;
         }
-        if (news.Kind != NewsKind.Missed || activeHit || activeIsShot) return;
+        if (news.Kind != NewsKind.Missed || activeHit || activeIsShot || WeaponIds.IsBomb(activeWeapon)) return;
 
         Add(clockNow, activeWeapon, false, ChaosStrikeOutcome.OutOfReach,
             string.Create(CultureInfo.InvariantCulture, $"missed (nothing hit within {activeReach:0.#} m)"));
@@ -194,7 +204,7 @@ internal sealed class ChaosRangeDebugModule(
         page.Button("Repair loading door", "range.repair", "Restore only missing door voxels at Northbank.");
         page.Button("Melee at the wharf", "chaos.goto impacts", "Equip the sabre and reset the cases for another cut.");
         page.Button("Blast at crosshair", "chaos.blast", "Carves a persistent crater in the terrain.");
-        page.Choice("Equip", armory.Selected == "pistol" ? "revolver" : armory.Selected, new[] { "carbine", "pistol", "flint-pistol", "flint-rifle", "sword", "pickaxe", "fists" }
+        page.Choice("Equip", armory.Selected == "pistol" ? "revolver" : armory.Selected, new[] { "carbine", "pistol", "flint-pistol", "flint-rifle", "sword", "pickaxe", "sledgehammer", "bomb", "fists" }
             .Select(item => (item == "pistol" ? "revolver" : item, PageLines.Command("range.select", item))));
         page.Button("Reset targets & soldiers", "range.reset", "Restores range soldiers to full health and zeroes board hit counts.");
         page.Button("Restock ammo", "range.restock", "Tops up every weapon and reserve pool.");
@@ -483,7 +493,7 @@ internal sealed class ChaosRangeDebugModule(
             : DebugCommandResult.Failure(DebugCommandStatus.InvalidArguments, err);
     }
 
-    [DebugCommand("range.select", Description = "Selects a weapon (carbine, pistol, pickaxe, flint-pistol, flint-rifle, fists, sword).")]
+    [DebugCommand("range.select", Description = "Selects a weapon (carbine, pistol, pickaxe, sledgehammer, bomb, flint-pistol, flint-rifle, fists, sword).")]
     public DebugCommandResult SelectWeapon(string item)
     {
         ChaosWorld world = getWorld();

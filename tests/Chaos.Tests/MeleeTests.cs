@@ -12,7 +12,7 @@ public sealed class MeleeTests
     [Fact]
     public void Authored_motion_drives_the_blow_even_without_a_viewmodel()
     {
-        foreach (var spec in new ChaosWeaponTable().All.Where(s => !s.IsShot))
+        foreach (var spec in new ChaosWeaponTable().All.Where(s => !s.IsShot && !WeaponIds.IsBomb(s.Id)))
         {
             var stroke = MeleeStroke.For(spec.Id);
             Assert.Equal(1, stroke.Way.Length(), .001);

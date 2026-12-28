@@ -48,6 +48,8 @@ public sealed class PackAndHotbarTests
             Assert.Equal(1ul, world.PlayerItemCount(ChaosGoods.FlintRifle.Id));
             Assert.Equal(1ul, world.PlayerItemCount(ChaosGoods.Sabre.Id));
             Assert.Equal(1ul, world.PlayerItemCount(ChaosGoods.Pickaxe.Id));
+            Assert.Equal(1ul, world.PlayerItemCount(ChaosGoods.Sledgehammer.Id));
+            Assert.Equal(ChaosGoods.StartingBombs, world.PlayerItemCount(ChaosGoods.Bomb.Id));
             Assert.Equal(ChaosGoods.StartingCarbineAmmo, world.PlayerItemCount(ChaosGoods.CarbineAmmo.Id));
             Assert.Equal(ChaosGoods.StartingRevolverAmmo, world.PlayerItemCount(ChaosGoods.RevolverAmmo.Id));
             Assert.Equal(ChaosGoods.StartingFlintAmmo, world.PlayerItemCount(ChaosGoods.FlintAmmo.Id));
@@ -97,32 +99,42 @@ public sealed class PackAndHotbarTests
             PressKey(game, ref tick, KeyboardControl.Digit6);
             Assert.Equal("pickaxe", world.Armory.Selected);
 
+            PressKey(game, ref tick, KeyboardControl.Digit7);
+            Assert.Equal("sledgehammer", world.Armory.Selected);
+
+            PressKey(game, ref tick, KeyboardControl.Digit8);
+            Assert.Equal("bomb", world.Armory.Selected);
+
             PressKey(game, ref tick, KeyboardControl.Digit1);
             Assert.Equal("carbine", world.Armory.Selected);
-
-            // Empty slots 9 and 0 unequip to bare hands (fists).
-            PressKey(game, ref tick, KeyboardControl.Digit0);
-            Assert.Equal("fists", world.Armory.Selected);
 
             PressKey(game, ref tick, KeyboardControl.Digit5);
             Assert.Equal("sword", world.Armory.Selected);
 
-            // Damage player and press Digit7 (Field Bandage) and Digit8 (Hardtack Ration):
+            // Damage player and press Digit9 (Field Bandage) and Digit0 (Hardtack Ration):
             // consumables trigger at once without replacing the equipped sword.
             world.Harm.Hurt(world.Player, new Blow(10.0, "test", null));
             double wounded = world.PlayerHealth;
             Assert.True(wounded < world.PlayerMaxHealth - 5.0);
 
-            PressKey(game, ref tick, KeyboardControl.Digit7);
+            PressKey(game, ref tick, KeyboardControl.Digit9);
             Assert.Equal("sword", world.Armory.Selected);
             Assert.Equal(ChaosGoods.StartingBandages - 1, world.PlayerItemCount(ChaosGoods.Bandage.Id));
             Assert.True(world.PlayerHealth > wounded);
 
             double afterBandage = world.PlayerHealth;
-            PressKey(game, ref tick, KeyboardControl.Digit8);
+            PressKey(game, ref tick, KeyboardControl.Digit0);
             Assert.Equal("sword", world.Armory.Selected);
             Assert.Equal(ChaosGoods.StartingHardtack - 1, world.PlayerItemCount(ChaosGoods.Hardtack.Id));
             Assert.True(world.PlayerHealth > afterBandage);
+
+            // Clearing slot 10 makes Digit0 an empty slot that unequips to bare hands (fists).
+            world.Arranging.Open();
+            Assert.Null(world.Arranging.Point(0, 10, world.Arranging.KeyOf(0, 10)));
+            Assert.Null(world.Arranging.Empty());
+            world.ClosePackAndHotbar();
+            PressKey(game, ref tick, KeyboardControl.Digit0);
+            Assert.Equal("fists", world.Armory.Selected);
         });
     }
 
@@ -243,7 +255,7 @@ public sealed class PackAndHotbarTests
             world.Search.Choose(ofOwn: true, 18);
             Assert.Null(world.Arranging.Take());
             Assert.True(world.Arranging.IsOpen);
-            Assert.Null(world.Arranging.Point(0, 9, null));
+            Assert.Null(world.Arranging.Point(0, 9, world.Arranging.KeyOf(0, 9)));
             Assert.Null(world.Arranging.PutDown());
             Assert.False(world.Arranging.IsOpen);
 

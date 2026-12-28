@@ -39,7 +39,7 @@ internal interface IArmoryPack
 internal sealed class ChaosArmory
 {
     internal const int RevolverCapacity = 6;
-    private static readonly string[] ItemOrder = ["carbine", "pistol", "pickaxe", "flint-pistol", "flint-rifle", "fists", "sword"];
+    private static readonly string[] ItemOrder = ["carbine", "pistol", "pickaxe", "sledgehammer", "bomb", "flint-pistol", "flint-rifle", "fists", "sword"];
 
     private readonly IArmoryPack? pack;
     private int localReserveCarbine = 24;
@@ -135,6 +135,8 @@ internal sealed class ChaosArmory
         "carbine" => WeaponIds.Carbine,
         "pistol" => WeaponIds.Revolver,
         "pickaxe" => WeaponIds.Pickaxe,
+        "sledgehammer" => WeaponIds.Sledgehammer,
+        "bomb" => WeaponIds.BombThrow,
         "flint-pistol" => WeaponIds.FlintPistol,
         "flint-rifle" => WeaponIds.FlintRifle,
         "fists" => fistCross ? WeaponIds.FistCross : WeaponIds.FistJab,
@@ -151,6 +153,8 @@ internal sealed class ChaosArmory
         "fists" => WeaponIds.FistHook,
         "sword" => WeaponIds.SabreThrust,
         "pickaxe" => WeaponIds.Pickaxe,
+        "sledgehammer" => WeaponIds.SledgehammerSweep,
+        "bomb" => WeaponIds.BombLob,
         _ => WeaponIds.CarbineStock,
     };
 
@@ -207,6 +211,10 @@ internal sealed class ChaosArmory
                 return true;
             case WeaponIds.FlintRifleBayonet:
                 if (!FlintRifleBayonet) { refusal = "no bayonet"; return false; }
+                return true;
+            case WeaponIds.BombThrow:
+            case WeaponIds.BombLob:
+                if (!HasCarried("bomb")) { refusal = "out of iron bombs"; return false; }
                 return true;
             default:
                 return true;
@@ -372,6 +380,8 @@ internal sealed class ChaosArmory
         "carbine" or WeaponIds.Carbine => "Redgate Carbine",
         "pistol" or WeaponIds.Revolver => "Dispatch Revolver",
         "pickaxe" or WeaponIds.Pickaxe => "Pickaxe",
+        "sledgehammer" or WeaponIds.Sledgehammer or WeaponIds.SledgehammerSweep => "Sapper Sledgehammer",
+        "bomb" or WeaponIds.BombThrow or WeaponIds.BombLob => "Iron Bomb",
         "flint-pistol" or WeaponIds.FlintPistol => "Flintlock Pistol",
         "flint-rifle" or WeaponIds.FlintRifle => "Flintlock Rifle",
         "fists" => "Fists",
@@ -537,6 +547,8 @@ internal sealed class ChaosArmory
         "carbine" => "carbine",
         "pistol" or "revolver" => "pistol",
         "pickaxe" or "pick" => "pickaxe",
+        "sledgehammer" or "sledge" or "hammer" => "sledgehammer",
+        "bomb" or "bombs" or "grenade" or "grenades" => "bomb",
         "flint-pistol" or "flintpistol" => "flint-pistol",
         "flint-rifle" or "flintrifle" => "flint-rifle",
         "fists" or "fist" or "unarmed" => "fists",

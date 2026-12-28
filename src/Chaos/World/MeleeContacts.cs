@@ -32,7 +32,7 @@ internal sealed class MeleeContacts(ChaosWorld world)
 
     internal void Begin(Attack attack)
     {
-        swing = attack.Speed == 0 ? attack : null;
+        swing = attack.Speed == 0 && !WeaponIds.IsBomb(attack.Name) ? attack : null;
         solid = sampled = reached = delivered = false;
         Last = null;
     }
@@ -98,11 +98,16 @@ internal sealed class MeleeContacts(ChaosWorld world)
         if (!solid) return;
 
         MeleeStroke stroke = MeleeStroke.For(swing.Name);
+        if (world.Weapons.TryGet(swing.Name, out WeaponSpec spec))
+        {
+            if (spec.BlastRadius > 0f) stroke = stroke with { SmashRadius = spec.BlastRadius };
+            if (spec.Power > 0f) stroke = stroke with { Power = spec.Power };
+        }
         Vector3 impulse = stroke.InScene(aim) * stroke.Impulse;
         MeleeContact contact;
         if (body.Hit)
         {
-            impulse = world.Cargo.Strike(body, impulse);
+            impulse = world.Cargo.Strike(body, impulse, stroke.CrateDamage);
             contact = new(swing.Name, body.Point, body.Normal, impulse, 0, true);
         }
         else
@@ -110,7 +115,9 @@ internal sealed class MeleeContacts(ChaosWorld world)
             int removed = 0;
             if (wall.Kind == SpatialHitKind.Voxel && world.LoadedGround.Country is { } country)
             {
-                removed = country.Cut(wall, impulse, stroke.Power, out uint slot);
+                removed = stroke.SmashRadius > 0f
+                    ? country.Smash(wall, impulse, stroke.Power, stroke.SmashRadius, out uint slot)
+                    : country.Cut(wall, impulse, stroke.Power, out slot);
                 if (removed > 0)
                     world.Cargo.Scatter(wall.Point, wall.Normal, impulse, ChaosVoxelPalette.ChipColor(slot), removed);
             }
