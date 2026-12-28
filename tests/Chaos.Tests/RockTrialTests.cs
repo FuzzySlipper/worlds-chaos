@@ -161,19 +161,23 @@ public sealed class RockTrialTests(ITestOutputHelper output)
             ChaosLand land = Make(way, 7);
             List<(int X, int Z)> pieces = RockyPieces(Make(ChaosRockWay.Today, 7), 150);
             ChaosVoxelRing.ChaosChunkSampler sampler = Sampler(land);
-            double best = double.PositiveInfinity;
+            // The quickest of many rounds, piece by piece, so that a busy machine doesn't count.
+            double[] quickest = new double[pieces.Count];
+            Array.Fill(quickest, double.PositiveInfinity);
             int filled = 0;
-            for (int round = 0; round < 5; round++)
+            for (int round = 0; round < 25; round++)
             {
                 filled = 0;
-                long from = Stopwatch.GetTimestamp();
-                foreach ((int x, int z) in pieces)
+                for (int i = 0; i < pieces.Count; i++)
                 {
+                    (int x, int z) = pieces[i];
+                    long from = Stopwatch.GetTimestamp();
                     var extent = sampler.Extent(x, z);
                     for (long y = extent.Lowest; y <= extent.Highest; y++, filled++) sampler.SampleRawChunk(x, y, z);
+                    quickest[i] = Math.Min(quickest[i], Stopwatch.GetElapsedTime(from).TotalMilliseconds);
                 }
-                best = Math.Min(best, Stopwatch.GetElapsedTime(from).TotalMilliseconds / pieces.Count);
             }
+            double best = quickest.Average();
             output.WriteLine($"{way}: {best:0.00} ms for a 4 m piece, {filled / (double)pieces.Count:0.0} chunks each");
         }
     }
