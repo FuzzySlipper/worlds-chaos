@@ -39,7 +39,7 @@ public sealed class DistrictTests
                     Assert.Equal(4, plan.Instances.Count(i => i.MeshKey == "heights/gun"));
                 }
                 Assert.True(plan.Houses.Count >= 2);
-                if (id == "still_current") Assert.Equal(4, plan.Houses.Count);
+                if (id is "still_current" or "heights") Assert.Equal(4, plan.Houses.Count);
                 Assert.Equal(town.Site.Name, game.World.CurrentPlaceName);
                 Vector3 anchor = plan.Origin - new Vector3(country.OriginX, 0, country.OriginZ);
                 Assert.Equal(opened.Count, town.CaptureHouses().Length);
@@ -55,7 +55,10 @@ public sealed class DistrictTests
                     for (int i = 0; i < 34; i++) game.Step(new FpsInputFrame { Movement = Vector2.UnitY }, 1f / 60);
                     var at = Vector3.Transform(player.Feet - hinge, Quaternion.Conjugate(house.Hall.Turn));
                     var roof = game.World.Walk.Barriers.Stops(Reaching.Look, player.Eyes, player.Eyes + Vector3.UnitY * 10);
-                    Assert.True(house.Open && at.Z > 1.1f && roof,
+                    // At this distance the keeper has stepped out from under
+                    // the entry lintel and into the open catchment court.
+                    bool covered = house.Plan.RoomLayout != "raincourt";
+                    Assert.True(house.Open && at.Z > 1.1f && roof == covered,
                         $"{house.Id} open={house.Open} roof={roof} feet relative to hinge={at}");
                     Assert.True(opened.Add(house.Id));
 
@@ -77,6 +80,17 @@ public sealed class DistrictTests
                         / Voxels.ChaosCottage.VoxelSize;
                     Assert.True((wall.Spine ? cells.X : cells.Z) >= wall.Back + 5,
                         $"{house.Id} stopped at {cells} before clearing the passage into {wall.Inner}");
+
+                    if (house.Plan.RoomLayout != "raincourt") continue;
+                    Vector3 Tread(float x) => origin + Vector3.Transform(
+                        new Vector3(x, 2, -18) * Voxels.ChaosCottage.VoxelSize, house.Hall.Turn);
+                    player.Place(Tread(19), 0);
+                    player.LookAt(Tread(54) + Vector3.UnitY * 1.6f);
+                    for (int i = 0; i < 34; i++)
+                        game.Step(new FpsInputFrame { Movement = Vector2.UnitY }, 1f / 60);
+                    var landing = Vector3.Transform(player.Feet - origin, Quaternion.Conjugate(house.Hall.Turn))
+                        / Voxels.ChaosCottage.VoxelSize;
+                    Assert.True(landing.X >= 47 && landing.Y >= 7.9f, $"Missed the inspection walk at {landing}");
                 }
             }
 

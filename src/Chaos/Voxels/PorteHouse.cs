@@ -96,11 +96,12 @@ internal sealed class PortePart
     // The country weapons already know the strength and chip colours of these materials.
     internal static uint Material(uint slot) => slot switch
     {
-        WharfStone or Salt or StoneQuoin or Flagstone or StoneDark or Stone or Cinder or StoveTile
+        ChaosRoomSlot.Paving or Limestone or Basalt or Footing or TerraceStone or RedEarth or Oxblood or BlueGreen
+            or WharfStone or Salt or StoneQuoin or Flagstone or StoneDark or Stone or Cinder or StoveTile
             or ChaosRoomSlot.Brick or ChaosRoomSlot.Fieldstone or ChaosRoomSlot.Slate => ChaosStructureSlot.StoneMasonry,
         ClearGlass or SeaGlass or LanternPane or WindowGlow => ChaosStructureSlot.WindowGlass,
-        Iron or Locket or Bilge or CopperSeam or BottleTin => ChaosStructureSlot.IronTrim,
-        ChaosRoomSlot.Lime or Butter => ChaosStructureSlot.PlasterWall,
+        Bronze or Iron or Locket or Bilge or CopperSeam or BottleTin => ChaosStructureSlot.IronTrim,
+        ShellLime or ChaosRoomSlot.Lime or Butter => ChaosStructureSlot.PlasterWall,
         _ => ChaosStructureSlot.TimberBeam
     };
 

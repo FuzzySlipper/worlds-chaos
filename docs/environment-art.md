@@ -420,7 +420,19 @@ and narrow flashes of bronze on the rain pipes. Keep the painted birds
 on the [gateway](art/heights/gate.webp) big enough to find on the way
 home. These are invented emblems. Leave the smaller marks to the weaver.
 
-| Trade | Terrace | Workroom |
+**Follow the light from the roof.** In the [four valley interiors](heights-rooms.md)
+a half-metre stone wall divides the rooms. Pass through the short span
+under the corbels, then turn to see where the daylight comes from. Spend
+the brightest patch on a job that needs it. The factor checks the colour
+of the beans, the dyer compares wet cloth and the keeper reads the water
+level. The semaphore needs its roof intact. Trace the bronze rods over
+the map instead.
+
+Keep some unpainted wall between patterns. Bring the long fret inside at
+lintel height. A lower stripe can turn a corner or pick out a tread. Use
+the worn flagstones to quiet the floor under a bright open shaft.
+
+| Trade | Terrace | First workroom study |
 | --- | --- | --- |
 | Cacao factor. The red and blue awnings cast shade over trays of goods. | [![Cacao exchange tucked behind the gate](art/heights/cacao.webp)](art/heights/cacao.webp) | [![A tied bale and small earthenware vessels](art/heights/cacao-room.webp)](art/heights/cacao-room.webp) |
 | Cistern keeper. Let the bronze downpipes show where the roof drains. | [![Rain court with bronze pipes and deep basins](art/heights/raincourt.webp)](art/heights/raincourt.webp) | [![A measuring board and clay samples](art/heights/raincourt-room.webp)](art/heights/raincourt-room.webp) |

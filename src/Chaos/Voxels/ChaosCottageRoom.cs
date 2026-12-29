@@ -69,7 +69,8 @@ internal sealed partial class ChaosCottage
         }
         if (plan.Partition is { } partition)
         {
-            new CanalRoom(c, partition).Furnish();
+            if (plan.Heights) new HeightsInterior(c, partition).Furnish();
+            else new CanalRoom(c, partition).Furnish();
             return;
         }
         BuildDesk(desk);

@@ -1,4 +1,5 @@
 using Chaos.Buildings;
+using Chaos.Land;
 using Chaos.Voxels;
 
 namespace Chaos.Tests;
@@ -6,6 +7,55 @@ namespace Chaos.Tests;
 public sealed class HeightsTests
 {
     private static readonly CottageRules Rules = CottageRules.Load(ChaosBuildingLibrary.Default.RootDirectory);
+
+    [Theory]
+    [InlineData("cacao", 31, -11, true)]
+    [InlineData("raincourt", 0, 0, true)]
+    [InlineData("dyeworks", 1, 25, true)]
+    [InlineData("signal", 0, 0, false)]
+    public void Trades_keep_two_usable_rooms_and_the_correct_roof(string id, int x, int z, bool open)
+    {
+        var plan = Rules.Plan(id);
+        var proof = ChaosCottage.Prove(plan);
+        Assert.Empty(proof.Problems);
+        var model = proof.Model;
+        Assert.Equal(["hall", "inner"], model.Meta.Rooms.Select(room => room.Id));
+        foreach (var room in model.Meta.Rooms)
+            Assert.Contains(model.Meta.Spots, s => s.X >= room.MinX && s.X < room.MaxX
+                && s.Z >= room.MinZ && s.Z < room.MaxZ);
+
+        // A shaft must clear the joists, upper floor and roof finish.
+        bool Clear(int a, int b) => Enumerable.Range(35, model.SizeY - 35)
+            .All(y => model.At(a + proof.ZeroX, y, b + proof.ZeroZ) == 0);
+        for (int a = x - 4; a <= x + 4; a++)
+        for (int b = z - 4; b <= z + 4; b++)
+            Assert.Equal(open, Clear(a, b));
+        Assert.False(Clear(-27, -26));
+        Assert.Equal(ChaosStructureSlot.StoneMasonry, PortePart.Material(ChaosCottageSlot.Limestone));
+
+        foreach (var piece in ChaosCottage.LayOutRoom(plan).Pieces)
+        {
+            if (piece.Cells.Contains(ChaosRoomSlot.Wax)) continue;
+            int u = proof.ZeroX + (int)MathF.Floor(piece.Corner.X + piece.Side / 8f);
+            int v = proof.ZeroZ + (int)MathF.Floor(piece.Corner.Z + piece.Side / 8f);
+            Assert.NotEqual(0, model.At(u, (int)piece.Corner.Y - 1, v));
+        }
+    }
+
+    [Fact]
+    public void The_dye_shaft_requires_the_supported_roof_and_depth()
+    {
+        var dye = Rules.Plan("dyeworks");
+        var shortHall = dye with { Form = dye.Form with { RearBays = 1 } };
+        var otherRoof = Rules.Plan("signal") with { Household = dye.Household };
+        foreach (var plan in new[] { shortHall, otherRoof })
+        {
+            Assert.Null(plan.Partition);
+            var proof = ChaosCottage.Prove(plan);
+            Assert.Single(proof.Model.Meta.Rooms);
+            Assert.Empty(proof.Problems);
+        }
+    }
 
     [Fact]
     public void Heights_plan_has_three_levels_one_gate_and_a_stair_to_the_signal_house()

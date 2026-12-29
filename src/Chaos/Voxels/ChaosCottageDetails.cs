@@ -146,6 +146,28 @@ internal sealed partial class ChaosCottage
                             new(side * 8f, 0, -.55f), new(0, -22, -1.2f), -Vector3.UnitZ);
             switch (plan.RoomLayout)
             {
+                case "cacao":
+                    Turn(new(-32, 16, 35), Ochre, [5, 6, 8, 9, 9, 8, 6, 6, 7], Madder);
+                    Turn(new(3, 16, 29), Glaze, [4, 5, 6, 7, 7, 8], Ochre);
+                    Print((162, 394, 68, 34), new(-7, 16.05f, 31), new(-9, 0, 0), new(0, 0, -4));
+                    break;
+                case "raincourt":
+                    foreach (int x in (int[])[-34, -26, -18])
+                        Turn(new(x, 12, 43), x == -26 ? Glaze : Ochre,
+                            [6, 7, 8, 10, 11, 12, 12, 10, 8, 7, 6, 5, 4, 5, 6], Indigo);
+                    Turn(new(34, 14, 43), Glaze, [5, 6, 7, 7, 8], Brass);
+                    break;
+                case "dyeworks":
+                    Rug(-13, -17, 43, 21);
+                    Print((236, 394, 68, 34), new(31, 14.05f, -20), new(-9, 0, 0), new(0, 0, -9));
+                    Turn(new(17, 14, -29), Madder, [4, 6, 7, 7, 7, 6, 5, 4, 5], Glaze);
+                    break;
+                case "signal":
+                    Print((264, 0, 240, 133), new(8.92f, 28, -28), new(0, 0, 19), new(0, -13, 0));
+                    Print((162, 394, 68, 34), new(-7, 15.04f, 43), new(-12, 0, -.4f), new(0, 0, -6));
+                    Turn(new(-31, 15, 40), Bottle, [3, 5, 5, 5, 4, 3, 4], Brass);
+                    Print((408, 160, 48, 80), new(-31, 23, 40), new(4, 0, -.35f), new(0, -6.4f, .18f));
+                    break;
                 case "teahouse":
                     Pot(new(-26, 10, 24));
                     Pot(new(21, 10, 18));

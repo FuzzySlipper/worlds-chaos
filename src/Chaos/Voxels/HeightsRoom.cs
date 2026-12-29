@@ -4,11 +4,11 @@ namespace Chaos.Voxels;
 
 internal sealed partial class ChaosCottage
 {
-    private static void FitHeightsRoom(CubeCanvas c)
+    private static void HeightsTrim(CubeCanvas c)
     {
         var p = c.Plan;
-        var desk = c.Shift(p.DeskX, p.DeskZ);
         var rear = c.Shift(0, p.Rear);
+        uint paving = p.RoomLayout != null ? ChaosRoomSlot.Paving : TerraceStone;
         uint colour = p.Household.Trade is "cistern keeper" or "dyer" ? BlueGreen : RedEarth;
         // A plastered stone plinth inside, with the same worn bands as
         // the street. The recesses keep their sightlines to the garden.
@@ -17,7 +17,7 @@ internal sealed partial class ChaosCottage
             {
                 int u = x - p.DeskX, v = z - p.DeskZ;
                 if (c.Get(x, 1, z) == ChaosRoomSlot.Floor)
-                    c.Set(x, 1, z, Math.Abs(u) is 33 or 34 || Math.Abs(v) is 26 or 27 ? colour : TerraceStone);
+                    c.Set(x, 1, z, Math.Abs(u) is 33 or 34 || Math.Abs(v) is 26 or 27 ? colour : paving);
                 if (c.Get(x, 39, z) == ChaosRoomSlot.Joist) c.Set(x, 39, z, Ironwood);
             }
         for (int x = -49; x < 48 + p.East; x++)
@@ -59,6 +59,13 @@ internal sealed partial class ChaosCottage
                 uint tile = edge <= 2 ? Maize : edge is 4 or 8 ? ShellLime : colour;
                 c.Set(-42, 34 + y, 8 + u, tile);
             }
+    }
+
+    private static void FitHeightsRoom(CubeCanvas c)
+    {
+        HeightsTrim(c);
+        var p = c.Plan;
+        var desk = c.Shift(p.DeskX, p.DeskZ);
         if (p.Household.Trade == "signaller")
         {
             // A bank of brass dispatch keys doubles the signal arms outside.

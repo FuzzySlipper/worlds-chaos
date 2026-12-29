@@ -121,6 +121,11 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
         Time = retreat = 0;
     }
 
+    private static (int Reach, int Side) HeightsPorch(string? form) => form switch
+    {
+        "cacao" => (-61, 56), "raincourt" => (-56, 56), _ => (-54, 21)
+    };
+
     // Player motion uses the country's terrain session. Include the porch
     // and threshold from the finer cottage grid in the same obstacle list.
     internal void Place(Span<CharacterObstacle> boxes)
@@ -164,7 +169,13 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
         }
         if (plan.RoomLayout != null)
         {
-            if (plan.Canal)
+            if (plan.Heights)
+            {
+                var (reach, side) = HeightsPorch(plan.Form.Urban);
+                boxes[10] = Furniture(27, new(-side, -30, reach), new(-13, 38, -42));
+                boxes[11] = Furniture(28, new(10, -30, reach), new(side + plan.East, 38, -42));
+            }
+            else if (plan.Canal)
             {
                 boxes[10] = Furniture(27, new(-57,-28,-61), new(-17,40,-42));
                 boxes[11] = Furniture(28, new(14,-28,-61), new(56+plan.East,40,-42));
@@ -231,9 +242,8 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
             }
             else if (plan.Heights || plan.Caravan)
             {
-                (int reach, int side) = plan.Form.Urban switch
+                (int reach, int side) = plan.Heights ? HeightsPorch(plan.Form.Urban) : plan.Form.Urban switch
                 {
-                    "cacao" => (-61, 56), "raincourt" => (-56, 56),
                     "sailmill" or "wheelwright" => (-56, 55),
                     "council" => (-65, 39), "silkyard" => (-64, 57),
                     _ => (-54, 21)

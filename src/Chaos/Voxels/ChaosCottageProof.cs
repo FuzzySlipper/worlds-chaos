@@ -44,6 +44,14 @@ internal sealed partial class ChaosCottage
         // where a person stands, on the accessible side of the fixture.
         ChaosSpotSpec[] spots = plan.RoomLayout switch
         {
+            "cacao" => [Spot("desk", "work", -13, 19, "south"), Spot("settle", "rest", -24, -16, "north"),
+                Spot("hearth", "warm", -26, 6, "west"), Spot("dresser", "store", 32, 14, "south")],
+            "raincourt" => [Spot("desk", "work", 32, 31, "south"), Spot("settle", "rest", -26, -14, "north"),
+                Spot("hearth", "warm", -27, 6, "west"), Spot("dresser", "store", -22, 32, "south")],
+            "dyeworks" => [Spot("desk", "work", 24, -11, "north"), Spot("settle", "rest", -23, -16, "north"),
+                Spot("hearth", "warm", -27, 2, "west"), Spot("dresser", "store", 28, 26, "south")],
+            "signal" => [Spot("desk", "work", -12, 26, "south"), Spot("settle", "rest", -29, -13, "north"),
+                Spot("hearth", "warm", -27, 6, "west"), Spot("dresser", "store", 32, 19, "east")],
             "teahouse" => [Spot("desk", "work", 26, -19, "east"), Spot("settle", "rest", 21, 27, "south"),
                 Spot("hearth", "warm", -27, 10, "west"), Spot("dresser", "store", 37, 17, "east")],
             "post" => [Spot("desk", "work", 9, 5, "south"), Spot("settle", "rest", 32, -19, "east"),
@@ -204,7 +212,7 @@ internal sealed partial class ChaosCottage
         WindowLead => "window_frame",
         ShutterGreen or Louver or DeepGreen => "shutter",
         ChimneyBrick or ChaosRoomSlot.Brick or ChaosRoomSlot.Soot => "chimney",
-        Flagstone or SlateFlag or Deck or TerraceStone or ChaosRoomSlot.Floor or ChaosRoomSlot.Slate => "floor",
+        Flagstone or SlateFlag or Deck or TerraceStone or ChaosRoomSlot.Paving or ChaosRoomSlot.Floor or ChaosRoomSlot.Slate => "floor",
         Iron or Ivory or CastIron or Enamel or ClockFace or ChaosRoomSlot.Frame or ChaosRoomSlot.Brass => "trim",
         _ => "crate",
     };

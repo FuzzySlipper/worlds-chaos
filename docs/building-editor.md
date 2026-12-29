@@ -430,14 +430,18 @@ Run [`chaos.row high_market`](art/heights/market.webp) to see the
 saved 36 m frontage. This has its own layout. Editing that row does
 not move the terraces. The [houses](../src/Chaos/Voxels/HeightsHouses.cs)
 and [trades](../src/Chaos/Voxels/HeightsRoom.cs) are separate choices
-in Cottage rules. The four models below include their foundation skirts.
+in Cottage rules. Pair each trade with its original roof to see the
+[rooms around the courts](heights-rooms.md). Keep at least one east bay,
+one rear bay for the cacao exchange and two rear bays for the other
+three. With less space or a different pairing, the trade keeps its
+compact room. The counts below include foundation skirts.
 
 | Between cottage and gallery | Household | Width × depth × height in cells | Solid cells |
 | --- | --- | ---: | ---: |
-| [`chaos.row cacao`](art/heights/cacao-mixed.webp) | Cacao factor | 129 × 119 × 76 | 349,287 |
-| [`chaos.row raincourt`](art/heights/raincourt-mixed.webp) | Cistern keeper | 129 × 127 × 86 | 406,199 |
-| [`chaos.row dyeworks`](art/heights/dyeworks-mixed.webp) | Dyer | 129 × 127 × 122 | 476,620 |
-| [`chaos.row signal`](art/heights/signal-mixed.webp) | Signaller | 129 × 127 × 197 | 475,561 |
+| [`chaos.row cacao`](art/heights/cacao-mixed.webp) | Cacao factor | 129 × 119 × 76 | 380,394 |
+| [`chaos.row raincourt`](art/heights/raincourt-mixed.webp) | Cistern keeper | 129 × 127 × 86 | 431,324 |
+| [`chaos.row dyeworks`](art/heights/dyeworks-mixed.webp) | Dyer | 129 × 127 × 122 | 519,821 |
+| [`chaos.row signal`](art/heights/signal-mixed.webp) | Signaller | 129 × 127 × 197 | 521,746 |
 
 On world seed 7 these views show the approach, the star from above, the
 east battery, the first landing and the signal arms. A fixed view leaves

@@ -21,9 +21,9 @@ internal sealed record CottageForm(string Name, int EastBays, int RearBays, bool
     public bool IsStudy => !string.IsNullOrEmpty(Veranda) || !string.IsNullOrEmpty(Urban);
 }
 
-internal readonly record struct ShopPartition(bool Spine, int At, int Start, int End, string Front, string Inner)
+internal readonly record struct ShopPartition(bool Spine, int At, int Start, int End, string Front, string Inner, int Thickness = 4)
 {
-    public int Back => At + 4;
+    public int Back => At + Thickness;
 }
 
 // Work from the door and chimney corner. A bay adds half a metre. The
@@ -42,6 +42,10 @@ internal sealed record CottagePlan(string Id, CottageForm Form, CottageHousehold
     // to the same work surface, even when it is below desk height.
     internal Vector3 Candlestick => RoomLayout switch
     {
+        "cacao" => new(-27, 16, 29),
+        "raincourt" => new(40, 14, 41),
+        "dyeworks" => new(20, 14, -22),
+        "signal" => new(-23, 15, 39),
         "teahouse" => new(-21, 10, 19),
         "post" => new(22, 16, 15),
         "silk" => new(-30, 14, 31),
@@ -75,11 +79,24 @@ internal sealed record CottagePlan(string Id, CottageForm Form, CottageHousehold
         "weaver" when East >= 16 && Rear >= 16 => "silk",
         "waterkeeper" when Rear >= 8 => "cistern",
         _ => null
+    } : Heights && East >= 8 ? (Form.Urban, Household.Trade) switch
+    {
+        // The open shafts must meet their own roof, clear of the shade,
+        // the catchment pipes, the dye vents or the semaphore mast.
+        ("cacao", "cacao factor") when Rear >= 8 => "cacao",
+        ("raincourt", "cistern keeper") when Rear >= 16 => "raincourt",
+        ("dyeworks", "dyer") when Rear >= 16 => "dyeworks",
+        ("signal", "signaller") when Rear >= 16 => "signal",
+        _ => null
     } : Porte ? Form.Urban : null;
 
     // Positions in floor cells. A cross wall faces the door, a spine runs into the shop.
     public ShopPartition? Partition => RoomLayout switch
     {
+        "cacao" => new(true, 10, -13, 13, "Weigh house", "Drying yard", 8),
+        "raincourt" => new(false, 16, -26, 0, "Rain court", "Keeper’s gallery", 8),
+        "dyeworks" => new(false, 9, -27, -1, "Cloth hall", "Dye court", 8),
+        "signal" => new(true, 10, 4, 30, "Dispatch hall", "Relay room", 8),
         "teahouse" => new(false, 0, -6, 15, "Tea counter", "Willow room"),
         "post" => new(false, 21, -28, -7, "Public office", "Sorting room"),
         "silk" => new(true, 15, -12, 9, "Sample room", "Weaving room"),

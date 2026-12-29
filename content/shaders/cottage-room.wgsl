@@ -59,6 +59,14 @@ fn wear(p: vec3<f32>, normal: vec3<f32>, kind: u32) -> f32 {
         return (1. + .38 * fleck(floor(brick)) + .14 * grain) * (.71 + .29 * smoothstep(.0,.15,mortar));
     }
     if kind == 6u { return 1. + .12 * grain; }
+    if kind == 7u {
+        // Broad limestone flags. Offset each course by half a slab.
+        let course = floor(ink.y / 8.);
+        let tile = vec2<f32>((ink.x + 6. * course) / 12., ink.y / 8.);
+        let edge = min(fract(tile.x) * 12., fract(tile.y) * 8.);
+        return (.7 + .3 * smoothstep(.0,.26,edge)) *
+            (1. + .25 * fleck(floor(tile)) + .095 * grain + .09 * fleck(floor(face * .6)));
+    }
     return 1.;
 }
 

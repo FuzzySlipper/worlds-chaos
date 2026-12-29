@@ -10,13 +10,13 @@ internal static class ChaosRoomSlot
     internal const uint Lime = 40, Floor = 41, Joist = 42, Oak = 43, Edge = 44, Walnut = 45,
         Frame = 46, Green = 47, Inset = 48, Brick = 49, Soot = 50, Coal = 51,
         Pewter = 52, Brass = 53, Glaze = 54, Linen = 55, Madder = 56, Indigo = 57,
-        Ochre = 58, Slate = 60, Ember = 61, Wax = 62, Bottle = 63, Fieldstone = 64;
+        Ochre = 58, Slate = 60, Ember = 61, Wax = 62, Bottle = 63, Fieldstone = 64, Paving = 65;
 }
 
 internal sealed partial class ChaosCottagePalette
 {
     private readonly record struct RoomPaint(uint Slot, uint Colour, int Finish = 0, Vector3 Light = default);
-    private const int wood = 1, boards = 2, plaster = 3, masonry = 4, enamel = 5, cloth = 6;
+    private const int wood = 1, boards = 2, plaster = 3, masonry = 4, enamel = 5, cloth = 6, flags = 7;
     private static readonly RoomPaint[] RoomPaints =
     [
         new(ChaosRoomSlot.Lime,   0xDCC59E, plaster),
@@ -39,6 +39,7 @@ internal sealed partial class ChaosCottagePalette
         new(ChaosRoomSlot.Indigo, 0x374663, cloth),
         new(ChaosRoomSlot.Ochre,  0xC1833B, cloth),
         new(ChaosRoomSlot.Fieldstone, 0xA89A8C, masonry),
+        new(ChaosRoomSlot.Paving, 0xB69E7D, flags),
         new(ChaosRoomSlot.Slate,  0x645658, masonry),
         new(ChaosRoomSlot.Ember,  0xB84827, 0, new(.38f, .043f, .005f)),
         new(ChaosRoomSlot.Wax,    0xE6CD95),
