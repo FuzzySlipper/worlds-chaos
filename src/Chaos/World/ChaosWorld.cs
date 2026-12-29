@@ -16,6 +16,7 @@ using RustyWorlds.Between;
 using RustyWorlds.Containers;
 using RustyWorlds.Handling;
 using RustyWorlds.Hotbars;
+using RustyWorlds.Living;
 using RustyWorlds.Places;
 using RustyWorlds.Playing;
 using RustyWorlds.Presentation;
@@ -25,8 +26,10 @@ using RustyWorlds.Walking;
 
 namespace Chaos.World;
 
-/// <summary>Per-actor persistent state kept in the ledger (the player's pack contents and slot layout).</summary>
-internal sealed record ActorKept(string? Pack = null, string? Laid = null);
+/// <summary>Changes from an actor's base numbers and starting gear. Fate belongs to the ledger.</summary>
+internal sealed record ActorKept(string? Pack = null, string? Laid = null,
+    double? Health = null, ConditionState? Condition = null,
+    double? MaxHealth = null, double? MaxBreath = null, double? MaxFocus = null);
 
 /// <summary>Serializable snapshot of Chaos world state (saved as one consistent part).</summary>
 internal sealed record ChaosSave(
@@ -58,7 +61,8 @@ internal sealed record ChaosSave(
     PorteHouseState[]? PorteHouses = null,
     PorteLifeSave? PorteLife = null,
     CannonSaveState[]? Cannons = null,
-    PowderKegSaveState[]? PowderKegs = null);
+    PowderKegSaveState[]? PowderKegs = null,
+    ZonesState? Zones = null);
 
 /// <summary>
 /// Owns the Chaos world simulation: single world clock, places, loaded ground pieces, residents,
@@ -75,7 +79,6 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     /// <summary>Rebase threshold in metres (191 triggers at 192 m = 3 × 64 m).</summary>
     internal const float OriginWithin = 191;
 
-    private static readonly StatId FullHealth = StatId.Parse("health-at-best");
     private static readonly Vector3 DoorSize = new(1.2f, 2.1f, .12f);
     private static readonly Vector3 SignSize = new(1.4f, 2.1f, .14f);
     private static readonly Vector3 BagSize = new(.42f, .28f, .34f);
@@ -107,10 +110,6 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     private readonly GuardValues guardValues = new();
     private readonly ReelValues personReels = new() { Flinches = 0.3f, Staggers = 0.9f };
     private readonly PressureValues duelPressure = new() { Pause = 2f, AtOnce = 2, Knows = 5f, UnknownLast = true, FirstMisses = true };
-    private readonly Dictionary<ActorId, float> actorBreath = [];
-    private const float MaxBreath = 100f;
-    private const float BreathRegenPerSecond = 20f;
-    private const double PlayerBaseMaxHealth = 20.0;
     private Gaze lastPlayerGaze = new(Vector3.UnitY, -Vector3.UnitZ);
     private bool playerGuardHeld;
     private Vector3 pendingPlayerPush;
@@ -179,6 +178,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Roster = new Roster(store, Ledger, this, startClock);
         Harm = new Harm(Ledger, Roster, this);
         Player = Ledger.Know(ActorOrigin.Named("player"));
+        Living = new ChaosLiving(this, pace);
+        if (saved?.Zones is { } zones) Living.Restore(zones);
         Weapons = new ChaosWeaponTable(engine);
         SoldierBlows = new ChaosSoldierBlowTable(engine);
         SoldierMoves = new ChaosSoldierMoveTable(engine);
@@ -209,7 +210,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         };
 
         grounds = new Grounds(Atlas, engine.WorldOrigin);
-        ground = new ChaosGround(Layout, boxes, grounds, Atlas, Walk, shutDoors, OnPartLoaded, () => Things) { LoadsIn = 1 };
+        ground = new ChaosGround(Layout, boxes, grounds, Atlas, Walk, shutDoors, Living, OnPartLoaded, () => Things) { LoadsIn = 1 };
 
         // Whenever ground is loaded, ask the physical cubes/ceilings overhead so blasting a roof lets the rain in.
         Atlas.SpotFirst(ChaosMap.Roof, (in Spot at, out bool roof) =>
@@ -252,6 +253,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             Ledger,
             Roster,
             Walk,
+            Living,
             Player,
             readClock: () => Clock?.Now ?? startClock,
             readPlayed: () => Clock?.Played ?? 0,
@@ -393,11 +395,10 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         // Gates settle before journeys on the exact same moment, matching journeys.md.
         Clock = new Clock(this,
         [
-            new Steady("people", stretch =>
-            {
-                if (stretch.Doing is null) Roster.Lived(stretch.To);
-                else Roster.Pass(stretch.To);
-            }),
+            new Steady("people", Living.Live),
+            new Due("effects", () => Bodies.Next, Bodies.Happen),
+            new Due("zones", () => Zones.Next, Zones.Happen),
+            new Due("absent-crew", Living.NextVisit, Living.VisitCrew),
             new Due("west-gate-shut", () => Convoy.Gate.Shuts, _ => Convoy.ApplyScheduledShut()),
             new Due("west-gate-open", () => Convoy.Gate.Opens, _ => Convoy.ApplyScheduledOpen()),
             new Due("road-crater", () => Convoy.NextCraterHitAt, Convoy.ApplyCraterHalt),
@@ -425,6 +426,10 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         if (saved is not null)
         {
             Convoy.Restore(saved.Journeys, saved.ConvoyDelivered, saved.ConvoyArrivedAt, saved.ConvoyReturning, saved.WagonAtNorthbank);
+            // Rebuild the visit schedule from conditions, even for a post holder whose ground never loads.
+            foreach (var entry in saved.People.Entries)
+                if (entry.Kept?.Condition is { Effects.Count: > 0 } && ChaosPeople.CanHoldPost(entry.Origin))
+                    Roster.Visit(entry.Id).Dispose();
         }
         else
         {
@@ -463,6 +468,9 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal Ledger<ActorKept, string> Ledger { get; }
     internal Roster Roster { get; }
     internal Harm Harm { get; }
+    internal ChaosLiving Living { get; }
+    internal Bodies Bodies => Living.Bodies;
+    internal Zones Zones => Living.Zones;
     internal ChaosWeaponTable Weapons { get; }
     internal ChaosSoldierBlowTable SoldierBlows { get; }
     internal ChaosSoldierMoveTable SoldierMoves { get; }
@@ -482,7 +490,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal float PlayerGuardHeight => TryDoingOf(Player)?.Guard?.Height ?? 0f;
     internal float PlayerBreath => BreathOf(Player);
     internal double PlayerHealth => HealthOf(Player);
-    internal double PlayerMaxHealth => PlayerBaseMaxHealth;
+    internal double PlayerMaxHealth => Living.Amount(Player, Health, maximum: true);
     internal ChaosPeople People { get; }
     internal ChaosPorteLife Porte { get; }
     internal ChaosReports Reports { get; }
@@ -606,22 +614,21 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
     internal string? ApplyBandage(ActorId who, ulong many)
     {
-        if (HealthOf(who) >= PlayerMaxHealth - 0.01)
-            return "You are already at full health.";
-        Harm.Heal(who, 6.0 * many, "bandage");
-        LastNotice = FormattableString.Invariant($"Applied bandage (health {HealthOf(who):0.#}/{PlayerMaxHealth:0.#}).");
+        if (!Living.NeedsBandage(who)) return "You are already at full health.";
+        Bodies.EndAll(who, effect => effect.Kind == Living.Bleeding, Ending.Cured);
+        Harm.Heal(who, Living.Tuning.BandageHealth * many, "bandage");
+        double full = Living.Amount(who, Health, maximum: true);
+        LastNotice = FormattableString.Invariant($"Applied bandage (health {HealthOf(who):0.#}/{full:0.#}).");
         return null;
     }
 
     internal string? EatHardtack(ActorId who, ulong many)
     {
-        float breath = BreathOf(who);
-        double health = HealthOf(who);
-        if (breath >= MaxBreath - 0.5f && health >= PlayerMaxHealth - 0.01)
-            return "You are already rested.";
-        actorBreath[who] = MathF.Min(MaxBreath, breath + 40f * many);
-        if (health < PlayerMaxHealth) Harm.Heal(who, 2.0 * many, "hardtack");
-        LastNotice = FormattableString.Invariant($"Ate hardtack (breath {BreathOf(who):0}%, health {HealthOf(who):0.#}/{PlayerMaxHealth:0.#}).");
+        if (!Living.NeedsHardtack(who)) return "You are already rested.";
+        Bodies.Change(who, Living.Breath, Living.Tuning.HardtackBreath * many);
+        Harm.Heal(who, Living.Tuning.HardtackHealth * many, "hardtack");
+        double full = Living.Amount(who, Health, maximum: true);
+        LastNotice = FormattableString.Invariant($"Ate hardtack (breath {BreathOf(who):0}%, health {HealthOf(who):0.#}/{full:0.#}).");
         return null;
     }
 
@@ -856,6 +863,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Things.ComeAll();
         Convoy.OnClockStop();
         SyncArmoryWithPack();
+        Zones.Step();
     }
 
     /// <summary>Whoever would stand inside solid ground, because the land has changed since the game was saved, is put on top of it.</summary>
@@ -898,6 +906,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Things.ComeAll();
         Convoy.OnClockStop();
         SyncArmoryWithPack();
+        Zones.Step();
     }
 
     /// <summary>Synchronizes live cube stretch, WalkGrid, residents, things, and convoy immediately after a teleport/jump.</summary>
@@ -919,6 +928,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             Roster.Walk(Player, playerSceneFeet, playerYawRadians);
         Things.ComeAll();
         Convoy.OnClockStop();
+        Zones.Step();
         LastNotice = $"Arrived in {CurrentPlaceName}.";
     }
 
@@ -972,6 +982,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Convoy.StepAfterClock(seconds, step);
         People.Step(seconds, playerSceneFeet, step);
         Porte.Step(seconds, playerSceneFeet, onValley && ready ? ground.Country : null, step, allowDeferredGrid);
+        Living.UpdateFire(activeCountry, seconds);
+        Zones.Step();
         Things.Step(seconds);
         if (ready) Things.ComeAll();
         Uses.Step(seconds);
@@ -1002,15 +1014,13 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal Doing DoingOf(ActorId who) =>
         TryDoingOf(who) ?? throw new InvalidOperationException($"Actor {who} has no Doing component.");
 
-    internal float BreathOf(ActorId who) =>
-        actorBreath.TryGetValue(who, out float breath) ? breath : MaxBreath;
-
-    internal double HealthOf(ActorId who) =>
-        Roster.TryGet(who, out Actor? actor) && actor.TryGet(out StatsComponent? stats) ? stats.GetTrack(Health).Current : 0.0;
+    internal float BreathOf(ActorId who) => (float)Living.Amount(who, Living.Breath.Track);
+    internal double FocusOf(ActorId who) => Living.Amount(who, Living.Focus.Track);
+    internal double HealthOf(ActorId who) => Living.Amount(who, Health);
 
     internal void ResetDuelState(ActorId who)
     {
-        actorBreath[who] = MaxBreath;
+        Bodies.Change(who, Living.Breath, Living.Amount(who, Living.Breath.Track, maximum: true));
         if (TryDoingOf(who) is Doing d && d.Guard is Guard g)
         {
             g.Release();
@@ -1085,12 +1095,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             if (!Roster.TryGet(who, out Actor? actor) || !actor.TryGet(out Doing? doing)) continue;
             GuardNow now = GuardNowOf(who, actor);
             GuardStep gs = doing.Guards(seconds, now);
-            float breath = BreathOf(who);
-            if (gs.Spends > 0f)
-                breath = MathF.Max(0f, breath - gs.Spends);
-            else if (!doing.IsUnderWay && doing.Is is not (DoingIs.Stagger or DoingIs.Down))
-                breath = MathF.Min(MaxBreath, breath + BreathRegenPerSecond * seconds);
-            actorBreath[who] = breath;
+            if (gs.Spends > 0f) Bodies.Change(who, Living.Breath, -gs.Spends);
         }
     }
 
@@ -1123,7 +1128,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         return new GuardNow
         {
             Values = guardValues,
-            Breath = BreathOf(who),
+            Breath = actor.Get<StatsComponent>().GetTrack(Living.Breath.Track).ValueFloat,
             Hands = doing is { IsUnderWay: true } ? GuardHands.Taken : GuardHands.Free,
             Forbidden = forbidden,
         };
@@ -1246,6 +1251,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         step++;
         Clock.Step(seconds);
         Roster.Step(Clock.Now);
+        Zones.Step();
         Convoy.StepAfterClock(seconds, step);
     }
 
@@ -1326,6 +1332,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Roster.Step(Clock.Now);
         People.ReviewAt(Clock.Now);
         Porte.AfterTimePassed();
+        Zones.Step();
         Convoy.OnClockStop();
     }
 
@@ -1351,6 +1358,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         if (IsOnValley)
             Porte.Draw(viewerScenePos ?? (PlayerSceneFeet + Vector3.UnitY * 1.6f), ref id);
         Convoy.Draw(boxes, ref id);
+        ChaosLivingDebug.Draw(this, boxes, ref id);
         if (IsOnValley)
         {
             Range.Draw(boxes, ref id, this);
@@ -1391,7 +1399,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     {
         PorteHouseState[]? porteHouses = capturePorteHouses is not null ? capturePorteHouses() : initialPorteHouses;
         if (porteHouses is { Length: 0 }) porteHouses = null;
-        return new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.HasVoxelEdits ? Land.ExportChunkEdits() : null, Armory.Save(), Cargo.Save(), RockHasShape: true, Hotbar: Hotbar.Save(), LitBombs: Bombs.Save(), PorteHouses: porteHouses, PorteLife: Porte.Save(), Cannons: Cannons.Save(), PowderKegs: Kegs.Save());
+        return new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.HasVoxelEdits ? Land.ExportChunkEdits() : null, Armory.Save(), Cargo.Save(), RockHasShape: true, Hotbar: Hotbar.Save(), LitBombs: Bombs.Save(), PorteHouses: porteHouses, PorteLife: Porte.Save(), Cannons: Cannons.Save(), PowderKegs: Kegs.Save(), Zones: Zones.Save());
     }
 
     internal string SaveJson() => JsonSerializer.Serialize(Save(), JsonOptions);
@@ -1503,6 +1511,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
                 ground.SyncAtmosphere(local, forceRefresh: true, underRoof: IsUnderRoof);
             }
             Convoy.Journeys.Step(0, pace);
+            Zones.Step();
             LastNotice = $"Arrived in {CurrentPlaceName}.";
         }
         else if (end.Why is string why) LastNotice = why;
@@ -1515,12 +1524,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         actor.Add(new Body(origin.Name == "player" && PlayerCrouches ? crouchedSize : ChaosPeople.PersonSize));
         actor.Add(new Side(ChaosPeople.SideOf(origin.Name)));
         actor.Add(new Doing { Guard = new Guard() });
-        actorBreath[who] = MaxBreath;
-        StatsComponent stats = new();
-        Stat full = new(origin.Name == "player" ? 20 : 2);
-        stats.AddStat(FullHealth, full);
-        stats.AddTrack(Health, new Track(full));
-        actor.Add(stats);
+        Living.Make(who, actor, kept);
 
         if (origin.Name == "player")
         {
@@ -1541,14 +1545,14 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
     public ActorKept? Read(ActorId who, Actor actor, ActorOrigin origin)
     {
-        if (Contents.PackOf(actor) is not HoldsThings its) return null;
-        string pack = goods.Write(its.Container);
-        string? laid = its.Layout?.Write(its);
-        return origin.Name == "player" || !string.IsNullOrEmpty(pack) || laid is not null ? new ActorKept(pack, laid) : null;
+        if (Contents.PackOf(actor) is HoldsThings its)
+            return Living.Read(who, actor, goods.Write(its.Container), its.Layout?.Write(its));
+        return Living.Read(who, actor, null, null);
     }
 
     public void Unmake(ActorId who, Actor actor)
     {
+        Living.CheckWhileAway(who, actor);
         if (Contents.PackOf(actor) is HoldsThings pack) goods.Gone(goods.Containers.Retire(pack.Container));
     }
 
@@ -1593,7 +1597,12 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         }
     }
 
-    public void CatchUp(ActorId who, Actor actor, in Lapse lapse) { }
+    public void Going(ActorId who, Actor actor, Parting parting)
+    {
+        if (parting == Parting.Asleep) Living.CheckWhileAway(who, actor);
+    }
+
+    public void CatchUp(ActorId who, Actor actor, in Lapse lapse) => Bodies.CatchUp(who, actor, lapse);
     public bool Together(string place, string other) => Atlas.Together(place, other);
     public bool Within(string place, string around) => Atlas.Within(place, around);
     public Spot Innermost(in Spot at) => Atlas.Innermost(at);
@@ -1647,13 +1656,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         origin.Name == "player"
         || origin.Name.StartsWith("range-soldier-", StringComparison.Ordinal)
         || ChaosPeople.IsNamedTownsfolk(origin.Name);
-    public Fate WithoutHealth(ActorId who, Actor actor, Fate was, in Blow blow)
-    {
-        string name = Ledger.OriginOf(who).Name;
-        return name == "player" || name.StartsWith("range-soldier-", StringComparison.Ordinal) || ChaosPeople.IsNamedTownsfolk(name)
-            ? Fate.Down
-            : Fate.Dead;
-    }
+    // Worlds applies Protects and any per-actor override to every source of harm.
+    public Fate WithoutHealth(ActorId who, Actor actor, Fate was, in Blow blow) => Fate.Dead;
 
     /// <summary>Helps all downed townsfolk and convoy crew back onto their feet and reviews posts.</summary>
     internal int ReviveDownedTownsfolk()
@@ -1670,6 +1674,9 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         revived += Porte.ReviveDowned(Harm);
         return revived;
     }
+    public void Renewed(ActorId who, Actor actor, StatsComponent before, in Renewal how) =>
+        Bodies.Renewed(who, actor, before, how);
+
     public void Hurt(ActorId who, Actor actor, in Blow blow, double lost)
     {
         if (blow.By == Player && Weapons.TryGet(blow.Cause, out WeaponSpec spec))
@@ -1679,9 +1686,12 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     }
     public void FateChanged(in FateChange change, Actor actor)
     {
-        if (Ledger.FateOf(change.Who) == Fate.Down) Convoy?.OnActorDowned(change.Who, Clock.Now);
-        People.OnActorFateChanged(change.Who, Clock.Now);
-        Porte.OnActorFateChanged(change.Who, Clock.Now);
+        Bodies.FateChanged(change, actor);
+        Zones.FateChanged(change);
+        double at = Ledger.FateSince(change.Who);
+        if (change.Is == Fate.Down) Convoy?.OnActorDowned(change.Who, at);
+        People.OnActorFateChanged(change.Who, at);
+        Porte.OnActorFateChanged(change.Who, at);
     }
 
     // IStrikeRules
@@ -1766,7 +1776,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         if (parried && Roster.TryGet(hit.Of.By, out Actor? striker) && striker.TryGet(out Doing? strikerDoing))
             strikerDoing.Opens(1.2f);
         guard.Takes(now, ref blow);
-        actorBreath[hit.Of.Met] = MathF.Max(0f, BreathOf(hit.Of.Met) - blow.Spends);
+        Bodies.Change(hit.Of.Met, Living.Breath, -blow.Spends);
         hit.Stops = blow.Stops;
         if (blow.Stops > 0f)
         {
@@ -2012,7 +2022,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             if (travelSeconds > 0)
             {
                 world.OnBeforeTimePass?.Invoke(ChaosSaves.Arriving);
-                world.Clock.Begin("travelling", travelSeconds);
+                world.Clock.Begin(ChaosLiving.Travelling, travelSeconds);
+                world.Zones.Step(); // Leave exposure at the post before the journey advances time.
                 world.Clock.Pass();
                 world.Roster.Step(world.Clock.Now);
                 world.People.ReviewAt(world.Clock.Now);

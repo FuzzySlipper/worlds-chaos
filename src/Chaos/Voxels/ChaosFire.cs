@@ -63,6 +63,9 @@ internal sealed class ChaosFire : IDisposable
 
     internal bool IsAtRest => disposed || (timedTorches.Count == 0 && engine.Fire.Read(fire).AtRest);
 
+    internal bool HasHeat => !disposed && wasActive;
+    internal ReadOnlySpan<FireSpot> Burning => engine.Fire.ReadBurning(fire).Span;
+
     internal uint ActiveBurningCount => disposed ? 0u : engine.Fire.Read(fire).Burning;
 
     private void RegisterMatters()

@@ -41,7 +41,8 @@ Early playable slice on pinned Rusty Worlds (`0.1.88-dev`) and Rusty Engine rele
   doors, signposts, levers, wagons, and speak).
 - **Developer menu** — run `rusty dev --live-debug` and press **~** (the
   backquote key). **World** contains travel, flight, graphics, weather and
-  vegetation comparisons. **Studies** opens the [cottage party](docs/cottage-party.md),
+  vegetation comparisons. **[Living](docs/living.md)** shows your health,
+  breath, focus and conditions alongside a nearby NPC. **Studies** opens the [cottage party](docs/cottage-party.md),
   portraits, door latch, free hands, spellcasting and weapon previews.
   Choose **Return to the path** to leave a study.
 - **[First-person combat](docs/first-person-combat.md)** — in country play,

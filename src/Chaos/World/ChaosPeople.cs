@@ -106,6 +106,8 @@ internal sealed class ChaosPeople : IPostRules
         ChaosConvoy.EscortOrigin,
     ];
 
+    internal static bool CanHoldPost(ActorOrigin origin) => Array.IndexOf(CandidatePool, origin) >= 0;
+
     private static readonly Color
         CrownBlue = new(.20f, .28f, .48f, 1),
         GuildGreen = new(.22f, .42f, .28f, 1),

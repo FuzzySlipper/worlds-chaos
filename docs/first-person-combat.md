@@ -308,7 +308,8 @@ actually starts a new pose, especially where a controller ignores
 
 In the country, the world supplies guard height for fists and sabre.
 Resolve protection with the defender state, facing and timing in
-`ChaosWorld.Guards`. The study also has **G** guards for the other
+`ChaosWorld.Guards`. Both sides spend the same persistent
+[breath gauge](living.md) on held guards and blocked blows. The study also has **G** guards for the other
 weapons. To use the pistol block, the off hand needs the fists mesh
 with `offHandOnly: true` and must be free of the loader.
 

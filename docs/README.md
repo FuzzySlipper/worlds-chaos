@@ -17,6 +17,8 @@ Opportunity** live here and are surfaced in
   seeded markets and walk down to the Winter Porte ferry in the valley.
 - [cottage-party.md](cottage-party.md) — playable visual study, costume and carbine
   sources, Studio Brushwork recipe, shaders and instructions for rebuilding the art.
+- [living.md](living.md) — player and NPC health, conditions, focus, breath,
+  fire exposure, save state and the handoff to spell actions.
 - [first-person-combat.md](first-person-combat.md) — integration guide for procedural
   arms, attack timing, guards, reloads and effects in country combat.
 - [land-and-voxels.md](land-and-voxels.md) — `RustyWorlds.Land` country recipe,

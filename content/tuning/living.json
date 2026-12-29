@@ -1,0 +1,18 @@
+{
+  "PlayerHealth": 20,
+  "ResidentHealth": 2,
+  "Breath": 100,
+  "BreathPerSecond": 20,
+  "Focus": 100,
+  "FocusPerSecond": 5,
+  "FocusDelaySeconds": 2,
+  "BandageHealth": 6,
+  "HardtackHealth": 2,
+  "HardtackBreath": 40,
+  "BurnPerSecond": 0.5,
+  "RecoveryPerSecond": 0.5,
+  "ZoneRadius": 3,
+  "ZoneHeight": 2,
+  "FireWarmth": 95,
+  "FireFlux": 3000
+}

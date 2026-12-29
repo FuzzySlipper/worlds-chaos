@@ -13,7 +13,7 @@ namespace Chaos.World;
 /// <see cref="WalkGrid"/> following the player across the whole valley, plus on-demand <see cref="Piece"/>s
 /// for <c>Apart</c> interiors behind doors (the Watchhouse).
 /// </summary>
-internal sealed class ChaosGround(ChaosValleyLayout layout, BoxWorld boxes, Grounds grounds, Atlas atlas, WalkGround walk, ShutDoors shutDoors, Action<Part> onLoaded, Func<Things> things)
+internal sealed class ChaosGround(ChaosValleyLayout layout, BoxWorld boxes, Grounds grounds, Atlas atlas, WalkGround walk, ShutDoors shutDoors, ChaosLiving living, Action<Part> onLoaded, Func<Things> things)
 {
     private const ulong CubeGridId = 100;
     private static readonly ulong[] CubeGrids = [CubeGridId];
@@ -97,9 +97,10 @@ internal sealed class ChaosGround(ChaosValleyLayout layout, BoxWorld boxes, Grou
     internal void AttachCubeCountry(ChaosVoxelCountry country)
     {
         cubeCountry = country;
-        cubeGrid ??= boxes.WaysOf(CubeGridId, .5f, shutDoors);
+        cubeGrid ??= boxes.WaysOf(CubeGridId, .5f, shutDoors, living.CostsFor(ChaosMap.Valley));
         cubeWays ??= new Wayfinder(walk, new WalkRules
         {
+            MayStep = living.Zones.MayStep,
             Footing = new Footing(walk, [cubeGrid], new(6, 1), within: 1, againAfter: 600),
         });
         cubeGridDirty = true;
@@ -209,9 +210,10 @@ internal sealed class ChaosGround(ChaosValleyLayout layout, BoxWorld boxes, Grou
         {
             Stretch stretch = grounds.Load(atlas[part.Zero.Place], boxes.Session);
             stretch.Around(part.Zero with { Feet = part.Zero.Feet + part.Middle }, part.Reach);
-            WalkGrid grid = boxes.WaysOf(part.Id, shutDoors);
+            WalkGrid grid = boxes.WaysOf(part.Id, .25f, shutDoors, living.CostsFor(part.Zero.Place));
             Wayfinder ways = new(walk, new WalkRules
             {
+                MayStep = living.Zones.MayStep,
                 Footing = new Footing(walk, [grid], new(6, 1), within: 1, againAfter: 600),
             });
             pieces.Add(piece = new Piece(part, stretch, grid, ways) { Left = Math.Max(1, LoadsIn) });

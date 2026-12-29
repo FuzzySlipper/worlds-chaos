@@ -152,7 +152,7 @@ internal sealed class ChaosPackUses(ChaosWorld world) : IPackUseRules
         {
             uses.Add(new Use(ChaosInventory.ApplyVerb, "Apply bandage")
             {
-                WhyNot = world.PlayerHealth >= world.PlayerMaxHealth - 0.01 ? "already at full health" : null,
+                WhyNot = world.Living.NeedsBandage(asking.Who) ? null : "already at full health",
             });
             return;
         }
@@ -160,7 +160,7 @@ internal sealed class ChaosPackUses(ChaosWorld world) : IPackUseRules
         {
             uses.Add(new Use(ChaosInventory.EatVerb, "Eat hardtack")
             {
-                WhyNot = world.PlayerBreath >= 99.5f && world.PlayerHealth >= world.PlayerMaxHealth - 0.01 ? "already rested" : null,
+                WhyNot = world.Living.NeedsHardtack(asking.Who) ? null : "already rested",
             });
         }
     }
@@ -210,8 +210,8 @@ internal sealed class ChaosPackWords(ChaosWorld world) : IPackWords
         return id.Value switch
         {
             "carbine-ammo" or "revolver-ammo" or "flint-ammo" => "Ammunition",
-            "bandage" => JoinParts("+6 health", wtText),
-            "hardtack" => JoinParts("+40 breath · +2 health", wtText),
+            "bandage" => JoinParts($"+{world.Living.Tuning.BandageHealth} health · stops bleeding", wtText),
+            "hardtack" => JoinParts($"+{world.Living.Tuning.HardtackBreath} breath · +{world.Living.Tuning.HardtackHealth} health", wtText),
             "grain" => JoinParts("Supply cargo", wtText),
             _ => wtText,
         };

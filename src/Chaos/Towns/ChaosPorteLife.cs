@@ -96,6 +96,7 @@ internal sealed class ChaosPorteLife : ITownRules, IDisposable
     private readonly Ledger ledger;
     private readonly Roster roster;
     private readonly WalkGround walk;
+    private readonly ChaosLiving living;
     private readonly ActorId player;
     private readonly Func<double> readClock;
     private readonly Func<double> readPlayed;
@@ -135,6 +136,7 @@ internal sealed class ChaosPorteLife : ITownRules, IDisposable
         Ledger ledger,
         Roster roster,
         WalkGround walk,
+        ChaosLiving living,
         ActorId player,
         Func<double> readClock,
         Func<double> readPlayed,
@@ -148,6 +150,7 @@ internal sealed class ChaosPorteLife : ITownRules, IDisposable
         this.ledger = ledger;
         this.roster = roster;
         this.walk = walk;
+        this.living = living;
         this.player = player;
         this.readClock = readClock;
         this.readPlayed = readPlayed;
@@ -583,12 +586,13 @@ internal sealed class ChaosPorteLife : ITownRules, IDisposable
     private void StartWaking(bool deferred)
     {
         wasNear = false;
-        townGrid = boxes.WaysOf(TownGridId, GridCell, GridSupportsPerColumn);
+        townGrid = boxes.WaysOf(TownGridId, GridCell, GridSupportsPerColumn, living.CostsFor(ChaosMap.WinterPorte));
         crowd = new WalkCrowd(engine.Crowd, boxes.Session, new CrowdActors(this),
             new WalkCrowdTuning(Room: 0.15f, Acceleration: 6f, Narrows: 0.6f, Restless: 2f));
         ways = new Wayfinder(walk, new WalkRules
         {
             Crowd = crowd,
+            MayStep = living.Zones.MayStep,
             Footing = new Footing(walk, [townGrid], new(6, 1), within: 1, againAfter: 600),
             Backoff = new(8, 64),
         });
@@ -844,7 +848,7 @@ internal sealed class ChaosPorteLife : ITownRules, IDisposable
                 if (FlatDistance(homeMid, walker.Feet) < 3.0f && walk.Barriers.Stops(RustyWorlds.Between.Reaching.Body, walker.Feet + Vector3.UnitY * 0.9f, targetScene + Vector3.UnitY * 0.9f))
                 {
                     Vector3 stepOut = roster.InScene(ChaosMap.WinterPorte, homeEntry.DoorstepInPlace);
-                    roster.Walk(r.Who, stepOut, homeEntry.DoorYaw);
+                    if (living.Zones.MayStep(walker, stepOut)) roster.Walk(r.Who, stepOut, homeEntry.DoorYaw);
                     continue;
                 }
             }
@@ -852,7 +856,8 @@ internal sealed class ChaosPorteLife : ITownRules, IDisposable
             r.IsThere = false;
             r.Rest = null;
 
-            if (distTarget <= FinalStepMetres && !walk.Walled(ChaosPeople.PersonSize, walker.Feet, targetScene))
+            if (distTarget <= FinalStepMetres && living.Zones.MayStep(walker, targetScene)
+                && !walk.Walled(ChaosPeople.PersonSize, walker.Feet, targetScene))
             {
                 Vector3 nextFeet = Vector3.Lerp(walker.Feet, targetScene, MathF.Min(1f, WalkSpeed * seconds / MathF.Max(0.01f, distTarget)));
                 roster.Walk(r.Who, nextFeet, Facing.Yaw(targetScene - walker.Feet, walker.Yaw));

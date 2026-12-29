@@ -56,6 +56,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private ChaosCountryArms? countryArms;
     private MapmakerStudy? mapmaker;
     private ChaosRangeDebugModule? rangeDebug;
+    private ChaosLivingDebug? livingDebug;
     private CottageParty? party;
     internal TownWalk? BlockWalk { get; private set; }
     private CharacterObstacle[] combinedObstacles = [];
@@ -472,6 +473,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         }
     }
 
+    internal ChaosLivingDebug LivingDebug => livingDebug ??= new ChaosLivingDebug(() => World);
+
     internal ChaosRangeDebugModule RangeDebug => rangeDebug ??= new ChaosRangeDebugModule(
         () => World,
         () => JumpToSite(World.Range.FiringPoint, yawDegrees: 90f),
@@ -490,11 +493,13 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     {
         registrar.Register(this);
         registrar.Register(RangeDebug);
+        registrar.Register(LivingDebug);
         registrar.Register(new StuckDebugModule(() => world?.Porte.Crowd));
         registrar.Register(new SlowDebugModule(timings));
         registrar.Register(new MenuDebugModule(() =>
         [
             RangeDebug.BuildRangePage(),
+            LivingDebug.Page(),
             WorldPage(),
             TownPage(),
             EveryGamesPages.Stuck(() => world?.Porte.Crowd),
