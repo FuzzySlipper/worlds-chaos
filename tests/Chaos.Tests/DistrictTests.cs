@@ -39,6 +39,7 @@ public sealed class DistrictTests
                     Assert.Equal(4, plan.Instances.Count(i => i.MeshKey == "heights/gun"));
                 }
                 Assert.True(plan.Houses.Count >= 2);
+                if (id == "colonial") Assert.Equal(3, plan.Houses.Count);
                 if (id == "necromancers") Assert.Equal(4, plan.Houses.Count);
                 if (id is "still_current" or "heights" or "long_caravan") Assert.Equal(4, plan.Houses.Count);
                 Assert.Equal(town.Site.Name, game.World.CurrentPlaceName);
@@ -62,6 +63,26 @@ public sealed class DistrictTests
                     Assert.True(house.Open && at.Z > 1.1f && roof == covered,
                         $"{house.Id} open={house.Open} roof={roof} feet relative to hinge={at}");
                     Assert.True(opened.Add(house.Id));
+
+                    if (house.Plan.RoomLayout == "gallery")
+                    {
+                        // Climb from the foot of the stairs, cross the landing
+                        // and go through the tall doors onto the upper veranda.
+                        var foot = anchor + house.RoomOrigin;
+                        Vector3 Point(int x, int y, int z) => foot + Vector3.Transform(
+                            new Vector3(x, y, z) * Voxels.ChaosCottage.VoxelSize, house.Hall.Turn);
+                        int stair = Voxels.ChaosCottage.StairCentre + house.Plan.East;
+                        player.Place(Point(stair, 2, -29), 0);
+                        foreach (var (x, z) in new (int, int)[] { (stair, 44), (-1, 44), (-1, -60) })
+                        {
+                            var target = Point(x, Voxels.ChaosCottage.GalleryFloor, z);
+                            player.LookAt(target with { Y = player.Eyes.Y });
+                            for (int i = 0; i < 160 && Vector3.Distance(player.Feet, target) > .1f; i++)
+                                game.Step(new FpsInputFrame { Movement = Vector2.UnitY }, 1f / 60);
+                            Assert.True(Vector3.Distance(player.Feet, target) <= .1f,
+                                $"Blocked on way to {x},{z}, at {Vector3.Transform(player.Feet - foot, Quaternion.Conjugate(house.Hall.Turn)) * 16}");
+                        }
+                    }
 
                     // Check the narrower interior passage too, in each shop's
                     // actual street orientation. Start just short of the jambs.

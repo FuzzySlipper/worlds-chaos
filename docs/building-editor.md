@@ -163,16 +163,18 @@ persistent assignment to residents and an accessible upper floor are future work
 
 Open the [colonial set in Style sets](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=styles)
 or choose **House type** under [Cottage rules](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=cottages).
-The three studies share the ground floor, desk, door and latch. Their
-verandas are about 2.4 m deep. The upper gallery is an exterior study with
-no stair or furnished upper floor. The veranda designs are left out of
-seeded picks while the reference remains the mapmaker.
+The three studies share the door and latch and have verandas about 2.4 m
+deep. [Survey Strand](survey-strand-interiors.md) shows the different
+layouts. The double gallery has two storeys with a staircase leading to
+the salon and upper veranda. Keep the surveyor household and at least two
+rear bays for the full plans. The ordinary cottage picker skips the
+veranda studies. District plots can request them by ID.
 
 | ID | House | Width × depth × height in cells | Above-ground solid cells |
 | --- | --- | --- | ---: |
-| `bungalow` | River bungalow | 191 × 160 × 92 | 437,089 |
-| `gallery` | Double gallery | 191 × 160 × 141 | 638,281 |
-| `portico` | Customs residence | 191 × 166 × 88 | 460,952 |
+| `bungalow` | River bungalow | 191 × 160 × 92 | 431,299 |
+| `gallery` | Double gallery | 191 × 160 × 141 | 679,110 |
+| `portico` | Customs residence | 191 × 166 × 88 | 450,684 |
 
 Try each ID with `chaos.pair` for the [side-by-side views](environment-art.md#three-veranda-houses).
 The left house is a static reference with its own ivy and a closed door.

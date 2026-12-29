@@ -91,6 +91,7 @@ internal sealed partial class ShiftMotion
                     TurnSails(home,(float)(seconds % 18 * Math.Tau/18));
                     break;
             }
+            if (home.HasVeranda) VerandaFitting(home, seconds);
             if(home.Caravan) WindCords(home,(float)(seconds % 6 * Math.Tau/6));
         }
         return parts;

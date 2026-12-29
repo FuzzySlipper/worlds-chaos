@@ -97,6 +97,7 @@ internal sealed partial class ChaosCottagePalette
     private static float RoomLight(CottagePlan plan) => plan.RoomLayout switch
     {
         "astrolabe" => 2, "lodge" => 3, "ember" => 4,
+        "gallery" => 6, "bungalow" or "portico" => 5,
         _ => plan.DeadLabour ? 1 : 0
     };
 }

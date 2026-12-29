@@ -139,13 +139,75 @@ internal sealed partial class ChaosCottage
                     Turn(at + new Vector3(side * 4, 0, -3), Linen, [3, 4, 5, 6, 6, 7, 7], Glaze);
             }
 
-            if (home.Curtains)
+            if (home.Curtains && !plan.HasVeranda)
                 foreach (int x in (int[])[-24, plan.EastWindow])
                     foreach (int side in (int[])[-1, 1])
                         Print((0, 248, 48, 144), new(x + 5 * side, 34, 33.8f + rear),
                             new(side * 8f, 0, -.55f), new(0, -22, -1.2f), -Vector3.UnitZ);
             switch (plan.RoomLayout)
             {
+                case "bungalow":
+                    Rug(-11, -30, 30, 32);
+                    Rug(-17, 14, 26, 33);
+                    int[] mounts = [-39, -23, 20, 36];
+                    for (int i = 0; i < mounts.Length; i++)
+                        Print((i * 100, 512, 96, 124), new(mounts[i] + 6, 32, 2.94f), new(-12, 0, 0), new(0, -15, 0));
+                    Print((100, 512, 96, 124), new(-21, 15.06f, -4), new(-9, 0, -1), new(1, 0, -11));
+                    Print((56, 336, 96, 88), new(-29, 15.13f, -6), new(-8, 0, 2), new(-1, 0, -7));
+                    Turn(new(-41, 15, -13), Glaze, [3, 5, 6, 6, 5, 4, 4, 4], Brass);
+                    Print((408, 160, 48, 80), new(-41, 24, -13), new(5, 0, 1), new(0, -8, 0));
+                    Pot(new(-30, 15, 43));
+                    // Drape the print over the side of the mattress, between the posts.
+                    Print((0, 780, 240, 224), new(43, 13.05f, 39), new(-30, 0, 0), new(0, 0, -26));
+                    Print((0, 946, 240, 58), new(12.94f, 13, 13), new(0, 0, 26), new(0, -6, 0), -Vector3.UnitX);
+                    foreach (int side in (int[])[-1, 1])
+                        Print((372, 640, 76, 224), new(11.85f, 34, 30 - side * 18), new(0, 0, side * 10),
+                            new(-1, -29, 0), -Vector3.UnitX);
+                    break;
+                case "portico":
+                    Print((264, 0, 240, 133), new(-22, 30, -1.05f), new(-22, 0, 0), new(0, -13, 0));
+                    Print((0, 640, 252, 134), new(41, 30, -1.05f), new(-22, 0, 0), new(0, -12, 0));
+                    Print((56, 248, 64, 80), new(-25, 16.05f, -9), new(-9, 0, -1), new(1, 0, -11));
+                    Print((128, 296, 64, 44), new(-35, 16.05f, -15), new(-8, 0, 0), new(0, 0, -5));
+                    Turn(new(-22, 16, -12), Bottle, [3, 6, 6, 6, 5, 4, 4, 4], Brass);
+                    Print((408, 160, 48, 80), new(-26, 24, -12), new(4, 0, 1), new(0, -7, 0));
+                    Print((300, 512, 96, 124), new(6, 32, 34.94f + rear), new(-18, 0, 0), new(0, -15, 0));
+                    Print((236, 394, 68, 34), new(25, 15.04f, 36), new(-55, 0, 0), new(0, 0, -8));
+                    foreach (int x in (int[])[-22, -3, 16])
+                    foreach (int z in (int[])[28, 36])
+                    {
+                        if (x == -3 && z == 28) continue;
+                        Print((320, 248, 53, 53), new(x + 3, 15.09f, z + 3), new(-6, 0, 0), new(0, 0, -6));
+                        Turn(new(x + 5, 15, z), Linen, [3, 4, 4, 4, 5, 5], Glaze);
+                    }
+                    foreach (int x in (int[])[-13, 7])
+                        Turn(new(x, 15, 32), Bottle, [4, 6, 6, 6, 6, 6, 6, 6, 6, 6, 5, 4, 3, 2, 2, 2, 2, 3], Brass);
+                    Turn(new(-3, 15, 31), Glaze, [6, 8, 10, 11, 12, 13, 14], Linen);
+                    Print((56, 336, 96, 88), new(2, 24, 31), new(-10, 0, 2), new(0, -8, -1));
+                    Turn(new(43, 16, 27), Brass, [7, 8, 10, 11, 12, 13], Pewter);
+                    break;
+                case "gallery":
+                    Rug(-12, -30, 24, 54);
+                    Print((262, 640, 96, 96), new(13.94f + east, 36, 7), new(0, 0, 11), new(0, -10, 0));
+                    Print((264, 0, 240, 133), new(-13, 16.05f, 26), new(-20, 0, -1), new(.5f, 0, -12));
+                    Print((56, 248, 64, 80), new(6, 32, 34.94f + rear), new(-18, 0, 0), new(0, -16, 0));
+                    Turn(new(-39, 16, 22), Pewter, [4, 6, 7, 7, 6, 4, 4, 4], Brass);
+                    Print((408, 160, 48, 80), new(-42, 26, 22), new(5, 0, 0), new(0, -9, 0));
+                    // Above the survey office, a letter started at the window.
+                    const int y = GalleryFloor;
+                    Print((0, 640, 252, 134), new(-47.95f, y + 36, 18), new(0, 0, -30), new(0, -16, 0));
+                    Print((0, 0, 256, 144), new(-39, y + .05f, 29), new(0, 0, -54), new(34, 0, 0));
+                    Print((0, 780, 240, 224), new(-34.94f, y + 9.06f, 17), new(-9, 0, 0), new(0, 0, -32));
+                    Print((56, 248, 64, 80), new(-22, y + 13.05f, 47), new(-10, 0, -1), new(1, 0, -11));
+                    Turn(new(-16, y + 13, 42), Glaze, [4, 6, 7, 7, 6, 4, 4, 4], Brass);
+                    Print((408, 160, 48, 80), new(-21, y + 23, 42), new(6, 0, 0), new(0, -9, 0));
+                    Pot(new(-15, y + 9, 1));
+                    Pot(new(31 + east, y + 11, -58));
+                    foreach (int x in (int[])[-24, 18 + east])
+                    foreach (int side in (int[])[-1, 1])
+                        Print((372, 640, 76, 224), new(x + 12 * side, y + 32, 34.8f + rear),
+                            new(-side * 9, 0, -.55f), new(0, -29, -1), -Vector3.UnitZ);
+                    break;
                 case "lodge":
                     Rug(-35, -26, 45, 55);
                     Rug(21, -18, 38, 35);
@@ -295,7 +357,7 @@ internal sealed partial class ChaosCottage
             Turn(stick, Brass, [6, 5, 3, 2, 2, 2, 3, 2, 2, 2, 2, 2, 4, 4], Brass);
             Turn(stick + new Vector3(0, 3.5f, 0), Wax, [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2], Wax);
             uint painted = (uint)indices.Count;
-            if (!plan.DeadLabour && !plan.Celestial)
+            if (!plan.DeadLabour && !plan.Celestial && !plan.HasVeranda)
             {
                 Print((0, 432, 64, 80), new(-44.5f, 17, 15.5f), new(0, 0, -15), new(0, -11, 0));
                 Print((0, 432, 64, 80), new(-43.4f, 12, 1.7f), new(0, 0, 10), new(.35f, -5.6f, 0));
@@ -511,8 +573,8 @@ internal sealed partial class ChaosCottage
             positions.AddRange([corner * VoxelSize, (corner + down) * VoxelSize,
                 (corner + down + right) * VoxelSize, (corner + right) * VoxelSize]);
             normals.AddRange([n, n, n, n]);
-            float x = (tile.X + .5f) / 1024, y = (tile.Y + .5f) / 512;
-            float u = (tile.X + tile.W - .5f) / 1024, v = (tile.Y + tile.H - .5f) / 512;
+            float x = (tile.X + .5f) / 1024, y = (tile.Y + .5f) / 1024;
+            float u = (tile.X + tile.W - .5f) / 1024, v = (tile.Y + tile.H - .5f) / 1024;
             uv.AddRange([new(x, y), new(x, v), new(u, v), new(u, y)]);
             indices.AddRange([start, start+1, start+2, start, start+2, start+3]);
         }

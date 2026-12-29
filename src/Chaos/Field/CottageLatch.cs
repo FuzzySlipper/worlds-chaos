@@ -17,6 +17,7 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
     internal const float Regrip = 2.52f;
     internal int ObstacleCount => country.Cottage.Plan switch
     {
+        { HasVeranda: true, RoomLayout: not null } => 18 + country.Cottage.SiteBounds.Count,
         { RoomLayout: not null } => 12 + country.Cottage.StreetSteps + country.Cottage.SiteBounds.Count
             + (country.Cottage.ShopWalk is { } row ? 3 + row.Lamps.Length : 0),
         { Heights: true } or { Caravan: true } => 19 + country.Cottage.StreetSteps + country.Cottage.SiteBounds.Count,
@@ -174,6 +175,35 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
                     new(x-3, 3, -62-depth), new(x+4, 48, -56-depth));
             }
         }
+        if (plan.HasVeranda)
+        {
+            int first = plan.RoomLayout == null ? 17 : 10;
+            // The gallery replaces the short stone landing. Keep the centre
+            // open all the way to the steps and the side decks accessible.
+            const int left = ChaosCottage.VerandaLeft, front = ChaosCottage.VerandaFront;
+            int right = ChaosCottage.VerandaRight + plan.East, back = plan.BackWall + 6;
+            boxes[1] = Furniture(11, new(left,-28,front), new(right,3,-37));
+            boxes[2] = Furniture(12, new(-16,-20,front-4), new(13,1,front));
+            boxes[3] = Furniture(13, new(-17,-20,front-8), new(14,-1,front-4));
+            boxes[first] = Furniture(27, new(-18,-20,front-12), new(15,-3,front-8));
+            boxes[first + 1] = Furniture(28, new(left,-28,-37), new(-56,3,back));
+            boxes[first + 2] = Furniture(29, new(55+plan.East,-28,-37), new(right,3,back));
+            boxes[first + 3] = Furniture(30, new(left,3,front), new(-14,36,front+7));
+            boxes[first + 4] = Furniture(31, new(12,3,front), new(right,36,front+7));
+            boxes[first + 5] = Furniture(32, new(left,3,front+7), new(left+7,36,back));
+            boxes[first + 6] = Furniture(33, new(right-7,3,front+7), new(right,36,back));
+            boxes[first + 7] = Furniture(34, new(-81,3,-57), new(-57,21,-47));
+            if (plan.RoomLayout != null)
+            {
+                int i = 18;
+                foreach (var b in country.Cottage.SiteBounds)
+                {
+                    boxes[i] = Furniture((ulong)(200 + i), b.Min, b.Max);
+                    i++;
+                }
+                return;
+            }
+        }
         if (plan.RoomLayout != null)
         {
             if (plan.Caravan)
@@ -236,25 +266,6 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
         boxes[14] = Furniture(24, new(-51, 2, -6), new(-37, 25, 22)); // hearth
         boxes[15] = Furniture(25, new(-51, 2, -35), new(-40, 15, -8));
         boxes[16] = Furniture(26, new(40, 2, 0), new(50, 36, 34), plan.Dresser);
-        if (plan.HasVeranda)
-        {
-            // The gallery replaces the short stone landing. Keep the centre
-            // open all the way to the steps and the side decks accessible.
-            const int left = ChaosCottage.VerandaLeft, front = ChaosCottage.VerandaFront;
-            int right = ChaosCottage.VerandaRight + plan.East, back = plan.BackWall + 6;
-            boxes[1] = Furniture(11, new(left,-28,front), new(right,3,-37));
-            boxes[2] = Furniture(12, new(-16,-20,front-4), new(13,1,front));
-            boxes[3] = Furniture(13, new(-17,-20,front-8), new(14,-1,front-4));
-            boxes[17] = Furniture(27, new(-18,-20,front-12), new(15,-3,front-8));
-            boxes[18] = Furniture(28, new(left,-28,-37), new(-56,3,back));
-            boxes[19] = Furniture(29, new(55+plan.East,-28,-37), new(right,3,back));
-            boxes[20] = Furniture(30, new(left,3,front), new(-14,36,front+7));
-            boxes[21] = Furniture(31, new(12,3,front), new(right,36,front+7));
-            boxes[22] = Furniture(32, new(left,3,front+7), new(left+7,36,back));
-            boxes[23] = Furniture(33, new(right-7,3,front+7), new(right,36,back));
-            boxes[24] = Furniture(34, new(-81,3,-57), new(-57,21,-47));
-            return;
-        }
         if (plan.IsUrban)
         {
             if (plan.Heights || plan.Caravan)

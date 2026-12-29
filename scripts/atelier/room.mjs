@@ -1,10 +1,11 @@
 // Original indexed studies for the cottage. Regenerate with node scripts/atelier/room.mjs.
 // Rectangles are in atlas pixels. Their matching placements are in ChaosCottageDetails.cs.
+import { strand } from './strand.mjs';
 import sharp from 'sharp';
 import { weave } from './caravan-loom.mjs';
 import { fileURLToPath } from 'node:url';
 
-const pixels = Buffer.alloc(1024 * 512 * 4);
+const pixels = Buffer.alloc(1024 * 1024 * 4);
 let seed = 1237;
 const roll = () => ((seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296);
 const tau = Math.PI * 2;
@@ -526,12 +527,13 @@ for(let y=0;y<512;y++) {
     for(let j=0;j<3;j++)pixels[i+j]=Math.min(255,Math.round(thread*pixels[i+j]));
   }
 }
-const raw={width:1024,height:512,channels:4};
-async function swatches(left){
-  return sharp(pixels,{raw}).extract({left,top:0,width:512,height:512})
+strand(tile,roll);
+const raw={width:1024,height:1024,channels:4};
+async function swatches(left,top=0){
+  return sharp(pixels,{raw}).extract({left,top,width:512,height:512})
     .png({palette:true,dither:0,colours:256}).toBuffer();
 }
 const path = new URL('../../content/textures/cottage-room.png', import.meta.url);
-await sharp(await swatches(0)).ensureAlpha().extend({right:512,background:'#00000000'})
-  .composite([{input:await swatches(512),left:512,top:0}])
+await sharp(await swatches(0)).ensureAlpha().extend({right:512,bottom:512,background:'#00000000'})
+  .composite([{input:await swatches(512),left:512,top:0}, {input:await swatches(0,512),left:0,top:512}])
   .png().toFile(fileURLToPath(path));

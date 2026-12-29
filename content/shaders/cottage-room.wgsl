@@ -103,7 +103,10 @@ fn shade_under_table(p: vec2<f32>) -> f32 {
 
 fn shade(surface: Surface) -> vec4<f32> {
     var s = surface;
-    let p = room_position(s.world_position);
+    let source = u32(material.parameters[1].w);
+    var p = room_position(s.world_position);
+    let upstairs = source == 6u && p.y >= 46.;
+    if upstairs { p.y -= 47.; }
     let n = room_direction(s.normal);
     let sun = room_direction(frame.sun.xyz);
     let kind = u32(material.parameters[1].x);
@@ -115,7 +118,6 @@ fn shade(surface: Surface) -> vec4<f32> {
     let day = bounce(p, n, vec3<f32>(-24., 25., 35. + added.y), 33.)
             + bounce(p, n, vec3<f32>(18. + added.x, 25., 35. + added.y), 33.);
     let flicker = 1. + .058 * sin(frame.time.x * 5.) + .035 * sin(frame.time.x * 13.4);
-    let source = u32(material.parameters[1].w);
     let warmth = select(0., bounce(p, n, vec3<f32>(-40., 10., 8.), 23.) * flicker, source == 0u);
     let lamplight = bounce(p, n, vec3<f32>(-33., 22., -35.), 28.);
     let lit = standard_shade(s);
@@ -136,11 +138,20 @@ fn shade(surface: Surface) -> vec4<f32> {
         reflected_light = bounce(p,n,vec3<f32>(-13.,27.,30.),36.) * flicker * vec3<f32>(1.02,.45,.14)
                         + bounce(p,n,vec3<f32>(56.,26.,31.),28.) * vec3<f32>(.72,.36,.12);
     }
+    if source >= 5u {
+        let side = select(-49.,48.+added.x,p.x > 0.);
+        let air = bounce(p,n,vec3<f32>(side,25.,-23.),33.)
+                + bounce(p,n,vec3<f32>(side,25.,23.+added.y),33.);
+        reflected_light = air * vec3<f32>(.37,.45,.46);
+        if upstairs {
+            reflected_light += bounce(p,n,vec3<f32>(-2.,19.,-36.),39.) * vec3<f32>(.59,.54,.42);
+        }
+    }
     var colour = dye * (light + reflected_light) + vec3<f32>(.038,.027,.052);
     let key = window_light(p, sun) * max(0.,dot(n, sun));
     colour += key * (dye + vec3<f32>(.19,.16,.08)) * vec3<f32>(.93,.79,.45);
     let candle = bounce(p, n, material.parameters[3].xyz + vec3<f32>(0.,7.,0.), 10.);
-    colour += (dye + .06) * candle * flicker * vec3<f32>(.87,.42,.10);
+    if !upstairs { colour += (dye + .06) * candle * flicker * vec3<f32>(.87,.42,.10); }
     if p.y < 2.2 && material.parameters[3].w < .5 { colour *= shade_under_table(p.xz - .5 * added); }
     colour *= edges * mix(.37,1.,s.occlusion);
     let lum = dot(colour,vec3<f32>(.28,.55,.17));

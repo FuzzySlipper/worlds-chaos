@@ -46,6 +46,9 @@ internal sealed record CottagePlan(string Id, CottageForm Form, CottageHousehold
     // to the same work surface, even when it is below desk height.
     internal Vector3 Candlestick => RoomLayout switch
     {
+        "bungalow" => new(-39, 15, -8),
+        "gallery" => new(-34, 16, 17),
+        "portico" => new(-37, 16, -13),
         "lodge" => new(28, 14, -27),
         "astrolabe" => new(-39, 15, -24),
         "ember" => new(39, 14, -21),
@@ -86,6 +89,7 @@ internal sealed record CottagePlan(string Id, CottageForm Form, CottageHousehold
     {
         get
         {
+            if (HasVeranda && Rear >= 16 && Household.Trade == "mapmaker") return Form.Veranda;
             if (Canal) return Household.Trade switch
             {
                 "tea merchant" when East >= 8 && Rear >= 8 => "teahouse",
@@ -126,6 +130,8 @@ internal sealed record CottagePlan(string Id, CottageForm Form, CottageHousehold
     // Positions in floor cells. A cross wall faces the door, a spine runs into the shop.
     public ShopPartition? Partition => RoomLayout switch
     {
+        "bungalow" => new(false, 5, -14, 10, "Field study", "Sleeping room", 4),
+        "portico" => new(false, 1, -16, 13, "Customs office", "Dining room", 5),
         "lodge" => new(true, 14, -15, 16, "Listening salon", "Private library", 5),
         "astrolabe" => new(false, -4, -15, 22, "Chart room", "Meridian chamber", 6),
         "ember" => new(false, 4, 16, 45, "Glass atelier", "Hall of the ember", 6),
@@ -146,7 +152,7 @@ internal sealed record CottagePlan(string Id, CottageForm Form, CottageHousehold
     public bool Caravan => Form.Urban is "silkyard" or "council" or "wheelwright" or "sailmill";
     public bool Shop => Form.Urban is "mercer" or "chandler" or "coffee";
     public bool Porte => Shop || Form.Urban is "baths" or "packet" or "customs" or "yali";
-    public bool HasMotion => DeadLabour || Celestial || Canal || Form.Urban is "signal" or "customs" or "packet" || Caravan;
+    public bool HasMotion => RoomLayout is "gallery" or "portico" || DeadLabour || Celestial || Canal || Form.Urban is "signal" or "customs" or "packet" || Caravan;
     public bool Ivy => !Form.IsStudy && Form.Upkeep != "kept";
     public float Weathering => Form.Upkeep switch { "kept" => .18f, "overgrown" => 1.85f, _ => 1f };
 }

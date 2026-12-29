@@ -1460,7 +1460,7 @@
         "turns": [0],
         "ground": [],
         "plots": [
-          {"name": "gardens", "x": 8, "z": 6, "width": 12, "depth": 10, "facing": 2, "building": "home/bungalow"},
+          {"name": "gardens", "x": 8, "z": 6, "width": 12, "depth": 10, "facing": 2, "enterable": true, "building": "home/bungalow"},
           {"name": "licence", "x": 21.5, "z": 21, "width": 12, "depth": 10.5, "facing": 3, "set": "colonial", "choices": ["home/gallery", "home/portico"]}
         ],
         "props": [

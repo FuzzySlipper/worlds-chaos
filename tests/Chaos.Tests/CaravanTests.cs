@@ -32,9 +32,9 @@ public sealed class CaravanTests
             Assert.InRange(p.X, 0, 1);
             Assert.InRange(p.Y, 0, 1);
         });
-        Assert.Contains(room.Uv, p => p.X == (512 + 128 * dye + .5f) / 1024 && p.Y == .5f / 512);
+        Assert.Contains(room.Uv, p => p.X == (512 + 128 * dye + .5f) / 1024 && p.Y == .5f / 1024);
         // Painted fire stays in the first of the eight original frames.
-        Assert.All(room.Uv.TakeLast(4), p => Assert.True(p.X < 64f / 1024 && p.Y > .8f));
+        Assert.All(room.Uv.TakeLast(4), p => Assert.True(p.X < 64f / 1024 && p.Y is > .4f and < .5f));
         foreach (var piece in room.Pieces)
         {
             var foot = piece.Corner + new Vector3(piece.Side / 8f, -1, piece.Side / 8f);

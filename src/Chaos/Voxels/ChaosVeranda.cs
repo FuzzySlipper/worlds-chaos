@@ -127,11 +127,12 @@ internal sealed partial class ChaosCottage
         if (formal) Pediment(c, eave);
         // Small service flue, kept back from the veranda's leading edge.
         int chimney = eave + (doubleHeight ? 42 : 35);
-        c.Box(-52, 39, 3, -43, chimney, 13, ChimneyBrick);
-        c.Box(-53, chimney - 5, 2, -42, chimney - 3, 14, StoneQuoin);
-        c.Box(-53, chimney - 2, 2, -42, chimney, 14, ChimneyCap);
-        c.Box(-50, chimney, 5, -45, chimney + 4, 11, ChimneyBrick);
-        c.Box(-51, chimney + 3, 4, -44, chimney + 5, 12, ChimneyCap);
+        int flue = plan.RoomLayout == "gallery" ? 21 : 0;
+        c.Box(-52, plan.RoomLayout == null ? 39 : 44, flue + 3, -43, chimney, flue + 13, ChimneyBrick);
+        c.Box(-53, chimney - 5, flue + 2, -42, chimney - 3, flue + 14, StoneQuoin);
+        c.Box(-53, chimney - 2, flue + 2, -42, chimney, flue + 14, ChimneyCap);
+        c.Box(-50, chimney, flue + 5, -45, chimney + 4, flue + 11, ChimneyBrick);
+        c.Box(-51, chimney + 3, flue + 4, -44, chimney + 5, flue + 12, ChimneyCap);
 
         VerandaLantern(c);
         // A slatted settle against the cool return, clear of the doorway.
@@ -149,8 +150,14 @@ internal sealed partial class ChaosCottage
             Pot(20, -70, WindowBoxSoil);
             Pot(68 + east, -53, LavenderSoil);
         }
-        BuildRoom(c);
-        return VerandaDoor(c);
+        if (plan.RoomLayout == null)
+        {
+            BuildRoom(c);
+            return VerandaDoor(c);
+        }
+        var leaf = VerandaDoor(c);
+        new VerandaInterior(c).Furnish();
+        return leaf;
 
         void Pot(int x, int z, uint soil)
         {

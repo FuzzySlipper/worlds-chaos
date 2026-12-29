@@ -154,9 +154,12 @@ cornice should run the length of the building above a band of cool shade.
 Look for the dark shutters behind that band. Keep the lamp small enough
 to see the front door in daylight.
 
-These are exploratory designs for the colonial set. All three use the
-same surveyor's room. Each comparison puts the two buildings 13 m apart
-in the running game with the same sun direction and camera.
+Each comparison puts the two buildings 13 m apart in the running game
+with the same sun direction and camera. Carry that sense of air into the
+[Survey Strand interiors](survey-strand-interiors.md). Use high slats
+above the partitions, light through opposing sashes and ink-blue cloth
+against warm wood. Save the busiest marks for things seen at arm's length,
+like flowers on a field plate or the pattern around a porcelain rim.
 
 | Study | Beside the mapmaker’s cottage | From the path |
 | --- | --- | --- |

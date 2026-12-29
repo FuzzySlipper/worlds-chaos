@@ -100,7 +100,7 @@ internal sealed partial class ChaosValleyTown
                 new[] { white, white, white, white }, new uint[] { 0, 1, 2, 0, 2, 3 },
                 new MeshGroup[] { new(0, 0, 6) }, new MeshMaterialBinding[] { new(0, glow ? fire : paper) })));
             var margin = new Vector3(2, glow ? 9 : 3, 2);
-            bool wick = glow && !house.Plan.Caravan && layout.Uv[i].Y < .8f;
+            bool wick = glow && !house.Plan.Caravan && layout.Uv[i].Y < .4f;
             drawn.Add(new(Keep(engine.Graphics.CreateMeshAppearance(mesh)), Vector3.Zero,
                 wick ? stickMin : house.RoomZero + low / cell - margin,
                 wick ? stickMax : house.RoomZero + high / cell + margin));

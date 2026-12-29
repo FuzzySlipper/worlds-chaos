@@ -56,6 +56,13 @@ internal sealed partial class ChaosCottage
                 Spot("hearth", "warm", -29, 4, "west"), Spot("dresser", "store", 11, 11, "east")],
             "sailmill" => [Spot("desk", "work", 7, -13, "east"), Spot("settle", "rest", -20, 22, "south"),
                 Spot("hearth", "warm", -29, 4, "west"), Spot("dresser", "store", 6, 23, "south")],
+            "bungalow" => [Spot("desk", "work", -25, -22, "south"), Spot("settle", "rest", 5, 30, "east"),
+                Spot("cabinet", "store", -24, 27, "south"), Spot("press", "work", 19, -18, "east")],
+            "portico" => [Spot("desk", "work", -26, -29, "south"), Spot("settle", "rest", 18, -14, "east"),
+                Spot("table", "rest", 3, 16, "south"), Spot("dresser", "store", 33, 33, "east")],
+            "gallery" => [Spot("desk", "work", -18, 4, "south"), Spot("plans", "store", -22, 33, "south"),
+                new("settle", "Settee", "rest", plan.Household.Trade, "upper", -27 - minX, GalleryFloor, 4 - minZ, "west", true),
+                new("writing", "Writing desk", "work", plan.Household.Trade, "upper", -12 - minX, GalleryFloor, 25 - minZ, "south", true)],
             "lodge" => [Spot("desk", "work", 32, -16, "north"), Spot("settle", "rest", -26, 23, "south"),
                 Spot("hearth", "warm", -23, -13, "west"), Spot("dresser", "store", 55, 21, "east")],
             "astrolabe" => [Spot("desk", "work", -27, -13, "north"), Spot("settle", "rest", 35, -14, "north"),
@@ -120,11 +127,19 @@ internal sealed partial class ChaosCottage
             ? [Room("hall", wall.Front, -50, -36, wall.Spine ? wall.At : right, wall.Spine ? back : wall.At),
                Room("inner", wall.Inner, wall.Spine ? wall.Back : -50, wall.Spine ? -36 : wall.Back, right, back)]
             : [Room("hall", plan.Caravan ? plan.Form.Name : "Hearth room", -50, -36, right, back)];
+        ChaosStoreySpec[] storeys = [new("ground", plan.Partition.HasValue ? "Hall and inner room" : "Furnished hall", 2, 37)];
+        if (plan.RoomLayout == "gallery")
+        {
+            storeys = [new("ground", "Survey office", 2, Storey - 2), new("upper", "Living quarters", GalleryFloor, 43)];
+            rooms = [Room("hall", "Drawing office", -50, -36, right, back),
+                new("salon", "Upstairs salon", "upper", -50 - minX, GalleryFloor, -36 - minZ,
+                    right - minX, 92, back - minZ)];
+        }
         const string paintId = "cottage";
         var paint = new ChaosBuildingPalette(paintId, "Cottage", plan.Form.Name, plan.Household.Means, colours);
         var palettes = new ChaosBuildingPaletteSet(paintId, new() { [paintId] = paint });
         var meta = new ChaosBuildingMeta("cottage", plan.Form.Name, sx * VoxelSize, sz * VoxelSize,
-            "north", paintId, 16, true, [new("ground", plan.Partition.HasValue ? "Hall and inner room" : "Furnished hall", 2, 37)],
+            "north", paintId, 16, true, storeys,
             [new("front", "Porch", "door", "north", -11 - minX, 3, -40 - minZ,
                 DoorWidth, 30, -2 - minX, 3, -46 - minZ)],
             rooms, spots, null);
@@ -133,6 +148,8 @@ internal sealed partial class ChaosCottage
             alphabet[..slots.Count].ToCharArray(), grid, meta);
         List<ChaosBuildingProblem> problems = ChaosBuildingValidator.Check(building, palettes);
         CheckAisles(building, -2 - minX, -32 - minZ, problems);
+        if (plan.RoomLayout == "gallery")
+            CheckAisles(building, StairCentre + east - minX, 44 - minZ, problems, GalleryFloor);
         return new(building, paint, -minX, -minZ, problems, leaf);
 
         void Visit(Action<int, int, int, uint> emit)
@@ -152,16 +169,16 @@ internal sealed partial class ChaosCottage
 
     // A clear cell at a chair is useless if the furniture traps it. Erode
     // the walkable floor by a standing person's width, then walk from the door.
-    internal static void CheckAisles(ChaosBuilding b, int startX, int startZ, List<ChaosBuildingProblem> problems)
+    internal static void CheckAisles(ChaosBuilding b, int startX, int startZ, List<ChaosBuildingProblem> problems, int floor = 2)
     {
         bool[,] clear = new bool[b.SizeX, b.SizeZ];
         for (int z = 0; z < b.SizeZ; z++)
         for (int x = 0; x < b.SizeX; x++)
         {
-            if (b.At(x, 1, z) == 0) continue;
-            int y = 2;
-            while (y < 30 && b.At(x, y, z) == 0) y++;
-            clear[x, z] = y == 30;
+            if (b.At(x, floor - 1, z) == 0) continue;
+            int y = floor;
+            while (y < floor + 28 && b.At(x, y, z) == 0) y++;
+            clear[x, z] = y == floor + 28;
         }
         bool Fits(int x, int z)
         {
@@ -187,8 +204,8 @@ internal sealed partial class ChaosCottage
             Step(p.X, p.Z - 1);
         }
         foreach (var spot in b.Meta.Spots)
-            if (!reached[spot.X, spot.Z])
-                problems.Add(new("error", $"spots.{spot.Id}", "No clear aisle from the front door."));
+            if (spot.Y == floor && !reached[spot.X, spot.Z])
+                problems.Add(new("error", $"spots.{spot.Id}", "No clear aisle from the entrance or landing."));
     }
 
     // Voxel Lab snapshots use the ordinary role surfaces. The preview uses
