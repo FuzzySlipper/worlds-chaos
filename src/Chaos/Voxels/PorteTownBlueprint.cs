@@ -67,7 +67,7 @@ internal readonly record struct PorteSolid(Vector3 Low, Vector3 High);
 /// and the non-blocking valley runtime (<see cref="ChaosValleyTown"/>). Contains no GPU handles.
 /// </summary>
 internal sealed record PorteTownBlueprint(
-    ChaosPorteSite Site,
+    ChaosTownSite Site,
     Vector3 Origin,
     BlockTown? Town,
     CottageNeighbour[] PaletteNeighbours,
@@ -87,17 +87,18 @@ internal sealed record PorteTownBlueprint(
 
 internal static class PorteTownFactory
 {
-    internal static PorteTownBlueprint Build(ChaosPorteSite site, ulong seed, ChaosBuildingLibrary library,
+    internal static PorteTownBlueprint Build(ChaosTownSite site, ChaosPorteSite port, ulong seed, ChaosBuildingLibrary library,
         CottageRules cottages, BuildingStyles styles, IReadOnlyDictionary<string, PorteHouseState> saved)
     {
         // Build each unique shell only once on the preparation worker. Its
         // measured eaves constrain the plot, and its voxels supply the mesh.
-        const string set = "winter_porte";
+        var set = site.Set;
+        var quarter = set == "winter_porte" ? "ferry" : set;
         var inv = new StyleInventory();
         Dictionary<string, CottageProof> proofs = [];
         // An edited plot may borrow from another style. Only materialise
-        // candidates for these nine cells on the streaming worker.
-        var drawings = styles.Town?.Quarters?.GetValueOrDefault("ferry")?.Choices;
+        // candidates for this district on the streaming worker.
+        var drawings = styles.Town?.Quarters?.GetValueOrDefault(quarter)?.Choices;
         var ids = drawings?.Values.SelectMany(group => group).Distinct() ?? [];
         HashSet<string> keys = [];
         bool unrestricted = false;
@@ -123,12 +124,12 @@ internal static class PorteTownFactory
         }
         if (unrestricted || keys.Any(k => k.StartsWith("model/", StringComparison.Ordinal)))
             inv.AddLibrary(library);
-        var heights = site.RowFloors.Select(h => h - (float)site.QuayFloor).ToArray();
+        var heights = site.RowFloors.Select(h => h - site.Origin.Y).ToArray();
         var sketch = TownSketch.Make(styles, inv, set, unchecked((int)seed), site.Rows, true, out var why,
-            quarter: "ferry", rowOffsets: heights);
-        if (sketch == null)
+            quarter: quarter, rowOffsets: heights);
+        if (sketch == null || sketch.Columns != site.Columns || sketch.Side != site.Side)
         {
-            Console.Error.WriteLine($"Ferry steps could not be laid out. {why}");
+            Console.Error.WriteLine($"{site.Name} did not fit its site. {why}");
             // Leave the valley playable if the drawing was removed
             // while editing. Never substitute a different street or gate.
             return new(site, site.Origin, null, [], [], [], [], [], [], [], Vector3.Zero,
@@ -137,8 +138,12 @@ internal static class PorteTownFactory
         var waterfront = new PorteTownArt(site, sketch);
         waterfront.Streets();
         waterfront.Buildings(cottages, proofs, library, styles, saved);
-        waterfront.Landing(cottages);
-        waterfront.Enclosure();
+        if (set == "winter_porte")
+        {
+            waterfront.Landing(cottages, port);
+            waterfront.Enclosure(port);
+        }
+        if (set == "heights") waterfront.Batteries();
         return waterfront.Blueprint(cottages);
     }
 

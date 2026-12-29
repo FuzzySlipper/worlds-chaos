@@ -54,7 +54,7 @@ internal sealed partial class TownWalk : IDisposable
             .Select(k => new CottageNeighbour(cottages.Plan(k[5..]), 0)).ToArray();
         bool porte = sketch.Set == "winter_porte" && catalogue.Any(n => n.Home.Porte);
         paint = Keep(new ChaosCottagePalette(engine, (int)(Base.X * 16), (int)(Base.Y * 16), (int)(Base.Z * 16),
-            cottages.Plan(cottages.Reference), new(0, 0, catalogue)));
+            cottages.Plan(cottages.Reference), new(0, 0, catalogue), townFittings: true));
         try
         {
             foreach (var g in town.Shape.Cells)
@@ -69,7 +69,7 @@ internal sealed partial class TownWalk : IDisposable
                 {
                     int per = sketch.Side <= 32 ? 8 : 4;
                     int n = sketch.Side * per;
-                    uint[] top = TownPieces.Paving(block, n, per);
+                    uint[] top = TownPieces.Paving(block, n, per, sketch.Set);
                     Mesh(key,n,1,n,1f/per,top,country.Palette.Bindings);
                 }
                 float skin = sketch.Side <= 32 ? .125f : .25f;

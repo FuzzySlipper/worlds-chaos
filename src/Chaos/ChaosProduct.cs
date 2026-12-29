@@ -693,10 +693,10 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         flying = heightAboveGround > 2.0f;
         if (!flying)
         {
-            var site = country.Land.WinterPorte;
-            if (!country.ValleyTown.Suppressed && worldX >= site.WestEdgeX && worldX < site.EastEdgeX
-                && worldZ >= site.NorthEdgeZ && worldZ < site.SouthEdgeZ)
-                feet.Y = site.RowFloors[(int)((worldZ - site.NorthEdgeZ) / site.Side)];
+            var site = country.ValleyTown.Site;
+            double x = worldX - site.Origin.X, z = worldZ - site.Origin.Z;
+            if (!country.ValleyTown.Suppressed && x >= 0 && x < site.Width && z >= 0 && z < site.Depth)
+                feet.Y = site.RowFloors[(int)(z / site.Side)];
             feet.Y = (float)country.NearRing.RoomFrom(worldX, feet.Y, worldZ, tuning.Radius, tuning.Height);
         }
         player.Place(feet, yawDegrees, onFloor: !flying);
@@ -709,7 +709,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return Inspect();
     }
 
-    [DebugCommand("chaos.goto", Description = "Jumps to a named country site (redgate, northbank, millford, stonebridge, ashvale, highwatch, porte, porte-road, porte-quay, range, impacts, powder, penetration, coast, cottage, party, latch, reload, carbine, sword, pickaxe, sledgehammer, bomb, flint-pistol, flint-rifle, fists, spell, hands).")]
+    [DebugCommand("chaos.goto", Description = "Jumps to a named country site (see chaos.districts, redgate, northbank, millford, stonebridge, ashvale, highwatch, porte, porte-road, porte-quay, range, impacts, powder, penetration, coast, cottage, party, latch, reload, carbine, sword, pickaxe, sledgehammer, bomb, flint-pistol, flint-rifle, fists, spell, hands).")]
     public string GoTo(string siteName)
     {
         if (siteName.Equals("porte-road", StringComparison.OrdinalIgnoreCase))
@@ -805,7 +805,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         {
             if (site.Id.Equals(siteName, StringComparison.OrdinalIgnoreCase) || site.Name.Equals(siteName, StringComparison.OrdinalIgnoreCase))
             {
-                JumpToSite(site);
+                JumpToSite(site, country.Land.TownSites.Any(s => s.Set == site.Id) ? 180 : 0);
                 PublishUi();
                 return Inspect();
             }
@@ -872,11 +872,33 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return $"town={set} seed={seed} blocks={plan.Town.Shape.Cells.Count} houses={plan.Town.Houses.Count} stairs={plan.Town.Steps.Count} base={study.Base} start={start}";
     }
 
-    [DebugCommand("chaos.porte.status", Description = "Reports Winter Porte site coordinates, road details, and non-blocking coarse/fine streaming status.")]
+    [DebugCommand("chaos.districts", Description = "Lists valley town entrances, terrace heights and approach lengths for this world seed.")]
+    public string InspectDistricts()
+    {
+        var land = country!.Land;
+        var port = land.WinterPorte;
+        var places = new List<string> { $"Seed {land.Seed}" };
+        foreach (var site in land.TownSites.Prepend(ChaosTownSite.Harbour(port)))
+        {
+            bool harbour = site.Set == "winter_porte";
+            string id = harbour ? "porte" : site.Set;
+            var entry = land.Sites.Single(s => s.Id == id);
+            var floors = string.Join(" / ", site.RowFloors.Select(y => FormattableString.Invariant($"{y:0.###}")));
+            double metres = harbour ? port.RoadLength : site.Approach?.Length ?? 0;
+            var road = metres > 0 ? FormattableString.Invariant($"{metres:0} m approach") : "no road";
+            places.Add(FormattableString.Invariant($"chaos.goto {id} · {site.Name} · X {entry.X:0} Z {entry.Z:0} · floors {floors} m · {road}"));
+        }
+        return string.Join(Environment.NewLine, places);
+    }
+
+    [DebugCommand("chaos.porte.status", Description = "Reports the current valley district and its coarse and fine streaming status.")]
     public string InspectPorte()
     {
         ChaosPorteSite s = country!.Land.WinterPorte;
         ChaosValleyTownStats st = country.ValleyTown.ReadStats();
+        var site = country.ValleyTown.Site;
+        if (site.Set != "winter_porte")
+            return FormattableString.Invariant($"state={st.State} set={site.Set} origin={site.Origin} rows={site.Rows} buildings={st.BuildingCount} meshes={st.FineMeshesReady}/{st.TotalMeshes} rooms={country.ValleyTown.Blueprint?.Houses.Count}");
         return FormattableString.Invariant(
             $"state={st.State} dist={st.DistanceMetres:F1}m meshes={st.CoarseMeshesReady}c/{st.FineMeshesReady}f/{st.TotalMeshes}(pend={st.PendingDeferredMeshes}) inst={st.ActiveInstances} ")
             + FormattableString.Invariant(
@@ -1467,12 +1489,12 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         else
         {
             Vector3 valleyFeet = world.Atlas.In(ChaosMap.Valley, initialSpot).Feet;
-            bool insideWinterPorte = savedWorld is not null && country.ValleyTown.DistanceToTown(valleyFeet.X, valleyFeet.Z) <= 4.0;
+            bool insideDistrict = savedWorld is not null && country.ValleyTown.DistanceToTown(valleyFeet.X, valleyFeet.Z) <= 4.0;
             if (savedWorld is null)
             {
                 valleyFeet.Y = (float)ChaosVoxelPitch.Snap(country.Land.HeightAt(valleyFeet.X, valleyFeet.Z), ChaosVoxelPitch.Medium);
             }
-            else if (insideWinterPorte)
+            else if (insideDistrict)
             {
                 // Restore town floors, quay, pier, and edited buildings before placing the player so they stand on their saved floor.
                 country.ValleyTown.FillNow(country.OriginX, country.OriginZ);

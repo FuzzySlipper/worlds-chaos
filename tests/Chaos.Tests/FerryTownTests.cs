@@ -168,4 +168,47 @@ public sealed class FerryTownTests
                 host.Call(_ => game.Dispose());
         }
     }
+
+    [Fact]
+    public void Districts_keep_dry_terraces_clear_of_the_old_towns_and_join_the_road_network()
+    {
+        foreach (ulong seed in (ulong[])[7, 19, 30])
+        {
+            var land = LandTests.ReadOnlySeed(seed);
+            Assert.Equal(8, land.TownSites.Select(s => s.Set).Distinct().Count());
+            foreach (var site in land.TownSites)
+            {
+                var arrival = Assert.Single(land.Sites, s => s.Id == site.Set);
+                Assert.Equal(site.Origin.X + site.Width / 2, arrival.X);
+                Assert.Equal(site.Origin.Z - 3, arrival.Z);
+                Assert.True(land.ColumnAt(arrival.X, arrival.Z).IsOnSitePad);
+                foreach (var other in land.Sites.Where(s => s.Id != site.Set))
+                    Assert.True(Math.Pow(arrival.X - other.X, 2) + Math.Pow(arrival.Z - other.Z, 2) > 700 * 700);
+                for (int row = 0; row < site.Rows; row++)
+                {
+                    if (row > 0)
+                    {
+                        float rise = site.RowFloors[row] - site.RowFloors[row - 1];
+                        if (site.Set == "heights") Assert.InRange(rise, 1.5f, 3f);
+                        else if (site.Set == "celestial") Assert.InRange(rise, .75f, 2.25f);
+                        else if (site.Set != "rural") Assert.Equal(0, rise);
+                    }
+                    for (int x = 1; x < site.Width; x += 6)
+                    for (int z = 1; z < site.Side; z += 5)
+                    {
+                        var col = land.ColumnAt(site.Origin.X + x, site.Origin.Z + row * site.Side + z);
+                        Assert.True(col.IsOnSitePad && col.CanStandDry, $"{seed} {site.Set} row {row} at {x},{z}");
+                        Assert.Equal(site.RowFloors[row] - ChaosPorteSite.PavingUnderMetres, col.StandY, .01);
+                    }
+                }
+                var road = site.Approach;
+                Assert.NotNull(road);
+                Assert.Equal(arrival.X, road.Line[0].X);
+                Assert.Equal(arrival.Z, road.Line[0].Z);
+                Assert.InRange(road.Steepest, 0, .20);
+                Assert.All(road.Line, p => Assert.True(land.ColumnAt(p.X, p.Z).CanStandDry,
+                    $"{seed} {site.Set} wet approach at {p.X},{p.Z}"));
+            }
+        }
+    }
 }

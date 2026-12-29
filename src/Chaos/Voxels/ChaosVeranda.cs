@@ -279,12 +279,12 @@ internal sealed partial class ChaosCottage
 
     private static void VerandaLantern(CubeCanvas c)
     {
-        c.Box(-2, 38, -64, -1, 47, -63, Iron);
-        c.Box(-4, 36, -66, 1, 38, -61, DeepGreen);
-        c.Box(-3, 31, -65, 0, 36, -62, WindowGlow);
-        c.Box(-4, 30, -66, 1, 31, -61, Iron);
+        c.Box(-2, 43, -64, -1, 47, -63, Iron);
+        c.Box(-4, 41, -66, 1, 43, -61, DeepGreen);
+        c.Box(-3, 36, -65, 0, 41, -62, WindowGlow);
+        c.Box(-4, 35, -66, 1, 36, -61, Iron);
         foreach (int x in (int[])[-4, 0])
-            foreach (int z in (int[])[-66, -62]) c.Box(x, 31, z, x + 1, 36, z + 1, Iron);
+            foreach (int z in (int[])[-66, -62]) c.Box(x, 36, z, x + 1, 41, z + 1, Iron);
     }
 
     private static uint[] VerandaDoor(CubeCanvas c)

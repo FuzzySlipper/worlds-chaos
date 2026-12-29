@@ -200,7 +200,7 @@ internal sealed class ChaosValleyLayout
     }
 
     /// <summary>Builds the Atlas with quarter-turn-aligned Redgate, Northbank, and Winter Porte joined at their real <see cref="ChaosLand"/> coordinates.</summary>
-    internal Atlas BuildAtlas() => ChaosMap.BuildAtlas(RedgateOrigin, RedgateQuarterTurns, NorthbankOrigin, NorthbankQuarterTurns, WatchhouseDoor.At.Feet, Land.WinterPorte);
+    internal Atlas BuildAtlas() => ChaosMap.BuildAtlas(RedgateOrigin, RedgateQuarterTurns, NorthbankOrigin, NorthbankQuarterTurns, WatchhouseDoor.At.Feet, Land.WinterPorte, Land.TownSites);
 
     private static Vector3 WholeMetres(ChaosSite site) =>
         new((float)Math.Round(site.X, MidpointRounding.AwayFromZero),
@@ -335,7 +335,7 @@ internal static class ChaosMap
         IsSignpost: true);
 
     /// <summary>Builds the Atlas with quarter-turn-aligned joined and apart places positioned on the generated valley land.</summary>
-    internal static Atlas BuildAtlas(Vector3 redgateOrigin, int redgateQuarterTurns, Vector3 northbankOrigin, int northbankQuarterTurns, Vector3 watchhouseDoorFeet, ChaosPorteSite? porte = null)
+    internal static Atlas BuildAtlas(Vector3 redgateOrigin, int redgateQuarterTurns, Vector3 northbankOrigin, int northbankQuarterTurns, Vector3 watchhouseDoorFeet, ChaosPorteSite? porte = null, IReadOnlyList<ChaosTownSite>? districts = null)
     {
         Atlas atlas = new();
         Place valley = atlas.Outermost(Valley, SquareSide)
@@ -384,6 +384,12 @@ internal static class ChaosMap
                 .Says(Camp, false);
         }
 
+        foreach (var site in districts ?? [])
+            atlas.Joined("district-" + site.Set, valley,
+                    new Bounds(new(-4, -8, -5), new(site.Width + 4, 35, site.Depth + 4)), Vector3.Round(site.Origin))
+                .Says(Called, site.Name)
+                .Says(Law, null)
+                .Says(Camp, false);
         return atlas;
     }
 

@@ -21,13 +21,13 @@ public sealed class FerryHouseTests
             var town = country.ValleyTown;
             // Hold on the projecting waterfront before the drawing is ready.
             for (int i = 0; i < 45; i++) game.Step(default, 1f / 60);
-            Assert.InRange(game.Player.Feet.Y - town.Site.QuayFloor, -.04, .08);
+            Assert.InRange(game.Player.Feet.Y - town.Site.Origin.Y, -.04, .08);
             town.FillNow(country.OriginX, country.OriginZ);
             var plan = town.Blueprint!;
             var keys = new CountryWeaponInput(game);
             var player = game.Player;
-            Assert.Equal(4, plan.Houses.Count);
-            foreach (var house in plan.Houses)
+            Assert.Equal(4, plan.Houses.Count(h => h.Hinge.Z < 28));
+            foreach (var house in plan.Houses.Where(h => h.Hinge.Z < 28))
             {
                 var hinge = plan.Origin + house.Hinge - new Vector3(country.OriginX, 0, country.OriginZ);
                 var threshold = hinge + Vector3.UnitX * .62f;
@@ -53,7 +53,7 @@ public sealed class FerryHouseTests
             Assert.Empty(town.CaptureHouses());
 
             // A ball chips the shut door from the room side.
-            var last = plan.Houses[^1];
+            var last = plan.Houses.Last(h => h.Hinge.Z < 28);
             player.LookAt(plan.Origin + last.Hinge - new Vector3(country.OriginX, 0, country.OriginZ)
                 + new Vector3(.6f, .95f, -.05f));
             game.World.Armory.Select("carbine");

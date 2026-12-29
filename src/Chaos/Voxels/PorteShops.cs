@@ -176,7 +176,7 @@ internal sealed partial class ChaosCottage
                 face.Box(x + u, 31 + Math.Abs(u % 6) / 3, 13, x + u + 1, 35, 14,
                     cloth ? (u % 6 == 0 ? Room.Ochre : Room.Madder) : BottleTin);
         }
-        c.Box(-11, 3, -48, 8, 36, -37, 0);
+        c.Box(-11, 3, -48, 8, 36, -36, 0);
         BuildRoom(c);
         return door;
     }

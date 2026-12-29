@@ -59,6 +59,9 @@ Early playable slice on pinned Rusty Worlds (`0.1.88-dev`) and Rusty Engine rele
 Distant-battle handoffs and rival seats will follow once `rusty-worlds #12740`
 settles the cross-game contract.
 
+See [Nine districts in the valley](docs/valley-districts.md) for travel,
+playable buildings, terrain selection and the roads connecting them.
+
 ## Relationship to Rusty Worlds and Rusty Engine
 
 > The Engine guarantees. Worlds behaves. The game decides.

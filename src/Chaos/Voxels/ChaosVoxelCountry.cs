@@ -112,7 +112,9 @@ internal sealed class ChaosVoxelCountry : IDisposable
     private readonly ChaosInlandWater water;
     private readonly ChaosWeather weather;
     private readonly ChaosAtmosphere atmosphere;
-    private readonly ChaosValleyTown valleyTown;
+    private ChaosValleyTown valleyTown;
+    private readonly ChaosTownSite[] districts;
+    private readonly (Vector3 Min, Vector3 Max)[] townClearings;
     private ChaosCottage cottage;
     private (Vector3 Min, Vector3 Max)[] townPlots = [];
     private readonly ChaosBuildingShowcase buildingShowcase;
@@ -176,7 +178,11 @@ internal sealed class ChaosVoxelCountry : IDisposable
         {
             Harbour = PorteLanding.Find(land, frozen: false),
         };
-        valleyTown = new ChaosValleyTown(engine, land, palette, StreetOak, near.Session);
+        districts = [ChaosTownSite.Harbour(land.WinterPorte), .. land.TownSites];
+        townClearings = [.. districts.Select(s => (s.Origin - new Vector3(4, 20, 4),
+            s.Origin + new Vector3(s.Width + 4, 80, s.Depth + 6)))];
+        valleyTown = new ChaosValleyTown(engine, land, palette, StreetOak, near.Session,
+            NearestDistrict(initialValleyWorld.X, initialValleyWorld.Z) ?? districts[0]);
         valleyTown.RestoreHouses(savedPorteHouses);
 
         long started = Stopwatch.GetTimestamp();
@@ -242,6 +248,35 @@ internal sealed class ChaosVoxelCountry : IDisposable
     internal float CoastYawDegrees => coastYawDegrees;
     internal ChaosCottage Cottage => cottage;
     internal ChaosValleyTown ValleyTown => valleyTown;
+
+    // Each district has its own stable plot addresses. Reuse the streaming
+    // budget as we travel rather than holding every town's meshes forever.
+    private ChaosTownSite? NearestDistrict(double x, double z)
+    {
+        double best = ChaosValleyTown.CoarseShowRadiusMetres;
+        ChaosTownSite? nearest = null;
+        foreach (var site in districts)
+        {
+            double distance = ChaosValleyTown.DistanceTo(site, x, z);
+            if (distance > best) continue;
+            nearest = site;
+            best = distance;
+        }
+        return nearest;
+    }
+
+    private void StepTowns(double worldX, double worldZ)
+    {
+        var site = NearestDistrict(worldX, worldZ);
+        if (site != null && site != valleyTown.Site && !valleyTown.Suppressed)
+        {
+            var saved = valleyTown.CaptureHouses();
+            valleyTown.Dispose();
+            valleyTown = new ChaosValleyTown(engine, land, palette, StreetOak, near.Session, site);
+            valleyTown.RestoreHouses(saved);
+        }
+        valleyTown.Step(worldX, worldZ, originX, originZ);
+    }
 
     internal void PreviewCottage(Buildings.CottagePlan plan, CottageComparison? comparison = null)
     {
@@ -369,7 +404,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
 
     private bool InTown(double x, double z)
     {
-        foreach (var a in valleyTown.DefaultClearingStrips())
+        foreach (var a in townClearings)
             if (x >= a.Min.X && x <= a.Max.X && z >= a.Min.Z && z <= a.Max.Z) return true;
         foreach (var a in townPlots)
             if (x >= a.Min.X && x <= a.Max.X && z >= a.Min.Z && z <= a.Max.Z) return true;
@@ -438,7 +473,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
 
         if (includeTrees && trees is null) AttachCamera(null, worldX, worldZ);
         water.Follow(worldX, worldZ);
-        valleyTown.Step(worldX, worldZ, originX, originZ);
+        StepTowns(worldX, worldZ);
         cottage.PlaceDetails();
         trees?.Step();
         atmosphere.SyncWeather(weather, shiftedViewer, originX, originZ, clock.Now, clock.Pace, playSeconds, forceRefresh: rebased, underRoofNow: underRoof);
@@ -465,7 +500,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
     {
         prepareOrigin(worldX, worldZ);
         FillAll(worldX, worldZ);
-        valleyTown.Step(worldX, worldZ, originX, originZ);
+        StepTowns(worldX, worldZ);
         trees?.Step();
         double surface = ChaosVoxelPitch.Snap(land.HeightAt(worldX, worldZ), ChaosVoxelPitch.Medium);
         Vector3 local = LocalFromWorld(worldX, surface, worldZ);
@@ -936,7 +971,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
     {
         var origin = new Vector3(x, 0, z);
         var exclusions = cottage.LocalScatterExclusions(x, z);
-        var porteStrips = valleyTown.DefaultClearingStrips();
+        var porteStrips = townClearings;
         exclusions = [.. exclusions, .. porteStrips.Select(a => new VoxelSceneScatterExclusion(a.Min - origin, a.Max - origin))];
         if (townPlots.Length != 0)
             exclusions = [.. exclusions, .. townPlots.Select(a => new VoxelSceneScatterExclusion(a.Min - origin, a.Max - origin))];

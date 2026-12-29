@@ -143,6 +143,7 @@ internal sealed partial class ChaosCottage
             c.Box(x, 15, -60, x + 2, 17, -42, CastIron);
             for (int z = -55; z <= -46; z += 4) c.Box(x, 3, z, x + 1, 15, z + 1, Enamel);
         }
+        c.Box(-11, 3, -42, 8, 36, -36, 0);
         BuildRoom(c);
         return door;
     }

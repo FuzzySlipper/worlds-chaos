@@ -49,6 +49,7 @@ export interface Lot extends Placed, Size {
   set?: string;
   kind?: string;
   choices?: string[];
+  enterable?: boolean;
 }
 export interface Prop extends Placed {
   kind: string;

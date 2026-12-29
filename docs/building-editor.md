@@ -515,6 +515,12 @@ chaos.sun 0 -1
 chaos.gun true
 ```
 
+## Playable plots
+
+Use **Playable interior in the valley** on a plot in Town blocks. The
+turquoise dot marks its front door. The [district guide](valley-districts.md)
+pairs a street with a furnished room for each set and lists the travel commands.
+
 ## Cross to the Winter Porte
 
 For the [town in the valley](town-blocks.md#high-steps-to-the-ferry), use

@@ -8,7 +8,7 @@ namespace Chaos.Voxels;
 
 // All local distances below are metres east and south of the north-west
 // corner, measured up from quay level. No terrain sampling at render time.
-internal sealed class PorteTownArt(ChaosPorteSite site, TownSketch sketch)
+internal sealed partial class PorteTownArt(ChaosTownSite site, TownSketch sketch)
 {
     private const float Cube = ChaosCottage.VoxelSize;
     private readonly BlockTown town = sketch.Town;
@@ -25,7 +25,7 @@ internal sealed class PorteTownArt(ChaosPorteSite site, TownSketch sketch)
     {
         var palette = town.Houses.Select(h => h.House.Name).Where(k => k.StartsWith("home/")).Distinct()
             .Select(k => new CottageNeighbour(cottages.Plan(k[5..]), 0)).ToArray();
-        Vector3 low = new(-4, -12, -35), high = new(width + 4, 30, depth + 6);
+        Vector3 low = new(-4, -12, site.Set == "winter_porte" ? -35 : -4), high = new(width + 4, 30, depth + 6);
         return new(site, site.Origin, town, palette, [.. meshes.Values], instances, motions, trees, solids,
             [(site.Origin + low, site.Origin + high)], low, high, town.Houses.Count, town.Shape.Cells.Count) { Houses = houses };
     }
@@ -64,10 +64,14 @@ internal sealed class PorteTownArt(ChaosPorteSite site, TownSketch sketch)
             var extent = new Vector3(model.WidthMetres, 0, model.DepthMetres);
             var half = Vector3.Abs(Vector3.Transform(extent / 2, turn));
             var corner = h.Foot - Vector3.Transform(extent / 2, turn);
-            if (h.Plot.Cell.Row == 0 && proof != null && key is "home/customs" or "home/packet" or "home/baths" or "home/yali")
+            var drawing = sketch.Catalogue.Blocks[h.Plot.Block.Block.Name];
+            var lot = drawing.Plots.Single(p => p.Name == h.Plot.Plot.Name);
+            if (proof != null && lot.Enterable)
             {
-                string id = $"quay/{h.Plot.Cell.Column}/{h.Plot.Cell.Row}/{h.Plot.Plot.Name}/{key}";
-                var house = new PorteHouse(id, proof, corner, turn, 48_600_000UL + 2 * (ulong)houses.Count,
+                // Preserve the original waterfront save addresses.
+                string prefix = site.Set == "winter_porte" ? "quay" : site.Set;
+                string id = $"{prefix}/{h.Plot.Cell.Column}/{h.Plot.Cell.Row}/{h.Plot.Plot.Name}/{key}";
+                var house = new PorteHouse(id, cottages.Plan(key[5..]), proof, corner, turn, 48_600_000UL + 2 * (ulong)houses.Count,
                     saved.GetValueOrDefault(id));
                 houses.Add(house);
                 foreach (var part in new[] { house.Hall, house.Door })
@@ -113,18 +117,18 @@ internal sealed class PorteTownArt(ChaosPorteSite site, TownSketch sketch)
             var source = sketch.Catalogue.Blocks[block.Block.Name];
             var at = town.MiddleOf(cell) - new Vector3(side * .5f, 0, side * .5f);
             string key = $"base/{cell.Column}/{cell.Row}";
-            meshes.Add(key, new(key, () => new(n, 1, n, skin, TownPieces.Paving(block, n, 8),
+            meshes.Add(key, new(key, () => new(n, 1, n, skin, TownPieces.Paving(block, n, 8, sketch.Set),
                 PortePaletteKind.Terrain), GenerateCoarseLod: false, Priority: 15));
             Place(key, at - Vector3.UnitY * skin);
             solids.Add(new(at - Vector3.UnitY * 4, at + new Vector3(side, 0, side)));
             // Fill behind the seaward stone facing. Inland faces meet the
             // actual graded land immediately under the paved surface.
-            if (cell.Row == 0)
+            if (site.Set == "winter_porte" && cell.Row == 0)
                 Box(StoneDark, at - Vector3.UnitY * 5, new(side, 5 - skin, side));
             foreach (var item in source.Props)
             {
                 var placed = town.Stands(cell, new(item.X, 0, item.Z), item.Facing * MathF.PI / 2);
-                Prop(item.Kind, placed.At, TownSketch.Facing(placed.Yaw), source.Square);
+                Prop(item.Kind, placed.At, TownSketch.Facing(placed.Yaw), source.Square && site.Set == "winter_porte");
             }
         }
 
@@ -149,8 +153,8 @@ internal sealed class PorteTownArt(ChaosPorteSite site, TownSketch sketch)
             {
                 var low = stair.Foot + new Vector3(-stair.Width / 2, 0, i * run);
                 var tread = size + Vector3.UnitY * (stair.Rise * (i + 1) / count);
-                Box(WharfStone, low, tread - Vector3.UnitY * Cube);
-                Box(Salt, low + Vector3.UnitY * (tread.Y - Cube) - Vector3.UnitZ * .03f,
+                Box(site.Set == "heights" ? Footing : WharfStone, low, tread - Vector3.UnitY * Cube);
+                Box(site.Set == "heights" ? ShellLime : Salt, low + Vector3.UnitY * (tread.Y - Cube) - Vector3.UnitZ * .03f,
                     size + new Vector3(0, Cube, .03f));
                 solids.Add(new(low, low + tread));
             }
@@ -186,9 +190,9 @@ internal sealed class PorteTownArt(ChaosPorteSite site, TownSketch sketch)
         solids.Add(new(at - half, at + half + Vector3.UnitY * (pavilion ? 5.125f : kind is "bench" or "fence" ? 1 : 3)));
     }
 
-    internal void Landing(CottageRules cottages)
+    internal void Landing(CottageRules cottages, ChaosPorteSite harbour)
     {
-        Vector3 pier = new(width / 2, 0, (float)(site.AnchorZ - site.OriginZ));
+        Vector3 pier = new(width / 2, 0, (float)(harbour.AnchorZ - harbour.OriginZ));
         List<(Vector3 Min, Vector3 Max)> bounds = [];
         int index = 0;
         foreach (var piece in ChaosCottage.LandingPieces(cottages.Plan("customs"), bounds))
@@ -198,7 +202,7 @@ internal sealed class PorteTownArt(ChaosPorteSite site, TownSketch sketch)
             Place(key, pier + piece.Corner * Cube);
         }
         foreach (var b in bounds) solids.Add(new(pier + b.Min * Cube, pier + b.Max * Cube));
-        var port = new PorteLanding(site.AnchorX, site.AnchorZ, site.QuayFloor, false);
+        var port = new PorteLanding(harbour.AnchorX, harbour.AnchorZ, harbour.QuayFloor, false);
         motions.Add(new(new ShiftMotion(port), pier, Quaternion.Identity));
         Facing(Vector3.Zero, 0, (int)width, 5);
         Facing(new(width, 0, 0), 1, site.Side, 5);
@@ -219,9 +223,9 @@ internal sealed class PorteTownArt(ChaosPorteSite site, TownSketch sketch)
         }
     }
 
-    internal void Enclosure()
+    internal void Enclosure(ChaosPorteSite harbour)
     {
-        Vector3 gate = site.GateWorld - site.Origin;
+        Vector3 gate = harbour.GateWorld - site.Origin;
         meshes.Add("gate", new("gate", () => Grid(PorteGate.Arch()), Priority: 20));
         Place("gate", gate - new Vector3(PorteGate.HalfWidth * Cube, 1, 0));
         float half = PorteGate.Opening * Cube;

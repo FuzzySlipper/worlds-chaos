@@ -1,4 +1,5 @@
 using System.Numerics;
+using RustyWorlds.Land;
 
 namespace Chaos.Land;
 
@@ -9,6 +10,7 @@ internal sealed record ChaosTownSite(string Set, string Name, Vector3 Origin, in
 {
     internal int Width => Columns * Side;
     internal int Depth => Rows * Side;
+    internal LevelRoad? Approach { get; set; }
     internal float RowOffset(int row) => RowFloors[row] - Origin.Y;
 
     internal static ChaosTownSite Harbour(ChaosPorteSite port) =>

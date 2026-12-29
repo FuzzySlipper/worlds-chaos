@@ -92,6 +92,7 @@ internal sealed partial class ChaosCottage
         }
         c.Box(-49, 31, -24, -45, 32, -18, Madder);
         c.Box(-49, 32, -25, -45, 33, -18, Indigo);
+        if (plan.HasVeranda || plan.DeadLabour || plan.Form.Urban is "warehouse" or "works" or "lodgings" or "station") WorkingRoom(c);
         if (plan.Household.Mosaic) TileStudy(c);
         if (plan.Household.CanalTrade) FitCanalRoom(c);
         if (plan.Household.HeightsTrade) FitHeightsRoom(c);

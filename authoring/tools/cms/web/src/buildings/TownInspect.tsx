@@ -39,6 +39,12 @@ function Pool({
   return (
     <>
       <h4>Building choice</h4>
+      <label class="ss-check">
+        <input type="checkbox" checked={lot.enterable ?? false}
+          onChange={(e) => setLot({ enterable: e.currentTarget.checked })} />
+        Playable interior in the valley
+      </label>
+      {lot.enterable && <small>Choose furnished homes. Keep the plot name stable for saved doors and damage.</small>}
       <div class="tb-row">
         <button
           class="cb-btn"

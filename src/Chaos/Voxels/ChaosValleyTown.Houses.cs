@@ -119,7 +119,7 @@ internal sealed partial class ChaosValleyTown
                 if (item.Key == part.Key) pending = true;
             if (pending) continue;
             part.Dirty = false;
-            var mesh = Upload(part.Grid, Vector3.Zero, deferred: true);
+            var mesh = Upload(part.Key, part.Grid, Vector3.Zero, deferred: true);
             var prep = engine.Graphics.ReadResourcePreparation();
             pendingFine.Add(new(part.Key, mesh, prep.LastBatch, false));
             return part.Key;

@@ -12,11 +12,17 @@ fn fleck(p: vec2<f32>) -> f32 {
     return fract((a.x + a.y) * a.z) - .5;
 }
 
+// Local east and south are the two axes of the placed house.
+fn room_direction(v: vec3<f32>) -> vec3<f32> {
+    let east = material.parameters[2].xz;
+    return vec3<f32>(dot(v.xz, east), v.y, dot(v.xz, vec2<f32>(-east.y, east.x)));
+}
+
 fn room_position(world: vec3<f32>) -> vec3<f32> {
     let anchor = material.parameters[0];
     let p = world - anchor.xyz;
     let shift = round(p.xz / anchor.w) * anchor.w;
-    return (p - vec3<f32>(shift.x, 0., shift.y)) * 16.;
+    return room_direction(p - vec3<f32>(shift.x, 0., shift.y)) * 16.;
 }
 
 fn wear(p: vec3<f32>, normal: vec3<f32>, kind: u32) -> f32 {
@@ -65,15 +71,15 @@ fn bounce(p: vec3<f32>, n: vec3<f32>, source: vec3<f32>, radius: f32) -> f32 {
 
 // Project the bars of the back windows onto the work near them. Break
 // the edges in the same small steps as the marks in the grain.
-fn window_light(p: vec3<f32>) -> f32 {
+fn window_light(p: vec3<f32>, sun: vec3<f32>) -> f32 {
     let q = floor(p * 6.) / 6.;
-    let pane = q.xy + (40. + material.parameters[1].z - q.z) * frame.sun.xy / max(frame.sun.z,.01);
+    let pane = q.xy + (40. + material.parameters[1].z - q.z) * sun.xy / max(sun.z,.01);
     let x = min(abs(pane.x + 23.5), abs(pane.x - 18.5 - material.parameters[1].y));
     let y = pane.y;
     let outer = min(8.4 - x, min(y - 15., 29. - y));
     let cross = min(min(x, abs(x - 4.)), min(abs(y - 20.5),abs(y - 25.5))) - .38;
     // The writing table interrupts the beam before it reaches the rug.
-    let top = p.xz + (14. - p.y) * frame.sun.xz / max(frame.sun.y,.01);
+    let top = p.xz + (14. - p.y) * sun.xz / max(sun.y,.01);
     let edge = abs(top - material.parameters[1].yz * .5 - vec2<f32>(7.,14.)) - vec2<f32>(15.,9.);
     let open = select(smoothstep(-.5,.5,max(edge.x,edge.y)),1.,p.y >= 14.);
     return smoothstep(-.5,.71,min(outer,cross)) * open * smoothstep(1.5,4.2,frame.sun_color.w);
@@ -90,7 +96,8 @@ fn shade_under_table(p: vec2<f32>) -> f32 {
 fn shade(surface: Surface) -> vec4<f32> {
     var s = surface;
     let p = room_position(s.world_position);
-    let n = s.normal;
+    let n = room_direction(s.normal);
+    let sun = room_direction(frame.sun.xyz);
     let kind = u32(material.parameters[1].x);
     s.base = vec4<f32>(s.base.rgb * wear(p, n, kind), s.base.a);
 
@@ -109,7 +116,7 @@ fn shade(surface: Surface) -> vec4<f32> {
     let light = vec3<f32>(.39, .42, .55) + .13 * n.y + day * vec3<f32>(.43, .55, .63)
               + warmth * vec3<f32>(1.03,.49,.12) + lamplight * vec3<f32>(.53,.29,.13);
     var colour = dye * light + vec3<f32>(.038,.027,.052);
-    let key = window_light(p) * max(0.,dot(n, frame.sun.xyz));
+    let key = window_light(p, sun) * max(0.,dot(n, sun));
     colour += key * (dye + vec3<f32>(.19,.16,.08)) * vec3<f32>(.93,.79,.45);
     let candle = bounce(p, n, vec3<f32>(-2.5 + added.x * .5,21.,20. + added.y * .5), 10.);
     colour += (dye + .06) * candle * flicker * vec3<f32>(.87,.42,.10);

@@ -196,6 +196,21 @@ class ChaosBuildingsApiTests(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertEqual(result["problems"][0]["where"], "town.quarters.steps")
 
+    def test_districts_keep_their_playable_plots_and_reject_unfurnished_houses(self) -> None:
+        rules = self.get_json("/api/styles")["rules"]
+        for key in ("heights", "long_caravan", "still_current"):
+            status, result = self.post_json("/api/styles/town",
+                dict(rules=rules, set=key, seed=7, quarter=key, tiers=key == "heights"))
+            self.assertEqual(status, 200)
+            self.assertTrue(result["ok"], result["problems"])
+            blocks = [rules["town"]["blocks"][cell["id"]] for cell in result["preview"]["cells"]]
+            playable = [p for b in blocks for p in b["plots"] if p.get("enterable")]
+            self.assertGreaterEqual(len(playable), 2)
+        lot = rules["town"]["blocks"]["red_gate"]["plots"][0]
+        lot["building"] = "model/townhouse_0625/standard"
+        _, result = self.post_json("/api/styles/check", dict(rules=rules))
+        self.assertTrue(any("hinged front door" in p["message"] for p in result["problems"]))
+
     def test_ferry_preview_preserves_the_harbour_and_rejects_a_missing_drawing(self) -> None:
         rules = self.get_json("/api/styles")["rules"]
         body = dict(rules=rules, set="winter_porte", seed=7, quarter="ferry", tiers=True)

@@ -1,5 +1,6 @@
 using System.Numerics;
 using Chaos.Land;
+using Chaos.Buildings;
 using Rusty.Engine;
 using static Chaos.Voxels.ChaosCottageSlot;
 
@@ -13,6 +14,9 @@ internal sealed class PorteHouse
     private static readonly Vector3 Pivot = new(0, 0, ChaosCottage.DoorDepth * Cell);
     private static readonly Quaternion Swing = Quaternion.CreateFromAxisAngle(Vector3.UnitY, -MathF.PI / 2);
 
+    internal CottagePlan Plan { get; }
+    internal Vector3 RoomZero { get; }
+    internal Vector3 RoomOrigin => Hall.Corner + Vector3.Transform(RoomZero * Cell, Hall.Turn);
     internal string Id { get; }
     internal string Name { get; }
     internal PortePart Hall { get; }
@@ -20,9 +24,11 @@ internal sealed class PorteHouse
     internal bool Open { get; private set; }
     internal Vector3 Hinge { get; }
 
-    internal PorteHouse(string id, CottageProof proof, Vector3 corner, Quaternion turn, ulong instance,
+    internal PorteHouse(string id, CottagePlan plan, CottageProof proof, Vector3 corner, Quaternion turn, ulong instance,
         PorteHouseState? state)
     {
+        Plan = plan;
+        RoomZero = new(proof.ZeroX, 0, proof.ZeroZ);
         Id = id;
         Name = proof.Model.Name;
         var b = proof.Model;

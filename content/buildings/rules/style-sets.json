@@ -121,7 +121,15 @@
           "c": ["porters_court", "sail_court"], "M": ["silk_market"],
           "g": ["wall_garden", "orchard"], "+": ["lantern_row"]
         }
-      }
+      },
+      "rural": {"name": "Orchard Cross", "rows": ["aMb", "cnd"], "choices": {"M": ["mill_green"], "a": ["windfall"], "b": ["hedgerow"], "c": ["perry"], "n": ["turnpike"], "d": ["kiln_garden"]}},
+      "colonial": {"name": "Survey Strand", "rows": ["aMb"], "choices": {"a": ["survey_grove"], "M": ["survey_circle"], "b": ["veranda_crescent"]}},
+      "utilitarian": {"name": "Railway Cut", "rows": ["aMb", "cyz"], "choices": {"M": ["station_yard"], "a": ["foundry_lane"], "b": ["freight"], "c": ["engine_court"], "y": ["brick_yard"], "z": ["coal_wharf"]}},
+      "necromancers": {"name": "The Green Register", "rows": ["fpg", "aMb"], "choices": {"f": ["relay_bank"], "p": ["pressure_lane"], "g": ["counterweights"], "a": ["hoist_house"], "M": ["civil_register"], "b": ["service_hall"]}},
+      "celestial": {"name": "Court of Hours", "rows": ["apo", "bMc"], "choices": {"a": ["amber_gate"], "p": ["poets_walk"], "o": ["fire_garden"], "b": ["brass_garden"], "M": ["zenith"], "c": ["lamp_oil"]}},
+      "still_current": {"name": "Reedbank", "rows": ["aMb", "cnd"], "choices": {"a": ["silk_line"], "M": ["switching"], "b": ["tea_exchange"], "c": ["dye_lane"], "n": ["water_board"], "d": ["tank_end"]}},
+      "heights": {"name": "The Painted Heights", "rows": ["gpg", "aMb", "cnd"], "choices": {"g": ["lime_battery"], "p": ["red_gate"], "a": ["cochineal"], "M": ["maize_square"], "b": ["collector"], "c": ["sunterrace"], "n": ["signal_court"], "d": ["gate_watch"]}},
+      "long_caravan": {"name": "Wind Road", "rows": ["aMb"], "choices": {"a": ["wheel_yard"], "M": ["wind_ring"], "b": ["sail_yard"]}}
     },
     "blocks": {
       "lantern_row": {
@@ -163,7 +171,7 @@
         "plots": [
           {"name": "oil", "x": 3.5, "z": 7.75, "width": 7, "depth": 6.5, "facing": 2, "building": "home/chandler"},
           {"name": "velvet", "x": 10.5, "z": 7.75, "width": 7, "depth": 6.5, "facing": 2, "building": "home/mercer"},
-          {"name": "coffee", "x": 17.5, "z": 7.75, "width": 7, "depth": 6.5, "facing": 2, "building": "home/coffee"},
+          {"enterable": true, "name": "coffee", "x": 17.5, "z": 7.75, "width": 7, "depth": 6.5, "facing": 2, "building": "home/coffee"},
           {"name": "wicks", "x": 24.5, "z": 7.75, "width": 7, "depth": 6.5, "facing": 2, "building": "home/chandler"},
           {"name": "cambric", "x": 3.5, "z": 20.25, "width": 7, "depth": 6.5, "facing": 0, "building": "home/mercer"},
           {"name": "cord", "x": 10.5, "z": 20.25, "width": 7, "depth": 6.5, "facing": 0, "set": "winter_porte", "choices": ["home/mercer", "home/chandler", "home/coffee"]},
@@ -394,8 +402,8 @@
           "ppppppppppp......ppppggggggg"
         ],
         "plots": [
-          {"name": "raw_silk", "x": 3.5, "z": 7, "width": 7, "depth": 6.5, "facing": 1, "building": "home/mercer"},
-          {"name": "sailor", "x": 24.5, "z": 7, "width": 7, "depth": 6.5, "facing": 3, "building": "home/chandler"},
+          {"enterable": true, "name": "raw_silk", "x": 3.5, "z": 7, "width": 7, "depth": 6.5, "facing": 1, "building": "home/mercer"},
+          {"enterable": true, "name": "sailor", "x": 24.5, "z": 7, "width": 7, "depth": 6.5, "facing": 3, "building": "home/chandler"},
           {"name": "wicks", "x": 3.5, "z": 21, "width": 7, "depth": 6.5, "facing": 1, "set": "winter_porte", "choices": ["home/mercer", "home/chandler", "home/coffee"]},
           {"name": "coffee", "x": 24.5, "z": 21, "width": 7, "depth": 6.5, "facing": 3, "building": "home/coffee"}
         ],
@@ -1000,7 +1008,7 @@
           "gggggggpppggggggggggfffffffg"
         ],
         "plots": [
-          {"name": "waterview", "x": 21.75, "z": 9.75, "width": 8.75, "depth": 8.5, "facing": 0, "building": "home/yali"}
+          {"enterable": true, "name": "waterview", "x": 21.75, "z": 9.75, "width": 8.75, "depth": 8.5, "facing": 0, "building": "home/yali"}
         ],
         "props": [
           {"name": "loads", "kind": "crates", "x": 13, "z": 9, "facing": 0},
@@ -1055,8 +1063,8 @@
           "ggggggggggp......pgggggggggg"
         ],
         "plots": [
-          {"name": "stamp", "x": 6, "z": 10, "width": 8.75, "depth": 8.5, "facing": 0, "building": "home/customs"},
-          {"name": "ticket", "x": 22.5, "z": 9.75, "width": 9.25, "depth": 8.5, "facing": 0, "building": "home/packet"}
+          {"enterable": true, "name": "stamp", "x": 6, "z": 10, "width": 8.75, "depth": 8.5, "facing": 0, "building": "home/customs"},
+          {"enterable": true, "name": "ticket", "x": 22.5, "z": 9.75, "width": 9.25, "depth": 8.5, "facing": 0, "building": "home/packet"}
         ],
         "props": [
           {"name": "elm", "kind": "tree", "x": 3, "z": 17, "facing": 0},
@@ -1110,7 +1118,7 @@
           "gggggggggggggggpppgggggggggg"
         ],
         "plots": [
-          {"name": "steam", "x": 7, "z": 10.5, "width": 8, "depth": 8, "facing": 0, "building": "home/baths"}
+          {"enterable": true, "name": "steam", "x": 7, "z": 10.5, "width": 8, "depth": 8, "facing": 0, "building": "home/baths"}
         ],
         "props": [
           {"name": "firewood", "kind": "crates", "x": 13, "z": 10, "facing": 0},
@@ -1289,6 +1297,836 @@
           {"name": "keeper", "use": "watch", "who": "watch", "x": 22.5, "z": 12, "facing": 2}
         ],
         "maximum": 1
+      },
+      "mill_green": {
+        "name": "Mill green",
+        "zone": "named",
+        "sets": ["rural"],
+        "sides": ["street", "street", "street", "street"],
+        "turns": [0],
+        "ground": [],
+        "plots": [],
+        "props": [
+          {"name": "well0", "kind": "well", "x": 14, "z": 14, "facing": 0},
+          {"name": "tree1", "kind": "tree", "x": 4, "z": 5, "facing": 0},
+          {"name": "tree2", "kind": "tree", "x": 22, "z": 23, "facing": 0},
+          {"name": "bench3", "kind": "bench", "x": 10, "z": 12, "facing": 1},
+          {"name": "cart4", "kind": "cart", "x": 22, "z": 5, "facing": 0},
+          {"name": "stall5", "kind": "stall", "x": 6, "z": 22, "facing": 1}
+        ],
+        "spots": [],
+        "square": true
+      },
+      "windfall": {
+        "name": "Windfall close",
+        "zone": "named",
+        "sets": ["rural"],
+        "sides": ["open", "street", "open", "open"],
+        "turns": [0],
+        "ground": [],
+        "plots": [
+          {"name": "vellum", "x": 18, "z": 6, "width": 10, "depth": 9, "facing": 2, "enterable": true, "building": "home/mapmaker"},
+          {"name": "clay", "x": 10, "z": 22, "width": 11, "depth": 9, "facing": 0, "set": "rural", "choices": ["home/kiln", "home/stillroom"]}
+        ],
+        "props": [
+          {"name": "tree0", "kind": "tree", "x": 5, "z": 5, "facing": 0},
+          {"name": "tree1", "kind": "tree", "x": 7, "z": 10, "facing": 0},
+          {"name": "tree2", "kind": "tree", "x": 22, "z": 23, "facing": 0},
+          {"name": "fence3", "kind": "fence", "x": 10, "z": 3, "facing": 0},
+          {"name": "bench4", "kind": "bench", "x": 13, "z": 16, "facing": 0}
+        ],
+        "spots": []
+      },
+      "hedgerow": {
+        "name": "Hedgerow",
+        "zone": "named",
+        "sets": ["rural"],
+        "sides": ["open", "open", "open", "street"],
+        "turns": [0],
+        "ground": [],
+        "plots": [
+          {"name": "salves", "x": 8, "z": 21, "width": 10, "depth": 9, "facing": 0, "enterable": true, "building": "home/stillroom"},
+          {"name": "clerk", "x": 18, "z": 6, "width": 10, "depth": 9, "facing": 2, "set": "rural", "choices": ["home/fieldoffice", "home/kiln"]}
+        ],
+        "props": [
+          {"name": "tree0", "kind": "tree", "x": 22, "z": 17, "facing": 0},
+          {"name": "tree1", "kind": "tree", "x": 19, "z": 23, "facing": 0},
+          {"name": "tree2", "kind": "tree", "x": 5, "z": 5, "facing": 0},
+          {"name": "cart3", "kind": "cart", "x": 24, "z": 8, "facing": 0}
+        ],
+        "spots": []
+      },
+      "perry": {
+        "name": "Perry orchard",
+        "zone": "named",
+        "sets": ["rural"],
+        "sides": ["open", "street", "open", "open"],
+        "turns": [0, 4],
+        "ground": [],
+        "plots": [
+          {"name": "drier", "x": 18, "z": 21, "width": 11, "depth": 9, "facing": 0, "set": "rural", "choices": ["home/kiln", "home/bindery"]}
+        ],
+        "props": [
+          {"name": "tree0", "kind": "tree", "x": 4, "z": 6, "facing": 0},
+          {"name": "tree1", "kind": "tree", "x": 12, "z": 6, "facing": 0},
+          {"name": "tree2", "kind": "tree", "x": 20, "z": 6, "facing": 0},
+          {"name": "tree3", "kind": "tree", "x": 4, "z": 14, "facing": 0},
+          {"name": "tree4", "kind": "tree", "x": 4, "z": 22, "facing": 0},
+          {"name": "tree5", "kind": "tree", "x": 10, "z": 24, "facing": 0},
+          {"name": "fence6", "kind": "fence", "x": 18, "z": 27, "facing": 0}
+        ],
+        "spots": []
+      },
+      "turnpike": {
+        "name": "Old turnpike",
+        "zone": "named",
+        "sets": ["rural"],
+        "sides": ["street", "street", "open", "street"],
+        "turns": [0],
+        "ground": [],
+        "plots": [
+          {"name": "pass", "x": 15, "z": 22, "width": 11, "depth": 9, "facing": 0, "building": "home/tollhouse"},
+          {"name": "books", "x": 6, "z": 6, "width": 11, "depth": 9, "facing": 1, "set": "rural", "choices": ["home/bindery", "home/fieldoffice"]}
+        ],
+        "props": [
+          {"name": "cart0", "kind": "cart", "x": 22, "z": 6, "facing": 0},
+          {"name": "tree1", "kind": "tree", "x": 25, "z": 22, "facing": 0},
+          {"name": "lamp2", "kind": "lamp", "x": 11, "z": 11, "facing": 0}
+        ],
+        "spots": []
+      },
+      "kiln_garden": {
+        "name": "Kiln garden",
+        "zone": "named",
+        "sets": ["rural"],
+        "sides": ["open", "open", "open", "street"],
+        "turns": [0, 4],
+        "ground": [],
+        "plots": [
+          {"name": "brick", "x": 15, "z": 6, "width": 10, "depth": 9, "facing": 2, "building": "home/kiln"}
+        ],
+        "props": [
+          {"name": "crates0", "kind": "crates", "x": 23, "z": 8, "facing": 0},
+          {"name": "tree1", "kind": "tree", "x": 8, "z": 20, "facing": 0},
+          {"name": "tree2", "kind": "tree", "x": 16, "z": 22, "facing": 0},
+          {"name": "fence3", "kind": "fence", "x": 22, "z": 21, "facing": 0}
+        ],
+        "spots": []
+      },
+      "survey_grove": {
+        "name": "Botanical survey",
+        "zone": "named",
+        "sets": ["colonial"],
+        "sides": ["open", "street", "open", "open"],
+        "turns": [0],
+        "ground": [],
+        "plots": [
+          {"name": "garden", "x": 9, "z": 6, "width": 12, "depth": 10, "facing": 2, "set": "colonial", "choices": ["home/bungalow", "home/gallery"]},
+          {"name": "maps", "x": 18, "z": 22, "width": 12, "depth": 10, "facing": 0, "enterable": true, "building": "home/gallery"}
+        ],
+        "props": [
+          {"name": "tree0", "kind": "tree", "x": 21, "z": 7, "facing": 0},
+          {"name": "tree1", "kind": "tree", "x": 6, "z": 19, "facing": 0},
+          {"name": "tree2", "kind": "tree", "x": 8, "z": 24, "facing": 0},
+          {"name": "bench3", "kind": "bench", "x": 16, "z": 12, "facing": 0}
+        ],
+        "spots": []
+      },
+      "survey_circle": {
+        "name": "Company circle",
+        "zone": "named",
+        "sets": ["colonial"],
+        "sides": ["street", "street", "open", "street"],
+        "turns": [0],
+        "ground": [],
+        "plots": [
+          {"name": "seal", "x": 14, "z": 22, "width": 12, "depth": 10.5, "facing": 0, "enterable": true, "building": "home/portico"}
+        ],
+        "props": [
+          {"name": "tree0", "kind": "tree", "x": 5, "z": 6, "facing": 0},
+          {"name": "tree1", "kind": "tree", "x": 23, "z": 6, "facing": 0},
+          {"name": "lamp2", "kind": "lamp", "x": 7, "z": 16, "facing": 0},
+          {"name": "lamp3", "kind": "lamp", "x": 21, "z": 16, "facing": 0},
+          {"name": "bench4", "kind": "bench", "x": 24, "z": 23, "facing": 3},
+          {"name": "tree5", "kind": "tree", "x": 4, "z": 24, "facing": 0}
+        ],
+        "spots": []
+      },
+      "veranda_crescent": {
+        "name": "Veranda crescent",
+        "zone": "named",
+        "sets": ["colonial"],
+        "sides": ["open", "open", "open", "street"],
+        "turns": [0],
+        "ground": [],
+        "plots": [
+          {"name": "gardens", "x": 8, "z": 6, "width": 12, "depth": 10, "facing": 2, "building": "home/bungalow"},
+          {"name": "licence", "x": 21.5, "z": 21, "width": 12, "depth": 10.5, "facing": 3, "set": "colonial", "choices": ["home/gallery", "home/portico"]}
+        ],
+        "props": [
+          {"name": "tree0", "kind": "tree", "x": 21, "z": 6, "facing": 0},
+          {"name": "tree1", "kind": "tree", "x": 7, "z": 21, "facing": 0},
+          {"name": "cart2", "kind": "cart", "x": 18, "z": 10, "facing": 0}
+        ],
+        "spots": []
+      },
+      "station_yard": {
+        "name": "Station yard",
+        "zone": "named",
+        "sets": ["utilitarian"],
+        "sides": ["street", "street", "street", "street"],
+        "turns": [0],
+        "ground": [],
+        "plots": [
+          {"name": "parcels", "x": 6, "z": 6, "width": 10, "depth": 9, "facing": 1, "enterable": true, "building": "home/station"},
+          {"name": "bond", "x": 22, "z": 22, "width": 10, "depth": 9, "facing": 3, "enterable": true, "building": "home/warehouse"},
+          {"name": "shift", "x": 6, "z": 22, "width": 10, "depth": 9, "facing": 0, "set": "utilitarian", "choices": ["home/lodgings", "home/works"]}
+        ],
+        "props": [
+          {"name": "cart0", "kind": "cart", "x": 21, "z": 4, "facing": 0},
+          {"name": "crates1", "kind": "crates", "x": 22, "z": 7, "facing": 0},
+          {"name": "lamp2", "kind": "lamp", "x": 11, "z": 11, "facing": 0},
+          {"name": "lamp3", "kind": "lamp", "x": 17, "z": 17, "facing": 0}
+        ],
+        "spots": []
+      },
+      "foundry_lane": {
+        "name": "Foundry lane",
+        "zone": "named",
+        "sets": ["utilitarian"],
+        "sides": ["open", "street", "street", "open"],
+        "turns": [0],
+        "ground": [],
+        "plots": [
+          {"name": "forge", "x": 6, "z": 6, "width": 10, "depth": 9, "facing": 2, "building": "home/works"},
+          {"name": "stores", "x": 22, "z": 6, "width": 10, "depth": 9, "facing": 2, "building": "home/warehouse"},
+          {"name": "kiln", "x": 6, "z": 22, "width": 10, "depth": 9, "facing": 1, "set": "utilitarian", "choices": ["home/works", "home/lodgings"]}
+        ],
+        "props": [
+          {"name": "crates0", "kind": "crates", "x": 20, "z": 18, "facing": 0},
+          {"name": "cart1", "kind": "cart", "x": 24, "z": 21, "facing": 0},
+          {"name": "lamp2", "kind": "lamp", "x": 17, "z": 11, "facing": 0}
+        ],
+        "spots": []
+      },
+      "freight": {
+        "name": "Freight siding",
+        "zone": "named",
+        "sets": ["utilitarian"],
+        "sides": ["open", "open", "open", "street"],
+        "turns": [0, 4],
+        "ground": [],
+        "plots": [
+          {"name": "bond", "x": 5, "z": 6, "width": 8, "depth": 9, "facing": 2, "building": "home/warehouse"},
+          {"name": "loom", "x": 15, "z": 6, "width": 8.5, "depth": 9, "facing": 2, "set": "utilitarian", "choices": ["home/works", "home/lodgings"]},
+          {"name": "beds", "x": 24, "z": 6, "width": 8, "depth": 9, "facing": 2, "building": "home/lodgings"},
+          {"name": "bales", "x": 12, "z": 22, "width": 10, "depth": 9, "facing": 0, "building": "home/warehouse"}
+        ],
+        "props": [
+          {"name": "crates0", "kind": "crates", "x": 22, "z": 19, "facing": 0},
+          {"name": "crates1", "kind": "crates", "x": 22, "z": 21, "facing": 0},
+          {"name": "cart2", "kind": "cart", "x": 3, "z": 21, "facing": 0}
+        ],
+        "spots": []
+      },
+      "engine_court": {
+        "name": "Engine court",
+        "zone": "named",
+        "sets": ["utilitarian"],
+        "sides": ["street", "street", "open", "open"],
+        "turns": [0],
+        "ground": [],
+        "plots": [
+          {"name": "shift", "x": 6, "z": 8, "width": 10, "depth": 9, "facing": 1, "set": "utilitarian", "choices": ["home/lodgings", "home/warehouse"]},
+          {"name": "corrugated", "x": 17, "z": 21, "width": 10, "depth": 9, "facing": 0, "building": "home/works"}
+        ],
+        "props": [
+          {"name": "lamp0", "kind": "lamp", "x": 17, "z": 11, "facing": 0},
+          {"name": "cart1", "kind": "cart", "x": 22, "z": 7, "facing": 0},
+          {"name": "crates2", "kind": "crates", "x": 6, "z": 20, "facing": 0}
+        ],
+        "spots": []
+      },
+      "brick_yard": {
+        "name": "Brick yard",
+        "zone": "named",
+        "sets": ["utilitarian"],
+        "sides": ["street", "street", "open", "street"],
+        "turns": [0],
+        "ground": [],
+        "plots": [
+          {"name": "men", "x": 6, "z": 6, "width": 10, "depth": 9, "facing": 1, "building": "home/lodgings"},
+          {"name": "fire", "x": 22, "z": 6, "width": 10, "depth": 9, "facing": 3, "building": "home/works"},
+          {"name": "coal", "x": 8, "z": 21, "width": 10, "depth": 9, "facing": 0, "set": "utilitarian", "choices": ["home/works", "home/warehouse"]},
+          {"name": "flats", "x": 20, "z": 21, "width": 10, "depth": 9, "facing": 0, "building": "home/lodgings"}
+        ],
+        "props": [
+          {"name": "lamp0", "kind": "lamp", "x": 17, "z": 11, "facing": 0},
+          {"name": "bench1", "kind": "bench", "x": 11, "z": 12, "facing": 0}
+        ],
+        "spots": []
+      },
+      "coal_wharf": {
+        "name": "Coal siding",
+        "zone": "named",
+        "sets": ["utilitarian"],
+        "sides": ["open", "open", "open", "street"],
+        "turns": [0],
+        "ground": [],
+        "plots": [
+          {"name": "oil", "x": 9, "z": 6, "width": 10, "depth": 9, "facing": 2, "set": "utilitarian", "choices": ["home/warehouse", "home/works"]},
+          {"name": "coal", "x": 14, "z": 22, "width": 10, "depth": 9, "facing": 0, "building": "home/warehouse"}
+        ],
+        "props": [
+          {"name": "cart0", "kind": "cart", "x": 23, "z": 6, "facing": 0},
+          {"name": "crates1", "kind": "crates", "x": 23, "z": 12, "facing": 0},
+          {"name": "crates2", "kind": "crates", "x": 24, "z": 15, "facing": 0},
+          {"name": "fence3", "kind": "fence", "x": 25, "z": 22, "facing": 1}
+        ],
+        "spots": []
+      },
+      "relay_bank": {
+        "name": "Relay bank",
+        "zone": "named",
+        "sets": ["necromancers"],
+        "sides": ["open", "open", "street", "open"],
+        "turns": [0],
+        "ground": [],
+        "plots": [
+          {"name": "measures", "x": 12, "z": 6, "width": 10, "depth": 9, "facing": 2, "set": "necromancers", "choices": ["home/exchange", "home/lift"]}
+        ],
+        "props": [
+          {"name": "lamp0", "kind": "lamp", "x": 5, "z": 10, "facing": 0},
+          {"name": "lamp1", "kind": "lamp", "x": 22, "z": 10, "facing": 0},
+          {"name": "tree2", "kind": "tree", "x": 6, "z": 19, "facing": 0},
+          {"name": "bench3", "kind": "bench", "x": 20, "z": 18, "facing": 0}
+        ],
+        "spots": []
+      },
+      "pressure_lane": {
+        "name": "Twin pressure mains",
+        "zone": "named",
+        "sets": ["necromancers"],
+        "sides": ["street", "open", "street", "open"],
+        "turns": [0],
+        "ground": [],
+        "plots": [
+          {"name": "intake", "x": 6, "z": 8, "width": 10, "depth": 9, "facing": 1, "enterable": true, "building": "home/pump"},
+          {"name": "return", "x": 22, "z": 8, "width": 10, "depth": 9, "facing": 3, "building": "home/pump"},
+          {"name": "accumulator", "x": 6, "z": 21, "width": 10, "depth": 9, "facing": 1, "set": "necromancers", "choices": ["home/pump", "home/lift"]},
+          {"name": "armature", "x": 22, "z": 21, "width": 10, "depth": 9, "facing": 3, "building": "home/lift"}
+        ],
+        "props": [
+          {"name": "lamp0", "kind": "lamp", "x": 11, "z": 14, "facing": 0},
+          {"name": "lamp1", "kind": "lamp", "x": 17, "z": 14, "facing": 0}
+        ],
+        "spots": []
+      },
+      "counterweights": {
+        "name": "Counterweight yards",
+        "zone": "named",
+        "sets": ["necromancers"],
+        "sides": ["open", "open", "street", "open"],
+        "turns": [0],
+        "ground": [],
+        "plots": [
+          {"name": "winder", "x": 15, "z": 6, "width": 10, "depth": 9, "facing": 2, "building": "home/lift"}
+        ],
+        "props": [
+          {"name": "crates0", "kind": "crates", "x": 5, "z": 7, "facing": 0},
+          {"name": "crates1", "kind": "crates", "x": 22, "z": 12, "facing": 0},
+          {"name": "cart2", "kind": "cart", "x": 6, "z": 19, "facing": 0},
+          {"name": "fence3", "kind": "fence", "x": 21, "z": 23, "facing": 1}
+        ],
+        "spots": []
+      },
+      "hoist_house": {
+        "name": "Hoist houses",
+        "zone": "named",
+        "sets": ["necromancers"],
+        "sides": ["street", "street", "open", "open"],
+        "turns": [0],
+        "ground": [],
+        "plots": [
+          {"name": "in", "x": 6, "z": 7, "width": 10, "depth": 9, "facing": 1, "building": "home/lift"},
+          {"name": "out", "x": 16, "z": 21, "width": 10, "depth": 9, "facing": 0, "set": "necromancers", "choices": ["home/pump", "home/lift"]}
+        ],
+        "props": [
+          {"name": "cart0", "kind": "cart", "x": 23, "z": 6, "facing": 0},
+          {"name": "lamp1", "kind": "lamp", "x": 17, "z": 11, "facing": 0},
+          {"name": "crates2", "kind": "crates", "x": 7, "z": 20, "facing": 0}
+        ],
+        "spots": []
+      },
+      "civil_register": {
+        "name": "Civil register",
+        "zone": "named",
+        "sets": ["necromancers"],
+        "sides": ["street", "street", "open", "street"],
+        "turns": [0],
+        "ground": [],
+        "plots": [
+          {"name": "register", "x": 14, "z": 22, "width": 10, "depth": 9, "facing": 0, "enterable": true, "building": "home/exchange"}
+        ],
+        "props": [
+          {"name": "tree0", "kind": "tree", "x": 6, "z": 6, "facing": 0},
+          {"name": "tree1", "kind": "tree", "x": 22, "z": 6, "facing": 0},
+          {"name": "lamp2", "kind": "lamp", "x": 8, "z": 12, "facing": 0},
+          {"name": "lamp3", "kind": "lamp", "x": 20, "z": 12, "facing": 0},
+          {"name": "bench4", "kind": "bench", "x": 5, "z": 21, "facing": 0},
+          {"name": "bench5", "kind": "bench", "x": 23, "z": 21, "facing": 0}
+        ],
+        "spots": []
+      },
+      "service_hall": {
+        "name": "Service hall",
+        "zone": "named",
+        "sets": ["necromancers"],
+        "sides": ["street", "open", "open", "street"],
+        "turns": [0],
+        "ground": [],
+        "plots": [
+          {"name": "shops", "x": 22, "z": 7, "width": 10, "depth": 9, "facing": 3, "set": "necromancers", "choices": ["home/lift", "home/pump"]},
+          {"name": "ledger", "x": 11, "z": 21, "width": 10, "depth": 9, "facing": 0, "building": "home/exchange"}
+        ],
+        "props": [
+          {"name": "lamp0", "kind": "lamp", "x": 11, "z": 11, "facing": 0},
+          {"name": "cart1", "kind": "cart", "x": 6, "z": 6, "facing": 0},
+          {"name": "crates2", "kind": "crates", "x": 21, "z": 20, "facing": 0}
+        ],
+        "spots": []
+      },
+      "amber_gate": {
+        "name": "Amber gate",
+        "zone": "named",
+        "sets": ["celestial"],
+        "sides": ["open", "street", "open", "open"],
+        "turns": [0],
+        "ground": [],
+        "plots": [
+          {"name": "ink", "x": 13, "z": 21, "width": 10, "depth": 9, "facing": 0, "set": "celestial", "choices": ["home/lodge", "home/ember"]}
+        ],
+        "props": [
+          {"name": "tree0", "kind": "tree", "x": 7, "z": 7, "facing": 0},
+          {"name": "tree1", "kind": "tree", "x": 13, "z": 7, "facing": 0},
+          {"name": "tree2", "kind": "tree", "x": 19, "z": 7, "facing": 0},
+          {"name": "lamp3", "kind": "lamp", "x": 23, "z": 17, "facing": 0},
+          {"name": "bench4", "kind": "bench", "x": 4, "z": 19, "facing": 0}
+        ],
+        "spots": []
+      },
+      "poets_walk": {
+        "name": "Poets’ walk",
+        "zone": "named",
+        "sets": ["celestial"],
+        "sides": ["street", "street", "street", "street"],
+        "turns": [0],
+        "ground": [],
+        "plots": [
+          {"name": "verses", "x": 6, "z": 6, "width": 10, "depth": 9, "facing": 1, "enterable": true, "building": "home/lodge"},
+          {"name": "lamp", "x": 22, "z": 22, "width": 10, "depth": 9, "facing": 3, "building": "home/ember"}
+        ],
+        "props": [
+          {"name": "tree0", "kind": "tree", "x": 21, "z": 7, "facing": 0},
+          {"name": "tree1", "kind": "tree", "x": 7, "z": 21, "facing": 0},
+          {"name": "bench2", "kind": "bench", "x": 18, "z": 5, "facing": 0},
+          {"name": "lamp3", "kind": "lamp", "x": 10, "z": 17, "facing": 0}
+        ],
+        "spots": []
+      },
+      "fire_garden": {
+        "name": "Fire garden",
+        "zone": "named",
+        "sets": ["celestial"],
+        "sides": ["open", "open", "open", "street"],
+        "turns": [0],
+        "ground": [],
+        "plots": [
+          {"name": "flame", "x": 14, "z": 6, "width": 10, "depth": 9, "facing": 2, "building": "home/ember"}
+        ],
+        "props": [
+          {"name": "tree0", "kind": "tree", "x": 6, "z": 20, "facing": 0},
+          {"name": "tree1", "kind": "tree", "x": 13, "z": 20, "facing": 0},
+          {"name": "tree2", "kind": "tree", "x": 20, "z": 20, "facing": 0},
+          {"name": "lamp3", "kind": "lamp", "x": 6, "z": 11, "facing": 0},
+          {"name": "lamp4", "kind": "lamp", "x": 22, "z": 11, "facing": 0}
+        ],
+        "spots": []
+      },
+      "brass_garden": {
+        "name": "Brass garden",
+        "zone": "named",
+        "sets": ["celestial"],
+        "sides": ["open", "street", "open", "open"],
+        "turns": [0],
+        "ground": [],
+        "plots": [
+          {"name": "brass", "x": 15, "z": 6, "width": 10, "depth": 9, "facing": 2, "set": "celestial", "choices": ["home/lodge", "home/ember"]},
+          {"name": "high", "x": 7, "z": 22, "width": 10, "depth": 9, "facing": 0, "building": "home/lodge"}
+        ],
+        "props": [
+          {"name": "tree0", "kind": "tree", "x": 22, "z": 20, "facing": 0},
+          {"name": "well1", "kind": "well", "x": 17, "z": 18, "facing": 0},
+          {"name": "bench2", "kind": "bench", "x": 19, "z": 23, "facing": 0}
+        ],
+        "spots": []
+      },
+      "zenith": {
+        "name": "Court of the zenith",
+        "zone": "named",
+        "sets": ["celestial"],
+        "sides": ["street", "street", "open", "street"],
+        "turns": [0],
+        "ground": [],
+        "plots": [
+          {"name": "sky", "x": 14, "z": 22, "width": 10, "depth": 9, "facing": 0, "enterable": true, "building": "home/astrolabe"}
+        ],
+        "props": [
+          {"name": "lamp0", "kind": "lamp", "x": 10, "z": 6, "facing": 0},
+          {"name": "lamp1", "kind": "lamp", "x": 18, "z": 6, "facing": 0},
+          {"name": "lamp2", "kind": "lamp", "x": 10, "z": 11, "facing": 0},
+          {"name": "lamp3", "kind": "lamp", "x": 18, "z": 11, "facing": 0},
+          {"name": "tree4", "kind": "tree", "x": 5, "z": 5, "facing": 0},
+          {"name": "tree5", "kind": "tree", "x": 23, "z": 5, "facing": 0},
+          {"name": "tree6", "kind": "tree", "x": 4, "z": 23, "facing": 0},
+          {"name": "tree7", "kind": "tree", "x": 24, "z": 23, "facing": 0},
+          {"name": "bench8", "kind": "bench", "x": 7, "z": 18, "facing": 0},
+          {"name": "bench9", "kind": "bench", "x": 21, "z": 18, "facing": 0}
+        ],
+        "spots": []
+      },
+      "lamp_oil": {
+        "name": "Lampmakers’ close",
+        "zone": "named",
+        "sets": ["celestial"],
+        "sides": ["open", "open", "open", "street"],
+        "turns": [0],
+        "ground": [],
+        "plots": [
+          {"name": "work", "x": 9, "z": 6, "width": 10, "depth": 9, "facing": 2, "enterable": true, "building": "home/ember"},
+          {"name": "archive", "x": 17, "z": 22, "width": 10, "depth": 9, "facing": 0, "building": "home/lodge"}
+        ],
+        "props": [
+          {"name": "tree0", "kind": "tree", "x": 21, "z": 7, "facing": 0},
+          {"name": "stall1", "kind": "stall", "x": 5, "z": 18, "facing": 0},
+          {"name": "tree2", "kind": "tree", "x": 7, "z": 24, "facing": 0}
+        ],
+        "spots": []
+      },
+      "silk_line": {
+        "name": "Silk line",
+        "zone": "named",
+        "sets": ["still_current"],
+        "sides": ["open", "street", "open", "open"],
+        "turns": [0],
+        "ground": [],
+        "plots": [
+          {"name": "silk", "x": 5, "z": 6, "width": 9, "depth": 9, "facing": 2, "enterable": true, "building": "home/silk"},
+          {"name": "loom", "x": 14.5, "z": 6, "width": 9, "depth": 9, "facing": 2, "set": "still_current", "choices": ["home/silk", "home/teahouse"]},
+          {"name": "relay", "x": 24, "z": 6, "width": 7.75, "depth": 9.25, "facing": 2, "building": "home/post"},
+          {"name": "cup", "x": 19, "z": 22, "width": 10, "depth": 9, "facing": 0, "building": "home/teahouse"}
+        ],
+        "props": [
+          {"name": "stall0", "kind": "stall", "x": 6, "z": 18, "facing": 0},
+          {"name": "cart1", "kind": "cart", "x": 8, "z": 23, "facing": 0}
+        ],
+        "spots": []
+      },
+      "switching": {
+        "name": "Switching street",
+        "zone": "named",
+        "sets": ["still_current"],
+        "sides": ["street", "street", "street", "street"],
+        "turns": [0],
+        "ground": [],
+        "plots": [
+          {"name": "dispatch", "x": 6, "z": 6, "width": 10, "depth": 9.5, "facing": 1, "enterable": true, "building": "home/post"},
+          {"name": "repair", "x": 22, "z": 6, "width": 10, "depth": 9, "facing": 3, "building": "home/silk"},
+          {"name": "tea", "x": 6, "z": 22, "width": 10, "depth": 9, "facing": 1, "building": "home/teahouse"},
+          {"name": "reel", "x": 22, "z": 22, "width": 10, "depth": 9, "facing": 3, "set": "still_current", "choices": ["home/silk", "home/teahouse"]}
+        ],
+        "props": [
+          {"name": "lamp0", "kind": "lamp", "x": 11, "z": 11, "facing": 0},
+          {"name": "lamp1", "kind": "lamp", "x": 17, "z": 17, "facing": 0}
+        ],
+        "spots": []
+      },
+      "tea_exchange": {
+        "name": "Tea exchange",
+        "zone": "named",
+        "sets": ["still_current"],
+        "sides": ["open", "open", "street", "street"],
+        "turns": [0],
+        "ground": [],
+        "plots": [
+          {"name": "records", "x": 22, "z": 6, "width": 10, "depth": 9.5, "facing": 2, "building": "home/post"},
+          {"name": "leaf", "x": 6, "z": 6, "width": 10, "depth": 9, "facing": 2, "building": "home/teahouse"},
+          {"name": "counter", "x": 22, "z": 22, "width": 10, "depth": 9, "facing": 3, "enterable": true, "building": "home/teahouse"}
+        ],
+        "props": [
+          {"name": "tree0", "kind": "tree", "x": 5, "z": 22, "facing": 0},
+          {"name": "bench1", "kind": "bench", "x": 9, "z": 21, "facing": 0},
+          {"name": "cart2", "kind": "cart", "x": 18, "z": 13, "facing": 0}
+        ],
+        "spots": []
+      },
+      "dye_lane": {
+        "name": "Dyeworks lane",
+        "zone": "named",
+        "sets": ["still_current"],
+        "sides": ["open", "street", "open", "open"],
+        "turns": [0, 4],
+        "ground": [],
+        "plots": [
+          {"name": "loom", "x": 12, "z": 6, "width": 10, "depth": 9, "facing": 2, "building": "home/silk"},
+          {"name": "indigo", "x": 12, "z": 22, "width": 10, "depth": 9, "facing": 0, "set": "still_current", "choices": ["home/silk", "home/teahouse"]}
+        ],
+        "props": [
+          {"name": "cart0", "kind": "cart", "x": 21, "z": 21, "facing": 0},
+          {"name": "tree1", "kind": "tree", "x": 22, "z": 6, "facing": 0},
+          {"name": "crates2", "kind": "crates", "x": 6, "z": 6, "facing": 0}
+        ],
+        "spots": []
+      },
+      "water_board": {
+        "name": "Water board",
+        "zone": "named",
+        "sets": ["still_current"],
+        "sides": ["street", "street", "open", "street"],
+        "turns": [0],
+        "ground": [],
+        "plots": [
+          {"name": "tower", "x": 14, "z": 22, "width": 10, "depth": 9, "facing": 0, "building": "home/cistern"},
+          {"name": "meter", "x": 22, "z": 6, "width": 10, "depth": 9.5, "facing": 3, "building": "home/post"}
+        ],
+        "props": [
+          {"name": "well0", "kind": "well", "x": 6, "z": 6, "facing": 0},
+          {"name": "lamp1", "kind": "lamp", "x": 7, "z": 11, "facing": 0},
+          {"name": "bench2", "kind": "bench", "x": 6, "z": 20, "facing": 0},
+          {"name": "tree3", "kind": "tree", "x": 24, "z": 20, "facing": 0}
+        ],
+        "spots": []
+      },
+      "tank_end": {
+        "name": "Tank end",
+        "zone": "named",
+        "sets": ["still_current"],
+        "sides": ["street", "open", "open", "street"],
+        "turns": [0],
+        "ground": [],
+        "plots": [
+          {"name": "boiler", "x": 22, "z": 7, "width": 10, "depth": 9, "facing": 3, "building": "home/cistern"},
+          {"name": "boil", "x": 9, "z": 22, "width": 10, "depth": 9.5, "facing": 0, "set": "still_current", "choices": ["home/post", "home/teahouse"]}
+        ],
+        "props": [
+          {"name": "cart0", "kind": "cart", "x": 5, "z": 6, "facing": 0},
+          {"name": "crates1", "kind": "crates", "x": 21, "z": 22, "facing": 0},
+          {"name": "tree2", "kind": "tree", "x": 24, "z": 20, "facing": 0}
+        ],
+        "spots": []
+      },
+      "lime_battery": {
+        "name": "Lime battery",
+        "zone": "named",
+        "sets": ["heights"],
+        "sides": ["open", "open", "street", "open"],
+        "turns": [0],
+        "ground": [],
+        "plots": [
+          {"name": "powder", "x": 14, "z": 6, "width": 10, "depth": 9, "facing": 2, "set": "heights", "choices": ["home/dyeworks", "home/cacao"]}
+        ],
+        "props": [
+          {"name": "crates0", "kind": "crates", "x": 6, "z": 11, "facing": 0},
+          {"name": "lamp1", "kind": "lamp", "x": 10, "z": 17, "facing": 0},
+          {"name": "tree2", "kind": "tree", "x": 21, "z": 21, "facing": 0}
+        ],
+        "spots": []
+      },
+      "red_gate": {
+        "name": "Red gate",
+        "zone": "named",
+        "sets": ["heights"],
+        "sides": ["street", "open", "street", "open"],
+        "turns": [0],
+        "ground": [],
+        "plots": [
+          {"name": "cacao", "x": 6, "z": 9, "width": 10, "depth": 9, "facing": 1, "enterable": true, "building": "home/cacao"},
+          {"name": "water", "x": 22, "z": 9, "width": 10, "depth": 9, "facing": 3, "building": "home/raincourt"},
+          {"name": "resin", "x": 6, "z": 22, "width": 10, "depth": 9, "facing": 1, "set": "heights", "choices": ["home/cacao", "home/dyeworks"]},
+          {"name": "cloth", "x": 22, "z": 22, "width": 10, "depth": 9, "facing": 3, "building": "home/dyeworks"}
+        ],
+        "props": [
+          {"name": "lamp0", "kind": "lamp", "x": 11, "z": 15, "facing": 0},
+          {"name": "lamp1", "kind": "lamp", "x": 17, "z": 15, "facing": 0}
+        ],
+        "spots": []
+      },
+      "cochineal": {
+        "name": "Cochineal court",
+        "zone": "named",
+        "sets": ["heights"],
+        "sides": ["street", "street", "open", "open"],
+        "turns": [0],
+        "ground": [],
+        "plots": [
+          {"name": "dye", "x": 22, "z": 6, "width": 10, "depth": 9, "facing": 2, "building": "home/dyeworks"},
+          {"name": "sacks", "x": 6, "z": 6, "width": 10, "depth": 9, "facing": 1, "set": "heights", "choices": ["home/cacao", "home/dyeworks"]},
+          {"name": "dyehouse", "x": 14, "z": 21, "width": 10, "depth": 9, "facing": 0, "enterable": true, "building": "home/dyeworks"}
+        ],
+        "props": [
+          {"name": "tree0", "kind": "tree", "x": 24, "z": 22, "facing": 0},
+          {"name": "stall1", "kind": "stall", "x": 5, "z": 16, "facing": 0}
+        ],
+        "spots": []
+      },
+      "maize_square": {
+        "name": "Maize square",
+        "zone": "named",
+        "sets": ["heights"],
+        "sides": ["street", "street", "street", "street"],
+        "turns": [0],
+        "ground": [],
+        "plots": [],
+        "props": [
+          {"name": "well0", "kind": "well", "x": 14, "z": 14, "facing": 0},
+          {"name": "stall1", "kind": "stall", "x": 5, "z": 6, "facing": 0},
+          {"name": "stall2", "kind": "stall", "x": 23, "z": 6, "facing": 0},
+          {"name": "tree3", "kind": "tree", "x": 5, "z": 22, "facing": 0},
+          {"name": "tree4", "kind": "tree", "x": 23, "z": 22, "facing": 0},
+          {"name": "bench5", "kind": "bench", "x": 14, "z": 10, "facing": 0}
+        ],
+        "spots": [],
+        "square": true
+      },
+      "collector": {
+        "name": "Rain collectors",
+        "zone": "named",
+        "sets": ["heights"],
+        "sides": ["street", "open", "open", "street"],
+        "turns": [0],
+        "ground": [],
+        "plots": [
+          {"name": "basin", "x": 6, "z": 6, "width": 10, "depth": 9, "facing": 2, "enterable": true, "building": "home/raincourt"},
+          {"name": "pots", "x": 22, "z": 6, "width": 10, "depth": 9, "facing": 3, "building": "home/cacao"},
+          {"name": "drain", "x": 15, "z": 21, "width": 10, "depth": 9, "facing": 0, "set": "heights", "choices": ["home/raincourt", "home/dyeworks"]}
+        ],
+        "props": [
+          {"name": "crates0", "kind": "crates", "x": 23, "z": 19, "facing": 0},
+          {"name": "lamp1", "kind": "lamp", "x": 11, "z": 11, "facing": 0}
+        ],
+        "spots": []
+      },
+      "sunterrace": {
+        "name": "Sun terrace",
+        "zone": "named",
+        "sets": ["heights"],
+        "sides": ["open", "street", "open", "open"],
+        "turns": [0],
+        "ground": [],
+        "plots": [
+          {"name": "sun", "x": 14, "z": 21, "width": 10, "depth": 9, "facing": 0, "set": "heights", "choices": ["home/dyeworks", "home/cacao"]}
+        ],
+        "props": [
+          {"name": "tree0", "kind": "tree", "x": 7, "z": 7, "facing": 0},
+          {"name": "tree1", "kind": "tree", "x": 14, "z": 7, "facing": 0},
+          {"name": "tree2", "kind": "tree", "x": 21, "z": 7, "facing": 0}
+        ],
+        "spots": []
+      },
+      "signal_court": {
+        "name": "Signal court",
+        "zone": "named",
+        "sets": ["heights"],
+        "sides": ["street", "street", "open", "street"],
+        "turns": [0],
+        "ground": [],
+        "plots": [
+          {"name": "semaphore", "x": 14, "z": 21, "width": 10, "depth": 9, "facing": 0, "enterable": true, "building": "home/signal"},
+          {"name": "runners", "x": 6, "z": 6, "width": 10, "depth": 9, "facing": 1, "building": "home/cacao"},
+          {"name": "gauge", "x": 22, "z": 6, "width": 10, "depth": 9, "facing": 3, "building": "home/raincourt"}
+        ],
+        "props": [
+          {"name": "lamp0", "kind": "lamp", "x": 10, "z": 16, "facing": 0},
+          {"name": "lamp1", "kind": "lamp", "x": 18, "z": 16, "facing": 0},
+          {"name": "bench2", "kind": "bench", "x": 5, "z": 20, "facing": 0},
+          {"name": "bench3", "kind": "bench", "x": 23, "z": 20, "facing": 0}
+        ],
+        "spots": []
+      },
+      "gate_watch": {
+        "name": "Reservoir",
+        "zone": "named",
+        "sets": ["heights"],
+        "sides": ["open", "open", "open", "street"],
+        "turns": [0],
+        "ground": [],
+        "plots": [
+          {"name": "rain", "x": 12, "z": 7, "width": 10, "depth": 9, "facing": 2, "building": "home/raincourt"}
+        ],
+        "props": [
+          {"name": "well0", "kind": "well", "x": 15, "z": 19, "facing": 0},
+          {"name": "tree1", "kind": "tree", "x": 7, "z": 21, "facing": 0},
+          {"name": "tree2", "kind": "tree", "x": 22, "z": 21, "facing": 0}
+        ],
+        "spots": []
+      },
+      "wheel_yard": {
+        "name": "Wheel yard",
+        "zone": "named",
+        "sets": ["long_caravan"],
+        "sides": ["open", "street", "open", "open"],
+        "turns": [0],
+        "ground": [],
+        "plots": [
+          {"name": "axle", "x": 8, "z": 7, "width": 10, "depth": 9, "facing": 2, "enterable": true, "building": "home/wheelwright"},
+          {"name": "bolts", "x": 19, "z": 22, "width": 10, "depth": 9, "facing": 0, "set": "long_caravan", "choices": ["home/silkyard", "home/wheelwright"]}
+        ],
+        "props": [
+          {"name": "cart0", "kind": "cart", "x": 20, "z": 7, "facing": 0},
+          {"name": "cart1", "kind": "cart", "x": 23, "z": 7, "facing": 0},
+          {"name": "crates2", "kind": "crates", "x": 8, "z": 18, "facing": 0},
+          {"name": "fence3", "kind": "fence", "x": 7, "z": 23, "facing": 0}
+        ],
+        "spots": []
+      },
+      "wind_ring": {
+        "name": "Wind ring",
+        "zone": "named",
+        "sets": ["long_caravan"],
+        "sides": ["street", "street", "open", "street"],
+        "turns": [0],
+        "ground": [],
+        "plots": [
+          {"name": "meeting", "x": 14, "z": 21, "width": 10, "depth": 9, "facing": 0, "enterable": true, "building": "home/council"}
+        ],
+        "props": [
+          {"name": "cart0", "kind": "cart", "x": 6, "z": 7, "facing": 0},
+          {"name": "cart1", "kind": "cart", "x": 21, "z": 6, "facing": 0},
+          {"name": "lamp2", "kind": "lamp", "x": 10, "z": 11, "facing": 0},
+          {"name": "lamp3", "kind": "lamp", "x": 18, "z": 11, "facing": 0},
+          {"name": "bench4", "kind": "bench", "x": 6, "z": 19, "facing": 0},
+          {"name": "bench5", "kind": "bench", "x": 22, "z": 19, "facing": 0}
+        ],
+        "spots": []
+      },
+      "sail_yard": {
+        "name": "Sail yard",
+        "zone": "named",
+        "sets": ["long_caravan"],
+        "sides": ["open", "open", "open", "street"],
+        "turns": [0],
+        "ground": [],
+        "plots": [
+          {"name": "loom", "x": 7, "z": 6, "width": 10, "depth": 9, "facing": 2, "building": "home/silkyard"},
+          {"name": "wind", "x": 18, "z": 21, "width": 10, "depth": 9, "facing": 0, "enterable": true, "building": "home/sailmill"}
+        ],
+        "props": [
+          {"name": "cart0", "kind": "cart", "x": 22, "z": 8, "facing": 0},
+          {"name": "stall1", "kind": "stall", "x": 7, "z": 18, "facing": 0},
+          {"name": "crates2", "kind": "crates", "x": 6, "z": 22, "facing": 0},
+          {"name": "lamp3", "kind": "lamp", "x": 23, "z": 13, "facing": 0}
+        ],
+        "spots": []
       }
     },
     "joins": []

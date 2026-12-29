@@ -54,7 +54,17 @@ internal sealed partial class ChaosCottagePalette
         return RoomPaints.First(p => p.Slot == slot).Colour;
     }
 
-    private void AddRoomMaterials(IEngineContext engine, List<VoxelSceneMaterialBinding> bindings, Vector3 anchor, CottagePlan plan)
+    private readonly int roomStart;
+
+    internal VoxelSceneMaterialBinding[] ForRoom(IEngineContext engine, Vector3 anchor, CottagePlan plan, Quaternion turn)
+    {
+        List<VoxelSceneMaterialBinding> bindings = [.. Bindings.AsSpan(0, roomStart)];
+        AddRoomMaterials(engine, bindings, anchor, plan, turn);
+        return [.. bindings];
+    }
+
+    private void AddRoomMaterials(IEngineContext engine, List<VoxelSceneMaterialBinding> bindings, Vector3 anchor,
+        CottagePlan plan, Quaternion turn = default)
     {
         RenderResource? shader = null;
         try
@@ -71,11 +81,12 @@ internal sealed partial class ChaosCottagePalette
             var req = new MaterialRequest(ChaosVoxelPalette.Opaque(rgb), default,
                 finish == enamel ? .39f : .92f, White, light, 0, false);
             if (shader is not null)
-                req = req with { Shader = RoomShader(shader, anchor, plan, finish) };
+                req = req with { Shader = RoomShader(shader, anchor, plan, finish, turn) };
             bindings.Add(new(slot, Keep(engine.Graphics.CreateMaterial(req))));
         }
     }
 
-    internal static MaterialShader RoomShader(RenderResource shader, Vector3 anchor, CottagePlan plan, int finish = 0) =>
-        new(shader, new Vector4(anchor, ChaosVoxelCountry.RebaseQuantum), new Vector4(finish, plan.East, plan.Rear, 0), default, default);
+    internal static MaterialShader RoomShader(RenderResource shader, Vector3 anchor, CottagePlan plan, int finish = 0, Quaternion turn = default) =>
+        new(shader, new Vector4(anchor, ChaosVoxelCountry.RebaseQuantum), new Vector4(finish, plan.East, plan.Rear, 0),
+            new Vector4(Vector3.Transform(Vector3.UnitX, turn), 0), default);
 }

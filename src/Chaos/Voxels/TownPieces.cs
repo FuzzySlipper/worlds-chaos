@@ -10,7 +10,7 @@ namespace Chaos.Voxels;
 // Neither the ground level nor the render resources belong to these pieces.
 internal static class TownPieces
 {
-    internal static uint[] Paving(TurnedBlock block, int n, int per)
+    internal static uint[] Paving(TurnedBlock block, int n, int per, string set)
     {
         // A stone skirt is separate from the thin top surface.
         uint[] top=new uint[n*n];
@@ -37,6 +37,33 @@ internal static class TownPieces
             }
             if(mark=='p' && (z%per==0|| (x+(z/per%2)*(per/2))%(per*2)==0))
                 material=ChaosTerrainMaterial.RoadCobble;
+            // Shared block letters describe use. The district supplies the
+            // surface, from packed caravan tracks to a cut limestone court.
+            if (mark == 'e')
+                material = set switch
+                {
+                    "rural" or "colonial" => ChaosTerrainMaterial.Meadow,
+                    "long_caravan" => ChaosTerrainMaterial.Grass,
+                    "utilitarian" => ChaosTerrainMaterial.Gravel,
+                    "necromancers" => ChaosTerrainMaterial.Shale,
+                    "still_current" => ChaosTerrainMaterial.Granite,
+                    "heights" => ChaosTerrainMaterial.Limestone,
+                    "celestial" => ChaosTerrainMaterial.Sandstone,
+                    _ => material
+                };
+            if (mark is 'r' or 'p')
+            {
+                bool border = material == ChaosTerrainMaterial.Granite;
+                material = set switch
+                {
+                    "rural" or "long_caravan" => mark == 'p' ? ChaosTerrainMaterial.Soil : ChaosTerrainMaterial.RoadDirt,
+                    "colonial" => mark == 'p' ? ChaosTerrainMaterial.Sand : ChaosTerrainMaterial.Sandstone,
+                    "heights" => border ? ChaosTerrainMaterial.Clay : ChaosTerrainMaterial.Limestone,
+                    "celestial" => border ? ChaosTerrainMaterial.Shale : ChaosTerrainMaterial.Limestone,
+                    "necromancers" or "utilitarian" when border => ChaosTerrainMaterial.Shale,
+                    _ => material
+                };
+            }
             top[z*n+x]=(uint)material;
             bool Edge(int u,int v) => x+u>=0&&x+u<n&&z+v>=0&&z+v<n &&
                 block.GroundAt(point+new Vector2(u,v)/per)!='r';

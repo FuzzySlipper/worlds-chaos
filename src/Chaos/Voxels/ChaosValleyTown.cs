@@ -24,7 +24,7 @@ internal readonly record struct ChaosValleyTownStats(
     double BackgroundPrepMs);
 
 /// <summary>
-/// Non-blocking, distance-tiered runtime loader for Winter Porte in the live valley:
+/// Non-blocking, distance-tiered runtime loader for a district in the live valley:
 /// - Dormant beyond <see cref="CoarseShowRadiusMetres"/> (zero startup cost when spawning far away).
 /// - Runs <see cref="PorteTownFactory.Build"/>, fine 6.25 cm voxel grid construction, tight empty-air
 ///   cropping, and coarse 50 cm LOD downsampling on a background worker thread so approaching along
@@ -34,7 +34,7 @@ internal readonly record struct ChaosValleyTownStats(
 ///   on Engine workers rather than blocking gameplay frames. Each building stays on its coarse
 ///   silhouette until its deferred fine batch completes (<see cref="ResourcePreparationReadout.CompletedBatch"/>),
 ///   then swaps cleanly without popping invisible.
-/// - Supplies rebased <see cref="CharacterObstacle"/> colliders (including the 42.25 m seaward ferry pier)
+/// - Supplies rebased <see cref="CharacterObstacle"/> colliders (including the ferry pier at Winter Porte)
 ///   and automatically suppresses itself whenever a Winter Porte or market study is active.
 /// </summary>
 internal sealed partial class ChaosValleyTown : IDisposable
@@ -109,8 +109,9 @@ internal sealed partial class ChaosValleyTown : IDisposable
         IEngineContext engine,
         ChaosLand land,
         ChaosVoxelPalette terrainPalette,
-        Func<int, Appearance?> resolveStreetOak, SpatialSession session)
+        Func<int, Appearance?> resolveStreetOak, SpatialSession session, ChaosTownSite site)
     {
+        Site = site;
         this.engine = engine;
         this.session = session;
         this.land = land;
@@ -118,7 +119,7 @@ internal sealed partial class ChaosValleyTown : IDisposable
         this.resolveStreetOak = resolveStreetOak;
     }
 
-    internal ChaosPorteSite Site => land.WinterPorte;
+    internal ChaosTownSite Site { get; }
     internal PorteTownBlueprint? Blueprint => blueprint;
     internal bool IsStarted => prepStarted;
     internal bool IsPrepared => blueprint is not null;
@@ -134,30 +135,14 @@ internal sealed partial class ChaosValleyTown : IDisposable
         }
     }
 
-    /// <summary>Horizontal distance from global (worldX, worldZ) to Winter Porte's full bounding box (including the 42.25 m seaward pier).</summary>
-    internal double DistanceToTown(double worldX, double worldZ)
-    {
-        ChaosPorteSite s = land.WinterPorte;
-        double minX = blueprint is { } bp ? bp.Origin.X + bp.BoundsMinFromOrigin.X : s.WestEdgeX - 4.0;
-        double maxX = blueprint is { } bp2 ? bp2.Origin.X + bp2.BoundsMaxFromOrigin.X : s.EastEdgeX + 4.0;
-        double minZ = blueprint is { } bp3 ? bp3.Origin.Z + bp3.BoundsMinFromOrigin.Z : s.NorthEdgeZ - 36.0;
-        double maxZ = blueprint is { } bp4 ? bp4.Origin.Z + bp4.BoundsMaxFromOrigin.Z : s.SouthEdgeZ + 6.0;
-        double dx = worldX < minX ? minX - worldX : worldX > maxX ? worldX - maxX : 0.0;
-        double dz = worldZ < minZ ? minZ - worldZ : worldZ > maxZ ? worldZ - maxZ : 0.0;
-        return Math.Sqrt(dx * dx + dz * dz);
-    }
+    internal double DistanceToTown(double worldX, double worldZ) => DistanceTo(Site, worldX, worldZ);
 
-    /// <summary>Tree and grass clearing boxes derived directly from <see cref="ChaosPorteSite"/> (always active from startup).</summary>
-    internal (Vector3 Min, Vector3 Max)[] DefaultClearingStrips()
+    internal static double DistanceTo(ChaosTownSite site, double worldX, double worldZ)
     {
-        if (blueprint is { } bp && bp.ClearingStrips.Count > 0)
-            return [.. bp.ClearingStrips];
-        ChaosPorteSite s = land.WinterPorte;
-        return
-        [
-            (new Vector3((float)(s.WestEdgeX - 4.0), -20f, (float)(s.NorthEdgeZ - 4.0)),
-             new Vector3((float)(s.EastEdgeX + 4.0), 80f, (float)(s.SouthEdgeZ + 6.0))),
-        ];
+        double x = worldX - site.Origin.X, z = worldZ - site.Origin.Z;
+        double dx = x - Math.Clamp(x, -4, site.Width + 4);
+        double dz = z - Math.Clamp(z, site.Set == "winter_porte" ? -35 : -4, site.Depth + 6);
+        return Math.Sqrt(dx * dx + dz * dz);
     }
 
     /// <summary>
@@ -169,6 +154,7 @@ internal sealed partial class ChaosValleyTown : IDisposable
         if (disposed) return;
         double dist = DistanceToTown(worldX, worldZ);
         lastDistance = dist;
+        viewer = new((float)worldX, (float)worldZ);
 
         if (suppressed) return;
 
@@ -276,7 +262,7 @@ internal sealed partial class ChaosValleyTown : IDisposable
             EnsureObstaclesRebased(originX, originZ);
     }
 
-    /// <summary>Returns active town collision obstacles when the viewer is near Winter Porte (otherwise empty).</summary>
+    /// <summary>Returns active town collision obstacles when the viewer is near this district (otherwise empty).</summary>
     internal ReadOnlySpan<CharacterObstacle> ActiveObstacles(double worldX, double worldZ, long originX, long originZ)
     {
         if (disposed || suppressed) return [];
@@ -296,7 +282,7 @@ internal sealed partial class ChaosValleyTown : IDisposable
         return obstacles;
     }
 
-    /// <summary>Appends active Winter Porte scene appearances (coarse or fine, trees, and animated fittings) onto <paramref name="facts"/>.</summary>
+    /// <summary>Appends active district scene appearances (coarse or fine, trees, and animated fittings) onto <paramref name="facts"/>.</summary>
     internal ReadOnlySpan<AppearanceFact> WithFacts(ReadOnlySpan<AppearanceFact> facts, double timeSeconds, long originX, long originZ)
     {
         if (disposed || suppressed || blueprint is null || lastDistance > CoarseShowRadiusMetres)
@@ -411,6 +397,28 @@ internal sealed partial class ChaosValleyTown : IDisposable
             }
         }
 
+        if (preferFine)
+        {
+            ulong id = 48_700_000UL;
+            foreach (var house in bp.Houses)
+            {
+                id += 128;
+                if (house.Hall.Gone || !fineLooks.ContainsKey(house.Id)) continue;
+                var centre = bp.Origin + house.RoomOrigin;
+                if (Vector2.DistanceSquared(viewer, new(centre.X, centre.Z)) > 26 * 26) continue;
+                var trim = Fittings(house);
+                EnsureCapacity(count + trim.Count);
+                for (int i = 0; i < trim.Count; i++)
+                {
+                    var piece = trim[i];
+                    if (piece.Lost(house.Hall.Removed)) continue;
+                    var at = anchor + house.RoomOrigin + Vector3.Transform(piece.Offset, house.Hall.Turn);
+                    combinedFacts[count++] = new(id + (ulong)i, false, 0, new(at, house.Hall.Turn, Vector3.One),
+                        piece.Look, true, RenderLayer.Scene);
+                    townShown++;
+                }
+            }
+        }
         lastActiveInstances = townShown;
         return combinedFacts.AsSpan(0, count);
 
@@ -464,7 +472,7 @@ internal sealed partial class ChaosValleyTown : IDisposable
     private void StartPreparation()
     {
         prepStarted = true;
-        ChaosPorteSite site = land.WinterPorte;
+        ChaosTownSite site = Site;
         ulong seed = land.Seed;
         CancellationToken token = cancel.Token;
         prepTask = Task.Run(() => PrepareOnWorker(site, seed, token), token);
@@ -472,7 +480,7 @@ internal sealed partial class ChaosValleyTown : IDisposable
 
     private void AdoptReadyBlueprint(long originX, long originZ, double dist)
     {
-        if (prepError is { } err) throw new InvalidOperationException("Winter Porte background preparation failed.", err);
+        if (prepError is { } err) throw new InvalidOperationException("Town background preparation failed.", err);
         if (blueprint is not null || readyBlueprint is not { } prepared) return;
         PorteTownBlueprint bp = prepared.Blueprint;
         blueprint = bp;
@@ -488,7 +496,10 @@ internal sealed partial class ChaosValleyTown : IDisposable
             (int)Math.Round(bp.Origin.Y * ChaosCottage.PerMetre),
             (int)Math.Round(bp.Origin.Z * ChaosCottage.PerMetre),
             prepared.ReferenceHome,
-            new CottageComparison(0, 0, bp.PaletteNeighbours)));
+            new CottageComparison(0, 0, bp.PaletteNeighbours), townFittings: true));
+
+        foreach (var house in bp.Houses)
+            roomPaint.Add(house.Id, cottagePalette.ForRoom(engine, bp.Origin + house.RoomOrigin, house.Plan, house.Hall.Turn));
 
         obstacles = new CharacterObstacle[bp.Solids.Count];
         obstacleOriginX = long.MinValue;
@@ -497,7 +508,7 @@ internal sealed partial class ChaosValleyTown : IDisposable
             EnsureObstaclesRebased(originX, originZ);
     }
 
-    private void PrepareOnWorker(ChaosPorteSite site, ulong seed, CancellationToken token)
+    private void PrepareOnWorker(ChaosTownSite site, ulong seed, CancellationToken token)
     {
         long started = Stopwatch.GetTimestamp();
         try
@@ -509,7 +520,7 @@ internal sealed partial class ChaosValleyTown : IDisposable
             BuildingStyles styles = BuildingStyles.Read(Path.Combine(lib.RootDirectory, BuildingStyles.FileName));
             if (token.IsCancellationRequested) return;
 
-            PorteTownBlueprint bp = PorteTownFactory.Build(site, seed, lib, cottages, styles, houseStates);
+            PorteTownBlueprint bp = PorteTownFactory.Build(site, land.WinterPorte, seed, lib, cottages, styles, houseStates);
             if (token.IsCancellationRequested) return;
 
             readyBlueprint = new PreparedBlueprint(bp, cottages.Plan(cottages.Reference));
@@ -618,7 +629,7 @@ internal sealed partial class ChaosValleyTown : IDisposable
     private void SubmitCoarse(in PreparedMesh item, bool deferred)
     {
         if (coarseLooks.ContainsKey(item.Key) || cottagePalette is null) return;
-        UploadedMesh uploaded = Upload(item.Grid, item.LocalOffset, deferred);
+        UploadedMesh uploaded = Upload(item.Key, item.Grid, item.LocalOffset, deferred);
         coarseLooks[item.Key] = uploaded;
         if (!deferred)
         {
@@ -641,7 +652,7 @@ internal sealed partial class ChaosValleyTown : IDisposable
     private void SubmitFine(in PreparedMesh item, bool deferred)
     {
         if (fineLooks.ContainsKey(item.Key) || cottagePalette is null) return;
-        UploadedMesh uploaded = Upload(item.Grid, item.LocalOffset, deferred);
+        UploadedMesh uploaded = Upload(item.Key, item.Grid, item.LocalOffset, deferred);
         if (!deferred)
         {
             fineLooks[item.Key] = uploaded;
@@ -654,11 +665,11 @@ internal sealed partial class ChaosValleyTown : IDisposable
             pendingFine.Add(new PendingMesh(item.Key, uploaded, prep.LastBatch, SameAsFine: false));
     }
 
-    private UploadedMesh Upload(PorteVoxelGrid grid, Vector3 offset, bool deferred)
+    private UploadedMesh Upload(string key, PorteVoxelGrid grid, Vector3 offset, bool deferred)
     {
         VoxelSceneMaterialBinding[] bindings = grid.Palette == PortePaletteKind.Terrain
             ? terrainPalette.Bindings
-            : cottagePalette!.Bindings;
+            : roomPaint.GetValueOrDefault(key) ?? cottagePalette!.Bindings;
         MeshResource mesh = Keep(engine.Graphics.CreateCubeMesh(new CubeMeshRequest(
             new((uint)grid.SizeX, (uint)grid.SizeY, (uint)grid.SizeZ),
             grid.Pitch,

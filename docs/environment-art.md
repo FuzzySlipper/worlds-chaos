@@ -19,6 +19,12 @@ how the finished image is sampled.
 across it, and the end disappears into a mass of leaves. The little gap
 between the two trunks opens as you walk.*
 
+Compare [the streets and working rooms of all nine districts](valley-districts.md).
+A desk can share its construction across the valley. Put the work where it
+catches the window light. The registrar has one live relay among the
+quiet ones, the surveyor a linen chart between teak battens, the station
+clerk a parcel and rows of tickets under the clock.
+
 ## What carries the picture
 
 At a glance, read the ground you can cross, the shelter of the trees and

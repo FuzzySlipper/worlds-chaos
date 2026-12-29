@@ -79,7 +79,14 @@ export function TownEditor({
   const rows = quarter ? quarter.rows.length : Number(area);
   const [tiers, setTiers] = useState(false),
     [pin, setPin] = useState(false);
-  const [style, setStyle] = useState(b?.sets[0] ?? Object.keys(rules.sets)[0]);
+  const [style, changeStyle] = useState(b?.sets[0] ?? Object.keys(rules.sets)[0]);
+  function setStyle(next: string) {
+    if (style === next) return;
+    changeStyle(next);
+    setArea(lib.quarters?.[next] ? next : next === 'winter_porte' ? 'ferry' : '3');
+    setTiers(['heights', 'celestial', 'winter_porte'].includes(next));
+    setPin(false);
+  }
   const [plan, setPlan] = useState<TownPlan>();
   const [working, setWorking] = useState('');
   const [message, setMessage] = useState('');
@@ -595,8 +602,10 @@ export function TownEditor({
                         clearPlan();
                       }}
                     >
-                      {Object.entries(lib.quarters ?? {}).map(([k, q]) => (
-                        <option value={k}>Market · {q.name}</option>
+                      {Object.entries(lib.quarters ?? {}).filter(([, q]) => q.choices
+                        ? Object.values(q.choices).flat().some((k) => lib.blocks[k]?.sets.includes(style))
+                        : blocks.some(([, v]) => v.sets.includes(style) && v.zone === 'market')).map(([k, q]) => (
+                        <option value={k}>District · {q.name}</option>
                       ))}
                       <option value="3">Ordinary · 3 × 3</option>
                       <option value="2">Ordinary · 3 × 2</option>
@@ -647,6 +656,13 @@ export function TownEditor({
                   </div>
                   {plan && (
                     <>
+                      <small>Turquoise marks a playable door in the valley.</small>
+                      {quarter && area === style && (
+                        <>
+                          <small>Valley · local terrain and seed</small>
+                          <code class="tb-command">chaos.goto {style}</code>
+                        </>
+                      )}
                       {area === 'ferry' && (
                         <>
                           <small>Valley · world seed, local slope, road and ferry</small>

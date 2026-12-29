@@ -6,7 +6,7 @@ namespace Chaos.Buildings;
 // All positions are metres from the north-west corner. Facing and turn
 // count clockwise quarter turns. Turns 4..7 reflect north/south first.
 internal sealed record TownLot(string Name, float X, float Z, float Width, float Depth, int Facing,
-    string? Building = null, string? Set = null, string? Kind = null, string[]? Choices = null)
+    string? Building = null, string? Set = null, string? Kind = null, string[]? Choices = null, bool Enterable = false)
 {
     internal IEnumerable<string> Candidates(BuildingStyles styles, StyleInventory inventory)
     {
@@ -21,7 +21,7 @@ internal sealed record TownLot(string Name, float X, float Z, float Width, float
             ? inventory.Buildings.Keys : styles.Sets.GetValueOrDefault(Set)?.Buildings ?? [];
         foreach (string key in keys.Order(StringComparer.Ordinal))
         {
-            var p = inventory.Buildings[key];
+            if (!inventory.Buildings.TryGetValue(key, out var p)) continue;
             if (p.Width <= Width && p.Depth <= Depth && (string.IsNullOrEmpty(Kind) || p.Kind == Kind)
                 && (Choices is not { Length: > 0 } || Choices.Contains(key)))
                 yield return key;
@@ -187,6 +187,8 @@ internal sealed partial record TownCatalogue(int Side, Dictionary<string, BlockD
                         Error(loc + "." + plot.Name, $"Missing choice '{key}'.");
                 var choices = plot.Candidates(styles, inventory).ToList();
                 if (choices.Count == 0) Error(loc + "." + plot.Name, $"No matching house fits {plot.Width} × {plot.Depth} m.");
+                if (plot.Enterable && choices.Any(k => !k.StartsWith("home/", StringComparison.Ordinal)))
+                    Error(loc + "." + plot.Name, "A playable plot needs a furnished home with a hinged front door.");
                 foreach (var key in choices)
                 {
                     var house = inventory.Buildings[key];

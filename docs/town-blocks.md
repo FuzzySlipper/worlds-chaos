@@ -1,5 +1,7 @@
 # Drawing Winter Porte streets
 
+See [Nine districts in the valley](valley-districts.md) for the other style sets, playable plot controls and the land rules.
+
 Patch wants to design the places that people recognise. A house, a corner,
 a market and the approach to a public building can each be composed by
 hand. A seed chooses a connected arrangement of those pieces and fills
@@ -99,9 +101,7 @@ The [site and road](../src/Chaos/Land/ChaosPorteSite.cs) supply the
 terrace heights to the same [Worlds plan](../src/Chaos/Buildings/TownSketch.cs)
 as Studio. [PorteTownArt](../src/Chaos/Voxels/PorteTownArt.cs) adds the
 gate, wall, piers, signals and boat. The [valley loader](../src/Chaos/Voxels/ChaosValleyTown.cs)
-prepares the mesh sources off the main thread. The sixteen uphill houses
-share drawings with closed doors and simple bounds. The four fixed
-waterfront plots each have their own [room and hinged door](../src/Chaos/Voxels/PorteHouse.cs).
+prepares the mesh sources off the main thread. Thirteen uphill houses share drawings with closed doors and simple bounds. The coffee house, mercer, chandler and four fixed waterfront plots each have their own [room and hinged door](../src/Chaos/Voxels/PorteHouse.cs).
 The valley uses the 6.25 cm cells for visible damage and [solid surfaces](../src/Chaos/Voxels/PorteShell.cs).
 Changing a cell affects cover immediately. The renderer shows the previous
 mesh until the replacement is ready. Detached pieces disappear. The quay

@@ -870,7 +870,7 @@ internal sealed partial class ChaosCottagePalette : IDisposable
     private enum Finish { Plain, Stone, Tile, Flagstone, Joinery }
 
     internal ChaosCottagePalette(IEngineContext engine, int originVx, int floorVy, int originVz, CottagePlan plan,
-        CottageComparison? comparison = null)
+        CottageComparison? comparison = null, bool townFittings = false)
     {
         var neighbours = comparison?.Neighbours ?? [];
         var tower = neighbours.FirstOrDefault(p => p.Home.Form.Turret);
@@ -886,7 +886,7 @@ internal sealed partial class ChaosCottagePalette : IDisposable
             || neighbours.Any(p => p.Home.Heights || p.Home.Household.HeightsTrade);
         bool includeCaravan = plan.Caravan || plan.Household.CaravanTrade
             || neighbours.Any(p => p.Home.Caravan || p.Home.Household.CaravanTrade);
-        bool includePorte = plan.Porte || plan.Household.PorteTrade
+        bool includePorte = townFittings || plan.Porte || plan.Household.PorteTrade
             || neighbours.Any(p => p.Home.Porte || p.Home.Household.PorteTrade);
         RenderResource? plain = TryOpenCubeShader(engine);
         RenderResource? cottage = plain is null ? null : TryOpenCubeShader(engine, "COTTAGE");
@@ -978,6 +978,7 @@ internal sealed partial class ChaosCottagePalette : IDisposable
             }
         }
 
+        roomStart = bindings.Count;
         AddRoomMaterials(engine, bindings, new Vector3(originVx, floorVy, originVz) * ChaosCottage.VoxelSize, plan);
         Bindings = [.. bindings];
         ReliefMaterialCount = reliefCount;

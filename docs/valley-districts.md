@@ -1,0 +1,84 @@
+# Nine districts in the valley
+
+On seed 7, **~ → World → Travel** offers a district for each architectural
+set. Use **E** while looking at a door from within 2.5 m. The first
+arrivals take a few seconds to draw. `chaos.districts` lists the
+coordinates, floors and approach lengths for the current world.
+`chaos.porte.status` reports the active district.
+
+These are first districts, with a mix of closed scenery and furnished
+ground floors. Seed 7 has 110 buildings, 28 of them playable. Each row
+below pairs a view from the valley with a room reached through its door.
+The names are working names. None of the towns claims a political
+territory or has a resident population of its own yet.
+
+| Destination and playable buildings | Street | Room |
+| --- | --- | --- |
+| **Winter Porte** · `chaos.goto porte` · 20 buildings. Coffee house, mercer, chandler and the four [waterfront halls](town-blocks.md#through-the-customs-house). | [![Lantern Row](art/districts/market.webp)](art/districts/market.webp) | [![Coffee house](art/districts/fresh.webp)](art/districts/fresh.webp) |
+| **Painted Heights** · `chaos.goto heights` · 17 buildings. Cacao market, dye house, rain court and signal hall. Four gun positions overlook the slope. | [![Maize square](art/districts/court.webp)](art/districts/court.webp) | [![The dyer’s samples](art/districts/dyer.webp)](art/districts/dyer.webp) |
+| **Court of Hours** · `chaos.goto celestial` · 9 buildings. Lodge, observatory and lampmakers’ hall. | [![The domes on the upper court](art/districts/towers.webp)](art/districts/towers.webp) | [![Astronomer’s desk](art/districts/sky.webp)](art/districts/sky.webp) |
+| **Reedbank** · `chaos.goto still_current` · 17 buildings. Silk shop, post office and teahouse. | [![Reedbank](art/districts/still_current.webp)](art/districts/still_current.webp) | [![The postmaster’s desk](art/districts/post.webp)](art/districts/post.webp) |
+| **The Green Register** · `chaos.goto necromancers` · 11 buildings. Pump house and telegraph exchange. | [![The pressure mains](art/districts/necromancers.webp)](art/districts/necromancers.webp) | [![The exchange](art/districts/exchange.webp)](art/districts/exchange.webp) |
+| **Wind Road** · `chaos.goto long_caravan` · 5 buildings. Council tent, wheelwright and sail mill. | [![Wind Road](art/districts/long_caravan.webp)](art/districts/long_caravan.webp) | [![Route keeper’s table](art/districts/council.webp)](art/districts/council.webp) |
+| **Survey Strand** · `chaos.goto colonial` · 5 buildings. Double gallery and portico. | [![Double gallery](art/districts/gallery.webp)](art/districts/gallery.webp) | [![Survey room](art/districts/survey.webp)](art/districts/survey.webp) |
+| **Railway Cut** · `chaos.goto utilitarian` · 18 buildings. Station and bonded warehouse. | [![Railway Cut](art/districts/utilitarian.webp)](art/districts/utilitarian.webp) | [![The parcel office](art/districts/station.webp)](art/districts/station.webp) |
+| **Orchard Cross** · `chaos.goto rural` · 8 buildings. Mapmaker and herbalist. | [![Mill green](art/districts/rural.webp)](art/districts/rural.webp) | [![The stillroom](art/districts/herbal.webp)](art/districts/herbal.webp) |
+
+## How a district finds its ground
+
+[DistrictSites](../src/Chaos/Land/DistrictSites.cs) measures the ground
+after the original settlements, ferry and grain routes have been placed.
+It ranks candidates by style before checking the footprint and approach.
+The narrowest choices go first. Worlds’ PlaceFinder prefers 1,440 m
+spacing and can relax that to 1,100 or 810 m between candidate centres.
+If there is no fit, that district can be absent.
+
+* Painted Heights needs high ground rising to the south. The two climbs
+  can differ, in 75 cm increments between 1.5 and 3 m. The court also
+  climbs, with one rise between 75 cm and 2.25 m.
+* Reedbank and the Green Register favour fresh water. Survey Strand
+  favours a warmer low bank. All three require a water sample within
+  80 m of a side of the district. The existing ferry keeps its separate
+  navigable coast requirement.
+* Wind Road needs broad upland. Orchard Cross prefers moist soil and
+  accepts a small rise. Railway Cut requires an existing road within
+  480 m of the site centre.
+
+Each new district starts with three 28 m blocks across and one to three
+rows. The north entrance meets a level apron. The terrain comes to
+12.5 cm below the visible paving. The selection rejects samples in water
+or on other works and rows needing more than 4 m of cut or fill.
+[DistrictRoads](../src/Chaos/Land/DistrictRoads.cs) grows branches from
+existing roads and adds physical spans at wet crossings. It tries other
+junctions for too steep a road or too deep a cutting. A missing route
+shows as **no road**. The grain convoy keeps its own route.
+
+The sampled roads on seeds 1, 7, 11, 19, 30 and 42 reached all eight
+new districts with dry footing at the road samples. The walking test
+on seed 7 starts outside each door. It checks entry, roof cover and
+that doors stay open across district changes and a save round trip.
+This is not an end-to-end wagon test.
+
+## Drawing and breaking rooms
+
+In [Buildings → Town blocks](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=blocks),
+choose a set and **Seeded town**. Click a roof to open that drawing.
+**Playable interior in the valley** assigns the room to that plot. A
+turquoise dot marks its entrance. Every possible house on the plot must
+be a furnished home. Keep the plot name and local model origin stable
+to preserve saved damage. Studio shows a nominal rise of 1.5 m per row.
+The live site uses measured floors. The isolated study keeps closed doors.
+
+For a short test on seed 7 use `chaos.goto porte` and then
+`chaos.view 1466.05 -2667.59 1.6 270 -6`. Press **E**, walk inside and
+look toward the middle of the divan. In a test save try
+`chaos.blast 1.68`, then `chaos.reload`.
+
+[![The coffee house after reloading](art/districts/reload.webp)](art/districts/reload.webp)
+
+The wall, furniture and door use 6.25 cm cells. Textile prints, pottery and
+flame sprites are small scenic fittings. Cuts in their support area remove
+them. They do not each have physical debris. The active district releases
+its meshes when another takes over. Saves keep the changed plots across
+all districts. With the current single active district, two distant
+skylines cannot be drawn together where their visibility ranges overlap.

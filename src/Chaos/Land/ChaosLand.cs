@@ -64,6 +64,7 @@ internal sealed class ChaosLand
         double WestGateOutboundMetres,
         double WestGateReturnMetres,
         ChaosPorteSite WinterPorte,
+        ChaosTownSite[] Districts,
         ChaosStructures Structures);
 
     private static readonly object SeedCacheLock = new();
@@ -118,6 +119,7 @@ internal sealed class ChaosLand
         WestGateOutboundMetres = built.WestGateOutboundMetres;
         WestGateReturnMetres = built.WestGateReturnMetres;
         WinterPorte = built.WinterPorte;
+        TownSites = built.Districts;
         structures = built.Structures;
     }
 
@@ -144,6 +146,7 @@ internal sealed class ChaosLand
         WestGateOutboundMetres = cached.WestGateOutboundMetres;
         WestGateReturnMetres = cached.WestGateReturnMetres;
         WinterPorte = cached.WinterPorte;
+        TownSites = cached.Districts;
         structures = cached.Structures.CloneForInstance();
     }
 
@@ -179,10 +182,14 @@ internal sealed class ChaosLand
             Z: porte.SouthEdgeZ + 4.0,
             Elevation: porte.RowFloors[2],
             Suitability: 1.0);
-        ChaosSite[] allSites = [.. st, porteSite];
         ChaosRoadSegment[] allRoadsForBridges = porte.RoadSegments.Length > 0 ? [.. rds, .. porte.RoadSegments] : rds;
-        ChaosStructures str = BuildStructures(wg, st, redQ, northQ, allRoadsForBridges);
-        return new CachedSeedData(f, m, wg, padMap, crossMap, allSites, pd, pts, rds, br, len, grade, redQ, northQ, wgOut, wgBack, porte, str);
+        var districts = DistrictSites.Choose(m, wg, seed, [.. st, porteSite], allRoadsForBridges, padMap);
+        ChaosSite[] allSites = [.. st, .. districts.Select(s => new ChaosSite(s.Set, s.Name, ChaosSiteKind.TradeTown,
+            m.Fields.Grid.Nearest(s.Origin.X + s.Width / 2, s.Origin.Z + s.Depth / 2),
+            s.Origin.X + s.Width / 2, s.Origin.Z - 3, s.Origin.Y, 1)), porteSite];
+        var spans = DistrictRoads.Connect(districts, wg, trailGround, seed, st, porte, allRoadsForBridges, crossMap);
+        ChaosStructures str = BuildStructures(wg, st, redQ, northQ, [.. allRoadsForBridges, .. spans]);
+        return new CachedSeedData(f, m, wg, padMap, crossMap, allSites, pd, pts, rds, br, len, grade, redQ, northQ, wgOut, wgBack, porte, districts, str);
     }
 
     /// <summary>Generates a fresh country from <paramref name="seed"/> (reusing bounded cached fields/ground/routing/structures per seed; mutable cube edits are per instance).</summary>
@@ -235,7 +242,7 @@ internal sealed class ChaosLand
     internal ChaosSite Redgate => sites[0];
     internal ChaosSite Northbank => sites[1];
     internal ChaosPorteSite WinterPorte { get; }
-    internal IReadOnlyList<ChaosTownSite> TownSites { get; } = [];
+    internal IReadOnlyList<ChaosTownSite> TownSites { get; }
     internal ChaosSite PorteSite => sites[^1];
     internal bool HasVoxelEdits => hasVoxelEdits;
     internal long EditVersion => Volatile.Read(ref editVersion);

@@ -243,6 +243,11 @@ export function BlockMap({ b, s, t, rules, report, pick, grid, labels, small, ho
                       stroke-dasharray=".38 .16"
                     />
                     {piece && <Roof w={piece.width} d={piece.depth} kind={piece.kind} door={piece.door} />}
+                    {lot.enterable && piece && (
+                      <circle cx={piece.door} cy={-piece.depth / 2} r=".62" stroke="#192c33" stroke-width=".16" fill="#72ffe7">
+                        <title>Playable interior</title>
+                      </circle>
+                    )}
                   </>
                 ) : layer === 'props' ? (
                   <ObjectGlyph kind={prop.kind} w={w} d={d} small={!!small} />

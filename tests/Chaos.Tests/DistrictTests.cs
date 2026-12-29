@@ -1,0 +1,72 @@
+using System.Numerics;
+using Rusty.Engine;
+using Rusty.Engine.Input;
+using RustyWorlds.Between;
+
+namespace Chaos.Tests;
+
+public sealed class DistrictTests
+{
+    [Fact]
+    public void The_north_road_reaches_each_authored_district_and_its_promised_rooms()
+    {
+        using var host = CountryWeaponInput.CreateHost();
+        host.Call(engine =>
+        {
+            using var game = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
+            game.Start();
+            var country = game.Country;
+            var player = game.Player;
+            var keys = new CountryWeaponInput(game);
+            var opened = new HashSet<string>();
+            Assert.Equal(8, country.Land.TownSites.Count);
+            var list = game.InspectDistricts();
+            foreach (var id in country.Land.TownSites.Select(s => s.Set).Append("porte"))
+            {
+                Assert.Contains($"chaos.goto {id} ·", list);
+                game.GoTo(id == "porte" ? "porte-quay" : id);
+                var town = country.ValleyTown;
+                town.FillNow(country.OriginX, country.OriginZ);
+                var plan = town.Blueprint!;
+                Assert.NotNull(plan.Town);
+                Assert.Equal(id == "porte" ? "winter_porte" : id, plan.Site.Set);
+                if (id == "heights")
+                {
+                    // Centre the rings before trying the hall on the far terrace.
+                    country.JumpToWorld(plan.Origin.X + 42, plan.Origin.Z + 42);
+                    Assert.Equal(4, plan.Town.Steps.Count);
+                    Assert.Equal(2, plan.Town.Steps.Select(s => s.Foot.Y).Distinct().Count());
+                    Assert.Equal(4, plan.Instances.Count(i => i.MeshKey == "heights/gun"));
+                }
+                Assert.True(plan.Houses.Count >= 2);
+                Assert.Equal(town.Site.Name, game.World.CurrentPlaceName);
+                Vector3 anchor = plan.Origin - new Vector3(country.OriginX, 0, country.OriginZ);
+                Assert.Equal(opened.Count, town.CaptureHouses().Length);
+                foreach (var house in plan.Houses)
+                {
+                    var hinge = anchor + house.Hinge;
+                    Vector3 InRoom(Vector3 at) => hinge + Vector3.Transform(at, house.Hall.Turn);
+                    player.Place(InRoom(new(.6f, -.1875f, -3.2f)), 0);
+                    player.LookAt(InRoom(new(.6f, 1.48f, 0)));
+                    for (int i = 0; i < 59; i++) game.Step(new FpsInputFrame { Movement = Vector2.UnitY }, 1f / 60);
+                    keys.Press();
+                    keys.Press(KeyboardControl.KeyE);
+                    for (int i = 0; i < 34; i++) game.Step(new FpsInputFrame { Movement = Vector2.UnitY }, 1f / 60);
+                    var at = Vector3.Transform(player.Feet - hinge, Quaternion.Conjugate(house.Hall.Turn));
+                    var roof = game.World.Walk.Barriers.Stops(Reaching.Look, player.Eyes, player.Eyes + Vector3.UnitY * 10);
+                    Assert.True(house.Open && at.Z > 1.1f && roof,
+                        $"{house.Id} open={house.Open} roof={roof} feet relative to hinge={at}");
+                    Assert.True(opened.Add(house.Id));
+                }
+            }
+
+            // The final visit only draws Winter Porte. A reload must also
+            // keep the plots of districts whose graphics have been released.
+            game.ReloadInPlace();
+            Assert.True(opened.SetEquals(game.Country.ValleyTown.CaptureHouses().Select(h => h.Id)));
+            game.GoTo("still_current");
+            game.Country.ValleyTown.FillNow(game.Country.OriginX, game.Country.OriginZ);
+            Assert.All(game.Country.ValleyTown.Blueprint!.Houses, h => Assert.True(h.Open));
+        });
+    }
+}

@@ -9,7 +9,7 @@ internal sealed partial class ShiftMotion
 {
     // These are scenic iron guns. The whole carriage, wheels and barrel
     // form a single reusable half-cell mesh, turned to each embrasure.
-    private static class Battery
+    internal static class Battery
     {
         internal static readonly ShiftMesh Gun = MakeGun();
         internal static readonly ShiftMesh Roller = ShiftMesh.Wheel(Basalt, PitchBlack, Bronze);
