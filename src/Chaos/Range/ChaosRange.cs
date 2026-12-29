@@ -216,6 +216,7 @@ internal sealed class ChaosRange : IDisposable
     /// <summary>Starts or stops the one-soldier sabre duel on the firing range (places CloseSoldier ~3.2 m north of the firing line facing you).</summary>
     internal void SetDuelActive(bool active, ChaosWorld world)
     {
+        if (active) world.Mage.Stop();
         duelActive = active;
         if (!active)
         {
@@ -398,7 +399,7 @@ internal sealed class ChaosRange : IDisposable
         DrawSoldier(drawBoxes, ref id, CloseSoldier, world);
     }
 
-    private void DrawSoldier(BoxWorld drawBoxes, ref ulong id, ActorId who, ChaosWorld? world)
+    internal void DrawSoldier(BoxWorld drawBoxes, ref ulong id, ActorId who, ChaosWorld? world)
     {
         if (roster.PresenceOf(who) == Presence.Away) return;
         Standing s = roster.StandingOf(who);
@@ -534,7 +535,7 @@ internal sealed class ChaosRange : IDisposable
         }
     }
 
-    private Vector3 GroundAt(double wx, double wz) =>
+    internal Vector3 GroundAt(double wx, double wz) =>
         new((float)wx, (float)ChaosVoxelPitch.Snap(land.HeightAt(wx, wz), ChaosVoxelPitch.Medium), (float)wz);
 
     /// <summary>

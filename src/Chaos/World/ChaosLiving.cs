@@ -88,7 +88,8 @@ internal sealed partial class ChaosLiving : IBodyRules, IZoneRules
         }
     }
 
-    private double BaseHealth(ActorId who) => who == world.Player ? Tuning.PlayerHealth : Tuning.ResidentHealth;
+    private double BaseHealth(ActorId who) => who == world.Player ? Tuning.PlayerHealth
+        : who == world.Mage.Who ? world.Mage.Tuning.Health : Tuning.ResidentHealth;
 
     internal ActorKept? Read(ActorId who, Actor actor, string? pack, string? layout)
     {

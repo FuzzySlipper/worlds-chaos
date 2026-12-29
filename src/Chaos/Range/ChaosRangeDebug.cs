@@ -181,7 +181,7 @@ internal sealed class ChaosStrikeLog
 /// Developer commands and <see cref="DeveloperPage"/> for the firing range, weapon tuning sliders,
 /// ammo/reloads, and shot/blow miss readouts (no new hotkeys — mounted inside the existing developer shell).
 /// </summary>
-internal sealed class ChaosRangeDebugModule(
+internal sealed partial class ChaosRangeDebugModule(
     Func<ChaosWorld> getWorld,
     Action jumpToRange,
     Action<string>? notify = null) : IDebugCommandModule
@@ -198,6 +198,7 @@ internal sealed class ChaosRangeDebugModule(
         ChaosStrikeLog log = world.Blows;
 
         page.Says(armory.Summary());
+        page.Button("Start mage duel", "range.mage.start", "Fight with your current weapon. The gold ward stops magic but lets bullets through.");
         page.Button("Jump to firing range", "range.goto", "Moves to the 32 m east & diagonal firing point.");
         page.Button("Shoot loose cases", "chaos.goto powder", "Equip the carbine and reset the Northbank wharf cases.");
         page.Button("Shoot through oak", "chaos.goto penetration", "Stand at the Northbank loading door with a carbine.");
@@ -206,7 +207,8 @@ internal sealed class ChaosRangeDebugModule(
         page.Button("Blast at crosshair", "chaos.blast", "Carves a persistent crater in the terrain.");
         page.Choice("Equip", armory.Selected == "pistol" ? "revolver" : armory.Selected, new[] { "carbine", "pistol", "flint-pistol", "flint-rifle", "sword", "pickaxe", "sledgehammer", "bomb", "fists" }
             .Select(item => (item == "pistol" ? "revolver" : item, PageLines.Command("range.select", item))));
-        page.Button("Reset targets & soldiers", "range.reset", "Restores range soldiers to full health and zeroes board hit counts.");
+        page.Button("Reset range", "range.reset", "Stop the mage, repair his craters and restore the practice targets.");
+        MageControls(page, world);
         page.Button("Restock ammo", "range.restock", "Tops up every weapon and reserve pool.");
         page.Button("Reload held weapon", "range.reload", "Starts a real-time reload for the currently held firearm.");
 
@@ -329,6 +331,8 @@ internal sealed class ChaosRangeDebugModule(
     public DebugCommandResult ResetRange()
     {
         ChaosWorld world = getWorld();
+        world.Mage.Stop();
+        world.Mage.Repair();
         world.Range.ResetTargetsAndSoldiers(world.Harm);
         world.Harm.Heal(world.Player, 100, "range-reset");
         world.ResetDuelState(world.Player);

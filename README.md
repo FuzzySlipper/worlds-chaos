@@ -46,6 +46,9 @@ Early playable slice on pinned Rusty Worlds (`0.1.88-dev`) and Rusty Engine rele
   permanently, including from the trial circles. **Studies** opens the [cottage party](docs/cottage-party.md),
   portraits, door latch, free hands, spellcasting and weapon previews.
   Choose **Return to the path** to leave a study.
+- **[Range mage](docs/range-mage.md)** — **~ → Range → Start mage duel**
+  pits your current weapon against a bolt, fireball, beam and shield.
+  **Reset range** repairs the mage's craters.
 - **[First-person combat](docs/first-person-combat.md)** — in country play,
   left-click or press **U** to attack. Middle-click or **Enter** uses the
   second blow. **Z/X** cycles weapons. **R** starts, pauses or resumes a

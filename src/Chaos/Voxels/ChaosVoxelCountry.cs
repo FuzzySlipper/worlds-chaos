@@ -820,7 +820,8 @@ internal sealed class ChaosVoxelCountry : IDisposable
     /// Carves a ragged, strength-weighted blast crater at an explicit local position (used by thrown iron bombs and <see cref="BlastCrater"/>).
     /// Updates Ring 0 collision, rock overhangs, mid/far LOD rings, saves, bridges, and walk grids.
     /// </summary>
-    internal ChaosBlastResult BlastAt(Vector3 localImpact, float radiusMetres, float power, out uint dominantSlot)
+    internal ChaosBlastResult BlastAt(Vector3 localImpact, float radiusMetres, float power, out uint dominantSlot,
+        List<(int X, int Y, int Z)>? practiceCuts = null)
     {
         dominantSlot = (uint)ChaosTerrainMaterial.Soil;
         if (disposed) return default;
@@ -864,7 +865,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
                 float jitter = 0.28f * CellNoise(vx, vy, vz);
                 if (dist + jitter > 1.0f) continue;
 
-                if (land.IsVoxelCleared(vx, vy, vz)) continue;
+                if (practiceCuts is null ? land.IsVoxelCleared(vx, vy, vz) : land.HasVoxelEdit(vx, vy, vz)) continue;
 
                 double wy = (vy + 0.5) * pitch;
                 uint structSlot = land.Structures.SampleAt(wx, wy, wz);
@@ -921,7 +922,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
 
         int houseCubes = 0;
         uint houseSlot = 0;
-        for (int i = 0; i < orderedActiveTowns.Count; i++)
+        for (int i = 0; practiceCuts is null && i < orderedActiveTowns.Count; i++)
         {
             int c = orderedActiveTowns[i].Damage(localImpact, radiusMetres, power, 0, out uint s);
             if (c != 0)
@@ -938,6 +939,10 @@ internal sealed class ChaosVoxelCountry : IDisposable
         }
 
         var recordedArray = recorded.ToArray();
+        // Record just the new holes. Existing player edits survive a range reset.
+        if (practiceCuts is not null)
+            foreach (var (x, y, z, _) in recordedArray)
+                if (!land.IsVoxelCleared(x, y, z)) practiceCuts.Add((x, y, z));
         near.ApplyAndRecordEdits(recordedArray, edits.ToArray());
         ComputeBounds(recordedArray, out double minX, out double maxX, out double minZ, out double maxZ);
         mid.RebuildResidentInArea(minX, maxX, minZ, maxZ);

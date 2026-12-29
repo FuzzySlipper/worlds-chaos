@@ -154,7 +154,7 @@ internal sealed class PowderShots(ChaosWorld world, IVoxelService voxels)
 
     private void Trace(in Shot shot)
     {
-        if (ShowStreak && shot.Gone > 0 && shot.By == world.Player)
+        if (ShowStreak && shot.Attack.Cast is null && shot.Gone > 0 && shot.By == world.Player)
             OnFlight?.Invoke(world.Roster.InScene(shot.Place, shot.At), shot.Way, shot.Gone);
     }
 

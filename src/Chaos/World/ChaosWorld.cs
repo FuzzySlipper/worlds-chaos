@@ -63,7 +63,8 @@ internal sealed record ChaosSave(
     PorteLifeSave? PorteLife = null,
     CannonSaveState[]? Cannons = null,
     PowderKegSaveState[]? PowderKegs = null,
-    ZonesState? Zones = null);
+    ZonesState? Zones = null,
+    (int X, int Y, int Z)[]? PracticeCuts = null);
 
 /// <summary>
 /// Owns the Chaos world simulation: single world clock, places, loaded ground pieces, residents,
@@ -186,6 +187,9 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         SoldierMoves = new ChaosSoldierMoveTable(engine);
         Armory = new ChaosArmory(saved?.Armory, new PlayerArmoryPack(this));
         Range = new ChaosRange(Land, boxes, Ledger, Roster);
+        Spells = new(this);
+        Mage = new(this, saved?.PracticeCuts);
+        SpellView = new(engine, boxes, this);
         (ChaosStructureBox[] barnBoxes, Vector3 barnCenter) = ChaosStructures.BuildRangeSupplyBarn(Land, Range.FiringWorld);
         Land.Structures.SetRangeBoxes(barnBoxes);
         RangeBarnWorld = barnCenter;
@@ -380,6 +384,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
                 Cargo.Rebase(moved);
                 Melee.Rebase(moved.LocalDelta);
                 Porte.ShiftOrigin(moved.LocalDelta);
+                SpellView.ShiftOrigin(moved.LocalDelta);
                 originRebases++;
                 onOriginMoved?.Invoke(moved);
             }),
@@ -479,6 +484,9 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal ChaosSoldierMoveTable SoldierMoves { get; }
     internal ChaosArmory Armory { get; }
     internal ChaosRange Range { get; }
+    internal RangeMage Mage { get; }
+    internal ChaosSpells Spells { get; }
+    internal SpellView SpellView { get; }
     internal LooseCargo Cargo { get; }
     internal MeleeContacts Melee { get; }
     internal ThrownBombs Bombs { get; }
@@ -931,16 +939,19 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Zones.Step();
     }
 
-    /// <summary>Whoever would stand inside solid ground, because the land has changed since the game was saved, is put on top of it.</summary>
-    private void SetOnTop(ChaosVoxelCountry country)
+    /// <summary>Resolve actors embedded by changed ground on load or when a practice crater is filled.</summary>
+    internal void SetOnTop(ChaosVoxelCountry country, bool includePlayer = false)
     {
         foreach (ActorId who in Roster.Awake.ToArray())
         {
-            if (who == Player || Roster.Where(who) is not Spot spot || !Atlas.Together(spot.Place, ChaosMap.Valley)) continue;
+            if ((who == Player && !includePlayer) || Roster.Where(who) is not Spot spot || !Atlas.Together(spot.Place, ChaosMap.Valley)) continue;
             Standing at = Roster.StandingOf(who);
             (double x, double y, double z) = country.WorldFromLocal(at.Feet);
-            double room = country.NearRing.RoomFrom(x, y, z, ChaosPeople.PersonSize.Radius, ChaosPeople.PersonSize.Height);
-            if (room > y + .01) Roster.Walk(who, at.Feet + new Vector3(0, (float)(room - y), 0), at.Yaw);
+            double room = country.NearRing.RoomFrom(x, y, z, at.Body.Radius, at.Body.Height);
+            if (room <= y + .01) continue;
+            Vector3 feet = at.Feet + new Vector3(0, (float)(room - y), 0);
+            Roster.Walk(who, feet, at.Yaw);
+            if (who == Player) placePlayer?.Invoke(feet, at.Yaw);
         }
     }
 
@@ -994,6 +1005,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Things.ComeAll();
         Convoy.OnClockStop();
         Zones.Step();
+        Mage.CheckPlace();
         LastNotice = $"Arrived in {CurrentPlaceName}.";
     }
 
@@ -1033,6 +1045,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Vector3 sceneOrigin = new(curOx, 0, curOz);
         Cargo.Step(seconds, playerSceneFeet, sceneOrigin, onValley && ready ? ground.Country : null);
         Melee.Prepare(seconds, sceneOrigin);
+        Mage.CheckPlace();
         Strikes.Step(seconds);
         Bombs.StepSparks(seconds);
         ChaosVoxelCountry? activeCountry = onValley && ready ? ground.Country : null;
@@ -1044,6 +1057,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         ApplyNonLungingPushes();
         if (onValley && ready && Range.DuelActive)
             Range.StepDuel(seconds, this);
+        if (onValley && ready && Mage.Active) Mage.Step(seconds);
         Convoy.StepAfterClock(seconds, step);
         People.Step(seconds, playerSceneFeet, step);
         Porte.Step(seconds, playerSceneFeet, onValley && ready ? ground.Country : null, step, allowDeferredGrid);
@@ -1424,6 +1438,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             Porte.Draw(viewerScenePos ?? (PlayerSceneFeet + Vector3.UnitY * 1.6f), ref id);
         Convoy.Draw(boxes, ref id);
         ChaosLivingDebug.Draw(this, boxes, ref id);
+        SpellView.Draw(ref id);
         if (IsOnValley)
         {
             Range.Draw(boxes, ref id, this);
@@ -1464,7 +1479,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     {
         PorteHouseState[]? porteHouses = capturePorteHouses is not null ? capturePorteHouses() : initialPorteHouses;
         if (porteHouses is { Length: 0 }) porteHouses = null;
-        return new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.HasVoxelEdits ? Land.ExportChunkEdits() : null, Armory.Save(), Cargo.Save(), RockHasShape: true, Hotbar: Hotbar.Save(), LitBombs: Bombs.Save(), PorteHouses: porteHouses, PorteLife: Porte.Save(), Cannons: Cannons.Save(), PowderKegs: Kegs.Save(), Zones: Zones.Save());
+        return new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.HasVoxelEdits ? Land.ExportChunkEdits() : null, Armory.Save(), Cargo.Save(), RockHasShape: true, Hotbar: Hotbar.Save(), LitBombs: Bombs.Save(), PorteHouses: porteHouses, PorteLife: Porte.Save(), Cannons: Cannons.Save(), PowderKegs: Kegs.Save(), Zones: Zones.Save(), PracticeCuts: Mage.SaveCuts());
     }
 
     internal string SaveJson() => JsonSerializer.Serialize(Save(), JsonOptions);
@@ -1577,6 +1592,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             }
             Convoy.Journeys.Step(0, pace);
             Zones.Step();
+            Mage.CheckPlace();
             LastNotice = $"Arrived in {CurrentPlaceName}.";
         }
         else if (end.Why is string why) LastNotice = why;
@@ -1832,6 +1848,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     public ReelValues ReelsOf(ActorId who, Actor actor)
     {
         if (who == Player) return personReels;
+        if (who == Mage.Who) return personReels with { Weight = Mage.Tuning.Weight, FlinchStops = false };
         string? activeId = actor.TryGet(out Doing? d) ? d.Attack?.Name : null;
         SoldierBlowSpec spec = activeId is not null && SoldierBlows.TryGet(activeId, out SoldierBlowSpec? active)
             ? active
@@ -1860,7 +1877,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
     public void Guards(ref Impact<BlowAt> hit, Actor actor, Doing struck)
     {
-        if (struck.Guard is not Guard guard) return;
+        if (hit.Of.With.As == Reaching.Spell || struck.Guard is not Guard guard) return;
         Standing met = Roster.StandingOf(hit.Of.Met), by = Roster.StandingOf(hit.Of.By);
         GuardNow now = GuardNowOf(hit.Of.Met, actor);
         float costs = hit.Of.By != Player && SoldierBlows.TryGet(hit.Of.With.Name, out SoldierBlowSpec? soldierBlow)
@@ -1884,6 +1901,11 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     public Attack? AttackOf(ActorId who, Actor actor, string deed, out string? refusal)
     {
         refusal = null;
+        if (Spells.Book.Spells.TryGetValue(deed, out Spell? spell))
+        {
+            if (FocusOf(who) < spell.Cost) refusal = "not enough focus";
+            return spell.Attack(deed, who == Player);
+        }
         if (who == Player && Weapons.TryGet(deed, out WeaponSpec spec))
         {
             if (!Armory.CanBegin(deed, out refusal)) return null;
@@ -1916,7 +1938,10 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     }
 
     public bool LetsGo(ActorId who, Actor actor, Attack attack) =>
-        attack.Throws is null || Bombs.ReleaseFromPack(who, attack);
+        attack.Cast is not null ? Spells.Pay(who, attack) : attack.Throws is null || Bombs.ReleaseFromPack(who, attack);
+
+    public bool Pays(ActorId who, Actor actor, Attack attack, int beat) => Spells.Pay(who, attack);
+    public void Kept(in KeptUp cast, string? why) => Spells.Kept(cast, why);
 
     public Blow? BlowOf(ActorId who, Attack attack, ActorId met, out string? why)
     {
@@ -1924,6 +1949,15 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         {
             why = "thrown";
             return null;
+        }
+        if (attack.Cast is not null)
+        {
+            if (Spells.Stopped(attack) || Ledger.FateOf(met) != Fate.Alive)
+            {
+                why = "over";
+                return null;
+            }
+            return Spells.Hit(who, attack.Name, met, 1, out why);
         }
         if (who == Player && Melee.Stops(attack))
         {
@@ -1944,10 +1978,15 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         return new Blow(dmg * attack.Force, attack.Name, who);
     }
 
-    public GoesOn? Through(in ShotEnd met) => Powder.Through(met);
+    public GoesOn? Through(in ShotEnd met) => met.Shot.Attack.Cast is null ? Powder.Through(met) : null;
 
     public void Ended(in ShotEnd end)
     {
+        if (end.Shot.Attack.Cast is not null)
+        {
+            Spells.Ended(end);
+            return;
+        }
         if (end.Shot.By != Player) return;
         Powder.End(end);
         Blows.RecordShotEnd(Clock.Now, end);
@@ -1966,6 +2005,11 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
     public void Struck(ActorId who, Attack attack, Breakable met)
     {
+        if (attack.Cast is not null)
+        {
+            if (!Spells.Stopped(attack)) Range.RecordBreakableHit(met.Key, attack.Name);
+            return;
+        }
         if (WeaponIds.IsBomb(attack.Name)) return;
         if (who == Player && Melee.Stops(attack)) return;
         if (ChaosPowderKegs.IsKeg(met.Key))
@@ -2052,6 +2096,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Cannons.Dispose();
         Porte.Dispose();
         Cargo.Dispose();
+        SpellView.Dispose();
         Range.Dispose();
         boxes.Dispose();
     }

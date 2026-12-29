@@ -81,6 +81,9 @@ empties Winter Porte, and exercises protection, witnesses and carried goods.
 
 ## Add an ability
 
+The [range mage](range-mage.md) uses the shared spell catalogue for bolts,
+fireballs, beams and shields. See that guide for costs, timing and controls.
+
 - Use one definition for the player and NPCs. Give it the actor id that paid
   and the actor or place it reached. Let Worlds decide the action timing and
   contacts. A hand animation can follow the action without paying for it or

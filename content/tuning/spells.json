@@ -1,0 +1,14 @@
+{
+  "Mage": {
+    "Health": 4, "Distance": 7, "Speed": 1.8,
+    "FireballChance": 0.5, "BeamChance": 0.2, "ShieldChance": 0.5,
+    "Wait": 1.2, "ExtraWait": 0.8, "Weight": 1,
+    "TurnCasting": 120, "TurnBetween": 150, "ShieldLinger": 0.4
+  },
+  "Spells": {
+    "bolt":     { "Warning": 0.5, "Recovery": 0.4, "Cost": 4,  "Damage": 1.6, "Speed": 18, "Reach": 40, "Hold": 10 },
+    "fireball": { "Warning": 1.5, "Recovery": 0.7, "Cost": 12, "Damage": 5,   "Speed": 12, "Reach": 40, "Hold": 10, "Radius": 2, "Power": 3.2, "Impulse": 20 },
+    "beam":     { "Warning": 0.6, "Recovery": 0.6, "Cost": 4,  "Damage": 0.4, "Every": 0.25, "Longest": 3, "Reach": 12, "Turn": 40 },
+    "shield":   { "Warning": 0.3, "Recovery": 0.3, "Cost": 4,  "Every": 0.5, "Longest": 10, "FacingCosine": 0.34 }
+  }
+}

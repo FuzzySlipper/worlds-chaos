@@ -157,6 +157,15 @@ internal sealed class ThrownBombs(ChaosWorld world) : IBlastRules
             why = "already down";
             return null;
         }
+        if (blast.Of.Name == ChaosSpells.Fireball && blast.By is ActorId caster)
+        {
+            if (world.Spells.Stopped(blast.Of))
+            {
+                why = "drill ended";
+                return null;
+            }
+            return world.Spells.Hit(caster, blast.Of.Name, met, share, out why);
+        }
         why = null;
         double maxDamage = world.Weapons.TryGet(blast.Of.Name, out WeaponSpec spec) && spec.Damage > 0 ? spec.Damage : 4.5;
         double dmg = maxDamage * share;
@@ -171,6 +180,8 @@ internal sealed class ThrownBombs(ChaosWorld world) : IBlastRules
 
     public SetsOff? Reached(in Burst blast, in Breakable thing, float share)
     {
+        if (blast.Of.Name == ChaosSpells.Fireball && (world.Spells.Stopped(blast.Of) ||
+            blast.By == world.Mage.Who && ChaosPowderKegs.IsKeg(thing.Key))) return null;
         if (ChaosPowderKegs.IsKeg(thing.Key))
             return world.Kegs.OnBlastReached(thing, share);
         if (!LooseCargo.IsCase(thing.Key))
@@ -180,10 +191,13 @@ internal sealed class ThrownBombs(ChaosWorld world) : IBlastRules
 
     public void WentOff(in Burst blast, ReadOnlySpan<BurstMet> met)
     {
+        if (world.Spells.Stopped(blast.Of)) return;
         if (blast.Thing is { } gone && ChaosPowderKegs.IsKeg(gone.Key))
             world.Kegs.OnKegExploded(gone.Key);
 
         Vector3 localPos = world.Roster.InScene(blast.Place, blast.At);
+        bool fireball = blast.Of.Name == ChaosSpells.Fireball;
+        bool practice = fireball && blast.By == world.Mage.Who;
         WeaponSpec spec = world.Weapons.TryGet(blast.Of.Name, out WeaponSpec found)
             ? found
             : world.Weapons.Get(WeaponIds.BombThrow);
@@ -192,11 +206,25 @@ internal sealed class ThrownBombs(ChaosWorld world) : IBlastRules
         float impulse = spec.Impulse > 0f ? spec.Impulse : 32f;
         float maxDamage = spec.Damage > 0 ? (float)spec.Damage : 4.5f;
 
+        if (fireball)
+        {
+            Spell spell = world.Spells[ChaosSpells.Fireball];
+            blastRadius = blast.Of.With.Reach;
+            blastPower = spell.Power;
+            impulse = spell.Impulse;
+            maxDamage = (float)spell.Damage;
+        }
+
         int removed = 0;
         uint dominantSlot = (uint)ChaosTerrainMaterial.Soil;
-        if (world.IsOnValley && world.LoadedGround.Country is { } country)
+        // A live caster can stand in a child place. Compare in valley coordinates,
+        // leaving the local point for Engine effects and voxel edits.
+        Vector3 valley = world.Roster.InPlace(ChaosMap.Valley, localPos);
+        bool altersGround = !practice || world.Range.IsNearRange(valley.X, valley.Z);
+        if (altersGround && world.IsOnValley && world.LoadedGround.Country is { } country)
         {
-            ChaosBlastResult crater = country.BlastAt(localPos, blastRadius, blastPower, out dominantSlot);
+            ChaosBlastResult crater = country.BlastAt(localPos, blastRadius, blastPower, out dominantSlot,
+                practice ? world.Mage.Cuts : null);
             removed = crater.RemovedVoxels;
             if (removed > 0)
             {
@@ -211,17 +239,18 @@ internal sealed class ThrownBombs(ChaosWorld world) : IBlastRules
 
             // Ignite nearby flammable Ring-0 voxels (timber barns, crates, thatch, trees, grass, oil) in Engine fire!
             bool heavyOrdnance = blast.Of.Name is WeaponIds.PowderKeg or WeaponIds.CannonShell;
-            country.FireSystem.Ignite(
+            if (!practice) country.FireSystem.Ignite(
                 localPos + Vector3.UnitY * 0.35f,
                 radiusMetres: MathF.Max(1.8f, blastRadius * (heavyOrdnance ? 1.05f : 0.78f)),
                 joules: heavyOrdnance ? 2_600_000f : 1_400_000f,
                 emberSeconds: heavyOrdnance ? 3.5f : 2.0f);
         }
 
-        int cannonCubes = world.Cannons.Blast(localPos, blastRadius, blastPower, impulse);
+        if (fireball) world.SpellView.Burst(blast);
+        int cannonCubes = practice ? 0 : world.Cannons.Blast(localPos, blastRadius, blastPower, impulse);
         removed += cannonCubes;
 
-        int cratesBroken = world.Cargo.Blast(localPos, blastRadius * 1.9f, impulse, maxDamage);
+        int cratesBroken = practice ? 0 : world.Cargo.Blast(localPos, blastRadius * 1.9f, impulse, maxDamage);
 
         int actorsHit = 0;
         for (int i = 0; i < met.Length; i++)
@@ -232,6 +261,7 @@ internal sealed class ThrownBombs(ChaosWorld world) : IBlastRules
         world.Blows.RecordBlast(world.Clock.Now, result);
         string ordnanceName = blast.Of.Name switch
         {
+            ChaosSpells.Fireball => "Fireball",
             WeaponIds.PowderKeg => "Powder keg",
             WeaponIds.CannonShell => "Explosive shell",
             _ => "Iron bomb",

@@ -323,6 +323,7 @@ internal sealed class ChaosPeople : IPostRules
         "escort-1" => "Guild Escort",
         "range-soldier-east" => "East 32m Soldier",
         "range-soldier-diag" => "Diagonal 32m Soldier",
+        "range-soldier-mage" => "Range Mage",
         "range-soldier-close" => "Close Range Soldier",
         _ => ChaosPorteDay.DisplayNameOf(originName) ?? originName,
     };

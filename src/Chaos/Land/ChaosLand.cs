@@ -476,6 +476,12 @@ internal sealed class ChaosLand
             return voxelEdits.TryGetValue((vx, vy, vz), out ushort slot) && slot == 0;
     }
 
+    internal bool HasVoxelEdit(int x, int y, int z)
+    {
+        if (!hasVoxelEdits) return false;
+        lock (editLock) return voxelEdits.ContainsKey((x, y, z));
+    }
+
     /// <summary>Whether any recorded 12.5 cm voxel edits overlap the horizontal world box [minX..maxX] × [minZ..maxZ].</summary>
     internal bool HasEditsInArea(double minX, double maxX, double minZ, double maxZ)
     {

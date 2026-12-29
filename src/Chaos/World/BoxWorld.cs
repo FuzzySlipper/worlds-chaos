@@ -216,10 +216,12 @@ internal sealed class BoxWorld : IDisposable
         return resource;
     }
 
+    internal Appearance Glow(Vector3 light) => Cube(new Color(.08f, .06f, .05f, 1), light).Appearance;
+
     /// <summary>A cube one metre on a side, each face with its own corners so its edges stay sharp under the lamp.</summary>
-    private (MeshResource Mesh, Appearance Appearance) Cube(Color color)
+    private (MeshResource Mesh, Appearance Appearance) Cube(Color color, Vector3 emission = default)
     {
-        Material material = Own(engine.Graphics.CreateMaterial(new MaterialRequest(color, default, .85f, new Color(1, 1, 1, 1), Vector3.Zero, 0, false)));
+        Material material = Own(engine.Graphics.CreateMaterial(new MaterialRequest(color, default, .85f, new Color(1, 1, 1, 1), emission, emission == default ? 0 : 1.6f, false)));
         List<Vector3> corners = [], normals = [];
         List<uint> indices = [];
         foreach (Vector3 normal in new[] { Vector3.UnitX, -Vector3.UnitX, Vector3.UnitY, -Vector3.UnitY, Vector3.UnitZ, -Vector3.UnitZ })
@@ -234,7 +236,7 @@ internal sealed class BoxWorld : IDisposable
             ReadOnlyMemory<Vector2>.Empty, indices.ToArray(), new[] { new MeshGroup(0, 0, (uint)indices.Count) },
             new[] { new MeshMaterialBinding(0, material) })));
         Appearance appearance = Own(engine.Graphics.CreateMeshAppearance(mesh));
-        colors.Add(color, appearance);
+        if (emission == default) colors.Add(color, appearance);
         return (mesh, appearance);
     }
 }
