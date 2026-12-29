@@ -471,4 +471,40 @@ public sealed class WeatherTests
             Assert.Equal(11, saved.Traces.Each.Count);
         });
     }
+
+    [Fact]
+    public void InspectTracks_reuses_recorded_rainfall_without_changing_readings()
+    {
+        using EngineTestHost host = CreateHostWithContent();
+        host.Call(engine =>
+        {
+            ChaosLand land = ChaosLand.Generate(ChaosVoxelCountry.DefaultSeed);
+            ChaosWeather weather = new(engine, land, ChaosVoxelCountry.DefaultSeed);
+            double x = land.Redgate.X + 20;
+            double z = land.Redgate.Z - 20;
+            double t0 = 8 * ChaosWeather.HourSeconds;
+
+            // Brief light shower (~10 min of Rain at 2.8 mm/h -> ~0.47 mm, partial wear well below 2 mm washout).
+            weather.Have(ChaosWeather.Rain, x, z, t0, lastsHours: 0.25, radiusMetres: 4000, by: "test-shower");
+            weather.LeaveWheelTrack("damp-track", x, z, t0);
+            double tDry = t0 + 0.35 * ChaosWeather.HourSeconds;
+            weather.Have(ChaosWeather.Fine, x, z, tDry, lastsHours: 2.0, radiusMetres: 4000, by: "test-clear");
+            weather.LeaveWheelTrack("dry-track", x, z, tDry);
+
+            double tInspect = tDry + 600;
+            IReadOnlyList<TrackReading> first = weather.InspectTracks(tInspect);
+            IReadOnlyList<TrackReading> second = weather.InspectTracks(tInspect);
+
+            TrackReading damp = Assert.Single(first, t => t.Trace.What == "damp-track");
+            TrackReading dry = Assert.Single(first, t => t.Trace.What == "dry-track");
+            double? expectedDampRain = weather.Skies.Fell(x, z, damp.Trace.At, tInspect);
+            double? expectedDryRain = weather.Skies.Fell(x, z, dry.Trace.At, tInspect);
+
+            Assert.True(expectedDampRain is > 0.1 and < ChaosWeather.TrackWashoutMm);
+            Assert.Equal(expectedDampRain!.Value, damp.RainSinceMm ?? -1, 0.0001);
+            Assert.Equal(expectedDryRain!.Value, dry.RainSinceMm ?? -1, 0.0001);
+            Assert.Equal(first.Count, second.Count);
+            Assert.Equal(damp.RainSinceMm, Assert.Single(second, t => t.Trace.What == "damp-track").RainSinceMm);
+        });
+    }
 }

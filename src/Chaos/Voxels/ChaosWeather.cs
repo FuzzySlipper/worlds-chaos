@@ -85,6 +85,7 @@ internal sealed class ChaosWeather
 
     private readonly IWeatherService weatherService;
     private readonly PushedFronts fronts;
+    private Dictionary<long, double?>? inspectedRainMm;
 
     internal ChaosWeather(IEngineContext engine, ChaosLand land, ulong seed, WeatherSave? saved = null)
     {
@@ -187,12 +188,25 @@ internal sealed class ChaosWeather
     internal IReadOnlyList<TrackReading> InspectTracks(double at)
     {
         List<(Trace Trace, float Left)> found = [];
-        Traces.Find(at, found);
+        Dictionary<long, double?>? previous = inspectedRainMm;
+        Dictionary<long, double?> rainByTrace = [];
+        inspectedRainMm = rainByTrace;
+        try
+        {
+            Traces.Find(at, found);
+        }
+        finally
+        {
+            inspectedRainMm = previous;
+        }
+
         List<TrackReading> visible = [];
         foreach ((Trace trace, float left) in found)
         {
             if (left < TrackVisibleThreshold) continue;
-            double? rainMm = Skies.Fell(trace.Where.Feet.X, trace.Where.Feet.Z, trace.At, at);
+            double? rainMm = rainByTrace.TryGetValue(trace.Number, out double? recorded)
+                ? recorded
+                : Skies.Fell(trace.Where.Feet.X, trace.Where.Feet.Z, trace.At, at);
             visible.Add(new TrackReading(trace, left, rainMm));
         }
         return visible;
@@ -223,6 +237,7 @@ internal sealed class ChaosWeather
         double age = Math.Max(0, at - trace.At);
         if (age >= TrackDryLifetimeSeconds) return 0f;
         double? fell = Skies.Fell(trace.Where.Feet.X, trace.Where.Feet.Z, trace.At, at);
+        if (inspectedRainMm is not null) inspectedRainMm[trace.Number] = fell;
         double afterRain = Math.Max(0, 1.0 - (fell ?? TrackWashoutMm) / TrackWashoutMm);
         double afterAge = Math.Max(0, 1.0 - age / TrackDryLifetimeSeconds);
         return (float)(afterRain * afterAge);
