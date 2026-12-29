@@ -55,6 +55,21 @@ internal sealed class ChaosArmory
     }
 
     internal string Selected { get; private set; } = "carbine";
+    // Casting borrows the hands. The selected pack weapon and every paused
+    // reload stay with the armory, including in the save.
+    internal const string SpellGrip = "casting";
+    internal bool SpellHands { get; private set; }
+    internal string Grip => SpellHands ? SpellGrip : Selected;
+    internal Action? OnStowMagic { get; set; }
+
+    internal void SetSpellHands(bool drawn)
+    {
+        if (SpellHands == drawn) return;
+        if (drawn) CancelReload();
+        else OnStowMagic?.Invoke();
+        SpellHands = drawn;
+        Handling.Switch(Grip);
+    }
     internal bool CarbineLoaded { get; private set; } = true;
     internal int RevolverRounds { get; private set; } = RevolverCapacity;
     internal int Chamber { get; private set; }
@@ -93,6 +108,7 @@ internal sealed class ChaosArmory
             return false;
         }
         error = null;
+        SetSpellHands(false);
         if (norm == Selected) return true;
         CancelReload();
         Selected = norm;
@@ -108,7 +124,7 @@ internal sealed class ChaosArmory
         if (Selected == "fists" || pack is not { IsReady: true } || pack.HasWeapon(Selected)) return false;
         CancelReload();
         Selected = "fists";
-        Handling.Switch("fists");
+        if (!SpellHands) Handling.Switch("fists");
         return true;
     }
 
@@ -182,6 +198,7 @@ internal sealed class ChaosArmory
     internal bool CanBegin(string deed, out string? refusal)
     {
         refusal = null;
+        if (SpellHands) { refusal = "spell hands drawn"; return false; }
         if (ReloadingWeapon == deed)
         {
             refusal = "reloading";
@@ -260,6 +277,7 @@ internal sealed class ChaosArmory
 
     internal string? BeginReload(ChaosWeaponTable table)
     {
+        if (SpellHands) return "Draw a weapon first.";
         string target = PrimaryDeed();
         if (ReloadingWeapon is not null) return "Already reloading.";
 
@@ -501,6 +519,7 @@ internal sealed class ChaosArmory
 
     internal void Restore(ArmorySave? saved)
     {
+        SetSpellHands(false);
         ReloadingWeapon = null;
         reloads.Clear();
         Chamber = 0;

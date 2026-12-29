@@ -31,15 +31,22 @@ internal sealed class ShotEffects : IDisposable
         light = engine.Graphics.CreateLight(Flash(0));
     }
 
+    // The same lens conversion joins casting motes to a channel and the
+    // muzzle to its flash. The renderer uses a separate lens for the hands.
+    internal static Vector3 ToWorld(Vector3 p, Vector3 forward, float fov)
+    {
+        Vector3 right = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitY));
+        Vector3 up = Vector3.Cross(right, forward);
+        float lens = MathF.Tan(fov * MathF.PI / 360) / MathF.Tan(VerticalFieldOfView * MathF.PI / 360);
+        return (right * p.X + up * p.Y) * lens - forward * p.Z;
+    }
+
     // Fire from the unrecoiled pose. Convert the model lens to the world
     // lens before letting smoke and sparks travel independently of the gun.
     internal static (Vector3 At, Vector3 Direction, Vector3 Vent, Vector3 Across) Barrel(Transform hold, Vector3 eyes,
         Vector3 forward, float fov, FieldItem item)
     {
-        Vector3 right = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitY));
-        Vector3 up = Vector3.Cross(right, forward);
-        float lens = MathF.Tan(fov * MathF.PI / 360) / MathF.Tan(VerticalFieldOfView * MathF.PI / 360);
-        Vector3 World(Vector3 p) => (right * p.X + up * p.Y) * lens - forward * p.Z;
+        Vector3 World(Vector3 p) => ToWorld(p, forward, fov);
         Vector3 Point(Vector3 local) => eyes + World(hold.Translation + Vector3.Transform(local, hold.Rotation));
         var (muzzle, vent) = item switch
         {

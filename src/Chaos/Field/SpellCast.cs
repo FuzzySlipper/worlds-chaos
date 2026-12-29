@@ -1,5 +1,8 @@
 using System.Numerics;
 using Rusty.Engine;
+using Chaos.World;
+using Chaos.Player;
+using RustyWorlds.Actors;
 using static Chaos.Field.FieldKit;
 
 namespace Chaos.Field;
@@ -21,6 +24,12 @@ internal sealed class SpellCast(ReadOnlyMemory<AnimationJointInfo> rig)
         .Select(i => AnimationJoints.IndexOf(rig.Span, $"Spark {i}")).ToArray();
     private readonly JointOverride[] joints = new JointOverride[2 * OpenGlove.Count + Motes];
     private float channel;
+    private float moteTime;
+    private float leftLift = 1, rightLift = 1;
+    private bool following;
+    private int tint;
+    private float returning;
+    private HandGesture fromLeft, fromRight;
     internal CastHands Hands { get; private set; } = CastHands.Both;
     internal CastMotion Motion { get; private set; }
     internal bool Active { get; private set; }
@@ -63,8 +72,73 @@ internal sealed class SpellCast(ReadOnlyMemory<AnimationJointInfo> rig)
     internal void Reset()
     {
         Active = false;
-        channel = Time = 0;
+        channel = Time = returning = moteTime = 0;
+        following = false;
+        tint = 0;
         Light = default;
+    }
+
+    // A country cast samples the existing study's key poses. Only the idle
+    // return and hand visibility blends have their own presentation time.
+    internal void Follow(PlayerCasting casting, Doing doing, float seconds)
+    {
+        Hands = casting.Hands;
+        float leftGoal = Hands == CastHands.Right ? 0 : 1;
+        float rightGoal = Hands == CastHands.Left ? 0 : 1;
+        float lift = seconds / .16f;
+        leftLift = following ? leftLift + Math.Clamp(leftGoal - leftLift, -lift, lift) : leftGoal;
+        rightLift = following ? rightLift + Math.Clamp(rightGoal - rightLift, -lift, lift) : rightGoal;
+        following = true;
+        Attack? attack = doing.Ready ?? doing.Attack;
+        if (attack?.Cast is null || attack.Name != casting.Name)
+        {
+            if (Active)
+            {
+                fromLeft = MotionAt(-1);
+                fromRight = MotionAt(1);
+                returning = 1;
+            }
+            Active = false;
+            channel = 0;
+            returning = MathF.Max(0, returning - seconds / Exit);
+            return;
+        }
+        returning = 0;
+        Active = true;
+        tint = attack.Name switch { ChaosSpells.Bolt => 1, ChaosSpells.Beam => 2, ChaosSpells.Shield => 3, _ => 0 };
+        Motion = attack.Name switch
+        {
+            ChaosSpells.Bolt => CastMotion.Quick,
+            ChaosSpells.Fireball => CastMotion.Long,
+            _ => CastMotion.Channel
+        };
+        float progress = Math.Clamp(doing.Into / attack.WindUp, 0, 1);
+        if (Motion == CastMotion.Channel)
+        {
+            channel = doing.Is switch
+            {
+                DoingIs.Keeping => 1,
+                DoingIs.Recovery => MathF.Max(0, 1 - doing.Lasted / Math.Min(Exit, attack.Recovery)),
+                _ => progress
+            };
+            Time = moteTime = doing.Into % Period;
+            return;
+        }
+
+        float gathered = Motion == CastMotion.Quick ? .13f : .97f;
+        Time = doing.Ready is not null ? gathered
+            : doing.Is == DoingIs.Recovery ? Release + (Duration - Release) * Math.Clamp(doing.Lasted / attack.Recovery, 0, 1)
+            : doing.IsRelease ? gathered + (Release - gathered) * progress
+            : casting.Readying ? gathered * progress
+            : Release * progress;
+        moteTime = doing.Ready is not null ? Time + doing.ReadyFor : Time;
+    }
+
+    private HandGesture Presented(int side, float lift)
+    {
+        HandGesture pose = MotionAt(side);
+        if (returning > 0) pose = pose.To(side < 0 ? fromLeft : fromRight, Smooth(0, 1, returning));
+        return pose with { Wrist = pose.Wrist - Vector3.UnitY * (.44f * Smooth(1, 0, lift)) };
     }
 
     private HandGesture MotionAt(int side)
@@ -113,8 +187,10 @@ internal sealed class SpellCast(ReadOnlyMemory<AnimationJointInfo> rig)
 
     internal ReadOnlyMemory<JointOverride> Pose(Transform hold)
     {
-        int n = left.Place(joints, hold, MotionAt(-1), Hands != CastHands.Right);
-        n += right.Place(joints.AsSpan(n), hold, MotionAt(1), Hands != CastHands.Left);
+        float l = following ? leftLift : Hands == CastHands.Right ? 0 : 1;
+        float r = following ? rightLift : Hands == CastHands.Left ? 0 : 1;
+        int n = left.Place(joints, hold, Presented(-1, l), l > 0);
+        n += right.Place(joints.AsSpan(n), hold, Presented(1, r), r > 0);
         Illuminate(joints.AsSpan(n), hold);
         return joints.AsMemory(0, n + Motes);
     }
@@ -123,14 +199,16 @@ internal sealed class SpellCast(ReadOnlyMemory<AnimationJointInfo> rig)
     {
         int side = Hands == CastHands.Both ? 0 : Hands == CastHands.Left ? -1 : 1;
         bool loop = Motion == CastMotion.Channel;
-        float phase = MathF.Tau * Time / Period;
+        float phase = MathF.Tau * (following ? moteTime : Time) / Period;
         float dt = Time - Release;
         float charge = !Active ? 0 : loop ? Smooth(0,1,channel) :
             Smooth(0, Release, Time) * (1 - Smooth(.018f, .21f, dt));
         float send = loop ? 0 : Smooth(-.118f, .10f, dt);
-        Vector3 at = loop ? new(side * .017f, .027f + .014f * MathF.Sin(phase), -.64f) :
-            Vector3.Lerp(new(side * .067f, .029f, -.443f), new(0, 0, -.91f), send);
-        Light = new(hold.Translation + Vector3.Transform(at, hold.Rotation), -charge);
+        Vector3 at = following && loop ? new(side * .109f, -.066f + .013f * MathF.Sin(phase), -.59f)
+            : loop ? new(side * .017f, .027f + .014f * MathF.Sin(phase), -.64f)
+            : Vector3.Lerp(new(side * .067f, .029f, -.443f), new(0, 0, -.91f), send);
+        // Negative W selects spell light. Each palette occupies a two-unit band.
+        Light = new(hold.Translation + Vector3.Transform(at, hold.Rotation), charge > 0 ? -(tint * 2 + charge) : 0);
         for (int i = 0; i < Motes; i++)
         {
             if (charge <= 0)

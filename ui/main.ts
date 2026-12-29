@@ -64,7 +64,8 @@ const STYLE = `
     font: 12px/1.25 system-ui, sans-serif;
     text-shadow: 0 1px 2px #000;
   }
-  .chaos-hotbar[hidden] { display: none; }
+  .chaos-hotbar[hidden], .chaos-hotbar .slot[hidden] { display: none; }
+  .chaos-hotbar.spells { grid-template-columns: repeat(4, minmax(70px, 100px)); }
   .chaos-hotbar .slot {
     display: flex;
     flex-direction: column;
@@ -545,6 +546,7 @@ export const mountProductUi: RustyApplicationUiMount = (root, context) => {
       if (json !== lastHotbarJson) {
         lastHotbarJson = json;
         ensureHudCells(slots.length);
+        hudHotbar.classList.toggle('spells', slots.length === 4);
         for (let i = 0; i < slots.length; i++) {
           const slot = slots[i];
           const ui = hudCells[i];

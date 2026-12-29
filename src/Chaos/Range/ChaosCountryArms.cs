@@ -5,6 +5,7 @@ using Chaos.Voxels;
 using Chaos.World;
 using Rusty.Engine;
 using Rusty.Engine.Input;
+using RustyWorlds.Actors;
 
 namespace Chaos.Range;
 
@@ -36,6 +37,9 @@ internal sealed class ChaosCountryArms : IDisposable
     private readonly PickaxeSwing? pick;
     private readonly SledgehammerSwing? sledge;
     private readonly HandAction? handAction;
+    internal SpellCast? Casting { get; }
+    internal Vector3? ChannelPoint { get; private set; }
+    private AnimationInstance? castingHands;
     private readonly Fists? fists;
     private readonly ShotEffects? effects;
     private readonly AppearanceFact[] factBuffer = new AppearanceFact[24];
@@ -93,7 +97,9 @@ internal sealed class ChaosCountryArms : IDisposable
             fists = new(engine.Animation.ReadJoints(fistsModel));
 
             Appearance openHands = Load("casting", [finishes[0], finishes[2], finishes[3], .. finishes[5..11]], out RenderResource castModel);
-            handAction = new(engine.Animation.ReadJoints(castModel));
+            var gloveRig = engine.Animation.ReadJoints(castModel);
+            handAction = new(gloveRig);
+            Casting = new(gloveRig);
 
             bombProp = Load("bomb",
                 [FinishRow(0, 1.1f, false), FinishRow(1, 1.43f, false), FinishRow(2, .4f, false), FinishRow(3, .74f, false),
@@ -184,7 +190,7 @@ internal sealed class ChaosCountryArms : IDisposable
             // should follow the new weapon back up.
             StopActions();
         }
-        kit.FollowDraw(ItemFromName(armory.Selected), showing, handling.Lowered);
+        kit.FollowDraw(ItemFromName(armory.Grip), showing, handling.Lowered);
         if (!support!.Bayonet.Active) support.Bayonet.SetMounted(armory.CarbineBayonet);
         if (!flintRifle!.Rifle!.Bayonet.Active) flintRifle.Rifle.Bayonet.SetMounted(armory.FlintRifleBayonet);
 
@@ -249,6 +255,7 @@ internal sealed class ChaosCountryArms : IDisposable
         pick!.Reset();
         sledge!.Reset();
         handAction!.Reset();
+        Casting!.Reset();
         restorePistol = restorePick = restoreSword = restoreSledge = true;
     }
 
@@ -361,7 +368,7 @@ internal sealed class ChaosCountryArms : IDisposable
         ActiveBayonet?.Begin();
     }
 
-    internal void Step(float seconds, ChaosArmory armory, bool hidden)
+    internal void Step(float seconds, ChaosArmory armory, bool hidden, PlayerCasting? casting = null, Doing? doing = null)
     {
         if (!HasVisuals || disposed) return;
         Response.Step(seconds);
@@ -383,6 +390,8 @@ internal sealed class ChaosCountryArms : IDisposable
         fists!.Step(seconds);
         revolverReload!.Step(seconds);
         SyncFromArmory(armory);
+        if (kit.Showing == FieldItem.Spell && casting is not null && doing is not null)
+            Casting!.Follow(casting, doing, seconds);
         if (hidden)
         {
             // A muzzle flash that happened off camera cannot be delivered
@@ -406,6 +415,7 @@ internal sealed class ChaosCountryArms : IDisposable
         bool hideViewmodel = false,
         ThrownBombs? bombs = null)
     {
+        ChannelPoint = null;
         if (!HasVisuals || disposed) return [];
         SyncFromArmory(armory);
 
@@ -413,7 +423,7 @@ internal sealed class ChaosCountryArms : IDisposable
         if (!flying && !hideViewmodel)
         {
             bool aiming = keys.Held(PointerButton.Secondary) || keys.Held(KeyboardControl.KeyQ);
-            bool raisePose = (aiming || guardHeight > 0.05f) && kit.Showing != FieldItem.Bomb;
+            bool raisePose = (aiming || guardHeight > 0.05f) && kit.Showing is not (FieldItem.Bomb or FieldItem.Spell);
             bool mounted = kit.Showing == FieldItem.FlintRifle ? armory.FlintRifleBayonet : armory.CarbineBayonet;
             Transform carry = kit.Pose(Busy ? 0 : delta, seconds, player.Moving, raisePose && !Busy, mounted, advanceDraw: false);
             Transform hold = carbineShot!.Active ? carbineShot.Hold(carry, kit.ThumbRoll) : carry;
@@ -529,6 +539,17 @@ internal sealed class ChaosCountryArms : IDisposable
             engine.Animation.SetPose(new(sledgeArms, default, sledge!.Pose(hold, guardHeight)));
             restoreSledge = sledge.Active || guardHeight > 0;
         }
+        else if (kit.Showing == FieldItem.Spell)
+        {
+            castingHands ??= engine.Animation.CreateInstance(new(equipment[(int)FieldItem.Spell], weaponObjectId));
+            engine.Animation.SetPose(new(castingHands, default, Casting!.Pose(hold)));
+            engine.Animation.SetInstanceParameter(new(castingHands, Casting.Light));
+            if (Casting is { Active: true, Motion: CastMotion.Channel })
+            {
+                Vector4 light = Casting.Light;
+                ChannelPoint = eyes + ShotEffects.ToWorld(new(light.X, light.Y, light.Z), player.Forward, player.ViewFov);
+            }
+        }
         else if (kit.Showing == FieldItem.Bomb)
         {
             const int b = (int)FieldItem.Bomb;
@@ -574,6 +595,7 @@ internal sealed class ChaosCountryArms : IDisposable
         "pickaxe" => FieldItem.Pickaxe,
         "sledgehammer" => FieldItem.Sledgehammer,
         "bomb" => FieldItem.Bomb,
+        ChaosArmory.SpellGrip => FieldItem.Spell,
         "flint-pistol" => FieldItem.FlintPistol,
         "flint-rifle" => FieldItem.FlintRifle,
         "fists" => FieldItem.Fists,
@@ -609,6 +631,7 @@ internal sealed class ChaosCountryArms : IDisposable
         swordArm?.Dispose(); swordArm = null;
         pickArms?.Dispose(); pickArms = null;
         sledgeArms?.Dispose(); sledgeArms = null;
+        castingHands?.Dispose(); castingHands = null;
         freeHand?.Dispose(); freeHand = null;
         flintGrip?.Dispose(); flintGrip = null;
         flintStock?.Dispose(); flintStock = null;

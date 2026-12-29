@@ -70,19 +70,38 @@ fn shade(s: Surface) -> vec4<f32> {
     // Catch the muzzle light on the painted facets. The carbine's first
     // texture coordinate runs along the barrel in centimetres.
     let flash = s.instance_parameter;
-    // The casting rig uses a negative strength for its amber point light.
+    // The casting rig packs the palette and strength into negative W.
+    // The amber study and fireball use band zero.
     // Its steel slot contains only the floating spark and satellite flecks.
     if flash.w < 0. {
+        let band = floor(-flash.w * .5);
+        let charge = -flash.w - 2. * band;
+        var edge = vec3<f32>(1., .19, .022);
+        var core = vec3<f32>(1., .91, .58);
+        var glow = vec3<f32>(4.1, 1.74, .53);
+        if band == 1. {
+            edge = vec3<f32>(.035, .48, 1.);
+            core = vec3<f32>(.7, .96, 1.);
+            glow = vec3<f32>(.45, 2.6, 4.3);
+        } else if band == 2. {
+            edge = vec3<f32>(.41, .085, 1.);
+            core = vec3<f32>(.96, .73, 1.);
+            glow = vec3<f32>(2.4, .86, 4.5);
+        } else if band == 3. {
+            edge = vec3<f32>(1., .47, .04);
+            core = vec3<f32>(1., .98, .73);
+            glow = vec3<f32>(4.1, 2.7, .6);
+        }
         if row == 0 {
             let facet = s.uv.y;
-            rgb = mix(vec3<f32>(1.,.19,.022),vec3<f32>(1.,.91,.58),smoothstep(.34,1.04,facet));
-            rgb *= (1. + facet * .47) * min(1., -flash.w * 3.);
+            rgb = mix(edge,core,smoothstep(.34,1.04,facet));
+            rgb *= (1. + facet * .47) * min(1., charge * 3.);
         } else {
             let direction = flash.xyz - s.world_position;
             let light = max(0., 1. - length(direction) / .33);
             let facing = max(0., dot(n,direction / max(.001,length(direction))));
             let wash = light * light * (.14 + 1.18 * facing);
-            rgb += (dye + vec3<f32>(.095)) * vec3<f32>(4.1,1.74,.53) * wash * -flash.w;
+            rgb += (dye + vec3<f32>(.095)) * glow * wash * charge;
         }
     }
     if flash.w > 0. {

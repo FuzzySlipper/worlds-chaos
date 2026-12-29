@@ -3,6 +3,7 @@ using Chaos.Towns;
 using Rusty.Engine;
 using RustyWorlds.Actors;
 using RustyWorlds.Walking;
+using RustyWorlds.Playing;
 using static Chaos.World.ChaosSpells;
 
 namespace Chaos.World;
@@ -38,7 +39,7 @@ internal sealed class SpellView(IEngineContext engine, BoxWorld boxes, ChaosWorl
 
     internal void ShiftOrigin(Vector3 delta) => bodies?.ShiftOrigin(delta);
 
-    internal void Draw(ref ulong fact)
+    internal void Draw(ref ulong fact, Vector3? channelPoint, Gaze gaze)
     {
         id = 85001;
         time = (float)world.Clock.Played;
@@ -76,12 +77,16 @@ internal sealed class SpellView(IEngineContext engine, BoxWorld boxes, ChaosWorl
             if (shot.Attack.Cast is null || !world.Together(shot.Place, world.PlayerSpot.Place) || world.Spells.Stopped(shot.Attack)) continue;
             Open();
             Vector3 centre = world.Roster.InScene(shot.Place, shot.At);
+            bool yours = shot.By == world.Player;
+            // The glove motes carry the first handspan. Keep the projectile's
+            // geometry and trail out of the camera as the shot leaves the eye.
+            if (yours && shot.Gone < .72f) continue;
             Orb(centre, shot.Way, shot.Attack.Name, 1);
             var colour = shot.Attack.Name == Fireball ? flame : frost;
             for (int i = 0; i < 15; i++)
             {
                 float behind = (i + 1) * .095f;
-                if (shot.Gone < behind) break;
+                if (shot.Gone < behind + (yours ? .72f : 0)) break;
                 float radius = .07f * (1 - i / 16f);
                 Vector3 point = centre - shot.Way * behind + Vector3.UnitY * (.033f * MathF.Sin(8 * behind + time * 18));
                 Dot(point, radius, colour!);
@@ -96,12 +101,42 @@ internal sealed class SpellView(IEngineContext engine, BoxWorld boxes, ChaosWorl
             if (cast.With.Name == Shield)
             {
                 Vector3 forward = Facing.Forward(world.Roster.StandingOf(cast.By).Yaw);
-                Ward(start + forward * .53f, forward, 1);
+                if (cast.By == world.Player) Ward(gaze.Eyes + gaze.Forward, gaze.Forward, .55f, .44f);
+                else Ward(start + forward * .53f, forward, 1);
             }
             else if (cast.With.Name == Beam)
             {
-                if (cast.Far > .5f) Seal(start + cast.Way * .45f, cast.Way, Beam, 1);
-                Ray(start, cast.Way, cast.Far);
+                Vector3 end = start + cast.Way * cast.Far;
+                if (cast.Who is ActorId met && world.Spells.Blocked(met, cast.By))
+                {
+                    // The hit is against a person, but the visible beam should stop
+                    // at the ward in front of them, before it crosses their face.
+                    var defender = world.Roster.StandingOf(met);
+                    Vector3 n = met == world.Player ? gaze.Forward : Facing.Forward(defender.Yaw);
+                    Vector3 plane = met == world.Player ? gaze.Eyes + n :
+                        defender.Feet + Vector3.UnitY * defender.Body.Height * .76f + n * .53f;
+                    float toward = Vector3.Dot(cast.Way, n);
+                    if (toward < -.01f)
+                    {
+                        float far = Math.Clamp(Vector3.Dot(plane - start, n) / toward, 0, cast.Far);
+                        Vector3 contact = start + cast.Way * far - plane;
+                        // A low shot can meet the body below the visible ring.
+                        // Show that interception on its nearest rim.
+                        float rim = met == world.Player ? .49f : .91f;
+                        end = plane + contact * (rim / Math.Max(rim, contact.Length()));
+                        Dot(end, .044f, gold!);
+                    }
+                }
+                if (cast.By == world.Player)
+                {
+                    // Preserve the actual contact and turn limit, but join the ray
+                    // to the palms instead of drawing through the eye.
+                    if (cast.Far <= .62f) continue;
+                    start = channelPoint ?? start + cast.Way * .5f - Vector3.UnitY * .1f;
+                }
+                else if (cast.Far > .5f) Seal(start + cast.Way * .45f, cast.Way, Beam, 1);
+                Vector3 line = end - start;
+                if (line.LengthSquared() > .0001f) Ray(start, Vector3.Normalize(line), line.Length());
             }
             (lamp, tint, brightness) = (start + .38f * cast.Way, Tint(cast.With.Name), 1.35f);
         }
@@ -228,20 +263,21 @@ internal sealed class SpellView(IEngineContext engine, BoxWorld boxes, ChaosWorl
         }
     }
 
-    private void Ward(Vector3 at, Vector3 normal, float size)
+    private void Ward(Vector3 at, Vector3 normal, float size, float stroke = 1)
     {
         Vector3 side = Right(normal);
-        Vector3 Point(float angle, float r) => at + size * (r * (side * MathF.Cos(angle) + Vector3.UnitY * MathF.Sin(angle))
+        Vector3 up = Vector3.Cross(side, normal);
+        Vector3 Point(float angle, float r) => at + size * (r * (side * MathF.Cos(angle) + up * MathF.Sin(angle))
             + normal * (.22f * (1 - r)));
         for (int i = 0; i < 48; i++)
         {
             float a = i * MathF.Tau / 48, b = (i + 1) * MathF.Tau / 48;
-            Stroke(Point(a, .92f), Point(b, .92f), .033f, gold!);
-            if (i % 4 != 3) Stroke(Point(a + time * .4f, .79f), Point(b + time * .4f, .79f), .019f, amber!);
+            Stroke(Point(a, .92f), Point(b, .92f), .033f * stroke, gold!);
+            if (i % 4 != 3) Stroke(Point(a + time * .4f, .79f), Point(b + time * .4f, .79f), .019f * stroke, amber!);
             if (i % 6 != 0) continue;
-            Stroke(Point(a, .92f), Point(a, .68f), .035f, gold!);
-            Stroke(Point(a, .68f), Point(a + MathF.PI / 4, .68f), .020f, amber!);
-            Dot(Point(a, .92f), .064f, white!);
+            Stroke(Point(a, .92f), Point(a, .68f), .035f * stroke, gold!);
+            Stroke(Point(a, .68f), Point(a + MathF.PI / 4, .68f), .020f * stroke, amber!);
+            Dot(Point(a, .92f), .064f * stroke, white!);
         }
     }
 

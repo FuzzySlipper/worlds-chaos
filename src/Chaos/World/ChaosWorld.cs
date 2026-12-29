@@ -191,6 +191,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Armory = new ChaosArmory(saved?.Armory, new PlayerArmoryPack(this));
         Range = new ChaosRange(Land, boxes, Ledger, Roster);
         Spells = new(this);
+        Casting = new(this);
+        Armory.OnStowMagic = Casting.Cancel;
         Mage = new(this, saved?.PracticeCuts);
         SpellView = new(engine, boxes, this);
         (ChaosStructureBox[] barnBoxes, Vector3 barnCenter) = ChaosStructures.BuildRangeSupplyBarn(Land, Range.FiringWorld);
@@ -534,6 +536,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal ChaosRange Range { get; }
     internal RangeMage Mage { get; }
     internal ChaosSpells Spells { get; }
+    internal PlayerCasting Casting { get; }
     internal SpellView SpellView { get; }
     internal LooseCargo Cargo { get; }
     internal MeleeContacts Melee { get; }
@@ -855,6 +858,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             ClosePackAndHotbar();
             return;
         }
+        Casting.Cancel();
         LastPackRefusal = Search.ShowPack();
         if (LastPackRefusal is not null) LastNotice = LastPackRefusal.Why;
     }
@@ -1597,7 +1601,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     }
 
     /// <summary>Publishes all dynamic visuals (residents, convoy, gate, doors, signposts) to the Engine.</summary>
-    internal void Publish(AppearanceFact? extra = null, ReadOnlySpan<AppearanceFact> more = default, Vector3? viewerScenePos = null)
+    internal void Publish(AppearanceFact? extra = null, ReadOnlySpan<AppearanceFact> more = default, Vector3? viewerScenePos = null, Vector3? channelPoint = null)
     {
         ulong id = 1;
         People.Draw(boxes, ref id);
@@ -1605,7 +1609,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             Porte.Draw(viewerScenePos ?? (PlayerSceneFeet + Vector3.UnitY * 1.6f), ref id);
         Convoy.Draw(boxes, ref id);
         ChaosLivingDebug.Draw(this, boxes, ref id);
-        SpellView.Draw(ref id);
+        SpellView.Draw(ref id, channelPoint, lastPlayerGaze);
         if (IsOnValley)
         {
             Range.Draw(boxes, ref id, this);
@@ -2087,7 +2091,9 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         if (Spells.Book.Spells.TryGetValue(deed, out Spell? spell))
         {
             if (FocusOf(who) < spell.Cost) refusal = "not enough focus";
-            return spell.Attack(deed, who == Player);
+            Attack cast = spell.Attack(deed, who == Player);
+            return who == Player && cast.As == Reaching.Spell && deed != ChaosSpells.Shield
+                ? cast with { Starts = 1 - eyeBelowTop / Roster.StandingOf(who).Body.Height } : cast;
         }
         if (who == Player && Weapons.TryGet(deed, out WeaponSpec spec))
         {

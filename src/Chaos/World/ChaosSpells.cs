@@ -61,7 +61,7 @@ internal sealed class ChaosSpells(ChaosWorld world)
     // The first payment is at release, including beat zero of a channel.
     internal bool Pay(ActorId who, Attack attack) => world.Living.SpendFocus(who, this[attack.Name].Cost);
 
-    private bool Blocked(ActorId defender, ActorId caster)
+    internal bool Blocked(ActorId defender, ActorId caster)
     {
         if (caster == defender || world.TryDoingOf(defender) is not { Is: DoingIs.Keeping, Attack.Name: Shield }
             || world.Roster.PresenceOf(caster) == Presence.Away) return false;

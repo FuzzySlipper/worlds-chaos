@@ -93,7 +93,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         jobs = context.Jobs;
         countryIncludeTrees = true;
         timings = new Timings(TimingWhere);
-        input = new FpsInput(engine, PlayerBody.Reads(tuning, []));
+        input = new FpsInput(engine, PlayerBody.Reads(tuning, []), PlayerCasting.Actions);
         stream = engine.Ui.OpenStream(new UiStreamRequest("chaos", "chaos.page.v1"));
         page = new UiProjectionPublisher(engine.Ui, stream);
         IChaosSaveStore store = (IChaosSaveStore?)EngineSaveStore.Open(engine) ?? new InMemorySaveStore();
@@ -128,7 +128,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         defaultPace = pace;
         defaultBramSchedule = bramSchedule;
         defaultGrainTuning = grainTuning;
-        input = new FpsInput(engine, PlayerBody.Reads(tuning, []));
+        input = new FpsInput(engine, PlayerBody.Reads(tuning, []), PlayerCasting.Actions);
         stream = engine.Ui.OpenStream(new UiStreamRequest("chaos", "chaos.page.v1"));
         page = new UiProjectionPublisher(engine.Ui, stream);
         saves = new ChaosSaves(saveStore ?? new InMemorySaveStore(), saveTuning ?? new ChaosSaveTuning(), TakeSnapshot, ConfigureBadMoments);
@@ -153,7 +153,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         countryIncludeTrees = includeTrees;
         timings = new Timings(TimingWhere);
         defaultLoadsIn = loadsIn;
-        input = new FpsInput(engine, PlayerBody.Reads(tuning, []));
+        input = new FpsInput(engine, PlayerBody.Reads(tuning, []), PlayerCasting.Actions);
         stream = engine.Ui.OpenStream(new UiStreamRequest("chaos", "chaos.page.v1"));
         page = new UiProjectionPublisher(engine.Ui, stream);
         saves = new ChaosSaves(saveStore ?? new InMemorySaveStore(), saveTuning ?? new ChaosSaveTuning(), TakeSnapshot, ConfigureBadMoments);
@@ -209,7 +209,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     internal RifleMelee? Melee => party?.Melee;
     internal PistolWhip? Whip => party?.Whip;
     internal Fists? Fists => party?.Fists;
-    internal SpellCast? Spell => party?.Spell;
+    internal SpellCast? Spell => party?.Spell ?? countryArms?.Casting;
     internal HandAction? HandAction => party?.Action;
     internal PracticeBall? PracticeBall => party?.Ball;
     internal float Guard => party?.Guard ?? 0;
@@ -226,7 +226,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         PublishUi();
     }
 
-    public void Pause() { running = false; player.ReleaseInput(); }
+    public void Pause() { running = false; world?.Casting.Cancel(); player.ReleaseInput(); }
     public void Resume() { running = true; player.ReleaseInput(); }
 
     public void Restart()
@@ -494,6 +494,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     {
         if (country is null || world is null) return;
         CloseReliefMap();
+        world.Casting.Cancel();
         world.ClosePackAndHotbar();
         packWasOpen = false;
         mapmaker?.Dispose();
@@ -2562,7 +2563,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         bool packOpen = party is null && world.IsPackOrHotbarOpen;
         if (!held && !flying && !packOpen)
         {
-            if (frame.JumpPressed)
+            if (frame.JumpPressed && !world.Casting.Busy)
             {
                 if (world.Cannons.MannedCannon is not null)
                 {
@@ -2577,6 +2578,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             player.Crouch(frame.CrouchHeld);
             if (frame.UsePressed && party is null && BlockWalk == null)
             {
+                world.Casting.Cancel();
                 world.UsePointed();
                 if (world.IsPackOrHotbarOpen)
                 {
@@ -2592,10 +2594,14 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             if (party is null && BlockWalk == null && !world.IsPackOrHotbarOpen)
             {
                 if (world.Cannons.MannedCannon is { } manned) HandleMannedCannonInput(keys, manned);
-                else HandleCountryWeaponInput(keys);
+                else if (!world.Casting.Input(input.Controls, player.Forward)) HandleCountryWeaponInput(keys);
+                else if (!input.Controls.Happened.IsEmpty) hudDirty = true;
             }
         }
 
+        if (held || flying || packOpen || party is not null || BlockWalk is not null ||
+            world.Cannons.MannedCannon is not null || world.Crossings.HoldsWorld)
+            world.Casting.Cancel();
         using (TimedSteps.Time())
         {
             for (uint i = 0; i < facts.AdmittedStepCount; i++) Step(frame, (float)facts.FixedDeltaSeconds);
@@ -2635,7 +2641,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                     armFacts = world.Cannons.WithFacts(armFacts, flying ? flyEyes : player.Feet, country.OriginX, country.OriginZ);
                     armFacts = world.Kegs.WithFacts(armFacts, flying ? flyEyes : player.Feet, country.OriginX, country.OriginZ);
                 }
-                world.Publish(world.IsOnValley ? country!.Cottage.ClosedDoorFact(country.OriginX, country.OriginZ) : null, armFacts, flying ? flyEyes : player.Eyes);
+                world.Publish(world.IsOnValley ? country!.Cottage.ClosedDoorFact(country.OriginX, country.OriginZ) : null, armFacts, flying ? flyEyes : player.Eyes, countryArms?.ChannelPoint);
                 if (world.IsOnValley) mapmaker?.Animate(sampleTime);
             }
             if (flying)
@@ -2758,7 +2764,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             Vector3 externalVelocity = push.LengthSquared() > 1e-8f && seconds > 1e-4f
                 ? push / seconds
                 : Vector3.Zero;
-            player.Step(frame, seconds, activeObstacles, externalVelocity: externalVelocity);
+            player.Step(world.Casting.Movement(frame), seconds, activeObstacles, externalVelocity: externalVelocity);
             if (push.LengthSquared() > 1e-8f)
                 displacement = player.Feet - beforeFeet;
             if (player.Grounded && !player.Swims) landing = fall;
@@ -2768,7 +2774,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (!world.StepCubeGround(seconds, player.Feet, player.Looks.YawRadians, flying: false)) return;
         if (landing > 0 || displacement != Vector3.Zero)
             countryArms?.Response.Impulse(landing, displacement, player.Forward);
-        countryArms?.Step(seconds, world.Armory, hideViewmodel);
+        world.Casting.TryPending(player.Forward);
+        countryArms?.Step(seconds, world.Armory, hideViewmodel, world.Casting, world.TryDoingOf(world.Player));
         // The new grip can be ready a few ticks before the last strike
         // releases the player. Let Worlds decide when recovery is over.
         if (world.Armory.Handling.DrawnPress is { } press && world.TryDoingOf(world.Player)?.Is != DoingIs.Recovery)
@@ -2793,6 +2800,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             return false;
         if (world.IsReliefMapOpen) return true;
 
+        world.Casting.Cancel();
         world.ClosePackAndHotbar();
         packWasOpen = false;
         player.ReleaseInput();
@@ -3197,7 +3205,13 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         string prompt = world.IsPackOrHotbarOpen ? "" : (reloadStatus.Length > 0 ? reloadStatus : world.Prompt);
         if (!world.IsPackOrHotbarOpen && prompt.Length == 0) prompt = world.Armory.ResumeHint;
 
-        HotbarHudSlot[] barSlots = world.OnHotbarHud();
+        bool magic = world.Casting.Selected && !world.IsPackOrHotbarOpen && world.Cannons.MannedCannon is null;
+        if (magic)
+        {
+            activeNotice = world.Casting.Hint(input.Controls);
+            prompt = world.Prompt;
+        }
+        HotbarHudSlot[] barSlots = magic ? world.Casting.Hud(input.Controls) : world.OnHotbarHud();
         string hotbarSig = string.Join('|', barSlots.Select(s => $"{s.KeyLabel}:{s.Text}:{s.Badge}:{s.Picture}:{s.WhyNot}:{(s.Chosen ? 1 : 0)}"));
         (string, string, string, string, string, string, string) nextHud = (header, placeLine, convoyLine, activeNotice, prompt, saves.Sign, hotbarSig);
         if (!world.IsPackOrHotbarOpen && nextHud == lastHud) return;
@@ -3235,7 +3249,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             ("notice", values.String(activeNotice)),
             ("prompt", values.String(prompt)),
             ("saving", values.String(saves.Sign)),
-            ("controls", values.String("1-0 hotbar · M relief map · I / Tab pack · LMB shoot/strike · RMB aim · MMB second blow · R reload · O bayonet · E use · WASD move · F5/F9 save/load · ~ menu")),
+            ("controls", values.String(magic ? PlayerCasting.Controls(input.Controls)
+                : $"1-0 hotbar · {PlayerCasting.ToggleKey(input.Controls)} magic · M relief map · I / Tab pack · LMB shoot/strike · RMB aim · MMB second blow · R reload · O bayonet · E use · WASD move · F5/F9 save/load · ~ menu")),
             ("open", values.Boolean(world.IsPackOrHotbarOpen)),
             ("pack", packPage!.Write(values, openSearch, packSaid, packKeys)),
             ("filling", hotbarPage!.Write(values, world.Arranging, openSearch is not null, (_, place) => ChaosInventory.KeyLabelOf(place), barSaid, barKeys)),
