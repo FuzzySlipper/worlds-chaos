@@ -147,14 +147,17 @@ internal sealed class PlayerBody : IDisposable
         CharacterMovementRequest water = default, Vector3 externalVelocity = default)
     {
         Swims = water.Mode == CharacterMovementMode.Swimming;
-        Vector3 clampedExternal = ClampExternalVelocity(externalVelocity, seconds);
+        bool hasPush = externalVelocity.LengthSquared() > 1e-8f;
+        Vector3 clampedExternal = hasPush ? ClampExternalVelocity(externalVelocity, seconds) : Vector3.Zero;
         CharacterStepReceipt moved = engine.Spatial.ProposeCharacterStep(new CharacterStepRequest(session, Position, motion, default,
             obstacles, ReadOnlyMemory<CharacterMeshInstance>.Empty, walking,
             new CharacterControllerCommand(water, frame.Movement, look.YawRadians, jumpPending, frame.JumpHeld, crouches,
                 clampedExternal, Vector3.Zero, seconds, ++commandSequence)));
         jumpPending = bends = false;
         Position = moved.Transform.Translation;
-        motion = moved.Motion;
+        // Worlds.Doing.Goes() already integrates knockback across ticks; clear residual external velocity
+        // after each swept push step so the player does not keep coasting out of melee reach.
+        motion = hasPush ? moved.Motion with { ExternalVelocity = Vector3.Zero } : moved.Motion;
     }
 
     private Vector3 ClampExternalVelocity(Vector3 velocity, float seconds)
