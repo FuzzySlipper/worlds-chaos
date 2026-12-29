@@ -206,7 +206,7 @@ internal sealed class ChaosWeather
             if (left < TrackVisibleThreshold) continue;
             double? rainMm = rainByTrace.TryGetValue(trace.Number, out double? recorded)
                 ? recorded
-                : Skies.Fell(trace.Where.Feet.X, trace.Where.Feet.Z, trace.At, at);
+                : Skies.Fell(trace.Where.Feet.X, trace.Where.Feet.Z, trace.At, at, enough: TrackWashoutMm);
             visible.Add(new TrackReading(trace, left, rainMm));
         }
         return visible;
@@ -236,7 +236,7 @@ internal sealed class ChaosWeather
     {
         double age = Math.Max(0, at - trace.At);
         if (age >= TrackDryLifetimeSeconds) return 0f;
-        double? fell = Skies.Fell(trace.Where.Feet.X, trace.Where.Feet.Z, trace.At, at);
+        double? fell = Skies.Fell(trace.Where.Feet.X, trace.Where.Feet.Z, trace.At, at, enough: TrackWashoutMm);
         if (inspectedRainMm is not null) inspectedRainMm[trace.Number] = fell;
         double afterRain = Math.Max(0, 1.0 - (fell ?? TrackWashoutMm) / TrackWashoutMm);
         double afterAge = Math.Max(0, 1.0 - age / TrackDryLifetimeSeconds);
