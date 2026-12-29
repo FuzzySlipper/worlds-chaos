@@ -240,6 +240,7 @@ export function CottageEditor({active, api, locked, atlas, onMembership, onSaved
           </optgroup>
           <optgroup label="Necromancer works">
             <option value="pump">Drainage station</option>
+            <option value="pumphall">Main engine hall</option>
             <option value="lift">Bonded freight lift</option>
             <option value="exchange">Telegraph exchange</option>
           </optgroup>

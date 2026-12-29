@@ -428,7 +428,7 @@ static int StyleView(string dir, string[] rest, JsonSerializerOptions json)
     ChaosBuilding b;
     ChaosBuildingPalette paint;
     object? fittings = null, room = null;
-    IEnumerable<object> crew = [];
+    IEnumerable<object> movingPieces = [];
     if (parts.Length == 2 && parts[0] is "home" or "household")
     {
         var rules = CottageRules.Load(dir);
@@ -444,7 +444,7 @@ static int StyleView(string dir, string[] rest, JsonSerializerOptions json)
         b = proof.Model;
         paint = proof.Paint;
         if (parts[0] == "household") fittings = Fittings(plan, proof);
-        else if (lod == "near") crew = WorkingPose(plan, proof);
+        else if (lod == "near") movingPieces = WorkingPose(plan, proof);
     }
     else if (parts[0] == "model" && parts.Length is 2 or 3 || parts[0] == "room" && parts.Length is 3 or 4)
     {
@@ -468,7 +468,7 @@ static int StyleView(string dir, string[] rest, JsonSerializerOptions json)
     var target = room is null && fittings is null ? AtLod(b, lod) : b;
     Console.WriteLine(JsonSerializer.Serialize(new
     {
-        b.Meta.Front, b.WidthMetres, b.HeightMetres, b.DepthMetres, boxes = EncodeBoxes(target, paint).Concat(crew), room, fittings
+        b.Meta.Front, b.WidthMetres, b.HeightMetres, b.DepthMetres, boxes = EncodeBoxes(target, paint).Concat(movingPieces), room, fittings
     }, json));
     return 0;
 

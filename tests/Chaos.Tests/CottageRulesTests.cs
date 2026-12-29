@@ -56,8 +56,9 @@ public sealed class CottageRulesTests
             var model = proof.Model;
             footprints.Add((model.SizeX, model.SizeZ));
             Assert.Equal(.0625f, model.CubeSize);
-            Assert.Equal(4, model.Meta.Spots.Count);
-            Assert.All(model.Meta.Spots, s => Assert.Equal(plan.Household.Trade, s.ForWhom));
+            var household = model.Meta.Spots.Where(s => s.ForWhom == plan.Household.Trade);
+            Assert.Equal(plan.DeadLabour ? 3 : 4, household.Count());
+            Assert.Equal(plan.DeadLabour ? 3 + plan.MachineBays * 2 : 4, model.Meta.Spots.Count);
             if (plan.RoomLayout == null)
             {
                 Assert.Equal(2 + plan.DeskX, model.Meta.Spots.Single(s => s.Id == "desk").X - proof.ZeroX);

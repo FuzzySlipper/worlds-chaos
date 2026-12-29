@@ -2,16 +2,16 @@ using static Chaos.Voxels.ChaosCottageSlot;
 
 namespace Chaos.Voxels;
 
-// Street side of the necromancers' public works. A living registrar has
-// the middle door. To either side the dead face out on open machine beds.
-// The moving ironwork and the crews share these dimensions in ShiftMotion.
+// Street side of the Green Register. The two projecting iron bays are
+// part of the hall. Only the machinery belongs to the building. The
+// operator positions are on the dry side of the drive shafts.
 internal sealed partial class ChaosCottage
 {
     private static uint[] BuildMunicipalWorks(CubeCanvas c)
     {
         var plan = c.Plan;
         int right = 54 + plan.East, back = plan.BackWall;
-        bool lift = plan.Form.Urban == "lift", pump = plan.Form.Urban == "pump";
+        bool lift = plan.Form.Urban == "lift", pump = plan.RoomLayout == "pump";
         int eave = lift ? 93 : pump ? 63 : 54;
         const int left = -56, front = -42;
         c.HollowBox(left, -36, front, right + 1, 11, back + 1, 5, Bluestone);
@@ -59,53 +59,61 @@ internal sealed partial class ChaosCottage
             if (lift) SteelLight(rear, x, 52, 77, 10);
         }
 
-        foreach (int x in (int[])[ShiftMotion.Left, ShiftMotion.Right(plan)])
+        for (int bay = 0; bay < plan.MachineBays; bay++)
         {
-            // Dark backboard and a thin copper feed running down to each yoke.
-            c.Box(x - 18, 4, -44, x + 19, 43, -41, Pitch);
-            for (int j = -12; j <= 12; j += 6) c.Box(x + j, 5, -45, x + j + 1, 42, -42, Tile);
-            c.Box(x - 15, 34, -45, x + 16, 40, -43, Charge);
-            for (int j = -15; j <= 15; j += 5) c.Box(x + j, 34, -46, x + j + 1, 40, -42, CastIron);
-            c.Box(x - 18, -28, -67, x + 19, 4, -41, Bluestone);
-            // The glazed feeds belong to the machine, with a cold line
-            // at the stopcock and a worn brass ferrule on each end.
-            foreach (int side in (int[])[-1, 1])
+            int x = ShiftMotion.BayX(plan, bay);
+            int high = lift ? 93 : pump ? 59 : 49;
+            if (bay > 1)
             {
-                int valve = x + side * 14;
-                c.Box(valve - 1, 10, -47, valve + 2, 39, -44, Patina);
-                c.Box(valve, 12, -48, valve + 1, 34, -46, Charge);
-                c.Box(valve, 27, -49, valve + 1, 33, -47, Phosphor);
-                foreach (int y in (int[])[10, 17, 33]) c.Box(valve - 2, y, -49, valve + 3, y + 2, -43, Copper);
+                // A clinker pier at the seam keeps one continuous roofline
+                // and a solid bearing between adjacent window frames.
+                c.Box(x - 21, -24, -67, x - 18, high, -62, Clinker);
+                c.Box(x - 21, -24, -62, x - 18, 8, -41, Bluestone);
+                c.Box(x - 21, 6, -68, x - 18, high, -65, Tile);
+                c.Box(x - 21, high, -69, x - 18, high + 2, -40, Patina);
+                c.Box(x - 21, 7, -69, x - 18, 9, -64, Copper);
             }
-            c.Box(x - 19, 2, -68, x + 20, 5, -42, Tile);
-            c.Box(x - 19, 5, -68, x + 20, 6, -42, Copper);
-            c.Box(x - 18, 6, -67, x + 19, 7, -42, CastIron);
+            // Plinth and a recessed strip of vents below the continuous sill.
+            c.Box(x - 18, -28, -67, x + 19, 4, -41, Bluestone);
+            c.Box(x - 19, 2, -68, x + 20, 7, -42, Tile);
+            c.Box(x - 19, 6, -69, x + 20, 7, -42, Patina);
+            c.Box(x - 18, 7, -67, x + 19, 8, -41, CastIron);
             c.Box(x - 13, -2, -68, x + 14, 2, -66, Pitch);
             for (int j = -12; j <= 12; j += 3) c.Box(x + j, -2, -69, x + j + 1, 2, -67, CastIron);
-            foreach (int dx in (int[])[-17, 17])
+
+            foreach (int dx in (int[])[-18, 17])
             {
                 int post = x + dx;
-                c.Box(post - 1, 7, -66, post + 2, lift ? 99 : 44, -63, CastIron);
-                c.Box(post, 9, -67, post + 1, lift ? 98 : 43, -65, Copper);
-                foreach (int y in (int[])[7, 36, 40]) c.Box(post - 2, y, -67, post + 3, y + 2, -62, Porcelain);
-                c.Box(post - 1, 39, -65, post + 2, 42, -41, CastIron);
-                if (!lift) c.Box(post - 1, 42, -65, post + 2, eave, -62, Tile);
+                c.Box(post, 8, -68, post + 2, high, -65, Patina);
+                // Within a bank the belt runs from one drum to the next.
+                // Only the two outer returns and the doorway need side glass.
+                if ((dx > 0 && bay > 0 && bay < plan.MachineBays - 1) || (dx < 0 && bay >= 2)) continue;
+                c.Box(post, 7, -65, post + 2, high, -41, CastIron);
+                c.Box(post, 10, -65, post + 2, high - 2, -43, 0);
+                c.Box(post, 10, -65, post + 1, high - 2, -43, ClearGlass);
+                c.Box(post, 8, -56, post + 2, high, -55, CastIron);
+                for (int y = 15; y < high; y += 12)
+                    c.Box(post, y, -66, post + 2, y + 1, -42, CastIron);
             }
+            c.Box(x - 16, 8, -67, x + 17, high, -66, ClearGlass);
+            for (int i = -10; i <= 10; i += 10)
+                c.Box(x + i, 8, -68, x + i + 1, high, -66, CastIron);
+            for (int y = 15; y < high; y += 12)
+                c.Box(x - 18, y, -68, x + 19, y + 1, -66, CastIron);
+            c.Box(x - 19, 7, -69, x + 20, 9, -66, Copper);
+            // A continuous green band above the clear working height.
+            c.Box(x - 18, high - 8, -69, x + 19, high - 6, -65, Tile);
+            c.Box(x - 18, high - 6, -69, x + 19, high - 5, -66, Copper);
+            c.Box(x - 19, high - 2, -68, x + 20, high, -40, CastIron);
+            c.Box(x - 19, high, -69, x + 20, high + 2, -40, Patina);
+            // A single deep lintel, above a clear view to the staff aisle.
+            c.Box(x - 16, 9, -42, x + 17, high - 2, -36, 0);
             if (lift)
             {
-                c.Box(x - 18, 44, -44, x + 19, 89, -41, Tile);
-                for (int y = 45; y <= 86; y += 4) c.Box(x - 14, y, -45, x + 15, y + 1, -43, CastIron);
                 c.Box(x - 18, 93, -66, x + 19, 98, -37, CastIron);
                 c.Box(x - 19, 96, -67, x + 20, 98, -36, Patina);
-                foreach (int j in (int[])[-17, 17])
-                    c.Box(x + j - 1, 80, -64, x + j + 2, 83, -40, CastIron);
-            }
-            else
-            {
-                c.Box(x - 19, 40, -68, x + 20, 44, -41, CastIron);
-                c.Box(x - 19, 43, -69, x + 20, 45, -43, Patina);
-                // The operator gets a strip of borrowed daylight below the roof.
-                SteelLight(new(c, front, false, -1), x, 46, eave - 5, 14);
+                foreach (int j in (int[])[-15, 15])
+                    c.Box(x + j, 8, -58, x + j + 1, 93, -54, Copper);
             }
         }
 
@@ -137,7 +145,16 @@ internal sealed partial class ChaosCottage
         }
         else if (pump) PumpFrame(c);
         else TelegraphRoof(c);
-        BuildRoom(c);
+        for (int bay = 0; bay < plan.MachineBays; bay++)
+        {
+            int x = ShiftMotion.BayX(plan, bay);
+            // Carry the opening through the entrance trim as well.
+            c.Box(x - 16, 9, -43, x + 17, 39, -33, 0);
+            c.Box(x - 16, 7, -43, x + 17, 9, -35, CastIron);
+            c.Box(x - 16, 38, lift ? -38 : -44, x + 17, 40, -34, CastIron);
+        }
+        // The bearings project through the opening to meet the axles.
+        new MunicipalRoom(c, plan.Partition!.Value).Furnish();
         return leaf;
     }
 
@@ -202,7 +219,7 @@ internal sealed partial class ChaosCottage
     {
         var plan = c.Plan;
         // The beam hangs clear above an iron A-frame. Each rod goes
-        // through its own brass guide, all the way to the hand lever.
+        // through its own brass guide, down to the reciprocating slide.
         foreach (int side in (int[])[-1, 1])
         {
             int tank = side * 45 - 2 + plan.East / 2;
@@ -216,7 +233,7 @@ internal sealed partial class ChaosCottage
                 if (i % 7 == 0) c.Box(x - 2, 63 + i, -41, x + 3, 64 + i, -39, Copper);
             }
             int rod = ShiftMotion.PumpX(plan, side);
-            c.Box(rod - 3, 40, -63, rod + 4, 65, -57, Tile);
+            c.Box(rod - 3, 42, -63, rod + 4, 65, -57, Tile);
             c.Box(rod - 4, 62, -64, rod + 5, 66, -56, Copper);
             c.Box(rod - 3, 66, -63, rod + 4, 68, -57, Porcelain);
         }

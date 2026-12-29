@@ -18,8 +18,8 @@ internal sealed record CottageComparison(double CentreOffset, double Approach, C
     internal static CottageComparison Pair(CottagePlan cottage) =>
         new(6.5, 21.5, [new(cottage, 208)]);
 
-    internal static CottageComparison Row(CottagePlan cottage, CottagePlan gallery) =>
-        new(0, 25, [new(cottage, 176), new(gallery, -182)]);
+    internal static CottageComparison Row(CottagePlan cottage, CottagePlan gallery, int wing = 0) =>
+        new(wing * ChaosCottage.VoxelSize / 2, 25, [new(cottage, 176 + wing), new(gallery, -182)]);
 
     // Try a whole urban frontage from Studio, using the same plot widths
     // and gaps. Keep the doorsteps on a common line in the level test clearing.

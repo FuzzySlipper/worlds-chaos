@@ -47,13 +47,15 @@ internal static class ChaosCottageSlot
         Enamel = 89, GoodsDoor = 90, SkyGlass = 91, SmokedGlass = 92, ClockFace = 93,
         OchreWash = 94, LamplitGlass = 95;
     internal const uint Clinker = 100, Tile = 101, Patina = 102, Copper = 103, Charge = 104,
-        Porcelain = 105, Phosphor = 106, Bone = 107, BoneShade = 108, Pitch = 109, Core = 110;
+        Porcelain = 105, Phosphor = 106, Pitch = 109, Core = 110;
     internal const uint BakedClay = 120, Alabaster = 121, Cobalt = 122, Lapis = 123, Peacock = 124,
         Turquoise = 125, Pearl = 126, Gilt = 127, OchreTile = 128, Garnet = 129, Night = 130,
         HoneyGlass = 131, Starlight = 132, Flame = 133;
     internal const uint Limewash = 140, RiverBrick = 141, TilePan = 142, TileRoll = 143, Ink = 144,
         Elm = 145, Lacquer = 146, Paper = 147, Gauze = 148, Boiler = 149, Biscuit = 150, Signal = 151,
         BrassEdge = 152, GaugeWater = 153, Dye = 154, Reed = 155;
+    // Retired architectural crew slots. Keep the IDs reserved for old proofs.
+    internal const uint Bone = 107, BoneShade = 108;
     internal const uint Limestone = 160, Footing = 161, ShellLime = 162, RedEarth = 163,
         Oxblood = 164, BlueGreen = 165, Lagoon = 166, Maize = 167, Ironwood = 168,
         Basalt = 169, Bronze = 170, SunCloth = 171, PitchBlack = 172, TerraceStone = 173;
@@ -717,8 +719,6 @@ internal sealed partial class ChaosCottagePalette : IDisposable
         [ChaosCottageSlot.Charge] = new(0x174442) { Emission = new(.004f,.067f,.035f), Tones = (.06f,.09f,.04f) },
         [ChaosCottageSlot.Phosphor] = new(0x55A587) { Emission = new(.048f,.44f,.23f), Tones = (.04f,.03f,.015f), Flicker=(.10f,3) },
         [ChaosCottageSlot.Core] = new(0x89D4B1) { Emission = new(.15f,1.4f,.72f), Tones = (0,0,0) },
-        [ChaosCottageSlot.Bone] = new(0xDBCAA6) { Tones = (.045f,.08f,.04f), Emission = new(.095f,.08f,.052f), Grime = (0x574332,.42f) },
-        [ChaosCottageSlot.BoneShade] = new(0x9E8057) { Tones = (.06f,.07f,.07f) },
         [ChaosCottageSlot.Pitch] = new(0x151823) { Tones = (.03f,.055f,.03f) },
         [ChaosCottageSlot.BakedClay] = Stock(0xAA764F, 0x92583E),
         [ChaosCottageSlot.Alabaster] = new(0xC3A27C)

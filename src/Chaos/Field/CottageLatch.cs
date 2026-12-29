@@ -169,7 +169,13 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
         }
         if (plan.RoomLayout != null)
         {
-            if (plan.Heights)
+            if (plan.DeadLabour)
+            {
+                int left = ShiftMotion.Left, right = ShiftMotion.Right(plan);
+                boxes[10] = Furniture(27, new(left-19,-28,-68), new(left+20,42,-42));
+                boxes[11] = Furniture(28, new(right-plan.EngineWing-19,-28,-68), new(right+20,42,-42));
+            }
+            else if (plan.Heights)
             {
                 var (reach, side) = HeightsPorch(plan.Form.Urban);
                 boxes[10] = Furniture(27, new(-side, -30, reach), new(-13, 38, -42));
@@ -232,15 +238,7 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
         }
         if (plan.IsUrban)
         {
-            if (plan.DeadLabour)
-            {
-                // The machine beds flank the steps. Keep the moving crew
-                // inside one fixed footprint on each side of the entrance.
-                int left = ShiftMotion.Left, right = ShiftMotion.Right(plan);
-                boxes[17] = Furniture(27, new(left-19,-28,-68), new(left+20,42,-42));
-                boxes[18] = Furniture(28, new(right-19,-28,-68), new(right+20,42,-42));
-            }
-            else if (plan.Heights || plan.Caravan)
+            if (plan.Heights || plan.Caravan)
             {
                 (int reach, int side) = plan.Heights ? HeightsPorch(plan.Form.Urban) : plan.Form.Urban switch
                 {

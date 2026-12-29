@@ -31,9 +31,9 @@
     "necromancers": {
       "name": "Necromancer works",
       "skyline": "Read a coordinated civic service in repeated dark clinker bays, oxidised copper and numbered entrances. A beam, winding wheels and relay poles distinguish each job.",
-      "inside": "Quiet order, standard fittings and small lights where the current passes. A registrar keeps the books. The street-facing crews are a study in visibility.",
+      "inside": "Glazed engine bays face a tiled operating aisle. Keep the clerk behind a second pane and leave the crank stations for the citizenry.",
       "palette": "northbank",
-      "buildings": ["home/pump", "home/lift", "home/exchange"],
+      "buildings": ["home/pump", "home/lift", "home/exchange", "home/pumphall"],
       "interiors": ["household/registrar"],
       "blocks": ["night_shift"]
     },
@@ -1630,7 +1630,7 @@
         "turns": [0],
         "ground": [],
         "plots": [
-          {"name": "winder", "x": 15, "z": 6, "width": 10, "depth": 9, "facing": 2, "building": "home/lift"}
+          {"name": "winder", "x": 15, "z": 6, "width": 10, "depth": 9, "facing": 2, "enterable": true, "building": "home/lift"}
         ],
         "props": [
           {"name": "crates0", "kind": "crates", "x": 5, "z": 7, "facing": 0},
@@ -1649,7 +1649,7 @@
         "ground": [],
         "plots": [
           {"name": "in", "x": 6, "z": 7, "width": 10, "depth": 9, "facing": 1, "building": "home/lift"},
-          {"name": "out", "x": 16, "z": 21, "width": 10, "depth": 9, "facing": 0, "set": "necromancers", "choices": ["home/pump", "home/lift"]}
+          {"name": "out", "x": 16, "z": 21, "width": 15, "depth": 9, "facing": 0, "enterable": true, "building": "home/pumphall"}
         ],
         "props": [
           {"name": "cart0", "kind": "cart", "x": 23, "z": 6, "facing": 0},

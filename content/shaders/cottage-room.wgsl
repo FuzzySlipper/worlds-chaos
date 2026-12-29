@@ -115,7 +115,7 @@ fn shade(surface: Surface) -> vec4<f32> {
     let day = bounce(p, n, vec3<f32>(-24., 25., 35. + added.y), 33.)
             + bounce(p, n, vec3<f32>(18. + added.x, 25., 35. + added.y), 33.);
     let flicker = 1. + .058 * sin(frame.time.x * 5.) + .035 * sin(frame.time.x * 13.4);
-    let warmth = bounce(p, n, vec3<f32>(-40., 10., 8.), 23.) * flicker;
+    let warmth = bounce(p, n, vec3<f32>(-40., 10., 8.), 23.) * flicker * (1. - material.parameters[1].w);
     let lamplight = bounce(p, n, vec3<f32>(-33., 22., -35.), 28.);
     let lit = standard_shade(s);
     let dye = pow(max(s.base.rgb, vec3<f32>(0.)),vec3<f32>(1./2.2));

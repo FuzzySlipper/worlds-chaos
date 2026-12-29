@@ -111,7 +111,7 @@ class ChaosBuildingsApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertTrue(any(p["where"] == "sets.colonial.interiors" for p in result["problems"]))
 
-    def test_working_crew_uses_the_same_native_pose_in_styles_and_house_preview(self) -> None:
+    def test_machinery_uses_the_same_native_pose_in_styles_and_house_preview(self) -> None:
         view = "/api/styles/view?piece=home/pump"
         near = self.get_json(view)
         pose = [b for b in near["boxes"] if b.get("rotation")]

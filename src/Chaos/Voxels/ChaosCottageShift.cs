@@ -34,9 +34,8 @@ internal sealed partial class ChaosCottage
         }
     }
 
-    // The same snapshot carries the current hands and door. Part order is
-    // fixed over the cycle, so all the workers share their meshes and keep
-    // the same appearance IDs across frames and origin changes.
+    // Mechanisms keep their part order and appearance IDs across frames
+    // and origin changes.
     internal ReadOnlySpan<AppearanceFact> WithShift(ReadOnlySpan<AppearanceFact> facts, double time,
         long originX, long originZ)
     {

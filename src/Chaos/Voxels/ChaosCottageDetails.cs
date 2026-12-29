@@ -146,6 +146,14 @@ internal sealed partial class ChaosCottage
                             new(side * 8f, 0, -.55f), new(0, -22, -1.2f), -Vector3.UnitZ);
             switch (plan.RoomLayout)
             {
+                case "pump":
+                case "lift":
+                case "exchange":
+                    var lamp = plan.Candlestick;
+                    Turn(lamp + new Vector3(6, 0, 0), Bottle, [4, 5, 5, 5, 5, 4, 3, 4], Pewter);
+                    Print((162, 394, 68, 34), lamp + new Vector3(21, .04f, 3),
+                        new(-11, 0, -.6f), new(.3f, 0, -6));
+                    break;
                 case "cacao":
                     Turn(new(-32, 16, 35), Ochre, [5, 6, 8, 9, 9, 8, 6, 6, 7], Madder);
                     Turn(new(3, 16, 29), Glaze, [4, 5, 6, 7, 7, 8], Ochre);
@@ -254,8 +262,11 @@ internal sealed partial class ChaosCottage
             Turn(stick, Brass, [6, 5, 3, 2, 2, 2, 3, 2, 2, 2, 2, 2, 4, 4], Brass);
             Turn(stick + new Vector3(0, 3.5f, 0), Wax, [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2], Wax);
             uint painted = (uint)indices.Count;
-            Print((0, 432, 64, 80), new(-44.5f, 17, 15.5f), new(0, 0, -15), new(0, -11, 0));
-            Print((0, 432, 64, 80), new(-43.4f, 12, 1.7f), new(0, 0, 10), new(.35f, -5.6f, 0));
+            if (!plan.DeadLabour)
+            {
+                Print((0, 432, 64, 80), new(-44.5f, 17, 15.5f), new(0, 0, -15), new(0, -11, 0));
+                Print((0, 432, 64, 80), new(-43.4f, 12, 1.7f), new(0, 0, 10), new(.35f, -5.6f, 0));
+            }
             Print((464, 160, 40, 80), stick + new Vector3(.54f, 8.1f, 0), new(-1.08f, 0, 0), new(0, -1.8f, 0));
             Print((464, 160, 40, 80), stick + new Vector3(0, 8.1f, .48f), new(0, 0, -.96f), new(0, -1.8f, 0));
             return new(pieces, [.. positions], [.. normals], [.. uv], [.. indices], painted);

@@ -257,21 +257,23 @@ chaos.home seeded
 ## Visit the necromancer works
 
 Open **Necromancer works** under [Style sets](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=styles)
-for the three buildings, the registrar’s room and the **Night shift** block.
+for the four buildings, the registrar’s room and the **Night shift** block.
 In **Cottage rules** choose a house type from the same group. The 6.25 cm
-view poses the equipment and crews at 2.75 seconds. The two coarser views,
+view poses the machinery at 2.75 seconds. The two coarser views,
 structural tests, cube counts and Voxel Lab exports cover the fixed shell.
 Use the [in-game views](environment-art.md#night-shift) for motion and light.
 
 | ID | Use | Fixed shell in X, Z, Y cells | Above-ground solids |
 | --- | --- | --- | ---: |
-| `pump` | Drainage station | 131 × 132 × 99 | 332,060 |
-| `lift` | Bonded freight lift | 139 × 134 × 139 | 430,547 |
-| `exchange` | Telegraph exchange | 147 × 124 × 111 | 331,048 |
+| `pump` | Drainage station | 131 × 132 × 99 | 302,924 |
+| `lift` | Bonded freight lift | 139 × 134 × 139 | 394,650 |
+| `exchange` | Telegraph exchange | 147 × 124 × 111 | 317,938 |
+| `pumphall` | Main engine hall | 211 × 132 × 99 | 462,392 |
 
 On seed 7 the first view below is the whole street. The next three move
-from the pump hand to the hoist and the telegraph desk. In the block the
-middle door opens into the [registrar’s office](art/night-shift/office.webp).
+from the pump to the hoist and the telegraph drums. The middle door
+opens onto the winding floor. For the larger factory use
+`chaos.row pumphall` or [visit the Green Register](green-register.md).
 Choose **~ → Studies → Door latch**, press **E**, then walk forward with **W**. Use `chaos.home exchange`
 to visit that office alone or `chaos.row lift` to see the lift between
 the cottage and double gallery.
@@ -291,11 +293,11 @@ chaos.gun true
 ```
 
 The [fixed bays](../src/Chaos/Voxels/ChaosMunicipalWorks.cs) stand on
-the same grid as the cottage. [Small shared meshes](../src/Chaos/Voxels/ShiftMesh.cs)
-give the workers 1.5625 cm cells. [Their poses](../src/Chaos/Voxels/ShiftMotion.cs)
-follow the handles and keys. Moving parts share one clock with the view
-and a fixed obstacle per work bay at the live door. These are scenic
-cycles. No actor, cargo transfer, water flow or telegram is simulated.
+the same grid as the cottage. [Shared meshes](../src/Chaos/Voxels/ShiftMesh.cs)
+carry the beam, flywheels and cage. [The cycles](../src/Chaos/Voxels/ShiftMotion.cs)
+run off the view clock. The architecture supplies operator positions
+for town simulation. The study contains no actors, cargo transfer, water
+flow or telegram service.
 The six seeded homes are unchanged.
 
 ## Visit the Court of Hours

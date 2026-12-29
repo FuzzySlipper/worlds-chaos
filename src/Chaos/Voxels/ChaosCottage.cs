@@ -259,10 +259,11 @@ internal sealed partial class ChaosCottage : IDisposable
                 lights.Add((Keep(engine.Graphics.CreateLight(BuildPointLight(spec, originX, originZ))), spec));
             }
             if (!home.DeadLabour) return;
-            foreach (int x in (int[])[ShiftMotion.Left, ShiftMotion.Right(home)])
+            for (int i = 0; i < home.MachineBays; i++)
             {
+                int x = ShiftMotion.BayX(home, i);
                 PointLightSpec spec = new(id++, WorldFromLocalCube(offset + x, 31, -55),
-                    new(.14f, .86f, .62f), .24f, 1.85f, false);
+                    new(.52f, .69f, .62f), .17f, 2.1f, false);
                 lights.Add((Keep(engine.Graphics.CreateLight(BuildPointLight(spec, originX, originZ))), spec));
             }
         }

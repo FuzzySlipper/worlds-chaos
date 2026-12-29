@@ -1614,7 +1614,7 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
     }
 
     [Fact]
-    public void Night_shift_shares_one_latch_and_drops_the_crew_on_return_to_the_cottage()
+    public void Night_shift_shares_one_latch_and_drops_the_machinery_on_return_to_the_cottage()
     {
         using var host = AtCottage();
         host.Call(engine =>
@@ -1628,7 +1628,7 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
             Assert.True(cottage.ExcludesTree(x, z));
             Assert.True(cottage.WithShift([], 1.25, 0, 0).Length > 0);
             game.GoTo("latch");
-            Assert.Equal(19 + cottage.StreetSteps, game.Latch!.ObstacleCount);
+            Assert.Equal(12 + cottage.SiteBounds.Count + cottage.StreetSteps, game.Latch!.ObstacleCount);
             Assert.Contains("home=mapmaker", game.PreviewHome("seeded"));
             Assert.True(game.Country.Cottage.WithShift([], 1.25, 0, 0).IsEmpty);
             Assert.False(game.Country.Cottage.ExcludesTree(x, z));

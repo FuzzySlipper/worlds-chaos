@@ -21,7 +21,7 @@ between the two trunks opens as you walk.*
 
 Compare [the streets and working rooms of all nine districts](valley-districts.md).
 A desk can share its construction across the valley. Put the work where it
-catches the window light. The registrar has one live relay among the
+catches the window light. The registrar has a row of live contacts among the
 quiet ones, the surveyor a linen chart between teak battens, the station
 clerk a parcel and rows of tickets under the clock.
 
@@ -124,7 +124,7 @@ travel well and where we still need a new design.
 | 19th-century colonial | A broad, low run of roofs, measured gaps, an occasional raised centre | Try a deep, continuous gallery throwing shade on pale plaster. Carry its dark timber into airy rooms with linen, maps and fitted writing surfaces. Choose a specific place and period before settling the details. |
 | European utilitarian | Close frontages, taller service buildings and stacks breaking the ridge | Let the width of a loading door or a stair window explain the proportions. Try brick reveals, ironwork, work-worn cabinets, ledgers and plain serviceable cloth. |
 | European rural | A relaxed, uneven edge of clay roofs, garden gaps and a single tower | Let a path bend past a low wall to a sheltered door. Warm the oak and limewash with a hearth, a bench in the window and cloth pieced together over years. |
-| Necromancer works | A slow beam, tall winding wheels, low wires and a glint of green glass | Ordered entrances and repeated green brickwork suggest municipal ownership. Test how much of the shift is visible from the street. |
+| Necromancer works | A slow beam, tall winding wheels, low wires and a glint of green glass | Ordered entrances and repeated green brickwork suggest municipal ownership. Show the working floor through glass. Leave the workforce to the town. |
 | Court of Hours | A brass sky turning over a high turquoise dome, a slotted wind tower and a low dome sheltering a light | Let the glazed geometry tighten as you approach a deep portal. Repeat one motif in the book, instrument or chart on the desk. |
 | Still Current | A close run of ink-grey roofs, stepped white walls and a square tank on short legs | Let an amber contact in a standard casing tell you the shop has power. Show what the power does in the cup, shuttle or sealed letter. |
 | Painted Heights | A stair of inhabited terraces between low, pointed batteries. Signal arms move above a red roof crest. | Keep the lower wall quiet. Turn a band of stone mosaic around the corner and take its colours inside in cloth and clay. |
@@ -228,48 +228,34 @@ the brick. In a final town, vary the entrances and paving further.
 
 ## Night shift
 
-**Carry forward the civic character.** Patch liked the green brickwork,
-dark clinker, oxidised copper and hint of science. Aim for a cool, organised
-public service with a proto-socialist character. Let standard fittings,
-shared workshops and orderly façades suggest who commissioned the street.
-The eccentric inventor is a poor reference here. Patch is still deciding
-how much of the skeletal workforce should be visible outdoors. The open
-bays below test that question.
+**Keep the work in plain sight.** Patch wants a public utility run with
+austere, almost bureaucratic precision. The dead are part of the citizenry.
+Never build a worker into a house or attach one to a moving part. Give
+the town places to put them, a tool to reach and a clear way to the next
+station. An empty building should show an empty shift.
 
-What would a town put the dead to work doing at three in the morning?
-Keep the river out of the cellars. Unload a late boat. Pass a message
-down the line. Give each job a shape you can recognise above the trees.
+[![The four bays of the main engine hall](art/green-register/hall.jpg)](green-register.md)
 
-[![A rocking beam, winding wheels and telegraph lines over three numbered municipal buildings](art/night-shift/day.webp)](art/night-shift/day.webp)
+**Let repetition give the work its scale.** In the engine hall a beam
+spans four drives. Through the street glass you can follow its stroke
+past successive rows of iron mullions. From the other end of the hall
+you should be able to see all the way down the tiled aisle. Keep the
+windows at its ends clear. The clerk has a second pane between the
+ledger and the machines.
 
-The unsettling part should be how ordinary the arrangement seems. A
-clerk can unlock the green door, put a ledger on the desk and close up
-for the day. The hands outside carry on. Give them worn boots, brass
-connections and the same well-made work surface you would give anyone.
-Let the machinery set their pace. Watch where the fingers meet the bar
-as the weight comes back down.
+| The working floor | The pressure gallery |
+| --- | --- |
+| [![Flywheels along the aisle](art/green-register/drives.jpg)](art/green-register/drives.jpg) | [![The return pipes behind the glass](art/green-register/gallery.jpg)](art/green-register/gallery.jpg) |
 
-| Municipal works | From the road | At the machine |
-| --- | --- | --- |
-| **№ 1 · Drainage station**. The two hands take opposite strokes. Follow the rod up through the guide to the beam and back down to the crank. | [![The beam and its flywheel against the sky](art/night-shift/pump.webp)](art/night-shift/pump.webp) | [![Boots planted on the iron bed, fingers over the bar](art/night-shift/operator.webp)](art/night-shift/operator.webp) |
-| **№ 2 · Bonded freight lift**. One porter rides with the crate. Across the doorway a second hand winds the wheel below the counterweight. | [![Freight cage and counterweight on either side of the registrar’s door](art/night-shift/lift.webp)](art/night-shift/lift.webp) | [![The winding wheel and the operator behind it](art/night-shift/wheel.webp)](art/night-shift/wheel.webp) |
-| **№ 3 · Telegraph exchange**. The sag of the wires gives this low building a skyline. Four seated operators work in different rhythms above strips of punched tape. | [![Wire, ceramic insulators and a row of glass jars on the roof](art/night-shift/exchange.webp)](art/night-shift/exchange.webp) | [![Two operators and the punched tape at their desks](art/night-shift/wire.webp)](art/night-shift/wire.webp) |
+**Use the same municipal fittings across the district.** Keep the dark
+clinker, oxidised copper, pale ceramic collars and cast numbers. The
+copper wears bright at the handle. A few small green contacts indicate
+current. The movement of heavy iron should be easier to spot than the
+light. Check the [street in rain](art/green-register/rain.jpg) and the
+[three smaller works side by side](art/green-register/row.jpg).
 
-The numbered plates and repeated dimensions belong to one municipal
-contract. Keep that repetition on this short frontage. Break it up with
-different entrances and unlit service yards before extending it across a
-town. Swap the [pump](art/night-shift/pump-mixed.webp),
-[lift](art/night-shift/comparison.webp) and [exchange](art/night-shift/exchange-mixed.webp)
-between the cottage and double gallery to see what carries across the sets.
-
-Use a dark field of clinker brick behind pale ceramic collars. Expose
-copper where a fitting gets handled and let the rest go green. In
-[rain](art/night-shift/rain.webp), check that the brightest green still
-fits inside a jar or the socket on a harness. When the whole vessel shone
-white we lost the little charge moving inside.
-
-[Watch the crews at work](art/night-shift/working.mp4) or
-[visit the block in game](building-editor.md#visit-the-necromancer-works).
+[Watch one stroke from each side of the glass](art/green-register/shift.mp4)
+or [visit the works in game](building-editor.md#visit-the-necromancer-works).
 
 ## Court of Hours
 
@@ -376,9 +362,9 @@ signs when seen from the road. Leave the signs legible at an angle.
 [Watch all four mechanisms](art/reedbank/current.mp4) or
 [visit the row in game](building-editor.md#visit-reedbank-street).
 
-| Same camera, same sun | | |
+| Still Current | Municipal works | Court of Hours |
 | --- | --- | --- |
-| [![Still Current and its square water tank](art/reedbank/reedbank.webp)](art/reedbank/reedbank.webp) | [![The necromancers’ winding house on Night Shift](art/reedbank/municipal.webp)](art/reedbank/municipal.webp) | [![The moving sky above the Court of Hours](art/reedbank/court.webp)](art/reedbank/court.webp) |
+| [![Still Current and its square water tank](art/reedbank/reedbank.webp)](art/reedbank/reedbank.webp) | [![The municipal winding house](art/green-register/lift.jpg)](art/green-register/lift.jpg) | [![The moving sky above the Court of Hours](art/reedbank/court.webp)](art/reedbank/court.webp) |
 
 ## Painted Heights
 

@@ -39,6 +39,7 @@ public sealed class DistrictTests
                     Assert.Equal(4, plan.Instances.Count(i => i.MeshKey == "heights/gun"));
                 }
                 Assert.True(plan.Houses.Count >= 2);
+                if (id == "necromancers") Assert.Equal(4, plan.Houses.Count);
                 if (id is "still_current" or "heights") Assert.Equal(4, plan.Houses.Count);
                 Assert.Equal(town.Site.Name, game.World.CurrentPlaceName);
                 Vector3 anchor = plan.Origin - new Vector3(country.OriginX, 0, country.OriginZ);
@@ -81,6 +82,18 @@ public sealed class DistrictTests
                     Assert.True((wall.Spine ? cells.X : cells.Z) >= wall.Back + 5,
                         $"{house.Id} stopped at {cells} before clearing the passage into {wall.Inner}");
 
+                    if (house.Plan.DeadLabour)
+                    {
+                        // Pass all the stations, under the lights and behind the open leaf.
+                        Vector3 Aisle(int x) => origin + Vector3.Transform(
+                            new Vector3(x, 2, -12) * Voxels.ChaosCottage.VoxelSize, house.Hall.Turn);
+                        var end = Aisle(34 + house.Plan.East);
+                        player.Place(Aisle(-41), 0);
+                        player.LookAt(end + Vector3.UnitY * 1.6f);
+                        for (int i = 0; i < 210 && Vector3.Distance(player.Feet, end) > .2f; i++)
+                            game.Step(new FpsInputFrame { Movement = Vector2.UnitY }, 1f / 60);
+                        Assert.True(Vector3.Distance(player.Feet, end) <= .2f, $"Blocked aisle in {house.Id}");
+                    }
                     if (house.Plan.RoomLayout != "raincourt") continue;
                     Vector3 Tread(float x) => origin + Vector3.Transform(
                         new Vector3(x, 2, -18) * Voxels.ChaosCottage.VoxelSize, house.Hall.Turn);

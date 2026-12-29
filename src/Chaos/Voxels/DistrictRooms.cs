@@ -12,47 +12,7 @@ internal sealed partial class ChaosCottage
         var p = c.Plan;
         var wall = c.Shift(p.DeskX, p.Rear);
         var desk = c.Shift(p.DeskX, p.DeskZ);
-        if (p.DeadLabour)
-        {
-            // One standard bank of relays. A single charged line catches
-            // the eye. Dark ceramic and copper carry the other circuits.
-            wall.Box(-12, 11, 32, 11, 34, 37, Pitch);
-            wall.Box(-11, 12, 31, 10, 33, 33, Patina);
-            for (int i = 0; i < 5; i++)
-            {
-                int x = -9 + 4 * i;
-                wall.Box(x, 17, 30, x + 2, 40, 31, Copper);
-                wall.Box(x - 1, 15, 29, x + 3, 30, 32, Clinker);
-                wall.Box(x, 20, 28, x + 2, 27, 30, i == 2 ? Charge : Tile);
-                wall.Box(x, 17, 28, x + 2, 19, 29, Porcelain);
-                wall.Box(x, 27, 28, x + 2, 29, 29, Copper);
-            }
-            wall.Box(-13, 12, 27, 12, 14, 34, Pitch);
-            wall.Box(-6, 13, 26, 5, 14, 27, Copper);
-            for (int x = -48; x < 47 + p.East; x++)
-                for (int y = 3; y < 12; y++)
-                    wall.Set(x, y, 35, x % 5 == 0 || y % 5 == 0 ? Clinker : Tile);
-            desk.Box(3, 14, 9, 17, 16, 18, Pitch);
-            desk.Box(4, 16, 10, 16, 17, 17, Patina);
-            if (p.Form.Urban == "pump")
-            {
-                desk.Box(8, 17, 11, 11, 20, 14, Copper);
-                for (int u = -4; u <= 4; u++)
-                for (int v = -4; v <= 4; v++)
-                {
-                    int r = u * u + v * v;
-                    if (r <= 19 && (r > 8 || v == 0 || u == 0)) desk.Set(9 + u, 20, 12 + v, Copper);
-                }
-            }
-            else
-            {
-                for (int x = 5; x <= 13; x += 4)
-                    desk.Box(x, 17, 10, x + 2, 18, 15, Porcelain);
-                desk.Box(9, 18, 8, 11, 19, 16, Copper);
-                desk.Box(8, 19, 8, 12, 20, 11, Pitch);
-            }
-        }
-        else if (p.HasVeranda)
+        if (p.HasVeranda)
         {
             // A linen survey pinned between teak battens, with a mouth of
             // the river left blue and ochre dots marking the coast road.

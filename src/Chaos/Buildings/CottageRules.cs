@@ -30,7 +30,11 @@ internal readonly record struct ShopPartition(bool Spine, int At, int Start, int
 // room, its colliders, the fittings and their light all use these offsets.
 internal sealed record CottagePlan(string Id, CottageForm Form, CottageHousehold Household)
 {
-    public int East => Form.EastBays * 8;
+    // The long hall adds two complete 2.5 m machine bays to the standard
+    // station. Editor half-metre additions still widen the entrance lobby.
+    public int MachineBays => Form.Urban == "pumphall" ? 4 : 2;
+    public int EngineWing => (MachineBays - 2) * 40;
+    public int East => Form.EastBays * 8 + EngineWing;
     public int Rear => Form.RearBays * 8;
     public int DeskX => East / 2;
     public int DeskZ => Rear / 2;
@@ -42,6 +46,9 @@ internal sealed record CottagePlan(string Id, CottageForm Form, CottageHousehold
     // to the same work surface, even when it is below desk height.
     internal Vector3 Candlestick => RoomLayout switch
     {
+        "pump" => new(8, 15, 23 + Rear),
+        "lift" => new(21 + East, 16, 22 + Rear),
+        "exchange" => new(-26, 15, 19),
         "cacao" => new(-27, 16, 29),
         "raincourt" => new(40, 14, 41),
         "dyeworks" => new(20, 14, -22),
@@ -66,7 +73,7 @@ internal sealed record CottagePlan(string Id, CottageForm Form, CottageHousehold
     public int BackWall => 42 + Rear;
     public bool HasVeranda => !string.IsNullOrEmpty(Form.Veranda);
     public bool IsUrban => !string.IsNullOrEmpty(Form.Urban);
-    public bool DeadLabour => Form.Urban is "pump" or "lift" or "exchange";
+    public bool DeadLabour => Form.Urban is "pump" or "pumphall" or "lift" or "exchange";
     public bool Celestial => Form.Urban is "lodge" or "astrolabe" or "ember";
     public bool Canal => Form.Urban is "silk" or "post" or "cistern" or "teahouse";
 
@@ -88,11 +95,14 @@ internal sealed record CottagePlan(string Id, CottageForm Form, CottageHousehold
         ("dyeworks", "dyer") when Rear >= 16 => "dyeworks",
         ("signal", "signaller") when Rear >= 16 => "signal",
         _ => null
-    } : Porte ? Form.Urban : null;
+    } : Form.Urban == "pumphall" ? "pump" : Porte || DeadLabour ? Form.Urban : null;
 
     // Positions in floor cells. A cross wall faces the door, a spine runs into the shop.
     public ShopPartition? Partition => RoomLayout switch
     {
+        "pump" => new(false, 0, -29, -7, "Pump floor", "Pressure gallery"),
+        "lift" => new(false, 1, -14, 12, "Winding floor", "Bonded store"),
+        "exchange" => new(false, -3, 11, 34, "Distributor floor", "Switch room"),
         "cacao" => new(true, 10, -13, 13, "Weigh house", "Drying yard", 8),
         "raincourt" => new(false, 16, -26, 0, "Rain court", "Keeper’s gallery", 8),
         "dyeworks" => new(false, 9, -27, -1, "Cloth hall", "Dye court", 8),
@@ -147,7 +157,7 @@ internal sealed record CottageRules(string Reference, Dictionary<string, Cottage
             if (home.Veranda is not (null or "" or "bungalow" or "gallery" or "portico"))
                 throw new InvalidDataException($"Unknown veranda design on '{id}'.");
             if (home.Urban is not (null or "" or "station" or "warehouse" or "works" or "lodgings" or
-                "pump" or "lift" or "exchange" or "lodge" or "astrolabe" or "ember" or
+                "pump" or "pumphall" or "lift" or "exchange" or "lodge" or "astrolabe" or "ember" or
                 "silk" or "post" or "cistern" or "teahouse" or "cacao" or "raincourt" or "dyeworks" or "signal" or
                 "silkyard" or "council" or "wheelwright" or "sailmill" or "baths" or "packet" or "customs" or "yali" or
                 "mercer" or "chandler" or "coffee") ||

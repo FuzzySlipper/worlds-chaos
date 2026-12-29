@@ -40,10 +40,20 @@ internal sealed partial class ChaosCottage
         int east = plan.East, rear = plan.Rear;
         ChaosSpotSpec Spot(string id, string use, int x, int z, string facing) =>
             new(id, id, use, plan.Household.Trade, "ground", x - minX, 2, z - minZ, facing, true);
-        // Preserve the four named uses as furniture moves. Each mark is
+        // Keep the crank aisle available for citizens. No actor mesh,
+        // animation or population is attached to these positions.
+        ChaosSpotSpec Station(string id, int x) => new(id, id, "work", "operator", "ground",
+            x - minX, 2, -20 - minZ, "north", true);
+        // Preserve the named uses as furniture moves. Each mark is
         // where a person stands, on the accessible side of the fixture.
         ChaosSpotSpec[] spots = plan.RoomLayout switch
         {
+            "pump" => [Spot("desk", "work", 16, 12 + rear, "south"), Spot("settle", "rest", 30, 3 + rear, "east"),
+                Spot("dresser", "store", -28, 11 + rear, "west")],
+            "lift" => [Spot("desk", "work", 21 + east, 11 + rear, "south"), Spot("settle", "rest", -11, 12 + rear, "south"),
+                Spot("dresser", "store", -24, 8 + rear, "west")],
+            "exchange" => [Spot("desk", "work", -12, 6, "south"), Spot("settle", "rest", 28, 12 + rear, "south"),
+                Spot("dresser", "store", 6, 19 + rear, "south")],
             "cacao" => [Spot("desk", "work", -13, 19, "south"), Spot("settle", "rest", -24, -16, "north"),
                 Spot("hearth", "warm", -26, 6, "west"), Spot("dresser", "store", 32, 14, "south")],
             "raincourt" => [Spot("desk", "work", 32, 31, "south"), Spot("settle", "rest", -26, -14, "north"),
@@ -78,6 +88,17 @@ internal sealed partial class ChaosCottage
                 Spot("settle", "rest", -21, 20 + rear, "south"), Spot("hearth", "warm", -30, 8, "west"),
                 Spot("dresser", "store", 31 + east, 14 + plan.DeskZ, "east")]
         };
+        if (plan.DeadLabour)
+        {
+            List<ChaosSpotSpec> floor = [.. spots];
+            for (int i = 0; i < plan.MachineBays; i++)
+            {
+                int x = ShiftMotion.BayX(plan, i);
+                floor.Add(Station($"bay_{i}_left", x - 7));
+                floor.Add(Station($"bay_{i}_right", x + 7));
+            }
+            spots = [.. floor];
+        }
         ChaosRoomSpec Room(string id, string name, int left, int front, int right, int back) =>
             new(id, name, "ground", left - minX, 2, front - minZ, right - minX, 37, back - minZ);
         int right = 49 + east, back = 37 + rear;

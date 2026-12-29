@@ -1153,7 +1153,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         {
             if (!rules.Homes.ContainsKey("gallery")) return "The double gallery is missing from this catalogue.";
             study = rules.Plan(id);
-            comparison = CottageComparison.Row(rules.Plan(rules.Reference), rules.Plan("gallery"));
+            comparison = CottageComparison.Row(rules.Plan(rules.Reference), rules.Plan("gallery"), study.EngineWing);
         }
         else
         {
