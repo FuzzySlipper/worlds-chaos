@@ -1481,7 +1481,10 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
             Assert.Equal(hinge, game.Country.Cottage.HingeWorld);
             Assert.True(game.Country.Cottage.Plan.IsUrban);
             game.GoTo("latch");
-            Assert.Equal(19 + game.Country.Cottage.StreetSteps, game.Latch!.ObstacleCount);
+            var station = game.Country.Cottage;
+            Assert.Equal("station", station.Plan.RoomLayout);
+            Assert.Contains(station.SiteBounds, box => box.Min.X == -46 && box.Min.Z == 21 && box.Max.Y == 17);
+            Assert.Equal(12 + station.SiteBounds.Count + station.StreetSteps, game.Latch!.ObstacleCount);
             Assert.Contains("houses=4", game.CompareQuayHouse("railway_cut"));
             Assert.Null(game.Latch);
             Assert.Contains("comparison=mapmaker/gallery", game.CompareVeranda("gallery"));

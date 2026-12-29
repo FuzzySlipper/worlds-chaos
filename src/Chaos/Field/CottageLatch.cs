@@ -206,7 +206,12 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
         }
         if (plan.RoomLayout != null)
         {
-            if (plan.Caravan)
+            if (plan.Railway)
+            {
+                boxes[10] = Furniture(27, new(-19,3,-60), new(-17,19,-42));
+                boxes[11] = Furniture(28, new(15,3,-60), new(17,19,-42));
+            }
+            else if (plan.Caravan)
             {
                 var (reach, side) = CaravanPorch(plan.Form.Urban);
                 boxes[10] = Furniture(27, new(-side, -30, reach), new(-18, 38, -42));

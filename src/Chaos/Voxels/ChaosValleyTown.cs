@@ -318,12 +318,15 @@ internal sealed partial class ChaosValleyTown : IDisposable
     {
         if (disposed || suppressed || blueprint is null || lastDistance > CoarseShowRadiusMetres)
         {
+            SilenceWire();
+            wireClosed = null;
             lastActiveInstances = 0;
             return facts;
         }
 
         PorteTownBlueprint bp = blueprint;
         Vector3 anchor = bp.Origin - new Vector3(originX, 0, originZ);
+        if (Site.Set == "utilitarian") Telegraph(bp, timeSeconds, originX, originZ);
         bool preferFine = inFineDisplayBand;
 
         int maxMotionParts = 0;
@@ -494,6 +497,7 @@ internal sealed partial class ChaosValleyTown : IDisposable
     public void Dispose()
     {
         if (disposed) return;
+        SilenceWire();
         RemoveHouses();
         disposed = true;
         cancel.Cancel();

@@ -1,5 +1,6 @@
 // Original indexed studies for the cottage. Regenerate with node scripts/atelier/room.mjs.
 // Rectangles are in atlas pixels. Their matching placements are in ChaosCottageDetails.cs.
+import { railway } from './railway.mjs';
 import { strand } from './strand.mjs';
 import sharp from 'sharp';
 import { weave } from './caravan-loom.mjs';
@@ -528,6 +529,7 @@ for(let y=0;y<512;y++) {
   }
 }
 strand(tile,roll);
+railway(tile,roll);
 const raw={width:1024,height:1024,channels:4};
 async function swatches(left,top=0){
   return sharp(pixels,{raw}).extract({left,top,width:512,height:512})
@@ -535,5 +537,6 @@ async function swatches(left,top=0){
 }
 const path = new URL('../../content/textures/cottage-room.png', import.meta.url);
 await sharp(await swatches(0)).ensureAlpha().extend({right:512,bottom:512,background:'#00000000'})
-  .composite([{input:await swatches(512),left:512,top:0}, {input:await swatches(0,512),left:0,top:512}])
+  .composite([{input:await swatches(512),left:512,top:0}, {input:await swatches(0,512),left:0,top:512},
+    {input:await swatches(512,512),left:512,top:512}])
   .png().toFile(fileURLToPath(path));

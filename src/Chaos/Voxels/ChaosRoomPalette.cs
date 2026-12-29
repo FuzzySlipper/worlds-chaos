@@ -98,6 +98,7 @@ internal sealed partial class ChaosCottagePalette
     {
         "astrolabe" => 2, "lodge" => 3, "ember" => 4,
         "gallery" => 6, "bungalow" or "portico" => 5,
+        "station" => 7, "warehouse" or "works" => 8, "lodgings" => 9,
         _ => plan.DeadLabour ? 1 : 0
     };
 }

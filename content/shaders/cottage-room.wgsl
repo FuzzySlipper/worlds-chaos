@@ -147,6 +147,12 @@ fn shade(surface: Surface) -> vec4<f32> {
             reflected_light += bounce(p,n,vec3<f32>(-2.,19.,-36.),39.) * vec3<f32>(.59,.54,.42);
         }
     }
+    if source == 8u {
+        // High industrial lights wash the rafters and the top of the press.
+        reflected_light += vec3<f32>(.25,.32,.39) * smoothstep(23.,59.,p.y);
+    } else if source == 9u {
+        reflected_light += bounce(p,n,vec3<f32>(-27.,11.,-18.),25.) * flicker * vec3<f32>(1.,.42,.15);
+    }
     var colour = dye * (light + reflected_light) + vec3<f32>(.038,.027,.052);
     let key = window_light(p, sun) * max(0.,dot(n, sun));
     colour += key * (dye + vec3<f32>(.19,.16,.08)) * vec3<f32>(.93,.79,.45);

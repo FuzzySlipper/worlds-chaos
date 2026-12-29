@@ -156,7 +156,7 @@ internal sealed partial class ChaosCottage
             return VerandaDoor(c);
         }
         var leaf = VerandaDoor(c);
-        new VerandaInterior(c).Furnish();
+        new FurnishedRoom(c).Veranda();
         return leaf;
 
         void Pot(int x, int z, uint soil)

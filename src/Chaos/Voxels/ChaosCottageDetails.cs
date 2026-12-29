@@ -146,6 +146,54 @@ internal sealed partial class ChaosCottage
                             new(side * 8f, 0, -.55f), new(0, -22, -1.2f), -Vector3.UnitZ);
             switch (plan.RoomLayout)
             {
+                case "station":
+                    Print((512, 512, 256, 160), new(-18, 32, 2.94f), new(-26, 0, 0), new(0, -16, 0));
+                    Print((776, 512, 240, 40), new(46, 34, 2.94f), new(-35, 0, 0), new(0, -5, 0));
+                    Print((776, 560, 240, 40), new(10, 37, 4.94f), new(-22, 0, 0), new(0, -3, 0));
+                    Print((262, 640, 96, 96), new(8, 34, 34.94f + rear), new(-20, 0, 0), new(0, -19, 0));
+                    Print((162, 394, 68, 34), new(-11, 17.07f, 33), new(-6, 0, 0), new(0, 0, -10));
+                    Turn(new(-39, 17, 32), Bottle, [4, 6, 6, 6, 6, 4, 4, 4], Brass);
+                    Print((408, 160, 48, 80), new(-43, 25, 32), new(5, 0, 0), new(0, -7, 0));
+                    Print((820, 864, 176, 96), new(32, 18.05f, 5), new(-7, 0, -1), new(.5f, 0, -3));
+                    Turn(new(15, 18, 5), Brass, [8, 8, 4, 6, 7, 7, 7, 6, 4, 2, 2, 3], Brass);
+                    break;
+                case "warehouse":
+                    Print((776, 608, 240, 40), new(21, 57, .94f), new(-42, 0, 0), new(0, -7, 0));
+                    Print((56, 248, 64, 80), new(11, 47, 34.94f + rear), new(-22, 0, 0), new(0, -29, 0));
+                    Print((162, 394, 68, 34), new(36, 16.05f, -14), new(-11, 0, -1), new(0, 0, -7));
+                    Turn(new(41, 16, -20), Bottle, [3, 5, 5, 5, 5, 4, 3, 3], Brass);
+                    for (int z = 17; z <= 49; z += 16)
+                    {
+                        Print((820, 864, 176, 96), new(-32.93f, 26, z + 5), new(0, 0, -10), new(0, -6, 0));
+                        Print((820, 864, 176, 96), new(31.93f + east, 12, z - 5), new(0, 0, 10), new(0, -6, 0));
+                    }
+                    foreach (int x in (int[])[-35, 44 + east])
+                        Print((820, 864, 176, 96), new(x, 26, 8.92f), new(-10, 0, 0), new(0, -6, 0));
+                    break;
+                case "works":
+                    Print((728, 704, 280, 152), new(-21, 16.05f, 37), new(-22, 0, 0), new(0, 0, -12));
+                    Print((776, 656, 240, 40), new(16, 24, -34.94f), new(29, 0, 0), new(0, -5, 0));
+                    Print((728, 704, 280, 152), new(-16.06f, 33, 11), new(0, 0, 32), new(0, -17, 0));
+                    Turn(new(-43, 16, 35), Pewter, [4, 6, 7, 7, 6, 4, 4, 4], Brass);
+                    for (int i = 0; i < 5; i++)
+                        Turn(new(21 + 6 * i, 15, -27), i%2 == 0 ? Brass : Pewter,
+                            [8, 8, 8, 6, 6, 6, 6, 6, 8, 8], Pewter);
+                    break;
+                case "lodgings":
+                    Rug(-13, 6, 25, 26);
+                    Print((512, 680, 208, 168), new(-21, 32, -2.05f), new(-20, 0, 0), new(0, -16, 0));
+                    for (int i = 0; i < 2; i++)
+                    {
+                        int x = i == 0 ? -21 : 42;
+                        Print((512 + 148*i, 864, 144, 156), new(x, 12.05f, 32), new(-23, 0, 0), new(0, 0, -24));
+                        Print((512 + 148*i, 864, 144, 36), new(i == 0 ? x + .06f : x - 23.06f, 12, 32),
+                            new(0, 0, -24), new(0, -5, 0), i == 0 ? Vector3.UnitX : -Vector3.UnitX);
+                    }
+                    Print((56, 248, 64, 80), new(32, 15.04f, -11), new(-9, 0, 1), new(0, 0, -11));
+                    Turn(new(40, 15, -18), Glaze, [4, 5, 6, 6, 6, 6, 6, 6], Linen);
+                    Turn(new(-3, 13, 32 + rear), Glaze, [5, 7, 8, 8, 7, 6, 5, 4], Brass);
+                    Print((56, 336, 96, 88), new(2, 24, 32 + rear), new(-10, 0, 1), new(0, -10, 0));
+                    break;
                 case "bungalow":
                     Rug(-11, -30, 30, 32);
                     Rug(-17, 14, 26, 33);
@@ -357,7 +405,7 @@ internal sealed partial class ChaosCottage
             Turn(stick, Brass, [6, 5, 3, 2, 2, 2, 3, 2, 2, 2, 2, 2, 4, 4], Brass);
             Turn(stick + new Vector3(0, 3.5f, 0), Wax, [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2], Wax);
             uint painted = (uint)indices.Count;
-            if (!plan.DeadLabour && !plan.Celestial && !plan.HasVeranda)
+            if (!plan.DeadLabour && !plan.Celestial && !plan.HasVeranda && !plan.Railway)
             {
                 Print((0, 432, 64, 80), new(-44.5f, 17, 15.5f), new(0, 0, -15), new(0, -11, 0));
                 Print((0, 432, 64, 80), new(-43.4f, 12, 1.7f), new(0, 0, 10), new(.35f, -5.6f, 0));

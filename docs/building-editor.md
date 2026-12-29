@@ -211,12 +211,17 @@ use the existing 6.25 cm grid with relief on the brickwork, ashlar, boards
 and slate. The arches, window bars, ironwork and changing roof shapes have
 real depth in the [builder](../src/Chaos/Voxels/ChaosQuayHouses.cs).
 
-| ID | Exterior | Household |
-| --- | --- | --- |
-| `lodgings` | Railway lodgings | Clerk |
-| `warehouse` | Canal warehouse | Archivist |
-| `station` | Station house | Clerk |
-| `works` | Northlight works | Clerk |
+| ID | Exterior | Household | Minimum extra bays, east × rear |
+| --- | --- | --- | --- |
+| `lodgings` | Railway lodgings | Porter | 0 × 1 |
+| `warehouse` | Canal warehouse | Weighmaster | 0 × 3 |
+| `station` | Station house | Telegrapher | 0 × 2 |
+| `works` | Northlight works | Machinist | 2 × 2 |
+
+These pairings give the [four working interiors](railway-interiors.md).
+Smaller footprints and other trades retain the compact cottage layout.
+Visit `chaos.goto utilitarian` to hear the station line and enter all four
+buildings on the same walk.
 
 - `chaos.row warehouse` places the selected study between the mapmaker’s
   cottage and the double gallery. Substitute any of the four IDs.

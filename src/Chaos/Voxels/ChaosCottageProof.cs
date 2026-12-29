@@ -56,6 +56,14 @@ internal sealed partial class ChaosCottage
                 Spot("hearth", "warm", -29, 4, "west"), Spot("dresser", "store", 11, 11, "east")],
             "sailmill" => [Spot("desk", "work", 7, -13, "east"), Spot("settle", "rest", -20, 22, "south"),
                 Spot("hearth", "warm", -29, 4, "west"), Spot("dresser", "store", 6, 23, "south")],
+            "station" => [Spot("desk", "work", -26, 14, "south"), Spot("settle", "rest", 21, -12, "east"),
+                Spot("tickets", "work", 26, 17, "north"), Spot("mail", "store", 0, 34, "south")],
+            "warehouse" => [Spot("desk", "work", 16, -20, "east"), Spot("settle", "rest", -13, -16, "west"),
+                Spot("weigh", "work", 0, 21, "south"), Spot("stock", "store", -24, 22, "west")],
+            "lodgings" => [Spot("desk", "work", 13, -17, "east"), Spot("settle", "rest", -11, 25, "west"),
+                Spot("stove", "warm", -20, -15, "west"), Spot("locker", "store", 1, 27, "south")],
+            "works" => [Spot("desk", "work", -32, 16, "south"), Spot("settle", "rest", -25, -22, "west"),
+                Spot("press", "work", 26, 7, "south"), Spot("tools", "store", 43, -11, "north")],
             "bungalow" => [Spot("desk", "work", -25, -22, "south"), Spot("settle", "rest", 5, 30, "east"),
                 Spot("cabinet", "store", -24, 27, "south"), Spot("press", "work", 19, -18, "east")],
             "portico" => [Spot("desk", "work", -26, -29, "south"), Spot("settle", "rest", 18, -14, "east"),
@@ -128,6 +136,12 @@ internal sealed partial class ChaosCottage
                Room("inner", wall.Inner, wall.Spine ? wall.Back : -50, wall.Spine ? -36 : wall.Back, right, back)]
             : [Room("hall", plan.Caravan ? plan.Form.Name : "Hearth room", -50, -36, right, back)];
         ChaosStoreySpec[] storeys = [new("ground", plan.Partition.HasValue ? "Hall and inner room" : "Furnished hall", 2, 37)];
+        if (plan.Railway && plan.RoomLayout != null)
+        {
+            int height = FurnishedRoom.RailwayCeiling(plan.RoomLayout);
+            storeys = [new("ground", "Railway premises", 2, height - 2)];
+            rooms = rooms.Select(r => r with { MaxY = height }).ToArray();
+        }
         if (plan.RoomLayout == "gallery")
         {
             storeys = [new("ground", "Survey office", 2, Storey - 2), new("upper", "Living quarters", GalleryFloor, 43)];

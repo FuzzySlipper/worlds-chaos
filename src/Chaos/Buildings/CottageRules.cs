@@ -7,6 +7,7 @@ internal sealed record CottageHousehold(string Trade, string Means, string Texti
 {
     public bool Rug => Textiles is "rug" or "both";
     public bool Curtains => Textiles is "curtains" or "both";
+    public bool RailwayTrade => Trade is "telegrapher" or "weighmaster" or "machinist" or "porter";
     public bool CanalTrade => Trade is "weaver" or "postmaster" or "waterkeeper" or "tea merchant";
     public bool HeightsTrade => Trade is "cacao factor" or "cistern keeper" or "dyer" or "signaller";
     public bool CaravanTrade => Trade is "silk merchant" or "route keeper" or "wheelwright" or "miller";
@@ -46,6 +47,10 @@ internal sealed record CottagePlan(string Id, CottageForm Form, CottageHousehold
     // to the same work surface, even when it is below desk height.
     internal Vector3 Candlestick => RoomLayout switch
     {
+        "station" => new(-40, 17, 24),
+        "works" => new(-39, 16, 28),
+        "warehouse" => new(38, 16, -15),
+        "lodgings" => new(34, 15, -11),
         "bungalow" => new(-39, 15, -8),
         "gallery" => new(-34, 16, 17),
         "portico" => new(-37, 16, -13),
@@ -89,6 +94,14 @@ internal sealed record CottagePlan(string Id, CottageForm Form, CottageHousehold
     {
         get
         {
+            if (Railway) return (Form.Urban, Household.Trade) switch
+            {
+                ("station", "telegrapher") when Rear >= 16 => "station",
+                ("lodgings", "porter") when Rear >= 8 => "lodgings",
+                ("warehouse", "weighmaster") when Rear >= 24 => "warehouse",
+                ("works", "machinist") when East >= 16 && Rear >= 16 => "works",
+                _ => null
+            };
             if (HasVeranda && Rear >= 16 && Household.Trade == "mapmaker") return Form.Veranda;
             if (Canal) return Household.Trade switch
             {
@@ -130,6 +143,10 @@ internal sealed record CottagePlan(string Id, CottageForm Form, CottageHousehold
     // Positions in floor cells. A cross wall faces the door, a spine runs into the shop.
     public ShopPartition? Partition => RoomLayout switch
     {
+        "station" => new(false, 5, -12, 10, "Waiting room", "Telegraph office"),
+        "warehouse" => new(false, 2, -21, 21, "Receiving bay", "Weigh house"),
+        "lodgings" => new(false, 0, -14, 9, "Mess", "Bunk room"),
+        "works" => new(true, -14, -18, 6, "Tool office", "Press floor"),
         "bungalow" => new(false, 5, -14, 10, "Field study", "Sleeping room", 4),
         "portico" => new(false, 1, -16, 13, "Customs office", "Dining room", 5),
         "lodge" => new(true, 14, -15, 16, "Listening salon", "Private library", 5),
@@ -152,7 +169,9 @@ internal sealed record CottagePlan(string Id, CottageForm Form, CottageHousehold
     public bool Caravan => Form.Urban is "silkyard" or "council" or "wheelwright" or "sailmill";
     public bool Shop => Form.Urban is "mercer" or "chandler" or "coffee";
     public bool Porte => Shop || Form.Urban is "baths" or "packet" or "customs" or "yali";
-    public bool HasMotion => RoomLayout is "gallery" or "portico" || DeadLabour || Celestial || Canal || Form.Urban is "signal" or "customs" or "packet" || Caravan;
+    public bool Railway => Form.Urban is "station" or "warehouse" or "lodgings" or "works";
+    public bool HasMotion => (Railway && RoomLayout != null) || RoomLayout is "gallery" or "portico"
+        || DeadLabour || Celestial || Canal || Form.Urban is "signal" or "customs" or "packet" || Caravan;
     public bool Ivy => !Form.IsStudy && Form.Upkeep != "kept";
     public float Weathering => Form.Upkeep switch { "kept" => .18f, "overgrown" => 1.85f, _ => 1f };
 }
@@ -173,7 +192,7 @@ internal sealed record CottageRules(string Reference, Dictionary<string, Cottage
             throw new InvalidDataException("Choose a reference home in the cottage catalogue.");
         foreach (var (id, h) in rules.Households)
         {
-            if (h is null || (!h.CanalTrade && !h.HeightsTrade && !h.CaravanTrade && !h.PorteTrade
+            if (h is null || (!h.RailwayTrade && !h.CanalTrade && !h.HeightsTrade && !h.CaravanTrade && !h.PorteTrade
                 && h.Trade is not ("mapmaker" or "herbalist" or "binder" or "potter"))
                 || h.Means is not ("modest" or "comfortable" or "prosperous")
                 || h.Textiles is not ("none" or "rug" or "curtains" or "both"))

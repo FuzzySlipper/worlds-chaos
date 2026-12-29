@@ -25,7 +25,7 @@
       "inside": "Fitted storage and serviceable timber. Reserve small colour accents for ledgers, bindings and working brass.",
       "palette": "rich_quarter",
       "buildings": ["home/station", "home/lodgings", "home/warehouse", "home/works", "model/townhouse_0625/tall", "model/townhouse_0625/narrow", "model/townhouse_0625/wide_merchant", "model/redgate_granary"],
-      "interiors": ["household/clerk", "household/archivist", "room/redgate_granary/grain_hall"],
+      "interiors": ["household/telegrapher", "household/weighmaster", "household/machinist", "household/porter", "room/redgate_granary/grain_hall"],
       "blocks": ["railway_cut", "warehouse_quay"]
     },
     "necromancers": {
@@ -1498,7 +1498,7 @@
         "turns": [0],
         "ground": [],
         "plots": [
-          {"name": "forge", "x": 6, "z": 6, "width": 10, "depth": 9, "facing": 2, "building": "home/works"},
+          {"name": "forge", "x": 6, "z": 6, "width": 10, "depth": 9, "facing": 2, "enterable": true, "building": "home/works"},
           {"name": "stores", "x": 22, "z": 6, "width": 10, "depth": 9, "facing": 2, "building": "home/warehouse"},
           {"name": "kiln", "x": 6, "z": 22, "width": 10, "depth": 9, "facing": 1, "set": "utilitarian", "choices": ["home/works", "home/lodgings"]}
         ],
@@ -1519,7 +1519,7 @@
         "plots": [
           {"name": "bond", "x": 5, "z": 6, "width": 8, "depth": 9, "facing": 2, "building": "home/warehouse"},
           {"name": "loom", "x": 15, "z": 6, "width": 8.5, "depth": 9, "facing": 2, "set": "utilitarian", "choices": ["home/works", "home/lodgings"]},
-          {"name": "beds", "x": 24, "z": 6, "width": 8, "depth": 9, "facing": 2, "building": "home/lodgings"},
+          {"name": "beds", "x": 24, "z": 6, "width": 8, "depth": 9, "facing": 2, "enterable": true, "building": "home/lodgings"},
           {"name": "bales", "x": 12, "z": 22, "width": 10, "depth": 9, "facing": 0, "building": "home/warehouse"}
         ],
         "props": [

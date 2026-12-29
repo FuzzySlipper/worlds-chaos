@@ -202,6 +202,12 @@ the houses together. Each change in the roof has a job. The warehouse
 takes goods straight up from the quay. The upright panes on the workshop
 bring daylight deep into the hall.
 
+Inside [Railway Cut](railway-interiors.md), let each machine set the pace
+of the room. A telegram arrives in bursts. The press keeps an even stroke,
+and the weigh house falls still between parcels. Give that rhythm a quiet
+place to end in the porters’ lodgings. A travel poster above the stove
+brings the railway home.
+
 [![The station, lodgings, warehouse and northlight workshop together in the clearing](art/quay/railway-row.webp)](art/quay/railway-row.webp)
 
 Keep the mapmaker on the left and the double gallery on the right to judge

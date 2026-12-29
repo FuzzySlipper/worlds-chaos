@@ -31,8 +31,7 @@ internal sealed partial class ChaosCottage
         }
     }
 
-    // The quayside buildings keep the same furnished hall and latch as the
-    // other studies. Their roof spaces, loft and upper storeys are exteriors.
+    // Four brick shells share the threshold, street steps and yard lights.
     private static uint[] BuildQuayHouse(CubeCanvas c)
     {
         var plan = c.Plan;
@@ -144,7 +143,8 @@ internal sealed partial class ChaosCottage
             for (int z = -55; z <= -46; z += 4) c.Box(x, 3, z, x + 1, 15, z + 1, Enamel);
         }
         c.Box(-11, 3, -42, 8, 36, -36, 0);
-        BuildRoom(c);
+        if (plan.RoomLayout != null) new FurnishedRoom(c).Railway();
+        else BuildRoom(c);
         return door;
     }
 

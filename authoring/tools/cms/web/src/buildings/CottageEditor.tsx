@@ -299,7 +299,7 @@ export function CottageEditor({active, api, locked, atlas, onMembership, onSaved
           {options(Object.keys(rules.households))}
         </select>
         {same>1 && <><small>Edits here affect {same} homes.</small><button class="cb-btn" onClick={unlink}>Make independent copy</button></>}
-        <label>Trade<select class="cb-select" value={person.trade} onChange={e=>household({trade:e.currentTarget.value})}>{options(['mapmaker','herbalist','binder','potter','weaver','postmaster','waterkeeper','tea merchant','cacao factor','cistern keeper','dyer','signaller','silk merchant','route keeper','wheelwright','miller','bath keeper','purser','customs inspector','importer','mercer','chandler','coffee seller'])}</select></label>
+        <label>Trade<select class="cb-select" value={person.trade} onChange={e=>household({trade:e.currentTarget.value})}>{options(['mapmaker','herbalist','binder','potter','weaver','postmaster','waterkeeper','tea merchant','cacao factor','cistern keeper','dyer','signaller','silk merchant','route keeper','wheelwright','miller','bath keeper','purser','customs inspector','importer','mercer','chandler','coffee seller','telegrapher','weighmaster','machinist','porter'])}</select></label>
         <label>Means<select class="cb-select" value={person.means} onChange={e=>household({means:e.currentTarget.value})}>{options(['modest','comfortable','prosperous'])}</select></label>
         <label>Textiles<select class="cb-select" value={person.textiles} onChange={e=>household({textiles:e.currentTarget.value})}>{options(['none','rug','curtains','both'])}</select></label>
         <label><input type="checkbox" checked={!!person.mosaic} onChange={e=>household({mosaic:e.currentTarget.checked})}/> Glazed mosaic interior</label>
