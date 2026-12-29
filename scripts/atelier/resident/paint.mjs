@@ -5,6 +5,7 @@ import { paintStyle, resolveDials } from '@src/paint/style';
 import { mapTexels, openCanvas, stampStrokes, fillGround, finishTexture } from '@src/paint/texels';
 import { surfaceCells } from './cells.mjs';
 import { whiskerPaint } from './beard.mjs';
+import { paintFolds } from './folds.mjs';
 
 // In Studio these generators yield between batches to let the editor
 // redraw. In the offline bake we complete each pass before the next.
@@ -36,27 +37,36 @@ export function paintResident(figure, settings, mm) {
     const map = mapTexels(s, relief, size);
     const { samples, spread } = surfaceCells(map, mm);
     const garment = settings.garments?.[s.slot];
-    const rules = new SurfaceRules(
-      s,
-      relief,
-      samples,
-      painter,
-      s.faced && garment ? { trims: garment.trims } : garment,
-      sheets,
-    );
-    for (const layer of [0, 1, 2]) complete(rules.layer(layer));
-    complete(rules.inlay());
-    rules.lines();
-    const mask = rules.mask();
-    const order = rules.strokes.order();
     const canvas = openCanvas(samples);
-    stampStrokes(samples, canvas, rules.strokes, order, 0, order.length, style.dry, mask);
-    rules.finish(canvas);
-    fillGround(samples, canvas, s.index, rules.ground());
-    if (s.kind === 'skin') whiskerPaint(samples, canvas, scene.frame);
+    let count = 0;
+    if (s.kind === 'cloth' && !garment) {
+      // The separate lapels, pocket flaps and button strip cast short
+      // shadows on the surface beneath them.
+      const pieces = scene.surfaces.findIndex((part) => part.id === s.id + '.pieces');
+      paintFolds(s, relief, samples, canvas, reliefs[pieces]);
+    } else {
+      const rules = new SurfaceRules(
+        s,
+        relief,
+        samples,
+        painter,
+        s.faced && garment ? { trims: garment.trims } : garment,
+        sheets,
+      );
+      for (const layer of [0, 1, 2]) complete(rules.layer(layer));
+      complete(rules.inlay());
+      rules.lines();
+      const mask = rules.mask();
+      const order = rules.strokes.order();
+      stampStrokes(samples, canvas, rules.strokes, order, 0, order.length, style.dry, mask);
+      rules.finish(canvas);
+      fillGround(samples, canvas, s.index, rules.ground());
+      if (s.kind === 'skin') whiskerPaint(samples, canvas, scene.frame);
+      count = order.length;
+    }
     const image = finishTexture(map, spread(canvas), Math.round(size / 128));
-    surfaces.push({ id: s.id, size, ...image, strokes: order.length });
-    strokes += order.length;
+    surfaces.push({ id: s.id, size, ...image, strokes: count });
+    strokes += count;
     texels += samples.count;
   }
   return { surfaces, report: { style: settings.style, mm, strokes, texels } };

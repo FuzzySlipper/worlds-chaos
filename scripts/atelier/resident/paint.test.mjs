@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { surfaceCells } from './cells.mjs';
+import { paintFolds } from './folds.mjs';
 import { resized } from './point.mjs';
 
 test('all ink shares the same cell across a UV seam, with a separate colour on the reverse', () => {
@@ -35,4 +36,29 @@ test('packing an island keeps hard ink edges, including its wraparound gutter', 
     [...linen, ...linen, ...ink, ...ink, ...linen, ...linen],
   );
   assert.deepEqual([...resized(island, 0, 0, 2, 1, 1, 1)], linen);
+});
+
+test('plain wool keeps its dye on open panels and takes shadows from creases and overlapping cloth', () => {
+  const wool = { id: 'garment.waistcoat', slot: 'waistcoat', color: [0.25, 0.375, 0.25], index: [0, 1, 2] };
+  const relief = {
+    count: 3,
+    weld: [0, 1, 2],
+    pos: [0, 0, 0, 0.05, 0, 0, 0, 0.05, 0],
+    nrm: [0, 0, 1, 0, 0, 1, 0, 0, 1],
+    fine: [0, 0, -15],
+    broad: [0, 0, -9],
+    near: [1, 1, 1],
+    mid: [1, 1, 1],
+  };
+  const cells = { count: 3, tri: [0, 0, 0], wa: [1, 0, 0], wb: [0, 1, 0] };
+  const canvas = { rgb: new Float32Array(9) };
+  paintFolds(wool, relief, cells, canvas);
+  const { rgb } = canvas;
+  assert.deepEqual([...rgb.slice(0, 6)], [...wool.color, ...wool.color]);
+  assert.ok(rgb[6] < rgb[0]);
+
+  // A pocket above the first corner. A lining behind the second one.
+  paintFolds(wool, relief, cells, canvas, { pos: [0, 0, 0.004, 0.05, 0, -0.004] });
+  assert.ok(rgb[0] < rgb[3]);
+  assert.deepEqual([...rgb.slice(3, 6)], wool.color);
 });

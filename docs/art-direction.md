@@ -93,10 +93,11 @@ woods, including the new forked oak trunks and the atlas rebuild. Use
 
 [The mapmaker study](mapmaker-study.md) compares direct brush paint,
 light from the room and the original cottage shader on one new face.
-Try one physical brush scale for the whole figure. Ivar uses 5 mm on
-the resting surface, including his brows, beard, shirt stripes, lapel
-and seams. Vary the length and contrast of a group of marks. When a
-stripe disappears, widen the repeat until there is room for the ink.
+Ivar uses a 4 mm brush grid from his beard to his shoes. Follow the
+[first-person sleeve](../scripts/atelier/sleeve.mjs) for how much to
+paint on it. Leave the long planes of wool quiet. Pick a few hollows
+where the cloth gathers, then let the buttons and the turn of the lapel
+explain the cut. Save the smallest changes of colour for the face.
 Check the packed paint with nearest sampling, at actual size.
 Look at the eyes at talking distance, then step back. If the linen
 sleeve is the brightest thing in the room, adjust how it takes the

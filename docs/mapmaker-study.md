@@ -5,14 +5,32 @@ On seed 7 choose **~ → Studies → Mapmaker study → By the hearth**. Allow a
 seconds for the district and figure to appear. Walk around him or use the
 other viewpoints.
 
-## One brush scale
+## Plain cloth by the hearth
 
-Ivar wears a cream striped shirt, spruce herringbone and bronze frames.
-The study uses **5 mm** for a paint cell on the resting figure. Look at
-the steps on the lapel next to the cheek. The wool can change colour
-more often while the face holds longer planes. Both have the same
-smallest mark. The room finish keeps the warmth of the hearth on his ear
-and lets the window catch the opposite cheek.
+Look first from the doorway. The buttons and turned lapels should tell
+you what Ivar is wearing. Up close, the sleeve gathers into a few
+shadows at the elbow. Leave the rest of the linen open to the light.
+
+[![The mapmaker in plain spruce wool and linen](art/mapmaker-study/plain-wool.png)](art/mapmaker-study/plain-wool.png)
+
+The [first-person sleeve](../scripts/atelier/sleeve.mjs) was the reference.
+The [equipment colours](../scripts/atelier/workshop.mjs) put most of the
+interest at the cuff and glove. Here it falls on the face and glasses.
+The study keeps the fitted beard and uses **4 mm** for skin and clothes.
+On a plain panel many neighbouring cells carry exactly the same colour.
+
+Compare [herringbone](art/mapmaker-study/print.webp),
+[plain dye](art/mapmaker-study/dye.webp) and
+[fold shadows](art/mapmaker-study/folds.webp). These are lossless crops
+from the same camera with the same 4 mm face, pose and fitted geometry.
+The last version is the one in the game. The regular study also keeps
+Ivar's idle and blink.
+
+## Earlier brush sizes on printed cloth
+
+The first fitting used a striped shirt and spruce herringbone.
+It used **5 mm** on the resting surface. The wool changes colour more
+often while the face holds longer planes.
 
 | By the fire | Outside the cottage |
 | --- | --- |
@@ -27,9 +45,9 @@ The hearth can flicker slightly between frames.
 - [5 mm](art/mapmaker-study/pitch-5.png) groups the cheek colour while keeping the seam of the mouth and the dark turn of the collar.
 - [6.25 mm](art/mapmaker-study/pitch-625.png) makes the brows and bridge of the nose start to join into bars.
 
-Only the middle pitch ships in the study. Change `pitchMm` in the recipe
-and bake again to try another. A new cloth simulation can move the folds
-a little. Keep a settled fitting for a controlled comparison.
+Change `pitchMm` in the recipe and bake again to try another size.
+A new cloth simulation can move the folds a little. Keep a settled
+fitting for a controlled comparison.
 
 ## Earlier lighting study
 
@@ -65,10 +83,11 @@ the original 1280 × 720 frame.
 | `chaos.ivar crunch` | Use the original cottage portrait shader on the painted face and clothes. |
 | `chaos.ivar off` | Release the study and return to the ordinary weapon view. |
 
-For the new crops use seed 7, fine weather and `chaos.sun 102 46`.
+To reproduce the views, use seed 7, fine weather and `chaos.sun 102 46`.
 Indoors use `chaos.ivar portrait` followed by
-`chaos.view -3112.937 -812.281 1.67 55 -17`. Outside use `chaos.ivar path`
-and `chaos.view -3112.813 -806.156 1.67 332 -8`. The study uses the landmark
+`chaos.view -3112.937 -812.281 1.67 55 -17`. For the three cloth samples use
+`chaos.view -3113.5625 -812.4375 1.67 74 -25`. Outside use `chaos.ivar path`
+and `chaos.view -3112.813 -806.156 1.67 332 -11`. The study uses the landmark
 positions in each house to place the figure, including rotated houses.
 The third finish uses the cloth colour treatment without a second height
 map. The room finish uses the [house lighting convention](../content/shaders/mapmaker.wgsl)
@@ -78,19 +97,23 @@ with the window and hearth positions for these two rooms.
 
 Ivar uses the Victor base and a new [face and outfit recipe](../scripts/atelier/resident/ivar.json).
 His longer nose, hollow temples and creases beneath the eyes are part of
-the fit. The linen shirt has a spaced pinstripe. Dark piping edges the
-spruce tweed and picks out the slant of its pockets. Brass buttons keep
-their own geometry. The oval bronze spectacle rims are fixed to the head,
+the fit. The shirt is warm linen and the waistcoat is spruce wool. Brass
+buttons keep their own geometry. The oval bronze spectacle rims are fixed to the head,
 with open centres so the eye paint and blink show through.
 
 The [bake](../scripts/atelier/resident/bake.mjs) uses Wandering’s fitting
 workbench and stepped hair brush. The [surface painter](../scripts/atelier/resident/paint.mjs)
 gives Studio one sample per [resting cell](../scripts/atelier/resident/cells.mjs)
-before painting begins. It tests the base strokes, stripes, seam lines,
-facial accents and wear against those same samples. Two UV islands can
-share a cell, while opposite sides of a fold can keep different colours.
+before painting begins. Two UV islands can share a cell, while opposite
+sides of a fold can keep different colours.
 The hair tile approximates the pitch over its repeating locks. Each eye
 has a central pupil cell and the nearest odd number of cells across it.
+
+For unprinted garments the [fold painter](../scripts/atelier/resident/folds.mjs)
+reads the curvature of the settled fabric and how sheltered each fold is.
+The raised lapels, button strip and pocket flaps cast short shadows on
+the panel beneath them. The dye comes from the outfit recipe. Giving a
+garment an explicit print or trim still selects the Studio stencil painter.
 
 The [cropped beard](../scripts/atelier/resident/beard.mjs) uses the same
 pattern for the pigment on the cheek and the small change of silhouette
@@ -104,7 +127,7 @@ with face cleanup off and [point sampling](../scripts/atelier/resident/point.mjs
 for the atlas. The 4096-square sheet holds the stepped edges around
 curved surfaces. The [game](../src/Chaos/Field/MapmakerStudy.cs) binds
 both the atlas and the lock tile with `TextureFilter.Nearest` for all
-three finishes. No mip blending. Check for shimmer on the weave from
+three finishes. No mip blending. Check for shimmer on the edges from
 the doorway when moving. The [idle fitting](../scripts/atelier/resident/fit.mjs)
 softens the grip and brings the elbows in.
 

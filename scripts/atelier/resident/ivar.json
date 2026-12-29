@@ -1,6 +1,6 @@
 {
   "first": "Victor",
-  "pitchMm": 5,
+  "pitchMm": 4,
   "recipe": {
     "skullWidth": 0.65, "earHeight": -1.2, "earSize": 1.9, "earFlare": -1.2,
     "socketSpacing": 0.6, "socketDepth": 1.4, "socketWidth": -0.6,
@@ -16,8 +16,8 @@
     "style.hairStyle": "side-parted", "style.hairColor": "#56443c",
     "style.hairVolume": 0.46, "style.hairWave": 0.61, "style.hairRecede": 0.38,
     "style.hairLength": 0.53, "style.facialHair": "none",
-    "outfit.topColor": "#cfc2a1", "outfit.bottomColor": "#4d4139",
-    "outfit.waistcoatColor": "#36504a", "outfit.shoeColor": "#4d3128",
+    "outfit.topColor": "#c8ba9e", "outfit.bottomColor": "#4d4139",
+    "outfit.waistcoatColor": "#3f534e", "outfit.shoeColor": "#4d3128",
     "outfit.accentColor": "#654533", "outfit.sleeveLength": 0.84
   },
   "paint": {
@@ -26,17 +26,6 @@
       "form": 0.88, "breaks": 1.24, "flush": 0.84, "freckles": 0.43,
       "age": 0.63, "brows": 0.79, "stubble": 0.16, "folds": 1.13,
       "wear": 0.81, "dirt": 0.38, "contrast": 1.02
-    },
-    "garments": {
-      "top": {
-        "print": { "motif": "pinstripe", "size": 40, "color": "#988d76", "second": "#bfae8e" },
-        "trims": [{ "motif": "stitch", "edges": ["cuff","neck"], "width": 14, "inset": 3, "color": "#88765c", "second": "#e6d4ac" }]
-      },
-      "waistcoat": {
-        "print": { "motif": "tweed", "size": 82, "color": "#2a3737", "second": "#726844" },
-        "trims": [{ "motif": "piped", "edges": ["front","pocket","lapel","hem"], "width": 15, "inset": 0, "color": "#282423", "second": "#a07844" }]
-      },
-      "bottom": { "print": { "motif": "pinstripe", "size": 32, "color": "#3f352f", "second": "#57493c" } }
     }
   }
 }
