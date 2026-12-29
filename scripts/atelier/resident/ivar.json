@@ -1,0 +1,41 @@
+{
+  "first": "Victor",
+  "recipe": {
+    "skullWidth": 0.65, "earHeight": -1.2, "earSize": 1.9, "earFlare": -1.2,
+    "socketSpacing": 0.6, "socketDepth": 1.4, "socketWidth": -0.6,
+    "eyeTilt": -2, "lidOpening": -0.4, "browHeight": -0.65, "browDepth": 1.1,
+    "bridge": 1.9, "noseWidth": 0.4, "noseLength": 2.1, "noseTip": 1.3, "tipAngle": -3.6,
+    "mouthWidth": 1.4, "mouthHeight": -0.4, "upperLip": -5, "lowerLip": -3,
+    "cheekWidth": 1.8, "cheekHeight": 1.1, "cheekDepth": 1.8, "jawWidth": -1.3,
+    "chinDepth": 1.8, "chinLength": 1.3, "malar": 0.9, "buccal": -2, "jowl": 1.4,
+    "temple": -1.8, "underEye": 1.4, "browPad": 0.7, "drape": 0.92, "masseter": -0.3
+  },
+  "params": {
+    "style.skinTone": "#c48d70", "style.eyeColor": "#53513a",
+    "style.hairStyle": "side-parted", "style.hairColor": "#56443c",
+    "style.hairVolume": 0.46, "style.hairWave": 0.61, "style.hairRecede": 0.38,
+    "style.hairLength": 0.53, "style.facialHair": "moustache",
+    "outfit.topColor": "#cfc2a1", "outfit.bottomColor": "#4d4139",
+    "outfit.waistcoatColor": "#36504a", "outfit.shoeColor": "#4d3128",
+    "outfit.accentColor": "#654533", "outfit.sleeveLength": 0.84
+  },
+  "paint": {
+    "schema": "parahuman-paint/1", "style": "oil", "seed": 17329,
+    "dials": {
+      "form": 0.88, "breaks": 1.24, "flush": 0.84, "freckles": 0.43,
+      "age": 0.63, "brows": 0.93, "stubble": 0.53, "folds": 1.13,
+      "wear": 0.81, "dirt": 0.38, "contrast": 1.02
+    },
+    "garments": {
+      "top": {
+        "print": { "motif": "pinstripe", "size": 21, "color": "#918a78", "second": "#bfae8e" },
+        "trims": [{ "motif": "stitch", "edges": ["cuff","neck"], "width": 9, "inset": 3, "color": "#88765c", "second": "#e6d4ac" }]
+      },
+      "waistcoat": {
+        "print": { "motif": "tweed", "size": 36, "color": "#2a3737", "second": "#83754c" },
+        "trims": [{ "motif": "piped", "edges": ["front","pocket","lapel","hem"], "width": 10, "inset": 0, "color": "#282423", "second": "#a07844" }]
+      },
+      "bottom": { "print": { "motif": "pinstripe", "size": 14, "color": "#3f352f", "second": "#57493c" } }
+    }
+  }
+}

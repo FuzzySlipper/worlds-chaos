@@ -91,6 +91,12 @@ woods, including the new forked oak trunks and the atlas rebuild. Use
 
 ## Keep the person under the paint
 
+[The mapmaker study](mapmaker-study.md) compares direct brush paint,
+light from the room and the original cottage shader on one new face.
+Look at the eyes at talking distance, then step back. If the linen
+sleeve is the brightest thing in the room, adjust how it takes the
+window light before changing the colour of the cloth.
+
 ![Painted portrait showing the planes of the face and the construction of the uniform](art/portrait.jpg)
 
 *Follow the change of plane from lid to cheek, then compare that soft edge

@@ -54,6 +54,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private ChaosWorld? world;
     private ChaosVoxelCountry? country;
     private ChaosCountryArms? countryArms;
+    private MapmakerStudy? mapmaker;
     private ChaosRangeDebugModule? rangeDebug;
     private CottageParty? party;
     internal TownWalk? BlockWalk { get; private set; }
@@ -386,6 +387,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (country is null || world is null) return;
         world.ClosePackAndHotbar();
         packWasOpen = false;
+        mapmaker?.Dispose();
+        mapmaker = null;
         LeaveParty();
         porteWalkPath = null;
         porteWalkIndex = -1;
@@ -563,6 +566,15 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         page.Button("Fists", "chaos.goto fists");
         page.Button("Casting", "chaos.goto spell");
         page.Button("Use and throw", "chaos.goto hands");
+        page.Under("Mapmaker study");
+        page.Button("By the hearth", "chaos.ivar cottage");
+        page.Button("Conversation distance", "chaos.ivar portrait");
+        page.Button("Survey table", "chaos.ivar survey");
+        page.Button("Daylight", "chaos.ivar path");
+        page.Button("Brush paint", "chaos.ivar paint");
+        page.Button("Room light", "chaos.ivar room");
+        page.Button("Full crunch", "chaos.ivar crunch");
+        page.Button("Remove mapmaker", "chaos.ivar off");
         page.Under("The Winter Porte");
         page.Button("Ferry season", "chaos.porte summer");
         page.Button("Ice road", "chaos.porte winter");
@@ -747,6 +759,49 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     {
         hideViewmodel = !visible;
         return $"gunVisible={!hideViewmodel}";
+    }
+
+    [DebugCommand("chaos.ivar", Description = "Mapmaker study. Choose cottage, portrait, survey, path, paint, room, crunch or off.")]
+    public string StudyMapmaker(string choice)
+    {
+        if (choice == "off")
+        {
+            mapmaker?.Dispose();
+            mapmaker = null;
+            return "Mapmaker study off";
+        }
+        if (choice is "paint" or "room" or "crunch")
+        {
+            if (mapmaker == null) return "Start with chaos.ivar cottage, portrait, survey or path";
+            mapmaker.Select(choice);
+            return $"Ivar · {choice}";
+        }
+        if (choice is not ("cottage" or "portrait" or "survey" or "path")) return "Choose cottage, portrait, survey, path, paint, room, crunch or off";
+        if (country == null || !country.Land.TownSites.Any(s => s.Set == "rural")) return "No Orchard Cross on this seed";
+        if (country.ValleyTown.Site.Set != "rural" || party != null || !world!.IsOnValley) GoTo("rural");
+        var town = country.ValleyTown;
+        town.FillNow(country.OriginX, country.OriginZ);
+        var plan = town.Blueprint!;
+        var home = plan.Houses.FirstOrDefault(h => h.Plan.Id == (choice == "survey" ? "fieldoffice" : "mapmaker"));
+        if (home == null) return "No matching house in Orchard Cross";
+        Vector3 Point(int x, int z) => plan.Origin + home.RoomOrigin +
+            Vector3.Transform(new Vector3(x, 2, z) * ChaosCottage.VoxelSize, home.Hall.Turn);
+        var (feet, camera) = choice switch
+        {
+            "survey" => (Point(-20, 46), Point(-1, 5)),
+            "portrait" => (Point(-21, 9), Point(-15, 0)),
+            "path" => (Point(-2, -82), Point(8, -119)),
+            _ => (Point(-21, 9), Point(-2, -23))
+        };
+        float yaw = MathF.Atan2(feet.X - camera.X, camera.Z - feet.Z) * 180 / MathF.PI;
+        float pitch = choice switch { "path" => -19, "portrait" => -5, "survey" => -8, _ => -10 };
+        SetView(camera.X, camera.Z, 1.67f, yaw, pitch);
+        mapmaker ??= new MapmakerStudy(engine);
+        if (choice == "path")
+            feet.Y = (float)country.NearRing.RoomFrom(feet.X, feet.Y - 1, feet.Z, tuning.Radius, tuning.Height);
+        mapmaker.Place(choice, feet, camera, Point(-40, 8) + Vector3.UnitY * .58f,
+            Point(-24, 36 + home.Plan.Rear) + Vector3.UnitY * 1.5f);
+        return $"Ivar · {choice} · {mapmaker.FinishName} · feet {feet} · camera {camera} · yaw {yaw}";
     }
 
     [DebugCommand("chaos.view", Description = "Places the viewer at world (x, z), heightAboveGround metres up, looking at (yaw, pitch) degrees.")]
@@ -1946,6 +2001,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         world?.SetBridgeCubeListeners(null, null);
         world?.SetWheelTrackListener(null);
         world?.SetPorteHouseCapture(null);
+        mapmaker?.Dispose();
+        mapmaker = null;
         LeaveParty(restoreArms: false);
         countryArms?.Dispose();
         countryArms = null;
@@ -2032,7 +2089,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             else
             {
                 world.Look(player.Gaze);
-                bool hideArms = hideViewmodel || world.Cannons.MannedCannon is not null;
+                bool hideArms = hideViewmodel || world.Cannons.MannedCannon is not null
+                    || (world.IsOnValley && mapmaker?.InRange(country!, viewer) == true);
                 ReadOnlySpan<AppearanceFact> armFacts = countryArms is not null
                     ? countryArms.BuildFacts(world.Armory, keys, player, flying ? flyEyes : player.Eyes, sampleTime, (float)facts.HostElapsedSeconds, flying, world.PlayerGuardHeight, hideArms, world.Bombs)
                     : [];
@@ -2040,10 +2098,12 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 if (world.IsOnValley)
                 {
                     armFacts = country!.WithScenery(armFacts, sampleTime);
+                    if (mapmaker != null) armFacts = mapmaker.Include(armFacts, country, viewer);
                     armFacts = world.Cannons.WithFacts(armFacts, flying ? flyEyes : player.Feet, country.OriginX, country.OriginZ);
                     armFacts = world.Kegs.WithFacts(armFacts, flying ? flyEyes : player.Feet, country.OriginX, country.OriginZ);
                 }
                 world.Publish(world.IsOnValley ? country!.Cottage.ClosedDoorFact(country.OriginX, country.OriginZ) : null, armFacts, flying ? flyEyes : player.Eyes);
+                if (world.IsOnValley) mapmaker?.Animate(sampleTime);
             }
             if (flying)
                 player.PublishAt(flyEyes, sampleTime);
