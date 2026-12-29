@@ -1689,7 +1689,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Bodies.FateChanged(change, actor);
         Zones.FateChanged(change);
         double at = Ledger.FateSince(change.Who);
-        if (change.Is == Fate.Down) Convoy?.OnActorDowned(change.Who, at);
+        if (change.Is is Fate.Down or Fate.Dead) Convoy?.OnCrewLost(change.Who, at);
         People.OnActorFateChanged(change.Who, at);
         Porte.OnActorFateChanged(change.Who, at);
     }

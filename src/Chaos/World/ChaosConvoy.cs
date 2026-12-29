@@ -119,10 +119,17 @@ internal sealed class ChaosConvoy : IJourneyRules
     internal Journey? Way => Journeys.TryGet(ChaosMap.GrainWagonId, out Journey? one) ? one : null;
     internal bool IsOnConvoy(ActorId who) => Way is Journey one && IndexOf(one, who) >= 0;
 
-    /// <summary>Releases a downed driver or escort from the active wagon journey so an escort takes over or the wagon strands.</summary>
-    internal void OnActorDowned(ActorId who, double now)
+    /// <summary>Releases a dead or downed driver or escort from the active wagon journey so an escort takes over or the wagon strands.</summary>
+    internal void OnCrewLost(ActorId who, double now)
     {
         if (Way is not Journey one || IndexOf(one, who) < 0) return;
+        // Journeys already knows how to place a dead traveller at the time of death.
+        // A downed traveller still needs explicitly releasing from the journey.
+        if (ledger.FateOf(who) == Fate.Dead)
+        {
+            Journeys.Look(one);
+            return;
+        }
         Spot fallen = roster.Where(who) is Spot at ? at : one.SpotAt(one.At(now));
         bool drove = one.People.Count > 0 && one.People[0] == who;
         if (drove && one.InPlay)
@@ -599,7 +606,8 @@ internal sealed class ChaosConvoy : IJourneyRules
 
     public Takeover? TakesOver(Journey journey, double moment)
     {
-        notify($"{ChaosPeople.DisplayName(ledger.OriginOf(journey.People[0]).Name)} takes the reins of the grain wagon.");
+        if (journey.InPlay)
+            notify($"{ChaosPeople.DisplayName(ledger.OriginOf(journey.People[0]).Name)} takes the reins of the grain wagon.");
         return new Takeover(journey.People[0], HandsOver * pace);
     }
 
@@ -664,6 +672,7 @@ internal sealed class ChaosConvoy : IJourneyRules
         wagonAtNorthbank = false;
         if (!journey.InPlay) PutWagon(journey, journey.At(moment), stands: true);
         carried = OnWagon;
+        if (!journey.InPlay) return;
         notify(wasReturning
             ? "The empty grain wagon stops on the road with nobody left to drive it."
             : $"The grain wagon stops on the road with {carried} sacks and nobody left to drive it.");
