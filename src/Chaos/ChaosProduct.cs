@@ -2577,6 +2577,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 country.Atmosphere.SyncWeather(country.WeatherSystem, player.Feet, country.OriginX, country.OriginZ, world.Clock.Now, world.Clock.Pace, 0, forceRefresh: true, underRoofNow: true);
         }
 
+        world.RestoreSavedFight(player.Eyes, player.Forward);
+
         if (party is null)
             countryArms = CreateCountryArms(country);
 

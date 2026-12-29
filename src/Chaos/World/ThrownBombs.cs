@@ -78,7 +78,9 @@ internal sealed class ThrownBombs(ChaosWorld world) : IBlastRules
             Blasts.Restore([], ResolveCharge);
             return;
         }
-        Blasts.Restore(saved, ResolveCharge);
+        IReadOnlyList<string> dropped = Blasts.Restore(saved, ResolveCharge);
+        if (dropped.Count > 0)
+            world.Warn($"Dropped {dropped.Count} unknown lit charge(s) on load: {string.Join(", ", dropped)}.");
     }
 
     internal void StepSparks(float seconds)
@@ -130,10 +132,12 @@ internal sealed class ThrownBombs(ChaosWorld world) : IBlastRules
         }
     }
 
-    private Charge ResolveCharge(string name) =>
-        world.Weapons.TryGet(name, out WeaponSpec spec)
-            ? spec.ToCharge()
-            : world.Weapons.Get(WeaponIds.BombThrow).ToCharge();
+    private Charge? ResolveCharge(string name)
+    {
+        if (name == ChaosSpells.Fireball)
+            return world.Spells[ChaosSpells.Fireball].Attack(ChaosSpells.Fireball, firstPerson: false).Cast?.Bursts;
+        return world.Weapons.TryGet(name, out WeaponSpec spec) ? spec.ToCharge() : null;
+    }
 
     // IBlastRules
 

@@ -33,6 +33,20 @@ internal sealed record ActorKept(string? Pack = null, string? Laid = null,
     double? Health = null, ConditionState? Condition = null,
     double? MaxHealth = null, double? MaxBreath = null, double? MaxFocus = null);
 
+/// <summary>Serializable combat posture (<see cref="Doing.State"/>, <see cref="Guard.State"/>, and exact spot) for one awake actor.</summary>
+internal sealed record ActorFightState(ActorId Who, DoingState Doing, GuardState Guard, Spot? At = null);
+
+/// <summary>Serializable beam-channel target lock so a restored channel still staggers on completion.</summary>
+internal sealed record BeamedTargetSave(ActorId By, ActorId Met);
+
+/// <summary>Serializable snapshot of fights under way: actor posture, active blows/casts/shots, player pressure, active beam locks, and pending player push.</summary>
+internal sealed record FightSave(
+    StrikesState Strikes,
+    IReadOnlyList<ActorFightState>? Actors = null,
+    PressureState? PlayerPressure = null,
+    IReadOnlyList<BeamedTargetSave>? Beamed = null,
+    Vector3 PendingPlayerPush = default);
+
 /// <summary>Serializable snapshot of Chaos world state (saved as one consistent part).</summary>
 internal sealed record ChaosSave(
     LedgerState<ActorKept, string> People,
@@ -67,7 +81,8 @@ internal sealed record ChaosSave(
     ZonesState? Zones = null,
     (int X, int Y, int Z)[]? PracticeCuts = null,
     TravelState? Travel = null,
-    SpellSelections? Spells = null);
+    SpellSelections? Spells = null,
+    FightSave? Fight = null);
 
 /// <summary>
 /// Owns the Chaos world simulation: single world clock, places, loaded ground pieces, residents,
@@ -134,6 +149,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     private Action<Vector3, float>? placePlayer;
     private readonly PorteHouseState[]? initialPorteHouses;
     private Func<PorteHouseState[]?>? capturePorteHouses;
+    private FightSave? pendingFightRestore;
+    private LitState[]? pendingLitBombsRestore;
     private bool crossing;
     private bool wakingPlayerForTravel;
     private ulong step;
@@ -207,7 +224,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Strikes = new Strikes(Ledger, Roster, Harm, Walk.Barriers, this);
         Blasts = new Blasts(Strikes, Bombs);
         Bombs.Bind(Blasts);
-        Bombs.Restore(saved?.LitBombs);
+        pendingFightRestore = saved?.Fight;
+        pendingLitBombsRestore = saved?.LitBombs;
         Cannons = new ChaosCannons(engine, this, saved?.Cannons);
         Kegs = new ChaosPowderKegs(engine, this, saved?.PowderKegs);
 
@@ -1656,7 +1674,130 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     {
         PorteHouseState[]? porteHouses = capturePorteHouses is not null ? capturePorteHouses() : initialPorteHouses;
         if (porteHouses is { Length: 0 }) porteHouses = null;
-        return new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.HasVoxelEdits ? Land.ExportChunkEdits() : null, Armory.Save(), Cargo.Save(), RockHasShape: true, Hotbar: Hotbar.Save(), LitBombs: Bombs.Save(), PorteHouses: porteHouses, PorteLife: Porte.Save(), Cannons: Cannons.Save(), PowderKegs: Kegs.Save(), Zones: Zones.Save(), PracticeCuts: Mage.SaveCuts(), Travel: Travel.Read(), Spells: Casting.Save());
+        return new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.HasVoxelEdits ? Land.ExportChunkEdits() : null, Armory.Save(), Cargo.Save(), RockHasShape: true, Hotbar: Hotbar.Save(), LitBombs: Bombs.Save(), PorteHouses: porteHouses, PorteLife: Porte.Save(), Cannons: Cannons.Save(), PowderKegs: Kegs.Save(), Zones: Zones.Save(), PracticeCuts: Mage.SaveCuts(), Travel: Travel.Read(), Spells: Casting.Save(), Fight: SaveFight());
+    }
+
+    private FightSave? SaveFight()
+    {
+        StrikesState strikesState = Strikes.Save();
+        HashSet<ActorId>? activeStrikers = null;
+        if (strikesState.UnderWay.Count > 0)
+        {
+            activeStrikers = [];
+            foreach (UnderWayState uw in strikesState.UnderWay) activeStrikers.Add(uw.Who);
+        }
+        List<ActorFightState>? actors = null;
+        DoingState defaultDoing = new();
+        GuardState defaultGuard = new Guard().State;
+        foreach (ActorId who in Roster.Awake)
+        {
+            if (!Roster.TryGet(who, out Actor? actor) || !actor.TryGet(out Doing? doing)) continue;
+            DoingState ds = doing.State;
+            GuardState gs = doing.Guard?.State ?? defaultGuard;
+            bool inUnderWay = activeStrikers is not null && activeStrikers.Contains(who);
+            if (inUnderWay || ds != defaultDoing || gs != defaultGuard)
+            {
+                Spot? spot = who != Player ? Roster.Where(who) : null;
+                (actors ??= []).Add(new ActorFightState(who, ds, gs, spot));
+            }
+        }
+        actors?.Sort(static (a, b) => a.Who.Value.CompareTo(b.Who.Value));
+        PressureState? pressure = Strikes.KeepsPressure(Player);
+        IReadOnlyList<BeamedTargetSave>? beamed = Spells.SaveBeamed();
+        if (strikesState.NextDeed <= 1
+            && strikesState.UnderWay.Count == 0
+            && strikesState.Shots.Count == 0
+            && actors is null
+            && pressure is null
+            && beamed is null
+            && pendingPlayerPush == Vector3.Zero)
+            return null;
+        return new FightSave(strikesState, actors, pressure, beamed, pendingPlayerPush);
+    }
+
+    /// <summary>
+    /// Restores fights under way after the ledger, roster, and awake actors are in place:
+    /// actor <see cref="Doing.State"/> &amp; <see cref="Guard.State"/>, <see cref="Strikes"/> blows/casts/shots,
+    /// player pressure, active beam locks, and lit <see cref="Blasts"/> charges, followed by player key-release hygiene.
+    /// </summary>
+    internal void RestoreSavedFight(Vector3 playerEyes, Vector3 playerForward)
+    {
+        FightSave? fight = pendingFightRestore;
+        LitState[]? litBombs = pendingLitBombsRestore;
+        pendingFightRestore = null;
+        pendingLitBombsRestore = null;
+
+        if (fight is not null)
+        {
+            if (fight.Actors is { Count: > 0 } actors)
+            {
+                foreach (ActorFightState one in actors)
+                {
+                    if (!Roster.TryGet(one.Who, out Actor? actor) || !actor.TryGet(out Doing? doing)) continue;
+                    if (one.At is Spot savedSpot && one.Who != Player && Roster.PresenceOf(one.Who) == Presence.Awake
+                        && Atlas.Together(savedSpot.Place, Roster.StandingOf(one.Who).Place))
+                    {
+                        Roster.Walk(one.Who, Roster.InScene(savedSpot.Place, savedSpot.Feet), savedSpot.Yaw);
+                    }
+                    doing.State = one.Doing;
+                    if (doing.Guard is Guard guard) guard.State = one.Guard;
+                }
+            }
+
+            IReadOnlyList<string> dropped = Strikes.Restore(fight.Strikes, ResolveSavedAttack);
+            if (dropped.Count > 0)
+            {
+                // RangeMage is intentionally sent Away on load (practice drill), so its dropped in-progress cast is expected.
+                int expectedDrops = 0;
+                foreach (UnderWayState uw in fight.Strikes.UnderWay)
+                {
+                    if (uw.Who != Mage.Who) continue;
+                    if (uw.Attack is not null) expectedDrops++;
+                    if (uw.Ready is not null) expectedDrops++;
+                }
+                if (dropped.Count > expectedDrops)
+                    Warn($"Dropped {dropped.Count - expectedDrops} unknown or absent combat attack(s) on load: {string.Join(", ", dropped)}.");
+            }
+
+            if (fight.PlayerPressure is { } pressure)
+                Strikes.Restores(Player, pressure);
+
+            Spells.RestoreBeamed(fight.Beamed);
+            pendingPlayerPush = fight.PendingPlayerPush;
+
+            // On load, the player is no longer holding input keys: drop held/ready spells, end held channels/wards, and release guard.
+            Strikes.PutsAway(Player);
+            if (TryDoingOf(Player) is Doing playerDoing)
+            {
+                if (playerDoing.Is == DoingIs.Keeping)
+                    Strikes.LetsGo(Player);
+                else if (playerDoing.Attack?.Cast?.Keeps is not null)
+                    Strikes.Drops(Player);
+
+                playerDoing.Guard?.Release();
+
+                if (playerDoing.IsUnderWay && playerDoing.Attack is { Speed: 0, Cast: null } atk && !WeaponIds.IsBomb(atk.Name))
+                {
+                    Melee.Begin(atk);
+                    Melee.Aim(playerEyes, playerForward);
+                }
+            }
+        }
+
+        Bombs.Restore(litBombs);
+    }
+
+    private Attack? ResolveSavedAttack(ActorId who, string name)
+    {
+        if (Spells.Book.Spells.TryGetValue(name, out Spell? spell))
+            return spell.Attack(name, firstPerson: who == Player);
+        if (who == Player && Weapons.TryGet(name, out WeaponSpec spec))
+            return spec.ToAttack();
+        if (who != Player && SoldierBlows.TryGet(name, out SoldierBlowSpec? soldierBlow))
+            return soldierBlow.ToAttack();
+        if (Weapons.TryGet(name, out WeaponSpec fallback))
+            return fallback.ToAttack();
+        return null;
     }
 
     internal string SaveJson() => JsonSerializer.Serialize(Save(), JsonOptions);

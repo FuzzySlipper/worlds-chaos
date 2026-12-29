@@ -72,6 +72,23 @@ internal sealed class ChaosSpells(ChaosWorld world)
 
     private readonly Dictionary<ActorId, ActorId> beamed = [];
 
+    internal IReadOnlyList<BeamedTargetSave>? SaveBeamed()
+    {
+        if (beamed.Count == 0) return null;
+        List<BeamedTargetSave> list = new(beamed.Count);
+        foreach (var (by, met) in beamed) list.Add(new(by, met));
+        list.Sort(static (a, b) => a.By.Value.CompareTo(b.By.Value));
+        return list;
+    }
+
+    internal void RestoreBeamed(IReadOnlyList<BeamedTargetSave>? saved)
+    {
+        beamed.Clear();
+        if (saved is null) return;
+        foreach (BeamedTargetSave one in saved)
+            beamed[one.By] = one.Met;
+    }
+
     internal Blow? Hit(ActorId by, string name, ActorId met, double share, out string? why)
     {
         if (Blocked(met, by))
