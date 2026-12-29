@@ -112,6 +112,9 @@ internal sealed class ChaosAtmosphere : IDisposable
     internal bool IsIndoors => indoors;
     internal bool IsUnderRoof => underRoof;
     internal bool IsReliefMapMode => reliefMapMode;
+    internal bool TabletopLightsActive { get; private set; }
+    internal bool AutoExposureActive { get; private set; }
+    internal bool IndoorPrecipitationSuppressed { get; private set; }
     internal int LastThunderClaps { get; private set; }
     internal int TotalThunderPlayed { get; private set; }
     internal int ActiveThunderCount => playingThunder.Count;
@@ -189,6 +192,8 @@ internal sealed class ChaosAtmosphere : IDisposable
             engine.CameraView.SetSkyLight(new SkyLightRequest(0.88f));
             engine.CameraView.SetAutoExposure(new AutoExposureRequest(false, 1.0f, 0.9f, 2.0f, 0.18f));
             engine.CameraView.SetToneMapping(new ToneMappingRequest(ToneMappingOperator.AcesFilmic, 1.08f));
+            AutoExposureActive = false;
+            IndoorPrecipitationSuppressed = true;
 
             // Warm north-west raking studio light so topographic ridges and miniature towns sculpt cleanly.
             Vector3 mapSunToSky = Vector3.Normalize(new Vector3(-0.62f, 0.58f, -0.52f));
@@ -204,11 +209,14 @@ internal sealed class ChaosAtmosphere : IDisposable
                     ChaosVoxelPalette.Linear(0xCBD7E2),
                     ChaosVoxelPalette.Linear(0x6C5B44),
                     0.78f))));
+            TabletopLightsActive = true;
         }
         else
         {
             engine.Weather.Show(session, ClearSkyTone);
             if (ocean is not null) engine.Ocean.Show(ocean, currentOceanLook);
+            // Restore prior world/indoor lighting, sky, and exposure immediately (critical when indoors where SyncWeather returns early).
+            ApplyAirVisuals(lastAir);
             ApplyPostProcess(postEnabled);
             lastShown = (double.NaN, -1, maxGraphics);
             lastIndirectCell = (long.MinValue, 0, 0);
@@ -226,6 +234,7 @@ internal sealed class ChaosAtmosphere : IDisposable
             engine.CameraView.SetPrecipitation(default);
             engine.CameraView.SetWetness(default);
             engine.CameraView.SetWind(default);
+            IndoorPrecipitationSuppressed = true;
         }
         else
         {
@@ -344,6 +353,7 @@ internal sealed class ChaosAtmosphere : IDisposable
         float sunIntensity = float.Lerp(4.6f, 1.15f, dull);
         engine.Graphics.UpdateLight(new LightUpdateRequest(sun, BuildSun(sunColor, sunIntensity)));
         engine.Graphics.UpdateLight(new LightUpdateRequest(fill, BuildFill(dull)));
+        TabletopLightsActive = false;
 
         float dayBlend = float.Lerp(0.62f, 0.45f, dull);
         Vector3 fogTone = Vector3.Lerp(ClearSkyTone, StormSkyTone, dull);
@@ -407,9 +417,20 @@ internal sealed class ChaosAtmosphere : IDisposable
         ApplyExposure();
         engine.CameraView.SetToneMapping(new ToneMappingRequest(ToneMappingOperator.AcesFilmic, float.Lerp(1.12f, 1.26f, dull)));
         engine.CameraView.SetBloom(new BloomRequest(1.08f, float.Lerp(0.24f, 0.18f, dull)));
-        engine.CameraView.SetWind(new WindRequest(windDir, windStrength, Math.Clamp(0.45f + dull * 0.40f, 0.35f, 0.90f)));
-        engine.CameraView.SetWetness(new WetnessRequest(Math.Clamp(air.Wet, 0f, 1f), air.Wet > 0.15f ? 0.45f : 0f, 0f));
-        engine.CameraView.SetPrecipitation(!underRoof && air.Rain > 0.05f ? RainfallHelper.Of(air) : default);
+        if (indoors)
+        {
+            engine.CameraView.SetWind(default);
+            engine.CameraView.SetWetness(default);
+            engine.CameraView.SetPrecipitation(default);
+            IndoorPrecipitationSuppressed = true;
+        }
+        else
+        {
+            engine.CameraView.SetWind(new WindRequest(windDir, windStrength, Math.Clamp(0.45f + dull * 0.40f, 0.35f, 0.90f)));
+            engine.CameraView.SetWetness(new WetnessRequest(Math.Clamp(air.Wet, 0f, 1f), air.Wet > 0.15f ? 0.45f : 0f, 0f));
+            engine.CameraView.SetPrecipitation(!underRoof && air.Rain > 0.05f ? RainfallHelper.Of(air) : default);
+            IndoorPrecipitationSuppressed = underRoof || air.Rain <= 0.05f;
+        }
 
         if (ocean is not null)
         {
@@ -614,9 +635,13 @@ internal sealed class ChaosAtmosphere : IDisposable
         }
     }
 
-    private void ApplyExposure() => engine.CameraView.SetAutoExposure(maxGraphics
-        ? new AutoExposureRequest(true, 1.1f, 0.95f, fieldStudy ? 1.26f : 2.6f, 0.19f)
-        : new AutoExposureRequest(false, 1.0f, 0.9f, 2.0f, 0.18f));
+    private void ApplyExposure()
+    {
+        AutoExposureActive = maxGraphics;
+        engine.CameraView.SetAutoExposure(maxGraphics
+            ? new AutoExposureRequest(true, 1.1f, 0.95f, fieldStudy ? 1.26f : 2.6f, 0.19f)
+            : new AutoExposureRequest(false, 1.0f, 0.9f, 2.0f, 0.18f));
+    }
 
     private void ApplyPostProcess(bool enabled)
     {

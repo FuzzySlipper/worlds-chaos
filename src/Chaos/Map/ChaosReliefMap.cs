@@ -134,6 +134,14 @@ internal sealed class ChaosReliefMap : IDisposable
         camera.ClearInput();
         camera.Recenter(playerWorldFeet.X, playerWorldFeet.Z, setDistance: ChaosReliefCamera.DefaultOpenDistance, setYawDegrees: 0f, setPitchDegrees: ChaosReliefCamera.DefaultPitchDegrees);
         camera.Activate();
+        // Refresh any retained waypoint's player-relative distance, bearing, and screen projection after walking.
+        if (pickedPlace is { } prior)
+        {
+            pickedPlace = mapBook.Survey(prior.WorldX, prior.WorldZ, prior.WorldY, prior.PlaceId, CurrentTravellerPlace());
+            Vector3 mapPt = pickedMapPoint ?? reliefField.WorldToMap(prior.WorldX, prior.WorldZ);
+            CameraProjectionResult proj = camera.Project(mapPt);
+            pickedScreenNormalized = proj.InClip ? proj.NormalizedPoint : null;
+        }
         PublishScene();
     }
 
@@ -454,10 +462,13 @@ internal sealed class ChaosReliefMap : IDisposable
             $"traveller=({travellerWorldFeet.X:F1},{travellerWorldFeet.Y:F1},{travellerWorldFeet.Z:F1},yaw={travellerYawRadians * 180f / MathF.PI:F1}) {pick} reports={currentIntel.DatedReports.Count} movers={currentIntel.KnownMovers.Count}");
     }
 
+    private MapPlace CurrentTravellerPlace() =>
+        new(ChaosMapBook.ValleyMapId, travellerWorldFeet, travellerYawRadians);
+
     private SurveyedPlace SetPicked(double worldX, double worldZ, Vector3 mapPt, Vector2? screenNorm, string? explicitPlaceId, double aspect)
     {
         double elev = reliefField.SampleElevationMetres(worldX, worldZ);
-        SurveyedPlace surveyed = mapBook.Survey(worldX, worldZ, elev, explicitPlaceId);
+        SurveyedPlace surveyed = mapBook.Survey(worldX, worldZ, elev, explicitPlaceId, CurrentTravellerPlace());
         pickedPlace = surveyed;
         pickedMapPoint = mapPt;
         if (screenNorm is Vector2 s)

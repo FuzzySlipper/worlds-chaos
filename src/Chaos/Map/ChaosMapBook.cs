@@ -269,9 +269,9 @@ internal sealed class ChaosMapBook : IMapRules
     /// from the player via <see cref="Distance.Say"/> and <see cref="Bearing.Of"/>.
     /// Never reads live voxel edits, bridge destruction, or unseen movers.
     /// </summary>
-    internal SurveyedPlace Survey(double worldX, double worldZ, double surfaceElevationMetres, string? explicitPlaceId = null)
+    internal SurveyedPlace Survey(double worldX, double worldZ, double surfaceElevationMetres, string? explicitPlaceId = null, MapPlace? hereOverride = null)
     {
-        MapPlace here = Here;
+        MapPlace here = hereOverride ?? Here;
         Vector3 targetWorld = new((float)worldX, (float)surfaceElevationMetres, (float)worldZ);
         Bearing bearing = Bearing.Of(targetWorld - here.Feet, here.Yaw);
         string distText = bearing.Far < 1.0 ? "where you stand" : Distance.Say(bearing.Far);

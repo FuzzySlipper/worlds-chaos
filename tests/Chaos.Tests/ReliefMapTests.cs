@@ -483,6 +483,13 @@ public sealed class ReliefMapTests(ITestOutputHelper output)
                 game = ChaosProduct.CreateCountry(engine, includeTrees: false);
                 game.Start();
                 ChaosWorld world = game.World;
+                // Run a storm outside with max graphics so indoor suppression and lighting/exposure restore are both exercised.
+                game.SetWeather("storm");
+                game.Country.Step(game.Player.Feet, playSeconds: 1f / 60f, underRoof: world.IsUnderRoof);
+                Assert.True(game.Country.Atmosphere.MaxGraphics);
+                Assert.True(game.Country.Atmosphere.AutoExposureActive);
+                Assert.False(game.Country.Atmosphere.TabletopLightsActive);
+
                 Vector3 doorInFront = world.Layout.WatchhouseDoor.At.Feet
                     + Facing.Forward(world.Layout.WatchhouseDoor.At.Yaw) * 1.2f;
                 game.Player.Place(world.Roster.InScene(ChaosMap.Redgate, doorInFront), yawDegrees: 0, onFloor: true);
@@ -496,6 +503,10 @@ public sealed class ReliefMapTests(ITestOutputHelper output)
             {
                 Assert.False(game!.World.IsOnValley);
                 Assert.Equal(ChaosMap.Watchhouse, game.World.PlayerSpot.Place);
+                Assert.True(game.Country.Atmosphere.IsIndoors);
+                Assert.True(game.Country.Atmosphere.AutoExposureActive);
+                Assert.False(game.Country.Atmosphere.TabletopLightsActive);
+                Assert.True(game.Country.Atmosphere.IndoorPrecipitationSuppressed);
 
                 game.Player.LookBy(24f, -6f);
                 Vector3 indoorFeet = game.Player.Feet;
@@ -503,12 +514,21 @@ public sealed class ReliefMapTests(ITestOutputHelper output)
                 float indoorPitch = game.Player.PitchDegrees;
 
                 Assert.True(game.OpenReliefMap());
+                Assert.True(game.Country.Atmosphere.IsReliefMapMode);
+                Assert.True(game.Country.Atmosphere.TabletopLightsActive);
+                Assert.False(game.Country.Atmosphere.AutoExposureActive);
                 Vector3 doorValley = game.World.Atlas.In(ChaosMap.Valley, game.World.Layout.WatchhouseDoor.At).Feet;
                 Assert.InRange(Math.Abs(game.ReliefMap.TravellerWorldFeet.X - doorValley.X), 0, 0.05);
                 Assert.InRange(Math.Abs(game.ReliefMap.TravellerWorldFeet.Z - doorValley.Z), 0, 0.05);
 
+                // Closing indoors must immediately restore prior indoor lighting & auto-exposure while keeping indoor precipitation suppressed.
                 game.CloseReliefMap();
                 Assert.False(game.World.IsOnValley);
+                Assert.True(game.Country.Atmosphere.IsIndoors);
+                Assert.False(game.Country.Atmosphere.IsReliefMapMode);
+                Assert.False(game.Country.Atmosphere.TabletopLightsActive);
+                Assert.True(game.Country.Atmosphere.AutoExposureActive);
+                Assert.True(game.Country.Atmosphere.IndoorPrecipitationSuppressed);
                 Assert.Equal(indoorFeet, game.Player.Feet);
                 Assert.Equal(indoorYaw, game.Player.YawDegrees);
                 Assert.Equal(indoorPitch, game.Player.PitchDegrees);
@@ -519,5 +539,48 @@ public sealed class ReliefMapTests(ITestOutputHelper output)
             if (game is not null)
                 host.Call(_ => game.Dispose());
         }
+    }
+
+    [Fact]
+    public void Reopening_map_after_walking_refreshes_retained_waypoint_distance_and_bearing()
+    {
+        using EngineTestHost host = EngineTestHost.Create();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            game.Start();
+            ulong tick = 0;
+
+            // Open map and pick where the player currently stands with Space.
+            PressKey(game, ref tick, KeyboardControl.KeyM);
+            Assert.True(game.IsReliefMapOpen);
+            PressKey(game, ref tick, KeyboardControl.Space);
+
+            SurveyedPlace initialPick = Assert.IsType<SurveyedPlace>(game.ReliefMap.PickedPlace);
+            Assert.Equal("where you stand", initialPick.DistanceText);
+            Assert.True(initialPick.DistanceFromPlayerMetres < 1.0);
+            double pinX = initialPick.WorldX;
+            double pinZ = initialPick.WorldZ;
+
+            // Fold map, move 120 m due north, and reopen without picking again.
+            PressKey(game, ref tick, KeyboardControl.KeyM);
+            Assert.False(game.IsReliefMapOpen);
+
+            double newWx = pinX;
+            double newWz = pinZ - 120.0;
+            game.SetView(newWx, newWz, heightAboveGround: 0f, yawDegrees: 0f, pitchDegrees: 0f);
+            StepFrames(game, ref tick, 2);
+
+            PressKey(game, ref tick, KeyboardControl.KeyM);
+            Assert.True(game.IsReliefMapOpen);
+
+            SurveyedPlace refreshedPick = Assert.IsType<SurveyedPlace>(game.ReliefMap.PickedPlace);
+            // Pin remains on the original picked coordinates, while distance and bearing reflect the player's new feet.
+            Assert.InRange(Math.Abs(refreshedPick.WorldX - pinX), 0, 0.05);
+            Assert.InRange(Math.Abs(refreshedPick.WorldZ - pinZ), 0, 0.05);
+            Assert.NotEqual("where you stand", refreshedPick.DistanceText);
+            Assert.InRange(refreshedPick.DistanceFromPlayerMetres, 110.0, 130.0);
+            Assert.Equal("south", refreshedPick.WindFromPlayer);
+        });
     }
 }
