@@ -68,6 +68,8 @@ internal sealed class ChaosConvoy : IJourneyRules
     private readonly Action<ulong, double, string?>? onUnloaded;
     private readonly Action<double>? onReturnedHome;
     private readonly Action<ulong, double>? onPlayerObservedWagon;
+    private readonly Func<bool> isPlayerTravelling;
+    private readonly Action? onGateOpened;
     private GateTimes gate;
     private ulong carried;
     private ulong inGranary;
@@ -101,10 +103,14 @@ internal sealed class ChaosConvoy : IJourneyRules
         Func<IReadOnlyList<ActorId>>? getDispatchCrew = null,
         Action<ulong, double, string?>? onUnloaded = null,
         Action<double>? onReturnedHome = null,
-        Action<ulong, double>? onPlayerObservedWagon = null)
+        Action<ulong, double>? onPlayerObservedWagon = null,
+        Func<bool>? isPlayerTravelling = null,
+        Action? onGateOpened = null)
     {
         (this.layout, this.ledger, this.roster, this.atlas, this.ground, this.walk, this.things, this.contents, this.goods, this.doorways, this.pace, this.gate, this.notify, this.playerId, this.isGroundReady, this.getDispatchCrew, this.onUnloaded, this.onReturnedHome, this.onPlayerObservedWagon) =
             (layout, ledger, roster, atlas, ground, walk, things, contents, goods, doorways, pace, gate, notify, playerId, isGroundReady, getDispatchCrew, onUnloaded, onReturnedHome, onPlayerObservedWagon);
+        this.isPlayerTravelling = isPlayerTravelling ?? (() => false);
+        this.onGateOpened = onGateOpened;
         Carter = ledger.Know(CarterOrigin);
         Escort = ledger.Know(EscortOrigin);
         Journeys = new Journeys(ledger, roster, this);
@@ -154,6 +160,20 @@ internal sealed class ChaosConvoy : IJourneyRules
     internal double? ArrivedAt => arrivedAt;
     internal ulong OnWagon => contents.TryGet(ChaosMap.GrainWagonId, out HoldsThings? its) ? CountGrain(its) : carried;
     internal ulong InGranary => contents.TryGet(ChaosMap.GranaryBinId, out HoldsThings? its) ? CountGrain(its) : inGranary;
+
+    /// <summary>Current Valley world feet of the active wagon along its road (or its parked spot when stopped).</summary>
+    internal Vector3? WagonWorldFeet(double moment)
+    {
+        if (Way is Journey one)
+        {
+            double along = one.InPlay ? one.Body : one.At(moment);
+            Spot spot = Behind(one, along, Trace);
+            return atlas.In(ChaosMap.Valley, spot).Feet;
+        }
+        return things.WhereIs(ChaosMap.GrainWagonId) is Spot parked && atlas.Together(parked.Place, ChaosMap.Valley)
+            ? atlas.In(ChaosMap.Valley, parked).Feet
+            : null;
+    }
 
     internal float GateOpenFraction =>
         things.TryGet(ChaosMap.WestGateId, out Actor? leaf) ? leaf.Get<Openable>().Far : gate.Shut ? 0f : 1f;
@@ -225,8 +245,15 @@ internal sealed class ChaosConvoy : IJourneyRules
         AddWagon(Behind(layout.GrainRoad.At(0), layout.GrainRoad.At(0), Trace));
         contents.Change(ChaosMap.GrainWagonId, (edit, its) => carried = edit.Add(its, ChaosGoods.Grain.Id, load, WhenFull.RefuseAll).Added);
         Journeys.SetOut(ChaosMap.GrainWagonId, layout.GrainRoad, Speed / pace, [Carter, Escort]);
-        Journeys.Step(0, pace);
-        SeeToTheWagon(Way?.InPlay != false);
+        if (!isPlayerTravelling())
+        {
+            Journeys.Step(0, pace);
+            SeeToTheWagon(Way?.InPlay != false);
+        }
+        else
+        {
+            SeeToTheWagon(stands: false);
+        }
     }
 
     /// <summary>
@@ -254,8 +281,15 @@ internal sealed class ChaosConvoy : IJourneyRules
             carried = before + added;
         });
         Journeys.SetOut(ChaosMap.GrainWagonId, layout.GrainRoad, Speed / pace, crew);
-        Journeys.Step(0, pace);
-        SeeToTheWagon(Way?.InPlay != false);
+        if (!isPlayerTravelling())
+        {
+            Journeys.Step(0, pace);
+            SeeToTheWagon(Way?.InPlay != false);
+        }
+        else
+        {
+            SeeToTheWagon(stands: false);
+        }
         return true;
     }
 
@@ -275,7 +309,7 @@ internal sealed class ChaosConvoy : IJourneyRules
     }
 
     /// <summary>Restores convoy journeys and cached counts from a saved game.</summary>
-    internal void Restore(IReadOnlyList<JourneyState> savedJourneys, bool wasDelivered, double? savedArrivedAt, bool wasReturning = false, bool wasWagonAtNorthbank = false)
+    internal void Restore(IReadOnlyList<JourneyState> savedJourneys, bool wasDelivered, double? savedArrivedAt, bool wasReturning = false, bool wasWagonAtNorthbank = false, bool skipLiveActivation = false)
     {
         delivered = wasDelivered;
         arrivedAt = savedArrivedAt;
@@ -289,8 +323,15 @@ internal sealed class ChaosConvoy : IJourneyRules
         });
         contents.Change(ChaosMap.GrainWagonId, (_, its) => carried = goods.Count(its, ChaosGoods.Grain));
         contents.Change(ChaosMap.GranaryBinId, (_, its) => inGranary = goods.Count(its, ChaosGoods.Grain));
-        Journeys.Step(0, pace);
-        SeeToTheWagon(Way?.InPlay != false);
+        if (!skipLiveActivation && !isPlayerTravelling())
+        {
+            Journeys.Step(0, pace);
+            SeeToTheWagon(Way?.InPlay != false);
+        }
+        else
+        {
+            SeeToTheWagon(stands: false);
+        }
     }
 
     /// <summary>Wires the callback that stamps wheel tracks into <see cref="Chaos.Voxels.ChaosWeather.Traces"/> at forks, gates, and bridges.</summary>
@@ -410,12 +451,22 @@ internal sealed class ChaosConvoy : IJourneyRules
         if (gate.Shut == shut) return;
         gate = gate with { Shut = shut };
         if (byHand) notify(shut ? "You shut Redgate's West Gate." : "You open Redgate's West Gate.");
-        if (!shut) Journeys.TryAgain(ChaosMap.WestGateId);
+        if (!shut)
+        {
+            Journeys.TryAgain(ChaosMap.WestGateId);
+            onGateOpened?.Invoke();
+        }
     }
 
     /// <summary>Steps escort marching, gate leaf animation, and cached cargo counts.</summary>
     internal void StepAfterClock(float seconds, ulong step)
     {
+        if (isPlayerTravelling())
+        {
+            carried = OnWagon;
+            inGranary = InGranary;
+            return;
+        }
         if (bringReturnInPlay)
         {
             bringReturnInPlay = false;
@@ -437,6 +488,12 @@ internal sealed class ChaosConvoy : IJourneyRules
     /// <summary>Refreshes local wagon and gate state after a clock stop/jump.</summary>
     internal void OnClockStop()
     {
+        if (isPlayerTravelling())
+        {
+            carried = OnWagon;
+            inGranary = InGranary;
+            return;
+        }
         Journeys.Step(0, pace);
         WorkTheGate();
         doorways.Step(1);
@@ -731,7 +788,7 @@ internal sealed class ChaosConvoy : IJourneyRules
     {
         bool here = things.TryGet(ChaosMap.GrainWagonId, out Usable _);
         Spot? where = things.WhereIs(ChaosMap.GrainWagonId);
-        bool ready = stands && where is Spot at && isGroundReady(at);
+        bool ready = stands && !isPlayerTravelling() && where is Spot at && isGroundReady(at);
         if (ready && !here)
         {
             AddWagon(where!.Value);

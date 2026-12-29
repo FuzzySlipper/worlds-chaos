@@ -153,10 +153,11 @@ public sealed class PlacesAndPeopleTests
 
                 double clockBefore = game.Clock.Now;
                 Assert.Null(world.UsePointed());
+                Assert.True(world.Travel.IsActive);
                 return clockBefore;
             });
 
-            TestCrossings.WaitForCrossing(host, game);
+            TestCrossings.FinishSignpostTravel(host, game);
 
             double clockBeforeRedgate = host.Call(_ =>
             {
@@ -200,10 +201,11 @@ public sealed class PlacesAndPeopleTests
                 game.Player.Place(world.Roster.InScene(ChaosMap.Northbank, postInFront), yawDegrees: lookRgPostYaw, onFloor: true);
                 game.Step(Still, 1f / 60);
                 Assert.Null(world.UseThing(world.Layout.RedgatePost.Id));
+                Assert.True(world.Travel.IsActive);
                 return clockBefore;
             });
 
-            TestCrossings.WaitForCrossing(host, game);
+            TestCrossings.FinishSignpostTravel(host, game);
 
             host.Call(_ =>
             {
@@ -248,8 +250,9 @@ public sealed class PlacesAndPeopleTests
                 game.Player.Place(world.Roster.InScene(ChaosMap.Redgate, nbPostInFront), yawDegrees: lookNbPostYaw, onFloor: true);
                 game.Step(Still, 1f / 60);
                 Assert.Null(world.UseThing(world.Layout.NorthbankPost.Id));
+                Assert.True(world.Travel.IsActive);
             });
-            TestCrossings.WaitForCrossing(host, game);
+            TestCrossings.FinishSignpostTravel(host, game);
             (savedClock, savedJson) = host.Call(_ =>
             {
                 ChaosWorld world = game.World;

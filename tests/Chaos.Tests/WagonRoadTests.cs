@@ -142,8 +142,9 @@ public sealed class WagonRoadTests
                 reloaded.Player.Place(postFeet, yawDegrees: 0, onFloor: true);
                 reloaded.Step(Still, 1f / 60);
                 Assert.Null(world.UseThing(world.Layout.RedgatePost.Id));
+                Assert.True(world.Travel.IsActive);
             });
-            TestCrossings.WaitForCrossing(host, reloaded);
+            TestCrossings.FinishSignpostTravel(host, reloaded);
             host.Call(_ =>
             {
                 ChaosWorld world = reloaded.World;

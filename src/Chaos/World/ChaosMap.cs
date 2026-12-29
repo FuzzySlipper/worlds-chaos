@@ -49,14 +49,22 @@ internal sealed class ChaosValleyLayout
 
         List<Gate> outGates = [new Gate(ChaosMap.WestGateId, westGateOut)];
         List<Gate> backGates = [new Gate(ChaosMap.WestGateId, westGateBack)];
+        List<Gate> travelGates =
+        [
+            new Gate(ChaosMap.WestGateOutsideId, westGateOut),
+            new Gate(ChaosMap.WestGateInsideId, Math.Clamp(totalLength - westGateBack, 1.0, totalLength - 1.0)),
+        ];
         foreach (ChaosBridgeCrossing bridge in land.Bridges)
         {
             string gateName = BridgeGateName(bridge.Index);
             // Place each bridge gate 2 m before the bridge deck starts on the approaching dry bank (never in the river).
             double dOut = Math.Clamp(bridge.StartAlongRoad - 2.0, 1.0, totalLength - 1.0);
             double dBack = Math.Clamp(totalLength - bridge.EndAlongRoad - 2.0, 1.0, totalLength - 1.0);
+            double dSouth = Math.Clamp(bridge.EndAlongRoad + 2.0, 1.0, totalLength - 1.0);
             outGates.Add(new Gate(gateName, dOut));
             backGates.Add(new Gate(gateName, dBack));
+            travelGates.Add(new Gate(BridgeNorthGateName(bridge.Index), dOut));
+            travelGates.Add(new Gate(BridgeSouthGateName(bridge.Index), dSouth));
         }
 
         // Add pass-through fork landmarks where the grain road passes nearest intermediate outposts (or mid-valley),
@@ -78,6 +86,8 @@ internal sealed class ChaosValleyLayout
                 string forkName = ForkGateName(site.Id);
                 outGates.Add(new Gate(forkName, bestD));
                 backGates.Add(new Gate(forkName, Math.Clamp(totalLength - bestD, 1.0, totalLength - 1.0)));
+                if (FarFromExistingGates(travelGates, bestD, 12.0))
+                    travelGates.Add(new Gate(forkName, bestD));
                 forksAdded++;
             }
         }
@@ -90,14 +100,18 @@ internal sealed class ChaosValleyLayout
                 if (!FarFromExistingGates(outGates, cand, 24.0)) continue;
                 outGates.Add(new Gate(ForkGateName("valley"), cand));
                 backGates.Add(new Gate(ForkGateName("valley"), Math.Clamp(totalLength - cand, 1.0, totalLength - 1.0)));
+                if (FarFromExistingGates(travelGates, cand, 12.0))
+                    travelGates.Add(new Gate(ForkGateName("valley"), cand));
                 break;
             }
         }
         outGates.Sort((a, b) => a.Metres.CompareTo(b.Metres));
         backGates.Sort((a, b) => a.Metres.CompareTo(b.Metres));
+        travelGates.Sort((a, b) => a.Metres.CompareTo(b.Metres));
 
         GrainRoad = land.BuildPrimaryRoad(ChaosMap.GrainRoadName, ChaosMap.Valley, reverse: false, outGates);
         GrainRoadReturn = land.BuildPrimaryRoad(ChaosMap.GrainRoadReturnName, ChaosMap.Valley, reverse: true, backGates);
+        TravelGrainRoad = land.BuildPrimaryRoad(ChaosMap.TravelGrainRoadName, ChaosMap.Valley, reverse: false, travelGates);
         PorteOrigin = land.WinterPorte.Origin;
         PorteRoad = land.WinterPorte.BuildIncomingRoad(ChaosMap.PorteRoadName, ChaosMap.Valley);
 
@@ -142,8 +156,10 @@ internal sealed class ChaosValleyLayout
     internal Part WatchhousePart { get; }
     internal Road GrainRoad { get; }
     internal Road GrainRoadReturn { get; }
+    internal Road TravelGrainRoad { get; }
     internal Road PorteRoad { get; }
     internal double SignpostTravelSeconds => Math.Round(GrainRoad.Length / SignpostWalkSpeed, 3);
+    internal double SignpostTravelSecondsAt(double pace) => Math.Round(TravelGrainRoad.Length / (SignpostWalkSpeed / pace), RoadCourse.TimeDigits);
     internal DoorSide WatchhouseDoor { get; }
     internal DoorSide NorthbankPost { get; }
     internal DoorSide RedgatePost { get; }
@@ -171,6 +187,8 @@ internal sealed class ChaosValleyLayout
         Facing.Yaw(ChaosStructures.RotateQuarter(Facing.Forward(yaw), quarterTurns));
 
     internal static string BridgeGateName(int bridgeIndex) => $"bridge-{bridgeIndex}";
+    internal static string BridgeNorthGateName(int bridgeIndex) => $"bridge-{bridgeIndex}-north";
+    internal static string BridgeSouthGateName(int bridgeIndex) => $"bridge-{bridgeIndex}-south";
     internal static string ForkGateName(string id) => $"fork-{id}";
     internal static bool IsForkGate(string gateName) => gateName.StartsWith("fork-", StringComparison.Ordinal);
 
@@ -182,6 +200,29 @@ internal sealed class ChaosValleyLayout
             return true;
         bridgeIndex = 0;
         return false;
+    }
+
+    internal static bool TryParseTravelBridgeGate(string gateName, out int bridgeIndex, out bool isNorthApproach)
+    {
+        bridgeIndex = 0;
+        isNorthApproach = false;
+        if (!gateName.StartsWith("bridge-", StringComparison.Ordinal)) return false;
+        ReadOnlySpan<char> rest = gateName.AsSpan(7);
+        if (rest.EndsWith("-north", StringComparison.Ordinal))
+        {
+            isNorthApproach = true;
+            rest = rest[..^6];
+        }
+        else if (rest.EndsWith("-south", StringComparison.Ordinal))
+        {
+            isNorthApproach = false;
+            rest = rest[..^6];
+        }
+        else
+        {
+            return false;
+        }
+        return int.TryParse(rest, NumberStyles.Integer, CultureInfo.InvariantCulture, out bridgeIndex) && bridgeIndex > 0;
     }
 
     private static bool FarFromExistingGates(List<Gate> gates, double metres, double minGap)
@@ -220,8 +261,10 @@ internal static class ChaosMap
     internal const string Valley = "valley", Redgate = "redgate", Granary = "granary", Watchhouse = "watchhouse", Northbank = "northbank", WinterPorte = "winter-porte";
     internal const string GrainWagonId = "grain-wagon", WestGateId = "west-gate", WestGateLeverId = "west-gate-lever", GranaryBinId = "granary-bin",
         RedgateChestId = "redgate-chest", RangeChestId = "range-chest";
+    internal const string WestGateOutsideId = "west-gate-outside", WestGateInsideId = "west-gate-inside";
     internal const string GrainRoadName = "northbank-to-redgate";
     internal const string GrainRoadReturnName = "redgate-to-northbank";
+    internal const string TravelGrainRoadName = "grain-road";
     internal const string PorteRoadName = "porte-approach";
 
     /// <summary>Side length of one valley memory square, in metres.</summary>

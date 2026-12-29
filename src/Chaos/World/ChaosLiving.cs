@@ -231,7 +231,7 @@ internal sealed partial class ChaosLiving : IBodyRules, IZoneRules
 
     // A signpost holds the player's old body in place until the destination is ready.
     internal const string Travelling = "travelling";
-    public bool Spares(Zone zone, ActorId who) => who == world.Player && world.Clock.Passage?.Doing == Travelling;
+    public bool Spares(Zone zone, ActorId who) => who == world.Player && (world.Travel?.IsActive == true || world.Clock.Passage?.Doing == Travelling);
 
     public bool Avoids(Zone zone, ActorId who) => who != world.Player;
 }

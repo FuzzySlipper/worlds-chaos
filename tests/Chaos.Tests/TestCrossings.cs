@@ -4,13 +4,15 @@ using System.Runtime.CompilerServices;
 using Chaos.World;
 using Rusty.Engine.Input;
 using Rusty.Engine.Testing;
-using RustyWorlds.Walking;
 using RustyWorlds.Places;
+using RustyWorlds.Roads;
+using RustyWorlds.Time;
+using RustyWorlds.Walking;
 
 namespace Chaos.Tests;
 
 /// <summary>
-/// Shared time-based crossing waiters for tests. Every crossing step runs in its own <see cref="EngineTestHost.Call"/>
+/// Shared time-based crossing and road-travel waiters for tests. Every crossing step runs in its own <see cref="EngineTestHost.Call"/>
 /// so the Engine runs <c>settle_deferred_residency</c> between frames (installing finished deferred voxel colliders),
 /// matching the live runtime loop and preventing single-call deadlocks when <see cref="Rusty.Engine.VoxelStreamer"/>
 /// has an empty batch.
@@ -30,6 +32,7 @@ internal static class TestCrossings
         if (workers < want)
             ThreadPool.SetMinThreads(want, Math.Max(io, want));
     }
+
     internal static readonly FpsInputFrame Still = new(Vector2.Zero, false, false, false, false, false, false, Vector2.Zero, Vector2.Zero);
 
     internal static int WaitForCrossing(EngineTestHost host, ChaosProduct game, double maxSeconds = 25.0, Action? onHeldTick = null)
@@ -43,7 +46,7 @@ internal static class TestCrossings
             holds = host.Call(_ =>
             {
                 game.Step(Still, 1f / 60f);
-                bool stillHeld = game.World.Crossings.HoldsWorld;
+                bool stillHeld = game.World.Travel.HoldsLoading;
                 if (stillHeld) onHeldTick?.Invoke();
                 return stillHeld;
             });
@@ -55,6 +58,25 @@ internal static class TestCrossings
         return ticks;
     }
 
+    /// <summary>
+    /// Advances an active signpost <see cref="RoadTravel"/> trip to arrival, requests <see cref="RoadTravel.StepDown"/>,
+    /// and waits for 12.5 cm cube colliders to finish loading and place the player.
+    /// </summary>
+    internal static int FinishSignpostTravel(EngineTestHost host, ChaosProduct game, double maxSeconds = 25.0, Action? onHeldTick = null)
+    {
+        host.Call(_ =>
+        {
+            ChaosWorld world = game.World;
+            Assert.True(world.Travel.IsActive, "Expected an active RoadTravel trip.");
+            double budget = world.Layout.SignpostTravelSecondsAt(world.Clock.Pace) + 60 * world.Clock.Pace;
+            TravelStep step = world.Travel.Advance(budget);
+            Assert.Equal(TravelPhase.Arrived, world.Travel.Phase);
+            Assert.Equal(Passing.Over, step.Outcome);
+            Assert.Null(world.Travel.StepDown());
+        });
+        return WaitForCrossing(host, game, maxSeconds, onHeldTick);
+    }
+
     internal static void CrossToNorthbank(EngineTestHost host, ChaosProduct game)
     {
         host.Call(_ =>
@@ -64,11 +86,13 @@ internal static class TestCrossings
             game.Player.Place(postFeet, yawDegrees: 0, onFloor: true);
             game.Step(Still, 1f / 60f);
             Assert.Null(world.UseThing(world.Layout.NorthbankPost.Id));
+            Assert.True(world.Travel.IsActive);
         });
-        WaitForCrossing(host, game);
+        FinishSignpostTravel(host, game);
         host.Call(_ =>
         {
             game.Step(Still, 1f / 60f);
+            Assert.False(game.World.Travel.IsActive);
             Assert.Equal(ChaosMap.Northbank, game.World.PlayerSpot.Place);
         });
     }
@@ -82,11 +106,13 @@ internal static class TestCrossings
             game.Player.Place(postFeet, yawDegrees: 0, onFloor: true);
             game.Step(Still, 1f / 60f);
             Assert.Null(world.UseThing(world.Layout.RedgatePost.Id));
+            Assert.True(world.Travel.IsActive);
         });
-        WaitForCrossing(host, game);
+        FinishSignpostTravel(host, game);
         host.Call(_ =>
         {
             game.Step(Still, 1f / 60f);
+            Assert.False(game.World.Travel.IsActive);
             Assert.Equal(ChaosMap.Redgate, game.World.PlayerSpot.Place);
         });
     }

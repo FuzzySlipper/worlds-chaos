@@ -305,7 +305,7 @@ internal sealed class ChaosReports
         Vector3 point = fallen.Feet + Vector3.UnitY;
         foreach (ActorId witness in world.Roster.Awake)
         {
-            if (witness == who || (witness == world.Player && world.Clock.Passage is not null)) continue;
+            if (witness == who || (witness == world.Player && (world.Clock.Passage is not null || world.Travel.IsActive))) continue;
             Standing one = world.Roster.StandingOf(witness);
             if (one.Fate != Fate.Alive || !world.Together(fallen.Place, one.Place)) continue;
             Gaze gaze = witness == world.Player ? player : new(one.Feet + Vector3.UnitY * 1.55f, Facing.Forward(one.Yaw));

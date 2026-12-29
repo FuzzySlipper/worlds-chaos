@@ -1050,7 +1050,7 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
         ChaosProduct game = host.Call(engine => ChaosProduct.CreateCountry(engine, jobs: realWorkers, includeTrees: false, loadsIn: 3));
         try
         {
-            double clockBefore = host.Call(_ =>
+            (double clockBefore, double arrivedClock) = host.Call(_ =>
             {
                 ChaosWorld w = game.World;
                 double cb = w.Clock.Now;
@@ -1058,19 +1058,29 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
                 game.Player.Place(w.Roster.InScene(ChaosMap.Redgate, postInFront), yawDegrees: 0, onFloor: true);
                 game.Step(Still, 1f / 60);
                 Assert.Null(w.UseThing(w.Layout.NorthbankPost.Id));
-                Assert.True(w.Crossings.HoldsWorld, "Signpost crossing should hold the world while destination cubes load.");
+                Assert.True(w.Travel.IsActive);
                 Assert.Equal(cb, w.Clock.Now, 0.05);
-                return cb;
+
+                w.Travel.Advance(w.Layout.SignpostTravelSecondsAt(w.Clock.Pace) + 60);
+                Assert.Equal(RustyWorlds.Roads.TravelPhase.Arrived, w.Travel.Phase);
+                double arrived = w.Clock.Now;
+                Assert.Equal(cb + w.Layout.SignpostTravelSecondsAt(w.Clock.Pace), arrived, 0.05);
+
+                Assert.Null(w.Travel.StepDown());
+                Assert.True(w.Travel.HoldsLoading, "Step-down landing should hold world time while destination cubes load.");
+                return (cb, arrived);
             });
 
-            int heldTicks = TestCrossings.WaitForCrossing(host, game, onHeldTick: () => Assert.Equal(clockBefore, game.World.Clock.Now, 0.05));
+            int heldTicks = TestCrossings.WaitForCrossing(host, game, onHeldTick: () => Assert.Equal(arrivedClock, game.World.Clock.Now, 0.05));
             host.Call(e =>
             {
                 _ = e;
                 ChaosWorld w = game.World;
                 ChaosVoxelCountry country = game.Country;
-                Assert.True(heldTicks >= 2, $"Expected crossing to hold while loading destination cubes, held {heldTicks} ticks.");
+                Assert.True(heldTicks >= 2, $"Expected step-down landing to hold while loading destination cubes, held {heldTicks} ticks.");
+                Assert.False(w.Travel.IsActive);
                 Assert.Equal(ChaosMap.Northbank, w.PlayerSpot.Place);
+                Assert.Equal(arrivedClock, w.Clock.Now, 0.05);
                 Assert.True(w.Clock.Now - clockBefore >= w.Layout.SignpostTravelSeconds - 1.0,
                     $"Expected signpost travel to take ~{w.Layout.SignpostTravelSeconds:0}s, took {w.Clock.Now - clockBefore:0.0}s");
                 Assert.True(w.CubeGroundReady);
@@ -1130,7 +1140,11 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
                 country.Step(game.Player.Feet, playSeconds: 1f / 60f, underRoof: w.IsUnderRoof);
 
                 Assert.Null(w.UseThing(w.Layout.NorthbankPost.Id));
-                Assert.True(w.Crossings.HoldsWorld);
+                Assert.True(w.Travel.IsActive);
+                w.Travel.Advance(w.Layout.SignpostTravelSecondsAt(w.Clock.Pace) + 60);
+                Assert.Equal(RustyWorlds.Roads.TravelPhase.Arrived, w.Travel.Phase);
+                Assert.Null(w.Travel.StepDown());
+                Assert.True(w.Travel.HoldsLoading);
             });
 
             long signStart = Stopwatch.GetTimestamp();
@@ -1144,7 +1158,7 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
                 {
                     long t0 = Stopwatch.GetTimestamp();
                     game.Step(Still, 1f / 60f);
-                    bool stillHeld = w.Crossings.HoldsWorld;
+                    bool stillHeld = w.Travel.HoldsLoading;
                     if (!stillHeld)
                         country.Step(game.Player.Feet, playSeconds: 1f / 60f, underRoof: w.IsUnderRoof);
                     return (stillHeld, Stopwatch.GetElapsedTime(t0).TotalMilliseconds);
@@ -1157,7 +1171,8 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
             host.Call(e =>
             {
                 _ = e;
-                Assert.False(w.Crossings.HoldsWorld, $"Signpost crossing still held after {signCollidersMs:F0} ms ({signUpdates} updates).");
+                Assert.False(w.Travel.HoldsLoading, $"Signpost step-down still held after {signCollidersMs:F0} ms ({signUpdates} updates).");
+                Assert.False(w.Travel.IsActive);
                 Assert.True(w.CubeGroundReady);
                 (double landX, _, double landZ) = country.WorldFromLocal(game.Player.Feet);
                 Assert.True(country.NearRing.CollidersReadyAround(landX, landZ, ChaosGround.CubeCarryRadius));
@@ -1303,8 +1318,9 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
                 game.Player.Place(w.Roster.InScene(ChaosMap.Redgate, postInFront), yawDegrees: 0, onFloor: true);
                 game.Step(Still, 1f / 60f);
                 Assert.Null(w.UseThing(w.Layout.NorthbankPost.Id));
+                Assert.True(w.Travel.IsActive);
             });
-            TestCrossings.WaitForCrossing(host, game);
+            TestCrossings.FinishSignpostTravel(host, game);
             WaitSettled(15);
             AssertNoCoarseProtrusionOrGap("Northbank-after-signpost");
         }
