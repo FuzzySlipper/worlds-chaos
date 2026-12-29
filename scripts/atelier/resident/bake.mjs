@@ -1,5 +1,6 @@
 // Use Wandering's fitting workbench and dry hair brush with the supplied
 // Studio checkout. The clothes settle on this character before any paint lands.
+import { studyPaint } from './portrait.mjs';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { resolve, join } from 'node:path';
@@ -13,6 +14,8 @@ mkdirSync(dir, { recursive: true });
 const read = (path) => JSON.parse(readFileSync(path, 'utf8'));
 const save = (name, obj) => writeFileSync(join(dir, name), JSON.stringify(obj, null, 2));
 const recipe = read(fileURLToPath(new URL(id + '.json', import.meta.url)));
+const { pitchMm, clothPitchMm, beard } = recipe;
+const { portrait, halfSteps } = studyPaint(process.argv[5]);
 const face = read(join(tailor, 'fifth-fitting', recipe.foundation, 'identity.character.json'));
 face.automatic = [];
 face.first = face.second = recipe.first;
@@ -67,7 +70,7 @@ import {baker}`,
  write(dir+'/dry.png',encodePng({width:locks.size,height:locks.size,channels:4,data:locks.color}));
  write(dir+'/frame.json',json(scene.frame));
  const figureRead=await readFigure(scene,{sliceMs:2500});
- const image=paintResident(figureRead,paint,pitch,${recipe.clothPitchMm ?? recipe.pitchMm},${!!recipe.beard});
+ const image=paintResident(figureRead,paint,${JSON.stringify({ pitchMm, clothPitchMm, beard, portrait, halfSteps })});
 `,
   );
 writeFileSync(join(w, 'work.ts'), work);

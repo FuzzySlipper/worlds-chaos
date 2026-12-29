@@ -66,7 +66,7 @@ const trouserDye = {
   warm: [0.017, -0.003, -0.014],
 };
 
-export function paintFolds(surface, relief, cells, canvas, pieces) {
+export function paintFolds(surface, relief, cells, canvas, pieces, halfSteps = false) {
   const { index, color, slot } = surface;
   const { weld, fine, broad, near, mid } = relief;
   const contact = pieces && underFacing(relief, pieces);
@@ -113,8 +113,18 @@ export function paintFolds(surface, relief, cells, canvas, pieces) {
     const brush = wash(x * 50 + z * 17, y * 30, z * 46);
     const upper = Math.min(1, Math.max(-1, (y - dye.middle) * dye.rise));
     const value = 1.45 * ny + 1.75 * (sky - 0.68) + 0.65 * (Math.abs(nz) - 0.5) + upper * 0.82;
-    const tone = Math.min(3, Math.max(-3, Math.round(value + 1.1 * patch + brush * 0.77)));
-    const cast = Math.round(warmth * 1.25 + patch * 0.44 + upper * 0.48 + 0.44 * brush);
+    // Half steps give the open panels an extra wash of colour, using
+    // the existing cloth grid and preserving the shadows at the seams.
+    const lay = halfSteps ? wash(x * 16 + y * 5, y * 9, z * 14) : 0;
+    const brightness = halfSteps
+      ? value + 1.08 * patch + brush * 0.65 + lay * 0.86
+      : value + 1.1 * patch + brush * 0.77;
+    const hue = halfSteps
+      ? warmth * 1.42 + patch * 0.65 + upper * 0.48 + 0.34 * brush + lay * 0.66
+      : warmth * 1.25 + patch * 0.44 + upper * 0.48 + 0.44 * brush;
+    const step = halfSteps ? 0.5 : 1;
+    const tone = Math.max(-3, Math.min(3, step * Math.round(brightness / step))) * (halfSteps ? 1.1 : 1);
+    const cast = step * Math.round(hue / step);
     const ramp = tone < 0 ? dye.shade : dye.sun;
     for (let d = 0; d < 3; d++) {
       const ground = color[d] + (facing ? 0.024 : 0) - dye.hollow[d] * depth * strength + light[d] * lift;

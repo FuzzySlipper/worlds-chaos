@@ -3,6 +3,48 @@ import test from 'node:test';
 import { surfaceCells } from './cells.mjs';
 import { paintFolds } from './folds.mjs';
 import { resized } from './point.mjs';
+import { finishPortrait, portraitPainter, studyPaint } from './portrait.mjs';
+
+test('a portrait trial leaves the original hand and cloth settings intact', () => {
+  const painter = { style: { dry: 0.45, breaks: 1 }, dials: { form: 1, size: 1 } };
+  assert.deepEqual(studyPaint(), { portrait: 'current', halfSteps: false });
+  for (const key of ['current', 'quiet', 'grouped', 'cut', 'cloth', 'balance']) {
+    const { portrait, halfSteps } = studyPaint(key);
+    const hand = portraitPainter(painter, portrait);
+    assert.equal(halfSteps, key === 'cloth' || key === 'balance');
+    if (key === 'current' || key === 'cloth') assert.equal(hand, painter);
+    else assert.ok(hand.style.dry < painter.style.dry);
+  }
+  assert.equal(painter.dials.size, 1);
+  assert.equal(painter.style.dry, 0.45);
+});
+
+test('grouped colour holds the cheek together and leaves the fine features and ink in place', () => {
+  const frame = { eyeR: [-0.032, 1.6], eyeL: [0.032, 1.6], mouthY: 1.54, noseTipY: 1.56, chinY: 1.5 };
+  const hand = portraitPainter({ frame, style: { breaks: 1 }, dials: { form: 1, size: 1 } }, 'grouped');
+  // Eyes, mouth, nose, cheek, a painted line and the hand below the head.
+  const points = [
+    [-0.032, 1.6],
+    [0.032, 1.6],
+    [0, 1.531],
+    [0, 1.56],
+    [0.05, 1.55],
+    [0.05, 1.55],
+    [0.05, 0.8],
+  ];
+  const samples = { count: points.length, pos: points.flatMap(([x, y]) => [x, y, 0.1]) };
+  const coat = (value) => ({
+    rgb: Array(3 * points.length).fill(value),
+    height: Array(points.length).fill(0),
+  });
+  const canvas = { ...coat(0), left: points.map(() => 1) };
+  canvas.left[5] = 0;
+  canvas.rgb[15] = 0.1;
+  finishPortrait(hand, samples, canvas, coat(0.25), coat(0.75));
+  assert.deepEqual(canvas.rgb.slice(0, 12), Array(12).fill(0.25));
+  assert.ok(canvas.rgb[12] > 0.5 && canvas.rgb[12] < 0.75);
+  assert.deepEqual(canvas.rgb.slice(15), [0.1, 0, 0, 0.25, 0.25, 0.25]);
+});
 
 test('all ink shares the same cell across a UV seam, with a separate colour on the reverse', () => {
   // Two continuous points on the front, a point a cell away, and the back.
@@ -101,4 +143,8 @@ test('the dye changes in groups of cells on an open panel, with the same paint a
   assert.deepEqual(canvas.rgb.slice(0, 120), canvas.rgb.slice(120));
   const colours = new Set(strip.map((_, i) => canvas.rgb.slice(3 * i, 3 * i + 3).join(',')));
   assert.ok(colours.size > 1 && colours.size < strip.length / 2);
+  const plain = canvas.rgb.slice();
+  paintFolds(wool, relief, cells, canvas, undefined, true);
+  assert.notDeepEqual(canvas.rgb, plain);
+  assert.deepEqual(canvas.rgb.slice(0, 120), canvas.rgb.slice(120));
 });

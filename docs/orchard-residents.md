@@ -17,6 +17,9 @@ legible from the doorway. The broad panels of fabric carry no printed repeat.
 | [![Sage blouse, madder skirt and button boots](art/orchard-cast/stillroom.webp)](art/orchard-cast/stillroom.webp) | [![Faded blue shirt and apron marked with dried slip](art/orchard-cast/wheel.webp)](art/orchard-cast/wheel.webp) |
 | [Collar and brooch](art/orchard-cast/pin.webp) · [Watch the skirt](art/orchard-cast/marta.mp4) | [Apron and straps](art/orchard-cast/shelves.webp) · [Watch the apron](art/orchard-cast/pavel.mp4) |
 
+Compare the [portrait and cloth brush trials](portrait-paint.md) on all
+three faces at the same poses.
+
 The stills are unscaled crops of 3840 × 2160 world frames. Each walk is a
 five-second recording from the game at 1920 × 1080 and 20 frames per second.
 
