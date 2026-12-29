@@ -121,6 +121,12 @@ internal sealed class MeleeContacts(ChaosWorld world)
                 if (removed > 0)
                     world.Cargo.Scatter(wall.Point, wall.Normal, impulse, ChaosVoxelPalette.ChipColor(slot), removed);
             }
+            else if (world.Kegs.Owns(wall))
+            {
+                bool smash = swing.Name is WeaponIds.Sledgehammer or WeaponIds.SledgehammerSweep or WeaponIds.Pickaxe;
+                if (smash) world.Kegs.DetonateByHit(wall, world.Player);
+                else world.Kegs.LightByHit(wall, world.Player, fuseSeconds: 1.2f);
+            }
             else if (world.Cannons.Owns(wall))
             {
                 removed = world.Cannons.Strike(wall, aim, stroke.Power, stroke.SmashRadius, impulse, out _);

@@ -143,6 +143,8 @@ internal static class ChaosStructureSlot
     internal const uint WindowGlass = 50;
     internal const uint IronTrim = 51;
     internal const uint ChimneyBrick = 52;
+    internal const uint CharredTimber = 55;
+    internal const uint OilPool = 56;
 
     internal static bool TryParse(string name, out uint slot)
     {
@@ -171,6 +173,8 @@ internal static class ChaosStructureSlot
             nameof(WindowGlass) => WindowGlass,
             nameof(IronTrim) => IronTrim,
             nameof(ChimneyBrick) => ChimneyBrick,
+            nameof(CharredTimber) => CharredTimber,
+            nameof(OilPool) => OilPool,
             _ => 0,
         };
         return slot != 0;

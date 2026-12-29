@@ -30,11 +30,12 @@ internal static class WeaponIds
     internal const string CannonRoundShot = "cannon-roundshot";
     internal const string CannonShell = "cannon-shell";
     internal const string CannonGrapeshot = "cannon-grapeshot";
+    internal const string PowderKeg = "powder-keg";
     internal const string FistJab = "fist-jab";
     internal const string FistCross = "fist-cross";
     internal const string FistHook = "fist-hook";
 
-    internal static bool IsBomb(string id) => id is BombThrow or BombLob;
+    internal static bool IsBomb(string id) => id is BombThrow or BombLob or PowderKeg;
     internal static bool IsCannon(string id) => id is CannonRoundShot or CannonShell or CannonGrapeshot;
 }
 
@@ -70,23 +71,27 @@ internal sealed record WeaponSpec(
     internal Charge ToCharge()
     {
         bool cannonShell = Id == WeaponIds.CannonShell;
+        bool powderKeg = Id == WeaponIds.PowderKeg;
         bool shortLob = Id == WeaponIds.BombLob;
-        float blastRadius = BlastRadius > 0f ? BlastRadius : (cannonShell ? 3.5f : 2.6f);
-        float damageReach = blastRadius * (cannonShell ? 2.0f : 1.85f);
+        float blastRadius = BlastRadius > 0f ? BlastRadius : (cannonShell ? 3.5f : powderKeg ? 2.9f : 2.6f);
+        // Powder keg reach (4.2 m) makes 2.7 m domino chains cascade strictly step-by-step without skipping kegs.
+        float damageReach = powderKeg
+            ? (Reach > 0f ? Reach : 4.2f)
+            : blastRadius * (cannonShell ? 2.0f : 1.85f);
         return new Charge(new Attack(Id, damageReach, 0f, 0f)
         {
-            Push = cannonShell ? 1.45f : 0.85f,
+            Push = cannonShell ? 1.45f : powderKeg ? 1.35f : 0.85f,
             Heavy = true,
             As = Reaching.Blow,
         })
         {
-            Fuse = cannonShell ? 4.4f : shortLob ? ShortBombFuse : FullBombFuse,
-            Radius = cannonShell ? 0.11f : 0.065f,
+            Fuse = cannonShell ? 4.4f : powderKeg ? 2.5f : shortLob ? ShortBombFuse : FullBombFuse,
+            Radius = cannonShell ? 0.11f : powderKeg ? 0.26f : 0.065f,
             Bounces = 0.24f,
             Slides = 0.48f,
             Falls = 9.81f,
             Slows = 2.8f,
-            StaggersFrom = cannonShell ? 0.25f : 0.45f,
+            StaggersFrom = cannonShell ? 0.25f : powderKeg ? 0.30f : 0.45f,
         };
     }
 
@@ -217,6 +222,11 @@ internal sealed class ChaosWeaponTable
         new(WeaponIds.CannonGrapeshot, "Cannon Grapeshot", IsShot: true, Damage: 1.15, Reach: 58f, Speed: 215f, Girth: 0.045f,
             WindUp: 0f, Lasts: 0f, Recovery: 0f, HalfArcDegrees: 0f, StartsHeight: 0.8f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: null,
             Penetration: 4.2f, Impulse: 14f),
+
+        // Destructible black-powder kegs (chain-react via Worlds Blasts.SetsOff & ignite spreading voxel fire)
+        new(WeaponIds.PowderKeg, "Black-Powder Keg", IsShot: false, Damage: 8.5, Reach: 4.2f, Speed: 0f, Girth: 0.28f,
+            WindUp: 0f, Lasts: 0f, Recovery: 0f, HalfArcDegrees: 0f, StartsHeight: 0.4f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: null,
+            Penetration: 0f, Impulse: 56f, BlastRadius: 2.9f, Power: 5.8f),
 
         // Bare-knuckle / gloved fists (Fists.Contact = 5/30 jab, 0.20 cross, 0.30 hook)
         new(WeaponIds.FistJab, "Left Jab", IsShot: false, Damage: 0.45, Reach: 1.45f, Speed: 0f, Girth: 0.05f,

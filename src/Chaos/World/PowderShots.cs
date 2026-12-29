@@ -46,6 +46,12 @@ internal sealed class PowderShots(ChaosWorld world, IVoxelService voxels)
 
         if (met.Thing is { } box)
         {
+            if (ChaosPowderKegs.IsKeg(box.Key))
+            {
+                Contact(new(point, -way, way, ShotMaterial.Wood, ChaosVoxelPalette.Opaque(0xA76537), force, 0, 0, true));
+                world.Kegs.DetonateNow(box.Key, shot.By);
+                return null;
+            }
             bool cargo = LooseCargo.IsCase(box.Key);
             bool split = cargo && world.Cargo.Shoot(box.Key, point, push, (float)gun.Damage * force);
             // A hollow case costs two thin boards. Range scoring boards
@@ -77,6 +83,13 @@ internal sealed class PowderShots(ChaosWorld world, IVoxelService voxels)
                 world.Blows.RecordBreach(world.Clock.Now, gun.Id, cut);
             }
             return cut.Remaining > 0 ? new GoesOn(cut.ExitDistance, cut.Remaining / gun.Penetration) : null;
+        }
+
+        if (valley && world.Kegs.Owns(wall))
+        {
+            Contact(new(wall.Point, normal, way, ShotMaterial.Wood, ChaosVoxelPalette.Opaque(0xA76537), force, 0, 0, true));
+            world.Kegs.DetonateByHit(wall, shot.By);
+            return null;
         }
 
         if (valley && world.Cannons.Owns(wall))

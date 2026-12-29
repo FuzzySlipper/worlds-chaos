@@ -47,6 +47,8 @@ internal sealed class ChaosStructures
     private readonly BoxSnapshot baseSnapshot;
     private readonly ChaosBridgeSpan[] bridgeSpans;
     private readonly Dictionary<(int X, int Z), int[]> spanGrid;
+    private ChaosStructureBox[] rangeBoxes = [];
+    private ChaosStructureBox[] showcaseBoxes = [];
     private volatile BoxSnapshot boxSnapshot;
 
     private ChaosStructures(
@@ -127,19 +129,116 @@ internal sealed class ChaosStructures
     internal ChaosStructures CloneForInstance() =>
         new(baseBoxes, baseSnapshot, bridgeSpans, spanGrid);
 
+    /// <summary>Installs Firing Range structural boxes (such as the flammable timber-and-thatch supply barn) atomically.</summary>
+    internal void SetRangeBoxes(IReadOnlyList<ChaosStructureBox> boxes)
+    {
+        rangeBoxes = boxes.Count == 0 ? [] : [.. boxes];
+        RebuildBoxSnapshot();
+    }
+
     /// <summary>Replaces dynamic showcase boxes (used by <c>chaos.building</c> / <c>chaos.street</c> / <c>chaos.compare</c>) atomically.</summary>
     internal void SetShowcaseBoxes(IReadOnlyList<ChaosStructureBox> extraBoxes)
     {
-        if (extraBoxes.Count == 0)
+        showcaseBoxes = extraBoxes.Count == 0 ? [] : [.. extraBoxes];
+        RebuildBoxSnapshot();
+    }
+
+    private void RebuildBoxSnapshot()
+    {
+        if (rangeBoxes.Length == 0 && showcaseBoxes.Length == 0)
         {
             boxSnapshot = baseSnapshot;
             return;
         }
-        ChaosStructureBox[] combined = new ChaosStructureBox[baseBoxes.Length + extraBoxes.Count];
-        Array.Copy(baseBoxes, combined, baseBoxes.Length);
-        for (int i = 0; i < extraBoxes.Count; i++)
-            combined[baseBoxes.Length + i] = extraBoxes[i];
+        ChaosStructureBox[] combined = new ChaosStructureBox[baseBoxes.Length + rangeBoxes.Length + showcaseBoxes.Length];
+        Array.Copy(baseBoxes, 0, combined, 0, baseBoxes.Length);
+        if (rangeBoxes.Length > 0)
+            Array.Copy(rangeBoxes, 0, combined, baseBoxes.Length, rangeBoxes.Length);
+        if (showcaseBoxes.Length > 0)
+            Array.Copy(showcaseBoxes, 0, combined, baseBoxes.Length + rangeBoxes.Length, showcaseBoxes.Length);
         boxSnapshot = new BoxSnapshot(combined, IndexBoxes(combined));
+    }
+
+    /// <summary>
+    /// Builds a flammable 12.5 cm timber-and-thatch supply barn beside the Firing Range artillery lane
+    /// and powder-keg domino chain so explosions and torches ignite real wind-driven Engine voxel fire
+    /// (charring timber beams, cracking window glass, and burning down the thatch gable).
+    /// </summary>
+    internal static (ChaosStructureBox[] Boxes, Vector3 BarnCenterWorld) BuildRangeSupplyBarn(ChaosLand land, Vector3 firingWorld)
+    {
+        double cx = firingWorld.X + 24.5;
+        double cz = firingWorld.Z - 15.5;
+        float floorY = (float)ChaosVoxelPitch.Snap(land.StandHeightAt(cx, cz), ChaosVoxelPitch.Medium);
+        Vector3 origin = new((float)cx, floorY, (float)cz);
+
+        List<ChaosStructureBox> boxes = [];
+        void Add(float x0, float y0, float z0, float x1, float y1, float z1, uint slot) =>
+            boxes.Add(new ChaosStructureBox(origin + new Vector3(x0, y0, z0), origin + new Vector3(x1, y1, z1), slot));
+
+        // Solid stone foundation skirt (extends 1.5 m below floor so gentle slopes never leave gaps) + plank floor.
+        Add(-2.50f, -1.50f, -2.25f, 2.50f, 0.25f, 2.25f, ChaosStructureSlot.StonePlinth);
+        Add(-2.25f, 0.25f, -2.00f, 2.25f, 0.375f, 2.00f, ChaosStructureSlot.PlankFloor);
+
+        // Timber wall courses (0.25 m thick) around all four sides, with a wide west doorway facing the keg chain
+        // and a glazed south window facing the Firing Range.
+        // North wall (solid timber).
+        Add(-2.50f, 0.375f, -2.25f, 2.50f, 2.50f, -2.00f, ChaosStructureSlot.TimberBeam);
+        // East wall (solid timber).
+        Add(2.25f, 0.375f, -2.00f, 2.50f, 2.50f, 2.00f, ChaosStructureSlot.TimberBeam);
+        // South wall with glazed WindowGlass opening (x in [-0.625..0.625], y in [1.125..2.00]).
+        Add(-2.50f, 0.375f, 2.00f, 2.50f, 1.125f, 2.25f, ChaosStructureSlot.TimberBeam);
+        Add(-2.50f, 2.00f, 2.00f, 2.50f, 2.50f, 2.25f, ChaosStructureSlot.TimberBeam);
+        Add(-2.50f, 1.125f, 2.00f, -0.625f, 2.00f, 2.25f, ChaosStructureSlot.TimberBeam);
+        Add(0.625f, 1.125f, 2.00f, 2.50f, 2.00f, 2.25f, ChaosStructureSlot.TimberBeam);
+        Add(-0.625f, 1.125f, 2.00f, 0.625f, 2.00f, 2.125f, ChaosStructureSlot.WindowGlass);
+        // West wall with wide open doorway (z in [-0.875..0.875], y in [0.375..2.125]).
+        Add(-2.50f, 0.375f, -2.00f, -2.25f, 2.50f, -0.875f, ChaosStructureSlot.TimberBeam);
+        Add(-2.50f, 0.375f, 0.875f, -2.25f, 2.50f, 2.00f, ChaosStructureSlot.TimberBeam);
+        Add(-2.50f, 2.125f, -0.875f, -2.25f, 2.50f, 0.875f, ChaosStructureSlot.TimberDark);
+
+        // Heavy TimberDark corner posts, wall plates, and doorway jambs.
+        Add(-2.625f, 0.25f, -2.375f, -2.25f, 2.625f, -2.00f, ChaosStructureSlot.TimberDark);
+        Add(2.25f, 0.25f, -2.375f, 2.625f, 2.625f, -2.00f, ChaosStructureSlot.TimberDark);
+        Add(-2.625f, 0.25f, 2.00f, -2.25f, 2.625f, 2.375f, ChaosStructureSlot.TimberDark);
+        Add(2.25f, 0.25f, 2.00f, 2.625f, 2.625f, 2.375f, ChaosStructureSlot.TimberDark);
+        Add(-2.50f, 0.375f, -1.00f, -2.25f, 2.25f, -0.875f, ChaosStructureSlot.TimberDark);
+        Add(-2.50f, 0.375f, 0.875f, -2.25f, 2.25f, 1.00f, ChaosStructureSlot.TimberDark);
+
+        // Timber gable triangles (west and east ends) under the pitched thatch roof.
+        for (int step = 0; step < 6; step++)
+        {
+            float y0 = 2.50f + step * 0.25f;
+            float halfZ = 2.00f - step * 0.375f;
+            if (halfZ <= 0.125f) break;
+            Add(-2.50f, y0, -halfZ, -2.25f, y0 + 0.25f, halfZ, ChaosStructureSlot.TimberBeam);
+            Add(2.25f, y0, -halfZ, 2.50f, y0 + 0.25f, halfZ, ChaosStructureSlot.TimberBeam);
+        }
+
+        // Pitched stepped ThatchRoof gable with overhanging eaves (runs along X, ridges along Z = 0).
+        for (int step = 0; step < 7; step++)
+        {
+            float y0 = 2.375f + step * 0.25f;
+            float outerZ = 2.625f - step * 0.375f;
+            float innerZ = MathF.Max(0f, outerZ - 0.50f);
+            if (outerZ <= 0.375f)
+            {
+                Add(-2.875f, y0, -outerZ, 2.875f, y0 + 0.375f, outerZ, ChaosStructureSlot.ThatchRoof);
+                break;
+            }
+            Add(-2.875f, y0, -outerZ, 2.875f, y0 + 0.25f, -innerZ, ChaosStructureSlot.ThatchRoof);
+            Add(-2.875f, y0, innerZ, 2.875f, y0 + 0.25f, outerZ, ChaosStructureSlot.ThatchRoof);
+        }
+
+        // Dry wooden supply crates outside the doorway (right next to domino keg #5) and stacked up inside
+        // toward the roof eaves so a blast at the doorway ignites a clean chain from crates -> walls -> thatch.
+        Add(-3.125f, 0.0f, -0.75f, -2.50f, 0.875f, 0.0f, ChaosStructureSlot.WoodCrate);
+        Add(-3.00f, 0.0f, 0.625f, -2.50f, 0.75f, 1.375f, ChaosStructureSlot.WoodCrate);
+        Add(-2.125f, 0.375f, -1.875f, -0.75f, 1.375f, -0.75f, ChaosStructureSlot.WoodCrate);
+        Add(-1.875f, 1.375f, -1.875f, -1.00f, 2.25f, -1.00f, ChaosStructureSlot.WoodCrate);
+        Add(0.50f, 0.375f, -1.875f, 2.00f, 1.50f, -0.625f, ChaosStructureSlot.WoodCrate);
+        Add(0.75f, 0.375f, 0.50f, 2.00f, 1.375f, 1.75f, ChaosStructureSlot.WoodCrate);
+
+        return ([.. boxes], origin + new Vector3(0f, 1.25f, 0f));
     }
 
     /// <summary>Exact integer-preserving 90-degree rotation around +Y (yaw increases by +quarterTurns * PI/2).</summary>

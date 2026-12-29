@@ -826,6 +826,16 @@ internal sealed class ChaosCannons : IDisposable
 
             if (hitKind == 2 && actorOrBoard is { Thing: Breakable board })
             {
+                if (ChaosPowderKegs.IsKeg(board.Key))
+                {
+                    world.Kegs.DetonateNow(board.Key, b.FiredBy);
+                    OnProjectileImpact?.Invoke(new(b.Ammo, hitLocal, -dir, vel, ShotMaterial.Wood, ChaosVoxelPalette.Opaque(0xA76537u), 0, false));
+                    b.WorldPos = hitWorld + dir * 0.40f;
+                    b.Velocity = vel * 0.85f;
+                    b.Rotation = SpinBall(b.Rotation, b.Velocity, dt, 0.10f);
+                    balls[i] = b;
+                    continue;
+                }
                 world.Range.RecordBreakableHit(board.Key, spec.Id);
                 world.Cargo.Scatter(hitLocal, -dir, dir * 18f, ChaosVoxelPalette.Opaque(0xA76537u), 6);
                 OnProjectileImpact?.Invoke(new(b.Ammo, hitLocal, -dir, vel, ShotMaterial.Wood, ChaosVoxelPalette.Opaque(0xA76537u), 0, false));
@@ -856,6 +866,16 @@ internal sealed class ChaosCannons : IDisposable
             ShotMaterial mat = ShotMaterial.Masonry;
             bool softCover = false;
 
+            if (world.Kegs.Owns(wallHit))
+            {
+                world.Kegs.DetonateByHit(wallHit, b.FiredBy);
+                OnProjectileImpact?.Invoke(new(b.Ammo, hitLocal, normal, vel, ShotMaterial.Wood, ChaosVoxelPalette.Opaque(0xA76537u), 0, false));
+                b.WorldPos = hitWorld + dir * 0.40f;
+                b.Velocity = vel * 0.85f;
+                b.Rotation = SpinBall(b.Rotation, b.Velocity, dt, 0.10f);
+                balls[i] = b;
+                continue;
+            }
             if (Owns(wallHit))
             {
                 removed = Strike(wallHit, dir, power: 7.4f * energy, radius: 0.48f, dir * (42f * energy), out slot);
@@ -988,6 +1008,13 @@ internal sealed class ChaosCannons : IDisposable
 
             if (kind == 2 && met is { Thing: Breakable board })
             {
+                if (ChaosPowderKegs.IsKeg(board.Key))
+                {
+                    world.Kegs.DetonateNow(board.Key, p.FiredBy);
+                    OnGrapeHit?.Invoke(new BallHit(hitLocal, -p.Way, p.Way, ShotMaterial.Wood, ChaosVoxelPalette.Opaque(0xA76537u), p.Force, 0f, 0));
+                    pellets.RemoveAt(i);
+                    continue;
+                }
                 world.Range.RecordBreakableHit(board.Key, grapeSpec.Id);
                 OnGrapeHit?.Invoke(new BallHit(hitLocal, -p.Way, p.Way, ShotMaterial.Wood, ChaosVoxelPalette.Opaque(0xA76537u), p.Force, 0f, 0));
                 pellets.RemoveAt(i);
@@ -1005,6 +1032,13 @@ internal sealed class ChaosCannons : IDisposable
 
             Vector3 normal = wallHit.Normal.LengthSquared() > 0.5f ? Vector3.Normalize(wallHit.Normal) : -p.Way;
             float power = grapeSpec.Penetration * p.Force;
+            if (world.Kegs.Owns(wallHit))
+            {
+                world.Kegs.DetonateByHit(wallHit, p.FiredBy);
+                OnGrapeHit?.Invoke(new BallHit(hitLocal, normal, p.Way, ShotMaterial.Wood, ChaosVoxelPalette.Opaque(0xA76537u), p.Force, 0f, 0));
+                pellets.RemoveAt(i);
+                continue;
+            }
             if (Owns(wallHit))
             {
                 int removed = Strike(wallHit, p.Way, power, radius: 0.085f, push, out uint slot);

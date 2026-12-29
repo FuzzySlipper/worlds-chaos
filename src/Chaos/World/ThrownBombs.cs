@@ -101,7 +101,10 @@ internal sealed class ThrownBombs(ChaosWorld world) : IBlastRules
             {
                 left = SparkIntervalSeconds;
                 Vector3 localPos = world.Roster.InScene(one.Place, one.At);
-                Vector3 fuseTip = localPos + Vector3.Transform(new Vector3(0.035f, 0.072f, -0.01f), one.Turn);
+                bool isKeg = one.Thing is { } t && ChaosPowderKegs.IsKeg(t.Key);
+                Vector3 fuseTip = isKeg
+                    ? localPos + new Vector3(0.02f, 0.44f, 0f)
+                    : localPos + Vector3.Transform(new Vector3(0.035f, 0.072f, -0.01f), one.Turn);
                 OnFuseSpark?.Invoke(fuseTip, Vector3.Normalize(Vector3.UnitY + one.Going * 0.08f));
             }
             sparkTimers[one.Number] = left;
@@ -120,6 +123,8 @@ internal sealed class ThrownBombs(ChaosWorld world) : IBlastRules
         for (int i = 0; i < lit.Length; i++)
         {
             Lit one = lit[i];
+            // Lit powder kegs are drawn as 3.125 cm fine-voxel barrels by ChaosPowderKegs, not thrown hand bombs.
+            if (one.Thing is { } thing && ChaosPowderKegs.IsKeg(thing.Key)) continue;
             Vector3 localPos = world.Roster.InScene(one.Place, one.At);
             into.Add(new Transform(localPos, one.Turn, Vector3.One));
         }
@@ -166,6 +171,8 @@ internal sealed class ThrownBombs(ChaosWorld world) : IBlastRules
 
     public SetsOff? Reached(in Burst blast, in Breakable thing, float share)
     {
+        if (ChaosPowderKegs.IsKeg(thing.Key))
+            return world.Kegs.OnBlastReached(thing, share);
         if (!LooseCargo.IsCase(thing.Key))
             world.Range.RecordBreakableHit(thing.Key, blast.Of.Name);
         return null;
@@ -173,6 +180,9 @@ internal sealed class ThrownBombs(ChaosWorld world) : IBlastRules
 
     public void WentOff(in Burst blast, ReadOnlySpan<BurstMet> met)
     {
+        if (blast.Thing is { } gone && ChaosPowderKegs.IsKeg(gone.Key))
+            world.Kegs.OnKegExploded(gone.Key);
+
         Vector3 localPos = world.Roster.InScene(blast.Place, blast.At);
         WeaponSpec spec = world.Weapons.TryGet(blast.Of.Name, out WeaponSpec found)
             ? found
@@ -198,6 +208,14 @@ internal sealed class ThrownBombs(ChaosWorld world) : IBlastRules
                     ChaosVoxelPalette.ChipColor(dominantSlot),
                     Math.Min(10, removed));
             }
+
+            // Ignite nearby flammable Ring-0 voxels (timber barns, crates, thatch, trees, grass, oil) in Engine fire!
+            bool heavyOrdnance = blast.Of.Name is WeaponIds.PowderKeg or WeaponIds.CannonShell;
+            country.FireSystem.Ignite(
+                localPos + Vector3.UnitY * 0.35f,
+                radiusMetres: MathF.Max(1.8f, blastRadius * (heavyOrdnance ? 1.05f : 0.78f)),
+                joules: heavyOrdnance ? 2_600_000f : 1_400_000f,
+                emberSeconds: heavyOrdnance ? 3.5f : 2.0f);
         }
 
         int cannonCubes = world.Cannons.Blast(localPos, blastRadius, blastPower, impulse);
@@ -212,7 +230,12 @@ internal sealed class ThrownBombs(ChaosWorld world) : IBlastRules
         BombDetonation result = new(localPos, blastRadius, removed, dominantSlot, actorsHit, cratesBroken);
         LastDetonation = result;
         world.Blows.RecordBlast(world.Clock.Now, result);
-        string ordnanceName = blast.Of.Name == WeaponIds.CannonShell ? "Explosive shell" : "Iron bomb";
+        string ordnanceName = blast.Of.Name switch
+        {
+            WeaponIds.PowderKeg => "Powder keg",
+            WeaponIds.CannonShell => "Explosive shell",
+            _ => "Iron bomb",
+        };
         world.SetNotice($"{ordnanceName} detonated — blasted {removed} cubes"
             + (actorsHit > 0 ? $", {actorsHit} hit" : "")
             + (cratesBroken > 0 ? $", {cratesBroken} crates shattered" : "") + ".");

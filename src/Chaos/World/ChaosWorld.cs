@@ -57,7 +57,8 @@ internal sealed record ChaosSave(
     LitState[]? LitBombs = null,
     PorteHouseState[]? PorteHouses = null,
     PorteLifeSave? PorteLife = null,
-    CannonSaveState[]? Cannons = null);
+    CannonSaveState[]? Cannons = null,
+    PowderKegSaveState[]? PowderKegs = null);
 
 /// <summary>
 /// Owns the Chaos world simulation: single world clock, places, loaded ground pieces, residents,
@@ -183,6 +184,9 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         SoldierMoves = new ChaosSoldierMoveTable(engine);
         Armory = new ChaosArmory(saved?.Armory, new PlayerArmoryPack(this));
         Range = new ChaosRange(Land, boxes, Ledger, Roster);
+        (ChaosStructureBox[] barnBoxes, Vector3 barnCenter) = ChaosStructures.BuildRangeSupplyBarn(Land, Range.FiringWorld);
+        Land.Structures.SetRangeBoxes(barnBoxes);
+        RangeBarnWorld = barnCenter;
         Cargo = new LooseCargo(engine, Session, Land, saved?.LooseCases);
         Melee = new MeleeContacts(this);
         Bombs = new ThrownBombs(this);
@@ -193,6 +197,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Bombs.Bind(Blasts);
         Bombs.Restore(saved?.LitBombs);
         Cannons = new ChaosCannons(engine, this, saved?.Cannons);
+        Kegs = new ChaosPowderKegs(engine, this, saved?.PowderKegs);
 
         Things = new Things(store, this, warned.Add) { Floor = Walk, Makes = MakeDroppedBag };
         if (saved is not null) Things.Restore(saved.Things);
@@ -468,6 +473,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal ThrownBombs Bombs { get; }
     internal Blasts Blasts { get; }
     internal ChaosCannons Cannons { get; }
+    internal ChaosPowderKegs Kegs { get; }
+    internal Vector3 RangeBarnWorld { get; }
     internal PowderShots Powder { get; }
     internal ChaosStrikeLog Blows { get; }
     internal Strikes Strikes { get; }
@@ -774,6 +781,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
                 (long ox, long oz) = CurrentOrigin;
                 string cannonPrompt = Cannons.PromptFor(lastPlayerGaze, ox, oz);
                 if (cannonPrompt.Length > 0) return cannonPrompt;
+                string kegPrompt = Kegs.PromptFor(lastPlayerGaze, ox, oz);
+                if (kegPrompt.Length > 0) return kegPrompt;
             }
             if (IsOnValley && ground.Country?.DoorAt(lastPlayerGaze) is { } foundDoor)
                 return $"[E] {(foundDoor.House.Open ? "Close" : "Open")} · {foundDoor.House.Name}";
@@ -951,7 +960,10 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Melee.Prepare(seconds, sceneOrigin);
         Strikes.Step(seconds);
         Bombs.StepSparks(seconds);
-        Cannons.Step(seconds, playerSceneFeet, curOx, curOz, onValley && ready ? ground.Country : null);
+        ChaosVoxelCountry? activeCountry = onValley && ready ? ground.Country : null;
+        Cannons.Step(seconds, playerSceneFeet, curOx, curOz, activeCountry);
+        Kegs.Step(seconds, playerSceneFeet, curOx, curOz, activeCountry);
+        activeCountry?.FireSystem.Step(seconds, activeCountry);
         Powder.Finish();
         Melee.Finish();
         ApplyNonLungingPushes();
@@ -1263,6 +1275,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         {
             (long ox, long oz) = CurrentOrigin;
             if (Cannons.TryToggleMan(lastPlayerGaze, ox, oz)) return null;
+            if (Kegs.TryLightPointed(lastPlayerGaze, ox, oz)) return null;
         }
         if (IsOnValley && ground.Country?.DoorAt(lastPlayerGaze) is { } hitDoor)
         {
@@ -1378,7 +1391,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     {
         PorteHouseState[]? porteHouses = capturePorteHouses is not null ? capturePorteHouses() : initialPorteHouses;
         if (porteHouses is { Length: 0 }) porteHouses = null;
-        return new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.HasVoxelEdits ? Land.ExportChunkEdits() : null, Armory.Save(), Cargo.Save(), RockHasShape: true, Hotbar: Hotbar.Save(), LitBombs: Bombs.Save(), PorteHouses: porteHouses, PorteLife: Porte.Save(), Cannons: Cannons.Save());
+        return new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.HasVoxelEdits ? Land.ExportChunkEdits() : null, Armory.Save(), Cargo.Save(), RockHasShape: true, Hotbar: Hotbar.Save(), LitBombs: Bombs.Save(), PorteHouses: porteHouses, PorteLife: Porte.Save(), Cannons: Cannons.Save(), PowderKegs: Kegs.Save());
     }
 
     internal string SaveJson() => JsonSerializer.Serialize(Save(), JsonOptions);
@@ -1843,12 +1856,18 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         if (!Atlas.Together(place, ChaosMap.Valley)) return;
         Range.CollectBreakables(at, reach, into);
         Cargo.CollectBreakables(at, reach, into);
+        Kegs.CollectBreakables(at, reach, into);
     }
 
     public void Struck(ActorId who, Attack attack, Breakable met)
     {
         if (WeaponIds.IsBomb(attack.Name)) return;
         if (who == Player && Melee.Stops(attack)) return;
+        if (ChaosPowderKegs.IsKeg(met.Key))
+        {
+            Kegs.DetonateNow(met.Key, who);
+            return;
+        }
         if (Range.RecordBreakableHit(met.Key, attack.Name))
         {
             string name = Range.Targets.FirstOrDefault(t => t.Key == met.Key)?.Name ?? "target";
@@ -1926,6 +1945,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
     public void Dispose()
     {
+        Kegs.Dispose();
         Cannons.Dispose();
         Porte.Dispose();
         Cargo.Dispose();

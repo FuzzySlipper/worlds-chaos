@@ -112,6 +112,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
     private readonly ChaosInlandWater water;
     private readonly ChaosWeather weather;
     private readonly ChaosAtmosphere atmosphere;
+    private readonly ChaosFire fire;
     private readonly Dictionary<string, PorteHouseState> sharedHouseStates = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ChaosValleyTown> activeTowns = new(StringComparer.Ordinal);
     private readonly List<ChaosValleyTown> orderedActiveTowns = [];
@@ -188,6 +189,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         {
             Harbour = PorteLanding.Find(land, frozen: false),
         };
+        fire = new ChaosFire(engine, near.Session, land.Seed);
         districts = [ChaosTownSite.Harbour(land.WinterPorte), .. land.TownSites];
         for (int i = 0; i < districts.Length; i++)
             districtIndices[districts[i].Set] = i;
@@ -226,6 +228,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
             SetGrassMode(ChaosGrassMode.Painted, startLocal);
         }
         atmosphere.SyncWeather(weather, startLocal, originX, originZ, clock.Now, clock.Pace, 0, forceRefresh: true);
+        fire.SyncWeather(atmosphere.LastAir.Wind, atmosphere.LastAir.Rain, 0f, force: true);
         InitialFillMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
     }
 
@@ -425,6 +428,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
     internal ChaosVoxelRing FarRing => far;
     internal ChaosWeather WeatherSystem => weather;
     internal ChaosAtmosphere Atmosphere => atmosphere;
+    internal ChaosFire FireSystem => fire;
 
     internal ReadOnlySpan<AppearanceFact> WithScenery(ReadOnlySpan<AppearanceFact> facts, double time)
     {
@@ -457,6 +461,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         (double wx, _, double wz) = WorldFromLocal(localViewer);
         weather.Have(kind, wx, wz, clock.Now);
         atmosphere.SyncWeather(weather, localViewer, originX, originZ, clock.Now, clock.Pace, 0, forceRefresh: true);
+        fire.SyncWeather(atmosphere.LastAir.Wind, atmosphere.LastAir.Rain, 0f, force: true);
     }
 
     internal void SetMaxGraphics(bool enabled, Vector3 localViewer)
@@ -595,6 +600,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         cottage.PlaceDetails();
         trees?.Step();
         atmosphere.SyncWeather(weather, shiftedViewer, originX, originZ, clock.Now, clock.Pace, playSeconds, forceRefresh: rebased, underRoofNow: underRoof);
+        fire.SyncWeather(atmosphere.LastAir.Wind, atmosphere.LastAir.Rain, playSeconds, force: rebased);
         long tEnd = Stopwatch.GetTimestamp();
 
         peakNearMs = Math.Max(peakNearMs, Stopwatch.GetElapsedTime(tNear, tMid).TotalMilliseconds);
@@ -663,6 +669,17 @@ internal sealed class ChaosVoxelCountry : IDisposable
         ComputeBounds(edits, out double minX, out double maxX, out double minZ, out double maxZ);
         mid.RebuildResidentInArea(minX, maxX, minZ, maxZ);
         far.RebuildResidentInArea(minX, maxX, minZ, maxZ);
+    }
+
+    /// <summary>Applies Engine <see cref="ChaosFire"/> charring and burn-out voxel edits across all rings and persistent save state.</summary>
+    internal void ApplyFireEdits(ReadOnlySpan<(int X, int Y, int Z, ushort Slot)> recorded, VoxelEdit[] edits)
+    {
+        if (disposed || recorded.IsEmpty || edits.Length == 0) return;
+        near.ApplyAndRecordEdits(recorded, edits);
+        ComputeBounds(recorded, out double minX, out double maxX, out double minZ, out double maxZ);
+        mid.RebuildResidentInArea(minX, maxX, minZ, maxZ);
+        far.RebuildResidentInArea(minX, maxX, minZ, maxZ);
+        onVoxelsEdited?.Invoke();
     }
 
     /// <summary>
@@ -1032,6 +1049,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         buildingShowcase.Dispose();
         cottage.Dispose();
         atmosphere.Dispose();
+        fire.Dispose();
         far.Dispose();
         mid.Dispose();
         near.Dispose();
@@ -1094,7 +1112,11 @@ internal sealed class ChaosVoxelCountry : IDisposable
         else engine.VoxelScenePresentation.RefreshScene(near.Presentation);
         originX = targetX;
         originZ = targetZ;
-        if (countAsRebase) originRebases++;
+        if (countAsRebase)
+        {
+            originRebases++;
+            fire.OnOriginMoved();
+        }
     }
 
     private void RefreshGrassExclusions(long x, long z)

@@ -794,6 +794,31 @@ internal sealed partial class ChaosVoxelPalette : IDisposable
             Strength = 1.9f,
             Relief = new(BrickRelief, Border: 0, Wear: 0.34f),
         },
+        [ChaosStructureSlot.CharredTimber] = new(0x1D1A17)
+        {
+            Roughness = 0.97f,
+            Tones = (0.26f, 0.16f, 0.14f),
+            Patch = new(2, 6),
+            Stretch = 20,
+            Lean = (0x0E0D0C, 0x3E3630),
+            Grime = (0x080706, 0.88f),
+            Odd = (0x5A2410, 0.05f, 0.7f),
+            Grain = 0.18f,
+            Strength = 0.55f,
+            Relief = new(TimberBeamRelief, Border: 2, Wear: 0.38f),
+        },
+        [ChaosStructureSlot.OilPool] = new(0x16141A)
+        {
+            Roughness = 0.12f,
+            Metalness = 0.25f,
+            Tones = (0.12f, 0.08f, 0.10f),
+            Patch = new(3, 3),
+            Stretch = 16,
+            Lean = (0x0E1220, 0x3A2E44),
+            Grime = (0x08080C, 0.60f),
+            Grain = 0.04f,
+            Strength = 0.3f,
+        },
     });
 
     /// <summary>Whether one walks through it, as through blades of grass.</summary>

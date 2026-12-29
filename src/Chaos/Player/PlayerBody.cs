@@ -143,16 +143,27 @@ internal sealed class PlayerBody : IDisposable
     }
 
     /// <summary>One admitted step of the body, in the water that it swims in, if any.</summary>
-    internal void Step(FpsInputFrame frame, float seconds, ReadOnlyMemory<CharacterObstacle> obstacles = default, CharacterMovementRequest water = default)
+    internal void Step(FpsInputFrame frame, float seconds, ReadOnlyMemory<CharacterObstacle> obstacles = default,
+        CharacterMovementRequest water = default, Vector3 externalVelocity = default)
     {
         Swims = water.Mode == CharacterMovementMode.Swimming;
+        Vector3 clampedExternal = ClampExternalVelocity(externalVelocity, seconds);
         CharacterStepReceipt moved = engine.Spatial.ProposeCharacterStep(new CharacterStepRequest(session, Position, motion, default,
             obstacles, ReadOnlyMemory<CharacterMeshInstance>.Empty, walking,
             new CharacterControllerCommand(water, frame.Movement, look.YawRadians, jumpPending, frame.JumpHeld, crouches,
-                Vector3.Zero, Vector3.Zero, seconds, ++commandSequence)));
+                clampedExternal, Vector3.Zero, seconds, ++commandSequence)));
         jumpPending = bends = false;
         Position = moved.Transform.Translation;
         motion = moved.Motion;
+    }
+
+    private Vector3 ClampExternalVelocity(Vector3 velocity, float seconds)
+    {
+        if (velocity.LengthSquared() <= 1e-8f) return Vector3.Zero;
+        float dt = MathF.Max(seconds, 1f / 120f);
+        float maxSpeed = MathF.Min(18f, (float)(walking.Solver.MaximumDisplacementPerStep / dt) * 0.85f);
+        float speed = velocity.Length();
+        return speed > maxSpeed ? velocity * (maxSpeed / speed) : velocity;
     }
 
     /// <summary>The scene's origin has moved. The body goes on as it went, and the view doesn't glide after it.</summary>

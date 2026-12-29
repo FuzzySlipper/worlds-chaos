@@ -55,6 +55,7 @@ internal static class CannonMesh
     internal static readonly CannonBlueprintGrid FuseTemplate = BuildFuse();
     internal static readonly CannonBlueprintGrid RoundShotTemplate = BuildRoundShot();
     internal static readonly CannonBlueprintGrid ExplosiveShellTemplate = BuildExplosiveShell();
+    internal static readonly CannonBlueprintGrid PowderKegTemplate = BuildPowderKeg();
     internal static readonly CannonBlueprintGrid RangeWallTemplate = BuildArtilleryWall();
 
     internal static float MaterialStrength(CannonPartKind kind, uint slot) => kind switch
@@ -292,6 +293,71 @@ internal static class CannonMesh
         cells[4 + n * (8 + n * 4)] = Flame;
         cells[3 + n * (8 + n * 4)] = LanternGlow;
         return new(new PorteVoxelGrid(n, n, n, Cell, cells), new Vector3(4f, 4f, 4f) * Cell);
+    }
+
+    private static CannonBlueprintGrid BuildPowderKeg()
+    {
+        // 3.125 cm fine-voxel black-powder barrel (~0.56 m wide x 0.78 m tall):
+        // oak staves with recessed seams, oxblood hazard powder band around the waist,
+        // four iron barrel hoops, recessed oak head, brass bung, and protruding slow-match cord.
+        const int sx = 18, sy = 27, sz = 18;
+        const float cx = 8.5f, cz = 8.5f;
+        uint[] cells = new uint[sx * sy * sz];
+
+        void Set(int x, int y, int z, uint slot)
+        {
+            if ((uint)x < sx && (uint)y < sy && (uint)z < sz)
+                cells[x + sx * (y + sy * z)] = slot;
+        }
+
+        for (int y = 0; y < 24; y++)
+        {
+            float ny = (y - 11.5f) / 11.5f;
+            float radius = 8.1f - 1.35f * ny * ny;
+            bool hoop = y is 2 or 3 or 7 or 16 or 20 or 21;
+            bool band = y is >= 9 and <= 14;
+            bool chime = y is 0 or 23;
+            float rOuter = hoop ? radius + 0.35f : radius;
+            float rInner = chime ? radius - 1.35f : 0f;
+
+            for (int z = 0; z < sz; z++)
+            for (int x = 0; x < sx; x++)
+            {
+                float dx = x - cx, dz = z - cz;
+                float d = MathF.Sqrt(dx * dx + dz * dz);
+                if (d > rOuter) continue;
+                if (chime && d < rInner) continue;
+
+                uint slot;
+                if (hoop && d >= radius - 0.85f)
+                    slot = ((x + z) & 3) == 0 ? CastIron : PitchBlack;
+                else if (y is 1 or 22 && d < radius - 1.0f)
+                    slot = Timber; // recessed oak barrel heads
+                else if (band && d >= radius - 1.1f)
+                    slot = y is 11 or 12 ? RedEarth : Oxblood;
+                else
+                {
+                    float angle = MathF.Atan2(dz, dx);
+                    int stave = (int)MathF.Floor((angle + MathF.PI) / (MathF.Tau / 12f));
+                    float frac = ((angle + MathF.PI) / (MathF.Tau / 12f)) - stave;
+                    slot = frac < 0.14f ? TimberDark : ((stave & 1) == 0 ? Ironwood : Timber);
+                }
+                Set(x, y, z, slot);
+            }
+        }
+
+        // Brass bung plug and protruding slow-match fuse stub on top of the barrel head.
+        Set(8, 22, 8, Bronze);
+        Set(9, 22, 8, Bronze);
+        Set(8, 22, 9, Bronze);
+        Set(9, 22, 9, Bronze);
+        Set(8, 23, 8, Bronze);
+        Set(9, 23, 8, Bronze);
+        Set(8, 24, 8, Cord);
+        Set(8, 25, 8, Cord);
+        Set(9, 26, 8, Cord);
+
+        return new(new PorteVoxelGrid(sx, sy, sz, Cell, cells), new Vector3(sx * 0.5f, 0f, sz * 0.5f) * Cell);
     }
 
     private static CannonBlueprintGrid BuildArtilleryWall()

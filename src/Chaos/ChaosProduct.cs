@@ -838,6 +838,24 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             ChaosSite spot = world.Range.FiringPoint with { Id = "cannon", Name = "Range Artillery Battery", X = bat.X - 3.2, Z = bat.Z, Elevation = bat.Y };
             JumpToSite(spot, yawDegrees: 90f);
             world.Cannons.Step(0f, player.Feet, country!.OriginX, country.OriginZ, country);
+            world.Kegs.Step(0f, player.Feet, country.OriginX, country.OriginZ, country);
+            PublishUi();
+            return Inspect();
+        }
+        if (siteName.Equals("kegs", StringComparison.OrdinalIgnoreCase)
+            || siteName.Equals("barn", StringComparison.OrdinalIgnoreCase)
+            || siteName.Equals("fire", StringComparison.OrdinalIgnoreCase))
+        {
+            Vector3 start = world!.Kegs.RangeChainStartWorld;
+            Vector3 barn = world.RangeBarnWorld;
+            double sx = start.X - 5.5;
+            double sz = start.Z + 1.8;
+            double sy = ChaosVoxelPitch.Snap(country!.Land.StandHeightAt(sx, sz), ChaosVoxelPitch.Medium);
+            float yaw = MathF.Atan2(barn.X - (float)sx, -(barn.Z - (float)sz)) * (180f / MathF.PI);
+            ChaosSite spot = world.Range.FiringPoint with { Id = "kegs", Name = "Range Keg Chain & Supply Barn", X = sx, Z = sz, Elevation = sy };
+            JumpToSite(spot, yawDegrees: yaw);
+            world.Cannons.Step(0f, player.Feet, country.OriginX, country.OriginZ, country);
+            world.Kegs.Step(0f, player.Feet, country.OriginX, country.OriginZ, country);
             PublishUi();
             return Inspect();
         }
@@ -1297,6 +1315,146 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         hudDirty = true;
         PublishUi();
         return world.Cannons.DescribeAll();
+    }
+
+    [DebugCommand("chaos.keg", Description = "Places a destructible black-powder keg 2.5 m ahead of you.")]
+    public string PlacePowderKeg()
+    {
+        if (world is null || country is null || !world.IsOnValley) return "Requires valley ground.";
+        Vector3 flatFwd = player.Forward with { Y = 0f };
+        flatFwd = flatFwd.LengthSquared() > 1e-4f ? Vector3.Normalize(flatFwd) : Vector3.UnitX;
+        (double wx, _, double wz) = country.WorldFromLocal((flying ? flyEyes : player.Feet) + flatFwd * 2.5f);
+        float wy = (float)ChaosVoxelPitch.Snap(country.Land.StandHeightAt(wx, wz), ChaosVoxelPitch.Medium);
+        ChaosPowderKegs.KegUnit keg = world.Kegs.PlaceAt(new Vector3((float)wx, wy, (float)wz), player.Looks.YawRadians);
+        world.Kegs.Step(0f, flying ? flyEyes : player.Feet, country.OriginX, country.OriginZ, country);
+        hudDirty = true;
+        PublishUi();
+        return $"{keg.Id} placed at ({wx:0.1}, {wy:0.1}, {wz:0.1}) · {world.Kegs.DescribeAll()}";
+    }
+
+    [DebugCommand("chaos.keg.chain", Description = "Places a 5-keg black-powder domino chain ahead of you (2.7 m spacing).")]
+    public string PlacePowderKegChain()
+    {
+        if (world is null || country is null || !world.IsOnValley) return "Requires valley ground.";
+        Vector3 flatFwd = player.Forward with { Y = 0f };
+        flatFwd = flatFwd.LengthSquared() > 1e-4f ? Vector3.Normalize(flatFwd) : Vector3.UnitX;
+        (double wx, _, double wz) = country.WorldFromLocal((flying ? flyEyes : player.Feet) + flatFwd * 2.8f);
+        float wy = (float)ChaosVoxelPitch.Snap(country.Land.StandHeightAt(wx, wz), ChaosVoxelPitch.Medium);
+        int placed = world.Kegs.PlaceChainAhead(new Vector3((float)wx, wy, (float)wz), flatFwd, count: 5, spacing: 2.7f);
+        world.Kegs.Step(0f, flying ? flyEyes : player.Feet, country.OriginX, country.OriginZ, country);
+        hudDirty = true;
+        PublishUi();
+        return $"Placed {placed}-keg chain · {world.Kegs.DescribeAll()}";
+    }
+
+    [DebugCommand("chaos.keg.reset", Description = "Restores all Firing Range powder kegs and repairs the range battery.")]
+    public string ResetPowderKegs()
+    {
+        if (world is null || country is null) return "World not loaded.";
+        world.Kegs.ResetRangeKegs();
+        world.Cannons.RepairAll();
+        world.Kegs.Step(0f, flying ? flyEyes : player.Feet, country.OriginX, country.OriginZ, country);
+        hudDirty = true;
+        PublishUi();
+        return world.Kegs.DescribeAll();
+    }
+
+    [DebugCommand("chaos.keg.status", Description = "Reports intact and detonated powder keg counts.")]
+    public string InspectPowderKegs()
+    {
+        if (world is null || country is null) return "World not loaded.";
+        world.Kegs.SyncDistrictKegs(country);
+        return world.Kegs.DescribeAll();
+    }
+
+    [DebugCommand("chaos.keg.light", Description = "Lights the fuse on the nearest intact powder keg (2.5 s).")]
+    public string LightNearestPowderKeg()
+    {
+        if (world is null || country is null) return "World not loaded.";
+        ChaosPowderKegs.KegUnit? keg = NearestIntactKeg();
+        if (keg is null) return "No intact powder keg found.";
+        bool lit = world.Kegs.LightFuse(keg.Key, world.Player, ChaosPowderKegs.DefaultFuseSeconds);
+        hudDirty = true;
+        PublishUi();
+        return lit ? $"Lit fuse on {keg.Id} ({ChaosPowderKegs.DefaultFuseSeconds:0.0} s)." : $"{keg.Id} is already lit.";
+    }
+
+    [DebugCommand("chaos.keg.boom", Description = "Immediately detonates the nearest intact powder keg (triggers Worlds SetsOff chains).")]
+    public string DetonateNearestPowderKeg()
+    {
+        if (world is null || country is null) return "World not loaded.";
+        ChaosPowderKegs.KegUnit? keg = NearestIntactKeg();
+        if (keg is null) return "No intact powder keg found.";
+        world.Kegs.DetonateNow(keg.Key, world.Player);
+        hudDirty = true;
+        PublishUi();
+        return $"Detonated {keg.Id} · {world.Kegs.DescribeAll()}";
+    }
+
+    private ChaosPowderKegs.KegUnit? NearestIntactKeg()
+    {
+        Vector3 viewerWorld = (flying ? flyEyes : player.Feet) + new Vector3(country!.OriginX, 0, country.OriginZ);
+        ChaosPowderKegs.KegUnit? best = null;
+        float bestSq = float.PositiveInfinity;
+        for (int i = 0; i < world!.Kegs.All.Count; i++)
+        {
+            ChaosPowderKegs.KegUnit k = world.Kegs.All[i];
+            if (k.Detonated) continue;
+            float d2 = Vector3.DistanceSquared(k.WorldCenter, viewerWorld);
+            if (d2 < bestSq)
+            {
+                bestSq = d2;
+                best = k;
+            }
+        }
+        return best;
+    }
+
+    [DebugCommand("chaos.fire", Description = "Reports live Engine voxel fire stats (burning cells, watts, charred/gone cubes, wind, rain).")]
+    public string InspectFire() => country is null ? "World not loaded." : country.FireSystem.Describe();
+
+    [DebugCommand("chaos.fire.light", Description = "Ignites spreading Engine voxel fire at the crosshair (or 3 m ahead).")]
+    public string LightFireAhead()
+    {
+        if (world is null || country is null || !world.IsOnValley) return "Requires valley ground.";
+        Vector3 at = AimLocalPoint(fallbackDistance: 3.0f);
+        country.FireSystem.Ignite(at, radiusMetres: 1.6f, joules: 2_200_000f, emberSeconds: 4.0f);
+        notice = "Ignited spreading voxel fire.";
+        hudDirty = true;
+        PublishUi();
+        return FormattableString.Invariant($"Ignited at local ({at.X:0.1}, {at.Y:0.1}, {at.Z:0.1}) · {country.FireSystem.Describe()}");
+    }
+
+    [DebugCommand("chaos.fire.oil", Description = "Splashes a flammable oil pool at the crosshair (or 3 m ahead).")]
+    public string SplashOilAhead()
+    {
+        if (world is null || country is null || !world.IsOnValley) return "Requires valley ground.";
+        Vector3 at = AimLocalPoint(fallbackDistance: 3.0f);
+        country.FireSystem.SplashOil(at, radiusMetres: 2.0f);
+        notice = "Splashed flammable oil.";
+        hudDirty = true;
+        PublishUi();
+        return FormattableString.Invariant($"Splashed oil at local ({at.X:0.1}, {at.Y:0.1}, {at.Z:0.1}) · {country.FireSystem.Describe()}");
+    }
+
+    [DebugCommand("chaos.fire.wet", Description = "Drenches the crosshair area with water, quenching flames and raising steam.")]
+    public string WetFireAhead()
+    {
+        if (world is null || country is null || !world.IsOnValley) return "Requires valley ground.";
+        Vector3 at = AimLocalPoint(fallbackDistance: 3.0f);
+        country.FireSystem.SplashWater(at, radiusMetres: 3.2f, waterMm: 10f);
+        notice = "Doused flames with water.";
+        hudDirty = true;
+        PublishUi();
+        return FormattableString.Invariant($"Wetted at local ({at.X:0.1}, {at.Y:0.1}, {at.Z:0.1}) · {country.FireSystem.Describe()}");
+    }
+
+    private Vector3 AimLocalPoint(float fallbackDistance)
+    {
+        Vector3 eye = flying ? flyEyes : player.Eyes;
+        Vector3 dir = Vector3.Normalize(player.Forward);
+        SpatialHit hit = engine.Spatial.PickVoxel(new SpatialPickRequest(country!.CollisionSession, eye, dir, 60.0));
+        return hit.Present ? hit.Point + hit.Normal * 0.12f : eye + dir * fallbackDistance;
     }
 
     [DebugCommand("chaos.save", Description = "Saves the game by hand to slot 'mine' (never overwritten by autosaves).")]
@@ -1883,6 +2041,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 {
                     armFacts = country!.WithScenery(armFacts, sampleTime);
                     armFacts = world.Cannons.WithFacts(armFacts, flying ? flyEyes : player.Feet, country.OriginX, country.OriginZ);
+                    armFacts = world.Kegs.WithFacts(armFacts, flying ? flyEyes : player.Feet, country.OriginX, country.OriginZ);
                 }
                 world.Publish(world.IsOnValley ? country!.Cottage.ClosedDoorFact(country.OriginX, country.OriginZ) : null, armFacts, flying ? flyEyes : player.Eyes);
             }
@@ -1918,13 +2077,15 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
         if (flying)
         {
+            world!.ConsumePlayerPush();
             StepFlyCamera(frame, seconds);
-            if (world!.StepCubeGround(seconds, flyEyes, player.Looks.YawRadians, flying: true))
+            if (world.StepCubeGround(seconds, flyEyes, player.Looks.YawRadians, flying: true))
                 countryArms?.Step(seconds, world.Armory, hidden: true);
             return;
         }
 
         float landing = 0;
+        Vector3 displacement = Vector3.Zero;
         if (world!.Play.HeldBy is null && (world.CubeGroundReady || !world.IsOnValley))
         {
             if (porteWalkIndex >= 0 && porteWalkPath is not null && world.IsOnValley && country is not null)
@@ -1989,21 +2150,20 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 }
                 frame = frame with { Movement = Vector2.Zero };
             }
-            player.Step(frame, seconds, activeObstacles);
+            Vector3 beforeFeet = player.Feet;
+            Vector3 push = world.ConsumePlayerPush();
+            push.Y = 0f;
+            Vector3 externalVelocity = push.LengthSquared() > 1e-8f && seconds > 1e-4f
+                ? push / seconds
+                : Vector3.Zero;
+            player.Step(frame, seconds, activeObstacles, externalVelocity: externalVelocity);
+            if (push.LengthSquared() > 1e-8f)
+                displacement = player.Feet - beforeFeet;
             if (player.Grounded && !player.Swims) landing = fall;
             if (player.Crouched != world.PlayerCrouches) world.ReshapePlayer(player.Size);
             world.AimPlayerAttack(player.Forward, player.Eyes);
         }
         if (!world.StepCubeGround(seconds, player.Feet, player.Looks.YawRadians, flying: false)) return;
-        Vector3 displacement = Vector3.Zero;
-        Vector3 push = world.ConsumePlayerPush();
-        if (push.LengthSquared() > 1e-8f)
-        {
-            Vector3 pushed = world.MoveActorStoppingAtWalls(world.Player, player.Feet, push);
-            displacement = pushed - player.Feet;
-            if (displacement.LengthSquared() > 1e-8f)
-                player.Place(pushed, player.YawDegrees, onFloor: true, crouched: player.Crouched);
-        }
         if (landing > 0 || displacement != Vector3.Zero)
             countryArms?.Response.Impulse(landing, displacement, player.Forward);
         countryArms?.Step(seconds, world.Armory, hideViewmodel);
