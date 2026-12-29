@@ -118,7 +118,6 @@ internal sealed class ChaosPorteLife : ITownRules, IDisposable
     private double lastShareSince;
     private double lastWeatherCheckClock = double.NegativeInfinity;
     private int lastWeatherRevision = -1;
-    private bool gridRebasing;
     private bool isHere;
     private bool wasNear;
     private bool lastRaining;
@@ -221,12 +220,7 @@ internal sealed class ChaosPorteLife : ITownRules, IDisposable
     internal void ShiftOrigin(Vector3 delta)
     {
         bodies.ShiftOrigin(delta);
-        if (townGrid is not null)
-        {
-            gridRebasing = true;
-            townGrid.Invalidate();
-            DeriveTownGrid(deferred: true);
-        }
+        townGrid?.MoveOrigin(delta);
         ways?.MoveOrigin(delta);
     }
 
@@ -360,9 +354,7 @@ internal sealed class ChaosPorteLife : ITownRules, IDisposable
         using (TimedGrid.Time()) gridUpdated = townGrid.Update();
         if (gridUpdated)
         {
-            bool wasRebasing = gridRebasing;
-            gridRebasing = false;
-            if (!wasRebasing) Town.LookAgain(static _ => true);
+            Town.LookAgain(static _ => true);
             foreach (Resident r in residents) r.Route = null;
             QueueStaggeredRefresh();
         }

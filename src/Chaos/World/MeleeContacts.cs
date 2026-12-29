@@ -128,6 +128,7 @@ internal sealed class MeleeContacts(ChaosWorld world)
                 {
                     world.Cargo.Scatter(wall.Point, wall.Normal, impulse, ChaosVoxelPalette.ChipColor(slot), removed);
                     world.LoadedGround.InvalidateCubeWalkGrid(synchronous: false);
+                    world.Porte.InvalidateGrid(deferred: true);
                     world.OnAutosaveReason?.Invoke(Saving.ChaosSaves.Impact);
                 }
             }

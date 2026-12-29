@@ -448,4 +448,27 @@ public sealed class WeatherTests
             Assert.DoesNotContain(afterStorm, t => t.Trace.Number == gateTrack.Trace.Number);
         });
     }
+
+    [Fact]
+    public void Save_prunes_dry_expired_tracks_by_age_without_asking_weather()
+    {
+        using EngineTestHost host = CreateHostWithContent();
+        host.Call(engine =>
+        {
+            ChaosLand land = ChaosLand.Generate(ChaosVoxelCountry.DefaultSeed);
+            ChaosWeather weather = new(engine, land, ChaosVoxelCountry.DefaultSeed);
+            double t0 = 8 * ChaosWeather.HourSeconds;
+
+            // Leave 11 wheel tracks along the valley road, plus 1 track older than TrackDryLifetimeSeconds (36 h).
+            weather.LeaveWheelTrack("ancient-track", land.Redgate.X, land.Redgate.Z, t0 - ChaosWeather.TrackDryLifetimeSeconds - 60);
+            for (int i = 0; i < 11; i++)
+                weather.LeaveWheelTrack($"wagon-track-{i}", land.Redgate.X + i * 180.0, land.Redgate.Z - i * 90.0, t0 + i * 300.0);
+
+            double t20 = t0 + 20 * ChaosWeather.HourSeconds;
+            WeatherSave saved = weather.Save(t20);
+
+            Assert.DoesNotContain(saved.Traces.Each, t => t.What == "ancient-track");
+            Assert.Equal(11, saved.Traces.Each.Count);
+        });
+    }
 }

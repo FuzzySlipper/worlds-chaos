@@ -23,8 +23,7 @@ internal sealed class ChaosWeather
 {
     internal const double HourSeconds = 3600;
     internal const double RuleStepSeconds = 10;
-    internal const double MeasureStepSeconds = 180;
-    private const double WeatherColumnGridMetres = 64.0;
+    internal const double MeasureStepSeconds = 60;
 
     /// <summary>Millimetres of rain that completely wash away a wheel track, and max track lifetime in dry weather.</summary>
     internal const double TrackWashoutMm = 2.0;
@@ -86,18 +85,15 @@ internal sealed class ChaosWeather
 
     private readonly IWeatherService weatherService;
     private readonly PushedFronts fronts;
-    private readonly ChaosLand land;
-    private readonly Dictionary<(int X, int Z), ChaosColumn> weatherColumns = [];
 
     internal ChaosWeather(IEngineContext engine, ChaosLand land, ulong seed, WeatherSave? saved = null)
     {
-        this.land = land;
         weatherService = engine.Weather;
         ConfigureLand(weatherService, land);
         weatherService.SetFair(Fair);
 
         WeatherScale scale = WeatherScale.For(ChaosLandRecipe.Size);
-        FrontsByLand<ChaosColumn> byLand = new(seed ^ 0x43A0_5123UL, SampleWeatherColumn, PrevailingWind, LandKinds, scale);
+        FrontsByLand<ChaosColumn> byLand = new(seed ^ 0x43A0_5123UL, (x, z) => land.ColumnAt(x, z), PrevailingWind, LandKinds, scale);
         fronts = new PushedFronts(byLand, AllKinds);
         if (saved?.Pushed is { } pushed) fronts.Restore(pushed);
 
@@ -217,8 +213,8 @@ internal sealed class ChaosWeather
 
     internal WeatherSave Save(double now)
     {
-        // Flush washed-out traces deterministically before writing, matching Crossroads' Downpour.
-        Traces.Find(now, []);
+        // Prune dry-expired traces by age without asking Skies.Fell (Worlds #13123).
+        Traces.Forget(now - TrackDryLifetimeSeconds);
         return new WeatherSave(fronts.Read(), Traces.Read());
     }
 
@@ -230,16 +226,6 @@ internal sealed class ChaosWeather
         double afterRain = Math.Max(0, 1.0 - (fell ?? TrackWashoutMm) / TrackWashoutMm);
         double afterAge = Math.Max(0, 1.0 - age / TrackDryLifetimeSeconds);
         return (float)(afterRain * afterAge);
-    }
-
-    private ChaosColumn SampleWeatherColumn(double x, double z)
-    {
-        int gx = (int)Math.Floor(x / WeatherColumnGridMetres);
-        int gz = (int)Math.Floor(z / WeatherColumnGridMetres);
-        if (weatherColumns.TryGetValue((gx, gz), out ChaosColumn cached)) return cached;
-        ChaosColumn col = land.ColumnAt((gx + 0.5) * WeatherColumnGridMetres, (gz + 0.5) * WeatherColumnGridMetres);
-        if (weatherColumns.Count < 8192) weatherColumns[(gx, gz)] = col;
-        return col;
     }
 
     private static Vector2 PrevailingWind(double x, double z)

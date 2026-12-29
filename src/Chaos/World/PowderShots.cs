@@ -89,6 +89,7 @@ internal sealed class PowderShots(ChaosWorld world, IVoxelService voxels)
                 world.Cargo.Scatter(wall.Point, normal, push, tint, count);
                 world.Blows.RecordBreach(world.Clock.Now, gun.Id, new(slot, ShotDamage.Material(slot), count, 0, 0));
                 world.LoadedGround.InvalidateCubeWalkGrid(synchronous: false);
+                world.Porte.InvalidateGrid(deferred: true);
                 world.OnAutosaveReason?.Invoke(Saving.ChaosSaves.Impact);
             }
             return null;
