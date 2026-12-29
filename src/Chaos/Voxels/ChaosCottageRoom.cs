@@ -62,6 +62,11 @@ internal sealed partial class ChaosCottage
         if (!plan.Form.Turret) Window(32 + east, 8, 29, rear: false);
         BuildChimneyBreast(c);
         if (plan.Household.Curtains) CurtainRods();
+        if (plan.OrchardRoom)
+        {
+            new FurnishedRoom(c).Orchard();
+            return;
+        }
         if (plan.Porte)
         {
             new PorteRoom(c).Furnish();

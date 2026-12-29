@@ -733,6 +733,17 @@ unsupported growth.
 
 ## Inside the mapmaker’s cottage
 
+[Orchard Cross](orchard-interiors.md) brings the whole family together.
+Keep the fire and the hand-height rail around the walls as common points.
+Let the work decide the rest. A high drying rack changes the space above a
+desk, a throwing wheel leaves the middle of the room open, and books turn
+the back of a partition into a place to sit.
+
+The mill appears as a painting over the fire and as a model on the survey
+table. Paint the river and the far bank on the flat panel. On the table,
+give the bridge a shadow and turn the wheel in front of the mill. Reserve
+the smallest cubes for that model. Both should reward a closer look.
+
 Use the [six cottage examples](building-editor.md#six-homes-in-the-clearing)
 to test the same choices across a settlement. Compare the mapmaker and
 field office first. Their walls move, but the candle, ink and river chart

@@ -146,6 +146,77 @@ internal sealed partial class ChaosCottage
                             new(side * 8f, 0, -.55f), new(0, -22, -1.2f), -Vector3.UnitZ);
             switch (plan.RoomLayout)
             {
+                case "fieldoffice":
+                    // The same surveyor's inkstand as the small cottage.
+                    Turn(desk + new Vector3(12.8f, 14, 9.3f), Bottle, [3,4,4,4,4,3,2,3], Brass);
+                    Print((408,160,48,80), desk + new Vector3(8,22,9), new(6,0,-1), new(0,-7,1));
+                    Rug(-23, -16, 52, 30);
+                    Print((264,0,240,133), new(34.94f,31,14), new(0,0,26), new(0,-16,0));
+                    Print((264,0,240,133), new(68,15.06f,33), new(-20,0,1), new(0,0,-9));
+                    Print((56,248,64,80), new(-23,14.06f,36), new(-7,0,-1), new(1,0,-10));
+                    Print((256,870,246,148), new(46.94f+east,33,8), new(0,0,24), new(0,-15,0));
+                    Pot(new(61,15,-24));
+                    break;
+                case "stillroom":
+                    for (int i = 0; i < 5; i++)
+                    {
+                        int x = -44 + 7*i, z = i%2 == 0 ? -16 : -26;
+                        var bunch = (452, 644+110*(i%2), 56, 106);
+                        Print(bunch, new(x-4,34,z), new(8,0,0), new(.8f,-13-i,.6f));
+                        Print(bunch, new(x,34,z-3), new(0,0,6), new(-.6f,-12-i,1));
+                    }
+                    Print((100,512,96,124), new(8.92f,31,13), new(0,0,16), new(0,-15,0));
+                    Print((260,746,98,116), new(-18,15.06f,-18), new(-13,0,1), new(.5f,0,-10));
+                    Turn(new(-43,15,-19), Glaze, [4,6,7,7,7,6,5,4,4,5], Green);
+                    // Copper cucurbit under the rising neck, blue cup beneath the lip.
+                    Turn(new(37,17,26), Brass, [15,18,19,20,21,22,22,22,22,22,21,21,21,20,20,20,
+                        19,19,19,20,20,19,18,17,16,15,14,13,12,11,10,9,8,7,6,5,5,5,5,5], Ochre);
+                    Turn(new(23,14,26), Indigo, [6,7,8,9,9,10,10,10,11,11], Linen);
+                    for (int i = 0; i < 5; i++)
+                    {
+                        Turn(new(45+east,20,-26+i*8), i%2 == 0 ? Bottle : Green,
+                            [5,7,8,8,8,8,8,8,7,6,4,4,4,4,4,5], Brass);
+                        Turn(new(45+east,28,-26+i*8), i%2 == 0 ? Linen : Ochre,
+                            [6,7,8,8,8,8,8,8,8,8,7,6,7], Frame);
+                    }
+                    break;
+                case "kiln":
+                    Print((0,160,144,80), new(10,30,34.94f+rear), new(-18,0,0), new(0,-14,0));
+                    for (int i = 0; i < 6; i++)
+                    {
+                        int z = -25 + i*10;
+                        uint clay = i%3 == 0 ? Glaze : i%3 == 1 ? Madder : Indigo;
+                        Turn(new(43+east,4,z), clay, [8,11,12,14,15,15,15,15,15,14,13,12,10,10,11], Linen);
+                        Turn(new(43+east,15,z), Linen, [7,9,11,12,13,14,15,15,15,15,15,14,14,13,13,12,11,11,
+                            10,9,8,7,6,5,5,6,7], clay);
+                        Turn(new(43+east,26,z), clay, [6,7,8,9,10,11,12,13,14,15,15,15], Ochre);
+                    }
+                    Turn(new(-26,14,-24), Brick, [6,9,11,11,11,11,10,8,7,5,4,4,4,4,5], Ochre);
+                    Turn(new(-34,14,-26), Glaze, [5,7,8,9,10,11,12], Linen);
+                    break;
+                case "bindery":
+                    Rug(-27,-10,38,43);
+                    Print((256,870,246,148), new(14,31,34.94f+rear), new(-20,0,0), new(0,-15,0));
+                    Print((260,746,98,116), new(-17,16.05f,-23), new(-14,0,0), new(0,0,6),
+                        Vector3.UnitY);
+                    Turn(new(-41,15,-27), Bottle, [3,5,5,5,5,4,4,3], Brass);
+                    Print((408,160,48,80), new(-44,24,-27), new(5,0,0), new(0,-8,0));
+                    Turn(new(29,14,-17), Ochre, [5,7,7,7,7,7,7,6,6,7], Walnut);
+                    break;
+                case "tollhouse":
+                    Rug(-12,-29,26,37);
+                    Print((404,516,104,116), new(-17,31,5.95f), new(-16,0,0), new(0,-17,0));
+                    Print((162,394,68,34), new(32,18.04f,10), new(-11,0,0), new(0,0,-6));
+                    Turn(new(42,18,6), Brass, [5,8,9,10,11], Walnut);
+                    Print((0,780,240,224), new(-20,13.05f,43), new(-23,0,0), new(0,0,-18));
+                    Print((0,946,240,58), new(-19.93f,13,43), new(0,0,-18), new(0,-5,0));
+                    foreach (int side in (int[])[-1,1])
+                        Print((0,248,48,144), new(-18.92f,34,37-side*14),
+                            new(0,0,side*10), new(.8f,-28,0), Vector3.UnitX);
+                    Print((0,160,144,80), new(9,31,34.94f+rear), new(-18,0,0), new(0,-14,0));
+                    Print((264,0,240,133), new(46.94f+east,31,17), new(0,0,20), new(0,-14,0));
+                    Pot(new(14,14,32+rear));
+                    break;
                 case "station":
                     Print((512, 512, 256, 160), new(-18, 32, 2.94f), new(-26, 0, 0), new(0, -16, 0));
                     Print((776, 512, 240, 40), new(46, 34, 2.94f), new(-35, 0, 0), new(0, -5, 0));
@@ -399,6 +470,17 @@ internal sealed partial class ChaosCottage
                     break;
             }
 
+            if (plan.OrchardRoom)
+            {
+                if (plan.RoomLayout is "kiln" or "bindery" or "stillroom")
+                {
+                    Print((200,248,112,64), new(-30,12.06f,34+rear), new(-7,0,0), new(0,0,-6));
+                    Print((200,248,112,28), new(-30,12,27.95f+rear), new(-7,0,0), new(0,-2,0));
+                }
+                Turn(new(-40,25,18), Bottle, [4,6,7,7,6,5,4,4,4,4,5], Brass);
+                Print((56,336,96,88), new(-39,36,22), new(0,0,-9), new(-1,-9,0));
+                Print((320,248,52,52), new(-42,31,5), new(0,0,-6), new(2,-6,0));
+            }
             if (plan.Canal)
                 Print((198, 312, 116, 30), new(-41.93f, 37.4f, 16.5f), new(0, 0, -17), new(0, -5.3f, 0));
             var stick = plan.Candlestick;
@@ -550,7 +632,7 @@ internal sealed partial class ChaosCottage
         else
         {
             if (home.Means != "modest")
-                Print(home.Mosaic ? (312, 366, 128, 64) : (0, 160, 144, 80),
+                Print(home.Mosaic ? (312, 366, 128, 64) : plan.Id == "mapmaker" ? (256,870,246,148) : (0, 160, 144, 80),
                     new(-41.95f, 39.4f, 16.5f), new(0, 0, -17), new(0, -9.8f, 0));
             Print(home.Mosaic ? (444, 366, 64, 60) : (56, 248, 64, 80),
                 new(1 + plan.DeskX, 29, 34.93f + plan.Rear), new(-6, 0, 0), new(0, -7.5f, -.5f));

@@ -39,6 +39,7 @@ public sealed class DistrictTests
                     Assert.Equal(4, plan.Instances.Count(i => i.MeshKey == "heights/gun"));
                 }
                 Assert.True(plan.Houses.Count >= 2);
+                if (id == "rural") Assert.Equal(6, plan.Houses.Count);
                 if (id == "colonial") Assert.Equal(3, plan.Houses.Count);
                 if (id == "necromancers") Assert.Equal(4, plan.Houses.Count);
                 if (id is "utilitarian" or "still_current" or "heights" or "long_caravan") Assert.Equal(4, plan.Houses.Count);

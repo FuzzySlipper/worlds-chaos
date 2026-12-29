@@ -1346,7 +1346,7 @@
         "ground": [],
         "plots": [
           {"name": "salves", "x": 8, "z": 21, "width": 10, "depth": 9, "facing": 0, "enterable": true, "building": "home/stillroom"},
-          {"name": "clerk", "x": 18, "z": 6, "width": 10, "depth": 9, "facing": 2, "set": "rural", "choices": ["home/fieldoffice", "home/kiln"]}
+          {"name": "clerk", "x": 18, "z": 6, "width": 10, "depth": 9, "facing": 2, "enterable": true, "building": "home/fieldoffice"}
         ],
         "props": [
           {"name": "tree0", "kind": "tree", "x": 22, "z": 17, "facing": 0},
@@ -1385,8 +1385,8 @@
         "turns": [0],
         "ground": [],
         "plots": [
-          {"name": "pass", "x": 15, "z": 22, "width": 11, "depth": 9, "facing": 0, "building": "home/tollhouse"},
-          {"name": "books", "x": 6, "z": 6, "width": 11, "depth": 9, "facing": 1, "set": "rural", "choices": ["home/bindery", "home/fieldoffice"]}
+          {"name": "pass", "x": 15, "z": 22, "width": 11, "depth": 9, "facing": 0, "enterable": true, "building": "home/tollhouse"},
+          {"name": "books", "x": 6, "z": 6, "width": 11, "depth": 9, "facing": 1, "enterable": true, "building": "home/bindery"}
         ],
         "props": [
           {"name": "cart0", "kind": "cart", "x": 22, "z": 6, "facing": 0},
@@ -1403,7 +1403,7 @@
         "turns": [0, 4],
         "ground": [],
         "plots": [
-          {"name": "brick", "x": 15, "z": 6, "width": 10, "depth": 9, "facing": 2, "building": "home/kiln"}
+          {"name": "brick", "x": 15, "z": 6, "width": 10, "depth": 9, "facing": 2, "enterable": true, "building": "home/kiln"}
         ],
         "props": [
           {"name": "crates0", "kind": "crates", "x": 23, "z": 8, "facing": 0},

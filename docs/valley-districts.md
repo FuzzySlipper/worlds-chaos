@@ -7,7 +7,7 @@ coordinates, floors and approach lengths for the current world.
 `chaos.porte.status` reports the active district.
 
 These are first districts, with a mix of closed scenery and furnished
-interiors. Seed 7 has 110 buildings, 35 of them playable. Each row
+interiors. Seed 7 has 110 buildings, 39 of them playable. Each row
 below pairs a view from the valley with a room reached through its door.
 The names are working names. Winter Porte now has 20 named parahuman
 residents on `RustyWorlds.Towns` (`~ → Winter Porte`, `chaos.porte.town`,
@@ -26,7 +26,7 @@ along its routed approach road.
 | **Wind Road** · `chaos.goto long_caravan` · 5 buildings. [Council tent, silk yard, wheelwright and sail mill](wind-road-interiors.md). | [![Wind Road](art/districts/long_caravan.webp)](art/districts/long_caravan.webp) | [![Route keeper’s table](art/wind-rooms/council.jpg)](art/wind-rooms/council.jpg) |
 | **[Survey Strand](survey-strand-interiors.md)** · `chaos.goto colonial` · 5 buildings. Double gallery, bungalow and customs residence. | [![Double gallery](art/districts/gallery.webp)](art/districts/gallery.webp) | [![Upstairs salon](art/strand-rooms/salon.jpg)](art/strand-rooms/salon.jpg) |
 | **[Railway Cut](railway-interiors.md)** · `chaos.goto utilitarian` · 18 buildings. Station, bonded warehouse, Northlight Works and lodgings. | [![Railway Cut](art/districts/utilitarian.webp)](art/districts/utilitarian.webp) | [![Ticket window and departures](art/railway-rooms/station.jpg)](art/railway-rooms/station.jpg) |
-| **Orchard Cross** · `chaos.goto rural` · 8 buildings. Mapmaker and herbalist. | [![Mill green](art/districts/rural.webp)](art/districts/rural.webp) | [![The stillroom](art/districts/herbal.webp)](art/districts/herbal.webp) |
+| **[Orchard Cross](orchard-interiors.md)** · `chaos.goto rural` · 8 buildings. Mapmaker, field office, herbalist, potter, bindery and tollhouse. | [![Mill green](art/districts/rural.webp)](art/districts/rural.webp) | [![The stillroom](art/orchard-rooms/herbs.jpg)](art/orchard-rooms/herbs.jpg) |
 
 ## How a district finds its ground
 

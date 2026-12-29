@@ -17,6 +17,7 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
     internal const float Regrip = 2.52f;
     internal int ObstacleCount => country.Cottage.Plan switch
     {
+        { OrchardRoom: true } => 10 + country.Cottage.SiteBounds.Count,
         { HasVeranda: true, RoomLayout: not null } => 18 + country.Cottage.SiteBounds.Count,
         { RoomLayout: not null } => 12 + country.Cottage.StreetSteps + country.Cottage.SiteBounds.Count
             + (country.Cottage.ShopWalk is { } row ? 3 + row.Lamps.Length : 0),
@@ -174,6 +175,16 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
                 boxes[boxes.Length - 3 - walk.Lamps.Length + i] = Furniture((ulong)(32+i),
                     new(x-3, 3, -62-depth), new(x+4, 48, -56-depth));
             }
+        }
+        if (plan.OrchardRoom)
+        {
+            int i = 10;
+            foreach (var b in country.Cottage.SiteBounds)
+            {
+                boxes[i] = Furniture((ulong)(200 + i), b.Min, b.Max);
+                i++;
+            }
+            return;
         }
         if (plan.HasVeranda)
         {

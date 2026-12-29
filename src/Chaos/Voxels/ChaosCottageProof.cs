@@ -56,6 +56,16 @@ internal sealed partial class ChaosCottage
                 Spot("hearth", "warm", -29, 4, "west"), Spot("dresser", "store", 11, 11, "east")],
             "sailmill" => [Spot("desk", "work", 7, -13, "east"), Spot("settle", "rest", -20, 22, "south"),
                 Spot("hearth", "warm", -29, 4, "west"), Spot("dresser", "store", 6, 23, "south")],
+            "stillroom" => [Spot("desk", "work", -27, -8, "north"), Spot("settle", "rest", -20, 26, "south"),
+                Spot("hearth", "warm", -27, 7, "west"), Spot("still", "work", 31, 10, "south")],
+            "kiln" => [Spot("desk", "work", 9, -5, "south"), Spot("settle", "rest", -20, 19, "south"),
+                Spot("hearth", "warm", -27, 6, "west"), Spot("rack", "store", 35, 2, "east")],
+            "bindery" => [Spot("desk", "work", -21, -6, "north"), Spot("settle", "rest", -20, 25, "south"),
+                Spot("hearth", "warm", -27, 7, "west"), Spot("press", "work", 45, 10, "south")],
+            "tollhouse" => [Spot("desk", "work", 26, -4, "south"), Spot("settle", "rest", -10, 33, "west"),
+                Spot("hearth", "warm", -28, 1, "west"), Spot("chest", "store", 18, 33, "south")],
+            "fieldoffice" => [Spot("desk", "work", 9, 2, "south"), Spot("settle", "rest", -11, -13, "west"),
+                Spot("hearth", "warm", -27, 6, "west"), Spot("chart", "work", 56, 15, "south")],
             "station" => [Spot("desk", "work", -26, 14, "south"), Spot("settle", "rest", 21, -12, "east"),
                 Spot("tickets", "work", 26, 17, "north"), Spot("mail", "store", 0, 34, "south")],
             "warehouse" => [Spot("desk", "work", 16, -20, "east"), Spot("settle", "rest", -13, -16, "west"),
@@ -134,7 +144,7 @@ internal sealed partial class ChaosCottage
         ChaosRoomSpec[] rooms = plan.Partition is { } wall
             ? [Room("hall", wall.Front, -50, -36, wall.Spine ? wall.At : right, wall.Spine ? back : wall.At),
                Room("inner", wall.Inner, wall.Spine ? wall.Back : -50, wall.Spine ? -36 : wall.Back, right, back)]
-            : [Room("hall", plan.Caravan ? plan.Form.Name : "Hearth room", -50, -36, right, back)];
+            : [Room("hall", plan.RoomLayout == "kiln" ? "Throwing room" : plan.Caravan ? plan.Form.Name : "Hearth room", -50, -36, right, back)];
         ChaosStoreySpec[] storeys = [new("ground", plan.Partition.HasValue ? "Hall and inner room" : "Furnished hall", 2, 37)];
         if (plan.Railway && plan.RoomLayout != null)
         {

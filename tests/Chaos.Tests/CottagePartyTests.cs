@@ -1657,7 +1657,10 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
             Assert.Contains("home=fieldoffice", game.PreviewHome("fieldoffice"));
             Assert.Null(game.Latch);
             game.GoTo("latch");
-            Assert.Equal(withTower - 2, game.Latch!.ObstacleCount);
+            var office = game.Country.Cottage;
+            Assert.False(office.Plan.Form.Turret);
+            Assert.Equal("fieldoffice", office.Plan.RoomLayout);
+            Assert.Equal(10 + office.SiteBounds.Count, game.Latch!.ObstacleCount);
             Assert.Equal(entrance, game.Country.Cottage.HingeWorld);
             Assert.Contains("home=mapmaker", game.PreviewHome("seeded"));
             game.GoTo("latch");

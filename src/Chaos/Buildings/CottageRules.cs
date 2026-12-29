@@ -47,6 +47,11 @@ internal sealed record CottagePlan(string Id, CottageForm Form, CottageHousehold
     // to the same work surface, even when it is below desk height.
     internal Vector3 Candlestick => RoomLayout switch
     {
+        "stillroom" => new(-38, 15, -22),
+        "kiln" => new(-39, 14, -21),
+        "bindery" => new(-37, 15, -21),
+        "tollhouse" => new(36, 18, 9),
+        "fieldoffice" => new(-26, 14, 19),
         "station" => new(-40, 17, 24),
         "works" => new(-39, 16, 28),
         "warehouse" => new(38, 16, -15),
@@ -94,6 +99,17 @@ internal sealed record CottagePlan(string Id, CottageForm Form, CottageHousehold
     {
         get
         {
+            // The original surveyor's cottage remains the compact reference.
+            // Larger rural households can use the extra bays for their trade.
+            if (!Form.IsStudy && !Household.Mosaic) return (Form.Household, Household.Trade) switch
+            {
+                (_, "herbalist") when Rear >= 8 && !Form.Turret => "stillroom",
+                (_, "potter") when East >= 8 && !Form.Turret => "kiln",
+                ("archivist", "binder") when East >= 16 && Rear >= 8 => "bindery",
+                ("clerk", "binder") when East >= 8 && Rear >= 16 => "tollhouse",
+                (_, "mapmaker") when East >= 24 && Rear >= 16 && !Form.Turret => "fieldoffice",
+                _ => null
+            };
             if (Railway) return (Form.Urban, Household.Trade) switch
             {
                 ("station", "telegrapher") when Rear >= 16 => "station",
@@ -143,6 +159,10 @@ internal sealed record CottagePlan(string Id, CottageForm Form, CottageHousehold
     // Positions in floor cells. A cross wall faces the door, a spine runs into the shop.
     public ShopPartition? Partition => RoomLayout switch
     {
+        "stillroom" => new(true, 11, -14, 9, "Herb kitchen", "Still room"),
+        "fieldoffice" => new(true, 37, -17, 8, "Relief room", "Survey office"),
+        "bindery" => new(true, 19, -9, 14, "Reading room", "Press room"),
+        "tollhouse" => new(false, 8, -13, 10, "Toll window", "Keeper’s room"),
         "station" => new(false, 5, -12, 10, "Waiting room", "Telegraph office"),
         "warehouse" => new(false, 2, -21, 21, "Receiving bay", "Weigh house"),
         "lodgings" => new(false, 0, -14, 9, "Mess", "Bunk room"),
@@ -170,7 +190,8 @@ internal sealed record CottagePlan(string Id, CottageForm Form, CottageHousehold
     public bool Shop => Form.Urban is "mercer" or "chandler" or "coffee";
     public bool Porte => Shop || Form.Urban is "baths" or "packet" or "customs" or "yali";
     public bool Railway => Form.Urban is "station" or "warehouse" or "lodgings" or "works";
-    public bool HasMotion => (Railway && RoomLayout != null) || RoomLayout is "gallery" or "portico"
+    public bool OrchardRoom => !Form.IsStudy && RoomLayout != null;
+    public bool HasMotion => OrchardRoom || (Railway && RoomLayout != null) || RoomLayout is "gallery" or "portico"
         || DeadLabour || Celestial || Canal || Form.Urban is "signal" or "customs" or "packet" || Caravan;
     public bool Ivy => !Form.IsStudy && Form.Upkeep != "kept";
     public float Weathering => Form.Upkeep switch { "kept" => .18f, "overgrown" => 1.85f, _ => 1f };

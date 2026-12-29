@@ -1,5 +1,6 @@
 // Original indexed studies for the cottage. Regenerate with node scripts/atelier/room.mjs.
 // Rectangles are in atlas pixels. Their matching placements are in ChaosCottageDetails.cs.
+import { orchard } from './orchard.mjs';
 import { railway } from './railway.mjs';
 import { strand } from './strand.mjs';
 import sharp from 'sharp';
@@ -535,8 +536,13 @@ async function swatches(left,top=0){
   return sharp(pixels,{raw}).extract({left,top,width:512,height:512})
     .png({palette:true,dither:0,colours:256}).toBuffer();
 }
+// Quantise the Orchard paintings separately so the Strand keeps its dyes.
+const sheets=await Promise.all([swatches(0),swatches(512),swatches(0,512),swatches(512,512)]);
+pixels.fill(0);
+orchard(tile,roll);
+const orchardSheet=await swatches(0,512);
 const path = new URL('../../content/textures/cottage-room.png', import.meta.url);
-await sharp(await swatches(0)).ensureAlpha().extend({right:512,bottom:512,background:'#00000000'})
-  .composite([{input:await swatches(512),left:512,top:0}, {input:await swatches(0,512),left:0,top:512},
-    {input:await swatches(512,512),left:512,top:512}])
+await sharp(sheets[0]).ensureAlpha().extend({right:512,bottom:512,background:'#00000000'})
+  .composite([{input:sheets[1],left:512,top:0}, {input:sheets[2],left:0,top:512},
+    {input:sheets[3],left:512,top:512}, {input:orchardSheet,left:0,top:512}])
   .png().toFile(fileURLToPath(path));

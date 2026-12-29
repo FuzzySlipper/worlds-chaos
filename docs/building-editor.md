@@ -142,22 +142,36 @@ In `rusty dev --live-debug`, open the console with the backtick key. Use
 with **W**. Choose **World → Cottage path** to return. Each command
 reloads the saved rules and replaces the study in the same clearing.
 
-The captures below come from the running game. Select a view for full size.
+The captures pair exteriors in the clearing with interiors in
+[Orchard Cross](orchard-interiors.md). Select a view for full size.
 
 | Home | From the path | At the table |
 | --- | --- | --- |
-| **Mapmaker’s cottage** · `mapmaker`<br>Reference with a rug and curtains | [![Mapmaker’s turret, dormer and porch](art/cottages/mapmaker-front.webp)](art/cottages/mapmaker-front.webp) | [![River chart, candle, rug and curtains](art/cottages/mapmaker-inside.webp)](art/cottages/mapmaker-inside.webp) |
-| **Surveyor’s field office** · `fieldoffice`<br>Same household, 1.5 m wider and 1 m deeper | [![Broad front with a second window and clean roof](art/cottages/fieldoffice-front.webp)](art/cottages/fieldoffice-front.webp) | [![Surveyor’s table in the larger room](art/cottages/fieldoffice-inside.webp)](art/cottages/fieldoffice-inside.webp) |
-| **Herbalist’s stillroom** · `stillroom`<br>Overgrown, with curtains and bare boards | [![Shuttered windows under a dormer](art/cottages/stillroom-front.webp)](art/cottages/stillroom-front.webp) | [![Herbs and jars on the work surface](art/cottages/stillroom-inside.webp)](art/cottages/stillroom-inside.webp) |
-| **Potter’s croft** · `kiln`<br>Simple roof and no textiles | [![A plain gable without a turret or dormer](art/cottages/kiln-front.webp)](art/cottages/kiln-front.webp) | [![Glazed pots and a bare window](art/cottages/kiln-inside.webp)](art/cottages/kiln-inside.webp) |
-| **Riverside bindery** · `bindery`<br>Books, brass and both textiles | [![Well-kept roof with a turret and porch](art/cottages/bindery-front.webp)](art/cottages/bindery-front.webp) | [![Stacked books in the bindery](art/cottages/bindery-inside.webp)](art/cottages/bindery-inside.webp) |
-| **Old tollhouse** · `tollhouse`<br>Clerk’s books, a rug and uncovered windows | [![Ivy against the tollhouse tower](art/cottages/tollhouse-front.webp)](art/cottages/tollhouse-front.webp) | [![Clerk’s desk and hearth](art/cottages/tollhouse-inside.webp)](art/cottages/tollhouse-inside.webp) |
+| **Mapmaker’s cottage** · `mapmaker`<br>Reference with a rug and curtains | [![Mapmaker’s turret, dormer and porch](art/cottages/mapmaker-front.webp)](art/cottages/mapmaker-front.webp) | [![River chart, candle, rug and curtains](art/orchard-rooms/cottage.jpg)](art/orchard-rooms/cottage.jpg) |
+| **Surveyor’s field office** · `fieldoffice`<br>Same household, 1.5 m wider and 1 m deeper | [![Broad front with a second window and clean roof](art/cottages/fieldoffice-front.webp)](art/cottages/fieldoffice-front.webp) | [![Surveyor’s table in the larger room](art/orchard-rooms/survey.jpg)](art/orchard-rooms/survey.jpg) |
+| **Herbalist’s stillroom** · `stillroom`<br>Overgrown, with curtains and bare boards | [![Shuttered windows under a dormer](art/cottages/stillroom-front.webp)](art/cottages/stillroom-front.webp) | [![Lavender and marigolds above the folio](art/orchard-rooms/herbs.jpg)](art/orchard-rooms/herbs.jpg) |
+| **Potter’s croft** · `kiln`<br>Simple roof and no textiles | [![A plain gable without a turret or dormer](art/cottages/kiln-front.webp)](art/cottages/kiln-front.webp) | [![Slipware on the turning wheel](art/orchard-rooms/wheel.jpg)](art/orchard-rooms/wheel.jpg) |
+| **Riverside bindery** · `bindery`<br>Books, brass and both textiles | [![Well-kept roof with a turret and porch](art/cottages/bindery-front.webp)](art/cottages/bindery-front.webp) | [![Books against the partition](art/orchard-rooms/shelves.jpg)](art/orchard-rooms/shelves.jpg) |
+| **Old tollhouse** · `tollhouse`<br>Ledger, wicket and box bed | [![Ivy against the tollhouse tower](art/cottages/tollhouse-front.webp)](art/cottages/tollhouse-front.webp) | [![Toll bell and pass-through](art/orchard-rooms/bell.jpg)](art/orchard-rooms/bell.jpg) |
 
 `chaos.home seeded` restores the choice for the world seed. Seed 7, plot 0
 keeps the reference home. Other seed and plot pairs score the stable home IDs
 independently of file order and cosmetic rolls. Adding a home can change which
-one wins. This proves one furnished ground floor in the clearing. Town plots,
-persistent assignment to residents and an accessible upper floor are future work.
+one wins. In the valley, `chaos.goto rural` puts the six designs within
+walking distance. The houses use the same [interior rules](../src/Chaos/Voxels/OrchardInterior.cs)
+in both settings. Two other plots vary with the seed.
+
+The trade and the available space determine the rural layout. Smaller
+shells keep the original compact room. For the two binder households,
+choose the archivist for book work or the clerk for the road toll.
+
+| Interior | Household | Minimum extra bays, east × rear | Turret |
+| --- | --- | --- | --- |
+| Field office | Surveyor | 3 × 2 | Off |
+| Stillroom | Herbalist | 0 × 1 | Off |
+| Potter’s croft | Potter | 1 × 0 | Off |
+| Bindery | Archivist | 2 × 1 | Either |
+| Tollhouse | Clerk | 1 × 2 | Either |
 
 ## Compare the verandas
 
