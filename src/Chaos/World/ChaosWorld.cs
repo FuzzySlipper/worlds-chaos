@@ -53,7 +53,8 @@ internal sealed record ChaosSave(
     CaseState[]? LooseCases = null,
     bool RockHasShape = false,
     HotbarState? Hotbar = null,
-    LitState[]? LitBombs = null);
+    LitState[]? LitBombs = null,
+    PorteHouseState[]? PorteHouses = null);
 
 /// <summary>
 /// Owns the Chaos world simulation: single world clock, places, loaded ground pieces, residents,
@@ -123,6 +124,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     private Action<(int X, int Y, int Z)[]>? onBridgeCubesRestored;
     private Action<Vector3>? movePlayerOrigin;
     private Action<Vector3, float>? placePlayer;
+    private readonly PorteHouseState[]? initialPorteHouses;
+    private Func<PorteHouseState[]?>? capturePorteHouses;
     private bool crossing;
     private ulong step;
     private int originRebases;
@@ -142,6 +145,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     {
         this.engine = engine;
         this.pace = pace;
+        initialPorteHouses = saved?.PorteHouses;
         crouchedSize = new(tuning.Radius, tuning.CrouchedHeight);
         eyeBelowTop = tuning.EyeBelowTop;
         Land = land ?? ChaosLand.Generate(saved?.Seed ?? seed);
@@ -759,6 +763,9 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal void SetWheelTrackListener(Action<string, double, double, double>? listener) =>
         Convoy.SetLandmarkTrackListener(listener);
 
+    internal void SetPorteHouseCapture(Func<PorteHouseState[]?>? capture) =>
+        capturePorteHouses = capture;
+
     /// <summary>Opens the moving cube Stretch on Valley before 12.5 cm voxel chunks are admitted.</summary>
     internal void BeginCubeStretch()
     {
@@ -1290,8 +1297,12 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         else boxes.Publish(extra, more);
     }
 
-    internal ChaosSave Save() =>
-        new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.HasVoxelEdits ? Land.ExportChunkEdits() : null, Armory.Save(), Cargo.Save(), RockHasShape: true, Hotbar: Hotbar.Save(), LitBombs: Bombs.Save());
+    internal ChaosSave Save()
+    {
+        PorteHouseState[]? porteHouses = capturePorteHouses is not null ? capturePorteHouses() : initialPorteHouses;
+        if (porteHouses is { Length: 0 }) porteHouses = null;
+        return new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.HasVoxelEdits ? Land.ExportChunkEdits() : null, Armory.Save(), Cargo.Save(), RockHasShape: true, Hotbar: Hotbar.Save(), LitBombs: Bombs.Save(), PorteHouses: porteHouses);
+    }
 
     internal string SaveJson() => JsonSerializer.Serialize(Save(), JsonOptions);
 

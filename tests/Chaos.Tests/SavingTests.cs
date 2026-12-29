@@ -609,6 +609,171 @@ public sealed class SavingTests
         }
     }
 
+    [Fact]
+    public void Winter_Porte_house_damage_and_doors_survive_dormant_save_reload_and_engine_persistence()
+    {
+        static int PackCell(int x, int y, int z) => x | (y << 8) | (z << 16);
+
+        PorteHouseState[] expected =
+        [
+            new("porte/0/0/yali/home/yali", Open: true, Removed: [PackCell(12, 18, 4), PackCell(13, 18, 4)], LeafRemoved: [PackCell(3, 10, 1)]),
+            new("porte/1/0/customs/home/customs", Open: false, Removed: [PackCell(140, 24, 62)], LeafRemoved: []),
+            new("porte/2/0/baths/home/baths", Open: true, Removed: [], LeafRemoved: [PackCell(6, 14, 0), PackCell(7, 14, 0)]),
+        ];
+
+        string tempRoot = Path.Combine(Path.GetTempPath(), $"chaos-porte-save-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempRoot);
+        try
+        {
+            using (EngineTestHost host = CreateHostWithContent(tempRoot))
+            {
+                host.Call(engine =>
+                {
+                    IChaosSaveStore store = EngineSaveStore.Open(engine) ?? throw new InvalidOperationException("Expected Engine persistence store.");
+                    using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false, saveStore: store);
+                    game.Start();
+
+                    // Untouched game saves no Winter Porte house entries and stays dormant at Redgate.
+                    Assert.Equal("Dormant", game.Country.ValleyTown.ReadStats().State);
+                    Assert.Null(game.World.Save().PorteHouses);
+
+                    // Restore sparse house edits while still dormant (~4.5 km away at Redgate), then save via manual + reload + Engine store.
+                    game.Country.ValleyTown.RestoreHouses(expected);
+                    Assert.Equal("Dormant", game.Country.ValleyTown.ReadStats().State);
+
+                    ChaosSave saved = game.World.Save();
+                    Assert.NotNull(saved.PorteHouses);
+                    Assert.Equal(expected.Length, saved.PorteHouses!.Length);
+
+                    // In-memory JSON reload preserves every building's open flag and packed wall/leaf cells while remaining dormant.
+                    game.ReloadInPlace();
+                    Assert.Equal("Dormant", game.Country.ValleyTown.ReadStats().State);
+                    AssertPorteHouseStatesEqual(expected, game.Country.ValleyTown.CaptureHouses());
+
+                    // Backward compatibility: older v11 saves omitting "PorteHouses" deserialize cleanly.
+                    ChaosSavedGame envelope = game.Saves.SaveManual(ChaosSaves.ByHand, "porte-test")
+                        ? game.Saves.In(ChaosSaves.ByHand)!
+                        : throw new InvalidOperationException("Manual save failed.");
+                    System.Text.Json.Nodes.JsonObject root = System.Text.Json.Nodes.JsonNode.Parse(envelope.ToBytes())!.AsObject();
+                    Assert.True(root["World"]!.AsObject().Remove("PorteHouses"));
+                    ChaosSavedGame? legacy = ChaosSavedGame.FromBytes(System.Text.Encoding.UTF8.GetBytes(root.ToJsonString()));
+                    Assert.NotNull(legacy);
+                    Assert.Null(legacy!.World.PorteHouses);
+
+                    // Starting a fresh game clears restored Winter Porte house state so edits never bleed across games.
+                    game.StartNew();
+                    Assert.Empty(game.Country.ValleyTown.CaptureHouses());
+                    Assert.Null(game.World.Save().PorteHouses);
+
+                    // Reloading the saved slot restores all three buildings while staying dormant at Redgate.
+                    game.LoadSlot(ChaosSaves.ByHand);
+                    Assert.Equal("Dormant", game.Country.ValleyTown.ReadStats().State);
+                    AssertPorteHouseStatesEqual(expected, game.Country.ValleyTown.CaptureHouses());
+                    game.Shutdown();
+                });
+            }
+
+            // Reopen a brand-new host against the same persistence root and verify the Engine store round-tripped PorteHouses.
+            using (EngineTestHost reopened = CreateHostWithContent(tempRoot))
+            {
+                reopened.Call(engine =>
+                {
+                    IChaosSaveStore store = EngineSaveStore.Open(engine) ?? throw new InvalidOperationException("Expected reopened Engine persistence store.");
+                    using ChaosProduct resumed = ChaosProduct.ResumeFromStore(engine, store, includeTrees: false);
+                    resumed.Start();
+                    Assert.Equal("Dormant", resumed.Country.ValleyTown.ReadStats().State);
+                    AssertPorteHouseStatesEqual(expected, resumed.Country.ValleyTown.CaptureHouses());
+                });
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Reloading_directly_inside_Winter_Porte_preserves_saved_floor_height_and_house_edits()
+    {
+        static int PackCell(int x, int y, int z) => x | (y << 8) | (z << 16);
+
+        PorteHouseState[] expected =
+        [
+            new("porte/1/0/customs/home/customs", Open: true, Removed: [PackCell(64, 16, 20)], LeafRemoved: [PackCell(4, 12, 0)]),
+        ];
+
+        using EngineTestHost host = CreateHostWithContent();
+        host.Call(engine =>
+        {
+            using InMemorySaveStore sharedStore = new();
+            float savedQuayY;
+            float savedPierY;
+
+            // 1. Save standing on the waterfront quay (4.25 m above sea level, above seabed terrain) with house edits.
+            using (ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false, saveStore: sharedStore))
+            {
+                game.Start();
+                game.GoTo("porte-quay");
+                game.Country.ValleyTown.FillNow(game.Country.OriginX, game.Country.OriginZ);
+                game.Country.ValleyTown.RestoreHouses(expected);
+                game.Step(Still, 1f / 60);
+                Assert.True(game.Player.Grounded);
+                savedQuayY = game.Player.Feet.Y;
+                Assert.True(game.Saves.SaveManual(ChaosSaves.ByHand, "on-quay"));
+                game.Shutdown();
+            }
+
+            // 2. Resume directly on the waterfront quay: Winter Porte fills synchronously before placement so floor colliders hold.
+            using (ChaosProduct resumed = ChaosProduct.ResumeFromStore(engine, sharedStore, includeTrees: false))
+            {
+                resumed.Start();
+                Assert.True(resumed.Country.ValleyTown.IsPrepared);
+                Assert.True(resumed.Country.ValleyTown.IsFineComplete);
+                AssertPorteHouseStatesEqual(expected, resumed.Country.ValleyTown.CaptureHouses());
+                Assert.InRange(resumed.Player.Feet.Y, savedQuayY - 0.15f, savedQuayY + 0.15f);
+                for (int i = 0; i < 30; i++) resumed.Step(Still, 1f / 60);
+                Assert.True(resumed.Player.Grounded);
+                Assert.InRange(resumed.Player.Feet.Y, savedQuayY - 0.25f, savedQuayY + 0.25f);
+
+                // 3. Move out onto the seaward ferry pier (over open ocean, well below quay level) and save/reload there too.
+                ChaosPorteSite site = resumed.Country.Land.WinterPorte;
+                float pierY = (float)site.QuayFloor + PorteLanding.Ice * ChaosCottage.VoxelSize;
+                Vector3 pierLocal = resumed.Country.LocalFromWorld(site.AnchorX, pierY, site.OriginZ - 10.0);
+                resumed.Player.Place(pierLocal, yawDegrees: 0, onFloor: true);
+                for (int i = 0; i < 20; i++) resumed.Step(Still, 1f / 60);
+                Assert.True(resumed.Player.Grounded);
+                savedPierY = resumed.Player.Feet.Y;
+                Assert.True(resumed.Saves.SaveManual(ChaosSaves.Quick, "on-pier"));
+                resumed.Shutdown();
+            }
+
+            // 4. Resume directly on the seaward ferry pier: player stays dry and grounded on the pier deck without dropping into sea.
+            using (ChaosProduct onPier = ChaosProduct.ResumeFromStore(engine, sharedStore, includeTrees: false))
+            {
+                onPier.Start();
+                Assert.True(onPier.Country.ValleyTown.IsFineComplete);
+                AssertPorteHouseStatesEqual(expected, onPier.Country.ValleyTown.CaptureHouses());
+                Assert.InRange(onPier.Player.Feet.Y, savedPierY - 0.15f, savedPierY + 0.15f);
+                for (int i = 0; i < 30; i++) onPier.Step(Still, 1f / 60);
+                Assert.True(onPier.Player.Grounded);
+                Assert.InRange(onPier.Player.Feet.Y, savedPierY - 0.25f, savedPierY + 0.25f);
+            }
+        });
+    }
+
+    private static void AssertPorteHouseStatesEqual(PorteHouseState[] expected, PorteHouseState[] actual)
+    {
+        PorteHouseState[] exp = [.. expected.OrderBy(s => s.Id, StringComparer.Ordinal)];
+        Assert.Equal(exp.Length, actual.Length);
+        for (int i = 0; i < exp.Length; i++)
+        {
+            Assert.Equal(exp[i].Id, actual[i].Id);
+            Assert.Equal(exp[i].Open, actual[i].Open);
+            Assert.Equal(exp[i].Removed, actual[i].Removed);
+            Assert.Equal(exp[i].LeafRemoved, actual[i].LeafRemoved);
+        }
+    }
+
     private static void AdvancePlay(ChaosProduct game, double seconds)
     {
         int steps = (int)Math.Ceiling(seconds * 60);

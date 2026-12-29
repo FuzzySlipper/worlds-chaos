@@ -151,7 +151,8 @@ internal sealed class ChaosVoxelCountry : IDisposable
         bool includeTrees = true,
         ChaosViewSave? savedView = null,
         Action? onVoxelsEdited = null,
-        SpatialSession? sharedSession = null)
+        SpatialSession? sharedSession = null,
+        PorteHouseState[]? savedPorteHouses = null)
     {
         this.engine = engine;
         this.land = land;
@@ -176,6 +177,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
             Harbour = PorteLanding.Find(land, frozen: false),
         };
         valleyTown = new ChaosValleyTown(engine, land, palette, StreetOak);
+        valleyTown.RestoreHouses(savedPorteHouses);
 
         long started = Stopwatch.GetTimestamp();
         double startX = initialValleyWorld.X;

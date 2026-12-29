@@ -1393,6 +1393,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         world.SetOriginMovedListener(null);
         world.SetBridgeCubeListeners(null, null);
         world.SetWheelTrackListener(null);
+        world.SetPorteHouseCapture(null);
         world.BindPlayer(null, null);
 
         Spot initialSpot = world.PlayerSpot;
@@ -1417,12 +1418,14 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             includeTrees,
             savedView,
             onVoxelsEdited: world.NotifyVoxelsEdited,
-            sharedSession: world.Session);
+            sharedSession: world.Session,
+            savedPorteHouses: savedWorld?.PorteHouses);
 
         world.SetBridgeCubeListeners(
             edits => country?.ApplyExternalEdits(edits),
             coords => country?.ClearExternalEdits(coords));
         world.SetWheelTrackListener((what, wx, wz, at) => country?.WeatherSystem.LeaveWheelTrack(what, wx, wz, at));
+        world.SetPorteHouseCapture(() => country?.ValleyTown.CaptureHouses());
 
         player = new PlayerBody(engine, country.CollisionSession, tuning, input, ChaosVoxelCountry.DrawDistanceMetres);
         world.SetOriginMovedListener(r => country.OnOriginMoved(r));
@@ -1457,10 +1460,21 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         else
         {
             Vector3 valleyFeet = world.Atlas.In(ChaosMap.Valley, initialSpot).Feet;
+            bool insideWinterPorte = savedWorld is not null && country.ValleyTown.DistanceToTown(valleyFeet.X, valleyFeet.Z) <= 4.0;
             if (savedWorld is null)
+            {
                 valleyFeet.Y = (float)ChaosVoxelPitch.Snap(country.Land.HeightAt(valleyFeet.X, valleyFeet.Z), ChaosVoxelPitch.Medium);
+            }
+            else if (insideWinterPorte)
+            {
+                // Restore town floors, quay, pier, and edited buildings before placing the player so they stand on their saved floor.
+                country.ValleyTown.FillNow(country.OriginX, country.OriginZ);
+                country.ValleyTown.Step(valleyFeet.X, valleyFeet.Z, country.OriginX, country.OriginZ);
+            }
             else
+            {
                 valleyFeet.Y = (float)country.NearRing.RoomFrom(valleyFeet.X, valleyFeet.Y, valleyFeet.Z, tuning.Radius, world.PlayerCrouches ? tuning.CrouchedHeight : tuning.Height);
+            }
             Vector3 localFeet = country.LocalFromWorld(valleyFeet.X, valleyFeet.Y, valleyFeet.Z);
             player.Place(localFeet, initialYawDegrees, onFloor: true, crouched: world.PlayerCrouches);
             if (MathF.Abs(world.PlayerPitchDegrees) > 0.001f) player.LookBy(0, world.PlayerPitchDegrees);
@@ -1499,6 +1513,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     {
         world?.SetBridgeCubeListeners(null, null);
         world?.SetWheelTrackListener(null);
+        world?.SetPorteHouseCapture(null);
         LeaveParty(restoreArms: false);
         countryArms?.Dispose();
         countryArms = null;
