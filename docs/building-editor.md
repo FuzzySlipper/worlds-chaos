@@ -521,6 +521,9 @@ For the [town in the valley](town-blocks.md#high-steps-to-the-ferry), use
 **~ → World → Winter Porte** or `chaos.goto porte`. The same four
 harbour designs line the quay here, with an opening for the street to
 the market. `chaos.goto porte-road` joins the road from Northbank.
+Use `chaos.goto porte-quay` and **E** at a water-facing door to
+[walk inside and test a breach](town-blocks.md#through-the-customs-house).
+The seasonal and Studio studies keep their own unedited copies.
 
 ### Seasonal harbour study
 

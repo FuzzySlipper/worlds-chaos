@@ -70,7 +70,7 @@ internal sealed partial class ChaosCottage
     {
         const int shiftX = 128, shiftY = 96;
         var c = new CubeCanvas(shiftX, shiftY, 0, home, (_, _) => 0);
-        DrawLanding(c, false, bounds);
+        DrawLanding(c, false, bounds, valley: true);
         foreach (var group in c.Chunks.GroupBy(p => (p.Key.X >> 3, p.Key.Y >> 3, p.Key.Z >> 3)))
         {
             int x0 = int.MaxValue, y0 = int.MaxValue, z0 = int.MaxValue;
@@ -105,7 +105,7 @@ internal sealed partial class ChaosCottage
 
     // Shared by the harbour study and the permanent town. Only the
     // standalone study supplies a platform and the twelve background wings.
-    private static void DrawLanding(CubeCanvas c, bool winter, List<(Vector3 Min, Vector3 Max)> bounds)
+    private static void DrawLanding(CubeCanvas c, bool winter, List<(Vector3 Min, Vector3 Max)> bounds, bool valley = false)
     {
         const int apron = -150, foot = apron - 54;
         uint cap = winter ? Snowcap : Salt;
@@ -182,7 +182,8 @@ internal sealed partial class ChaosCottage
             foreach (int z in (int[])[-230, -159])
                 c.Box(x - 2, Sea - 26, z - 2, x + 3, 39, z + 3, Pile);
         TinHip(c, 171, -195, 47, 45, 39, 17, winter);
-        foreach (int u in (int[])[-470, -377, -260, -216, -135])
+        // At the valley site the last waiting bench would block the customs portico.
+        foreach (int u in (int[])[-470, -377, -260, -216, valley ? -85 : -135])
         {
             c.Box(u, -2, -65, u + 28, 6, -54, Jetty);
             c.Box(u - 1, 5, -66, u + 29, 8, -53, Pile);

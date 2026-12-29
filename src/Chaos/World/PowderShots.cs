@@ -79,6 +79,21 @@ internal sealed class PowderShots(ChaosWorld world, IVoxelService voxels)
             return cut.Remaining > 0 ? new GoesOn(cut.ExitDistance, cut.Remaining / gun.Penetration) : null;
         }
 
+        if (valley && country!.ValleyTown.Owns(wall))
+        {
+            int count = country.ValleyTown.Strike(wall, power, 0, out uint slot);
+            var tint = ChaosVoxelPalette.ChipColor(slot);
+            Contact(new(wall.Point, normal, way, ShotDamage.Material(slot), tint, force, 0, count));
+            if (count > 0)
+            {
+                world.Cargo.Scatter(wall.Point, normal, push, tint, count);
+                world.Blows.RecordBreach(world.Clock.Now, gun.Id, new(slot, ShotDamage.Material(slot), count, 0, 0));
+                world.LoadedGround.InvalidateCubeWalkGrid(synchronous: false);
+                world.OnAutosaveReason?.Invoke(Saving.ChaosSaves.Impact);
+            }
+            return null;
+        }
+
         // A gate, wagon or indoor solid is not part of the terrain grid.
         bool wood = wall.Kind == SpatialHitKind.Entity;
         Contact(new(wall.Point, normal, way, wood ? ShotMaterial.Wood : ShotMaterial.Masonry,

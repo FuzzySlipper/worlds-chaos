@@ -19,12 +19,21 @@ internal sealed class ChaosRockCrater(Func<int, int, int, uint> slotOf, Func<int
     internal void Clear(int x, int y, int z) => cleared.Add((x, y, z));
 
     /// <summary>The ground beside the cleared cubes that no way of cubes joins to the floor of the land any more.</summary>
-    internal List<(int X, int Y, int Z)> Hanging()
+    internal List<(int X, int Y, int Z)> Hanging() => Unsupported(cleared,
+        (x, y, z) => At(x, y, z) is not (0 or (uint)ChaosTerrainMaterial.Water),
+        (x, y, z) => y <= floorOf(x, z), (x, y, z) => IsGround(At(x, y, z)));
+
+    // Search only components touching this cut. A house is held at the
+    // foundation and a door at its hinge. Ground has its own floor and
+    // only the natural surfaces are allowed to fall away.
+    internal static List<(int X, int Y, int Z)> Unsupported(
+        IEnumerable<(int X, int Y, int Z)> removed, Func<int, int, int, bool> solid,
+        Func<int, int, int, bool> anchored, Func<int, int, int, bool>? canFall = null)
     {
         List<(int X, int Y, int Z)> hanging = [], lump = [];
         HashSet<(int X, int Y, int Z)> seen = [], held = [];
         Stack<(int X, int Y, int Z)> next = new();
-        foreach ((int x, int y, int z) in cleared)
+        foreach ((int x, int y, int z) in removed)
         {
             From(x - 1, y, z);
             From(x + 1, y, z);
@@ -44,7 +53,7 @@ internal sealed class ChaosRockCrater(Func<int, int, int, uint> slotOf, Func<int
             while (!isHeld && next.TryPop(out (int X, int Y, int Z) cube))
             {
                 (int cx, int cy, int cz) = cube;
-                if (cy <= floorOf(cx, cz) || lump.Count > Most)
+                if (anchored(cx, cy, cz) || lump.Count > Most)
                 {
                     isHeld = true;
                     break;
@@ -60,7 +69,7 @@ internal sealed class ChaosRockCrater(Func<int, int, int, uint> slotOf, Func<int
             if (isHeld) held.UnionWith(lump);
             else
                 foreach ((int X, int Y, int Z) cube in lump)
-                    if (IsGround(At(cube.X, cube.Y, cube.Z))) hanging.Add(cube);
+                    if (canFall == null || canFall(cube.X, cube.Y, cube.Z)) hanging.Add(cube);
 
             void Join(int x, int y, int z)
             {
@@ -69,7 +78,7 @@ internal sealed class ChaosRockCrater(Func<int, int, int, uint> slotOf, Func<int
                     isHeld |= held.Contains((x, y, z));
                     return;
                 }
-                if (At(x, y, z) is 0 or (uint)ChaosTerrainMaterial.Water) return;
+                if (!solid(x, y, z)) return;
                 lump.Add((x, y, z));
                 next.Push((x, y, z));
             }

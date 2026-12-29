@@ -38,6 +38,32 @@ the two lamps at the second flight. The street passes between the
 yellow customs house and the red packet office to the pier. The road
 through the gate is level. The steps beyond it are for people on foot.
 
+### Through the customs house
+
+Choose **~ → World → Travel → Winter Porte quay** or `chaos.goto porte-quay`.
+Stand on the pier looking inland. From right to left the four open
+buildings are the merchant’s house, yellow customs house, red packet
+office and baths. The front doors face the water. Aim at the door
+within 2.5 m and press **E**. Step clear of its inward swing to close
+it from the room side. The upper floors are scenery.
+
+| At the customs door | After pressing E |
+| --- | --- |
+| [![Door shut](art/ferry-steps/customs-closed.webp)](art/ferry-steps/customs-closed.webp) | [![Entrance from the portico](art/ferry-steps/customs-open.webp)](art/ferry-steps/customs-open.webp) |
+
+On seed 7, `chaos.view 1459.72 -2728.59 1.6 180 -4` faces that door.
+Walk in, try a sledgehammer (**7**, then **U**) or an iron bomb. A ball
+chips the first surface it strikes. Use `chaos.blast 1.78` for a repeatable
+breach aimed at the right end of the window seat. Then `chaos.reload`
+in the room and walk out through the hole. This changes the saved world.
+Use a fresh test game for comparisons.
+
+| Window seat | The same view after blasting and reloading |
+| --- | --- |
+| [![Before](art/ferry-steps/customs-room.webp)](art/ferry-steps/customs-room.webp) | [![After reload](art/ferry-steps/customs-reload.webp)](art/ferry-steps/customs-reload.webp) |
+
+[![Looking back from the lane](art/ferry-steps/customs-alley.webp)](art/ferry-steps/customs-alley.webp)
+
 ### How to edit it
 
 Choose **Seeded town → The Winter Porte → Market · Ferry steps** in
@@ -73,10 +99,18 @@ The [site and road](../src/Chaos/Land/ChaosPorteSite.cs) supply the
 terrace heights to the same [Worlds plan](../src/Chaos/Buildings/TownSketch.cs)
 as Studio. [PorteTownArt](../src/Chaos/Voxels/PorteTownArt.cs) adds the
 gate, wall, piers, signals and boat. The [valley loader](../src/Chaos/Voxels/ChaosValleyTown.cs)
-prepares the mesh sources off the main thread. The houses share their
-models and have closed doors and simple collision bounds. This pass covers
-the walk. Opening interiors, persistent building damage and residents
-are later stages. The boat is moving scenery.
+prepares the mesh sources off the main thread. The sixteen uphill houses
+share drawings with closed doors and simple bounds. The four fixed
+waterfront plots each have their own [room and hinged door](../src/Chaos/Voxels/PorteHouse.cs).
+The valley uses the 6.25 cm cells for visible damage and [solid surfaces](../src/Chaos/Voxels/PorteShell.cs).
+Changing a cell affects cover immediately. The renderer shows the previous
+mesh until the replacement is ready. Detached pieces disappear. The quay
+itself, perimeter walls and boat remain scenery.
+
+Save identities include the block coordinates, plot name and drawing ID.
+Keep these and the local voxel origin stable when revising a lived-in town.
+Removed cells are stored separately for the building and the door. A
+reused drawing on another plot stays intact. Residents come later.
 
 ## The Silk Market
 
@@ -217,8 +251,8 @@ and climb [the first flight](art/town-blocks/steps.webp). The houses use
 their actual voxel designs, with shared meshes for repeated models.
 The preview uses simple solid bounds and closed doors. The square,
 stair flights and props are inspectable scenery. Ordinary play resumes
-when you leave. Live site ownership, residents, saved town state, town
-walls and multiple open interiors belong to the later settlement work.
+when you leave. For persistent damage and open rooms use the
+[actual waterfront](#through-the-customs-house).
 
 These scenes do not measure the cost of a destructible, populated town.
 The separate six- and twenty-house terrain benchmark uses a different

@@ -91,7 +91,7 @@ internal sealed partial class ChaosCottage
             if (yali) Pot(c, right - 13, back - 19, eave - 8, eave + 27, winter);
         }
         // Leave the full swing clear between the projecting door jambs.
-        c.Box(-11, 3, -48, 8, 36, -37, 0);
+        c.Box(-11, 3, -48, 8, 36, -36, 0);
         BuildRoom(c);
         return door;
     }

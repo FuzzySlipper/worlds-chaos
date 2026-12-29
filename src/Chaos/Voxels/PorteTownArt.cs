@@ -14,6 +14,7 @@ internal sealed class PorteTownArt(ChaosPorteSite site, TownSketch sketch)
     private readonly BlockTown town = sketch.Town;
     private readonly Dictionary<string, PorteMeshSource> meshes = [];
     private readonly List<PorteInstance> instances = [];
+    private readonly List<PorteHouse> houses = [];
     private readonly List<PorteMotionSite> motions = [];
     private readonly List<PorteStreetTree> trees = [];
     private readonly List<PorteSolid> solids = [];
@@ -26,7 +27,7 @@ internal sealed class PorteTownArt(ChaosPorteSite site, TownSketch sketch)
             .Select(k => new CottageNeighbour(cottages.Plan(k[5..]), 0)).ToArray();
         Vector3 low = new(-4, -12, -35), high = new(width + 4, 30, depth + 6);
         return new(site, site.Origin, town, palette, [.. meshes.Values], instances, motions, trees, solids,
-            [(site.Origin + low, site.Origin + high)], low, high, town.Houses.Count, town.Shape.Cells.Count);
+            [(site.Origin + low, site.Origin + high)], low, high, town.Houses.Count, town.Shape.Cells.Count) { Houses = houses };
     }
 
     private static Quaternion Rotation(int facing) =>
@@ -44,7 +45,7 @@ internal sealed class PorteTownArt(ChaosPorteSite site, TownSketch sketch)
     }
 
     internal void Buildings(CottageRules cottages, Dictionary<string, CottageProof> proofs,
-        ChaosBuildingLibrary library, BuildingStyles styles)
+        ChaosBuildingLibrary library, BuildingStyles styles, IReadOnlyDictionary<string, PorteHouseState> saved)
     {
         foreach (var h in town.Houses)
         {
@@ -58,20 +59,38 @@ internal sealed class PorteTownArt(ChaosPorteSite site, TownSketch sketch)
                 model = library.GetOrBuildVariant(parts[1], parts.Length == 3 ? parts[2] : null);
                 front = model.Meta.Front switch { "east" => 1, "south" => 2, "west" => 3, _ => 0 };
             }
-            if (!meshes.ContainsKey(key))
-            {
-                var colours = proof?.Paint ?? library.Palettes.GetOrDefault(styles.Sets[sketch.Set].Palette);
-                var material = proof == null ? PortePaletteKind.Terrain : PortePaletteKind.Cottage;
-                meshes.Add(key, new(key, () => new(model.SizeX, model.SizeY, model.SizeZ, model.CubeSize,
-                    TownPieces.HouseCells(model, colours, proof), material), Priority: key == "home/customs" ? 18 : 10));
-            }
             int facing = (TownSketch.Facing(h.Yaw) - front + 4) % 4;
             var turn = Rotation(facing);
             var extent = new Vector3(model.WidthMetres, 0, model.DepthMetres);
             var half = Vector3.Abs(Vector3.Transform(extent / 2, turn));
             var corner = h.Foot - Vector3.Transform(extent / 2, turn);
-            Place(key, corner, facing);
-            solids.Add(new(h.Foot - half, h.Foot + half + Vector3.UnitY * model.HeightMetres));
+            if (h.Plot.Cell.Row == 0 && proof != null && key is "home/customs" or "home/packet" or "home/baths" or "home/yali")
+            {
+                string id = $"quay/{h.Plot.Cell.Column}/{h.Plot.Cell.Row}/{h.Plot.Plot.Name}/{key}";
+                var house = new PorteHouse(id, proof, corner, turn, 48_600_000UL + 2 * (ulong)houses.Count,
+                    saved.GetValueOrDefault(id));
+                houses.Add(house);
+                foreach (var part in new[] { house.Hall, house.Door })
+                {
+                    if (part.Gone) continue;
+                    var original = part.Grid;
+                    meshes.Add(part.Key, new(part.Key, () => original, GenerateCoarseLod: part == house.Hall,
+                        Priority: key == "home/customs" ? 18 : 10));
+                    instances.Add(new(part.Key, part.Corner, part.Turn, Vector3.One));
+                }
+            }
+            else
+            {
+                if (!meshes.ContainsKey(key))
+                {
+                    var colours = proof?.Paint ?? library.Palettes.GetOrDefault(styles.Sets[sketch.Set].Palette);
+                    var material = proof == null ? PortePaletteKind.Terrain : PortePaletteKind.Cottage;
+                    meshes.Add(key, new(key, () => new(model.SizeX, model.SizeY, model.SizeZ, model.CubeSize,
+                        TownPieces.HouseCells(model, colours, proof), material), Priority: key == "home/customs" ? 18 : 10));
+                }
+                Place(key, corner, facing);
+                solids.Add(new(h.Foot - half, h.Foot + half + Vector3.UnitY * model.HeightMetres));
+            }
             if (proof == null) continue;
             var plan = cottages.Plan(key[5..]);
             if (plan.HasMotion)

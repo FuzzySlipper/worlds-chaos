@@ -187,6 +187,10 @@ FPS says little about the window.
 
 ### Winter Porte road approach (1280 × 720 and 2560 × 1440 KWin windows)
 
+These timings predate the [four playable waterfront interiors](town-blocks.md#through-the-customs-house).
+Seed 7 with those rooms has 47 meshes and 339 active instances at the
+quay. The cost of edits and of resuming a save inside is unmeasured.
+
 Walking into the live terraced coastal port (**Winter Porte**: 9 blocks,
 20 fine 6.25 cm buildings, 42 unique meshes, 335 active instances, south
 wagon gate + enclosure walls, two High Steps flights, Silk Market, waterfront

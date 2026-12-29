@@ -121,6 +121,16 @@ internal sealed class MeleeContacts(ChaosWorld world)
                 if (removed > 0)
                     world.Cargo.Scatter(wall.Point, wall.Normal, impulse, ChaosVoxelPalette.ChipColor(slot), removed);
             }
+            else if (world.LoadedGround.Country?.ValleyTown is { } town && town.Owns(wall))
+            {
+                removed = town.Strike(wall, stroke.Power, stroke.SmashRadius, out uint slot);
+                if (removed > 0)
+                {
+                    world.Cargo.Scatter(wall.Point, wall.Normal, impulse, ChaosVoxelPalette.ChipColor(slot), removed);
+                    world.LoadedGround.InvalidateCubeWalkGrid(synchronous: false);
+                    world.OnAutosaveReason?.Invoke(Saving.ChaosSaves.Impact);
+                }
+            }
             contact = new(swing.Name, wall.Point, wall.Normal, impulse, removed, false);
         }
         Last = contact;

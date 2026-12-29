@@ -691,7 +691,14 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         }
         Vector3 feet = country!.JumpToWorld(worldX, worldZ, ShiftLocalViewer);
         flying = heightAboveGround > 2.0f;
-        if (!flying) feet.Y = (float)country.NearRing.RoomFrom(worldX, feet.Y, worldZ, tuning.Radius, tuning.Height);
+        if (!flying)
+        {
+            var site = country.Land.WinterPorte;
+            if (!country.ValleyTown.Suppressed && worldX >= site.WestEdgeX && worldX < site.EastEdgeX
+                && worldZ >= site.NorthEdgeZ && worldZ < site.SouthEdgeZ)
+                feet.Y = site.RowFloors[(int)((worldZ - site.NorthEdgeZ) / site.Side)];
+            feet.Y = (float)country.NearRing.RoomFrom(worldX, feet.Y, worldZ, tuning.Radius, tuning.Height);
+        }
         player.Place(feet, yawDegrees, onFloor: !flying);
         if (MathF.Abs(pitchDegrees) > 0.01f) player.LookBy(0, pitchDegrees);
         flyEyes = new Vector3(feet.X, feet.Y + heightAboveGround, feet.Z);
@@ -1032,7 +1039,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return Inspect();
     }
 
-    [DebugCommand("chaos.blast", Description = "Blasts a stratified crater into 12.5 cm terrain cubes ahead of the crosshair.")]
+    [DebugCommand("chaos.blast", Description = "Blasts the terrain or a playable waterfront building at the crosshair.")]
     public string Blast(float radiusMetres = 1.6f)
     {
         ChaosBlastResult result = BlastAhead(Math.Clamp(radiusMetres, 0.4f, 6.0f));

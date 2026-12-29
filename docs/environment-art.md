@@ -562,6 +562,21 @@ harbour composition. The [valley walk](town-blocks.md#high-steps-to-the-ferry)
 uses the same piers, crane, lamps and paddle boat, with the actual streets
 in place of the twelve scenic wings behind the harbour.
 
+### A room with two ways out
+
+[![Window seat, seal and tiled stove](art/ferry-steps/customs-room.webp)](town-blocks.md#through-the-customs-house)
+
+The four valley waterfront halls open straight onto the quay. Keep the
+window seat low enough to see the street above it. Stand at the door
+and check for a clear aisle past the desk. The wax seal tells you whose
+room this is. The stove should hold the warmest light.
+
+Look back from [the lane after a blast](art/ferry-steps/customs-alley.webp).
+Keep the construction legible in section. Let boards split along longer
+runs and stonework break in shorter, staggered courses. Floorboards,
+trim, furnishings and door leaves all need to give way where they are hit.
+Keep the walkable opening as wide as the hole you can see.
+
 ## From the gate to the doorstep
 
 | Earlier cottage | Material study |

@@ -728,6 +728,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         get
         {
             if (Crossings.HoldsWorld) return "Travelling...";
+            if (IsOnValley && ground.Country?.ValleyTown.DoorAt(lastPlayerGaze) is { } door)
+                return $"[E] {(door.Open ? "Close" : "Open")} · {door.Name}";
             if (Pointing.At is null || Pointing.Offered.Count == 0) return "";
             Use first = Pointing.Offered[0];
             if (first.WhyNot is string why) return $"{first.Words} ({why})";
@@ -1205,7 +1207,20 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     /// <summary>Uses the first offered action on whatever the player is pointing at.</summary>
     internal Refusal? UsePointed()
     {
-        if (Crossings.HoldsWorld || Pointing.At is not Usable at || Pointing.Offered.Count == 0) return null;
+        if (Crossings.HoldsWorld) return null;
+        if (IsOnValley && ground.Country?.ValleyTown is { } town && town.DoorAt(lastPlayerGaze) is { } house)
+        {
+            if (house.InSwing(PlayerSpot.Feet - town.Site.Origin))
+            {
+                LastNotice = "Step clear of the swing.";
+                return null;
+            }
+            town.Toggle(house);
+            ground.InvalidateCubeWalkGrid(synchronous: false);
+            OnAutosaveReason?.Invoke(ChaosSaves.Impact);
+            return null;
+        }
+        if (Pointing.At is not Usable at || Pointing.Offered.Count == 0) return null;
         Refusal? refusal = Uses.Begin(Player, Pointing.Named(0));
         if (refusal is not null) LastNotice = refusal.Why;
         return refusal;

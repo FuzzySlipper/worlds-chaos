@@ -15,7 +15,7 @@ unset WorldsSource
 
 # The Northbank walk is the one method split out of VoxelTerrainTests.
 # Keep the classes sharing LandTests.ReadOnlySeed in the same process.
-walk=(.VoxelTerrainTests.Walking_granary_to_northbank_with_real_workers .TownBlockTests. .FerryLayoutTests. .DemolitionTests.)
+walk=(.VoxelTerrainTests.Walking_granary_to_northbank_with_real_workers .TownBlockTests. .FerryLayoutTests. .FerryHouseTests. .DemolitionTests.)
 terrain=(.VoxelTerrainTests. .LandTests. .GroundDetailTests. .InlandWaterTests. .RockTests. .RockLightTests. .FerryTownTests.)
 long=(.CottagePartyTests. .GrainEconomyTests. .PostsSuccessionTests. .WagonRoadTests. .SavingTests. .DuelTests.)
 

@@ -176,7 +176,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         {
             Harbour = PorteLanding.Find(land, frozen: false),
         };
-        valleyTown = new ChaosValleyTown(engine, land, palette, StreetOak);
+        valleyTown = new ChaosValleyTown(engine, land, palette, StreetOak, near.Session);
         valleyTown.RestoreHouses(savedPorteHouses);
 
         long started = Stopwatch.GetTimestamp();
@@ -637,6 +637,9 @@ internal sealed class ChaosVoxelCountry : IDisposable
         if (disposed) return default;
         Vector3 dir = Vector3.Normalize(forward);
         SpatialHit hit = engine.Spatial.PickVoxel(new SpatialPickRequest(near.Session, localEye, dir, 80.0));
+        SpatialHit wall = engine.Spatial.CastRay(new(near.Session, localEye, dir, 80,
+            new(uint.MaxValue, uint.MaxValue), default, default, default));
+        if (valleyTown.Owns(wall) && (!hit.Present || wall.Distance < hit.Distance)) hit = wall;
         if (!hit.Present) return default;
 
         Vector3 localImpact = hit.Point + dir * (radiusMetres * 0.25f);
@@ -746,7 +749,13 @@ internal sealed class ChaosVoxelCountry : IDisposable
                 recorded.Add((hx, hy, hz, 0));
             }
 
-        if (edits.Count == 0) return new ChaosBlastResult(true, 0, new Vector3((float)gx, (float)gy, (float)gz), ChaosTerrainMaterial.Air);
+        int houseCubes = valleyTown.Damage(localImpact, radiusMetres, power, 0, out uint houseSlot);
+        if (houseCubes != 0) dominantSlot = houseSlot;
+        if (edits.Count == 0)
+        {
+            if (houseCubes != 0) onVoxelsEdited?.Invoke();
+            return new ChaosBlastResult(true, houseCubes, new Vector3((float)gx, (float)gy, (float)gz), ChaosTerrainMaterial.Air);
+        }
 
         var recordedArray = recorded.ToArray();
         near.ApplyAndRecordEdits(recordedArray, edits.ToArray());
@@ -755,7 +764,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         far.RebuildResidentInArea(minX, maxX, minZ, maxZ);
         onVoxelsEdited?.Invoke();
 
-        return new ChaosBlastResult(true, edits.Count, new Vector3((float)gx, (float)gy, (float)gz), deepest);
+        return new ChaosBlastResult(true, edits.Count + houseCubes, new Vector3((float)gx, (float)gy, (float)gz), deepest);
     }
 
     private static void ComputeBounds(ReadOnlySpan<(int X, int Y, int Z, ushort Slot)> edits, out double minX, out double maxX, out double minZ, out double maxZ)
@@ -948,7 +957,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
     internal static long QuantizeOrigin(double metres) =>
         (long)Math.Floor(metres / RebaseQuantum) * RebaseQuantum;
 
-    private static float CellNoise(int x, int y, int z)
+    internal static float CellNoise(int x, int y, int z)
     {
         uint h = (uint)x * 0x9E3779B1u ^ (uint)y * 0x85EBCA77u ^ (uint)z * 0xC2B2AE3Du;
         h = (h ^ (h >> 15)) * 0x2C1B3C6Du;
