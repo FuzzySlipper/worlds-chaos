@@ -348,7 +348,26 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     {
         if (country is null || world is null || !world.IsOnValley) return default;
         Vector3 eye = flying ? flyEyes : player.Eyes;
-        ChaosBlastResult result = country.BlastCrater(eye, player.Forward, radiusMetres);
+        Vector3 dir = Vector3.Normalize(player.Forward);
+        SpatialHit cannonHit = engine.Spatial.CastRay(new(country.CollisionSession, eye, dir, 80,
+            new(uint.MaxValue, uint.MaxValue), default, default, default));
+        ChaosBlastResult result;
+        if (cannonHit.Present && world.Cannons.Owns(cannonHit))
+        {
+            int cannonRemoved = world.Cannons.Blast(cannonHit.Point, radiusMetres, power: 4.6f, impulse: 32f);
+            ChaosBlastResult terrain = country.BlastAt(cannonHit.Point, radiusMetres, power: 3.2f, out _);
+            result = terrain with { Hit = true, RemovedVoxels = terrain.RemovedVoxels + cannonRemoved };
+        }
+        else
+        {
+            result = country.BlastCrater(eye, player.Forward, radiusMetres);
+            if (result.Hit)
+            {
+                Vector3 localHit = country.LocalFromWorld(result.GlobalHitPoint.X, result.GlobalHitPoint.Y, result.GlobalHitPoint.Z);
+                int cannonRemoved = world.Cannons.Blast(localHit, radiusMetres, power: 4.6f, impulse: 32f);
+                if (cannonRemoved > 0) result = result with { RemovedVoxels = result.RemovedVoxels + cannonRemoved };
+            }
+        }
         if (result.RemovedVoxels > 0)
         {
             party?.Place();
@@ -811,6 +830,17 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             PublishUi();
             return Inspect();
         }
+        if (siteName.Equals("cannon", StringComparison.OrdinalIgnoreCase)
+            || siteName.Equals("cannons", StringComparison.OrdinalIgnoreCase)
+            || siteName.Equals("battery", StringComparison.OrdinalIgnoreCase))
+        {
+            Vector3 bat = world!.Cannons.RangeBatteryWorld;
+            ChaosSite spot = world.Range.FiringPoint with { Id = "cannon", Name = "Range Artillery Battery", X = bat.X - 3.2, Z = bat.Z, Elevation = bat.Y };
+            JumpToSite(spot, yawDegrees: 90f);
+            world.Cannons.Step(0f, player.Feet, country!.OriginX, country.OriginZ, country);
+            PublishUi();
+            return Inspect();
+        }
         FieldStudy? study = siteName.ToLowerInvariant() switch
         {
             "reload" => FieldStudy.Reload,
@@ -1205,6 +1235,70 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return FormattableString.Invariant($"hit={result.Hit} removed={result.RemovedVoxels} exposed={result.DeepestExposed}");
     }
 
+    [DebugCommand("chaos.cannon", Description = "Lists all live working voxel cannons and the range target parapet integrity.")]
+    public string InspectCannons()
+    {
+        if (world is null || country is null) return "World not loaded.";
+        world.Cannons.SyncDistrictBatteries(country);
+        return world.Cannons.DescribeAll();
+    }
+
+    [DebugCommand("chaos.cannon.fire", Description = "Lights the fuse on the manned or nearest live voxel cannon.")]
+    public string FireNearestCannon()
+    {
+        if (world is null || country is null) return "World not loaded.";
+        world.Cannons.SyncDistrictBatteries(country);
+        ChaosCannons.CannonUnit? c = world.Cannons.MannedCannon
+            ?? world.Cannons.NearestTo(flying ? flyEyes : player.Feet, country.OriginX, country.OriginZ);
+        if (c is null) return "No cannon found.";
+        bool lit = world.Cannons.LightFuse(c, world.Player);
+        hudDirty = true;
+        PublishUi();
+        return lit
+            ? $"Lit fuse on {c.Id} ({ChaosCannons.AmmoLabel(c.Ammo)})."
+            : $"Cannot fire {c.Id} (state={c.State}, dismounted={c.Dismounted}, destroyed={c.Destroyed}).";
+    }
+
+    [DebugCommand("chaos.cannon.ammo", Description = "Loads ammo (round, shell, or grape) on the manned or nearest live voxel cannon.")]
+    public string SetNearestCannonAmmo(string ammo)
+    {
+        if (world is null || country is null) return "World not loaded.";
+        if (!ChaosCannons.TryParseAmmo(ammo, out CannonAmmoKind parsed))
+            return "Specify ammo: round, shell, or grape.";
+        world.Cannons.SyncDistrictBatteries(country);
+        ChaosCannons.CannonUnit? c = world.Cannons.MannedCannon
+            ?? world.Cannons.NearestTo(flying ? flyEyes : player.Feet, country.OriginX, country.OriginZ);
+        if (c is null) return "No cannon found.";
+        world.Cannons.SetAmmo(c, parsed);
+        hudDirty = true;
+        PublishUi();
+        return $"{c.Id} ammo={parsed}";
+    }
+
+    [DebugCommand("chaos.cannon.aim", Description = "Aims the manned or nearest live voxel cannon (yawOffsetDeg, pitchDeg).")]
+    public string AimNearestCannon(float yawOffsetDeg, float pitchDeg)
+    {
+        if (world is null || country is null) return "World not loaded.";
+        world.Cannons.SyncDistrictBatteries(country);
+        ChaosCannons.CannonUnit? c = world.Cannons.MannedCannon
+            ?? world.Cannons.NearestTo(flying ? flyEyes : player.Feet, country.OriginX, country.OriginZ);
+        if (c is null) return "No cannon found.";
+        world.Cannons.SetAimDegrees(c, yawOffsetDeg, pitchDeg);
+        hudDirty = true;
+        PublishUi();
+        return FormattableString.Invariant($"{c.Id} yaw={c.YawOffsetDegrees:0.0} pitch={c.PitchDegrees:0.0}");
+    }
+
+    [DebugCommand("chaos.cannon.repair", Description = "Repairs all voxel cannons (carriages and barrels) and the Firing Range test parapet.")]
+    public string RepairCannons()
+    {
+        if (world is null || country is null) return "World not loaded.";
+        world.Cannons.RepairAll();
+        hudDirty = true;
+        PublishUi();
+        return world.Cannons.DescribeAll();
+    }
+
     [DebugCommand("chaos.save", Description = "Saves the game by hand to slot 'mine' (never overwritten by autosaves).")]
     public string SaveByHand()
     {
@@ -1555,6 +1649,18 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             hudDirty = true;
         };
         world.Bombs.OnFuseSpark = (at, dir) => countryArms?.FuseSpark(at, dir);
+        world.Cannons.OnFuseSpark = (at, dir) => countryArms?.FuseSpark(at, dir);
+        world.Cannons.OnVentFlash = vent => countryArms?.CannonVent(vent);
+        world.Cannons.OnCannonFired = fire =>
+        {
+            countryArms?.CannonFire(fire);
+            hudDirty = true;
+        };
+        world.Cannons.OnProjectileTrail = (at, backDir, isShell) => countryArms?.CannonTrail(at, backDir, isShell);
+        world.Cannons.OnProjectileImpact = impact => countryArms?.CannonImpact(impact);
+        world.Cannons.OnDeckThump = (at, scale) => countryArms?.CannonDeckThump(at, scale);
+        world.Cannons.OnGrapeHit = hit => countryArms?.Ball?.Impact(hit);
+        world.Cannons.OnGrapeStreak = (from, to) => countryArms?.Ball?.PelletStreak(from, to);
         world.SetOriginMovedListener(null);
         world.SetBridgeCubeListeners(null, null);
         world.SetWheelTrackListener(null);
@@ -1708,7 +1814,18 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         bool packOpen = party is null && world.IsPackOrHotbarOpen;
         if (!held && !flying && !packOpen)
         {
-            if (frame.JumpPressed) player.Jump();
+            if (frame.JumpPressed)
+            {
+                if (world.Cannons.MannedCannon is not null)
+                {
+                    world.Cannons.LeaveManned();
+                    hudDirty = true;
+                }
+                else
+                {
+                    player.Jump();
+                }
+            }
             player.Crouch(frame.CrouchHeld);
             if (frame.UsePressed && party is null && BlockWalk == null)
             {
@@ -1719,8 +1836,16 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                     packWasOpen = true;
                     hudDirty = true;
                 }
+                else
+                {
+                    hudDirty = true;
+                }
             }
-            if (party is null && BlockWalk == null && !world.IsPackOrHotbarOpen) HandleCountryWeaponInput(keys);
+            if (party is null && BlockWalk == null && !world.IsPackOrHotbarOpen)
+            {
+                if (world.Cannons.MannedCannon is { } manned) HandleMannedCannonInput(keys, manned);
+                else HandleCountryWeaponInput(keys);
+            }
         }
 
         using (TimedSteps.Time())
@@ -1749,11 +1874,16 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             else
             {
                 world.Look(player.Gaze);
+                bool hideArms = hideViewmodel || world.Cannons.MannedCannon is not null;
                 ReadOnlySpan<AppearanceFact> armFacts = countryArms is not null
-                    ? countryArms.BuildFacts(world.Armory, keys, player, flying ? flyEyes : player.Eyes, sampleTime, (float)facts.HostElapsedSeconds, flying, world.PlayerGuardHeight, hideViewmodel, world.Bombs)
+                    ? countryArms.BuildFacts(world.Armory, keys, player, flying ? flyEyes : player.Eyes, sampleTime, (float)facts.HostElapsedSeconds, flying, world.PlayerGuardHeight, hideArms, world.Bombs)
                     : [];
                 countryArms?.Ball?.Present();
-                if (world.IsOnValley) armFacts = country!.WithScenery(armFacts, sampleTime);
+                if (world.IsOnValley)
+                {
+                    armFacts = country!.WithScenery(armFacts, sampleTime);
+                    armFacts = world.Cannons.WithFacts(armFacts, flying ? flyEyes : player.Feet, country.OriginX, country.OriginZ);
+                }
                 world.Publish(world.IsOnValley ? country!.Cottage.ClosedDoorFact(country.OriginX, country.OriginZ) : null, armFacts, flying ? flyEyes : player.Eyes);
             }
             if (flying)
@@ -1847,6 +1977,17 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                     townObstacles.CopyTo(combinedObstacles.AsSpan(worldCount));
                     activeObstacles = combinedObstacles.AsMemory(0, total);
                 }
+            }
+            if (world.Cannons.MannedCannon is { } manned)
+            {
+                if (frame.Movement.LengthSquared() > 1e-4f)
+                {
+                    world.Cannons.AimBy(manned,
+                        -frame.Movement.X * ChaosCannons.TraverseSpeedRad * seconds,
+                        frame.Movement.Y * ChaosCannons.ElevateSpeedRad * seconds);
+                    hudDirty = true;
+                }
+                frame = frame with { Movement = Vector2.Zero };
             }
             player.Step(frame, seconds, activeObstacles);
             if (player.Grounded && !player.Swims) landing = fall;
@@ -1942,6 +2083,20 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (keys.Pressed(KeyboardControl.KeyE)) { world.LastPackRefusal = search.Do(); world.SyncArmoryWithPack(); return true; }
         if (keys.Pressed(KeyboardControl.KeyB)) { world.LastPackRefusal = world.Arranging.Take(); return true; }
         return false;
+    }
+
+    private void HandleMannedCannonInput(PhysicalInputState keys, ChaosCannons.CannonUnit manned)
+    {
+        if (keys.Pressed(PointerButton.Primary) || keys.Pressed(KeyboardControl.KeyU))
+        {
+            world!.Cannons.LightFuse(manned, world.Player);
+            hudDirty = true;
+        }
+        if (keys.Pressed(KeyboardControl.KeyR) || keys.Pressed(KeyboardControl.KeyX) || keys.Pressed(KeyboardControl.KeyZ) || keys.Pressed(PointerButton.Secondary))
+        {
+            world!.Cannons.CycleAmmo(manned);
+            hudDirty = true;
+        }
     }
 
     private void HandleCountryWeaponInput(PhysicalInputState keys)

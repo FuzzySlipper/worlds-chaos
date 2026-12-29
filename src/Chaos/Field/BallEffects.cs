@@ -70,6 +70,39 @@ internal sealed class BallEffects(IEngineContext engine)
         last = head;
     }
 
+    /// <summary>Draws one independent streaking shot glint for a multi-pellet grapeshot burst without sharing <see cref="last"/>.</summary>
+    internal void PelletStreak(Vector3 start, Vector3 end)
+    {
+        Vector3 segment = end - start;
+        float distance = segment.Length();
+        if (distance < 0.15f) return;
+        float length = MathF.Min(distance, 7.5f);
+        Vector3 direction = segment / distance;
+        const float life = 0.048f;
+        float speed = length / life;
+        var spark = ParticleEffects.MuzzleSparks(start, direction, ++seed, 0.12f, 1);
+        engine.Presentation.EmitParticles(spark with
+        {
+            SignalId = "cannon.grape-glint",
+            LifetimeMinSeconds = life,
+            LifetimeMaxSeconds = life,
+            Acceleration = default,
+            HasCollision = false,
+            MeetsWorld = false,
+            Collision = default,
+            ColorCurve = Glint,
+            SizeCurve = new PresentationParticleScalarKey[] { new(0, 0.022f), new(.55f, 0.016f), new(1, 0) },
+            Motion = new()
+            {
+                ConeDirection = direction,
+                ConeSpeedMin = speed,
+                ConeSpeedMax = speed,
+                Facing = PresentationParticleFacing.Velocity,
+                StretchSeconds = 0.009f,
+            },
+        });
+    }
+
     internal void Impact(in BallHit hit)
     {
         Impacts++;

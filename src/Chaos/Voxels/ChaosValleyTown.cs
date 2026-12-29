@@ -160,6 +160,9 @@ internal sealed partial class ChaosValleyTown : IDisposable
         }
     }
 
+    /// <summary>When true, omits static scenic <c>heights/gun</c> instances so live working cannons own those mounts.</summary>
+    internal bool SuppressStaticGunMeshes { get; set; }
+
     internal double DistanceToTown(double worldX, double worldZ) => DistanceTo(Site, worldX, worldZ);
 
     internal static double DistanceTo(ChaosTownSite site, double worldX, double worldZ)
@@ -337,6 +340,7 @@ internal sealed partial class ChaosValleyTown : IDisposable
         for (int i = 0; i < bp.Instances.Count; i++)
         {
             PorteInstance inst = bp.Instances[i];
+            if (SuppressStaticGunMeshes && inst.MeshKey == "heights/gun") continue;
             if (parts.TryGetValue(inst.MeshKey, out var part))
             {
                 if (part.Gone) continue;

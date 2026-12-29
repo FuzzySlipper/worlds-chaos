@@ -143,6 +143,11 @@ internal sealed class ChaosCountryArms : IDisposable
 
     internal void FuseSpark(Vector3 at, Vector3 dir) => effects?.FuseSpark(at, dir);
     internal void Detonate(BombDetonation blast) => effects?.Detonate(blast);
+    internal void CannonVent(CannonVentEvent vent) => effects?.CannonVent(vent);
+    internal void CannonFire(CannonFireEvent fire) => effects?.CannonFire(fire);
+    internal void CannonTrail(Vector3 at, Vector3 backDir, bool isShell) => effects?.CannonTrail(at, backDir, isShell);
+    internal void CannonImpact(CannonProjectileImpact impact) => effects?.CannonImpact(impact);
+    internal void CannonDeckThump(Vector3 at, float scale) => effects?.CannonDeckThump(at, scale);
 
     private FlintlockShot? ActiveFlint => kit.Showing switch
     {

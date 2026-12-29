@@ -121,6 +121,10 @@ internal sealed class MeleeContacts(ChaosWorld world)
                 if (removed > 0)
                     world.Cargo.Scatter(wall.Point, wall.Normal, impulse, ChaosVoxelPalette.ChipColor(slot), removed);
             }
+            else if (world.Cannons.Owns(wall))
+            {
+                removed = world.Cannons.Strike(wall, aim, stroke.Power, stroke.SmashRadius, impulse, out _);
+            }
             else if (world.LoadedGround.Country?.OwnsTown(wall) is { } town)
             {
                 removed = town.Strike(wall, stroke.Power, stroke.SmashRadius, out uint slot);

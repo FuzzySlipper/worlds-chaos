@@ -200,6 +200,9 @@ internal sealed class ThrownBombs(ChaosWorld world) : IBlastRules
             }
         }
 
+        int cannonCubes = world.Cannons.Blast(localPos, blastRadius, blastPower, impulse);
+        removed += cannonCubes;
+
         int cratesBroken = world.Cargo.Blast(localPos, blastRadius * 1.9f, impulse, maxDamage);
 
         int actorsHit = 0;
@@ -209,7 +212,8 @@ internal sealed class ThrownBombs(ChaosWorld world) : IBlastRules
         BombDetonation result = new(localPos, blastRadius, removed, dominantSlot, actorsHit, cratesBroken);
         LastDetonation = result;
         world.Blows.RecordBlast(world.Clock.Now, result);
-        world.SetNotice($"Iron bomb detonated — blasted {removed} cubes"
+        string ordnanceName = blast.Of.Name == WeaponIds.CannonShell ? "Explosive shell" : "Iron bomb";
+        world.SetNotice($"{ordnanceName} detonated — blasted {removed} cubes"
             + (actorsHit > 0 ? $", {actorsHit} hit" : "")
             + (cratesBroken > 0 ? $", {cratesBroken} crates shattered" : "") + ".");
         OnDetonated?.Invoke(result);

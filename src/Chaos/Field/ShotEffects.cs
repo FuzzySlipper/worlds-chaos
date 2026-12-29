@@ -20,7 +20,8 @@ internal sealed class ShotEffects : IDisposable
     private FieldItem weapon;
     private bool panLight;
     private bool blastLight;
-    private float FlashSeconds => blastLight ? .34f : panLight ? .107f : weapon == FieldItem.Pistol ? .073f : .105f;
+    private bool cannonLight;
+    private float FlashSeconds => cannonLight ? .38f : blastLight ? .34f : panLight ? .107f : weapon == FieldItem.Pistol ? .073f : .105f;
 
     internal ShotEffects(IEngineContext engine)
     {
@@ -178,20 +179,210 @@ internal sealed class ShotEffects : IDisposable
             engine.PowderSmoke.Fire(at, Vector3.UnitY, 18f * scale * SmokeScale, 0.3f);
 
         blastLight = true;
+        cannonLight = false;
         panLight = false;
         lamp = at + Vector3.UnitY * 0.45f;
         litUntil = double.NaN;
         engine.Graphics.UpdateLight(new(light, Flash(1)));
     }
 
+    internal void CannonVent(Chaos.World.CannonVentEvent vent)
+    {
+        var jet = ParticleEffects.MuzzleFlash(vent.VentLocal, vent.VentUp, ++seed, 0.24f);
+        engine.Presentation.EmitParticles(jet with
+        {
+            SignalId = "cannon.vent-flash",
+            BurstCount = 10,
+            MaxParticles = 10,
+            LifetimeMinSeconds = 0.05f,
+            LifetimeMaxSeconds = 0.13f,
+            ColorCurve = new PresentationParticleColorKey[]
+            {
+                new(0, new(20, 9, 1.4f, 1)), new(.5f, new(10, 2.2f, .25f, .85f)), new(1, new(2.5f, .25f, .02f, 0))
+            },
+            Motion = jet.Motion with { ConeDegrees = 24, ConeSpeedMin = 1.6f, ConeSpeedMax = 5.4f },
+        });
+        var sparks = ParticleEffects.MuzzleSparks(vent.VentLocal, vent.VentUp, ++seed, 0.34f, 18);
+        engine.Presentation.EmitParticles(sparks with
+        {
+            SignalId = "cannon.vent-sparks",
+            LifetimeMinSeconds = 0.12f,
+            LifetimeMaxSeconds = 0.38f,
+            Motion = sparks.Motion with { ConeDegrees = 34, ConeSpeedMin = 2.0f, ConeSpeedMax = 7.2f, StretchSeconds = 0.015f },
+        });
+        var wisp = ParticleEffects.Impact(vent.VentLocal, vent.VentUp, ++seed, 0.18f, new(.76f, .78f, .82f, .44f));
+        engine.Presentation.EmitParticles(wisp with
+        {
+            SignalId = "cannon.vent-smoke",
+            BurstCount = 8,
+            MaxParticles = 8,
+            LifetimeMinSeconds = 0.55f,
+            LifetimeMaxSeconds = 1.35f,
+            Acceleration = new(0, 1.4f, 0),
+            Motion = wisp.Motion with { ConeDegrees = 26, ConeSpeedMin = 0.8f, ConeSpeedMax = 2.6f, Drag = 2.4f, Wind = 0.3f },
+        });
+    }
+
+    internal void CannonFire(Chaos.World.CannonFireEvent fire)
+    {
+        bool grape = fire.Ammo == Chaos.World.CannonAmmoKind.Grapeshot;
+        float size = grape ? 1.15f : 1.45f;
+
+        // Dense billowing volumetric black-powder cloud from the bore + rising jet from the breech vent.
+        if (SmokeScale > 0)
+        {
+            float muzzleHeight = MathF.Max(0.2f, fire.MuzzleLocal.Y - fire.CarriageFloorLocal.Y);
+            engine.PowderSmoke.Fire(fire.MuzzleLocal, fire.MuzzleDir, (grape ? 24f : 32f) * SmokeScale, muzzleHeight);
+            engine.PowderSmoke.Fire(fire.VentLocal, fire.VentUp, 5.5f * SmokeScale, muzzleHeight + 0.35f);
+        }
+
+        // Fierce orange-white cannon fireball shooting forward out of the muzzle.
+        var flash = ParticleEffects.MuzzleFlash(fire.MuzzleLocal + fire.MuzzleDir * 0.14f, fire.MuzzleDir, ++seed, size * 1.2f);
+        engine.Presentation.EmitParticles(flash with
+        {
+            SignalId = "cannon.muzzle-fire",
+            BurstCount = 28,
+            MaxParticles = 28,
+            LifetimeMinSeconds = 0.14f,
+            LifetimeMaxSeconds = 0.36f,
+            ColorCurve = new PresentationParticleColorKey[]
+            {
+                new(0, new(30, 14, 3.2f, 1)), new(.45f, new(16, 4.2f, .5f, .94f)), new(1, new(3.2f, .38f, .05f, 0))
+            },
+            Motion = flash.Motion with
+            {
+                ConeDegrees = grape ? 32f : 22f,
+                ConeSpeedMin = 5.5f,
+                ConeSpeedMax = 20f,
+                Drag = 3.0f,
+                SizeSpread = 0.72f,
+            },
+        });
+
+        // Hot burning black-powder grains & fiery embers showering forward.
+        var embers = ParticleEffects.MuzzleSparks(fire.MuzzleLocal, fire.MuzzleDir, ++seed, 1.05f * size, grape ? 72u : 56u);
+        engine.Presentation.EmitParticles(embers with
+        {
+            SignalId = "cannon.muzzle-sparks",
+            LifetimeMinSeconds = 0.22f,
+            LifetimeMaxSeconds = 0.82f,
+            Motion = embers.Motion with
+            {
+                ConeDegrees = grape ? 34f : 24f,
+                ConeSpeedMin = 7.5f,
+                ConeSpeedMax = 24f,
+                StretchSeconds = 0.024f,
+            },
+        });
+
+        // Heavy rolling muzzle smoke collar & deck concussion dust under the barrel mouth.
+        var collar = ParticleEffects.Impact(fire.MuzzleLocal, fire.MuzzleDir, ++seed, 0.72f, new(.74f, .76f, .80f, .52f));
+        engine.Presentation.EmitParticles(collar with
+        {
+            SignalId = "cannon.muzzle-smoke",
+            BurstCount = 26,
+            MaxParticles = 26,
+            LifetimeMinSeconds = 0.9f,
+            LifetimeMaxSeconds = 2.6f,
+            Acceleration = new(0, 0.95f, 0),
+            Motion = collar.Motion with { ConeDegrees = 48, ConeSpeedMin = 2.4f, ConeSpeedMax = 10.5f, Drag = 2.1f, Wind = 0.35f, Turbulence = 0.9f },
+        });
+        Vector3 underMuzzle = new(fire.MuzzleLocal.X, fire.CarriageFloorLocal.Y + 0.08f, fire.MuzzleLocal.Z);
+        var dust = ParticleEffects.Impact(underMuzzle, Vector3.UnitY, ++seed, 0.55f, new(.62f, .57f, .48f, .44f));
+        engine.Presentation.EmitParticles(dust with
+        {
+            SignalId = "cannon.concussion",
+            BurstCount = 16,
+            MaxParticles = 16,
+            LifetimeMinSeconds = 0.45f,
+            LifetimeMaxSeconds = 1.25f,
+            Motion = dust.Motion with { ConeDegrees = 82, ConeSpeedMin = 2.0f, ConeSpeedMax = 6.5f, Drag = 2.8f },
+        });
+
+        cannonLight = true;
+        blastLight = false;
+        panLight = false;
+        lamp = fire.MuzzleLocal + fire.MuzzleDir * 0.45f;
+        litUntil = double.NaN;
+        engine.Graphics.UpdateLight(new(light, Flash(1)));
+    }
+
+    internal void CannonTrail(Vector3 at, Vector3 backDir, bool isShell)
+    {
+        var puff = ParticleEffects.Impact(at, backDir, ++seed, isShell ? 0.16f : 0.13f,
+            isShell ? new(.68f, .64f, .58f, .42f) : new(.76f, .79f, .83f, .34f));
+        engine.Presentation.EmitParticles(puff with
+        {
+            SignalId = isShell ? "cannon.shell-trail" : "cannon.round-trail",
+            BurstCount = 2,
+            MaxParticles = 120,
+            LifetimeMinSeconds = 0.35f,
+            LifetimeMaxSeconds = 0.95f,
+            Acceleration = new(0, 0.55f, 0),
+            Motion = puff.Motion with { ConeDegrees = 28, ConeSpeedMin = 0.25f, ConeSpeedMax = 1.1f, Drag = 2.6f, Wind = 0.22f },
+        });
+    }
+
+    internal void CannonImpact(Chaos.World.CannonProjectileImpact impact)
+    {
+        Vector3 front = impact.LocalPos + impact.Normal * 0.08f;
+        float scale = impact.Bounced ? 1.05f : 1.35f;
+        bool hard = impact.Material is Chaos.Voxels.ShotMaterial.Masonry or Chaos.Voxels.ShotMaterial.Iron;
+        if (hard || impact.Bounced)
+        {
+            Vector3 bounceDir = Vector3.Normalize(Vector3.Reflect(impact.Velocity, impact.Normal));
+            engine.Presentation.EmitParticles(ParticleEffects.Sparks(front, bounceDir, ++seed,
+                impact.Material == Chaos.Voxels.ShotMaterial.Iron ? 34u : 18u, 11f * scale));
+        }
+
+        var cloud = ParticleEffects.Impact(front, impact.Normal, ++seed, 0.62f * scale, impact.Color);
+        engine.Presentation.EmitParticles(cloud with
+        {
+            SignalId = "cannon.impact-dust",
+            BurstCount = 26,
+            MaxParticles = 26,
+            LifetimeMinSeconds = 0.48f,
+            LifetimeMaxSeconds = 1.65f,
+            Acceleration = new(0, 0.85f, 0),
+            Motion = cloud.Motion with { ConeDegrees = 72, ConeSpeedMin = 2.2f * scale, ConeSpeedMax = 8.5f * scale, Drag = 2.2f, Wind = 0.28f },
+        });
+
+        var chips = ParticleEffects.Chips(front, impact.Normal, ++seed, 0.052f * scale, 34, impact.Color);
+        engine.Presentation.EmitParticles(chips with
+        {
+            SignalId = "cannon.impact-chips",
+            LifetimeMinSeconds = 0.45f,
+            LifetimeMaxSeconds = 1.55f,
+            Motion = chips.Motion with { ConeDegrees = 78, ConeSpeedMin = 3.5f * scale, ConeSpeedMax = 12.5f * scale },
+        });
+    }
+
+    internal void CannonDeckThump(Vector3 at, float scale)
+    {
+        var puff = ParticleEffects.Impact(at + Vector3.UnitY * 0.06f, Vector3.UnitY, ++seed, 0.28f * scale, new(.58f, .54f, .46f, .35f));
+        engine.Presentation.EmitParticles(puff with
+        {
+            SignalId = "cannon.deck-thump",
+            BurstCount = 10,
+            MaxParticles = 10,
+            LifetimeMinSeconds = 0.30f,
+            LifetimeMaxSeconds = 0.78f,
+            Motion = puff.Motion with { ConeDegrees = 85, ConeSpeedMin = 0.8f, ConeSpeedMax = 2.8f, Drag = 3.2f },
+        });
+    }
+
     internal void Present(Transform hold, double seconds)
     {
-        if (blastLight)
+        if (blastLight || cannonLight)
         {
             if (double.IsNaN(litUntil)) litUntil = seconds + FlashSeconds;
             float blastFade = Math.Clamp((float)(litUntil - seconds) / FlashSeconds, 0, 1);
             engine.Graphics.UpdateLight(new(light, Flash(blastFade * blastFade)));
-            if (blastFade == 0) blastLight = false;
+            if (blastFade == 0)
+            {
+                blastLight = false;
+                cannonLight = false;
+            }
             return;
         }
         if (litGun is null) return;
@@ -286,8 +477,8 @@ internal sealed class ShotEffects : IDisposable
 
     private LightRequest Flash(float brightness)
     {
-        float power = blastLight ? 65f : panLight ? 2.5f : weapon switch { FieldItem.Pistol => .75f, FieldItem.FlintPistol => 3f, _ => 17 };
-        float range = blastLight ? 24f : 8f;
+        float power = cannonLight ? 115f : blastLight ? 65f : panLight ? 2.5f : weapon switch { FieldItem.Pistol => .75f, FieldItem.FlintPistol => 3f, _ => 17 };
+        float range = cannonLight ? 36f : blastLight ? 24f : 8f;
         return new(5003, false, 0, new LightDescriptor(LightKind.Point, new(1, .48f, .14f), power * brightness,
             brightness > 0, lamp, Vector3.UnitY, true, range, 2, 0, 0, LightShadowIntent.Disabled));
     }
