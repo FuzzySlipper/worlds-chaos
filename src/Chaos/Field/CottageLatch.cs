@@ -121,6 +121,13 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
         Time = retreat = 0;
     }
 
+    private static (int Reach, int Side) CaravanPorch(string? form) => form switch
+    {
+        "sailmill" or "wheelwright" => (-56, 55),
+        "council" => (-65, 39), "silkyard" => (-64, 57),
+        _ => (-54, 21)
+    };
+
     private static (int Reach, int Side) HeightsPorch(string? form) => form switch
     {
         "cacao" => (-61, 56), "raincourt" => (-56, 56), _ => (-54, 21)
@@ -169,7 +176,13 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
         }
         if (plan.RoomLayout != null)
         {
-            if (plan.Celestial)
+            if (plan.Caravan)
+            {
+                var (reach, side) = CaravanPorch(plan.Form.Urban);
+                boxes[10] = Furniture(27, new(-side, -30, reach), new(-18, 38, -42));
+                boxes[11] = Furniture(28, new(15, -30, reach), new(side + plan.East, 38, -42));
+            }
+            else if (plan.Celestial)
             {
                 bool gallery = plan.Form.Urban == "lodge";
                 boxes[10] = Furniture(27, new(gallery ? -59 : -30,-28,-61), new(-18,42,-42));
@@ -246,12 +259,7 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
         {
             if (plan.Heights || plan.Caravan)
             {
-                (int reach, int side) = plan.Heights ? HeightsPorch(plan.Form.Urban) : plan.Form.Urban switch
-                {
-                    "sailmill" or "wheelwright" => (-56, 55),
-                    "council" => (-65, 39), "silkyard" => (-64, 57),
-                    _ => (-54, 21)
-                };
+                var (reach, side) = plan.Heights ? HeightsPorch(plan.Form.Urban) : CaravanPorch(plan.Form.Urban);
                 int cut = plan.Caravan ? 18 : 13;
                 boxes[17] = Furniture(27, new(-side, -30, reach), new(-cut, 38, -42));
                 boxes[18] = Furniture(28, new(cut - 3, -30, reach), new(side + plan.East, 38, -42));

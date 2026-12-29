@@ -103,6 +103,14 @@ internal sealed partial class ShiftMotion
         parts.Add(new(mesh, corner, turn, scale));
     }
 
+    // Link a moving fitting to its own architectural cell. All its pieces
+    // disappear together when the support is broken.
+    private void SupportedFrom(int first, Vector3 support)
+    {
+        for (int i = first; i < parts.Count; i++)
+            parts[i] = parts[i] with { Support = support + shift };
+    }
+
     private void Place(ShiftMesh mesh, Vector3 at) => Place(mesh, at, Quaternion.Identity, Vector3.One);
 
     private ShiftMesh BlockMesh(uint slot)

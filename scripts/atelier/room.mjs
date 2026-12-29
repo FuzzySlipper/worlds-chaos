@@ -1,9 +1,10 @@
 // Original indexed studies for the cottage. Regenerate with node scripts/atelier/room.mjs.
 // Rectangles are in atlas pixels. Their matching placements are in ChaosCottageDetails.cs.
 import sharp from 'sharp';
+import { weave } from './caravan-loom.mjs';
 import { fileURLToPath } from 'node:url';
 
-const pixels = Buffer.alloc(512 * 512 * 4);
+const pixels = Buffer.alloc(1024 * 512 * 4);
 let seed = 1237;
 const roll = () => ((seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296);
 const tau = Math.PI * 2;
@@ -17,7 +18,7 @@ function tile(x0, y0, width, height, paint) {
   function dot(x, y, c) {
     x = Math.round(x); y = Math.round(y);
     if (x < 0 || y < 0 || x >= width || y >= height) return;
-    const i = (x + x0 + (y + y0) * 512) * 4;
+    const i = (x + x0 + (y + y0) * 1024) * 4;
     pixels[i] = c >> 16; pixels[i+1] = c >> 8; pixels[i+2] = c; pixels[i+3] = 255;
   }
   function rect(x, y, w, h, c) {
@@ -513,6 +514,24 @@ tile(236,394,68,34,({dot})=>{
   }
 });
 
+// Keep the original 512-square palette independent of the dyers' swatches.
+// Narrow changes in tone across a warp and between rows of weft.
+weave(tile,roll);
+for(let y=0;y<512;y++) {
+  const row = roll();
+  for(let x=512;x<1024;x++){
+    const i=(x+y*1024)*4;
+    if(!pixels[i+3])continue;
+    const thread = .92 + .055*(x%2) + .07*row + .10*(roll()-.5);
+    for(let j=0;j<3;j++)pixels[i+j]=Math.min(255,Math.round(thread*pixels[i+j]));
+  }
+}
+const raw={width:1024,height:512,channels:4};
+async function swatches(left){
+  return sharp(pixels,{raw}).extract({left,top:0,width:512,height:512})
+    .png({palette:true,dither:0,colours:256}).toBuffer();
+}
 const path = new URL('../../content/textures/cottage-room.png', import.meta.url);
-await sharp(pixels,{raw:{width:512,height:512,channels:4}})
-  .png({palette:true,dither:0,colours:256}).toFile(fileURLToPath(path));
+await sharp(await swatches(0)).ensureAlpha().extend({right:512,background:'#00000000'})
+  .composite([{input:await swatches(512),left:512,top:0}])
+  .png().toFile(fileURLToPath(path));

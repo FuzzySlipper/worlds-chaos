@@ -118,7 +118,7 @@ internal sealed partial class ChaosCottage
         List<Vector3> positions = [], normals = [];
         List<Vector2> uv = [];
         List<uint> indices = [];
-        if (plan.RoomLayout != null)
+        if (plan.RoomLayout != null && !plan.Caravan)
         {
             int rear = plan.Rear;
             int east = plan.East;
@@ -303,6 +303,21 @@ internal sealed partial class ChaosCottage
             Print((464, 160, 40, 80), stick + new Vector3(.54f, 8.1f, 0), new(-1.08f, 0, 0), new(0, -1.8f, 0));
             Print((464, 160, 40, 80), stick + new Vector3(0, 8.1f, .48f), new(0, 0, -.96f), new(0, -1.8f, 0));
             return new(pieces, [.. positions], [.. normals], [.. uv], [.. indices], painted);
+        }
+        if (plan.Caravan && plan.RoomLayout != null)
+        {
+            WindRoadCloth(plan, Print);
+            Turn(new(-38, 14, -9), Glaze, [6, 8, 9, 10, 10, 9, 8, 7, 6, 5, 5, 6], Indigo);
+            Turn(new(-39, 14, -14), Ochre, [4, 6, 6, 6, 6, 5, 4, 4, 5], Linen);
+            if (plan.RoomLayout == "council")
+            {
+                Turn(new(-6, 11, 20), Brass, [4, 6, 7, 8, 7, 5, 5, 6], Walnut);
+                Turn(new(10, 11, 8), Bottle, [3, 4, 5, 5, 4, 3, 4], Brass);
+                Print((408, 160, 48, 80), new(10, 19, 8), new(4, 0, -.35f), new(0, -6.4f, .18f));
+            }
+            uint clothEnd = (uint)indices.Count;
+            Print((0, 432, 64, 80), new(-36.9f, 17, 14), new(0, 0, -11), new(0, -9, 0));
+            return new(pieces, [.. positions], [.. normals], [.. uv], [.. indices], clothEnd);
         }
         if (plan.Caravan)
         {
@@ -496,8 +511,8 @@ internal sealed partial class ChaosCottage
             positions.AddRange([corner * VoxelSize, (corner + down) * VoxelSize,
                 (corner + down + right) * VoxelSize, (corner + right) * VoxelSize]);
             normals.AddRange([n, n, n, n]);
-            float x = (tile.X + .5f) / 512, y = (tile.Y + .5f) / 512;
-            float u = (tile.X + tile.W - .5f) / 512, v = (tile.Y + tile.H - .5f) / 512;
+            float x = (tile.X + .5f) / 1024, y = (tile.Y + .5f) / 512;
+            float u = (tile.X + tile.W - .5f) / 1024, v = (tile.Y + tile.H - .5f) / 512;
             uv.AddRange([new(x, y), new(x, v), new(u, v), new(u, y)]);
             indices.AddRange([start, start+1, start+2, start, start+2, start+3]);
         }

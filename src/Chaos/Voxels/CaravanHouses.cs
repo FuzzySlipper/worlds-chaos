@@ -86,6 +86,12 @@ internal sealed partial class ChaosCottage
 
     private static void FeltWall(CubeCanvas c, int rx, int rz, int eave, uint wall, uint belt, int footing = -35)
     {
+        uint lining = c.Plan.RoomLayout switch
+        {
+            "silkyard" => ChaosRoomSlot.Inset, "sailmill" => ChaosRoomSlot.Walnut,
+            "wheelwright" => ChaosRoomSlot.Slate,
+            _ => wall == Mulberry ? Mulberry : FeltShade
+        };
         for (int z = -rz; z <= rz; z++)
             for (int x = -rx; x <= rx; x++)
             {
@@ -115,7 +121,7 @@ internal sealed partial class ChaosCottage
                 {
                     // A light felt lining above the kick rail keeps the
                     // lattice legible without showing the outside straps.
-                    if (distance < 4.15f) c.Box(x, 9, z, x + 1, eave, z + 1, wall == Mulberry ? Mulberry : FeltShade);
+                    if (distance < 4.15f) c.Box(x, 9, z, x + 1, eave, z + 1, lining);
                     c.Box(x, 4, z, x + 1, 10, z + 1, Russet);
                     for (int h = 10; h < eave - 4; h++)
                         if ((t + h) % 13 < 2 || (t + 130 - h) % 13 < 2)

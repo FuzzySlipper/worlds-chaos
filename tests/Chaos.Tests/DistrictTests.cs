@@ -40,7 +40,7 @@ public sealed class DistrictTests
                 }
                 Assert.True(plan.Houses.Count >= 2);
                 if (id == "necromancers") Assert.Equal(4, plan.Houses.Count);
-                if (id is "still_current" or "heights") Assert.Equal(4, plan.Houses.Count);
+                if (id is "still_current" or "heights" or "long_caravan") Assert.Equal(4, plan.Houses.Count);
                 Assert.Equal(town.Site.Name, game.World.CurrentPlaceName);
                 Vector3 anchor = plan.Origin - new Vector3(country.OriginX, 0, country.OriginZ);
                 Assert.Equal(opened.Count, town.CaptureHouses().Length);

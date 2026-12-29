@@ -476,7 +476,20 @@ oddity at the door and inside. Two padded ledges share a bay, one almost
 at shoulder height, with a grip hanging beside it. Leave room for Patch
 to decide who would settle there. No species or body plan is fixed.
 
-| On Wind Road | Outside | Inside |
+**Let the weaver describe the trade.** Carry the modest bands of colour on
+the outside into whole fields of madder, deep blue, lake green and saffron
+inside. A hanging over a chest shows what the household carries, makes
+or needs on the next leg. Repeat one detail in the room itself. Compare
+the wheel on the stand with the twelve spokes in the wheelwright’s rug.
+
+[![Map of the road and the woven pass above it](art/wind-rooms/route.jpg)](wind-road-interiors.md)
+
+Keep one volume under the crown. Let the low seats, changes of floor
+covering and the fall of the cloth mark out different uses. Keep the
+lattice visible between hangings. See the [four current interiors](wind-road-interiors.md)
+and [their moving fittings](art/wind-rooms/road.mp4).
+
+| On Wind Road | Outside | First interior study |
 | --- | --- | --- |
 | Silk yard. Dip the ridge between two high poles. Hang woven lengths behind the counter in the shade. | [![An indigo tent and two striped stalls](art/caravan/silkyard.webp)](art/caravan/silkyard.webp) | [![A stack of silks under the sloped cover](art/caravan/silkyard-room.webp)](art/caravan/silkyard-room.webp) |
 | Hall of the Winds. Keep the red roof, lantern ring and long split streamer above the eaves of the rest of the camp. | [![Bowed ribs and a deep porch](art/caravan/council.webp)](art/caravan/council.webp) | [![The route keeper’s chart and a stove across the rug](art/caravan/council-room.webp)](art/caravan/council-room.webp) |

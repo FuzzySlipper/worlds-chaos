@@ -6,8 +6,8 @@ namespace Chaos.Voxels;
 
 internal sealed partial class ChaosCottage
 {
-    // Keep the latch, work and rest positions of the cottage study. The
-    // whole volume up to the roof wheel is one room, without a flat ceiling.
+    // Keep the entrance clear and the room open up to the roof wheel.
+    // The stove, crown posts and sleeping ledges travel with every trade.
     private static void CaravanRoom(CubeCanvas c)
     {
         var p = c.Plan;
@@ -56,6 +56,23 @@ internal sealed partial class ChaosCottage
         for (int x = -29; x <= -7; x += 22) rear.Box(x, 10, 31, x + 2, 38, 33, Room.Walnut);
         rear.Box(-31, 34, 29, -4, 36, 32, Room.Madder);
         rear.Box(-8, 28, 26, -7, 34, 27, Room.Brass);
+        // Dark portable stove and raised firebox. Its pipe turns inwards
+        // under the poles and joins a roof vent.
+        c.Box(-50, 2, -3, -37, 5, 20, Room.Slate);
+        c.Box(-49, 5, -1, -38, 23, 18, Stove);
+        c.Box(-39, 7, 2, -37, 17, 15, Room.Coal);
+        c.Box(-39, 7, 3, -37, 9, 14, Room.Ember);
+        c.Box(-49, 20, -2, -37, 23, 19, Room.Pewter);
+        c.Box(-47, 23, 4, -43, 38, 9, Stove);
+        Spar(c, new(-45, 38, 6), new(-32, 48, 6), 4, Stove);
+        int flue = 48;
+        while (flue < 90 && c.Get(-32, flue, 6) == 0) flue++;
+        c.Box(-34, 47, 4, -30, flue + 1, 9, Stove);
+        if (p.RoomLayout != null)
+        {
+            new WindRoadInterior(c, cloth).Furnish();
+            return;
+        }
         for (int s = -1; s <= 1; s += 2)
         {
             int x = 7 + p.DeskX + s * 9;
@@ -77,18 +94,6 @@ internal sealed partial class ChaosCottage
             foreach (int x in (int[])[-11 + p.DeskX, 15 + p.DeskX])
                 rear.Box(x - 1, 16, 32, x + 2, 37, 35, Room.Madder);
         }
-        // Dark portable stove and raised firebox. Its pipe turns inwards
-        // under the poles and joins a roof vent.
-        c.Box(-50, 2, -3, -37, 5, 20, Room.Slate);
-        c.Box(-49, 5, -1, -38, 23, 18, Stove);
-        c.Box(-39, 7, 2, -37, 17, 15, Room.Coal);
-        c.Box(-39, 7, 3, -37, 9, 14, Room.Ember);
-        c.Box(-49, 20, -2, -37, 23, 19, Room.Pewter);
-        c.Box(-47, 23, 4, -43, 38, 9, Stove);
-        Spar(c, new(-45, 38, 6), new(-32, 48, 6), 4, Stove);
-        int flue = 48;
-        while (flue < 90 && c.Get(-32, flue, 6) == 0) flue++;
-        c.Box(-34, 47, 4, -30, flue + 1, 9, Stove);
         // Painted work chests on the right, a low tea stand on the left.
         dresser.Box(40, 2, -5, 48, 13, 21, Room.Oak);
         dresser.Box(39, 3, -4, 40, 12, 20, cloth);

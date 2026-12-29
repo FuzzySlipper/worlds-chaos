@@ -470,6 +470,13 @@ chaos.gun true
 
 ## Visit the Long Caravan
 
+Use `chaos.goto long_caravan` to walk into all [four textile interiors](wind-road-interiors.md)
+in the valley. In Cottage rules match the four trades below to their
+exteriors. Each needs a rear bay. The silk yard and council need an
+east bay too, and the council needs a second rear bay. Smaller or mixed
+designs use the compact arrangement. **Rug** places the floor covering.
+**Curtains** extends the fringed border out to the sides.
+
 Run `chaos.camp` on valley seed 7. Walk forward with **W** between the
 house wagon and the cloth shelter, past the wind harp and up to the hall.
 Use `chaos.goto latch` to stand by the handle, press **E**, then walk in.
@@ -495,10 +502,10 @@ the frontage. The camp uses the four named house rules in its own layout.
 
 | Between cottage and gallery | Household | Width × depth × height in cells | Solid cells |
 | --- | --- | ---: | ---: |
-| [`chaos.row silkyard`](art/caravan/silkyard-mixed.webp) | Silk merchant | 135 × 130 × 118 | 242,885 |
-| [`chaos.row council`](art/caravan/council-mixed.webp) | Route keeper | 133 × 142 × 164 | 249,951 |
-| [`chaos.row wheelwright`](art/caravan/wheelwright-mixed.webp) | Wheelwright | 125 × 124 × 97 | 176,212 |
-| [`chaos.row sailmill`](art/caravan/sailmill-mixed.webp) | Miller | 125 × 124 × 156 | 234,908 |
+| [`chaos.row silkyard`](art/caravan/silkyard-mixed.webp) | Silk merchant | 135 × 130 × 118 | 234,042 |
+| [`chaos.row council`](art/caravan/council-mixed.webp) | Route keeper | 133 × 142 × 164 | 246,916 |
+| [`chaos.row wheelwright`](art/caravan/wheelwright-mixed.webp) | Wheelwright | 125 × 124 × 97 | 165,443 |
+| [`chaos.row sailmill`](art/caravan/sailmill-mixed.webp) | Miller | 125 × 124 × 156 | 230,632 |
 
 The structural figures cover the fixed, above-ground model. Edit the
 [cover and crown](../src/Chaos/Voxels/CaravanHouses.cs), [yards](../src/Chaos/Voxels/CaravanYards.cs)
@@ -506,7 +513,7 @@ and [interior](../src/Chaos/Voxels/CaravanRoom.cs) on the 6.25 cm grid.
 The [motion](../src/Chaos/Voxels/CaravanMotion.cs) uses an instanced
 half-cell sail, short linked sections of silk and separate pivots for
 the brass tubes and their clappers. The mill completes a turn in 18
-seconds. Studio shows the sails and silk at a fixed instant.
+seconds. Studio shows the sails, silk, tassels, wheel and millstone at a fixed instant.
 
 The first three views below show the camp, house wagon and mill. The
 last two are the entrance and the inside of the hall. Run `chaos.camp`

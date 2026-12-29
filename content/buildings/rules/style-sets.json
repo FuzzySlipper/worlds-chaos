@@ -2117,7 +2117,7 @@
         "turns": [0],
         "ground": [],
         "plots": [
-          {"name": "loom", "x": 7, "z": 6, "width": 10, "depth": 9, "facing": 2, "building": "home/silkyard"},
+          {"name": "loom", "x": 7, "z": 6, "width": 10, "depth": 9, "facing": 2, "enterable": true, "building": "home/silkyard"},
           {"name": "wind", "x": 18, "z": 21, "width": 10, "depth": 9, "facing": 0, "enterable": true, "building": "home/sailmill"}
         ],
         "props": [

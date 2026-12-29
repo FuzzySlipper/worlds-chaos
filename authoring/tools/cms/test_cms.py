@@ -172,7 +172,11 @@ class ChaosBuildingsApiTests(unittest.TestCase):
         mill = self.get_json(view + "home/sailmill")
         self.assertTrue(any(b.get("rotation") for b in mill["boxes"]))
         guide = self.get_json(view + "household/guide")
-        self.assertTrue(guide["fittings"]["uv"])
+        # The chart comes from the original half of the atlas and the
+        # wagon hanging from the weaver's half. Studio needs both.
+        across = guide["fittings"]["uv"][::2]
+        self.assertLess(min(across), 0.5)
+        self.assertGreater(max(across), 0.5)
         self.assertEqual(guide["widthMetres"], self.get_json(view + "home/council")["widthMetres"])
 
     def test_market_preview_obeys_the_draft_zones_and_leaves_gaps(self) -> None:

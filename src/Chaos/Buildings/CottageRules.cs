@@ -94,6 +94,14 @@ internal sealed record CottagePlan(string Id, CottageForm Form, CottageHousehold
                 "waterkeeper" when Rear >= 8 => "cistern",
                 _ => null
             };
+            if (Caravan && Rear >= 8) return (Form.Urban, Household.Trade) switch
+            {
+                ("council", "route keeper") when East >= 8 && Rear >= 16 => "council",
+                ("silkyard", "silk merchant") when East >= 8 => "silkyard",
+                ("wheelwright", "wheelwright") => "wheelwright",
+                ("sailmill", "miller") => "sailmill",
+                _ => null
+            };
             if (Celestial && Household.Mosaic) return (Form.Urban, Household.Trade) switch
             {
                 ("lodge", "binder") when East >= 24 && Rear >= 8 => "lodge",

@@ -72,7 +72,10 @@ public sealed class CottageRulesTests
             var room = ChaosCottage.LayOutRoom(plan);
             // Check that the table setting travels with the extra bays.
             // The round hall carries a glazed pot in place of the candle.
-            if (plan.Caravan)
+            if (plan.Caravan && plan.RoomLayout != null)
+                Assert.Contains(room.Pieces, p => p.Corner.Y == 14 && p.Cells.Contains(ChaosRoomSlot.Glaze)
+                    && p.Corner.X + p.Side / 8f == -38 && p.Corner.Z + p.Side / 8f == -9);
+            else if (plan.Caravan)
                 Assert.Contains(room.Pieces, p => p.Corner.Y == 14 && p.Cells.Contains(ChaosRoomSlot.Glaze)
                     && p.Corner.X + p.Side / 8f == plan.DeskX - 4
                     && p.Corner.Z + p.Side / 8f == plan.DeskZ + 17);

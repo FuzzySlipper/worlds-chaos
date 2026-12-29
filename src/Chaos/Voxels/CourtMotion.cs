@@ -137,14 +137,6 @@ internal sealed partial class ShiftMotion
 
     private static Vector3 Terrace(CottagePlan plan) => new(-.5f + plan.East / 2, 0, .5f + plan.Rear / 2);
 
-    // Link each enchantment to its own architectural cell. All its pieces
-    // disappear together when the lectern, lamp foot or dial is broken.
-    private void SupportedFrom(int first, Vector3 support)
-    {
-        for (int i = first; i < parts.Count; i++)
-            parts[i] = parts[i] with { Support = support + shift };
-    }
-
     private void Orrery(CottagePlan plan, float t)
     {
         var centre = Terrace(plan) + new Vector3(0, 232, 0);

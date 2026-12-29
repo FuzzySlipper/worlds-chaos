@@ -48,6 +48,14 @@ internal sealed partial class ChaosCottage
         // where a person stands, on the accessible side of the fixture.
         ChaosSpotSpec[] spots = plan.RoomLayout switch
         {
+            "council" => [Spot("desk", "work", 3, -5, "south"), Spot("settle", "rest", -21, 31, "south"),
+                Spot("hearth", "warm", -29, 4, "west"), Spot("dresser", "store", 27, 26, "east")],
+            "silkyard" => [Spot("desk", "work", 22, -7, "east"), Spot("settle", "rest", -21, 24, "south"),
+                Spot("hearth", "warm", -29, 4, "west"), Spot("dresser", "store", 8, 24, "south")],
+            "wheelwright" => [Spot("desk", "work", 8, -12, "east"), Spot("settle", "rest", -20, 22, "south"),
+                Spot("hearth", "warm", -29, 4, "west"), Spot("dresser", "store", 11, 11, "east")],
+            "sailmill" => [Spot("desk", "work", 7, -13, "east"), Spot("settle", "rest", -20, 22, "south"),
+                Spot("hearth", "warm", -29, 4, "west"), Spot("dresser", "store", 6, 23, "south")],
             "lodge" => [Spot("desk", "work", 32, -16, "north"), Spot("settle", "rest", -26, 23, "south"),
                 Spot("hearth", "warm", -23, -13, "west"), Spot("dresser", "store", 55, 21, "east")],
             "astrolabe" => [Spot("desk", "work", -27, -13, "north"), Spot("settle", "rest", 35, -14, "north"),
@@ -111,7 +119,7 @@ internal sealed partial class ChaosCottage
         ChaosRoomSpec[] rooms = plan.Partition is { } wall
             ? [Room("hall", wall.Front, -50, -36, wall.Spine ? wall.At : right, wall.Spine ? back : wall.At),
                Room("inner", wall.Inner, wall.Spine ? wall.Back : -50, wall.Spine ? -36 : wall.Back, right, back)]
-            : [Room("hall", "Hearth room", -50, -36, right, back)];
+            : [Room("hall", plan.Caravan ? plan.Form.Name : "Hearth room", -50, -36, right, back)];
         const string paintId = "cottage";
         var paint = new ChaosBuildingPalette(paintId, "Cottage", plan.Form.Name, plan.Household.Means, colours);
         var palettes = new ChaosBuildingPaletteSet(paintId, new() { [paintId] = paint });

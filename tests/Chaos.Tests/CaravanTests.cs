@@ -9,6 +9,43 @@ public sealed class CaravanTests
     private static readonly string Root = ChaosBuildingLibrary.Default.RootDirectory;
     private static readonly CottageRules Rules = CottageRules.Load(Root);
 
+    [Theory]
+    [InlineData("council", 0)]
+    [InlineData("silkyard", 1)]
+    [InlineData("wheelwright", 2)]
+    [InlineData("sailmill", 3)]
+    public void Each_trade_has_its_own_hanging_and_supported_fittings(string id, int dye)
+    {
+        var plan = Rules.Plan(id);
+        var proof = ChaosCottage.Prove(plan);
+        Assert.Empty(proof.Problems);
+        var house = new PorteHouse(id, plan, proof, Vector3.Zero, Quaternion.Identity, 1, null);
+        var site = new PorteMotionSite(new ShiftMotion(plan), Vector3.Zero, Quaternion.Identity, house);
+        var motion = site.Motion.Pose(0).Where(p => p.Support != null).ToArray();
+        Assert.Equal(id is "wheelwright" or "sailmill" ? 3 : 2, motion.Length);
+        Assert.All(motion, part => Assert.True(site.Supported(part.Support!.Value)));
+        Assert.False(motion.SequenceEqual(site.Motion.Pose(.53).Where(p => p.Support != null)));
+
+        var room = ChaosCottage.LayOutRoom(plan);
+        Assert.All(room.Uv, p =>
+        {
+            Assert.InRange(p.X, 0, 1);
+            Assert.InRange(p.Y, 0, 1);
+        });
+        Assert.Contains(room.Uv, p => p.X == (512 + 128 * dye + .5f) / 1024 && p.Y == .5f / 512);
+        // Painted fire stays in the first of the eight original frames.
+        Assert.All(room.Uv.TakeLast(4), p => Assert.True(p.X < 64f / 1024 && p.Y > .8f));
+        foreach (var piece in room.Pieces)
+        {
+            var foot = piece.Corner + new Vector3(piece.Side / 8f, -1, piece.Side / 8f);
+            Assert.True(site.Supported(foot), $"{id} has a floating vessel at {foot}");
+        }
+        var small = plan with { Form = plan.Form with { RearBays = 0 } };
+        Assert.Null(small.RoomLayout);
+        Assert.Empty(ChaosCottage.Prove(small).Problems);
+        Assert.All(ChaosCottage.LayOutRoom(small).Uv, p => Assert.True(p.X < .5f));
+    }
+
     [Fact]
     public void Wind_road_keeps_the_trades_with_their_tents_in_the_flat_comparison()
     {
