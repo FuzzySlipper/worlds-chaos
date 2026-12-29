@@ -235,6 +235,7 @@ internal sealed class ChaosLand
     internal ChaosSite Redgate => sites[0];
     internal ChaosSite Northbank => sites[1];
     internal ChaosPorteSite WinterPorte { get; }
+    internal IReadOnlyList<ChaosTownSite> TownSites { get; } = [];
     internal ChaosSite PorteSite => sites[^1];
     internal bool HasVoxelEdits => hasVoxelEdits;
     internal long EditVersion => Volatile.Read(ref editVersion);
