@@ -88,7 +88,8 @@ internal sealed record PorteTownBlueprint(
 internal static class PorteTownFactory
 {
     internal static PorteTownBlueprint Build(ChaosTownSite site, ChaosPorteSite port, ulong seed, ChaosBuildingLibrary library,
-        CottageRules cottages, BuildingStyles styles, IReadOnlyDictionary<string, PorteHouseState> saved)
+        CottageRules cottages, BuildingStyles styles, IReadOnlyDictionary<string, PorteHouseState> saved,
+        ulong houseInstanceBase = 48_600_000UL)
     {
         // Build each unique shell only once on the preparation worker. Its
         // measured eaves constrain the plot, and its voxels supply the mesh.
@@ -137,7 +138,7 @@ internal static class PorteTownFactory
         }
         var waterfront = new PorteTownArt(site, sketch);
         waterfront.Streets();
-        waterfront.Buildings(cottages, proofs, library, styles, saved);
+        waterfront.Buildings(cottages, proofs, library, styles, saved, houseInstanceBase);
         if (set == "winter_porte")
         {
             waterfront.Landing(cottages, port);

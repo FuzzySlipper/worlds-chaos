@@ -22,6 +22,7 @@ internal readonly record struct Box(Vector3 Centre, Vector3 Size, Color Color)
 internal sealed class BoxWorld : IDisposable
 {
     private const ulong LampId = 1, SkyId = 2, CubeAsset = 1, FirstDrawnId = 1_000_000;
+    private const uint MostCells = 1 << 18;
 
     private readonly IEngineContext engine;
     // Everything the scene made, let go in the opposite order.
@@ -31,7 +32,10 @@ internal sealed class BoxWorld : IDisposable
     // The still boxes. They are the first that are drawn, in the same order.
     private readonly List<StaticMeshInstance> solid = [];
     private MeshResource? shape;
+    private bool cubeAssetInstalled;
     private ulong lastId;
+    private static long worlds;
+    private readonly ulong firstLook = (ulong)Interlocked.Increment(ref worlds) << 32;
 
     internal BoxWorld(IEngineContext engine, ReadOnlySpan<Box> boxes, Vector3? lamp = null, bool createDefaultLights = true)
     {
@@ -54,7 +58,7 @@ internal sealed class BoxWorld : IDisposable
     /// </summary>
     internal IDisposable Add(ReadOnlySpan<Box> boxes, Vector3 at = default)
     {
-        bool first = shape is null;
+        if (boxes.IsEmpty) return new Piece(this, 1, 0);
         ulong from = lastId + 1;
         foreach (Box box in boxes)
         {
@@ -63,8 +67,23 @@ internal sealed class BoxWorld : IDisposable
             drawn.Insert(solid.Count, new AppearanceFact(++lastId, false, 0, pose, appearance, true, RenderLayer.Scene));
             solid.Add(new StaticMeshInstance(lastId, CubeAsset, pose));
         }
-        if (first) Collide();
-        else engine.Spatial.ApplyCollisionResidency(new CollisionResidencyRequest(Session, default, default, default, solid[^boxes.Length..].ToArray(), default, default));
+        StaticMeshInstance[] added = solid[^boxes.Length..].ToArray();
+        if (!cubeAssetInstalled)
+        {
+            cubeAssetInstalled = true;
+            engine.Spatial.ApplyCollisionResidency(new CollisionResidencyRequest(
+                Session,
+                new[] { new StaticMeshAsset(CubeAsset, new MeshResourceReference(shape!), 0, 0, 0, 0) },
+                ReadOnlyMemory<Vector3>.Empty,
+                ReadOnlyMemory<Triangle>.Empty,
+                added,
+                default,
+                default));
+        }
+        else
+        {
+            engine.Spatial.ApplyCollisionResidency(new CollisionResidencyRequest(Session, default, default, default, added, default, default));
+        }
         return new Piece(this, from, lastId);
     }
 
@@ -95,16 +114,22 @@ internal sealed class BoxWorld : IDisposable
     internal WalkGrid WaysOf(ulong id, ShutDoors? doors) => WaysOf(id, .25f, doors is null ? [] : [doors]);
 
     /// <summary>The same with cells of another size, in metres, and with whatever else closes the way. Large cells are for open ground.</summary>
-    internal WalkGrid WaysOf(ulong id, float cell, params IGridCells[] parts)
+    internal WalkGrid WaysOf(ulong id, float cell, params IGridCells[] parts) =>
+        WaysOf(id, cell, engine.Spatial.DefaultCollisionNavigationConfig().SupportsPerColumn, parts);
+
+    /// <summary>The same with an explicit <see cref="CollisionNavigationConfig.SupportsPerColumn"/> for multi-storey buildings and arched gates.</summary>
+    internal WalkGrid WaysOf(ulong id, float cell, uint above, params IGridCells[] parts)
     {
         PlayerTuning body = new();
         CharacterControllerConfig standard = engine.Spatial.DefaultCharacterControllerConfig();
         // Between two stairs a walker is up to a stair's height off either; WalkGrid.ForSlopes widens snap for ramps and hills.
-        float snap = standard.Surface.MaximumStepHeight;
+        float snap = MathF.Max(standard.Surface.MaximumStepHeight, cell);
         return new WalkGrid(engine.Spatial, Session, WalkGrid.ForSlopes(engine.Spatial.DefaultCollisionNavigationConfig() with
         {
             GridId = id,
             CellSize = cell,
+            MaximumCells = MostCells,
+            SupportsPerColumn = above,
             SnapAbove = snap,
             SnapBelow = snap,
             Character = standard with { Shape = standard.Shape with { StandingHeight = body.Height, Radius = body.Radius } },
@@ -143,11 +168,22 @@ internal sealed class BoxWorld : IDisposable
         drawn.Add(new AppearanceFact(FirstDrawnId + id, false, 0, pose, appearance, true, RenderLayer.Scene));
     }
 
+    /// <summary>Draws an animated or custom appearance (such as a parahuman body) for this frame only.</summary>
+    internal void Draw(ulong id, Appearance look, in Transform at) =>
+        drawn.Add(new AppearanceFact(IdOf(id), false, 0, at, look, true, RenderLayer.Scene));
+
+    /// <summary>Per-world unique appearance fact ID for animated bodies so recreated worlds never collide with prior AnimationInstances.</summary>
+    internal ulong IdOf(ulong id) => firstLook + id;
+
+    /// <summary>Fired right after <see cref="IGraphicsService.PublishSnapshot"/> so animated bodies can apply clips to newly published facts.</summary>
+    internal event Action? Published;
+
     internal void Publish(AppearanceFact? extra = null)
     {
         if (extra is AppearanceFact extraFact) drawn.Add(extraFact);
         engine.Graphics.PublishSnapshot(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(drawn));
         drawn.RemoveRange(solid.Count, drawn.Count - solid.Count);
+        Published?.Invoke();
     }
 
     internal void Publish(AppearanceFact? extra, ReadOnlySpan<AppearanceFact> more)
@@ -156,6 +192,7 @@ internal sealed class BoxWorld : IDisposable
         for (int i = 0; i < more.Length; i++) drawn.Add(more[i]);
         engine.Graphics.PublishSnapshot(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(drawn));
         drawn.RemoveRange(solid.Count, drawn.Count - solid.Count);
+        Published?.Invoke();
     }
 
     public void Dispose()

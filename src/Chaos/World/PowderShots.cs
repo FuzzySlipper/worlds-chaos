@@ -79,9 +79,9 @@ internal sealed class PowderShots(ChaosWorld world, IVoxelService voxels)
             return cut.Remaining > 0 ? new GoesOn(cut.ExitDistance, cut.Remaining / gun.Penetration) : null;
         }
 
-        if (valley && country!.ValleyTown.Owns(wall))
+        if (valley && country!.OwnsTown(wall) is { } hitTown)
         {
-            int count = country.ValleyTown.Strike(wall, power, 0, out uint slot);
+            int count = hitTown.Strike(wall, power, 0, out uint slot);
             var tint = ChaosVoxelPalette.ChipColor(slot);
             Contact(new(wall.Point, normal, way, ShotDamage.Material(slot), tint, force, 0, count));
             if (count > 0)

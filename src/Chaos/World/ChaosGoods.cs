@@ -104,6 +104,9 @@ internal sealed class ChaosGoods(EntityStore entities, Action<string> warn) : IC
 
     internal static bool IsWeapon(ItemDefinitionId id) => ArmoryItemOf(id) is not null;
 
+    internal static bool IsAmmo(ItemDefinitionId id) =>
+        id == CarbineAmmo.Id || id == RevolverAmmo.Id || id == FlintAmmo.Id;
+
     internal static string? ArmoryItemOf(ItemDefinitionId id) => id.Value switch
     {
         "carbine" => "carbine",

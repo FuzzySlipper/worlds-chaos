@@ -5,6 +5,7 @@ using Chaos.Land;
 using Chaos.Player;
 using Chaos.Range;
 using Chaos.Saving;
+using Chaos.Towns;
 using Chaos.Voxels;
 using Chaos.World;
 using Rusty.Engine;
@@ -19,6 +20,7 @@ using RustyWorlds.Playing;
 using RustyWorlds.Presentation;
 using RustyWorlds.Saving;
 using RustyWorlds.Time;
+using TimingPart = RustyWorlds.Developing.Part;
 
 namespace Chaos;
 
@@ -33,6 +35,11 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private const float FlyFastSpeed = 96f;
     private const double HudIntervalSeconds = 0.25;
 
+    private static readonly TimingPart TimedSteps = new("simulation steps");
+    private static readonly TimingPart TimedStreaming = new("terrain and town streaming");
+    private static readonly TimingPart TimedPublish = new("scene publish");
+    private static readonly TimingPart TimedUi = new("ui publish");
+
     private readonly IEngineContext engine;
     private readonly PreparationJobs? jobs;
     private readonly PlayerTuning tuning = new();
@@ -41,6 +48,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private readonly UiProjectionPublisher page;
     private readonly UiValueBuilder values = new();
     private readonly ChaosSaves saves;
+    private readonly Timings timings;
     private readonly bool countryIncludeTrees;
 
     private ChaosWorld? world;
@@ -76,6 +84,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         engine = context.Engine;
         jobs = context.Jobs;
         countryIncludeTrees = true;
+        timings = new Timings(TimingWhere);
         input = new FpsInput(engine, PlayerBody.Reads(tuning, []));
         stream = engine.Ui.OpenStream(new UiStreamRequest("chaos", "chaos.page.v1"));
         page = new UiProjectionPublisher(engine.Ui, stream);
@@ -106,6 +115,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     {
         this.engine = engine;
         countryIncludeTrees = false;
+        timings = new Timings(TimingWhere);
         defaultLoadsIn = loadsIn;
         defaultPace = pace;
         defaultBramSchedule = bramSchedule;
@@ -133,6 +143,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         this.engine = engine;
         this.jobs = jobs;
         countryIncludeTrees = includeTrees;
+        timings = new Timings(TimingWhere);
         defaultLoadsIn = loadsIn;
         input = new FpsInput(engine, PlayerBody.Reads(tuning, []));
         stream = engine.Ui.OpenStream(new UiStreamRequest("chaos", "chaos.page.v1"));
@@ -217,6 +228,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     public ProductUpdateResult Update(ProductUpdate update)
     {
         if (disposed) return ProductUpdateResult.None;
+        using Timings.Update timed = timings.Begin(update.Facts);
         try
         {
             ProductUpdateFacts facts = update.Facts;
@@ -306,7 +318,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             {
                 hudElapsed = 0;
                 hudDirty = false;
-                PublishUi();
+                using (TimedUi.Time()) PublishUi();
             }
 
             return ProductUpdateResult.None;
@@ -443,12 +455,50 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         () => JumpToSite(World.Range.FiringPoint, yawDegrees: 90f),
         msg => { notice = msg; hudDirty = true; PublishUi(); });
 
+    private string TimingWhere()
+    {
+        if (BlockWalk is not null) return "town study";
+        if (party is not null) return "cottage study";
+        if (world is null) return "starting";
+        if (!world.IsOnValley) return world.CurrentPlaceName;
+        return country is not null ? country.ValleyTown.Site.Name : world.CurrentPlaceName;
+    }
+
     public void RegisterDebugCommands(IDebugCommandModuleRegistrar registrar)
     {
         registrar.Register(this);
         registrar.Register(RangeDebug);
-        registrar.Register(new MenuDebugModule(() => [RangeDebug.BuildRangePage(), WorldPage(), StudiesPage()]));
+        registrar.Register(new StuckDebugModule(() => world?.Porte.Crowd));
+        registrar.Register(new SlowDebugModule(timings));
+        registrar.Register(new MenuDebugModule(() =>
+        [
+            RangeDebug.BuildRangePage(),
+            WorldPage(),
+            TownPage(),
+            EveryGamesPages.Stuck(() => world?.Porte.Crowd),
+            EveryGamesPages.Slow(timings),
+            StudiesPage(),
+        ]));
     }
+
+    internal DeveloperPage TownPage() => new("town", "Winter Porte", page =>
+    {
+        ChaosPorteLife porte = world!.Porte;
+        page.Says(porte.DescribeTown());
+        page.Under("Travel");
+        page.Button("South Gate", "chaos.goto porte");
+        page.Button("Waterfront quay", "chaos.goto porte-quay");
+        page.Button("Road approach", "chaos.goto porte-road");
+        page.Under("Time of day");
+        page.Button("08:00 (Morning work)", "chaos.porte.hour 8");
+        page.Button("13:00 (Noon / Market)", "chaos.porte.hour 13");
+        page.Button("18:00 (Evening watch change)", "chaos.porte.hour 18");
+        page.Button("23:00 (Night / Sleep)", "chaos.porte.hour 23");
+        page.Under("Residents");
+        page.Button("List all 20 residents", "chaos.porte.people");
+        page.Button("Revive downed townsfolk", "chaos.revive");
+        page.Picture("Winter Porte plan", porte.BuildDrawingSvg(world.IsOnValley ? (flying ? flyEyes : player.Feet) : null));
+    });
 
     internal DeveloperPage WorldPage() => new("world", "World", page =>
     {
@@ -891,20 +941,106 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return string.Join(Environment.NewLine, places);
     }
 
-    [DebugCommand("chaos.porte.status", Description = "Reports the current valley district and its coarse and fine streaming status.")]
+    [DebugCommand("chaos.porte.town", Description = "Reports Winter Porte's Towns summary, beds, faults, and awake resident count.")]
+    public string InspectPorteTown() => world!.Porte.DescribeTown();
+
+    [DebugCommand("chaos.porte.people", Description = "Lists all 20 Winter Porte residents, their role, presence, fate, and current schedule spot.")]
+    public string InspectPortePeople() => world!.Porte.DescribeResidents();
+
+    [DebugCommand("chaos.porte.hour", Description = "Advances the single world clock to the given hour (0..24) in due order.")]
+    public string AdvanceToHour(double hour)
+    {
+        if (double.IsNaN(hour) || double.IsInfinity(hour)) return "Specify an hour from 0 to 24.";
+        double target = ((hour % 24.0) + 24.0) % 24.0;
+        double curHour = (world!.Clock.Now % ChaosPorteDay.DaySeconds) / 3600.0;
+        double deltaHours = ((target - curHour) % 24.0 + 24.0) % 24.0;
+        if (deltaHours > 1e-4) world.Rest(deltaHours * 3600.0);
+        if (world.IsOnValley && country is not null)
+            country.Atmosphere.SyncWeather(country.WeatherSystem, flying ? flyEyes : player.Feet, country.OriginX, country.OriginZ, world.Clock.Now, world.Clock.Pace, 0, forceRefresh: true, underRoofNow: world.IsUnderRoof);
+        hudDirty = true;
+        PublishUi();
+        return world.Porte.DescribeTown();
+    }
+
+    [DebugCommand("chaos.porte.status", Description = "Reports the nearest valley district, any additional simultaneously active skylines, and coarse/fine streaming status.")]
     public string InspectPorte()
     {
         ChaosPorteSite s = country!.Land.WinterPorte;
         ChaosValleyTownStats st = country.ValleyTown.ReadStats();
         var site = country.ValleyTown.Site;
+        string extras = country.ActiveTowns.Count > 1
+            ? " active=" + country.ActiveTowns.Count + "[" + string.Join(",", country.ActiveTowns.Select(t => $"{t.Site.Set}:{t.ReadStats().State}")) + "]"
+            : "";
         if (site.Set != "winter_porte")
-            return FormattableString.Invariant($"state={st.State} set={site.Set} origin={site.Origin} rows={site.Rows} buildings={st.BuildingCount} meshes={st.FineMeshesReady}/{st.TotalMeshes} rooms={country.ValleyTown.Blueprint?.Houses.Count}");
+            return FormattableString.Invariant($"state={st.State} set={site.Set} origin={site.Origin} rows={site.Rows} buildings={st.BuildingCount} meshes={st.FineMeshesReady}/{st.TotalMeshes} rooms={country.ValleyTown.Blueprint?.Houses.Count}{extras}");
         return FormattableString.Invariant(
             $"state={st.State} dist={st.DistanceMetres:F1}m meshes={st.CoarseMeshesReady}c/{st.FineMeshesReady}f/{st.TotalMeshes}(pend={st.PendingDeferredMeshes}) inst={st.ActiveInstances} ")
             + FormattableString.Invariant(
             $"blocks={st.BlockCount} buildings={st.BuildingCount} uploadMs={st.LastUploadMs:F2}(peak={st.PeakUploadMs:F2}@{st.PeakUploadKey}) prepMs={st.BackgroundPrepMs:F1} walking={porteWalkIndex >= 0} ")
             + FormattableString.Invariant(
-            $"anchor=({s.AnchorX:F0},{s.AnchorZ:F0}) floors=[{s.RowFloors[0]:F2},{s.RowFloors[1]:F2},{s.RowFloors[2]:F2}] road={s.NearestSiteName}({s.RoadLength:F0}m,{s.RoadBridges.Length}br)");
+            $"anchor=({s.AnchorX:F0},{s.AnchorZ:F0}) floors=[{s.RowFloors[0]:F2},{s.RowFloors[1]:F2},{s.RowFloors[2]:F2}] road={s.NearestSiteName}({s.RoadLength:F0}m,{s.RoadBridges.Length}br){extras}");
+    }
+
+    [DebugCommand("chaos.walk", Description = "Walks along a district's approach road into the town: chaos.walk <porte|heights|celestial|still_current|necromancers|long_caravan|colonial|utilitarian|rural> [startBackMetres] (0 stops).")]
+    public string WalkDistrictApproach(string district = "porte", double startBackMetres = 260.0)
+    {
+        if (startBackMetres <= 0)
+        {
+            porteWalkPath = null;
+            porteWalkIndex = -1;
+            return "Stopped district approach walk.";
+        }
+        string key = district.Trim().ToLowerInvariant();
+        if (key is "porte" or "winter_porte" or "winter-porte")
+            return WalkPorteApproach(startBackMetres);
+
+        ChaosTownSite? site = country!.Land.TownSites.FirstOrDefault(s =>
+            s.Set.Equals(key, StringComparison.OrdinalIgnoreCase)
+            || s.Name.Equals(district.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (site is null)
+            return $"Unknown district '{district}'. Use: porte, {string.Join(", ", country.Land.TownSites.Select(s => s.Set))}.";
+
+        List<Vector3> path = [];
+        Vector3 startFeet;
+        float yaw;
+        if (site.Approach is { Line.Count: >= 2 } road)
+        {
+            // site.Approach.Line runs from the north entrance (Along=0) outward to the valley road junction.
+            double clamped = Math.Min(startBackMetres, road.Length);
+            List<RustyWorlds.Land.RoadPoint> inward = [];
+            for (int i = road.Line.Count - 1; i >= 0; i--)
+                if (road.Line[i].Along <= clamped + 8.0) inward.Add(road.Line[i]);
+            if (inward.Count < 2) inward = [road.Line[^1], road.Line[0]];
+
+            startFeet = new Vector3((float)inward[0].X, (float)inward[0].Height, (float)inward[0].Z);
+            Vector3 nextFeet = new Vector3((float)inward[1].X, (float)inward[1].Height, (float)inward[1].Z);
+            yaw = MathF.Atan2(nextFeet.X - startFeet.X, -(nextFeet.Z - startFeet.Z)) * (180f / MathF.PI);
+            for (int i = 1; i < inward.Count; i++)
+                path.Add(new Vector3((float)inward[i].X, (float)inward[i].Height, (float)inward[i].Z));
+        }
+        else
+        {
+            float entryX = site.Origin.X + site.Width * 0.5f;
+            float entryZ = site.Origin.Z - 4f;
+            float startZ = entryZ - (float)Math.Min(startBackMetres, 160.0);
+            float startY = (float)country.Land.HeightAt(entryX, startZ);
+            startFeet = new Vector3(entryX, startY, startZ);
+            yaw = 180f;
+            for (float z = startZ + 8f; z <= entryZ; z += 8f)
+                path.Add(new Vector3(entryX, (float)country.Land.HeightAt(entryX, z), z));
+        }
+
+        // Continue into the district's central avenue across its rows.
+        float midX = site.Origin.X + site.Width * 0.5f;
+        for (int r = 0; r < site.Rows; r++)
+            path.Add(new Vector3(midX, site.RowFloors[r], site.Origin.Z + r * site.Side + site.Side * 0.5f));
+
+        JumpToSite(new ChaosSite(site.Set, $"{site.Name} road", ChaosSiteKind.TradeTown, 0, startFeet.X, startFeet.Z, startFeet.Y, 1.0), yaw);
+        porteWalkPath = path;
+        porteWalkIndex = 0;
+        notice = $"Walking {startBackMetres:F0} m into {site.Name}...";
+        PublishUi();
+        return $"walking district={site.Set} waypoints={path.Count} start=({startFeet.X:F1},{startFeet.Z:F1}) {InspectPorte()}";
     }
 
     [DebugCommand("chaos.walk.porte", Description = "Walks along the routed ferry road from startBackMetres before the South Gate, through the gate, and down the High Steps to the quay (0 stops).")]
@@ -1448,13 +1584,14 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             savedView,
             onVoxelsEdited: world.NotifyVoxelsEdited,
             sharedSession: world.Session,
-            savedPorteHouses: savedWorld?.PorteHouses);
+            savedPorteHouses: savedWorld?.PorteHouses,
+            onPorteHouseDamaged: world.NotifyPorteHouseDamaged);
 
         world.SetBridgeCubeListeners(
             edits => country?.ApplyExternalEdits(edits),
             coords => country?.ClearExternalEdits(coords));
         world.SetWheelTrackListener((what, wx, wz, at) => country?.WeatherSystem.LeaveWheelTrack(what, wx, wz, at));
-        world.SetPorteHouseCapture(() => country?.ValleyTown.CaptureHouses());
+        world.SetPorteHouseCapture(() => country?.CaptureAllHouses());
 
         player = new PlayerBody(engine, country.CollisionSession, tuning, input, ChaosVoxelCountry.DrawDistanceMetres);
         world.SetOriginMovedListener(r => country.OnOriginMoved(r));
@@ -1523,6 +1660,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 notice = $"Redgate ({country.Land.Redgate.X:0} m, {country.Land.Redgate.Z:0} m) — filled in {country.InitialFillMs:0} ms.";
             }
             world.EnterCubeGround(country, player.Feet, player.Looks.YawRadians);
+            if (insideDistrict && country.ValleyTown.Site.Set == "winter_porte")
+                world.Porte.WakeNow(country, player.Feet);
             if (world.IsUnderRoof)
                 country.Atmosphere.SyncWeather(country.WeatherSystem, player.Feet, country.OriginX, country.OriginZ, world.Clock.Now, world.Clock.Pace, 0, forceRefresh: true, underRoofNow: true);
         }
@@ -1584,35 +1723,44 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             if (party is null && BlockWalk == null && !world.IsPackOrHotbarOpen) HandleCountryWeaponInput(keys);
         }
 
-        for (uint i = 0; i < facts.AdmittedStepCount; i++) Step(frame, (float)facts.FixedDeltaSeconds);
-        if (facts.AdmittedStepCount == 0) world.StepCrossings();
+        using (TimedSteps.Time())
+        {
+            for (uint i = 0; i < facts.AdmittedStepCount; i++) Step(frame, (float)facts.FixedDeltaSeconds);
+            if (facts.AdmittedStepCount == 0) world.StepCrossings();
+        }
         double rate = world.Play.Rate;
         if (rate != facts.GameplayRate) engine.GameplayTime.SetRate(rate);
 
         Vector3 viewer = flying ? flyEyes : player.Feet;
         if (world.IsOnValley && !world.Crossings.HoldsWorld)
-            country!.Step(viewer, ShiftLocalViewer, (float)(facts.AdmittedStepCount * facts.FixedDeltaSeconds), underRoof: world.IsUnderRoof);
+        {
+            using (TimedStreaming.Time())
+                country!.Step(viewer, ShiftLocalViewer, (float)(facts.AdmittedStepCount * facts.FixedDeltaSeconds), underRoof: world.IsUnderRoof);
+        }
 
         double sampleTime = (facts.SimulationStep + facts.AdmittedStepCount) * facts.FixedDeltaSeconds;
-        if (BlockWalk is { } town) town.Present(sampleTime);
-        else if (party is not null)
+        using (TimedPublish.Time())
         {
-            party.Present(keys, player, flying ? flyEyes : player.Eyes, sampleTime, (float)facts.HostElapsedSeconds);
+            if (BlockWalk is { } town) town.Present(sampleTime);
+            else if (party is not null)
+            {
+                party.Present(keys, player, flying ? flyEyes : player.Eyes, sampleTime, (float)facts.HostElapsedSeconds);
+            }
+            else
+            {
+                world.Look(player.Gaze);
+                ReadOnlySpan<AppearanceFact> armFacts = countryArms is not null
+                    ? countryArms.BuildFacts(world.Armory, keys, player, flying ? flyEyes : player.Eyes, sampleTime, (float)facts.HostElapsedSeconds, flying, world.PlayerGuardHeight, hideViewmodel, world.Bombs)
+                    : [];
+                countryArms?.Ball?.Present();
+                if (world.IsOnValley) armFacts = country!.WithScenery(armFacts, sampleTime);
+                world.Publish(world.IsOnValley ? country!.Cottage.ClosedDoorFact(country.OriginX, country.OriginZ) : null, armFacts, flying ? flyEyes : player.Eyes);
+            }
+            if (flying)
+                player.PublishAt(flyEyes, sampleTime);
+            else
+                player.Publish(sampleTime);
         }
-        else
-        {
-            world.Look(player.Gaze);
-            ReadOnlySpan<AppearanceFact> armFacts = countryArms is not null
-                ? countryArms.BuildFacts(world.Armory, keys, player, flying ? flyEyes : player.Eyes, sampleTime, (float)facts.HostElapsedSeconds, flying, world.PlayerGuardHeight, hideViewmodel, world.Bombs)
-                : [];
-            countryArms?.Ball?.Present();
-            if (world.IsOnValley) armFacts = country!.WithScenery(armFacts, sampleTime);
-            world.Publish(world.IsOnValley ? country!.Cottage.ClosedDoorFact(country.OriginX, country.OriginZ) : null, armFacts);
-        }
-        if (flying)
-            player.PublishAt(flyEyes, sampleTime);
-        else
-            player.Publish(sampleTime);
     }
 
     private void StepWorld(FpsInputFrame frame, float seconds)
@@ -1689,7 +1837,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             if (world.IsOnValley && country is not null)
             {
                 (double wx, _, double wz) = country.WorldFromLocal(player.Feet);
-                ReadOnlySpan<CharacterObstacle> townObstacles = country.ValleyTown.ActiveObstacles(wx, wz, country.OriginX, country.OriginZ);
+                ReadOnlySpan<CharacterObstacle> townObstacles = country.ActiveTownObstacles(wx, wz);
                 if (!townObstacles.IsEmpty)
                 {
                     int worldCount = world.Obstacles.Length;
@@ -1788,6 +1936,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (keys.Pressed(KeyboardControl.Equal)) { search.More(1); return true; }
         if (keys.Pressed(KeyboardControl.KeyX)) { search.Turn(); world.LastPackRefusal = null; return true; }
         if (keys.Pressed(KeyboardControl.KeyZ)) { world.LastPackRefusal = search.Sort(); return true; }
+        if (keys.Pressed(KeyboardControl.KeyG)) { search.NextFilter(1); return true; }
+        if (keys.Pressed(KeyboardControl.KeyQ)) { search.NextFilter(-1); return true; }
         if (keys.Pressed(KeyboardControl.KeyF)) { search.Another(); return true; }
         if (keys.Pressed(KeyboardControl.KeyE)) { world.LastPackRefusal = search.Do(); world.SyncArmoryWithPack(); return true; }
         if (keys.Pressed(KeyboardControl.KeyB)) { world.LastPackRefusal = world.Arranging.Take(); return true; }
@@ -1950,7 +2100,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         bool fillsOpen = world.Arranging.IsOpen;
         string packSaid = fillsOpen ? "" : world.LastPackRefusal?.Why ?? openSearch?.Stayed ?? "";
         string packKeys = openSearch is null ? ""
-            : "Drag to move or drop onto hotbar · Right-click or Shift-drag to split · E use/equip · B send to hotbar · Z sort · I / Tab close";
+            : "Drag to move or drop onto hotbar · Right-click or Shift-drag to split · E use/equip · B send to hotbar · G / Q filter · Z sort · I / Tab close";
         string barSaid = fillsOpen ? world.LastPackRefusal?.Why ?? "" : "";
         string barKeys = fillsOpen ? "Drag or arrows to move · Space pick/place · Delete clear slot · Backspace / I done" : "";
 

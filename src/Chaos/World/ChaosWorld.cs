@@ -5,6 +5,7 @@ using Chaos.Land;
 using Chaos.Player;
 using Chaos.Range;
 using Chaos.Saving;
+using Chaos.Towns;
 using Chaos.Voxels;
 using Rusty.Engine;
 using Rusty.Engine.Entities;
@@ -54,7 +55,8 @@ internal sealed record ChaosSave(
     bool RockHasShape = false,
     HotbarState? Hotbar = null,
     LitState[]? LitBombs = null,
-    PorteHouseState[]? PorteHouses = null);
+    PorteHouseState[]? PorteHouses = null,
+    PorteLifeSave? PorteLife = null);
 
 /// <summary>
 /// Owns the Chaos world simulation: single world clock, places, loaded ground pieces, residents,
@@ -235,13 +237,36 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             People.RestorePatrols(Ledger, saved.Patrols);
         }
 
+        Porte = new ChaosPorteLife(
+            engine,
+            Land,
+            boxes,
+            Atlas,
+            Ledger,
+            Roster,
+            Walk,
+            Player,
+            readClock: () => Clock?.Now ?? startClock,
+            readPlayed: () => Clock?.Played ?? 0,
+            readRaining: IsRainingAtPorte,
+            saved: saved?.PorteLife);
+
         usablePeople = new People(Roster, new BodySize(.3f, .3f), who => Ledger.OriginOf(who).Name);
         doorways = new Doorways(closedWays, Things, usablePeople, Walk.Barriers, ChaosMap.Valley);
         Uses = new Uses(Ledger, Roster, Walk.Barriers, this, Things, usablePeople) { Play = Play };
         Pointing = new Pointing(Uses, Player);
         Sight = new Sight(new ChaosSightRules(this), Walk);
         Actions = new Actions(Sight, _ => { }, () => Sight.Look(lastPlayerGaze, Clock?.Now ?? startClock)) { Time = Play };
-        Search = new Search(Uses, Contents, Player, Actions.Ask);
+        Search = new Search(Uses, Contents, Player, Actions.Ask)
+        {
+            Filters =
+            [
+                new("Weapons", static lot => ChaosGoods.IsWeapon(lot.Item)),
+                new("Ammo", static lot => ChaosGoods.IsAmmo(lot.Item)),
+                new("Supplies", static lot => lot.Item == ChaosGoods.Bandage.Id || lot.Item == ChaosGoods.Hardtack.Id),
+                new("Cargo", static lot => lot.Item == ChaosGoods.Grain.Id),
+            ],
+        };
         UseKey = new UseKey(Uses, Pointing, Player, Actions.Ask) { Search = Search };
         UseActions = new UseActions(Actions, Sight, Uses, UseKey, Player, Search);
         PackPlaces = new PackPlaces(Actions, UseActions, Uses, Player);
@@ -342,6 +367,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             {
                 Cargo.Rebase(moved);
                 Melee.Rebase(moved.LocalDelta);
+                Porte.ShiftOrigin(moved.LocalDelta);
                 originRebases++;
                 onOriginMoved?.Invoke(moved);
             }),
@@ -370,6 +396,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             new Due("road-crater", () => Convoy.NextCraterHitAt, Convoy.ApplyCraterHalt),
             new Due("journeys", () => Convoy.Journeys.NextAt, Convoy.Journeys.SettleAt),
             new Due("posts-review", () => People.NextReviewAt, People.ReviewAt),
+            new Due("winter-porte-day-part", () => Porte.NextPartAt, Porte.OnDayPart),
             Reports.ReceiptLine,
             Reports.DecisionLine,
             Grain.Line,
@@ -447,7 +474,18 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal double PlayerHealth => HealthOf(Player);
     internal double PlayerMaxHealth => PlayerBaseMaxHealth;
     internal ChaosPeople People { get; }
+    internal ChaosPorteLife Porte { get; }
     internal ChaosReports Reports { get; }
+
+    private bool IsRainingAtPorte()
+    {
+        if (ground.Country is not { } country) return false;
+        string kind = country.WeatherSystem.KindNameAt(Land.WinterPorte.AnchorX, Land.WinterPorte.AnchorZ, Clock?.Now ?? 12 * 3600);
+        return kind is "Rain" or "Storm";
+    }
+
+    internal void NotifyPorteHouseDamaged(string houseId, bool roofLost, bool gone) =>
+        Porte.NotifyHouseDamaged(houseId, roofLost, gone);
     internal ChaosGrainEconomy Grain { get; }
     internal ChaosConvoy Convoy { get; }
     internal ChaosGoods Goods => goods;
@@ -728,8 +766,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         get
         {
             if (Crossings.HoldsWorld) return "Travelling...";
-            if (IsOnValley && ground.Country?.ValleyTown.DoorAt(lastPlayerGaze) is { } door)
-                return $"[E] {(door.Open ? "Close" : "Open")} · {door.Name}";
+            if (IsOnValley && ground.Country?.DoorAt(lastPlayerGaze) is { } foundDoor)
+                return $"[E] {(foundDoor.House.Open ? "Close" : "Open")} · {foundDoor.House.Name}";
             if (Pointing.At is null || Pointing.Offered.Count == 0) return "";
             Use first = Pointing.Offered[0];
             if (first.WhyNot is string why) return $"{first.Words} ({why})";
@@ -911,6 +949,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             Range.StepDuel(seconds, this);
         Convoy.StepAfterClock(seconds, step);
         People.Step(seconds, playerSceneFeet, step);
+        Porte.Step(seconds, playerSceneFeet, onValley && ready ? ground.Country : null, step, allowDeferredGrid);
         Things.Step(seconds);
         if (ready) Things.ComeAll();
         Uses.Step(seconds);
@@ -1086,6 +1125,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         foreach (ActorId who in Roster.Awake)
         {
             if (who == Player) continue;
+            if (ChaosPorteDay.IsPorteResident(Ledger.OriginOf(who).Name)) continue;
             if (Roster.Where(who) is Spot at && GroundAt(at) == Ground.Elsewhere)
                 leavingActors.Add(who);
         }
@@ -1173,6 +1213,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
                 Convoy.HandleBridgeBroken(b.Index, Clock.Now);
         Convoy.RefreshRoadCraters(Clock.Now);
         ground.InvalidateCubeWalkGrid(synchronous: true);
+        Porte.InvalidateGrid(deferred: true);
     }
 
     /// <summary>Advances the single world clock and off-screen simulation while the player is exploring the voxel country.</summary>
@@ -1208,8 +1249,10 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal Refusal? UsePointed()
     {
         if (Crossings.HoldsWorld) return null;
-        if (IsOnValley && ground.Country?.ValleyTown is { } town && town.DoorAt(lastPlayerGaze) is { } house)
+        if (IsOnValley && ground.Country?.DoorAt(lastPlayerGaze) is { } hitDoor)
         {
+            ChaosValleyTown town = hitDoor.Town;
+            PorteHouse house = hitDoor.House;
             if (house.InSwing(PlayerSpot.Feet - town.Site.Origin))
             {
                 LastNotice = "Step clear of the swing.";
@@ -1217,6 +1260,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             }
             town.Toggle(house);
             ground.InvalidateCubeWalkGrid(synchronous: false);
+            Porte.InvalidateGrid(deferred: true);
             OnAutosaveReason?.Invoke(ChaosSaves.Impact);
             return null;
         }
@@ -1253,6 +1297,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Clock.Pass();
         Roster.Step(Clock.Now);
         People.ReviewAt(Clock.Now);
+        Porte.AfterTimePassed();
         Convoy.OnClockStop();
     }
 
@@ -1271,10 +1316,12 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     }
 
     /// <summary>Publishes all dynamic visuals (residents, convoy, gate, doors, signposts) to the Engine.</summary>
-    internal void Publish(AppearanceFact? extra = null, ReadOnlySpan<AppearanceFact> more = default)
+    internal void Publish(AppearanceFact? extra = null, ReadOnlySpan<AppearanceFact> more = default, Vector3? viewerScenePos = null)
     {
         ulong id = 1;
         People.Draw(boxes, ref id);
+        if (IsOnValley)
+            Porte.Draw(viewerScenePos ?? (PlayerSceneFeet + Vector3.UnitY * 1.6f), ref id);
         Convoy.Draw(boxes, ref id);
         if (IsOnValley)
         {
@@ -1316,7 +1363,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     {
         PorteHouseState[]? porteHouses = capturePorteHouses is not null ? capturePorteHouses() : initialPorteHouses;
         if (porteHouses is { Length: 0 }) porteHouses = null;
-        return new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.HasVoxelEdits ? Land.ExportChunkEdits() : null, Armory.Save(), Cargo.Save(), RockHasShape: true, Hotbar: Hotbar.Save(), LitBombs: Bombs.Save(), PorteHouses: porteHouses);
+        return new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.HasVoxelEdits ? Land.ExportChunkEdits() : null, Armory.Save(), Cargo.Save(), RockHasShape: true, Hotbar: Hotbar.Save(), LitBombs: Bombs.Save(), PorteHouses: porteHouses, PorteLife: Porte.Save());
     }
 
     internal string SaveJson() => JsonSerializer.Serialize(Save(), JsonOptions);
@@ -1484,6 +1531,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         if (Atlas.Together(spot.Place, ChaosMap.Valley))
         {
             if (!ground.IsCubeGroundActive) return Ground.Elsewhere;
+            if (spot.Place == ChaosMap.WinterPorte && Porte.Grid is { Usable: true })
+                return Ground.Ready;
             Ground valleyState = grounds.GroundAt(spot);
             if (valleyState != Ground.Ready) return valleyState;
             Vector3 inValley = Atlas.In(ChaosMap.Valley, spot).Feet;
@@ -1590,6 +1639,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             revived++;
         }
         if (revived > 0) People.ReviewAt(Clock.Now);
+        revived += Porte.ReviveDowned(Harm);
         return revived;
     }
     public void Hurt(ActorId who, Actor actor, in Blow blow, double lost)
@@ -1603,6 +1653,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     {
         if (Ledger.FateOf(change.Who) == Fate.Down) Convoy?.OnActorDowned(change.Who, Clock.Now);
         People.OnActorFateChanged(change.Who, Clock.Now);
+        Porte.OnActorFateChanged(change.Who, Clock.Now);
     }
 
     // IStrikeRules
@@ -1815,11 +1866,17 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
                 if (world.Ledger.FateOf(who) != Fate.Down) return $"{displayName} is already up.";
                 world.Harm.Heal(who, 100, "helped-up");
                 world.People.ReviewAt(world.Clock.Now);
+                world.Porte.OnActorFateChanged(who, world.Clock.Now);
                 world.LastNotice = $"Helped {displayName} back up.";
                 return null;
             }
             if (verb == ChaosPeople.SpeakVerb)
             {
+                if (ChaosPorteDay.IsPorteResident(originName))
+                {
+                    world.LastNotice = world.Porte.SpeakWith(originName);
+                    return null;
+                }
                 if (world.People.HolderOriginName(ChaosPeople.NorthbankFactorPost) == originName)
                 {
                     world.LastNotice = world.Reports.SpeakAsFactor(originName, world.Clock.Now);
@@ -1854,6 +1911,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
     public void Dispose()
     {
+        Porte.Dispose();
         Cargo.Dispose();
         Range.Dispose();
         boxes.Dispose();

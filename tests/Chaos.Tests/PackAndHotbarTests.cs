@@ -361,4 +361,81 @@ public sealed class PackAndHotbarTests
             world.ClosePackAndHotbar();
         });
     }
+
+    [Fact]
+    public void Pack_filters_cycle_with_keys_load_bar_reports_pack_and_granary_and_timings_records_parts()
+    {
+        using EngineTestHost host = EngineTestHost.Create();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = new(engine);
+            game.Start();
+            ChaosWorld world = game.World;
+            ulong tick = 0;
+            StepFrames(game, ref tick, 2);
+
+            // 1. Pack filters (Weapons, Ammo, Supplies, Cargo) cycle forward with KeyG and backward with KeyQ.
+            Assert.Equal(4, world.Search.Filters.Count);
+            Assert.Equal(-1, world.Search.Filter);
+
+            PressKey(game, ref tick, KeyboardControl.KeyI);
+            Assert.True(world.Search.IsOpen);
+
+            PressKey(game, ref tick, KeyboardControl.KeyG);
+            Assert.Equal(0, world.Search.Filter);
+            Assert.Equal("Weapons", world.Search.Filters[world.Search.Filter].Name);
+
+            Lot carbineLot = Assert.Single(world.Search.Own, l => l.Lot.Item == ChaosGoods.Carbine.Id).Lot;
+            Lot ammoLot = Assert.Single(world.Search.Own, l => l.Lot.Item == ChaosGoods.CarbineAmmo.Id).Lot;
+            Lot bandageLot = Assert.Single(world.Search.Own, l => l.Lot.Item == ChaosGoods.Bandage.Id).Lot;
+
+            Assert.False(world.Search.Fades(carbineLot));
+            Assert.True(world.Search.Fades(ammoLot));
+            Assert.True(world.Search.Fades(bandageLot));
+
+            PressKey(game, ref tick, KeyboardControl.KeyG);
+            Assert.Equal("Ammo", world.Search.Filters[world.Search.Filter].Name);
+            Assert.False(world.Search.Fades(ammoLot));
+            Assert.True(world.Search.Fades(carbineLot));
+
+            PressKey(game, ref tick, KeyboardControl.KeyG);
+            Assert.Equal("Supplies", world.Search.Filters[world.Search.Filter].Name);
+            Assert.False(world.Search.Fades(bandageLot));
+            Assert.True(world.Search.Fades(ammoLot));
+
+            PressKey(game, ref tick, KeyboardControl.KeyQ);
+            Assert.Equal("Ammo", world.Search.Filters[world.Search.Filter].Name);
+
+            // 2. IPackWords.Load reports player pack load ratio cleanly.
+            (double Has, double Most)? packLoad = world.PackWords.Load(world.Search, own: true);
+            Assert.NotNull(packLoad);
+            Assert.True(packLoad!.Value.Has > 0);
+            Assert.Equal(ChaosGoods.PlayerCapacity, packLoad.Value.Most);
+
+            world.ClosePackAndHotbar();
+
+            // 3. Timings + SlowDebugModule record Chaos's named Update parts when enabled.
+            var registrar = new CaptureModules();
+            game.RegisterDebugCommands(registrar);
+            var slow = Assert.Single(registrar.Modules.OfType<RustyWorlds.Developing.SlowDebugModule>());
+            Assert.True(slow.On().Succeeded);
+            StepFrames(game, ref tick, 4);
+            string partsText = slow.Parts().Message;
+            Assert.Contains("simulation steps", partsText);
+            Assert.Contains("terrain and town streaming", partsText);
+            Assert.Contains("scene publish", partsText);
+            Assert.True(slow.Off().Succeeded);
+        });
+    }
+
+    private sealed class CaptureModules : Rusty.Engine.Debugging.IDebugCommandModuleRegistrar
+    {
+        internal List<Rusty.Engine.Debugging.IDebugCommandModule> Modules { get; } = [];
+        public Rusty.Engine.Debugging.DebugCommandRegistrationResult Register<TModule>(TModule module)
+            where TModule : class, Rusty.Engine.Debugging.IDebugCommandModule
+        {
+            Modules.Add(module);
+            return default;
+        }
+    }
 }

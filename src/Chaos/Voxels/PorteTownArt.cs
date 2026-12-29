@@ -45,7 +45,8 @@ internal sealed partial class PorteTownArt(ChaosTownSite site, TownSketch sketch
     }
 
     internal void Buildings(CottageRules cottages, Dictionary<string, CottageProof> proofs,
-        ChaosBuildingLibrary library, BuildingStyles styles, IReadOnlyDictionary<string, PorteHouseState> saved)
+        ChaosBuildingLibrary library, BuildingStyles styles, IReadOnlyDictionary<string, PorteHouseState> saved,
+        ulong houseInstanceBase = 48_600_000UL)
     {
         foreach (var h in town.Houses)
         {
@@ -71,7 +72,7 @@ internal sealed partial class PorteTownArt(ChaosTownSite site, TownSketch sketch
                 // Preserve the original waterfront save addresses.
                 string prefix = site.Set == "winter_porte" ? "quay" : site.Set;
                 string id = $"{prefix}/{h.Plot.Cell.Column}/{h.Plot.Cell.Row}/{h.Plot.Plot.Name}/{key}";
-                var house = new PorteHouse(id, cottages.Plan(key[5..]), proof, corner, turn, 48_600_000UL + 2 * (ulong)houses.Count,
+                var house = new PorteHouse(id, cottages.Plan(key[5..]), proof, corner, turn, houseInstanceBase + 2 * (ulong)houses.Count,
                     saved.GetValueOrDefault(id));
                 houses.Add(house);
                 foreach (var part in new[] { house.Hall, house.Door })

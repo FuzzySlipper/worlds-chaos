@@ -230,6 +230,18 @@ internal sealed class ChaosPackWords(ChaosWorld world) : IPackWords
         return string.Create(CultureInfo.InvariantCulture, $"{search.Inside.Count} {(search.Inside.Count == 1 ? "lot" : "lots")}");
     }
 
+    public (double Has, double Most)? Load(Search search, bool own)
+    {
+        if (own)
+        {
+            if (!world.TryGetPlayerPack(out HoldsThings? pack)) return null;
+            return (world.Goods.TotalWeight(pack.Container), ChaosGoods.PlayerCapacity);
+        }
+        if (search.Showing == ChaosMap.GranaryBinId)
+            return (world.Convoy.InGranary, ChaosGoods.GranaryRoom);
+        return null;
+    }
+
     public string Sort(Search search, bool own) => "Sort";
 
     private static string JoinParts(params string[] parts) =>

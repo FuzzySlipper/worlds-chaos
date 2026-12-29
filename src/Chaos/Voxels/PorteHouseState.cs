@@ -7,7 +7,7 @@ internal sealed record PorteHouseState(string Id, bool Open, int[] Removed, int[
 
 internal sealed partial class ChaosValleyTown
 {
-    private readonly Dictionary<string, PorteHouseState> houseStates = [];
+    private readonly Dictionary<string, PorteHouseState> houseStates;
 
     internal PorteHouseState[] CaptureHouses() => [.. houseStates.Values.OrderBy(s => s.Id, StringComparer.Ordinal)];
 

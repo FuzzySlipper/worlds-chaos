@@ -6,9 +6,46 @@ namespace Chaos.Voxels;
 
 internal sealed partial class ChaosValleyTown
 {
+    internal const int RoofLossCubeThreshold = 120;
+
     private readonly Dictionary<string, PortePart> parts = [];
     private readonly HashSet<ulong> resident = [];
+    private readonly List<ulong> solidsResident = [];
+    private readonly HashSet<string> reportedDamaged = new(StringComparer.Ordinal);
+    private bool solidAssetInstalled;
     private Vector3 Anchor => Site.Origin - new Vector3(obstacleOriginX, 0, obstacleOriginZ);
+
+    internal bool IsSolidsInstalled => solidsResident.Count > 0;
+    internal Action<string, bool, bool>? OnHouseDamaged { get; set; }
+
+    private static readonly Vector3[] UnitCubeVertices = BuildUnitCubeVertices();
+    private static readonly Triangle[] UnitCubeTriangles = BuildUnitCubeTriangles();
+
+    private static Vector3[] BuildUnitCubeVertices()
+    {
+        List<Vector3> verts = new(24);
+        foreach (Vector3 normal in new[] { Vector3.UnitX, -Vector3.UnitX, Vector3.UnitY, -Vector3.UnitY, Vector3.UnitZ, -Vector3.UnitZ })
+        {
+            Vector3 side = new(normal.Y, normal.Z, normal.X), up = Vector3.Cross(normal, side);
+            verts.Add((normal - side - up) * 0.5f);
+            verts.Add((normal + side - up) * 0.5f);
+            verts.Add((normal + side + up) * 0.5f);
+            verts.Add((normal - side + up) * 0.5f);
+        }
+        return verts.ToArray();
+    }
+
+    private static Triangle[] BuildUnitCubeTriangles()
+    {
+        Triangle[] tris = new Triangle[12];
+        for (uint face = 0; face < 6; face++)
+        {
+            uint first = face * 4;
+            tris[face * 2] = new(first, first + 1, first + 2);
+            tris[face * 2 + 1] = new(first, first + 2, first + 3);
+        }
+        return tris;
+    }
 
     private void UpdateHouses(double distance)
     {
@@ -18,16 +55,62 @@ internal sealed partial class ChaosValleyTown
             return;
         }
 
+        InstallSolidsIfNeeded();
         foreach (var part in parts.Values)
             if (!part.Gone && !resident.Contains(part.Instance)) Install(part);
     }
 
+    private void InstallSolidsIfNeeded()
+    {
+        if (blueprint is null || solidsResident.Count > 0 || blueprint.Solids.Count == 0) return;
+        Vector3 anchor = Anchor;
+        ulong assetId = solidAssetIdBase;
+        List<StaticMeshInstance> instances = new(blueprint.Solids.Count);
+        for (int i = 0; i < blueprint.Solids.Count; i++)
+        {
+            PorteSolid s = blueprint.Solids[i];
+            Vector3 size = s.High - s.Low;
+            if (size.X <= 1e-4f || size.Y <= 1e-4f || size.Z <= 1e-4f) continue;
+            ulong id = assetId + 1UL + (ulong)i;
+            Transform pose = new(anchor + (s.Low + s.High) * 0.5f, Quaternion.Identity, size);
+            instances.Add(new StaticMeshInstance(id, assetId, pose));
+            solidsResident.Add(id);
+        }
+        if (instances.Count == 0) return;
+
+        if (!solidAssetInstalled)
+        {
+            solidAssetInstalled = true;
+            engine.Spatial.ApplyCollisionResidency(new(session,
+                new StaticMeshAsset[] { new(assetId, default, 0, (uint)UnitCubeVertices.Length, 0, (uint)UnitCubeTriangles.Length) },
+                UnitCubeVertices,
+                UnitCubeTriangles,
+                instances.ToArray(),
+                default,
+                default));
+        }
+        else
+        {
+            engine.Spatial.ApplyCollisionResidency(new(session, default, default, default, instances.ToArray(), default, default));
+        }
+    }
+
     private void RemoveHouses()
     {
-        if (resident.Count == 0) return;
-        ulong[] ids = [.. resident];
-        engine.Spatial.ApplyCollisionResidency(new(session, default, default, default, default, ids, ids));
-        resident.Clear();
+        if (resident.Count > 0)
+        {
+            ulong[] ids = [.. resident];
+            engine.Spatial.ApplyCollisionResidency(new(session, default, default, default, default, ids, ids));
+            resident.Clear();
+        }
+        if (solidsResident.Count > 0)
+        {
+            ulong[] solidIds = [.. solidsResident];
+            ulong[] removedAssets = solidAssetInstalled ? [solidAssetIdBase] : [];
+            engine.Spatial.ApplyCollisionResidency(new(session, default, default, default, default, removedAssets, solidIds));
+            solidsResident.Clear();
+            solidAssetInstalled = false;
+        }
     }
 
     private void Install(PortePart part)
@@ -84,7 +167,11 @@ internal sealed partial class ChaosValleyTown
             int before = removed;
             Carve(house.Hall);
             Carve(house.Door);
-            if (removed != before) houseStates[house.Id] = house.Capture();
+            if (removed != before)
+            {
+                houseStates[house.Id] = house.Capture();
+                NotifyHouseDamageIfCrossed(house);
+            }
         }
         slot = first;
         return removed;
@@ -105,6 +192,14 @@ internal sealed partial class ChaosValleyTown
                 part.Dirty = true;
             }
         }
+    }
+
+    private void NotifyHouseDamageIfCrossed(PorteHouse house)
+    {
+        bool roofLost = house.Hall.Gone || house.Hall.Removed.Count >= RoofLossCubeThreshold;
+        if (!roofLost) return;
+        if (house.Hall.Gone || reportedDamaged.Add(house.Id))
+            OnHouseDamaged?.Invoke(house.Id, true, house.Hall.Gone);
     }
 
     // A hit changes cover immediately. Let the Engine build the new relief

@@ -237,6 +237,43 @@ pavilion, down the lower High Steps, across the quay, and onto the ferry pier
   busy-host 20-house reading (`48.6 FPS` at 13–58% idle). Terrain streaming
   `streamMs` stayed `0.1 ms` median (`24.6–31.0 ms` p95 across origin rebases).
 
+### Winter Porte with 20 parahuman residents (1280 × 720 and 2560 × 1440 KWin windows)
+
+Populating Winter Porte on `RustyWorlds.Towns` (`ChaosPorteTownSource`,
+`ChaosPorteDay`, `ChaosPorteLife`) with **20 named parahuman residents**
+(8 licensed Asset Studio GNM v4 outfits with near/far LODs at 18 m / 16 m +
+4 Motion Studio clip packs, shared `WalkCrowd` on a dedicated `0.25 m`
+`WalkGrid`, `0` `TownFaults` and `0` live `SpotCheck` faults across 34 beds and
+9 guest beds) was benchmarked on the exact same `360 m` Northbank road approach
+(`chaos.new`, `chaos.porte.hour 8`, `chaos.weather fine`, `chaos.sun 120 48`,
+`chaos.gun true`, `chaos.walk.porte 360`, `slow.on`) on the RX 9070 XT before
+enabling simultaneous multi-district skylines:
+
+| Window (actual render) | Host CPU idle | Approach FPS (in-town FPS) | In-town gap med / p95 / max | Typical CPU `Update` (`Timings`) | GPU passes (gate / market / pier) | GPU `skinning` | Resident `WalkCrowd` / `TownFaults` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| `1280 × 720` (`1280 × 684`) | 73.9% | **57.87** (**58.58**) | 16.46 / 23.43 / **97.47 ms** | **0.85 ms** | 10.98 / **9.88** / 8.15 ms | **0.08 ms** | `0` stuck / `0` faults |
+| `2560 × 1440` (`2560 × 1404`) | 67.0% | **49.98** (**56.51**) | 16.50 / 28.98 / **157.34 ms** | **0.98 ms** | 16.01 / **10.92** / 9.54 ms | **0.07 ms** | `0` stuck / `0` faults |
+
+- **Near-zero steady-state resident cost (`Timings` + `SlowDebugModule`):**
+  all 20 residents combined take **`0.03 ms`** median in `winter porte residents`
+  (`0.001 ms` in `WalkCrowd`), **`0.03 ms`** in `winter porte draw`, and
+  **`0.07–0.08 ms`** GPU skinning (with animated `ray-blas` at `~2.85 ms`,
+  keeping total Silk Market GPU passes at `9.88 ms` at 720p and `10.92 ms` at
+  1440p — comfortably inside the 16.67 ms 60 Hz budget).
+- **Staggered body preloading:** `ChaosBodies` caches walk stride once per
+  motion pack (4 packs instead of 16 meshes) and trickles 1 GLB/pack every 10
+  frames starting at `260 m` (`2.9 ms` median, `4.6–5.7 ms` max per file) so
+  waking at `140 m` never blocks a frame opening all 20 assets at once.
+- **Rebase and autosave bottlenecks caught by `Timings`:** wiring `Timings`
+  immediately surfaced (1) `WalkGrid.MoveOrigin` synchronously re-deriving
+  Winter Porte's `0.25 m` grid (`673 ms` -> dropped to **`0.68–0.72 ms`** via
+  deferred re-derivation on 64 m origin rebase), (2) 60 Hz weather polling
+  inside `ChaosPorteLife` (`2.0 ms/frame` -> **`0.03 ms/frame`** via 10 s clock
+  polling + weather revision check), and (3) `Skies.Fell` flushing 11 convoy
+  wheel tracks across a 20-hour clock jump on autosave (`8,096 ms` -> `2,723 ms`
+  after adding a 64 m `FrontsByLand` column cache and 180 s integration step;
+  remaining cost lives inside `Skies.Fell` / `FrontsByLand.Near` allocations).
+
 ### View A — Meadow & River Valley Hillside (Ashvale, ~15M solid cubes resident across 3 rings)
 
 | Grass | Trees | World GPU | Shadows GPU | AO GPU | Scatter-Select GPU | Ring 0 Voxels |
@@ -290,7 +327,9 @@ Launching via `rusty dev --live-debug` opens directly on Redgate's 12.5 cm cobbl
 - `E`: use doors, road signposts, levers, grain wagons, and speak to residents
 - Press **~** (backquote) for the developer menu, console, renderer metrics and scene tree.
 - **World** offers travel to sites and the coast, free flight (32 m/s, hold Shift for 96 m/s), weather, graphics, post processing, probes, grass and tree comparisons.
+- **Winter Porte** shows the live `TownDrawing` SVG plan, bed/fault/resident counts, quick time-of-day jumps (`08:00`, `13:00`, `18:00`, `23:00`), and revive.
+- **Stuck** and **Slow moments** expose Rusty Worlds' `WalkCrowd` stuck tracker (`stuck.*`) and update profiler (`slow.on|off|list|show|parts`).
 - **Range** offers live shooting and melee trials, weapon tuning and **Blast at crosshair**.
 - **Studies** opens the cottage, cast, latch and handling previews.
 
-- Live debug commands: `chaos.inspect`, `chaos.weather fine|mist|rain|storm`, `chaos.forecast`, `chaos.storm`, `chaos.push`, `chaos.tracks`, `chaos.graphics max|classic`, `chaos.post true|false`, `chaos.grass none|voxels|cube-flora|dagger-flora|painted`, `chaos.trees cubes|hybrid|painted`, `chaos.goto <site|porte|porte-road|porte-quay|coast|cottage|range|powder|penetration|impacts>`, `chaos.porte.status`, `chaos.walk.porte [startBackMetres]`, `chaos.fly true|false`, `chaos.blast [radius]`, `chaos.view <x> <z> <height> <yaw> <pitch>`
+- Live debug commands: `chaos.inspect`, `chaos.weather fine|mist|rain|storm`, `chaos.forecast`, `chaos.storm`, `chaos.push`, `chaos.tracks`, `chaos.graphics max|classic`, `chaos.post true|false`, `chaos.grass none|voxels|cube-flora|dagger-flora|painted`, `chaos.trees cubes|hybrid|painted`, `chaos.goto <site|porte|porte-road|porte-quay|coast|cottage|range|powder|penetration|impacts>`, `chaos.porte.status`, `chaos.porte.town`, `chaos.porte.people`, `chaos.porte.hour <0..24>`, `chaos.walk <district> [startBackMetres]`, `chaos.walk.porte [startBackMetres]`, `chaos.fly true|false`, `chaos.blast [radius]`, `chaos.view <x> <z> <height> <yaw> <pitch>`, `stuck.list`, `slow.on|off|list|show|parts`

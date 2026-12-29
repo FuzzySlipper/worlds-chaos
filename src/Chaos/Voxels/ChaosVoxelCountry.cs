@@ -112,7 +112,14 @@ internal sealed class ChaosVoxelCountry : IDisposable
     private readonly ChaosInlandWater water;
     private readonly ChaosWeather weather;
     private readonly ChaosAtmosphere atmosphere;
+    private readonly Dictionary<string, PorteHouseState> sharedHouseStates = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ChaosValleyTown> activeTowns = new(StringComparer.Ordinal);
+    private readonly List<ChaosValleyTown> orderedActiveTowns = [];
+    private readonly List<string> staleTownKeys = [];
+    private readonly Dictionary<string, int> districtIndices = new(StringComparer.Ordinal);
     private ChaosValleyTown valleyTown;
+    private CharacterObstacle[] combinedTownObstacles = [];
+    private bool townsSuppressed;
     private readonly ChaosTownSite[] districts;
     private readonly (Vector3 Min, Vector3 Max)[] townClearings;
     private ChaosCottage cottage;
@@ -126,6 +133,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
     private readonly Func<double, double, bool> followOrigin;
     private readonly Action<double, double> prepareOrigin;
     private readonly Action? onVoxelsEdited;
+    private readonly Action<string, bool, bool>? onPorteHouseDamaged;
 
     private ChaosCubeTrees? trees;
     private ChaosGrassMode grassMode = ChaosGrassMode.None;
@@ -154,7 +162,8 @@ internal sealed class ChaosVoxelCountry : IDisposable
         ChaosViewSave? savedView = null,
         Action? onVoxelsEdited = null,
         SpatialSession? sharedSession = null,
-        PorteHouseState[]? savedPorteHouses = null)
+        PorteHouseState[]? savedPorteHouses = null,
+        Action<string, bool, bool>? onPorteHouseDamaged = null)
     {
         this.engine = engine;
         this.land = land;
@@ -164,6 +173,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         this.followOrigin = followOrigin;
         this.prepareOrigin = prepareOrigin;
         this.onVoxelsEdited = onVoxelsEdited;
+        this.onPorteHouseDamaged = onPorteHouseDamaged;
 
         (coastSite, coastYawDegrees) = FindScenicCoast(land);
         palette = new ChaosVoxelPalette(engine, land, jobs);
@@ -179,11 +189,17 @@ internal sealed class ChaosVoxelCountry : IDisposable
             Harbour = PorteLanding.Find(land, frozen: false),
         };
         districts = [ChaosTownSite.Harbour(land.WinterPorte), .. land.TownSites];
+        for (int i = 0; i < districts.Length; i++)
+            districtIndices[districts[i].Set] = i;
+        if (savedPorteHouses is not null)
+            foreach (var state in savedPorteHouses)
+                sharedHouseStates[state.Id] = state;
         townClearings = [.. districts.Select(s => (s.Origin - new Vector3(4, 20, 4),
             s.Origin + new Vector3(s.Width + 4, 80, s.Depth + 6)))];
-        valleyTown = new ChaosValleyTown(engine, land, palette, StreetOak, near.Session,
-            NearestDistrict(initialValleyWorld.X, initialValleyWorld.Z) ?? districts[0]);
-        valleyTown.RestoreHouses(savedPorteHouses);
+        ChaosTownSite initialDistrict = NearestDistrict(initialValleyWorld.X, initialValleyWorld.Z) ?? districts[0];
+        valleyTown = CreateDistrictTown(initialDistrict);
+        activeTowns[initialDistrict.Set] = valleyTown;
+        RebuildOrderedTowns();
 
         long started = Stopwatch.GetTimestamp();
         double startX = initialValleyWorld.X;
@@ -248,9 +264,66 @@ internal sealed class ChaosVoxelCountry : IDisposable
     internal float CoastYawDegrees => coastYawDegrees;
     internal ChaosCottage Cottage => cottage;
     internal ChaosValleyTown ValleyTown => valleyTown;
+    internal IReadOnlyList<ChaosValleyTown> ActiveTowns => orderedActiveTowns;
+    internal ChaosValleyTown? FindTown(string set) => activeTowns.TryGetValue(set, out ChaosValleyTown? town) ? town : null;
+    internal PorteHouseState[] CaptureAllHouses() => [.. sharedHouseStates.Values.OrderBy(s => s.Id, StringComparer.Ordinal)];
 
-    // Each district has its own stable plot addresses. Reuse the streaming
-    // budget as we travel rather than holding every town's meshes forever.
+    internal ChaosValleyTown? OwnsTown(in SpatialHit hit)
+    {
+        for (int i = 0; i < orderedActiveTowns.Count; i++)
+            if (orderedActiveTowns[i].Owns(hit)) return orderedActiveTowns[i];
+        return null;
+    }
+
+    internal (ChaosValleyTown Town, PorteHouse House)? DoorAt(in RustyWorlds.Playing.Gaze gaze)
+    {
+        for (int i = 0; i < orderedActiveTowns.Count; i++)
+        {
+            ChaosValleyTown town = orderedActiveTowns[i];
+            if (town.DoorAt(gaze) is { } house) return (town, house);
+        }
+        return null;
+    }
+
+    internal ReadOnlySpan<CharacterObstacle> ActiveTownObstacles(double worldX, double worldZ)
+    {
+        if (disposed || townsSuppressed) return [];
+        int count = 0;
+        for (int i = 0; i < orderedActiveTowns.Count; i++)
+        {
+            ReadOnlySpan<CharacterObstacle> span = orderedActiveTowns[i].ActiveObstacles(worldX, worldZ, originX, originZ);
+            if (span.IsEmpty) continue;
+            if (count == 0 && orderedActiveTowns.Count == 1) return span;
+            if (combinedTownObstacles.Length < count + span.Length)
+                Array.Resize(ref combinedTownObstacles, Math.Max(count + span.Length, combinedTownObstacles.Length * 2 + 16));
+            span.CopyTo(combinedTownObstacles.AsSpan(count));
+            count += span.Length;
+        }
+        return count == 0 ? [] : combinedTownObstacles.AsSpan(0, count);
+    }
+
+    private ChaosValleyTown CreateDistrictTown(ChaosTownSite site) =>
+        new(engine, land, palette, StreetOak, near.Session, site, districtIndices[site.Set], sharedHouseStates)
+        {
+            OnHouseDamaged = onPorteHouseDamaged,
+            Suppressed = townsSuppressed,
+        };
+
+    private void RebuildOrderedTowns()
+    {
+        orderedActiveTowns.Clear();
+        orderedActiveTowns.AddRange(activeTowns.Values);
+        orderedActiveTowns.Sort(static (a, b) => a.DistrictIndex.CompareTo(b.DistrictIndex));
+    }
+
+    private void SetTownsSuppressed(bool suppressed)
+    {
+        townsSuppressed = suppressed;
+        for (int i = 0; i < orderedActiveTowns.Count; i++)
+            orderedActiveTowns[i].Suppressed = suppressed;
+    }
+
+    // Nearest district within coarse visibility, used for initial focus and HUD context.
     private ChaosTownSite? NearestDistrict(double x, double z)
     {
         double best = ChaosValleyTown.CoarseShowRadiusMetres;
@@ -265,17 +338,60 @@ internal sealed class ChaosVoxelCountry : IDisposable
         return nearest;
     }
 
+    /// <summary>
+    /// Keeps every district within <see cref="ChaosValleyTown.CoarseShowRadiusMetres"/> simultaneously active
+    /// with disjoint Engine ID bands, unloading non-primary skylines beyond <see cref="ChaosValleyTown.UnloadRadiusMetres"/>.
+    /// </summary>
     private void StepTowns(double worldX, double worldZ)
     {
-        var site = NearestDistrict(worldX, worldZ);
-        if (site != null && site != valleyTown.Site && !valleyTown.Suppressed)
+        bool changed = false;
+        if (!townsSuppressed)
         {
-            var saved = valleyTown.CaptureHouses();
-            valleyTown.Dispose();
-            valleyTown = new ChaosValleyTown(engine, land, palette, StreetOak, near.Session, site);
-            valleyTown.RestoreHouses(saved);
+            for (int i = 0; i < districts.Length; i++)
+            {
+                ChaosTownSite site = districts[i];
+                double dist = ChaosValleyTown.DistanceTo(site, worldX, worldZ);
+                if (dist <= ChaosValleyTown.CoarseShowRadiusMetres && !activeTowns.ContainsKey(site.Set))
+                {
+                    activeTowns[site.Set] = CreateDistrictTown(site);
+                    changed = true;
+                }
+            }
         }
-        valleyTown.Step(worldX, worldZ, originX, originZ);
+
+        // Update primary (nearest) town reference for HUD, tests, and default fallback.
+        ChaosValleyTown nearest = valleyTown;
+        double bestDist = double.PositiveInfinity;
+        foreach (ChaosValleyTown town in activeTowns.Values)
+        {
+            double d = town.DistanceToTown(worldX, worldZ);
+            if (d < bestDist)
+            {
+                bestDist = d;
+                nearest = town;
+            }
+        }
+        valleyTown = nearest;
+
+        // Hysteresis unload any non-primary skyline that has receded past UnloadRadiusMetres.
+        staleTownKeys.Clear();
+        foreach ((string key, ChaosValleyTown town) in activeTowns)
+        {
+            if (ReferenceEquals(town, valleyTown)) continue;
+            if (town.DistanceToTown(worldX, worldZ) > ChaosValleyTown.UnloadRadiusMetres)
+                staleTownKeys.Add(key);
+        }
+        for (int i = 0; i < staleTownKeys.Count; i++)
+        {
+            string key = staleTownKeys[i];
+            activeTowns[key].Dispose();
+            activeTowns.Remove(key);
+            changed = true;
+        }
+        if (changed) RebuildOrderedTowns();
+
+        for (int i = 0; i < orderedActiveTowns.Count; i++)
+            orderedActiveTowns[i].Step(worldX, worldZ, originX, originZ);
     }
 
     internal void PreviewCottage(Buildings.CottagePlan plan, CottageComparison? comparison = null)
@@ -287,7 +403,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         cottage.Dispose();
         cottage = new ChaosCottage(engine, land, originX, originZ, plan, comparison);
         atmosphere.Harbour = cottage.Harbour ?? PorteLanding.Find(land, frozen: false);
-        valleyTown.Suppressed = cottage.Harbour != null || townPlots.Length > 0;
+        SetTownsSuppressed(cottage.Harbour != null || townPlots.Length > 0);
         // The comparison uses the same clearing centre even when the
         // active house moves. Resample the planted plots in both directions.
         if (priorX != cottage.ClearingX || priorZ != cottage.ClearingZ)
@@ -313,8 +429,10 @@ internal sealed class ChaosVoxelCountry : IDisposable
     internal ReadOnlySpan<AppearanceFact> WithScenery(ReadOnlySpan<AppearanceFact> facts, double time)
     {
         water.SetWeather(atmosphere.LastAir);
-        ReadOnlySpan<AppearanceFact> withWater = water.WithWater(cottage.WithShift(facts, time, originX, originZ), originX, originZ);
-        return valleyTown.WithFacts(withWater, time, originX, originZ);
+        ReadOnlySpan<AppearanceFact> current = water.WithWater(cottage.WithShift(facts, time, originX, originZ), originX, originZ);
+        for (int i = 0; i < orderedActiveTowns.Count; i++)
+            current = orderedActiveTowns[i].WithFacts(current, time, originX, originZ);
+        return current;
     }
 
     internal long OriginX => originX;
@@ -418,7 +536,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         // Leave trees and grass in the unbuilt parts of the outline.
         var prior = townPlots;
         townPlots = study == null ? [] : study.ClearingStrips();
-        valleyTown.Suppressed = cottage.Harbour != null || study != null;
+        SetTownsSuppressed(cottage.Harbour != null || study != null);
         foreach (var strip in prior) trees?.RefreshTown(strip.Min, strip.Max);
         foreach (var strip in townPlots) trees?.RefreshTown(strip.Min, strip.Max);
         RefreshGrassExclusions(originX, originZ);
@@ -674,7 +792,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         SpatialHit hit = engine.Spatial.PickVoxel(new SpatialPickRequest(near.Session, localEye, dir, 80.0));
         SpatialHit wall = engine.Spatial.CastRay(new(near.Session, localEye, dir, 80,
             new(uint.MaxValue, uint.MaxValue), default, default, default));
-        if (valleyTown.Owns(wall) && (!hit.Present || wall.Distance < hit.Distance)) hit = wall;
+        if (OwnsTown(wall) is not null && (!hit.Present || wall.Distance < hit.Distance)) hit = wall;
         if (!hit.Present) return default;
 
         Vector3 localImpact = hit.Point + dir * (radiusMetres * 0.25f);
@@ -784,7 +902,17 @@ internal sealed class ChaosVoxelCountry : IDisposable
                 recorded.Add((hx, hy, hz, 0));
             }
 
-        int houseCubes = valleyTown.Damage(localImpact, radiusMetres, power, 0, out uint houseSlot);
+        int houseCubes = 0;
+        uint houseSlot = 0;
+        for (int i = 0; i < orderedActiveTowns.Count; i++)
+        {
+            int c = orderedActiveTowns[i].Damage(localImpact, radiusMetres, power, 0, out uint s);
+            if (c != 0)
+            {
+                houseCubes += c;
+                if (houseSlot == 0) houseSlot = s;
+            }
+        }
         if (houseCubes != 0) dominantSlot = houseSlot;
         if (edits.Count == 0)
         {
@@ -896,7 +1024,9 @@ internal sealed class ChaosVoxelCountry : IDisposable
         if (disposed) return;
         disposed = true;
         trees?.Dispose();
-        valleyTown.Dispose();
+        for (int i = 0; i < orderedActiveTowns.Count; i++) orderedActiveTowns[i].Dispose();
+        orderedActiveTowns.Clear();
+        activeTowns.Clear();
         water.Dispose();
         grass.Dispose();
         buildingShowcase.Dispose();
@@ -953,7 +1083,7 @@ internal sealed class ChaosVoxelCountry : IDisposable
         mid.RebaseOrigin(targetX, targetZ, refresh: false);
         far.RebaseOrigin(targetX, targetZ, refresh: false);
         cottage.RebaseOrigin(targetX, targetZ, refresh: false);
-        valleyTown.Rebase(targetX, targetZ);
+        for (int i = 0; i < orderedActiveTowns.Count; i++) orderedActiveTowns[i].Rebase(targetX, targetZ);
         buildingShowcase.RebaseOrigin(targetX, targetZ, refresh: false);
         RefreshGrassExclusions(targetX, targetZ);
         if (palette.Rock is { } rock)

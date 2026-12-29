@@ -69,4 +69,66 @@ public sealed class DistrictTests
             Assert.All(game.Country.ValleyTown.Blueprint!.Houses, h => Assert.True(h.Open));
         });
     }
+
+    [Fact]
+    public void Overlapping_district_skylines_stream_simultaneously_with_disjoint_engine_ids_and_generalized_walk()
+    {
+        using var host = CountryWeaponInput.CreateHost();
+        host.Call(engine =>
+        {
+            using var game = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
+            game.Start();
+            var country = game.Country;
+            Chaos.Land.ChaosTownSite[] all = [Chaos.Land.ChaosTownSite.Harbour(country.Land.WinterPorte), .. country.Land.TownSites];
+
+            // Find the closest pair of districts on seed 7 so their 640 m coarse visibility ranges overlap at the midpoint.
+            Chaos.Land.ChaosTownSite? a = null, b = null;
+            double bestMidDist = double.PositiveInfinity;
+            for (int i = 0; i < all.Length; i++)
+            for (int j = i + 1; j < all.Length; j++)
+            {
+                double mx = 0.5 * (all[i].Origin.X + all[i].Width * 0.5 + all[j].Origin.X + all[j].Width * 0.5);
+                double mz = 0.5 * (all[i].Origin.Z + all[i].Depth * 0.5 + all[j].Origin.Z + all[j].Depth * 0.5);
+                double dMax = Math.Max(Chaos.Voxels.ChaosValleyTown.DistanceTo(all[i], mx, mz), Chaos.Voxels.ChaosValleyTown.DistanceTo(all[j], mx, mz));
+                if (dMax < bestMidDist)
+                {
+                    bestMidDist = dMax;
+                    a = all[i];
+                    b = all[j];
+                }
+            }
+            Assert.NotNull(a);
+            Assert.NotNull(b);
+            Assert.True(bestMidDist <= Chaos.Voxels.ChaosValleyTown.CoarseShowRadiusMetres,
+                $"Expected at least one pair of districts within overlapping 640 m skylines on seed 7, closest midpoint distance was {bestMidDist:F1} m.");
+
+            double midX = 0.5 * (a!.Origin.X + a.Width * 0.5 + b!.Origin.X + b.Width * 0.5);
+            double midZ = 0.5 * (a.Origin.Z + a.Depth * 0.5 + b.Origin.Z + b.Depth * 0.5);
+            country.JumpToWorld(midX, midZ);
+
+            Assert.True(country.ActiveTowns.Count >= 2, $"Expected >= 2 simultaneously active skylines, got {country.ActiveTowns.Count}.");
+            Chaos.Voxels.ChaosValleyTown? townA = country.FindTown(a.Set);
+            Chaos.Voxels.ChaosValleyTown? townB = country.FindTown(b.Set);
+            Assert.NotNull(townA);
+            Assert.NotNull(townB);
+            Assert.NotEqual(townA!.DistrictIndex, townB!.DistrictIndex);
+
+            townA.FillNow(country.OriginX, country.OriginZ);
+            townB.FillNow(country.OriginX, country.OriginZ);
+
+            // Both skylines render into the same snapshot with strictly disjoint Engine AppearanceFact IDs.
+            ReadOnlySpan<AppearanceFact> facts = country.WithScenery([], 0);
+            HashSet<ulong> seenFactIds = [];
+            foreach (ref readonly AppearanceFact f in facts)
+                Assert.True(seenFactIds.Add(f.ObjectId), $"Duplicate AppearanceFact ObjectId {f.ObjectId} across simultaneous district skylines.");
+            Assert.True(seenFactIds.Count > 100);
+            Assert.Contains("active=", game.InspectPorte());
+
+            // Generalized chaos.walk works on non-Porte districts as well as Winter Porte.
+            string started = game.WalkDistrictApproach("heights", 120);
+            Assert.Contains("walking district=heights", started);
+            string stopped = game.WalkDistrictApproach("heights", 0);
+            Assert.Contains("Stopped", stopped);
+        });
+    }
 }

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Numerics;
 using Chaos.Saving;
+using Chaos.Towns;
 using Rusty.Engine;
 using Rusty.Engine.Entities;
 using RustyWorlds.Actors;
@@ -310,7 +311,8 @@ internal sealed class ChaosPeople : IPostRules
     internal static Placing[] LivingForApart(Part apartPart) => WatchhouseLiving;
 
     internal static bool IsNamedTownsfolk(string originName) => originName is
-        "mercer" or "maren" or "hale" or "bram" or "osric" or "carter" or "escort-1";
+        "mercer" or "maren" or "hale" or "bram" or "osric" or "carter" or "escort-1"
+        || ChaosPorteDay.IsPorteResident(originName);
 
     internal static string DisplayName(string originName) => originName switch
     {
@@ -324,13 +326,14 @@ internal sealed class ChaosPeople : IPostRules
         "range-soldier-east" => "East 32m Soldier",
         "range-soldier-diag" => "Diagonal 32m Soldier",
         "range-soldier-close" => "Close Range Soldier",
-        _ => originName,
+        _ => ChaosPorteDay.DisplayNameOf(originName) ?? originName,
     };
 
     internal static string SideOf(string originName) => originName switch
     {
         "player" => "traveller",
         "bram" or "osric" or "carter" or "escort-1" => "guild",
+        _ when ChaosPorteDay.IsPorteResident(originName) => "porte",
         _ when originName.StartsWith("range-soldier-", StringComparison.Ordinal) => "target",
         _ => "crown",
     };

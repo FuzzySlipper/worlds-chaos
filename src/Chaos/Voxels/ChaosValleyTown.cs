@@ -39,13 +39,16 @@ internal readonly record struct ChaosValleyTownStats(
 /// </summary>
 internal sealed partial class ChaosValleyTown : IDisposable
 {
-    private const ulong StaticFactIdBase = 48_000_000UL;
-    private const ulong TreeFactIdBase = 48_400_000UL;
-    private const ulong MotionFactIdBase = 48_500_000UL;
-    private const ulong ObstacleIdBase = 940_000UL;
+    private const ulong BaseFactIdBlock = 48_000_000UL;
+    private const ulong DistrictFactIdStride = 1_000_000UL;
+    private const ulong BaseObstacleIdBlock = 940_000UL;
+    private const ulong DistrictObstacleIdStride = 10_000UL;
 
     /// <summary>Distance from the town bounding box where background prep starts and coarse silhouettes show.</summary>
     internal const double CoarseShowRadiusMetres = 640.0;
+
+    /// <summary>Hysteresis distance beyond which a non-primary skyline releases its GPU meshes and static solids.</summary>
+    internal const double UnloadRadiusMetres = 720.0;
 
     /// <summary>Distance from the town bounding box where fine 6.25 cm deferred mesh submissions begin.</summary>
     internal const double FineUploadRadiusMetres = 280.0;
@@ -72,6 +75,13 @@ internal sealed partial class ChaosValleyTown : IDisposable
     private readonly ChaosLand land;
     private readonly ChaosVoxelPalette terrainPalette;
     private readonly Func<int, Appearance?> resolveStreetOak;
+    private readonly ulong staticFactIdBase;
+    private readonly ulong treeFactIdBase;
+    private readonly ulong motionFactIdBase;
+    private readonly ulong houseInstanceBase;
+    private readonly ulong fittingFactIdBase;
+    private readonly ulong solidAssetIdBase;
+    private readonly ulong obstacleIdBase;
     private readonly CancellationTokenSource cancel = new();
 
     private readonly List<IDisposable> owned = [];
@@ -109,17 +119,32 @@ internal sealed partial class ChaosValleyTown : IDisposable
         IEngineContext engine,
         ChaosLand land,
         ChaosVoxelPalette terrainPalette,
-        Func<int, Appearance?> resolveStreetOak, SpatialSession session, ChaosTownSite site)
+        Func<int, Appearance?> resolveStreetOak,
+        SpatialSession session,
+        ChaosTownSite site,
+        int districtIndex = 0,
+        Dictionary<string, PorteHouseState>? sharedHouseStates = null)
     {
         Site = site;
+        DistrictIndex = districtIndex;
         this.engine = engine;
         this.session = session;
         this.land = land;
         this.terrainPalette = terrainPalette;
         this.resolveStreetOak = resolveStreetOak;
+        houseStates = sharedHouseStates ?? new Dictionary<string, PorteHouseState>(StringComparer.Ordinal);
+        ulong block = BaseFactIdBlock + (ulong)Math.Max(0, districtIndex) * DistrictFactIdStride;
+        staticFactIdBase = block;
+        treeFactIdBase = block + 400_000UL;
+        motionFactIdBase = block + 500_000UL;
+        houseInstanceBase = block + 600_000UL;
+        fittingFactIdBase = block + 700_000UL;
+        solidAssetIdBase = block + 900_000UL;
+        obstacleIdBase = BaseObstacleIdBlock + (ulong)Math.Max(0, districtIndex) * DistrictObstacleIdStride;
     }
 
     internal ChaosTownSite Site { get; }
+    internal int DistrictIndex { get; }
     internal PorteTownBlueprint? Blueprint => blueprint;
     internal bool IsStarted => prepStarted;
     internal bool IsPrepared => blueprint is not null;
@@ -274,12 +299,15 @@ internal sealed partial class ChaosValleyTown : IDisposable
             // Travel can arrive before the worker. The quay projects over
             // the sea, so there is no terrain to carry a walker here.
             var anchor = Site.Origin - new Vector3(originX, 0, originZ);
-            landing[0] = new(ObstacleIdBase, new(anchor, Quaternion.Identity, Vector3.One),
+            landing[0] = new(obstacleIdBase, new(anchor, Quaternion.Identity, Vector3.One),
                 new(0, -4, 0), new(Site.Side * Site.Columns, 0, Site.Side), true, Vector3.Zero, Vector3.Zero);
             return landing;
         }
         EnsureObstaclesRebased(originX, originZ);
-        return obstacles;
+        InstallSolidsIfNeeded();
+        // Once static solid meshes are resident in the Engine spatial session, they collide directly with
+        // the player, WalkGrid, WalkCrowd, shots, and blasts without needing duplicate CharacterObstacles.
+        return solidsResident.Count > 0 ? [] : obstacles;
     }
 
     /// <summary>Appends active district scene appearances (coarse or fine, trees, and animated fittings) onto <paramref name="facts"/>.</summary>
@@ -327,7 +355,7 @@ internal sealed partial class ChaosValleyTown : IDisposable
             Vector3 pos = anchor + inst.PositionFromOrigin + Vector3.Transform(chosen.LocalOffset * inst.Scale, inst.Turn);
             EnsureCapacity(count + 1);
             combinedFacts[count++] = new AppearanceFact(
-                StaticFactIdBase + (ulong)i,
+                staticFactIdBase + (ulong)i,
                 false,
                 0,
                 new Transform(pos, inst.Turn, inst.Scale),
@@ -345,7 +373,7 @@ internal sealed partial class ChaosValleyTown : IDisposable
                 if (resolveStreetOak(tree.Kind) is not { } oak) continue;
                 EnsureCapacity(count + 1);
                 combinedFacts[count++] = new AppearanceFact(
-                    TreeFactIdBase + (ulong)i,
+                    treeFactIdBase + (ulong)i,
                     false,
                     0,
                     new Transform(anchor + tree.PositionFromOrigin, tree.Turn, new Vector3(tree.Scale)),
@@ -358,7 +386,7 @@ internal sealed partial class ChaosValleyTown : IDisposable
 
         if (showMotions && cottagePalette is not null)
         {
-            ulong motionId = MotionFactIdBase;
+            ulong motionId = motionFactIdBase;
             for (int i = 0; i < bp.Motions.Count; i++)
             {
                 PorteMotionSite site = bp.Motions[i];
@@ -399,7 +427,7 @@ internal sealed partial class ChaosValleyTown : IDisposable
 
         if (preferFine)
         {
-            ulong id = 48_700_000UL;
+            ulong id = fittingFactIdBase;
             foreach (var house in bp.Houses)
             {
                 id += 128;
@@ -474,8 +502,9 @@ internal sealed partial class ChaosValleyTown : IDisposable
         prepStarted = true;
         ChaosTownSite site = Site;
         ulong seed = land.Seed;
+        Dictionary<string, PorteHouseState> savedSnapshot = new(houseStates, StringComparer.Ordinal);
         CancellationToken token = cancel.Token;
-        prepTask = Task.Run(() => PrepareOnWorker(site, seed, token), token);
+        prepTask = Task.Run(() => PrepareOnWorker(site, seed, savedSnapshot, token), token);
     }
 
     private void AdoptReadyBlueprint(long originX, long originZ, double dist)
@@ -488,6 +517,7 @@ internal sealed partial class ChaosValleyTown : IDisposable
         {
             parts.Add(house.Hall.Key, house.Hall);
             parts.Add(house.Door.Key, house.Door);
+            NotifyHouseDamageIfCrossed(house);
         }
 
         cottagePalette = Keep(new ChaosCottagePalette(
@@ -508,7 +538,7 @@ internal sealed partial class ChaosValleyTown : IDisposable
             EnsureObstaclesRebased(originX, originZ);
     }
 
-    private void PrepareOnWorker(ChaosTownSite site, ulong seed, CancellationToken token)
+    private void PrepareOnWorker(ChaosTownSite site, ulong seed, IReadOnlyDictionary<string, PorteHouseState> savedSnapshot, CancellationToken token)
     {
         long started = Stopwatch.GetTimestamp();
         try
@@ -520,7 +550,7 @@ internal sealed partial class ChaosValleyTown : IDisposable
             BuildingStyles styles = BuildingStyles.Read(Path.Combine(lib.RootDirectory, BuildingStyles.FileName));
             if (token.IsCancellationRequested) return;
 
-            PorteTownBlueprint bp = PorteTownFactory.Build(site, land.WinterPorte, seed, lib, cottages, styles, houseStates);
+            PorteTownBlueprint bp = PorteTownFactory.Build(site, land.WinterPorte, seed, lib, cottages, styles, savedSnapshot, houseInstanceBase);
             if (token.IsCancellationRequested) return;
 
             readyBlueprint = new PreparedBlueprint(bp, cottages.Plan(cottages.Reference));
@@ -694,7 +724,7 @@ internal sealed partial class ChaosValleyTown : IDisposable
         {
             PorteSolid s = blueprint.Solids[i];
             obstacles[i] = new CharacterObstacle(
-                ObstacleIdBase + (ulong)i,
+                obstacleIdBase + (ulong)i,
                 new Transform(anchor, Quaternion.Identity, Vector3.One),
                 s.Low,
                 s.High,

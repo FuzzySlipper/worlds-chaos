@@ -21,7 +21,7 @@ internal sealed record TownSketch(string Set, int Seed, int Columns, int Rows, b
 
     internal static TownSketch? Make(BuildingStyles styles, StyleInventory inv, string set, int seed, int rows, bool tiers,
         out string problem, string? pin = null, int turn = 0, string? quarter = null,
-        IReadOnlyList<float>? rowOffsets = null)
+        IReadOnlyList<float>? rowOffsets = null, string? name = null)
     {
         problem = "";
         var cat = styles.Town;
@@ -110,7 +110,7 @@ internal sealed record TownSketch(string Set, int Seed, int Columns, int Rows, b
                 if (b.Minimum > 0 || b.Maximum != null)
                     rules.Add(new HowMany("@" + id, b.Minimum, b.Maximum ?? int.MaxValue));
             }
-            var wish = new TownWish("Chaos block study", library, cells)
+            var wish = new TownWish(name ?? "Chaos block study", library, cells)
             {
                 Draws = draws,
                 Arrivals = [quarter == "ferry" ? BlockSide.South : BlockSide.North],

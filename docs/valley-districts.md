@@ -9,8 +9,12 @@ coordinates, floors and approach lengths for the current world.
 These are first districts, with a mix of closed scenery and furnished
 ground floors. Seed 7 has 110 buildings, 28 of them playable. Each row
 below pairs a view from the valley with a room reached through its door.
-The names are working names. None of the towns claims a political
-territory or has a resident population of its own yet.
+The names are working names. Winter Porte now has 20 named parahuman
+residents on `RustyWorlds.Towns` (`~ → Winter Porte`, `chaos.porte.town`,
+`chaos.porte.people`, `chaos.porte.hour`); the other eight districts do not
+claim political territories or have resident populations of their own yet.
+Use `chaos.walk <district> [startBackMetres]` to walk into any district
+along its routed approach road.
 
 | Destination and playable buildings | Street | Room |
 | --- | --- | --- |
@@ -78,7 +82,8 @@ look toward the middle of the divan. In a test save try
 
 The wall, furniture and door use 6.25 cm cells. Textile prints, pottery and
 flame sprites are small scenic fittings. Cuts in their support area remove
-them. They do not each have physical debris. The active district releases
-its meshes when another takes over. Saves keep the changed plots across
-all districts. With the current single active district, two distant
-skylines cannot be drawn together where their visibility ranges overlap.
+them. They do not each have physical debris. `ChaosVoxelCountry` now streams
+every district within `640 m` simultaneously (unloading non-primary skylines
+beyond `720 m` with disjoint 1M Engine ID bands per district) and shares one
+central `PorteHouseState` store so doors and wall breaches survive across
+district boundaries and save/reload even when two distant skylines overlap.
