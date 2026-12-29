@@ -37,7 +37,7 @@ internal readonly record struct ChaosValleyTownStats(
 /// - Supplies rebased <see cref="CharacterObstacle"/> colliders (including the 42.25 m seaward ferry pier)
 ///   and automatically suppresses itself whenever a Winter Porte or market study is active.
 /// </summary>
-internal sealed class ChaosValleyTown : IDisposable
+internal sealed partial class ChaosValleyTown : IDisposable
 {
     private const ulong StaticFactIdBase = 48_000_000UL;
     private const ulong TreeFactIdBase = 48_400_000UL;
