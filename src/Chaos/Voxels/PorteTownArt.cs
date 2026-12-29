@@ -67,12 +67,13 @@ internal sealed partial class PorteTownArt(ChaosTownSite site, TownSketch sketch
             var corner = h.Foot - Vector3.Transform(extent / 2, turn);
             var drawing = sketch.Catalogue.Blocks[h.Plot.Block.Block.Name];
             var lot = drawing.Plots.Single(p => p.Name == h.Plot.Plot.Name);
+            PorteHouse? house = null;
             if (proof != null && lot.Enterable)
             {
                 // Preserve the original waterfront save addresses.
                 string prefix = site.Set == "winter_porte" ? "quay" : site.Set;
                 string id = $"{prefix}/{h.Plot.Cell.Column}/{h.Plot.Cell.Row}/{h.Plot.Plot.Name}/{key}";
-                var house = new PorteHouse(id, cottages.Plan(key[5..]), proof, corner, turn, houseInstanceBase + 2 * (ulong)houses.Count,
+                house = new PorteHouse(id, cottages.Plan(key[5..]), proof, corner, turn, houseInstanceBase + 2 * (ulong)houses.Count,
                     saved.GetValueOrDefault(id));
                 houses.Add(house);
                 foreach (var part in new[] { house.Hall, house.Door })
@@ -101,7 +102,7 @@ internal sealed partial class PorteTownArt(ChaosTownSite site, TownSketch sketch
             if (plan.HasMotion)
             {
                 var pivot = new Vector3(proof.ZeroX, 0, proof.ZeroZ) * Cube;
-                motions.Add(new(new ShiftMotion(plan), corner + Vector3.Transform(pivot, turn), turn));
+                motions.Add(new(new ShiftMotion(plan), corner + Vector3.Transform(pivot, turn), turn, house));
             }
         }
     }

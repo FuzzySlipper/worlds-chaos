@@ -307,14 +307,18 @@ The [three designs](environment-art.md#court-of-hours) are available
 under **Court of Hours** in the Cottage rules house type menu. Choose
 **Glazed mosaic interior** on the household to bring the tile dado,
 ceiling inlay and painted sheets to another room. Household edits apply
-to all its homes. The desk contents follow the existing trades of
-binder, mapmaker and potter.
+to all its homes. For the [two-room plans](court-interiors.md) keep the
+mosaic and the matching trade. The lodge needs the binder with three
+east bays and one rear bay. The tower needs the mapmaker with one east
+and two rear. The pavilion needs the potter with two of each. These are
+minimum bay counts. Smaller or differently paired houses keep the
+compact study. The moving ornaments inside depend on the two-room plan.
 
 | Compare with the cottage and double gallery | Household | Shell in X, Z, Y cells | Above-ground solids |
 | --- | --- | --- | ---: |
-| [`chaos.row lodge`](art/court/lodge-mixed.webp) | Poet | 147 × 120 × 173 | 459,144 |
-| [`chaos.row astrolabe`](art/court/astrolabe-mixed.webp) | Astronomer | 129 × 126 × 235 | 502,089 |
-| [`chaos.row ember`](art/court/ember-mixed.webp) | Lampmaker | 137 × 126 × 192 | 537,419 |
+| [`chaos.row lodge`](art/court/lodge-mixed.webp) | Poet | 147 × 120 × 173 | 486,341 |
+| [`chaos.row astrolabe`](art/court/astrolabe-mixed.webp) | Astronomer | 129 × 126 × 235 | 563,910 |
+| [`chaos.row ember`](art/court/ember-mixed.webp) | Lampmaker | 137 × 126 × 192 | 571,957 |
 
 On seed 7 use the following views for the complete row, then the lamps,
 brass instrument and fire. Select **Studies → Door latch** to try the middle door.

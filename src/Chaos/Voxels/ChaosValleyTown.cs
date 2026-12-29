@@ -394,6 +394,8 @@ internal sealed partial class ChaosValleyTown : IDisposable
                 for (int j = 0; j < parts.Count; j++)
                 {
                     ShiftPart part = parts[j];
+                    ulong id = motionId++;
+                    if (part.Support is { } cell && !site.Supported(cell)) continue;
                     if (!motionLooks.TryGetValue(part.Mesh, out Appearance? look))
                     {
                         MeshResource mesh = Keep(engine.Graphics.CreateCubeMesh(new CubeMeshRequest(
@@ -414,7 +416,7 @@ internal sealed partial class ChaosValleyTown : IDisposable
                     Vector3 at = anchor + site.PositionFromOrigin + Vector3.Transform(part.Corner * ChaosCottage.VoxelSize, site.Turn);
                     EnsureCapacity(count + 1);
                     combinedFacts[count++] = new AppearanceFact(
-                        motionId++,
+                        id,
                         false,
                         0,
                         new Transform(at, site.Turn * part.Turn, part.Scale),

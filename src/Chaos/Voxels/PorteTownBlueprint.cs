@@ -50,7 +50,17 @@ internal readonly record struct PorteInstance(
 internal readonly record struct PorteMotionSite(
     ShiftMotion Motion,
     Vector3 PositionFromOrigin,
-    Quaternion Turn);
+    Quaternion Turn,
+    PorteHouse? House = null)
+{
+    internal bool Supported(Vector3 cell)
+    {
+        if (House == null) return true;
+        var local = cell + House.RoomZero;
+        var grid = House.Hall.Grid;
+        return grid.Cells[(int)local.X + grid.SizeX * ((int)local.Y + grid.SizeY * (int)local.Z)] != 0;
+    }
+}
 
 /// <summary>One painted street tree placed from <see cref="ChaosVoxelCountry.StreetOak(int)"/>.</summary>
 internal readonly record struct PorteStreetTree(

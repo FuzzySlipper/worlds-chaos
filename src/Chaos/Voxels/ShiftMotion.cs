@@ -6,7 +6,10 @@ namespace Chaos.Voxels;
 
 // All distances here are 6.25 cm building cells. A moving piece's transform
 // starts at its grid corner, in exactly the space used by the static shell.
-internal readonly record struct ShiftPart(ShiftMesh Mesh, Vector3 Corner, Quaternion Turn, Vector3 Scale);
+internal readonly record struct ShiftPart(ShiftMesh Mesh, Vector3 Corner, Quaternion Turn, Vector3 Scale)
+{
+    internal Vector3? Support { get; init; }
+}
 
 internal sealed partial class ShiftMotion
 {

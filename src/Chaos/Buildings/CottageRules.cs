@@ -46,6 +46,9 @@ internal sealed record CottagePlan(string Id, CottageForm Form, CottageHousehold
     // to the same work surface, even when it is below desk height.
     internal Vector3 Candlestick => RoomLayout switch
     {
+        "lodge" => new(28, 14, -27),
+        "astrolabe" => new(-39, 15, -24),
+        "ember" => new(39, 14, -21),
         "pump" => new(8, 15, 23 + Rear),
         "lift" => new(21 + East, 16, 22 + Rear),
         "exchange" => new(-26, 15, 19),
@@ -79,27 +82,45 @@ internal sealed record CottagePlan(string Id, CottageForm Form, CottageHousehold
 
     // Studio can move a household into another shell or shrink the plot.
     // Keep the compact furnishings when the trade needs more room than it has.
-    public string? RoomLayout => Canal ? Household.Trade switch
+    public string? RoomLayout
     {
-        "tea merchant" when East >= 8 && Rear >= 8 => "teahouse",
-        "postmaster" when Rear >= 24 => "post",
-        "weaver" when East >= 16 && Rear >= 16 => "silk",
-        "waterkeeper" when Rear >= 8 => "cistern",
-        _ => null
-    } : Heights && East >= 8 ? (Form.Urban, Household.Trade) switch
-    {
-        // The open shafts must meet their own roof, clear of the shade,
-        // the catchment pipes, the dye vents or the semaphore mast.
-        ("cacao", "cacao factor") when Rear >= 8 => "cacao",
-        ("raincourt", "cistern keeper") when Rear >= 16 => "raincourt",
-        ("dyeworks", "dyer") when Rear >= 16 => "dyeworks",
-        ("signal", "signaller") when Rear >= 16 => "signal",
-        _ => null
-    } : Form.Urban == "pumphall" ? "pump" : Porte || DeadLabour ? Form.Urban : null;
+        get
+        {
+            if (Canal) return Household.Trade switch
+            {
+                "tea merchant" when East >= 8 && Rear >= 8 => "teahouse",
+                "postmaster" when Rear >= 24 => "post",
+                "weaver" when East >= 16 && Rear >= 16 => "silk",
+                "waterkeeper" when Rear >= 8 => "cistern",
+                _ => null
+            };
+            if (Celestial && Household.Mosaic) return (Form.Urban, Household.Trade) switch
+            {
+                ("lodge", "binder") when East >= 24 && Rear >= 8 => "lodge",
+                ("astrolabe", "mapmaker") when East >= 8 && Rear >= 16 => "astrolabe",
+                ("ember", "potter") when East >= 16 && Rear >= 16 => "ember",
+                _ => null
+            };
+            // The open shafts must meet their own roof, clear of the shade,
+            // the catchment pipes, the dye vents or the semaphore mast.
+            if (Heights && East >= 8) return (Form.Urban, Household.Trade) switch
+            {
+                ("cacao", "cacao factor") when Rear >= 8 => "cacao",
+                ("raincourt", "cistern keeper") when Rear >= 16 => "raincourt",
+                ("dyeworks", "dyer") when Rear >= 16 => "dyeworks",
+                ("signal", "signaller") when Rear >= 16 => "signal",
+                _ => null
+            };
+            return Form.Urban == "pumphall" ? "pump" : Porte || DeadLabour ? Form.Urban : null;
+        }
+    }
 
     // Positions in floor cells. A cross wall faces the door, a spine runs into the shop.
     public ShopPartition? Partition => RoomLayout switch
     {
+        "lodge" => new(true, 14, -15, 16, "Listening salon", "Private library", 5),
+        "astrolabe" => new(false, -4, -15, 22, "Chart room", "Meridian chamber", 6),
+        "ember" => new(false, 4, 16, 45, "Glass atelier", "Hall of the ember", 6),
         "pump" => new(false, 0, -29, -7, "Pump floor", "Pressure gallery"),
         "lift" => new(false, 1, -14, 12, "Winding floor", "Bonded store"),
         "exchange" => new(false, -3, 11, 34, "Distributor floor", "Switch room"),

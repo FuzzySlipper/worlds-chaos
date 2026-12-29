@@ -97,10 +97,11 @@ internal sealed class PortePart
     internal static uint Material(uint slot) => slot switch
     {
         ChaosRoomSlot.Paving or Limestone or Basalt or Footing or TerraceStone or RedEarth or Oxblood or BlueGreen
+            or BakedClay or Alabaster or Cobalt or Lapis or Peacock or Garnet
             or Clinker or Tile or Bluestone or WharfStone or Salt or StoneQuoin or Flagstone or StoneDark or Stone or Cinder or StoveTile
             or ChaosRoomSlot.Brick or ChaosRoomSlot.Fieldstone or ChaosRoomSlot.Slate => ChaosStructureSlot.StoneMasonry,
         ClearGlass or SeaGlass or LanternPane or WindowGlow => ChaosStructureSlot.WindowGlass,
-        Patina or CastIron or Copper or Bronze or Iron or Locket or Bilge or CopperSeam or BottleTin => ChaosStructureSlot.IronTrim,
+        Gilt or Patina or CastIron or Copper or Bronze or Iron or Locket or Bilge or CopperSeam or BottleTin => ChaosStructureSlot.IronTrim,
         ShellLime or ChaosRoomSlot.Lime or Butter => ChaosStructureSlot.PlasterWall,
         _ => ChaosStructureSlot.TimberBeam
     };

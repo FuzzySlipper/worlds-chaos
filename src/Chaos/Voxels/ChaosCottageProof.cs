@@ -48,6 +48,12 @@ internal sealed partial class ChaosCottage
         // where a person stands, on the accessible side of the fixture.
         ChaosSpotSpec[] spots = plan.RoomLayout switch
         {
+            "lodge" => [Spot("desk", "work", 32, -16, "north"), Spot("settle", "rest", -26, 23, "south"),
+                Spot("hearth", "warm", -23, -13, "west"), Spot("dresser", "store", 55, 21, "east")],
+            "astrolabe" => [Spot("desk", "work", -27, -13, "north"), Spot("settle", "rest", 35, -14, "north"),
+                Spot("hearth", "warm", 3, 10, "south"), Spot("dresser", "store", -30, 27, "west")],
+            "ember" => [Spot("desk", "work", 44, -9, "north"), Spot("settle", "rest", -29, -9, "west"),
+                Spot("hearth", "warm", 7, 30, "west"), Spot("dresser", "store", 44, 30, "east")],
             "pump" => [Spot("desk", "work", 16, 12 + rear, "south"), Spot("settle", "rest", 30, 3 + rear, "east"),
                 Spot("dresser", "store", -28, 11 + rear, "west")],
             "lift" => [Spot("desk", "work", 21 + east, 11 + rear, "south"), Spot("settle", "rest", -11, 12 + rear, "south"),
@@ -110,7 +116,7 @@ internal sealed partial class ChaosCottage
         var paint = new ChaosBuildingPalette(paintId, "Cottage", plan.Form.Name, plan.Household.Means, colours);
         var palettes = new ChaosBuildingPaletteSet(paintId, new() { [paintId] = paint });
         var meta = new ChaosBuildingMeta("cottage", plan.Form.Name, sx * VoxelSize, sz * VoxelSize,
-            "north", paintId, 16, true, [new("ground", plan.Partition.HasValue ? "Shop and inner room" : "Furnished hall", 2, 37)],
+            "north", paintId, 16, true, [new("ground", plan.Partition.HasValue ? "Hall and inner room" : "Furnished hall", 2, 37)],
             [new("front", "Porch", "door", "north", -11 - minX, 3, -40 - minZ,
                 DoorWidth, 30, -2 - minX, 3, -46 - minZ)],
             rooms, spots, null);

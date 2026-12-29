@@ -276,7 +276,17 @@ where people gather, where light enters and how a craftsperson makes a
 surface. The wizards have their own instruments and signs. Keep prayers,
 sacred inscriptions and ritual emblems out of the spell effects.
 
-| From the approach | Against the sky | At the desk |
+**Spend the ornament where the scholar looks.** Compare the
+[three valley interiors](court-interiors.md). In the tower a pointed
+opening frames the moving heavens. In the lodge the library is just
+visible from the divans. In the pavilion two arches offer different
+views of the same experiment in light. Keep a stretch of quiet plaster
+between the tile dado and the upper band. Give the closest object the
+finest work, down to the painted margin of a turning page.
+
+[![The armillary sphere beneath the star vault](art/hours-rooms/meridian.jpg)](court-interiors.md)
+
+| From the approach | Against the sky | First desk study |
 | --- | --- | --- |
 | [![House of Listening, a broad reading gallery under a wind tower](art/court/lodge.webp)](art/court/lodge.webp) | [![Five swaying lamps and the smaller dome](art/court/wind.webp)](art/court/wind.webp) | [![The poet’s painted folio](art/court/poet.webp)](art/court/poet.webp) |
 | [![Tower of the Wandering Star, a tall round observatory above a deep tiled entrance](art/court/astrolabe.webp)](art/court/astrolabe.webp) | [![Pierced brass rings turning over a lobed blue dome](art/court/star.webp)](art/court/star.webp) | [![Two charts of an invented sky](art/court/astronomer.webp)](art/court/astronomer.webp) |
@@ -291,7 +301,7 @@ a windcatcher used for cooling. The five pendants trace the passing air.
 **Tower of the Wandering Star.** [A brass astrolabe attributed to Mashhad](https://www.metmuseum.org/art/collection/search/451699)
 suggested the fine work and pierced metal. Our rooftop instrument is a
 fantasy armillary sphere. Its circling stars appear again in the chart
-above the hearth. Study [geometric interlace in Iranian buildings](https://www.iranicaonline.org/articles/gereh-sazi-ii-architecture/)
+above the writing table. Study [geometric interlace in Iranian buildings](https://www.iranicaonline.org/articles/gereh-sazi-ii-architecture/)
 for the relationship between the wood screens and the [glazed portal](art/court/portal.webp).
 The same two rotated squares can give a jewelled border at hand scale
 and large, legible petals when laid in courses around the dome.

@@ -146,6 +146,39 @@ internal sealed partial class ChaosCottage
                             new(side * 8f, 0, -.55f), new(0, -22, -1.2f), -Vector3.UnitZ);
             switch (plan.RoomLayout)
             {
+                case "lodge":
+                    Rug(-35, -26, 45, 55);
+                    Rug(21, -18, 38, 35);
+                    Pot(new(-24, 9, 9));
+                    foreach (int z in (int[])[-19, 1, 21])
+                        Print(z == 1 ? (466, 244, 46, 96) : (444, 366, 64, 60),
+                            new(-46.96f, 31, z + 6), new(0, 0, -12), new(0, -14, 0));
+                    Print((444, 366, 64, 60), new(50, 14.05f, -23), new(-10, 0, 0), new(0, 0, -9));
+                    Turn(new(34, 14, -29), Bottle, [4, 5, 5, 5, 4, 3, 4], Brass);
+                    Print((408, 160, 48, 80), new(34, 22, -29), new(4, 0, -.35f), new(0, -6.4f, .2f));
+                    break;
+                case "astrolabe":
+                    Rug(-15, -33, 36, 27);
+                    Print((312, 366, 128, 64), new(-19, 15.06f, -21), new(-16, 0, 0), new(0, 0, -10));
+                    Print((312, 366, 128, 64), new(-42, 30, -33.95f), new(22, 0, 0), new(0, -11, 0));
+                    Print((312, 248, 64, 64), new(8, 32, 49.94f), new(-14, 0, 0), new(0, -14, 0));
+                    Turn(new(-41, 15, -30), Bottle, [4, 5, 5, 5, 4, 3, 4], Brass);
+                    Print((408, 160, 48, 80), new(-41, 23, -30), new(4, 0, -.35f), new(0, -6.4f, .2f));
+                    break;
+                case "ember":
+                    Rug(-34, -32, 53, 32);
+                    Print((444, 366, 64, 60), new(38, 31, -33.96f), new(16, 0, 0), new(0, -15, 0));
+                    foreach (int z in (int[])[20, 31, 42])
+                    {
+                        var lampBase = new Vector3(56.5f, 15, z + .5f);
+                        Turn(lampBase, Brass, [10, 11, 11, 8, 6, 5, 4, 4, 3, 3, 4, 6, 6, 4, 4, 3, 3, 4, 5, 6], Ochre);
+                        Turn(lampBase + new Vector3(0, 5, 0), z == 31 ? Madder : Glaze,
+                            [6, 7, 9, 11, 12, 13, 14, 15, 15, 15, 14, 14, 13, 13, 12, 11, 10, 10, 11, 12], Brass);
+                    }
+                    Turn(new(49, 14, -24), Glaze, [5, 7, 9, 11, 12, 12, 10, 8, 6, 5, 5, 6, 7], Brass);
+                    Turn(new(55, 14, -28), Madder, [6, 8, 9, 9, 7, 5, 4, 4, 5], Ochre);
+                    Turn(new(34, 14, -27), Indigo, [5, 8, 9, 8, 8, 9], Linen);
+                    break;
                 case "pump":
                 case "lift":
                 case "exchange":
@@ -262,7 +295,7 @@ internal sealed partial class ChaosCottage
             Turn(stick, Brass, [6, 5, 3, 2, 2, 2, 3, 2, 2, 2, 2, 2, 4, 4], Brass);
             Turn(stick + new Vector3(0, 3.5f, 0), Wax, [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2], Wax);
             uint painted = (uint)indices.Count;
-            if (!plan.DeadLabour)
+            if (!plan.DeadLabour && !plan.Celestial)
             {
                 Print((0, 432, 64, 80), new(-44.5f, 17, 15.5f), new(0, 0, -15), new(0, -11, 0));
                 Print((0, 432, 64, 80), new(-43.4f, 12, 1.7f), new(0, 0, 10), new(.35f, -5.6f, 0));

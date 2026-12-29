@@ -169,7 +169,13 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
         }
         if (plan.RoomLayout != null)
         {
-            if (plan.DeadLabour)
+            if (plan.Celestial)
+            {
+                bool gallery = plan.Form.Urban == "lodge";
+                boxes[10] = Furniture(27, new(gallery ? -59 : -30,-28,-61), new(-18,42,-42));
+                boxes[11] = Furniture(28, new(15,-28,-61), new(gallery ? 58+plan.East : 27,42,-42));
+            }
+            else if (plan.DeadLabour)
             {
                 int left = ShiftMotion.Left, right = ShiftMotion.Right(plan);
                 boxes[10] = Furniture(27, new(left-19,-28,-68), new(left+20,42,-42));

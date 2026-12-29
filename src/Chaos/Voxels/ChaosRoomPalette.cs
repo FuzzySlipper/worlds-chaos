@@ -88,6 +88,15 @@ internal sealed partial class ChaosCottagePalette
     }
 
     internal static MaterialShader RoomShader(RenderResource shader, Vector3 anchor, CottagePlan plan, int finish = 0, Quaternion turn = default) =>
-        new(shader, new Vector4(anchor, ChaosVoxelCountry.RebaseQuantum), new Vector4(finish, plan.East, plan.Rear, plan.DeadLabour ? 1 : 0),
+        new(shader, new Vector4(anchor, ChaosVoxelCountry.RebaseQuantum),
+            new Vector4(finish, plan.East, plan.Rear, RoomLight(plan)),
             new Vector4(Vector3.Transform(Vector3.UnitX, turn), 0), new Vector4(plan.Candlestick, plan.RoomLayout != null ? 1 : 0));
+
+    // parameters[1].w in cottage-room.wgsl. Only the compact rooms and
+    // the earlier furnished halls have a hearth against the west wall.
+    private static float RoomLight(CottagePlan plan) => plan.RoomLayout switch
+    {
+        "astrolabe" => 2, "lodge" => 3, "ember" => 4,
+        _ => plan.DeadLabour ? 1 : 0
+    };
 }

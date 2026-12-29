@@ -86,7 +86,8 @@ internal sealed partial class ChaosCottage
         if (lodge) WindLodge(terrace, roof);
         else if (fire) EmberPavilion(terrace, roof);
         else StarTower(terrace, roof);
-        BuildRoom(c);
+        if (plan.Partition is { } wallPlan) new CourtInterior(c, wallPlan, roof).Furnish();
+        else BuildRoom(c);
         return leaf;
     }
 

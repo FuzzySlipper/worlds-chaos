@@ -115,7 +115,8 @@ fn shade(surface: Surface) -> vec4<f32> {
     let day = bounce(p, n, vec3<f32>(-24., 25., 35. + added.y), 33.)
             + bounce(p, n, vec3<f32>(18. + added.x, 25., 35. + added.y), 33.);
     let flicker = 1. + .058 * sin(frame.time.x * 5.) + .035 * sin(frame.time.x * 13.4);
-    let warmth = bounce(p, n, vec3<f32>(-40., 10., 8.), 23.) * flicker * (1. - material.parameters[1].w);
+    let source = u32(material.parameters[1].w);
+    let warmth = select(0., bounce(p, n, vec3<f32>(-40., 10., 8.), 23.) * flicker, source == 0u);
     let lamplight = bounce(p, n, vec3<f32>(-33., 22., -35.), 28.);
     let lit = standard_shade(s);
     let dye = pow(max(s.base.rgb, vec3<f32>(0.)),vec3<f32>(1./2.2));
@@ -123,7 +124,19 @@ fn shade(surface: Surface) -> vec4<f32> {
     let edges = (.8 + .2 * smoothstep(0.,12.,wall)) * (1. - .28 * smoothstep(30.,42.,p.y));
     let light = vec3<f32>(.39, .42, .55) + .13 * n.y + day * vec3<f32>(.43, .55, .63)
               + warmth * vec3<f32>(1.03,.49,.12) + lamplight * vec3<f32>(.53,.29,.13);
-    var colour = dye * light + vec3<f32>(.038,.027,.052);
+    // In the Court the instrument supplies the local pool of colour.
+    // Confine the warmer light to the inner side of the tiled screen.
+    var reflected_light = vec3<f32>(0.);
+    if source == 2u && p.z > -4. {
+        reflected_light = bounce(p,n,vec3<f32>(3.,32.,29.),29.) * vec3<f32>(.43,.37,.25);
+    } else if source == 3u {
+        reflected_light = bounce(p,n,vec3<f32>(-21.,39.,7.),33.) * vec3<f32>(.66,.39,.19)
+                        + bounce(p,n,vec3<f32>(43.,23.,0.),21.) * vec3<f32>(.53,.39,.21);
+    } else if source == 4u && p.z > 4. {
+        reflected_light = bounce(p,n,vec3<f32>(-13.,27.,30.),36.) * flicker * vec3<f32>(1.02,.45,.14)
+                        + bounce(p,n,vec3<f32>(56.,26.,31.),28.) * vec3<f32>(.72,.36,.12);
+    }
+    var colour = dye * (light + reflected_light) + vec3<f32>(.038,.027,.052);
     let key = window_light(p, sun) * max(0.,dot(n, sun));
     colour += key * (dye + vec3<f32>(.19,.16,.08)) * vec3<f32>(.93,.79,.45);
     let candle = bounce(p, n, material.parameters[3].xyz + vec3<f32>(0.,7.,0.), 10.);

@@ -36,6 +36,71 @@ public sealed class CourtOfHoursTests
     }
 
     [Theory]
+    [InlineData("lodge")]
+    [InlineData("astrolabe")]
+    [InlineData("ember")]
+    public void Both_rooms_have_a_use_and_the_compact_design_keeps_the_trades(string id)
+    {
+        var plan = Rules.Plan(id);
+        var model = ChaosCottage.Prove(plan).Model;
+        Assert.Equal(["hall", "inner"], model.Meta.Rooms.Select(r => r.Id));
+        foreach (var room in model.Meta.Rooms)
+            Assert.Contains(model.Meta.Spots, spot => spot.X >= room.MinX && spot.X < room.MaxX
+                && spot.Z >= room.MinZ && spot.Z < room.MaxZ);
+        var small = plan with { Form = plan.Form with { EastBays = 0, RearBays = 0 } };
+        Assert.Null(small.RoomLayout);
+        var compact = ChaosCottage.Prove(small);
+        Assert.Empty(compact.Problems);
+        Assert.Single(compact.Model.Meta.Rooms);
+        Assert.All(compact.Model.Meta.Spots, spot => Assert.Equal(plan.Household.Trade, spot.ForWhom));
+    }
+
+    [Fact]
+    public void Breaking_an_instrument_removes_its_magic_after_reload_and_spares_the_other_lamps()
+    {
+        using var host = CountryWeaponInput.CreateHost();
+        host.Call(engine =>
+        {
+            using var game = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
+            game.Start();
+            game.GoTo("celestial");
+            var country = game.Country;
+            country.ValleyTown.FillNow(country.OriginX, country.OriginZ);
+            var district = country.ValleyTown.Blueprint!;
+            Assert.Equal(3, district.Houses.Count);
+            var broken = new Dictionary<string, Vector3>();
+            foreach (var house in district.Houses)
+            {
+                var site = Assert.Single(district.Motions, m => m.House == house);
+                var parts = site.Motion.Pose(0);
+                var mounts = parts.Where(p => p.Support.HasValue).Select(p => p.Support!.Value).Distinct().ToArray();
+                Assert.Equal(house.Plan.Id == "ember" ? 4 : 1, mounts.Length);
+                Assert.All(mounts, cell => Assert.True(site.Supported(cell)));
+                var hit = mounts[0];
+                var centre = house.RoomOrigin + Vector3.Transform(
+                    (hit + new Vector3(.5f)) * ChaosCottage.VoxelSize, house.Hall.Turn);
+                var local = centre + district.Origin - new Vector3(country.OriginX, 0, country.OriginZ);
+                Assert.True(country.ValleyTown.Damage(local, .12f, 20, house.Hall.Instance, out _) > 0);
+                Assert.False(site.Supported(hit));
+                broken.Add(house.Id, hit);
+            }
+            game.ReloadInPlace();
+            var restored = game.Country;
+            restored.ValleyTown.FillNow(restored.OriginX, restored.OriginZ);
+            var reloaded = restored.ValleyTown.Blueprint!;
+            foreach (var (id, hit) in broken)
+            {
+                var site = Assert.Single(reloaded.Motions, m => m.House?.Id == id);
+                Assert.False(site.Supported(hit));
+                var parts = site.Motion.Pose(1.5);
+                Assert.Contains(parts, p => p.Support == null && p.Corner.Y > 55);
+                Assert.All(parts.Where(p => p.Support is { } other && other != hit),
+                    p => Assert.True(site.Supported(p.Support!.Value)));
+            }
+        });
+    }
+
+    [Theory]
     [InlineData("astrolabe", 16)]
     [InlineData("lodge", 6)]
     [InlineData("ember", 4)]
@@ -48,8 +113,15 @@ public sealed class CourtOfHoursTests
         Assert.False(start.SequenceEqual(motion.Pose(period * .25)));
         var bare = home with { Form = home.Form with { EastBays = 0, RearBays = 0 } };
         var smaller = new ShiftMotion(bare).Pose(0);
-        for (int i = 0; i < start.Length; i++)
-            Assert.True(Vector3.Distance(smaller[i].Corner + home.Desk, start[i].Corner) < .0001f);
+        Assert.Null(bare.Partition);
+        Assert.NotNull(home.Partition);
+        var roof = start.Where(p => p.Corner.Y >= 55).ToArray();
+        Assert.Equal(smaller.Count, roof.Length);
+        for (int i = 0; i < roof.Length; i++)
+            Assert.True(Vector3.Distance(smaller[i].Corner + home.Desk, roof[i].Corner) < .0001f);
+        var inner = start.Where(p => p.Corner.Y < 55).ToArray();
+        Assert.NotEmpty(inner);
+        Assert.False(inner.SequenceEqual(motion.Pose(period * .25).Where(p => p.Corner.Y < 55)));
         for (int step = 1; step <= 40; step++)
         {
             var frame = motion.Pose(period * step / 40d);
