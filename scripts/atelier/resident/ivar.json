@@ -1,6 +1,7 @@
 {
   "first": "Victor",
   "pitchMm": 4,
+  "clothPitchMm": 9,
   "recipe": {
     "skullWidth": 0.65, "earHeight": -1.2, "earSize": 1.9, "earFlare": -1.2,
     "socketSpacing": 0.6, "socketDepth": 1.4, "socketWidth": -0.6,

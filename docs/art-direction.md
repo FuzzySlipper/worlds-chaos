@@ -93,11 +93,13 @@ woods, including the new forked oak trunks and the atlas rebuild. Use
 
 [The mapmaker study](mapmaker-study.md) compares direct brush paint,
 light from the room and the original cottage shader on one new face.
-Ivar uses a 4 mm brush grid from his beard to his shoes. Follow the
+Ivar uses **4 mm** paint cells on his face and **9 mm** on the linen,
+waistcoat and trousers. Follow the
 [first-person sleeve](../scripts/atelier/sleeve.mjs) for how much to
-paint on it. Leave the long planes of wool quiet. Pick a few hollows
-where the cloth gathers, then let the buttons and the turn of the lapel
-explain the cut. Save the smallest changes of colour for the face.
+paint. Let the colour change in groups of marks. A shoulder can turn
+from slate to sage over the width of a hand. Keep the sharp changes
+for folds, the turn of the lapel and the shadow under a pocket flap.
+At the doorway it should still read as one plain wool waistcoat.
 Check the packed paint with nearest sampling, at actual size.
 Look at the eyes at talking distance, then step back. If the linen
 sleeve is the brightest thing in the room, adjust how it takes the
@@ -106,7 +108,7 @@ window light before changing the colour of the cloth.
 ![Painted portrait showing the planes of the face and the construction of the uniform](art/portrait.jpg)
 
 *Follow the change of plane from lid to cheek, then compare that soft edge
-with the piping on the coat. The piping can hold a sharper contrast on the same grid.*
+with the piping on the coat. The piping can hold a sharper contrast.*
 
 Start with believable human proportions. A uniform is a fitted wool coat
 with a few things sewn onto it. Keep the shoulder, cuff, fingers and

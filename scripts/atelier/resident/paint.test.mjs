@@ -38,27 +38,67 @@ test('packing an island keeps hard ink edges, including its wraparound gutter', 
   assert.deepEqual([...resized(island, 0, 0, 2, 1, 1, 1)], linen);
 });
 
-test('plain wool keeps its dye on open panels and takes shadows from creases and overlapping cloth', () => {
+test('folds and overlaps deepen the local wool colour without darkening nearby cloth', () => {
   const wool = { id: 'garment.waistcoat', slot: 'waistcoat', color: [0.25, 0.375, 0.25], index: [0, 1, 2] };
   const relief = {
     count: 3,
     weld: [0, 1, 2],
     pos: [0, 0, 0, 0.05, 0, 0, 0, 0.05, 0],
     nrm: [0, 0, 1, 0, 0, 1, 0, 0, 1],
-    fine: [0, 0, -15],
-    broad: [0, 0, -9],
+    sky: [0.7, 0.7, 0.7],
+    fine: [0, 0, 0],
+    broad: [0, 0, 0],
     near: [1, 1, 1],
     mid: [1, 1, 1],
   };
-  const cells = { count: 3, tri: [0, 0, 0], wa: [1, 0, 0], wb: [0, 1, 0] };
+  const cells = {
+    count: 3,
+    tri: [0, 0, 0],
+    wa: [1, 0, 0],
+    wb: [0, 1, 0],
+    pos: relief.pos,
+    nrm: relief.nrm,
+  };
   const canvas = { rgb: new Float32Array(9) };
   paintFolds(wool, relief, cells, canvas);
-  const { rgb } = canvas;
-  assert.deepEqual([...rgb.slice(0, 6)], [...wool.color, ...wool.color]);
-  assert.ok(rgb[6] < rgb[0]);
+  const dye = canvas.rgb.slice();
 
-  // A pocket above the first corner. A lining behind the second one.
+  // Pocket above the first corner, lining behind the second, crease at the third.
+  relief.fine[2] = -15;
+  relief.broad[2] = -9;
   paintFolds(wool, relief, cells, canvas, { pos: [0, 0, 0.004, 0.05, 0, -0.004] });
-  assert.ok(rgb[0] < rgb[3]);
-  assert.deepEqual([...rgb.slice(3, 6)], wool.color);
+  const { rgb } = canvas;
+  for (let d = 0; d < 3; d++) {
+    assert.ok(rgb[d] < dye[d]);
+    assert.equal(rgb[3 + d], dye[3 + d]);
+    assert.ok(rgb[6 + d] < dye[6 + d]);
+  }
+});
+
+test('the dye changes in groups of cells on an open panel, with the same paint across UV seams', () => {
+  const wool = { id: 'garment.waistcoat', slot: 'waistcoat', color: [0.25, 0.325, 0.31], index: [0, 1, 2] };
+  const relief = {
+    weld: [0, 1, 2],
+    fine: [0, 0, 0],
+    broad: [0, 0, 0],
+    near: [1, 1, 1],
+    mid: [1, 1, 1],
+    sky: [0.75, 0.75, 0.75],
+  };
+  // Two copies of a 36 cm strip with the same physical positions.
+  const strip = Array.from({ length: 40 }, (_, i) => [0.075, 0.98 + 0.009 * i, 0.14]);
+  const pos = strip.concat(strip).flat();
+  const cells = {
+    count: 80,
+    tri: new Uint32Array(80),
+    wa: new Float32Array(80),
+    wb: new Float32Array(80),
+    pos,
+    nrm: strip.concat(strip).flatMap(() => [0, 0, 1]),
+  };
+  const canvas = { rgb: new Float32Array(pos.length) };
+  paintFolds(wool, relief, cells, canvas);
+  assert.deepEqual(canvas.rgb.slice(0, 120), canvas.rgb.slice(120));
+  const colours = new Set(strip.map((_, i) => canvas.rgb.slice(3 * i, 3 * i + 3).join(',')));
+  assert.ok(colours.size > 1 && colours.size < strip.length / 2);
 });

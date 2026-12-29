@@ -20,19 +20,60 @@ function underFacing(panel, facing) {
   return shade;
 }
 
-// The glove and sleeve use broad planes with a few broken changes of
-// value. Keep the dye unbroken between folds. The room supplies the light.
+// Interpolate between dye colours in the resting garment, across UV seams.
+// The lattice is several brush cells wide, so each change of colour holds
+// for a group of marks. It stays on the cloth when the figure moves.
+function wash(x, y, z) {
+  const a = Math.floor(x),
+    b = Math.floor(y),
+    c = Math.floor(z);
+  const pigment = (i, j, k) => {
+    let h = Math.imul(a + i, 374761393) + Math.imul(b + j, 668265263) + Math.imul(c + k, 1274126177);
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 2147483648 - 1;
+  };
+  const mix = (u, v, t) => u + (v - u) * t;
+  const row = (j, k) => mix(pigment(0, j, k), pigment(1, j, k), x - a);
+  const plane = (k) => mix(row(0, k), row(1, k), y - b);
+  return mix(plane(0), plane(1), z - c);
+}
+
+// The linen warms towards cream, the wool towards sage. Keep more blue
+// in the shadows. These are sRGB increments above and below the local dye.
+// Middle is the height in metres of the neutral band on this fitting.
+const linenDye = {
+  middle: 1.21,
+  rise: 4,
+  hollow: [0.3, 0.294, 0.266],
+  sun: [0.032, 0.026, 0.012],
+  shade: [0.034, 0.03, 0.019],
+  warm: [0.016, -0.002, -0.021],
+};
+const woolDye = {
+  middle: 1.18,
+  rise: 4,
+  hollow: [0.131, 0.149, 0.104],
+  sun: [0.033, 0.036, 0.019],
+  shade: [0.023, 0.027, 0.012],
+  warm: [0.015, 0.006, -0.021],
+};
+const trouserDye = {
+  middle: 0.64,
+  rise: 2.6,
+  hollow: [0.145, 0.14, 0.11],
+  sun: [0.026, 0.023, 0.018],
+  shade: [0.023, 0.019, 0.01],
+  warm: [0.017, -0.003, -0.014],
+};
+
 export function paintFolds(surface, relief, cells, canvas, pieces) {
   const { index, color, slot } = surface;
   const { weld, fine, broad, near, mid } = relief;
   const contact = pieces && underFacing(relief, pieces);
   const linen = slot === 'top',
+    wool = slot === 'waistcoat',
     facing = surface.id.endsWith('.pieces');
-  const shadow = linen
-    ? [0.3, 0.294, 0.266]
-    : slot === 'waistcoat'
-      ? [0.131, 0.149, 0.104]
-      : [0.145, 0.14, 0.11];
+  const dye = linen ? linenDye : wool ? woolDye : trouserDye;
   const light = linen ? [0.088, 0.078, 0.045] : [0.095, 0.101, 0.068];
   for (let i = 0; i < cells.count; i++) {
     const tri = cells.tri[i] * 3;
@@ -52,8 +93,29 @@ export function paintFolds(surface, relief, cells, canvas, pieces) {
     const crest = Math.max(0, Math.min(1, (bend - 10) * 0.098)) * (facing ? 0.24 : 1);
     const depth = Math.round(dark * 5) / 5,
       lift = Math.round(crest * 3) / 3;
+
+    // Let the material turn gradually from cool to warm beneath the
+    // fold shadows. Quantise hue and value separately before adding them.
+    const o = 3 * i,
+      x = cells.pos[o],
+      y = cells.pos[o + 1],
+      z = cells.pos[o + 2];
+    const ny = cells.nrm[o + 1],
+      nz = cells.nrm[o + 2],
+      sky = sample(relief.sky);
+    // Vary warmth over roughly a handspan. The smaller fields break
+    // the edges of the steps into brush marks without a repeating weave.
+    const patch = wash(x * 25 + y * 4, y * 16, z * 23);
+    const warmth = wash(x * 10, y * 10 + 12, z * 10);
+    const brush = wash(x * 50 + z * 17, y * 30, z * 46);
+    const upper = Math.min(1, Math.max(-1, (y - dye.middle) * dye.rise));
+    const value = 1.45 * ny + 1.75 * (sky - 0.68) + 0.65 * (Math.abs(nz) - 0.5) + upper * 0.82;
+    const tone = Math.min(3, Math.max(-3, Math.round(value + 1.1 * patch + brush * 0.77)));
+    const cast = Math.round(warmth * 1.25 + patch * 0.44 + upper * 0.48 + 0.44 * brush);
+    const ramp = tone < 0 ? dye.shade : dye.sun;
     for (let d = 0; d < 3; d++) {
-      canvas.rgb[3 * i + d] = color[d] + (facing ? 0.024 : 0) - shadow[d] * depth + light[d] * lift;
+      const ground = color[d] + (facing ? 0.024 : 0) - dye.hollow[d] * depth + light[d] * lift;
+      canvas.rgb[o + d] = ground + tone * ramp[d] + cast * dye.warm[d];
     }
   }
 }

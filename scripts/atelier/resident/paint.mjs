@@ -1,5 +1,5 @@
-// Studio's stroke and stencil rules, on one world-sized canvas per material.
-// Fold lighting, garment ink, accents and facial lines have the same address.
+// Place the paint on the resting figure. Each material has one physical
+// pitch for all its marks, independent of how much UV space it gets.
 import { SurfaceRules } from '@src/paint/strokes';
 import { paintStyle, resolveDials } from '@src/paint/style';
 import { mapTexels, openCanvas, stampStrokes, fillGround, finishTexture } from '@src/paint/texels';
@@ -18,7 +18,7 @@ function sheetSize(s) {
   return s.id === 'garment.boots.sole' ? 512 : 1024;
 }
 
-export function paintResident(figure, settings, mm) {
+export function paintResident(figure, settings, mm, clothMm = mm) {
   const { scene, reliefs, sheets } = figure;
   const style = paintStyle(settings.style);
   const painter = {
@@ -35,7 +35,7 @@ export function paintResident(figure, settings, mm) {
     const size = sheetSize(s);
     const relief = reliefs[i];
     const map = mapTexels(s, relief, size);
-    const { samples, spread } = surfaceCells(map, mm);
+    const { samples, spread } = surfaceCells(map, s.kind === 'cloth' ? clothMm : mm);
     const garment = settings.garments?.[s.slot];
     const canvas = openCanvas(samples);
     let count = 0;
@@ -69,5 +69,5 @@ export function paintResident(figure, settings, mm) {
     strokes += count;
     texels += samples.count;
   }
-  return { surfaces, report: { style: settings.style, mm, strokes, texels } };
+  return { surfaces, report: { style: settings.style, mm, clothMm, strokes, texels } };
 }

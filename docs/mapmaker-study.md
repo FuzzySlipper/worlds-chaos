@@ -5,7 +5,23 @@ On seed 7 choose **~ → Studies → Mapmaker study → By the hearth**. Allow a
 seconds for the district and figure to appear. Walk around him or use the
 other viewpoints.
 
-## Plain cloth by the hearth
+## Stepped colour by the hearth
+
+The face, beard, hands and leather keep the **4 mm** brush. The folds
+and dye on the shirt, waistcoat and trousers use **9 mm** marks. Watch
+how the blue in the shadow by the pocket gives way to sage on the
+shoulder. The shirt turns from warm cream to grey at the elbow.
+
+[![Ivar by the fire in spruce wool and warm linen](art/mapmaker-study/stepped-wool.png)](art/mapmaker-study/stepped-wool.png)
+
+Compare the [4 mm folds](art/mapmaker-study/folds.webp),
+[9 mm folds alone](art/mapmaker-study/coarser-folds.webp) and
+[9 mm with stepped colour](art/mapmaker-study/stepped-dye.webp).
+Enlarging the marks breaks up the creases. The change in colour
+across the open areas helps the wool sit beside the painted skin.
+At 12.5 mm the sharp turns of the linen collar started to disappear.
+
+## Earlier plain cloth trial
 
 Look first from the doorway. The buttons and turned lapels should tell
 you what Ivar is wearing. Up close, the sleeve gathers into a few
@@ -16,15 +32,14 @@ shadows at the elbow. Leave the rest of the linen open to the light.
 The [first-person sleeve](../scripts/atelier/sleeve.mjs) was the reference.
 The [equipment colours](../scripts/atelier/workshop.mjs) put most of the
 interest at the cuff and glove. Here it falls on the face and glasses.
-The study keeps the fitted beard and uses **4 mm** for skin and clothes.
-On a plain panel many neighbouring cells carry exactly the same colour.
+This trial kept the fitted beard and used **4 mm** for skin and clothes.
+On a plain panel many neighbouring cells carried exactly the same colour.
 
 Compare [herringbone](art/mapmaker-study/print.webp),
 [plain dye](art/mapmaker-study/dye.webp) and
 [fold shadows](art/mapmaker-study/folds.webp). These are lossless crops
 from the same camera with the same 4 mm face, pose and fitted geometry.
-The last version is the one in the game. The regular study also keeps
-Ivar's idle and blink.
+The current study builds on the fold shadows and keeps Ivar's idle and blink.
 
 ## Earlier brush sizes on printed cloth
 
@@ -45,7 +60,9 @@ The hearth can flicker slightly between frames.
 - [5 mm](art/mapmaker-study/pitch-5.png) groups the cheek colour while keeping the seam of the mouth and the dark turn of the collar.
 - [6.25 mm](art/mapmaker-study/pitch-625.png) makes the brows and bridge of the nose start to join into bars.
 
-Change `pitchMm` in the recipe and bake again to try another size.
+Change `clothPitchMm` in the [recipe](../scripts/atelier/resident/ivar.json)
+to try another cloth scale. `pitchMm` controls the rest of the figure
+and supplies the default when `clothPitchMm` is omitted.
 A new cloth simulation can move the folds a little. Keep a settled
 fitting for a controlled comparison.
 
@@ -112,8 +129,12 @@ has a central pupil cell and the nearest odd number of cells across it.
 For unprinted garments the [fold painter](../scripts/atelier/resident/folds.mjs)
 reads the curvature of the settled fabric and how sheltered each fold is.
 The raised lapels, button strip and pocket flaps cast short shadows on
-the panel beneath them. The dye comes from the outfit recipe. Giving a
-garment an explicit print or trim still selects the Studio stencil painter.
+the panel beneath them. Starting with the outfit dye, the painter steps
+brightness and warmth separately. Broad colour changes follow height,
+surface direction and exposure. Smaller groups of marks break the
+edges of those transitions. All are baked in the resting pose, so they
+move with the fabric. Giving a garment an explicit print or trim still
+selects the Studio stencil painter.
 
 The [cropped beard](../scripts/atelier/resident/beard.mjs) uses the same
 pattern for the pigment on the cheek and the small change of silhouette

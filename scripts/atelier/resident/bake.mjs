@@ -67,7 +67,7 @@ import {baker}`,
  write(dir+'/dry.png',encodePng({width:locks.size,height:locks.size,channels:4,data:locks.color}));
  write(dir+'/frame.json',json(scene.frame));
  const figureRead=await readFigure(scene,{sliceMs:2500});
- const image=paintResident(figureRead,paint,pitch);
+ const image=paintResident(figureRead,paint,pitch,${recipe.clothPitchMm ?? recipe.pitchMm});
 `,
   );
 writeFileSync(join(w, 'work.ts'), work);
