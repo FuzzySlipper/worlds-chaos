@@ -1,7 +1,9 @@
+using System.Globalization;
 using System.Numerics;
 using Chaos.Buildings;
 using Chaos.Field;
 using Chaos.Land;
+using Chaos.Map;
 using Chaos.Player;
 using Chaos.Range;
 using Chaos.Saving;
@@ -64,6 +66,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private int porteWalkIndex = -1;
     private PackPage? packPage;
     private HotbarPage? hotbarPage;
+    private ChaosReliefMap? reliefMap;
+    private readonly ChaosReliefMapUi reliefMapUi = new();
     private PlayerBody player = null!;
     private bool flying;
     private bool hideViewmodel;
@@ -190,6 +194,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     internal double Played => played;
     internal ChaosSaves Saves => saves;
     internal bool Flying => flying;
+    internal bool IsReliefMapOpen => world?.IsReliefMapOpen == true;
+    internal ChaosReliefMap ReliefMap => EnsureReliefMap();
     internal ChaosCountryArms? CountryArms => countryArms;
     internal CottageLatch? Latch => party?.Door;
     internal RevolverReload? Reload => party?.Reload;
@@ -244,6 +250,40 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 return ProductUpdateResult.None;
             }
 
+            bool mapUiClose = false;
+            bool mapUiTouched = HandleReliefMapPayloads(update.Input, out mapUiClose);
+            if (world is { IsReliefMapOpen: true })
+            {
+                input.Consume(update.Input, 0);
+                if (mapUiClose)
+                {
+                    CloseReliefMap();
+                }
+                else
+                {
+                    bool mapDirty = EnsureReliefMap().StepInput(update.Input, (float)facts.HostElapsedSeconds, out bool inputClose);
+                    if (inputClose)
+                        CloseReliefMap();
+                    else if (mapDirty || mapUiTouched)
+                        hudDirty = true;
+                }
+
+                double mapRate = world.Play.Rate;
+                if (mapRate != facts.GameplayRate) engine.GameplayTime.SetRate(mapRate);
+                saves.Look();
+                if (saves.Sign != priorSign || hudDirty || hudElapsed >= 0.1)
+                {
+                    hudElapsed = 0;
+                    hudDirty = false;
+                    using (TimedUi.Time()) PublishUi();
+                }
+                else
+                {
+                    hudElapsed += facts.HostElapsedSeconds;
+                }
+                return ProductUpdateResult.None;
+            }
+
             bool pageTouched = HandlePackAndHotbarPayloads(update.Input);
             bool openBefore = party is null && world!.IsPackOrHotbarOpen;
             if (openBefore != packWasOpen)
@@ -264,6 +304,17 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 frame = player.ReadInput(update.Input, (float)facts.HostElapsedSeconds);
             }
             PhysicalInputState keys = input.Physical;
+
+            if (party is null && BlockWalk is null && world is not null && world.Play.HeldBy is null
+                && (keys.Pressed(KeyboardControl.KeyM) || WasControllerButtonPressed(update.Input, ControllerButton.Button8)))
+            {
+                OpenReliefMap();
+                if (world.Play.Rate != facts.GameplayRate) engine.GameplayTime.SetRate(world.Play.Rate);
+                hudDirty = false;
+                hudElapsed = 0;
+                using (TimedUi.Time()) PublishUi();
+                return ProductUpdateResult.None;
+            }
 
             if (keys.Pressed(KeyboardControl.F5))
             {
@@ -386,6 +437,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     internal void JumpToSite(ChaosSite site, float yawDegrees = 0f)
     {
         if (country is null || world is null) return;
+        CloseReliefMap();
         world.ClosePackAndHotbar();
         packWasOpen = false;
         mapmaker?.Dispose();
@@ -531,6 +583,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     {
         var land = country!;
         page.Under("Travel");
+        page.Button("Open relief map [M]", "chaos.map open");
         page.Switch("Free flight", flying, "chaos.fly true", "chaos.fly false", "Space rises, C descends and Shift flies faster.");
         foreach (var site in land.Land.Sites) page.Button(site.Name, PageLines.Command("chaos.goto", site.Id));
         page.Button("Winter Porte road", "chaos.goto porte-road");
@@ -1585,17 +1638,229 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return $"Autosave is {(saves.IsOn ? "on" : "off")}{(saves.Fails ? " (writing forced to fail)" : "")}; slots={saves.Tuning.AutosaveSlotCount}, every={saves.Tuning.AutosaveEverySeconds:0}s, leastApart={saves.Tuning.LeastApartSeconds:0}s, quitSaves={saves.Tuning.SaveOnQuitWithoutAsking}.";
     }
 
-    [DebugCommand("chaos.new", Description = "Starts a fresh game without deleting existing saves.")]
-    public string StartNew()
+    [DebugCommand("chaos.new", Description = "Starts a fresh game without deleting existing saves. Optional seed selects a different valley layout.")]
+    public string StartNew(ulong seed = ChaosVoxelCountry.DefaultSeed)
     {
         played = 0;
         DisposeAll();
-        EnterWorld(ChaosVoxelCountry.DefaultSeed, countryIncludeTrees, loadsIn: defaultLoadsIn, pace: defaultPace, bramSchedule: defaultBramSchedule, grainTuning: defaultGrainTuning);
+        EnterWorld(seed, countryIncludeTrees, loadsIn: defaultLoadsIn, pace: defaultPace, bramSchedule: defaultBramSchedule, grainTuning: defaultGrainTuning);
         saves.Begin(warmSerializer: false);
         if (running) engine.GameplayTime.SetRate(world!.Play.Rate);
         PublishUi();
         return Inspect();
     }
+
+    [DebugCommand("chaos.map", Description = "Opens, closes, toggles, or inspects the 19th-century relief map: chaos.map [open|close|toggle|status].")]
+    public string ControlReliefMap(string action = "toggle")
+    {
+        if (world is null || country is null) return "World not ready.";
+        switch (action.Trim().ToLowerInvariant())
+        {
+            case "open":
+                if (!OpenReliefMap()) return "Relief map cannot open from this study or while travelling.";
+                break;
+            case "close":
+                CloseReliefMap();
+                break;
+            case "toggle":
+                if (world.IsReliefMapOpen) CloseReliefMap();
+                else if (!OpenReliefMap()) return "Relief map cannot open from this study or while travelling.";
+                break;
+            case "status":
+                break;
+            default:
+                return $"Unknown map action '{action}'. Use: open, close, toggle, status.";
+        }
+        if (running) engine.GameplayTime.SetRate(world.Play.Rate);
+        hudDirty = true;
+        PublishUi();
+        return InspectReliefMap();
+    }
+
+    [DebugCommand("chaos.map.inspect", Description = "Read-only snapshot of relief map state, seed, camera, traveller, picked place, physical origin, clock, and streaming counts.")]
+    public string InspectReliefMap()
+    {
+        if (world is null || country is null) return "World not ready.";
+        ChaosReliefMap map = EnsureReliefMap();
+        ChaosCountryReadout r = country.Readout(flying ? flyEyes : player.Feet);
+        return FormattableString.Invariant(
+            $"{map.DescribeState()} origin=({r.OriginX},{r.OriginZ}) rebases={r.OriginRebases} ")
+            + FormattableString.Invariant(
+            $"streamed=(near:{r.Near.AdmittedChunks},mid:{r.Mid.AdmittedChunks},far:{r.Far.AdmittedChunks}) clock={world.Clock.Now:0.###} granary={world.Convoy.InGranary} packGrain={world.PlayerGrain}");
+    }
+
+    [DebugCommand("chaos.map.focus", Description = "Centers the relief map camera on a named place (redgate, northbank, porte, grain-crossing, bridge-1, bridge-2, bend, open-field, or any district/outpost).")]
+    public string FocusReliefMapNamed(string target)
+    {
+        if (world is null || country is null) return "World not ready.";
+        ChaosReliefMap map = EnsureReliefMap();
+        if (!map.MapBook.TryResolveNamedPoint(target, out _, out string name, out _, out double wx, out double wz))
+            return $"Unknown map place '{target}'.";
+        map.Camera.Recenter(wx, wz);
+        if (map.IsOpen) map.PublishScene();
+        hudDirty = true;
+        PublishUi();
+        return FormattableString.Invariant($"Focused {name} at ({wx:F1}, {wz:F1}) · {map.DescribeState()}");
+    }
+
+    [DebugCommand("chaos.map.focus.world", Description = "Centers the relief map camera on explicit world coordinates (worldX, worldZ).")]
+    public string FocusReliefMapWorld(double worldX, double worldZ)
+    {
+        if (world is null || country is null) return "World not ready.";
+        ChaosReliefMap map = EnsureReliefMap();
+        map.Camera.Recenter(worldX, worldZ);
+        if (map.IsOpen) map.PublishScene();
+        hudDirty = true;
+        PublishUi();
+        return map.DescribeState();
+    }
+
+    [DebugCommand("chaos.map.pan", Description = "Pans the relief map camera focus by (dxMetres, dzMetres) without moving the player.")]
+    public string PanReliefMap(double dxMetres, double dzMetres)
+    {
+        if (world is null || country is null) return "World not ready.";
+        ChaosReliefMap map = EnsureReliefMap();
+        map.Camera.PanByWorldMetres(dxMetres, dzMetres);
+        if (map.IsOpen) map.PublishScene();
+        hudDirty = true;
+        PublishUi();
+        return map.DescribeState();
+    }
+
+    [DebugCommand("chaos.map.camera", Description = "Sets relief map camera (distanceUnits, yawDegrees, pitchDegrees).")]
+    public string SetReliefMapCamera(float distanceUnits, float yawDegrees, float pitchDegrees)
+    {
+        if (world is null || country is null) return "World not ready.";
+        ChaosReliefMap map = EnsureReliefMap();
+        map.Camera.SetCamera(distanceUnits, yawDegrees, pitchDegrees);
+        if (map.IsOpen) map.PublishScene();
+        hudDirty = true;
+        PublishUi();
+        return map.DescribeState();
+    }
+
+    [DebugCommand("chaos.map.orbit", Description = "Orbits the relief map camera by (deltaYawDegrees, deltaPitchDegrees).")]
+    public string OrbitReliefMap(float deltaYawDegrees, float deltaPitchDegrees)
+    {
+        if (world is null || country is null) return "World not ready.";
+        ChaosReliefMap map = EnsureReliefMap();
+        map.Camera.OrbitByDegrees(deltaYawDegrees, deltaPitchDegrees);
+        if (map.IsOpen) map.PublishScene();
+        hudDirty = true;
+        PublishUi();
+        return map.DescribeState();
+    }
+
+    [DebugCommand("chaos.map.zoom", Description = "Sets relief map zoom preset (country, valley, approach) or explicit distance in map units.")]
+    public string ZoomReliefMap(string target)
+    {
+        if (world is null || country is null) return "World not ready.";
+        ChaosReliefMap map = EnsureReliefMap();
+        string norm = target.Trim().ToLowerInvariant();
+        if (norm == "country")
+            map.Camera.Recenter(0, 0, ChaosReliefCamera.CountryDistance, 0f, -62f);
+        else if (norm == "approach")
+            map.Camera.ZoomToDistance(ChaosReliefCamera.ApproachDistance);
+        else if (norm == "valley")
+            map.Camera.ZoomToDistance(ChaosReliefCamera.DefaultOpenDistance);
+        else if (float.TryParse(norm, NumberStyles.Float, CultureInfo.InvariantCulture, out float dist))
+            map.Camera.ZoomToDistance(dist);
+        else
+            return $"Unknown zoom '{target}'. Use: country, valley, approach, or a distance in map units.";
+        if (map.IsOpen) map.PublishScene();
+        hudDirty = true;
+        PublishUi();
+        return map.DescribeState();
+    }
+
+    [DebugCommand("chaos.map.recenter", Description = "Recenters the relief map camera on the traveller's current feet.")]
+    public string RecenterReliefMap()
+    {
+        if (world is null || country is null) return "World not ready.";
+        ChaosReliefMap map = EnsureReliefMap();
+        map.RecenterOnTraveller();
+        hudDirty = true;
+        PublishUi();
+        return map.DescribeState();
+    }
+
+    [DebugCommand("chaos.map.pick", Description = "Reproducibly picks a named place on the relief map (redgate, northbank, porte, grain-crossing, bridge-1, bridge-2, bend, open-field, district or outpost) without setting out.")]
+    public string PickReliefMapNamed(string target, bool focus = false)
+    {
+        if (world is null || country is null) return "World not ready.";
+        ChaosReliefMap map = EnsureReliefMap();
+        if (!map.TryPickNamed(target, focusCamera: focus, out SurveyedPlace? picked) || picked is null)
+            return $"Unknown map place '{target}'.";
+        hudDirty = true;
+        PublishUi();
+        return FormattableString.Invariant(
+            $"picked=\"{picked.Name}\" kind={picked.Kind} world=({picked.WorldX:F1},{picked.WorldY:F1},{picked.WorldZ:F1}) dist={picked.DistanceText} {picked.WindFromPlayer} detail=\"{picked.Detail}\"");
+    }
+
+    [DebugCommand("chaos.map.pick.world", Description = "Reproducibly picks exact world coordinates (worldX, worldZ) on the relief map without setting out.")]
+    public string PickReliefMapWorld(double worldX, double worldZ)
+    {
+        if (world is null || country is null) return "World not ready.";
+        ChaosReliefMap map = EnsureReliefMap();
+        SurveyedPlace picked = map.PickWorld(worldX, worldZ);
+        hudDirty = true;
+        PublishUi();
+        return FormattableString.Invariant(
+            $"picked=\"{picked.Name}\" kind={picked.Kind} world=({picked.WorldX:F1},{picked.WorldY:F1},{picked.WorldZ:F1}) dist={picked.DistanceText} {picked.WindFromPlayer}");
+    }
+
+    [DebugCommand("chaos.map.pick.screen", Description = "Picks normalized viewport coordinates (normX, normY in 0..1, bottom-left origin) through the relief map camera ray.")]
+    public string PickReliefMapScreen(float normX, float normY)
+    {
+        if (world is null || country is null) return "World not ready.";
+        ChaosReliefMap map = EnsureReliefMap();
+        SurveyedPlace? picked = map.PickScreen(new Vector2(normX, normY));
+        hudDirty = true;
+        PublishUi();
+        if (picked is null) return "miss";
+        return FormattableString.Invariant(
+            $"picked=\"{picked.Name}\" kind={picked.Kind} screen=({normX:F4},{normY:F4}) world=({picked.WorldX:F1},{picked.WorldY:F1},{picked.WorldZ:F1}) dist={picked.DistanceText} {picked.WindFromPlayer}");
+    }
+
+    [DebugCommand("chaos.map.roundtrip", Description = "Round-trips a named place through World -> Map -> Screen -> Map -> World and reports exact coordinates and error in metres.")]
+    public string RoundTripReliefMapNamed(string target)
+    {
+        if (world is null || country is null) return "World not ready.";
+        ChaosReliefMap map = EnsureReliefMap();
+        if (!map.MapBook.TryResolveNamedPoint(target, out _, out string name, out _, out double wx, out double wz))
+            return $"Unknown map place '{target}'.";
+        ReliefRoundTripResult r = map.RoundTripWorld(wx, wz, name);
+        return FormatRoundTrip(r);
+    }
+
+    [DebugCommand("chaos.map.roundtrip.world", Description = "Round-trips explicit world (worldX, worldZ) through World -> Map -> Screen -> Map -> World.")]
+    public string RoundTripReliefMapWorld(double worldX, double worldZ)
+    {
+        if (world is null || country is null) return "World not ready.";
+        ChaosReliefMap map = EnsureReliefMap();
+        ReliefRoundTripResult r = map.RoundTripWorld(worldX, worldZ, "world");
+        return FormatRoundTrip(r);
+    }
+
+    [DebugCommand("chaos.map.clear", Description = "Clears the picked destination/waypoint pin on the relief map.")]
+    public string ClearReliefMapPick()
+    {
+        if (world is null || country is null) return "World not ready.";
+        ChaosReliefMap map = EnsureReliefMap();
+        map.ClearPick();
+        hudDirty = true;
+        PublishUi();
+        return map.DescribeState();
+    }
+
+    private static string FormatRoundTrip(in ReliefRoundTripResult r) => FormattableString.Invariant(
+        $"label=\"{r.Label}\" visible={r.VisibleOnScreen} hit={r.PickSucceeded} ")
+        + FormattableString.Invariant(
+        $"srcWorld=({r.SourceWorldX:F2},{r.SourceWorldY:F2},{r.SourceWorldZ:F2}) map=({r.SourceMapPoint.X:F3},{r.SourceMapPoint.Y:F3},{r.SourceMapPoint.Z:F3}) ")
+        + FormattableString.Invariant(
+        $"screen=({r.ScreenNormalized.X:F4},{r.ScreenNormalized.Y:F4}) ")
+        + FormattableString.Invariant(
+        $"pickedWorld=({r.PickedWorldX:F2},{r.PickedWorldY:F2},{r.PickedWorldZ:F2}) horizErr={r.HorizontalErrorMetres:F4}m vertErr={r.VerticalErrorMetres:F4}m screenErr={r.ScreenErrorNormalized:F5}");
 
     [DebugCommand("chaos.rest", Description = "Passes world seconds on the single world clock (autosaves before resting when due).")]
     public string RestFor(double worldSeconds)
@@ -1766,6 +2031,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         autosave.NotWhile("a jump or a fall", () => player is not null && player.InTheAir && !flying);
         autosave.NotWhile("ground that is loading", () => world?.Crossings.HoldsWorld == true || (world?.IsOnValley == true && !world.CubeGroundReady));
         autosave.NotWhile("a cottage action", () => party?.Busy == true);
+        autosave.NotWhile("the relief map", () => world?.IsReliefMapOpen == true);
         // The study platform is temporary. Those saved feet could otherwise
         // reload in the sea, or in mid-air above the original terrain.
         autosave.NotWhile("a town block preview", () => BlockWalk != null);
@@ -2003,6 +2269,12 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
     private void DisposeWorldView()
     {
+        if (country is not null || reliefMap is not null) engine.Graphics.PublishSnapshot([]);
+        if (world is not null) world.IsReliefMapOpen = false;
+        if (reliefMap is not null || player is not null)
+            engine.CameraView.ClearActiveCamera(new ClearActiveCameraRequest(0));
+        reliefMap?.Dispose();
+        reliefMap = null;
         world?.SetBridgeCubeListeners(null, null);
         world?.SetWheelTrackListener(null);
         world?.SetPorteHouseCapture(null);
@@ -2013,7 +2285,6 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         countryArms = null;
         player?.Dispose();
         player = null!;
-        if (country is not null) engine.Graphics.PublishSnapshot([]);
         country?.Dispose();
         country = null;
     }
@@ -2247,6 +2518,98 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         world.BeginPlayerAttack(deed, player.Forward, player.Eyes);
     }
 
+    private ChaosReliefMap EnsureReliefMap() =>
+        reliefMap ??= new ChaosReliefMap(engine, country!.Land, world!.ValleyMapBook);
+
+    internal bool OpenReliefMap()
+    {
+        if (world is null || country is null || party is not null || BlockWalk is not null || world.Crossings.HoldsWorld)
+            return false;
+        if (world.IsReliefMapOpen) return true;
+
+        world.ClosePackAndHotbar();
+        packWasOpen = false;
+        player.ReleaseInput();
+
+        Vector3 playerWorldFeet = CurrentPlayerValleyWorldFeet();
+        float yawRad = player.Looks.YawRadians;
+        string localWeather = world.IsOnValley
+            ? country.WeatherSystem.KindNameAt(playerWorldFeet.X, playerWorldFeet.Z, world.Clock.Now)
+            : country.Weather;
+        ReliefMapIntel intel = world.BuildReliefMapIntel(playerWorldFeet, localWeather);
+
+        world.IsReliefMapOpen = true;
+        country.Atmosphere.SetReliefMapMode(true);
+        EnsureReliefMap().Open(playerWorldFeet, yawRad, intel);
+        hudDirty = true;
+        lastHud = default;
+        return true;
+    }
+
+    internal void CloseReliefMap()
+    {
+        if (world is null || !world.IsReliefMapOpen) return;
+        reliefMap?.Close();
+        world.IsReliefMapOpen = false;
+        country?.Atmosphere.SetReliefMapMode(false);
+        if (world.IsOnValley && country is not null)
+        {
+            country.Atmosphere.SyncWeather(
+                country.WeatherSystem,
+                flying ? flyEyes : player.Feet,
+                country.OriginX,
+                country.OriginZ,
+                world.Clock.Now,
+                world.Clock.Pace,
+                0f,
+                forceRefresh: true,
+                underRoofNow: world.IsUnderRoof);
+        }
+        engine.CameraView.SetActiveCamera(player.Camera);
+        player.ReleaseInput();
+        player.SnapCut();
+        if (flying) player.PublishAt(flyEyes, 0);
+        else player.Publish(0);
+        hudDirty = true;
+        lastHud = default;
+    }
+
+    private Vector3 CurrentPlayerValleyWorldFeet()
+    {
+        if (world is null || country is null) return Vector3.Zero;
+        if (world.IsOnValley)
+        {
+            (double wx, double wy, double wz) = country.WorldFromLocal(flying ? flyEyes : player.Feet);
+            return new Vector3((float)wx, (float)wy, (float)wz);
+        }
+        return world.Atlas.In(ChaosMap.Valley, world.Layout.WatchhouseDoor.At).Feet;
+    }
+
+    private bool HandleReliefMapPayloads(ReadOnlySpan<ProductInputEvent> events, out bool closeRequested)
+    {
+        closeRequested = false;
+        if (reliefMap is not { IsOpen: true }) return false;
+        bool touched = false;
+        foreach (ref readonly ProductInputEvent ev in events)
+        {
+            if (ev.Kind is not (InputEventKind.DirectProductPayload or InputEventKind.MappedProductPayload)) continue;
+            if (reliefMapUi.TryHandle(reliefMap, ev, out bool wantClose))
+            {
+                touched = true;
+                if (wantClose) closeRequested = true;
+            }
+        }
+        return touched;
+    }
+
+    private static bool WasControllerButtonPressed(ReadOnlySpan<ProductInputEvent> events, ControllerButton button)
+    {
+        foreach (ref readonly ProductInputEvent ev in events)
+            if (ev.Kind == InputEventKind.ControllerButton && ev.ControllerButton == button && ev.Edge == InputEdge.Pressed)
+                return true;
+        return false;
+    }
+
     private bool HandlePackAndHotbarPayloads(ReadOnlySpan<ProductInputEvent> events)
     {
         if (party is not null || world is null || packPage is null || hotbarPage is null) return false;
@@ -2439,7 +2802,29 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 ("time", values.String("")), ("place", values.String("")), ("convoy", values.String("")),
                 ("notice", values.String("")), ("prompt", values.String("")), ("saving", values.String(saves.Sign)),
                 ("controls", values.String(help)), ("open", values.Boolean(false)),
-                ("pack", values.Null()), ("filling", values.Null()), ("hotbar", values.Array([]))));
+                ("pack", values.Null()), ("filling", values.Null()), ("reliefMap", values.Null()), ("hotbar", values.Array([]))));
+            return;
+        }
+
+        if (world!.IsReliefMapOpen && reliefMap is { IsOpen: true } openMap)
+        {
+            TimeSpan mapNow = TimeSpan.FromSeconds(world.Clock.Now);
+            string clockText = FormattableString.Invariant($"Day {mapNow.Days}, {mapNow:hh\\:mm\\:ss} · Paused");
+            page.Publish(values, values.Object(
+                ("worlds", SampleNotice.Write(values)),
+                ("mode", values.String("map")),
+                ("time", values.String(clockText)),
+                ("place", values.String("")),
+                ("convoy", values.String("")),
+                ("notice", values.String("")),
+                ("prompt", values.String("")),
+                ("saving", values.String(saves.Sign)),
+                ("controls", values.String("")),
+                ("open", values.Boolean(true)),
+                ("pack", values.Null()),
+                ("filling", values.Null()),
+                ("reliefMap", reliefMapUi.Write(values, openMap, clockText)),
+                ("hotbar", values.Array([]))));
             return;
         }
 
@@ -2508,10 +2893,11 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             ("notice", values.String(activeNotice)),
             ("prompt", values.String(prompt)),
             ("saving", values.String(saves.Sign)),
-            ("controls", values.String("1-0 hotbar · I / Tab pack · LMB shoot/strike · RMB aim · MMB second blow · R reload · O bayonet · E use · WASD move · F5/F9 save/load · ~ menu")),
+            ("controls", values.String("1-0 hotbar · M relief map · I / Tab pack · LMB shoot/strike · RMB aim · MMB second blow · R reload · O bayonet · E use · WASD move · F5/F9 save/load · ~ menu")),
             ("open", values.Boolean(world.IsPackOrHotbarOpen)),
             ("pack", packPage!.Write(values, openSearch, packSaid, packKeys)),
             ("filling", hotbarPage!.Write(values, world.Arranging, openSearch is not null, (_, place) => ChaosInventory.KeyLabelOf(place), barSaid, barKeys)),
+            ("reliefMap", values.Null()),
             ("hotbar", values.Array(hotbarNodes))));
     }
 }

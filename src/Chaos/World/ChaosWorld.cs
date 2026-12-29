@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using System.Text.Json;
 using Chaos.Land;
+using Chaos.Map;
 using Chaos.Player;
 using Chaos.Range;
 using Chaos.Saving;
@@ -292,7 +293,9 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             Picture = ChaosInventory.PictureOf,
         };
         PackWords = new ChaosPackWords(this);
+        ValleyMapBook = new ChaosMapBook(Land, Layout, ReadPlayerValleyMapPlace);
         Play.Screen("your pack", () => IsPackOrHotbarOpen, () => Behind.GoesOn);
+        Play.Screen("the map", () => IsReliefMapOpen, () => Behind.Held);
 
         Reports = new ChaosReports(
             saved?.Reports,
@@ -520,6 +523,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal Hotbar Hotbar { get; }
     internal Arranging Arranging { get; }
     internal IPackWords PackWords { get; }
+    internal ChaosMapBook ValleyMapBook { get; }
+    internal bool IsReliefMapOpen { get; set; }
     internal bool IsPackOrHotbarOpen => Search.IsOpen || Arranging.IsOpen;
     internal Refusal? LastPackRefusal { get; set; }
     internal Crossings Crossings { get; }
@@ -583,6 +588,66 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal float PlayerYawDegrees => (Roster.PresenceOf(Player) == Presence.Awake ? Roster.StandingOf(Player).Yaw : PlayerSpot.Yaw) * 180 / MathF.PI;
     internal Spot PlayerSpot => Roster.Where(Player)!.Value;
     internal string CurrentPlaceName => Atlas.Ask(ChaosMap.Called, PlayerSpot);
+
+    internal Vector3 PlayerValleyWorldFeet()
+    {
+        Spot at = PlayerSpot;
+        if (Atlas.Together(at.Place, ChaosMap.Valley))
+            return Atlas.In(ChaosMap.Valley, at).Feet;
+        return Atlas.In(ChaosMap.Valley, Layout.WatchhouseDoor.At).Feet;
+    }
+
+    private RustyWorlds.Maps.MapPlace ReadPlayerValleyMapPlace() =>
+        new(ChaosMapBook.ValleyMapId, PlayerValleyWorldFeet(), PlayerYawDegrees * MathF.PI / 180f);
+
+    /// <summary>
+    /// Builds the player-only intel snapshot for the relief map: local weather at the player's own feet,
+    /// dated reports the player actually knows in <see cref="Reports"/>, and any mover currently in live sight nearby.
+    /// Never leaks unseen convoys, distant enemies, or unlearned bridge damage.
+    /// </summary>
+    internal ReliefMapIntel BuildReliefMapIntel(Vector3 playerWorldFeet, string localWeather)
+    {
+        List<ReliefMapReport> reports = [];
+        IReadOnlyList<RustyWorlds.Noticing.Learned> known = Reports.Knowledge.Of("player", Clock.Now);
+        for (int i = known.Count - 1; i >= 0; i--)
+        {
+            RustyWorlds.Noticing.Learned one = known[i];
+            string source = one.From is null ? "Seen yourself" : Reports.Knowledge.Rules.Name(one.From);
+            string observedAt = ChaosKnowingRules.FormatClock(one.Account.At);
+            string learnedAt = ChaosKnowingRules.FormatClock(one.Since);
+            string summary = Reports.Knowledge.Rules.Say(one.Account);
+            reports.Add(new ReliefMapReport(source, observedAt, learnedAt, summary));
+        }
+
+        List<ReliefMapMover> movers = [];
+        if (IsOnValley && Convoy.Way is { InPlay: true } way)
+        {
+            Spot wagonSpot = way.SpotAt(way.At(Clock.Now));
+            Vector3 wagonWorld = Atlas.In(ChaosMap.Valley, wagonSpot).Feet;
+            double dist = double.Hypot(wagonWorld.X - playerWorldFeet.X, wagonWorld.Z - playerWorldFeet.Z);
+            if (dist <= 65.0)
+            {
+                string summary = Convoy.Returning
+                    ? "Empty grain wagon in sight"
+                    : FormattableString.Invariant($"Grain wagon in sight ({Convoy.OnWagon} sacks)");
+                movers.Add(new ReliefMapMover(
+                    ChaosMap.GrainWagonId,
+                    "Grain wagon",
+                    "convoy",
+                    wagonWorld.X,
+                    wagonWorld.Z,
+                    wagonSpot.Yaw,
+                    summary));
+            }
+        }
+
+        ReliefMapWeatherNote[] weatherNotes =
+        [
+            new ReliefMapWeatherNote("local-weather", localWeather, $"{localWeather} where you stand", playerWorldFeet.X, playerWorldFeet.Z),
+        ];
+
+        return new ReliefMapIntel(localWeather, movers, weatherNotes, reports);
+    }
 
     internal bool TryGetPlayerPack([NotNullWhen(true)] out HoldsThings? pack)
     {

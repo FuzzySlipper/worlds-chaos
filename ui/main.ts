@@ -11,6 +11,7 @@ import { HOTBAR_CONTRACT, HOTBAR_INTENT, mountHotbar, type HotbarFacts } from '.
 import { worldsNotice, type WorldsNoticeFacts } from './worlds/worlds-notice.js';
 import { mountPack, PACK_CONTRACT, PACK_INTENT, type PackFacts } from './worlds/worlds-pack.js';
 import { makePicture, type ShownPicture } from './worlds/worlds-pictures.js';
+import { mountReliefMap, RELIEF_MAP_CONTRACT, RELIEF_MAP_INTENT, type ReliefMapFacts } from './relief-map.js';
 
 const DEVELOPER_KEY = 'Backquote';
 
@@ -38,6 +39,7 @@ interface Facts {
   readonly open?: boolean;
   readonly pack?: PackFacts | null;
   readonly filling?: HotbarFacts | null;
+  readonly reliefMap?: ReliefMapFacts | null;
   readonly hotbar?: readonly HotbarHudSlot[];
 }
 
@@ -455,6 +457,10 @@ export const mountProductUi: RustyApplicationUiMount = (root, context) => {
     opened: opened('pack'),
     onto: filling,
   });
+  const reliefMap = mountReliefMap(root, {
+    ask: (data) => context.intents?.claim(RELIEF_MAP_INTENT, { kind: 'product-payload', contract: RELIEF_MAP_CONTRACT, data: { ...data } }),
+    opened: opened('map'),
+  });
 
   const menu = addOptionsMenu(root, { context });
 
@@ -492,6 +498,7 @@ export const mountProductUi: RustyApplicationUiMount = (root, context) => {
     if (envelope === null) {
       pack.show(null);
       filling.show(null);
+      reliefMap.show(null);
       hudHotbar.hidden = true;
       follow();
       return;
@@ -500,16 +507,18 @@ export const mountProductUi: RustyApplicationUiMount = (root, context) => {
     const facts = envelope.value as unknown as Facts;
     notice.show(facts.worlds);
     const isParty = facts.mode === 'party';
+    const isMap = facts.mode === 'map' || facts.reliefMap != null;
     const isOpen = facts.open === true;
 
     pack.show(facts.pack ?? null);
     filling.show(facts.filling ?? null);
+    reliefMap.show(facts.reliefMap ?? null);
     follow();
 
-    panel.hidden = isParty;
-    reticle.hidden = isParty || free || isOpen;
-    prompt.hidden = isOpen;
-    controls.hidden = isOpen;
+    panel.hidden = isParty || isMap;
+    reticle.hidden = isParty || isMap || free || isOpen;
+    prompt.hidden = isOpen || isMap;
+    controls.hidden = isOpen || isMap;
     time.textContent = facts.time;
     place.textContent = facts.place;
     convoy.textContent = facts.convoy;
@@ -521,7 +530,7 @@ export const mountProductUi: RustyApplicationUiMount = (root, context) => {
     controls.textContent = facts.controls ?? '';
 
     const slots = facts.hotbar ?? [];
-    hudHotbar.hidden = isParty || isOpen || facts.filling != null || slots.length === 0;
+    hudHotbar.hidden = isParty || isMap || isOpen || facts.filling != null || slots.length === 0;
     if (!hudHotbar.hidden) {
       const json = JSON.stringify(slots);
       if (json !== lastHotbarJson) {
@@ -551,6 +560,7 @@ export const mountProductUi: RustyApplicationUiMount = (root, context) => {
       document.removeEventListener('keydown', onKeyDown, true);
       pack.dispose();
       filling.dispose();
+      reliefMap.dispose();
       devMenu.dispose();
       menu.dispose();
       style.remove();

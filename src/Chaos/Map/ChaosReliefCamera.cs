@@ -1,0 +1,526 @@
+using System.Numerics;
+using Rusty.Engine;
+using Rusty.Engine.Input;
+
+namespace Chaos.Map;
+
+/// <summary>Actions emitted by <see cref="ChaosReliefCamera"/> when processing a frame of relief-map input.</summary>
+internal readonly record struct ReliefCameraAction(
+    bool CameraChanged,
+    bool CloseRequested,
+    bool BackRequested,
+    bool ClearPickRequested,
+    bool RecenterRequested,
+    bool PickAtCenterRequested,
+    Vector2? PickAtScreenNormalized);
+
+/// <summary>
+/// Independent camera rig for the Chaos 3D relief map: free panning across the valley, 360° orbit,
+/// tilt, country-to-street-approach zoom, and recentering on the traveller.
+/// Never touches the first-person player camera, physical origin, or terrain streaming centres.
+/// Supports keyboard, pointer (click vs drag pan, right-drag orbit, wheel zoom), controller sticks/buttons,
+/// and direct typed camera placement.
+/// </summary>
+internal sealed class ChaosReliefCamera : IDisposable
+{
+    /// <summary>Closest street-approach camera distance (in map units; 4.5 units ≈ 144 m equivalent).</summary>
+    internal const float MinDistance = 4.5f;
+
+    /// <summary>Default opening distance from the player's standing spot (~1,920 m view across).</summary>
+    internal const float DefaultOpenDistance = 58f;
+
+    /// <summary>Preset distance for street-approach scale inspection (~380 m across).</summary>
+    internal const float ApproachDistance = 12f;
+
+    /// <summary>Preset distance for full 8.192 km country overview showing all four borders of the relief table.</summary>
+    internal const float CountryDistance = 276f;
+
+    /// <summary>Farthest zoom-out distance so the entire relief table and frame stay comfortably visible.</summary>
+    internal const float MaxDistance = 315f;
+
+    internal const float MinPitchDegrees = -85f;
+    internal const float MaxPitchDegrees = -18f;
+    internal const float DefaultPitchDegrees = -58f;
+    internal const double FieldOfViewDegrees = 50.0;
+    internal const double FallbackAspect = 16.0 / 9.0;
+
+    private const float ZoomPerWheelUnit = 0.00145f;
+    private const float OrbitRadiansPerPointerUnit = 0.006f;
+    private const float OrbitRadiansPerViewport = MathF.PI * 1.1f;
+    private const float KeyPanSpeedFraction = 0.85f; // Fraction of camera distance per second
+    private const float KeyOrbitRadiansPerSecond = 1.45f;
+    private const float KeyPitchRadiansPerSecond = 1.10f;
+    private const float KeyZoomExponentPerSecond = 1.35f;
+    private const float DragThresholdNormalized = 0.007f; // ~6-9 px at 1080p: clean clicks stay picks
+    private const float StickDeadzone = 0.16f;
+    private const double SampleIntervalSeconds = 1.0 / 60.0;
+
+    private readonly IEngineContext engine;
+    private readonly ChaosReliefField reliefField;
+    private readonly Camera camera;
+
+    private double focusWorldX;
+    private double focusWorldZ;
+    private float distance = DefaultOpenDistance;
+    private float yawRadians;
+    private float pitchRadians = DefaultPitchDegrees * MathF.PI / 180f;
+
+    // Held keyboard states
+    private bool keyPanFwd, keyPanBack, keyPanLeft, keyPanRight;
+    private bool keyOrbitLeft, keyOrbitRight, keyTiltUp, keyTiltDown;
+    private bool keyZoomIn, keyZoomOut;
+
+    // Held controller states
+    private float stickPanX, stickPanY;
+    private float stickOrbitX, stickOrbitY;
+    private bool padZoomIn, padZoomOut;
+
+    // Pointer drag states (left-drag pan / click pick, right-drag orbit, middle-drag pan)
+    private bool primaryDown;
+    private bool primaryDragging;
+    private Vector2 primaryDownScreen;
+    private Vector2 lastPrimaryScreen;
+    private bool middleDragging;
+    private Vector2? lastMiddleScreen;
+    private bool orbiting;
+    private Vector2? orbitCursor;
+    private Vector2 lastCursorNormalized = new(0.5f, 0.5f);
+    private bool hasCursorPosition;
+
+    private ulong sampleCounter;
+    private bool pendingSampleSync;
+    private bool disposed;
+
+    internal ChaosReliefCamera(IEngineContext engine, ChaosReliefField field, double initialWorldX, double initialWorldZ)
+    {
+        this.engine = engine;
+        reliefField = field;
+        focusWorldX = ClampWorld(initialWorldX);
+        focusWorldZ = ClampWorld(initialWorldZ);
+        camera = engine.CameraView.CreateCamera(BuildDescriptor());
+    }
+
+    internal double FocusWorldX => focusWorldX;
+    internal double FocusWorldZ => focusWorldZ;
+    internal Vector3 FocusMapPoint => reliefField.WorldToMap(focusWorldX, focusWorldZ);
+    internal float Distance => distance;
+    internal float DistanceMetres => (float)(distance * ChaosReliefField.MapUnitMetres);
+    internal float YawDegrees => NormalizeDegrees(yawRadians * 180f / MathF.PI);
+    internal float PitchDegrees => pitchRadians * 180f / MathF.PI;
+    internal float YawRadians => yawRadians;
+    internal float PitchRadians => pitchRadians;
+    internal CameraDescriptor Descriptor => BuildDescriptor();
+
+    /// <summary>Human-readable zoom scale category for HUD and readouts.</summary>
+    internal string ScaleName => distance switch
+    {
+        <= 18f => "Street approach",
+        <= 75f => "Valley sector",
+        <= 160f => "Regional",
+        _ => "Country",
+    };
+
+    /// <summary>Approximate ground span across the vertical viewport at the current focus, in world metres.</summary>
+    internal double SpanMetres => 2.0 * distance * ChaosReliefField.MapUnitMetres * Math.Tan(FieldOfViewDegrees * Math.PI / 360.0);
+
+    /// <summary>Unit horizontal forward direction on the X/Z plane (0 yaw = north = -Z).</summary>
+    internal Vector2 GroundForward => new(MathF.Sin(yawRadians), -MathF.Cos(yawRadians));
+
+    /// <summary>Unit horizontal right direction on the X/Z plane.</summary>
+    internal Vector2 GroundRight => new(MathF.Cos(yawRadians), MathF.Sin(yawRadians));
+
+    /// <summary>Current viewport aspect ratio reported by the Engine host (or 16:9 headless fallback).</summary>
+    internal double CurrentAspect()
+    {
+        CameraSurfaceReadout surface = engine.CameraView.ReadSurface();
+        return surface.Reported && surface.CssHeight > 0 ? surface.CssWidth / surface.CssHeight : FallbackAspect;
+    }
+
+    internal CameraRay Ray(Vector2 normalizedBottomLeft, double? aspectOverride = null) =>
+        CameraQueries.Ray(BuildDescriptor(), aspectOverride ?? CurrentAspect(), normalizedBottomLeft);
+
+    internal CameraProjectionResult Project(Vector3 mapPoint, double? aspectOverride = null) =>
+        CameraQueries.Project(BuildDescriptor(), aspectOverride ?? CurrentAspect(), mapPoint);
+
+    internal void Activate()
+    {
+        engine.CameraView.SetActiveCamera(camera);
+        Publish(cut: true);
+    }
+
+    internal void Recenter(double worldX, double worldZ, float? setDistance = null, float? setYawDegrees = null, float? setPitchDegrees = null)
+    {
+        focusWorldX = ClampWorld(worldX);
+        focusWorldZ = ClampWorld(worldZ);
+        if (setDistance is float d) distance = Math.Clamp(d, MinDistance, MaxDistance);
+        if (setYawDegrees is float y) yawRadians = y * MathF.PI / 180f;
+        if (setPitchDegrees is float p) pitchRadians = Math.Clamp(p, MinPitchDegrees, MaxPitchDegrees) * MathF.PI / 180f;
+        pendingSampleSync = true;
+        Publish(cut: true);
+    }
+
+    internal void PanByWorldMetres(double dxMetres, double dzMetres)
+    {
+        focusWorldX = ClampWorld(focusWorldX + dxMetres);
+        focusWorldZ = ClampWorld(focusWorldZ + dzMetres);
+        pendingSampleSync = true;
+        Publish(cut: false);
+    }
+
+    internal void SetCamera(float distanceMapUnits, float yawDegrees, float pitchDegrees)
+    {
+        distance = Math.Clamp(distanceMapUnits, MinDistance, MaxDistance);
+        yawRadians = yawDegrees * MathF.PI / 180f;
+        pitchRadians = Math.Clamp(pitchDegrees, MinPitchDegrees, MaxPitchDegrees) * MathF.PI / 180f;
+        pendingSampleSync = true;
+        Publish(cut: true);
+    }
+
+    internal void OrbitByDegrees(float deltaYawDegrees, float deltaPitchDegrees)
+    {
+        Turn(deltaYawDegrees * MathF.PI / 180f, deltaPitchDegrees * MathF.PI / 180f);
+        pendingSampleSync = true;
+        Publish(cut: false);
+    }
+
+    internal void ZoomBySteps(int steps)
+    {
+        if (steps == 0) return;
+        distance = Math.Clamp(distance * MathF.Pow(1.28f, -steps), MinDistance, MaxDistance);
+        pendingSampleSync = true;
+        Publish(cut: false);
+    }
+
+    internal void ZoomToDistance(float distanceMapUnits)
+    {
+        distance = Math.Clamp(distanceMapUnits, MinDistance, MaxDistance);
+        pendingSampleSync = true;
+        Publish(cut: false);
+    }
+
+    /// <summary>Re-publishes a pending camera jump on the main update loop so stream viewers always receive the cut cleanly.</summary>
+    internal bool FlushPendingSample()
+    {
+        if (!pendingSampleSync) return false;
+        pendingSampleSync = false;
+        Publish(cut: true);
+        return true;
+    }
+
+    internal void ClearInput()
+    {
+        keyPanFwd = keyPanBack = keyPanLeft = keyPanRight = false;
+        keyOrbitLeft = keyOrbitRight = keyTiltUp = keyTiltDown = false;
+        keyZoomIn = keyZoomOut = false;
+        stickPanX = stickPanY = stickOrbitX = stickOrbitY = 0f;
+        padZoomIn = padZoomOut = false;
+        primaryDown = primaryDragging = middleDragging = orbiting = false;
+        orbitCursor = lastMiddleScreen = null;
+    }
+
+    /// <summary>Processes one frame of keyboard, pointer, and controller input while the relief map is open.</summary>
+    internal ReliefCameraAction ProcessInput(ReadOnlySpan<ProductInputEvent> events, float hostSeconds)
+    {
+        float dt = Math.Clamp(hostSeconds > 0f ? hostSeconds : (float)SampleIntervalSeconds, 1f / 240f, 0.1f);
+        bool changed = false;
+        bool close = false;
+        bool back = false;
+        bool clearPick = false;
+        bool recenter = false;
+        bool pickCenter = false;
+        Vector2? pickScreen = null;
+        double aspect = CurrentAspect();
+
+        foreach (ref readonly ProductInputEvent ev in events)
+        {
+            switch (ev.Kind)
+            {
+                case InputEventKind.Clear:
+                    ClearInput();
+                    break;
+
+                case InputEventKind.Key when ev.Edge != InputEdge.None:
+                {
+                    bool pressed = ev.Edge == InputEdge.Pressed;
+                    bool down = ev.Edge is InputEdge.Pressed or InputEdge.Held;
+                    switch (ev.Keyboard)
+                    {
+                        case KeyboardControl.KeyW or KeyboardControl.ArrowUp: keyPanFwd = down; break;
+                        case KeyboardControl.KeyS or KeyboardControl.ArrowDown: keyPanBack = down; break;
+                        case KeyboardControl.KeyA or KeyboardControl.ArrowLeft: keyPanLeft = down; break;
+                        case KeyboardControl.KeyD or KeyboardControl.ArrowRight: keyPanRight = down; break;
+                        case KeyboardControl.KeyQ: keyOrbitLeft = down; break;
+                        case KeyboardControl.KeyE: keyOrbitRight = down; break;
+                        case KeyboardControl.KeyR: keyTiltUp = down; break;
+                        case KeyboardControl.KeyF: keyTiltDown = down; break;
+                        case KeyboardControl.KeyZ or KeyboardControl.Minus: keyZoomOut = down; break;
+                        case KeyboardControl.KeyX or KeyboardControl.Equal: keyZoomIn = down; break;
+                        case KeyboardControl.KeyC or KeyboardControl.Home when pressed: recenter = true; break;
+                        case KeyboardControl.Enter or KeyboardControl.Space when pressed: pickCenter = true; break;
+                        case KeyboardControl.Delete when pressed: clearPick = true; break;
+                        case KeyboardControl.Backspace when pressed: back = true; break;
+                        case KeyboardControl.KeyM or KeyboardControl.Escape when pressed: close = true; break;
+                    }
+                    break;
+                }
+
+                case InputEventKind.ControllerAxis:
+                    switch (ev.ControllerAxis)
+                    {
+                        case ControllerAxis.Axis0: stickPanX = ev.X; break;
+                        case ControllerAxis.Axis1: stickPanY = ev.X; break;
+                        case ControllerAxis.Axis2: stickOrbitX = ev.X; break;
+                        case ControllerAxis.Axis3: stickOrbitY = ev.X; break;
+                    }
+                    break;
+
+                case InputEventKind.ControllerButton when ev.Edge != InputEdge.None:
+                {
+                    bool pressed = ev.Edge == InputEdge.Pressed;
+                    bool down = ev.Edge is InputEdge.Pressed or InputEdge.Held;
+                    switch (ev.ControllerButton)
+                    {
+                        case ControllerButton.Button4 or ControllerButton.Button6: padZoomOut = down; break;
+                        case ControllerButton.Button5 or ControllerButton.Button7: padZoomIn = down; break;
+                        case ControllerButton.Button0 when pressed: pickCenter = true; break;
+                        case ControllerButton.Button1 when pressed: back = true; break;
+                        case ControllerButton.Button2 when pressed: clearPick = true; break;
+                        case ControllerButton.Button3 or ControllerButton.Button9 when pressed: recenter = true; break;
+                        case ControllerButton.Button8 when pressed: close = true; break;
+                    }
+                    break;
+                }
+
+                case InputEventKind.Wheel:
+                    distance = Math.Clamp(distance * MathF.Exp(ev.Y * ZoomPerWheelUnit), MinDistance, MaxDistance);
+                    changed = true;
+                    break;
+
+                case InputEventKind.PointerPosition:
+                {
+                    Vector2 cur = new(ev.X, ev.Y);
+                    lastCursorNormalized = cur;
+                    hasCursorPosition = true;
+
+                    if (orbiting)
+                    {
+                        if (orbitCursor is Vector2 from)
+                        {
+                            Turn(-(cur.X - from.X) * OrbitRadiansPerViewport, (cur.Y - from.Y) * OrbitRadiansPerViewport);
+                            changed = true;
+                        }
+                        orbitCursor = cur;
+                    }
+
+                    if (primaryDown)
+                    {
+                        if (!primaryDragging && Vector2.Distance(cur, primaryDownScreen) >= DragThresholdNormalized)
+                            primaryDragging = true;
+                        if (primaryDragging)
+                        {
+                            if (DragPanBetween(lastPrimaryScreen, cur, aspect)) changed = true;
+                            lastPrimaryScreen = cur;
+                        }
+                    }
+
+                    if (middleDragging)
+                    {
+                        if (lastMiddleScreen is Vector2 fromMid && DragPanBetween(fromMid, cur, aspect))
+                            changed = true;
+                        lastMiddleScreen = cur;
+                    }
+                    break;
+                }
+
+                case InputEventKind.PointerDelta:
+                    if (orbiting)
+                    {
+                        Turn(-ev.X * OrbitRadiansPerPointerUnit, -ev.Y * OrbitRadiansPerPointerUnit);
+                        changed = true;
+                    }
+                    else if (middleDragging)
+                    {
+                        double scale = distance * ChaosReliefField.MapUnitMetres * 0.0022;
+                        Vector2 right = GroundRight;
+                        Vector2 fwd = GroundForward;
+                        focusWorldX = ClampWorld(focusWorldX + (-right.X * ev.X + fwd.X * ev.Y) * scale);
+                        focusWorldZ = ClampWorld(focusWorldZ + (-right.Y * ev.X + fwd.Y * ev.Y) * scale);
+                        changed = true;
+                    }
+                    break;
+
+                case InputEventKind.PointerButton when ev.PointerButton == PointerButton.Primary:
+                    if (ev.Edge == InputEdge.Pressed)
+                    {
+                        primaryDown = true;
+                        primaryDragging = false;
+                        Vector2 pos = ev.HasPosition ? new Vector2(ev.X, ev.Y) : lastCursorNormalized;
+                        if (ev.HasPosition)
+                        {
+                            lastCursorNormalized = pos;
+                            hasCursorPosition = true;
+                        }
+                        primaryDownScreen = pos;
+                        lastPrimaryScreen = pos;
+                    }
+                    else if (ev.Edge == InputEdge.Released)
+                    {
+                        Vector2 pos = ev.HasPosition ? new Vector2(ev.X, ev.Y) : lastCursorNormalized;
+                        if (primaryDown && !primaryDragging && (ev.HasPosition || hasCursorPosition))
+                            pickScreen = pos;
+                        primaryDown = false;
+                        primaryDragging = false;
+                    }
+                    break;
+
+                case InputEventKind.PointerButton when ev.PointerButton == PointerButton.Secondary:
+                    orbiting = ev.Edge == InputEdge.Pressed;
+                    orbitCursor = orbiting && ev.HasPosition ? new Vector2(ev.X, ev.Y) : null;
+                    break;
+
+                case InputEventKind.PointerButton when ev.PointerButton == PointerButton.Middle:
+                    middleDragging = ev.Edge == InputEdge.Pressed;
+                    lastMiddleScreen = middleDragging && ev.HasPosition ? new Vector2(ev.X, ev.Y) : null;
+                    break;
+            }
+        }
+
+        // Continuous keyboard + controller pan / orbit / tilt / zoom.
+        Vector2 leftStick = ApplyDeadzone(new Vector2(stickPanX, -stickPanY));
+        Vector2 rightStick = ApplyDeadzone(new Vector2(stickOrbitX, stickOrbitY));
+
+        float panRight = Math.Clamp((keyPanRight ? 1f : 0f) - (keyPanLeft ? 1f : 0f) + leftStick.X, -1f, 1f);
+        float panFwd = Math.Clamp((keyPanFwd ? 1f : 0f) - (keyPanBack ? 1f : 0f) + leftStick.Y, -1f, 1f);
+        if (panRight != 0f || panFwd != 0f)
+        {
+            Vector2 move = GroundRight * panRight + GroundForward * panFwd;
+            if (move.LengthSquared() > 1f) move = Vector2.Normalize(move);
+            double metresPerSec = distance * ChaosReliefField.MapUnitMetres * KeyPanSpeedFraction;
+            focusWorldX = ClampWorld(focusWorldX + move.X * metresPerSec * dt);
+            focusWorldZ = ClampWorld(focusWorldZ + move.Y * metresPerSec * dt);
+            changed = true;
+        }
+
+        float yawInput = Math.Clamp((keyOrbitLeft ? 1f : 0f) - (keyOrbitRight ? 1f : 0f) - rightStick.X, -1f, 1f);
+        float pitchInput = Math.Clamp((keyTiltDown ? 1f : 0f) - (keyTiltUp ? 1f : 0f) - rightStick.Y, -1f, 1f);
+        float zoomInput = Math.Clamp((keyZoomOut ? 1f : 0f) - (keyZoomIn ? 1f : 0f) + (padZoomOut ? 1f : 0f) - (padZoomIn ? 1f : 0f), -1f, 1f);
+
+        if (yawInput != 0f || pitchInput != 0f)
+        {
+            Turn(yawInput * KeyOrbitRadiansPerSecond * dt, pitchInput * KeyPitchRadiansPerSecond * dt);
+            changed = true;
+        }
+        if (zoomInput != 0f)
+        {
+            distance = Math.Clamp(distance * MathF.Exp(zoomInput * KeyZoomExponentPerSecond * dt), MinDistance, MaxDistance);
+            changed = true;
+        }
+
+        if (changed) Publish(cut: false);
+        return new ReliefCameraAction(changed, close, back, clearPick, recenter, pickCenter, pickScreen);
+    }
+
+    /// <summary>Moves camera focus so the relief point under <paramref name="fromScreen"/> follows the pointer to <paramref name="toScreen"/>.</summary>
+    private bool DragPanBetween(Vector2 fromScreen, Vector2 toScreen, double aspect)
+    {
+        float planeY = FocusMapPoint.Y;
+        CameraDescriptor desc = BuildDescriptor();
+        if (!IntersectHorizontalPlane(CameraQueries.Ray(desc, aspect, fromScreen), planeY, out Vector3 a)
+            || !IntersectHorizontalPlane(CameraQueries.Ray(desc, aspect, toScreen), planeY, out Vector3 b))
+        {
+            return false;
+        }
+
+        double dx = (a.X - b.X) * ChaosReliefField.MapUnitMetres;
+        double dz = (a.Z - b.Z) * ChaosReliefField.MapUnitMetres;
+        // Clamp extreme oblique grazing spikes.
+        double maxStep = distance * ChaosReliefField.MapUnitMetres * 0.6;
+        double len = double.Hypot(dx, dz);
+        if (len > maxStep && len > 1e-6)
+        {
+            dx *= maxStep / len;
+            dz *= maxStep / len;
+        }
+        focusWorldX = ClampWorld(focusWorldX + dx);
+        focusWorldZ = ClampWorld(focusWorldZ + dz);
+        return true;
+    }
+
+    private static bool IntersectHorizontalPlane(CameraRay ray, float planeY, out Vector3 point)
+    {
+        point = default;
+        if (MathF.Abs(ray.Direction.Y) < 1e-4f) return false;
+        float t = (planeY - ray.Origin.Y) / ray.Direction.Y;
+        if (t <= 0f || t > 2500f) return false;
+        point = ray.Origin + ray.Direction * t;
+        return true;
+    }
+
+    private void Turn(float deltaYawRad, float deltaPitchRad)
+    {
+        yawRadians = WrapRadians(yawRadians + deltaYawRad);
+        pitchRadians = Math.Clamp(pitchRadians + deltaPitchRad, MinPitchDegrees * MathF.PI / 180f, MaxPitchDegrees * MathF.PI / 180f);
+    }
+
+    private void Publish(bool cut)
+    {
+        if (disposed) return;
+        sampleCounter++;
+        engine.CameraView.UpdateCameraSample(new CameraSampleRequest(
+            camera,
+            BuildDescriptor(),
+            sampleCounter * SampleIntervalSeconds,
+            0.0,
+            CameraInterpolation.Latest,
+            cut ? (byte)1 : (byte)0));
+    }
+
+    private CameraDescriptor BuildDescriptor()
+    {
+        (float sinP, float cosP) = MathF.SinCos(pitchRadians);
+        (float sinY, float cosY) = MathF.SinCos(yawRadians);
+        Vector3 forward = new(sinY * cosP, sinP, -cosY * cosP);
+        Vector3 focus = FocusMapPoint;
+        Vector3 eye = focus - forward * distance;
+        float near = MathF.Max(0.08f, distance * 0.005f);
+        float far = MathF.Max(900f, distance * 3.5f + ChaosReliefField.HalfMap * 4.5f);
+        return new CameraDescriptor(
+            new CameraPose(eye, pitchRadians * 180f / MathF.PI, yawRadians * 180f / MathF.PI),
+            CameraBasisMode.Derived,
+            default,
+            new CameraProjection(CameraProjectionKind.Perspective, FieldOfViewDegrees, 0.0, near, far),
+            CameraViewports.Full);
+    }
+
+    private static double ClampWorld(double coord) =>
+        Math.Clamp(coord, -ChaosReliefField.HalfWorld, ChaosReliefField.HalfWorld);
+
+    private static Vector2 ApplyDeadzone(Vector2 stick)
+    {
+        float len = stick.Length();
+        if (len <= StickDeadzone) return Vector2.Zero;
+        float scaled = Math.Clamp((len - StickDeadzone) / (1f - StickDeadzone), 0f, 1f);
+        return stick * (scaled / len);
+    }
+
+    private static float WrapRadians(float rad)
+    {
+        float wrapped = MathF.IEEERemainder(rad, MathF.Tau);
+        return wrapped;
+    }
+
+    private static float NormalizeDegrees(float deg)
+    {
+        float d = deg % 360f;
+        if (d > 180f) d -= 360f;
+        if (d <= -180f) d += 360f;
+        return d;
+    }
+
+    public void Dispose()
+    {
+        if (disposed) return;
+        disposed = true;
+        camera.Dispose();
+    }
+}

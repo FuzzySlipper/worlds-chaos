@@ -63,9 +63,11 @@ internal sealed class ChaosAtmosphere : IDisposable
     private bool maxGraphics = true;
     private bool postEnabled = true;
     private bool fieldStudy;
+    private bool reliefMapMode;
     private bool probesEnabled;
     private bool indoors;
     private bool underRoof;
+    private OceanLook currentOceanLook;
     private Vector3? sunDirectionOverride;
     private int activeCloudLights;
     private (long X, long Y, long Z) lastIndirectCell = (long.MinValue, 0, 0);
@@ -91,6 +93,7 @@ internal sealed class ChaosAtmosphere : IDisposable
 
         sun = Keep(engine.Graphics.CreateLight(BuildSun(ClearSunColor, 4.5f)));
         fill = Keep(engine.Graphics.CreateLight(BuildFill(0f)));
+        currentOceanLook = engine.Ocean.PresetLook(OceanWater.Temperate);
         ocean = TryCreateOcean(engine, session, seed, seaLevel);
         thunderClips = LoadThunderClips(engine);
 
@@ -108,6 +111,7 @@ internal sealed class ChaosAtmosphere : IDisposable
     internal bool HasThunderAudio => thunderClips.Length == ThunderClipNames.Length;
     internal bool IsIndoors => indoors;
     internal bool IsUnderRoof => underRoof;
+    internal bool IsReliefMapMode => reliefMapMode;
     internal int LastThunderClaps { get; private set; }
     internal int TotalThunderPlayed { get; private set; }
     internal int ActiveThunderCount => playingThunder.Count;
@@ -155,6 +159,62 @@ internal sealed class ChaosAtmosphere : IDisposable
         ApplyPostProcess(postEnabled);
     }
 
+    /// <summary>
+    /// Switches renderer atmosphere cleanly into/out of tactile 19th-century relief-map tabletop lighting:
+    /// hides the physical Engine ocean, volumetric weather/clouds/fog/rain, and first-person post-FX while open,
+    /// then restores exact first-person atmosphere on return.
+    /// </summary>
+    internal void SetReliefMapMode(bool active)
+    {
+        if (disposed || reliefMapMode == active) return;
+        reliefMapMode = active;
+        if (active)
+        {
+            HushThunder();
+            ClearCloudLights();
+            engine.Weather.Hide();
+            if (ocean is not null) engine.Ocean.Hide(ocean);
+            engine.CameraView.SetImageEffect(default);
+            engine.CameraView.SetIndirectLight(default);
+            engine.CameraView.SetVolumetricFog(new VolumetricFogRequest(0f, new Vector3(0.9f), 0.3f, 0f, 50f, 200f, 1f));
+            engine.CameraView.SetFog(new FogRequest(FogMode.Off, default, 0f, 0f, 0f));
+            engine.CameraView.SetClouds(new CloudsRequest(0f, default, 1000f, 500f, Vector3.One));
+            engine.CameraView.SetAtmosphere(default);
+            engine.CameraView.SetPrecipitation(default);
+            engine.CameraView.SetWetness(default);
+            engine.CameraView.SetWind(default);
+            engine.CameraView.SetBloom(default);
+            engine.CameraView.ClearSkyBackground(default);
+            engine.CameraView.SetBackgroundColor(new(new Color(0.055f, 0.062f, 0.072f, 1f)));
+            engine.CameraView.SetSkyLight(new SkyLightRequest(0.88f));
+            engine.CameraView.SetAutoExposure(new AutoExposureRequest(false, 1.0f, 0.9f, 2.0f, 0.18f));
+            engine.CameraView.SetToneMapping(new ToneMappingRequest(ToneMappingOperator.AcesFilmic, 1.08f));
+
+            // Warm north-west raking studio light so topographic ridges and miniature towns sculpt cleanly.
+            Vector3 mapSunToSky = Vector3.Normalize(new Vector3(-0.62f, 0.58f, -0.52f));
+            engine.Graphics.UpdateLight(new LightUpdateRequest(sun, new LightRequest(
+                SunLightId, false, 0,
+                new LightDescriptor(
+                    LightKind.Directional, new Vector3(1.00f, 0.93f, 0.82f), 3.35f, true,
+                    Vector3.Zero, -mapSunToSky, true, 420f, 0f, 0f, 0f,
+                    LightShadowIntent.Disabled))));
+            engine.Graphics.UpdateLight(new LightUpdateRequest(fill, new LightRequest(
+                FillLightId, false, 0,
+                LightDescriptor.Hemisphere(
+                    ChaosVoxelPalette.Linear(0xCBD7E2),
+                    ChaosVoxelPalette.Linear(0x6C5B44),
+                    0.78f))));
+        }
+        else
+        {
+            engine.Weather.Show(session, ClearSkyTone);
+            if (ocean is not null) engine.Ocean.Show(ocean, currentOceanLook);
+            ApplyPostProcess(postEnabled);
+            lastShown = (double.NaN, -1, maxGraphics);
+            lastIndirectCell = (long.MinValue, 0, 0);
+        }
+    }
+
     internal void SetIndoors(bool inside)
     {
         if (disposed || indoors == inside) return;
@@ -185,7 +245,7 @@ internal sealed class ChaosAtmosphere : IDisposable
         bool forceRefresh = false,
         bool underRoofNow = false)
     {
-        if (disposed || indoors) return;
+        if (disposed || indoors || reliefMapMode) return;
 
         bool roofChanged = underRoof != underRoofNow;
         underRoof = underRoofNow;
@@ -205,6 +265,7 @@ internal sealed class ChaosAtmosphere : IDisposable
                 Absorption = new(.87f, .53f, .37f, 1f),
                 CrestColor = new(.23f, .43f, .55f, 1f)
             };
+            currentOceanLook = look;
             engine.Ocean.Show(ocean, look);
             var conditions = engine.Ocean.PresetConditions(nearPort ? OceanPreset.ShelteredBay : lastSeaPreset);
             if (nearPort) conditions = conditions with { SwellHeight = .08f, Wind = new(2f, .5f) };

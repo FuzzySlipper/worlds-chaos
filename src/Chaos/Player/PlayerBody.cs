@@ -227,6 +227,9 @@ internal sealed class PlayerBody : IDisposable
     /// </summary>
     internal void LetGoOfSticks() => input.Physical.Clear();
 
+    /// <summary>Forces the next camera publish to snap without interpolation (used when returning from the relief map).</summary>
+    internal void SnapCut() => cut = true;
+
     /// <summary>
     /// Places the camera at the eyes, or where a view is that flies about without the body. Such a view moves on real time and at every
     /// update, and so it is shown as it is, while the body moves with the world's steps and glides from one to the next.
