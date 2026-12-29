@@ -17,7 +17,8 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
     internal const float Regrip = 2.52f;
     internal int ObstacleCount => country.Cottage.Plan switch
     {
-        { Porte: true } => 12 + country.Cottage.StreetSteps + country.Cottage.SiteBounds.Count,
+        { RoomLayout: not null } => 12 + country.Cottage.StreetSteps + country.Cottage.SiteBounds.Count
+            + (country.Cottage.ShopWalk is { } row ? 3 + row.Lamps.Length : 0),
         { Heights: true } or { Caravan: true } => 19 + country.Cottage.StreetSteps + country.Cottage.SiteBounds.Count,
         { HasVeranda: true } => 25,
         { IsUrban: true } plan => 19 + country.Cottage.StreetSteps + (plan.Form.Urban == "warehouse" ? 1 : 0)
@@ -148,16 +149,37 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
         Vector3 hinge = new(-11, 3, -37);
         CharacterObstacle Furniture(ulong id, Vector3 low, Vector3 high, Vector3 shift = default) =>
             Block(id, low + shift - hinge, high + shift - hinge);
-        if (plan.Porte)
+        if (country.Cottage.ShopWalk is { } walk)
         {
-            (int front, int width) = plan.Form.Urban switch
+            boxes[^3] = Furniture(29, new(walk.Left,-32,-60-depth), new(walk.Right,3,-60));
+            // The two runs of neighbouring counters are closed studies.
+            boxes[^2] = Furniture(30, new(walk.Left,-30,-61), new(-56,40,-42));
+            boxes[^1] = Furniture(31, new(55+plan.East,-30,-61), new(walk.Right,40,-42));
+            for (int i = 0; i < walk.Lamps.Length; i++)
             {
-                "customs" => (-64,54), "packet" => (-66,56),
-                "baths" => (-57,47), "yali" => (-47,52),
-                _ => (-54,21)
-            };
-            boxes[10] = Furniture(27, new(-width,-30,front), new(-12,38,-42));
-            boxes[11] = Furniture(28, new(9,-30,front), new(width+plan.East,38,-42));
+                int x = walk.Lamps[i];
+                boxes[boxes.Length - 3 - walk.Lamps.Length + i] = Furniture((ulong)(32+i),
+                    new(x-3, 3, -62-depth), new(x+4, 48, -56-depth));
+            }
+        }
+        if (plan.RoomLayout != null)
+        {
+            if (plan.Canal)
+            {
+                boxes[10] = Furniture(27, new(-57,-28,-61), new(-17,40,-42));
+                boxes[11] = Furniture(28, new(14,-28,-61), new(56+plan.East,40,-42));
+            }
+            else
+            {
+                (int front, int width) = plan.Form.Urban switch
+                {
+                    "customs" => (-64,54), "packet" => (-66,56),
+                    "baths" => (-57,47), "yali" => (-47,52),
+                    _ => (-54,21)
+                };
+                boxes[10] = Furniture(27, new(-width,-30,front), new(-12,38,-42));
+                boxes[11] = Furniture(28, new(9,-30,front), new(width+plan.East,38,-42));
+            }
             int next = 12;
             foreach (var b in country.Cottage.SiteBounds)
             {
@@ -249,19 +271,6 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
             }
             if (plan.Form.Urban == "warehouse")
                 boxes[^1] = Furniture(29, new(21+plan.East,-25,-63), new(55+plan.East,25,-42));
-            if (country.Cottage.ShopWalk is { } walk)
-            {
-                boxes[^3] = Furniture(29, new(walk.Left,-32,-60-depth), new(walk.Right,3,-60));
-                // The two runs of neighbouring counters are closed studies.
-                boxes[^2] = Furniture(30, new(walk.Left,-30,-61), new(-56,40,-42));
-                boxes[^1] = Furniture(31, new(55+plan.East,-30,-61), new(walk.Right,40,-42));
-                for (int i = 0; i < walk.Lamps.Length; i++)
-                {
-                    int x = walk.Lamps[i];
-                    boxes[19+country.Cottage.StreetSteps+i] = Furniture((ulong)(32+i),
-                        new(x-3, 3, -62-depth), new(x+4, 48, -56-depth));
-                }
-            }
             return;
         }
         // The round tower occupies the front corner.

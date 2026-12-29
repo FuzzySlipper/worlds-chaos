@@ -1896,7 +1896,7 @@
         "turns": [0],
         "ground": [],
         "plots": [
-          {"name": "tower", "x": 14, "z": 22, "width": 10, "depth": 9, "facing": 0, "building": "home/cistern"},
+          {"name": "tower", "x": 14, "z": 22, "width": 10, "depth": 9, "facing": 0, "enterable": true, "building": "home/cistern"},
           {"name": "meter", "x": 22, "z": 6, "width": 10, "depth": 9.5, "facing": 3, "building": "home/post"}
         ],
         "props": [

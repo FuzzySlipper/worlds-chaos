@@ -351,7 +351,17 @@ cover and check the ceramic contacts. The brightest point is the size of
 a switch. Leave a sliver of daylight under a moving pot or between two
 measures of rising water to show the impossible part.
 
-| Trade | From the walk | At work | Behind the shop |
+### A second room
+
+In [Reedbank’s four open shops](reedbank-rooms.md), decide what someone
+at the front door should see of the work beyond. Frame the tea table in
+a round opening. Give the postmaster a view through the hatch. Turn the
+loom sideways to the customer and let the clerk see the gauges through
+glass. Leave one continuous path of clear floor through every opening.
+Test both directions at eye height. The new view when turning back should
+explain where you came from.
+
+| Trade | From the walk | At work | First single-room study |
 | --- | --- | --- | --- |
 | **布 · Cloth**. A high strip of glazing lights the weaving room. Two sets of threads trade places and the batten beats the last course tight. | [![Low weaving room with a raised light above the ridge](art/reedbank/silk.webp)](art/reedbank/silk.webp) | [![The moving shuttle above an indigo border](art/reedbank/loom.webp)](art/reedbank/loom.webp) | [![Cloth samples and folded bolts at the weaver’s table](art/reedbank/silk-room.webp)](art/reedbank/silk-room.webp) |
 | **信 · Letter**. Follow the little red seal between the letter house terminals. Give the carrier time to dock. | [![The narrow letter house between stepped end walls](art/reedbank/post.webp)](art/reedbank/post.webp) | [![A sealed letter on a pair of bars above the awning](art/reedbank/carrier.webp)](art/reedbank/carrier.webp) | [![An abacus, stamped waybill and parcel](art/reedbank/post-room.webp)](art/reedbank/post-room.webp) |

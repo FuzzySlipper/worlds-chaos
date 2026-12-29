@@ -7,7 +7,7 @@ coordinates, floors and approach lengths for the current world.
 `chaos.porte.status` reports the active district.
 
 These are first districts, with a mix of closed scenery and furnished
-ground floors. Seed 7 has 110 buildings, 28 of them playable. Each row
+ground floors. Seed 7 has 110 buildings, 29 of them playable. Each row
 below pairs a view from the valley with a room reached through its door.
 The names are working names. Winter Porte now has 20 named parahuman
 residents on `RustyWorlds.Towns` (`~ → Winter Porte`, `chaos.porte.town`,
@@ -21,7 +21,7 @@ along its routed approach road.
 | **Winter Porte** · `chaos.goto porte` · 20 buildings. Coffee house, mercer, chandler and the four [waterfront halls](winter-porte-rooms.md). | [![Lantern Row](art/districts/market.webp)](art/districts/market.webp) | [![Coffee house](art/porte-rooms/coffee.jpg)](art/porte-rooms/coffee.jpg) |
 | **Painted Heights** · `chaos.goto heights` · 17 buildings. Cacao market, dye house, rain court and signal hall. Four gun positions overlook the slope. | [![Maize square](art/districts/court.webp)](art/districts/court.webp) | [![The dyer’s samples](art/districts/dyer.webp)](art/districts/dyer.webp) |
 | **Court of Hours** · `chaos.goto celestial` · 9 buildings. Lodge, observatory and lampmakers’ hall. | [![The domes on the upper court](art/districts/towers.webp)](art/districts/towers.webp) | [![Astronomer’s desk](art/districts/sky.webp)](art/districts/sky.webp) |
-| **Reedbank** · `chaos.goto still_current` · 17 buildings. Silk shop, post office and teahouse. | [![Reedbank](art/districts/still_current.webp)](art/districts/still_current.webp) | [![The postmaster’s desk](art/districts/post.webp)](art/districts/post.webp) |
+| **Reedbank** · `chaos.goto still_current` · 17 buildings. [Silk shop, letter house, tea house and water office](reedbank-rooms.md). | [![Reedbank](art/districts/still_current.webp)](art/districts/still_current.webp) | [![Tea counter and moon gate](art/reedbank-rooms/tea.jpg)](art/reedbank-rooms/tea.jpg) |
 | **The Green Register** · `chaos.goto necromancers` · 11 buildings. Pump house and telegraph exchange. | [![The pressure mains](art/districts/necromancers.webp)](art/districts/necromancers.webp) | [![The exchange](art/districts/exchange.webp)](art/districts/exchange.webp) |
 | **Wind Road** · `chaos.goto long_caravan` · 5 buildings. Council tent, wheelwright and sail mill. | [![Wind Road](art/districts/long_caravan.webp)](art/districts/long_caravan.webp) | [![Route keeper’s table](art/districts/council.webp)](art/districts/council.webp) |
 | **Survey Strand** · `chaos.goto colonial` · 5 buildings. Double gallery and portico. | [![Double gallery](art/districts/gallery.webp)](art/districts/gallery.webp) | [![Survey room](art/districts/survey.webp)](art/districts/survey.webp) |

@@ -37,6 +37,43 @@ public sealed class ReedbankTests
     }
 
     [Theory]
+    [InlineData("teahouse")]
+    [InlineData("post")]
+    [InlineData("silk")]
+    [InlineData("cistern")]
+    public void Both_rooms_have_reachable_uses_and_a_real_wall_between_them(string id)
+    {
+        var plan = Rules.Plan(id);
+        var proof = ChaosCottage.Prove(plan);
+        Assert.Empty(proof.Problems);
+        var model = proof.Model;
+        var rooms = model.Meta.Rooms;
+        Assert.Equal(["hall", "inner"], rooms.Select(r => r.Id));
+        foreach (var room in rooms)
+            Assert.Contains(model.Meta.Spots, s => s.X >= room.MinX && s.X < room.MaxX
+                && s.Z >= room.MinZ && s.Z < room.MaxZ);
+
+        var wall = plan.Partition!.Value;
+        int filled = 0;
+        int start = wall.Spine ? rooms[0].MinZ : rooms[0].MinX;
+        int end = wall.Spine ? rooms[0].MaxZ : rooms[0].MaxX;
+        for (int i = start; i < end; i++)
+        {
+            int x = wall.Spine ? proof.ZeroX + wall.At + 1 : i;
+            int z = wall.Spine ? i : proof.ZeroZ + wall.At + 1;
+            if (model.At(x, 8, z) != 0) filled++;
+        }
+        Assert.True(filled > (end - start) / 2);
+        foreach (var piece in ChaosCottage.LayOutRoom(plan).Pieces)
+        {
+            if (piece.Cells.Contains(ChaosRoomSlot.Wax)) continue;
+            int x = proof.ZeroX + (int)MathF.Floor(piece.Corner.X + piece.Side / 8f);
+            int z = proof.ZeroZ + (int)MathF.Floor(piece.Corner.Z + piece.Side / 8f);
+            Assert.NotEqual(0, model.At(x, (int)piece.Corner.Y - 1, z));
+        }
+    }
+
+    [Theory]
     [InlineData("silk", 3)]
     [InlineData("post", 8)]
     [InlineData("cistern", 5)]
@@ -63,6 +100,23 @@ public sealed class ReedbankTests
             }
         }
         Assert.Equal(start, motion.Pose(period));
+    }
+
+    [Fact]
+    public void Studio_can_move_a_tea_merchant_and_still_fit_the_small_shop()
+    {
+        var shop = Rules.Plan("silk") with { Household = Rules.Plan("teahouse").Household };
+        Assert.Equal("teahouse", shop.RoomLayout);
+        var full = ChaosCottage.Prove(shop);
+        Assert.Empty(full.Problems);
+        Assert.Equal("Willow room", full.Model.Meta.Rooms[1].Name);
+
+        var small = shop with { Form = shop.Form with { EastBays = 0, RearBays = 0 } };
+        Assert.Null(small.RoomLayout);
+        var compact = ChaosCottage.Prove(small);
+        Assert.Empty(compact.Problems);
+        Assert.Single(compact.Model.Meta.Rooms);
+        Assert.Contains(ChaosCottage.LayOutRoom(small).Pieces, p => p.Cells.Contains(ChaosRoomSlot.Glaze));
     }
 
     [Fact]

@@ -1603,7 +1603,7 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
             Assert.Equal((-3, -98), shop.StreetTread(0));
             game.GoTo("latch");
             var latch = game.Latch!;
-            Assert.Equal(24 + shop.StreetSteps, latch.ObstacleCount);
+            Assert.Equal(12 + shop.SiteBounds.Count + shop.StreetSteps + 3 + walk.Lamps.Length, latch.ObstacleCount);
             var boxes = new CharacterObstacle[latch.ObstacleCount];
             latch.Place(boxes);
             Assert.DoesNotContain(default(CharacterObstacle), boxes);

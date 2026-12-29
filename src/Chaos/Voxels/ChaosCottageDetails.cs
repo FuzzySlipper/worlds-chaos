@@ -118,7 +118,7 @@ internal sealed partial class ChaosCottage
         List<Vector3> positions = [], normals = [];
         List<Vector2> uv = [];
         List<uint> indices = [];
-        if (plan.Porte)
+        if (plan.RoomLayout != null)
         {
             int rear = plan.Rear;
             int east = plan.East;
@@ -144,8 +144,30 @@ internal sealed partial class ChaosCottage
                     foreach (int side in (int[])[-1, 1])
                         Print((0, 248, 48, 144), new(x + 5 * side, 34, 33.8f + rear),
                             new(side * 8f, 0, -.55f), new(0, -22, -1.2f), -Vector3.UnitZ);
-            switch (plan.Form.Urban)
+            switch (plan.RoomLayout)
             {
+                case "teahouse":
+                    Pot(new(-26, 10, 24));
+                    Pot(new(21, 10, 18));
+                    Turn(new(49, 14, 17), Glaze, [6, 8, 9, 9, 9, 8, 6, 4, 4, 5], Indigo);
+                    Turn(new(49, 14, 24), Ochre, [4, 6, 6, 6, 6, 5, 4, 4], Linen);
+                    Print((466, 244, 46, 96), new(6, 33, 42.7f), new(-10, 0, 0), new(0, -19, -.18f));
+                    break;
+                case "post":
+                    Print((130, 298, 64, 40), new(10, 16.05f, 20), new(-11, 0, 0), new(0, 0, -6));
+                    Print((162, 394, 68, 34), new(-24, 15.05f, -22), new(-10, 0, -1), new(0, 0, -5));
+                    Turn(new(-38, 15, -27), Bottle, [3, 5, 5, 5, 5, 4, 3, 4], Brass);
+                    Print((408, 160, 48, 80), new(-38, 23, -27), new(4, 0, -.3f), new(0, -6.4f, .2f));
+                    break;
+                case "silk":
+                    Print((236, 394, 68, 34), new(8, 14.04f, 40), new(-11, 0, -1), new(0, 0, -8));
+                    Print((200, 248, 112, 64), new(54, 15.3f, 19.9f), new(-24, 0, 0), new(0, -8, 0));
+                    break;
+                case "cistern":
+                    Print((162, 394, 68, 34), new(-25, 15.05f, -23), new(-9, 0, -1), new(.3f, 0, -5));
+                    foreach (int x in (int[])[22, 29, 36])
+                        Turn(new(x, 14, 36), Glaze, [5, 6, 6, 6, 6, 6, 5, 3, 3, 3, 3, 4], Brass);
+                    break;
                 case "customs":
                     Rug(-19, -34, 46, 22);
                     Print((264, 0, 240, 133), new(22, 17.05f, 1), new(-15, 0, -1), new(1, 0, -9));
@@ -204,6 +226,8 @@ internal sealed partial class ChaosCottage
                     break;
             }
 
+            if (plan.Canal)
+                Print((198, 312, 116, 30), new(-41.93f, 37.4f, 16.5f), new(0, 0, -17), new(0, -5.3f, 0));
             var stick = plan.Candlestick;
             Turn(stick, Brass, [6, 5, 3, 2, 2, 2, 3, 2, 2, 2, 2, 2, 4, 4], Brass);
             Turn(stick + new Vector3(0, 3.5f, 0), Wax, [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2], Wax);

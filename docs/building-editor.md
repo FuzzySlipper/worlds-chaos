@@ -346,17 +346,19 @@ use the same room atlas and regeneration path as the cottage.
 Select **Still Current** in [Style sets](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Abuildings&view=styles).
 The four [Reedbank shops](environment-art.md#still-current) fit the
 36 m frontage. Choose the exterior and the household separately in
-**Cottage rules**. The trade carries the timber screens, stove, work light
-and desk objects into another building. Choose the native view to see
+**Cottage rules**. In a Reedbank shell the household selects a
+[two-room layout](reedbank-rooms.md) if the bays can hold it. A smaller
+shop or a cottage keeps the compact arrangement with the trade’s own
+screens, stove, work light and desk objects. Choose the native view to see
 the moving fittings in a fixed pose. The two coarser views, Voxel Lab
 export and counts below cover the fixed shell.
 
 | Compare with the cottage and gallery | Trade | Shell in X, Z, Y cells | Above-ground solids |
 | --- | --- | --- | ---: |
-| [`chaos.row silk`](art/reedbank/silk-mixed.webp) | Weaver | 137 × 137 × 110 | 443,669 |
-| [`chaos.row post`](art/reedbank/post-mixed.webp) | Postmaster | 121 × 145 × 136 | 472,250 |
-| [`chaos.row cistern`](art/reedbank/cistern-mixed.webp) | Waterkeeper | 119 × 123 × 141 | 443,408 |
-| [`chaos.row teahouse`](art/reedbank/teahouse-mixed.webp) | Tea merchant | 137 × 128 × 115 | 406,398 |
+| [`chaos.row silk`](art/reedbank/silk-mixed.webp) | Weaver | 137 × 137 × 110 | 450,044 |
+| [`chaos.row post`](art/reedbank/post-mixed.webp) | Postmaster | 121 × 145 × 136 | 485,580 |
+| [`chaos.row cistern`](art/reedbank/cistern-mixed.webp) | Waterkeeper | 119 × 123 × 141 | 466,700 |
+| [`chaos.row teahouse`](art/reedbank/teahouse-mixed.webp) | Tea merchant | 137 × 128 × 115 | 410,593 |
 
 A comparison composed entirely of these shops gets a two-metre stone
 walk with a covered drain and lamps. Its outer limits follow the end

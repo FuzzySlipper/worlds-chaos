@@ -39,6 +39,7 @@ public sealed class DistrictTests
                     Assert.Equal(4, plan.Instances.Count(i => i.MeshKey == "heights/gun"));
                 }
                 Assert.True(plan.Houses.Count >= 2);
+                if (id == "still_current") Assert.Equal(4, plan.Houses.Count);
                 Assert.Equal(town.Site.Name, game.World.CurrentPlaceName);
                 Vector3 anchor = plan.Origin - new Vector3(country.OriginX, 0, country.OriginZ);
                 Assert.Equal(opened.Count, town.CaptureHouses().Length);
@@ -57,6 +58,25 @@ public sealed class DistrictTests
                     Assert.True(house.Open && at.Z > 1.1f && roof,
                         $"{house.Id} open={house.Open} roof={roof} feet relative to hinge={at}");
                     Assert.True(opened.Add(house.Id));
+
+                    // Check the narrower interior passage too, in each shop's
+                    // actual street orientation. Start just short of the jambs.
+                    if (house.Plan.Partition is not { } wall) continue;
+                    var origin = anchor + house.RoomOrigin;
+                    Vector3 Passage(int offset)
+                    {
+                        float mid = (wall.Start + wall.End) * .5f, along = wall.At + offset;
+                        Vector3 local = wall.Spine ? new(along, 2, mid) : new(mid, 2, along);
+                        return origin + Vector3.Transform(local * Voxels.ChaosCottage.VoxelSize, house.Hall.Turn);
+                    }
+                    player.Place(Passage(-10), 0);
+                    player.LookAt(Passage(20) + Vector3.UnitY * 1.6f);
+                    for (int i = 0; i < 31; i++)
+                        game.Step(new FpsInputFrame { Movement = Vector2.UnitY }, 1f / 60);
+                    var cells = Vector3.Transform(player.Feet - origin, Quaternion.Conjugate(house.Hall.Turn))
+                        / Voxels.ChaosCottage.VoxelSize;
+                    Assert.True((wall.Spine ? cells.X : cells.Z) >= wall.Back + 5,
+                        $"{house.Id} stopped at {cells} before clearing the passage into {wall.Inner}");
                 }
             }
 

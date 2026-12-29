@@ -67,6 +67,11 @@ internal sealed partial class ChaosCottage
             new PorteRoom(c).Furnish();
             return;
         }
+        if (plan.Partition is { } partition)
+        {
+            new CanalRoom(c, partition).Furnish();
+            return;
+        }
         BuildDesk(desk);
         BuildSettle(seat);
         BuildDresser(c.Shift(east, plan.DeskZ));

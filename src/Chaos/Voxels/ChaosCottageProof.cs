@@ -42,8 +42,16 @@ internal sealed partial class ChaosCottage
             new(id, id, use, plan.Household.Trade, "ground", x - minX, 2, z - minZ, facing, true);
         // Preserve the four named uses as furniture moves. Each mark is
         // where a person stands, on the accessible side of the fixture.
-        ChaosSpotSpec[] spots = plan.Form.Urban switch
+        ChaosSpotSpec[] spots = plan.RoomLayout switch
         {
+            "teahouse" => [Spot("desk", "work", 26, -19, "east"), Spot("settle", "rest", 21, 27, "south"),
+                Spot("hearth", "warm", -27, 10, "west"), Spot("dresser", "store", 37, 17, "east")],
+            "post" => [Spot("desk", "work", 9, 5, "south"), Spot("settle", "rest", 32, -19, "east"),
+                Spot("hearth", "warm", -28, 8, "west"), Spot("dresser", "store", 28, 39, "east")],
+            "silk" => [Spot("desk", "work", 40, 12, "south"), Spot("settle", "rest", -18, -17, "north"),
+                Spot("hearth", "warm", -27, 8, "west"), Spot("dresser", "store", -17, 23, "south")],
+            "cistern" => [Spot("desk", "work", -25, -10, "north"), Spot("settle", "rest", -17, 25, "south"),
+                Spot("hearth", "warm", -27, 8, "west"), Spot("dresser", "store", 27, -8, "east")],
             "customs" => [Spot("desk","work",19,-17,"south"), Spot("settle","rest",22,18+rear,"south"),
                 Spot("hearth","warm",-30,8,"west"), Spot("dresser","store",-27,-2,"north")],
             "packet" => [Spot("desk","work",19,6+rear,"south"), Spot("settle","rest",-15,-6,"west"),
@@ -62,15 +70,21 @@ internal sealed partial class ChaosCottage
                 Spot("settle", "rest", -21, 20 + rear, "south"), Spot("hearth", "warm", -30, 8, "west"),
                 Spot("dresser", "store", 31 + east, 14 + plan.DeskZ, "east")]
         };
+        ChaosRoomSpec Room(string id, string name, int left, int front, int right, int back) =>
+            new(id, name, "ground", left - minX, 2, front - minZ, right - minX, 37, back - minZ);
+        int right = 49 + east, back = 37 + rear;
+        ChaosRoomSpec[] rooms = plan.Partition is { } wall
+            ? [Room("hall", wall.Front, -50, -36, wall.Spine ? wall.At : right, wall.Spine ? back : wall.At),
+               Room("inner", wall.Inner, wall.Spine ? wall.Back : -50, wall.Spine ? -36 : wall.Back, right, back)]
+            : [Room("hall", "Hearth room", -50, -36, right, back)];
         const string paintId = "cottage";
         var paint = new ChaosBuildingPalette(paintId, "Cottage", plan.Form.Name, plan.Household.Means, colours);
         var palettes = new ChaosBuildingPaletteSet(paintId, new() { [paintId] = paint });
         var meta = new ChaosBuildingMeta("cottage", plan.Form.Name, sx * VoxelSize, sz * VoxelSize,
-            "north", paintId, 16, true, [new("ground", "Furnished hall", 2, 37)],
+            "north", paintId, 16, true, [new("ground", plan.Partition.HasValue ? "Shop and inner room" : "Furnished hall", 2, 37)],
             [new("front", "Porch", "door", "north", -11 - minX, 3, -40 - minZ,
                 DoorWidth, 30, -2 - minX, 3, -46 - minZ)],
-            [new("hall", "Hearth room", "ground", -50 - minX, 2, -36 - minZ, 49 + east - minX, 37, 37 + rear - minZ)],
-            spots, null);
+            rooms, spots, null);
         const string alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
         var building = new ChaosBuilding(plan.Id, plan.Form.Name, VoxelSize, sx, sy, sz, [.. colours.Keys],
             alphabet[..slots.Count].ToCharArray(), grid, meta);

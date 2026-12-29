@@ -21,6 +21,11 @@ internal sealed record CottageForm(string Name, int EastBays, int RearBays, bool
     public bool IsStudy => !string.IsNullOrEmpty(Veranda) || !string.IsNullOrEmpty(Urban);
 }
 
+internal readonly record struct ShopPartition(bool Spine, int At, int Start, int End, string Front, string Inner)
+{
+    public int Back => At + 4;
+}
+
 // Work from the door and chimney corner. A bay adds half a metre. The
 // room, its colliders, the fittings and their light all use these offsets.
 internal sealed record CottagePlan(string Id, CottageForm Form, CottageHousehold Household)
@@ -35,8 +40,12 @@ internal sealed record CottagePlan(string Id, CottageForm Form, CottageHousehold
 
     // Anchor the candlestick, both flame cards and their pool of light
     // to the same work surface, even when it is below desk height.
-    internal Vector3 Candlestick => Form.Urban switch
+    internal Vector3 Candlestick => RoomLayout switch
     {
+        "teahouse" => new(-21, 10, 19),
+        "post" => new(22, 16, 15),
+        "silk" => new(-30, 14, 31),
+        "cistern" => new(-20, 15, -25),
         "customs" => new(9, 17, -4),
         "packet" => new(4, 17, 15 + Rear),
         "baths" => new(-33, 9, 26 + Rear),
@@ -56,6 +65,27 @@ internal sealed record CottagePlan(string Id, CottageForm Form, CottageHousehold
     public bool DeadLabour => Form.Urban is "pump" or "lift" or "exchange";
     public bool Celestial => Form.Urban is "lodge" or "astrolabe" or "ember";
     public bool Canal => Form.Urban is "silk" or "post" or "cistern" or "teahouse";
+
+    // Studio can move a household into another shell or shrink the plot.
+    // Keep the compact furnishings when the trade needs more room than it has.
+    public string? RoomLayout => Canal ? Household.Trade switch
+    {
+        "tea merchant" when East >= 8 && Rear >= 8 => "teahouse",
+        "postmaster" when Rear >= 24 => "post",
+        "weaver" when East >= 16 && Rear >= 16 => "silk",
+        "waterkeeper" when Rear >= 8 => "cistern",
+        _ => null
+    } : Porte ? Form.Urban : null;
+
+    // Positions in floor cells. A cross wall faces the door, a spine runs into the shop.
+    public ShopPartition? Partition => RoomLayout switch
+    {
+        "teahouse" => new(false, 0, -6, 15, "Tea counter", "Willow room"),
+        "post" => new(false, 21, -28, -7, "Public office", "Sorting room"),
+        "silk" => new(true, 15, -12, 9, "Sample room", "Weaving room"),
+        "cistern" => new(true, 9, 4, 25, "Water office", "Gauge room"),
+        _ => null
+    };
     public bool Heights => Form.Urban is "cacao" or "raincourt" or "dyeworks" or "signal";
     public bool Caravan => Form.Urban is "silkyard" or "council" or "wheelwright" or "sailmill";
     public bool Shop => Form.Urban is "mercer" or "chandler" or "coffee";
