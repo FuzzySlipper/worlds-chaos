@@ -57,7 +57,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private ChaosWorld? world;
     private ChaosVoxelCountry? country;
     private ChaosCountryArms? countryArms;
-    private MapmakerStudy? mapmaker;
+    private readonly List<OrchardSitter> orchard = [];
     private ChaosRangeDebugModule? rangeDebug;
     private ChaosLivingDebug? livingDebug;
     private CottageParty? party;
@@ -497,8 +497,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         world.Casting.Cancel();
         world.ClosePackAndHotbar();
         packWasOpen = false;
-        mapmaker?.Dispose();
-        mapmaker = null;
+        ClearOrchardStudy();
         LeaveParty();
         porteWalkPath = null;
         porteWalkIndex = -1;
@@ -681,6 +680,17 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         page.Button("Fists", "chaos.goto fists");
         page.Button("Casting", "chaos.goto spell");
         page.Button("Use and throw", "chaos.goto hands");
+        page.Under("Orchard Cross residents");
+        page.Button("Marta · Herbalist’s stillroom", "chaos.orchard marta home");
+        page.Button("Marta · Portrait", "chaos.orchard marta portrait");
+        page.Button("Marta · Daylight", "chaos.orchard marta path");
+        page.Button("Marta · Walk", "chaos.orchard marta walk");
+        page.Button("Pavel · Potter’s croft", "chaos.orchard pavel home");
+        page.Button("Pavel · Portrait", "chaos.orchard pavel portrait");
+        page.Button("Pavel · Daylight", "chaos.orchard pavel path");
+        page.Button("Pavel · Walk", "chaos.orchard pavel walk");
+        page.Button("All three on the green", "chaos.orchard all green");
+        page.Button("End resident study", "chaos.ivar off");
         page.Under("Mapmaker study");
         page.Button("By the hearth", "chaos.ivar cottage");
         page.Button("Conversation distance", "chaos.ivar portrait");
@@ -689,7 +699,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         page.Button("Brush paint", "chaos.ivar paint");
         page.Button("Room light", "chaos.ivar room");
         page.Button("Full crunch", "chaos.ivar crunch");
-        page.Button("Remove mapmaker", "chaos.ivar off");
+        page.Button("End resident study", "chaos.ivar off");
         page.Under("The Winter Porte");
         page.Button("Ferry season", "chaos.porte summer");
         page.Button("Ice road", "chaos.porte winter");
@@ -888,46 +898,103 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     }
 
     [DebugCommand("chaos.ivar", Description = "Mapmaker study. Choose cottage, portrait, survey, path, paint, room, crunch or off.")]
-    public string StudyMapmaker(string choice)
+    public string StudyMapmaker(string choice) => StudyOrchard("ivar", choice);
+
+    private void ClearOrchardStudy()
+    {
+        foreach (var sitter in orchard) sitter.Dispose();
+        orchard.Clear();
+    }
+
+    [DebugCommand("chaos.orchard", Description = "Orchard Cross fitting. Choose marta, pavel or ivar and home, portrait, path or walk. Use all green for the group.")]
+    public string StudyOrchard(string resident, string choice)
     {
         if (choice == "off")
         {
-            mapmaker?.Dispose();
-            mapmaker = null;
-            return "Mapmaker study off";
+            ClearOrchardStudy();
+            return "Orchard study off";
         }
         if (choice is "paint" or "room" or "crunch")
         {
-            if (mapmaker == null) return "Start with chaos.ivar cottage, portrait, survey or path";
-            mapmaker.Select(choice);
-            return $"Ivar · {choice}";
+            if (orchard.Count == 0) return "Start with chaos.ivar cottage or chaos.orchard marta home";
+            foreach (var sitter in orchard) sitter.Select(choice);
+            return $"{StudyName()} · {choice}";
         }
-        if (choice is not ("cottage" or "portrait" or "survey" or "path")) return "Choose cottage, portrait, survey, path, paint, room, crunch or off";
+        bool group = resident == "all" && choice == "green";
+        bool single = resident is "ivar" or "marta" or "pavel" && choice is "home" or "portrait" or "path" or "walk";
+        bool mapmaker = resident == "ivar" && choice is "cottage" or "survey";
+        if (!(group || single || mapmaker))
+            return "Choose marta, pavel or ivar and home, portrait, path or walk. Use all green for the group.";
         if (country == null || !country.Land.TownSites.Any(s => s.Set == "rural")) return "No Orchard Cross on this seed";
-        if (country.ValleyTown.Site.Set != "rural" || party != null || !world!.IsOnValley) GoTo("rural");
+        if (world!.Travel.IsActive) return "Step down from road travel before visiting Orchard Cross.";
+        if (country.ValleyTown.Site.Set != "rural" || party != null || !world.IsOnValley) GoTo("rural");
         var town = country.ValleyTown;
         town.FillNow(country.OriginX, country.OriginZ);
         var plan = town.Blueprint!;
-        var home = plan.Houses.FirstOrDefault(h => h.Plan.Id == (choice == "survey" ? "fieldoffice" : "mapmaker"));
+        bool outside = choice is "walk" or "path" or "green";
+        string house = outside ? "mapmaker" : resident switch
+        {
+            "marta" => "stillroom", "pavel" => "kiln",
+            _ => choice == "survey" ? "fieldoffice" : "mapmaker"
+        };
+        var home = plan.Houses.FirstOrDefault(h => h.Plan.Id == house);
         if (home == null) return "No matching house in Orchard Cross";
         Vector3 Point(int x, int z) => plan.Origin + home.RoomOrigin +
             Vector3.Transform(new Vector3(x, 2, z) * ChaosCottage.VoxelSize, home.Hall.Turn);
         var (feet, camera) = choice switch
         {
             "survey" => (Point(-20, 46), Point(-1, 5)),
-            "portrait" => (Point(-21, 9), Point(-15, 0)),
             "path" => (Point(-2, -82), Point(8, -119)),
+            "green" or "walk" => (Point(-2, -82), Point(-2, -126)),
+            _ when resident == "marta" => (Point(-22, 1), choice == "portrait" ? Point(-10, 6) : Point(6, 20)),
+            _ when resident == "pavel" => (Point(25, -3), choice == "portrait" ? Point(14, -7) : Point(-6, -20)),
+            "portrait" => (Point(-21, 9), Point(-15, 0)),
             _ => (Point(-21, 9), Point(-2, -23))
         };
         float yaw = MathF.Atan2(feet.X - camera.X, camera.Z - feet.Z) * 180 / MathF.PI;
-        float pitch = choice switch { "path" => -19, "portrait" => -5, "survey" => -8, _ => -10 };
+        float pitch = choice switch
+        {
+            "portrait" => resident switch { "marta" => -18, "pavel" => -10, _ => -5 },
+            "survey" => -8, "walk" or "green" => -14, "path" => -19,
+            _ => resident == "ivar" ? -10 : -18
+        };
         SetView(camera.X, camera.Z, 1.67f, yaw, pitch);
-        mapmaker ??= new MapmakerStudy(engine);
-        if (choice == "path")
-            feet.Y = (float)country.NearRing.RoomFrom(feet.X, feet.Y - 1, feet.Z, tuning.Radius, tuning.Height);
-        mapmaker.Place(choice, feet, camera, Point(-40, 8) + Vector3.UnitY * .58f,
-            Point(-24, 36 + home.Plan.Rear) + Vector3.UnitY * 1.5f);
-        return $"Ivar · {choice} · {mapmaker.FinishName} · feet {feet} · camera {camera} · yaw {yaw}";
+        if (orchard.Count != (group ? 3 : 1) || (!group && orchard[0].Name != resident)) ClearOrchardStudy();
+        if (orchard.Count == 0)
+        {
+            if (group)
+            {
+                orchard.Add(new OrchardSitter(engine, "marta"));
+                orchard.Add(new OrchardSitter(engine, "ivar"));
+                orchard.Add(new OrchardSitter(engine, "pavel"));
+            }
+            else orchard.Add(new OrchardSitter(engine, resident));
+        }
+        for (int i = 0; i < orchard.Count; i++)
+        {
+            Vector3 at = group ? Point(-2 + (i - 1) * 16, i == 1 ? -81 : -84) : feet;
+            Vector3 walk = default;
+            if (choice == "walk")
+            {
+                at = Point(-38, -82);
+                walk = Point(34, -82) - at;
+            }
+            if (outside)
+            {
+                // The walking surface is the top of the town paving. RoomFrom
+                // alone finds the voxel ground a course below it.
+                var site = town.Site;
+                at.Y = site.RowFloors[(int)((at.Z - site.Origin.Z) / site.Side)];
+            }
+            orchard[i].Place(choice, at, camera, Point(-40, 8) + Vector3.UnitY * .58f,
+                Point(-24, 36 + home.Plan.Rear) + Vector3.UnitY * 1.5f, walk);
+        }
+        return $"{StudyName()} · {choice} · {orchard[0].FinishName} · feet {feet} · camera {camera} · yaw {yaw}";
+
+        string StudyName() => orchard.Count > 1 ? "Orchard Cross" : orchard[0].Name switch
+        {
+            "marta" => "Marta", "pavel" => "Pavel", _ => "Ivar"
+        };
     }
 
     [DebugCommand("chaos.view", Description = "Places the viewer at world (x, z), heightAboveGround metres up, looking at (yaw, pitch) degrees.")]
@@ -2536,8 +2603,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         world?.SetBridgeCubeListeners(null, null);
         world?.SetWheelTrackListener(null);
         world?.SetPorteHouseCapture(null);
-        mapmaker?.Dispose();
-        mapmaker = null;
+        ClearOrchardStudy();
         LeaveParty(restoreArms: false);
         countryArms?.Dispose();
         countryArms = null;
@@ -2630,7 +2696,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             {
                 world.Look(player.Gaze);
                 bool hideArms = hideViewmodel || world.Cannons.MannedCannon is not null
-                    || (world.IsOnValley && mapmaker?.InRange(country!, viewer) == true);
+                    || (world.IsOnValley && orchard.Count != 0 && orchard[0].InRange(country!, viewer));
                 ReadOnlySpan<AppearanceFact> armFacts = countryArms is not null
                     ? countryArms.BuildFacts(world.Armory, keys, player, flying ? flyEyes : player.Eyes, sampleTime, (float)facts.HostElapsedSeconds, flying, world.PlayerGuardHeight, hideArms, world.Bombs)
                     : [];
@@ -2638,12 +2704,13 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 if (world.IsOnValley)
                 {
                     armFacts = country!.WithScenery(armFacts, sampleTime);
-                    if (mapmaker != null) armFacts = mapmaker.Include(armFacts, country, viewer);
+                    foreach (var sitter in orchard) armFacts = sitter.Include(armFacts, country, viewer, sampleTime);
                     armFacts = world.Cannons.WithFacts(armFacts, flying ? flyEyes : player.Feet, country.OriginX, country.OriginZ);
                     armFacts = world.Kegs.WithFacts(armFacts, flying ? flyEyes : player.Feet, country.OriginX, country.OriginZ);
                 }
                 world.Publish(world.IsOnValley ? country!.Cottage.ClosedDoorFact(country.OriginX, country.OriginZ) : null, armFacts, flying ? flyEyes : player.Eyes, countryArms?.ChannelPoint);
-                if (world.IsOnValley) mapmaker?.Animate(sampleTime);
+                if (world.IsOnValley)
+                    foreach (var sitter in orchard) sitter.Animate(sampleTime);
             }
             if (flying)
                 player.PublishAt(flyEyes, sampleTime);

@@ -100,6 +100,8 @@ paint. Let the colour change in groups of marks. A shoulder can turn
 from slate to sage over the width of a hand. Keep the sharp changes
 for folds, the turn of the lapel and the shadow under a pocket flap.
 At the doorway it should still read as one plain wool waistcoat.
+Check the [other Orchard Cross residents](orchard-residents.md) for how
+a long skirt and a work apron carry the same colour steps in motion.
 Check the packed paint with nearest sampling, at actual size.
 Look at the eyes at talking distance, then step back. If the linen
 sleeve is the brightest thing in the room, adjust how it takes the

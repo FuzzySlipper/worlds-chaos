@@ -1,0 +1,35 @@
+{
+  "first": "Omari",
+  "foundation": "drover",
+  "outfit": "fitted-aprons/men/forge",
+  "fastening": "rivets",
+  "pitchMm": 4,
+  "clothPitchMm": 9,
+  "recipe": {
+    "skullWidth": 1.2, "earHeight": -0.85, "earSize": 2.1, "earFlare": -0.6,
+    "socketSpacing": -0.4, "socketDepth": 1.5, "socketWidth": -0.35,
+    "eyeTilt": -0.7, "lidOpening": -0.5, "browHeight": -0.6, "browDepth": 1.25,
+    "bridge": 0.6, "noseWidth": 1.8, "noseLength": -0.8, "noseTip": 0.85, "tipAngle": 0.4,
+    "mouthWidth": 1.2, "mouthHeight": 0.4, "upperLip": 0.5, "lowerLip": 0.5,
+    "cheekWidth": 1.4, "cheekHeight": 0.5, "cheekDepth": -0.8, "jawWidth": 2.1,
+    "chinDepth": 1.3, "chinLength": 0.8, "malar": -0.8, "buccal": 0.9, "jowl": 1.5,
+    "temple": -0.8, "underEye": 1.7, "browPad": 1.2, "drape": 0.97, "masseter": 1.6
+  },
+  "params": {
+    "style.skinTone": "#995b41", "style.eyeColor": "#442e20",
+    "style.hairStyle": "short", "style.hairColor": "#39302c",
+    "style.hairLength": 0.36, "style.hairVolume": 0.51, "style.hairWave": 0.7, "style.hairRecede": 0.67,
+    "outfit.topColor": "#47637b", "outfit.bottomColor": "#50453b", "outfit.shoeColor": "#51382b",
+    "outfit.cloakColor": "#995634", "outfit.accentColor": "#523528", "outfit.sleeveLength": 0.64,
+    "outfit.neckline": "folded", "outfit.neckDepth": -0.004, "outfit.neckWidth": -0.013,
+    "outfit.fullness": 0.59, "outfit.hemLength": -0.04
+  },
+  "paint": {
+    "schema": "parahuman-paint/1", "style": "oil", "seed": 53977,
+    "dials": {
+      "form": 0.84, "breaks": 1.2, "flush": 0.8, "freckles": 0.23,
+      "age": 0.73, "brows": 0.9, "stubble": 0.42, "folds": 1.13,
+      "wear": 1.07, "dirt": 0.43, "contrast": 1.05
+    }
+  }
+}

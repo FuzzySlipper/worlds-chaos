@@ -4,6 +4,9 @@ On seed 7 use `chaos.goto rural` and open the cottage doors with **E**.
 Six plots have furnished homes, one of each design. The other two can
 still change with the seed. [Watch the rooms in motion](art/orchard-rooms/mill.mp4).
 
+Visit [the three resident studies](orchard-residents.md) to see the rooms
+at eye level with their occupants.
+
 ## A place in three sizes
 
 The mapmaker and the field surveyor share a household in the catalogue.

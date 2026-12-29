@@ -5,6 +5,7 @@ import { paintStyle, resolveDials } from '@src/paint/style';
 import { mapTexels, openCanvas, stampStrokes, fillGround, finishTexture } from '@src/paint/texels';
 import { surfaceCells } from './cells.mjs';
 import { whiskerPaint } from './beard.mjs';
+import { workCloth } from './trades.mjs';
 import { paintFolds } from './folds.mjs';
 
 // In Studio these generators yield between batches to let the editor
@@ -18,7 +19,7 @@ function sheetSize(s) {
   return s.id === 'garment.boots.sole' ? 512 : 1024;
 }
 
-export function paintResident(figure, settings, mm, clothMm = mm) {
+export function paintResident(figure, settings, mm, clothMm = mm, beard = false) {
   const { scene, reliefs, sheets } = figure;
   const style = paintStyle(settings.style);
   const painter = {
@@ -61,9 +62,10 @@ export function paintResident(figure, settings, mm, clothMm = mm) {
       stampStrokes(samples, canvas, rules.strokes, order, 0, order.length, style.dry, mask);
       rules.finish(canvas);
       fillGround(samples, canvas, s.index, rules.ground());
-      if (s.kind === 'skin') whiskerPaint(samples, canvas, scene.frame);
+      if (s.kind === 'skin' && beard) whiskerPaint(samples, canvas, scene.frame);
       count = order.length;
     }
+    workCloth(s.id, samples, canvas.rgb);
     const image = finishTexture(map, spread(canvas), Math.round(size / 128));
     surfaces.push({ id: s.id, size, ...image, strokes: count });
     strokes += count;

@@ -4,22 +4,22 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-const [studio, game] = process.argv.slice(2).map((v) => resolve(v));
+const [studio, game] = process.argv.slice(2, 4).map((v) => resolve(v));
 const tailor = join(game, 'authoring/assets/parahuman-work/metahuman-tailoring');
 const w = resolve('local/resident/bake');
-const id = 'ivar';
+const id = process.argv[4] ?? 'ivar';
 const dir = join(w, id);
 mkdirSync(dir, { recursive: true });
 const read = (path) => JSON.parse(readFileSync(path, 'utf8'));
 const save = (name, obj) => writeFileSync(join(dir, name), JSON.stringify(obj, null, 2));
-const recipe = read(fileURLToPath(new URL('ivar.json', import.meta.url)));
-const face = read(join(tailor, 'fifth-fitting/drover/identity.character.json'));
+const recipe = read(fileURLToPath(new URL(id + '.json', import.meta.url)));
+const face = read(join(tailor, 'fifth-fitting', recipe.foundation, 'identity.character.json'));
 face.automatic = [];
 face.first = face.second = recipe.first;
 for (const key in face.recipe) face.recipe[key] = 0;
 Object.assign(face.recipe, recipe.recipe);
 save('identity.character.json', face);
-const fit = read(join(tailor, 'fitted-everyday/men/trade.outfit.json'));
+const fit = read(join(tailor, recipe.outfit + '.outfit.json'));
 Object.assign(fit.params, recipe.params);
 fit.paint = recipe.paint;
 save('atelier.outfit.json', fit);
@@ -28,8 +28,8 @@ function extract(folder, file) {
     maxBuffer: 4 << 20,
   });
 }
-for (const file of ['load.mjs', 'men-clips.glb'])
-  writeFileSync(join(w, file), extract('face-variety', file));
+const clips = face.bodies[0].frame.startsWith('f_') ? 'women-clips.glb' : 'men-clips.glb';
+for (const file of ['load.mjs', clips]) writeFileSync(join(w, file), extract('face-variety', file));
 // Keep the workbench's stepped hair brush and its handoff to the cloth
 // solver. The other surfaces use our own common canvas. Each stencil
 // already owns a whole cell, so skip Studio's subpixel edge blending.
@@ -50,7 +50,7 @@ writeFileSync(join(w, 'build.mjs'), build);
 const painter = fileURLToPath(new URL('paint.mjs', import.meta.url));
 const work = extract('fitted-everyday', 'work.ts')
   .toString()
-  .replace("w+'/'+key+'-clips.glb'", "w+'/men-clips.glb'")
+  .replace("w+'/'+key+'-clips.glb'", `w+'/${clips}'`)
   .replace(
     'import {baker}',
     `import {paintResident} from ${JSON.stringify(painter)};
@@ -67,7 +67,7 @@ import {baker}`,
  write(dir+'/dry.png',encodePng({width:locks.size,height:locks.size,channels:4,data:locks.color}));
  write(dir+'/frame.json',json(scene.frame));
  const figureRead=await readFigure(scene,{sliceMs:2500});
- const image=paintResident(figureRead,paint,pitch,${recipe.clothPitchMm ?? recipe.pitchMm});
+ const image=paintResident(figureRead,paint,pitch,${recipe.clothPitchMm ?? recipe.pitchMm},${!!recipe.beard});
 `,
   );
 writeFileSync(join(w, 'work.ts'), work);

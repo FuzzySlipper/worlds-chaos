@@ -74,6 +74,9 @@ export function paintFolds(surface, relief, cells, canvas, pieces) {
     wool = slot === 'waistcoat',
     facing = surface.id.endsWith('.pieces');
   const dye = linen ? linenDye : wool ? woolDye : trouserDye;
+  // The old linen shadow was mixed for a cream shirt. Keep saturated
+  // blue and sage shirts from going black inside the same crease.
+  const strength = linen ? Math.min(1, ((color[0] + color[1] + color[2]) / 2.13) ** 2) : 1;
   const light = linen ? [0.088, 0.078, 0.045] : [0.095, 0.101, 0.068];
   for (let i = 0; i < cells.count; i++) {
     const tri = cells.tri[i] * 3;
@@ -114,7 +117,7 @@ export function paintFolds(surface, relief, cells, canvas, pieces) {
     const cast = Math.round(warmth * 1.25 + patch * 0.44 + upper * 0.48 + 0.44 * brush);
     const ramp = tone < 0 ? dye.shade : dye.sun;
     for (let d = 0; d < 3; d++) {
-      const ground = color[d] + (facing ? 0.024 : 0) - dye.hollow[d] * depth + light[d] * lift;
+      const ground = color[d] + (facing ? 0.024 : 0) - dye.hollow[d] * depth * strength + light[d] * lift;
       canvas.rgb[o + d] = ground + tone * ramp[d] + cast * dye.warm[d];
     }
   }

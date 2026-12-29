@@ -1,0 +1,41 @@
+{
+  "first": "Jelena",
+  "foundation": "botanist",
+  "outfit": "fitted-aprons/women/market",
+  "skirt": {
+    "flareX": 0.125, "flareZ": 0.22, "follow": 0.59,
+    "crossWidth": 0.185, "hemClearance": 0.075, "hemLift": 0.066
+  },
+  "fastening": "brooch",
+  "pitchMm": 4,
+  "clothPitchMm": 9,
+  "recipe": {
+    "skullWidth": 0.9, "earHeight": -0.6, "earSize": 1.3, "earFlare": 0.6,
+    "socketSpacing": 0.65, "socketDepth": 0.45, "socketWidth": 0.1,
+    "eyeTilt": 0.35, "lidOpening": -0.35, "browHeight": 0.1, "browDepth": 0.7,
+    "bridge": 0.35, "noseWidth": 1.35, "noseLength": 0.5, "noseTip": 0.9, "tipAngle": 1.1,
+    "mouthWidth": 1.4, "mouthHeight": -0.35, "upperLip": -0.5, "lowerLip": 0.3,
+    "cheekWidth": 2.1, "cheekHeight": 1.25, "cheekDepth": 0.6, "jawWidth": -0.65,
+    "chinDepth": 0.6, "chinLength": 0.2, "malar": 1.3, "buccal": 0.9, "jowl": 0.45,
+    "temple": -0.4, "underEye": 0.9, "browPad": 0.4, "drape": 0.54
+  },
+  "params": {
+    "style.skinTone": "#d39c7b", "style.eyeColor": "#485640",
+    "style.hairStyle": "low-bun", "style.hairColor": "#5e3627", "style.hairPart": "center",
+    "style.hairVolume": 0.5, "style.hairWave": 0.54, "style.hairRecede": 0.16,
+    "outfit.topColor": "#82987f", "outfit.bottomColor": "#903d32",
+    "outfit.cloak": "none", "outfit.belt": "cinched", "outfit.shoes": "button-boots",
+    "outfit.bootHeight": 0.38, "outfit.shoeColor": "#513221",
+    "outfit.accentColor": "#623a25", "outfit.sleeveLength": 0.86, "outfit.hemLength": -0.048,
+    "outfit.neckline": "turndown", "outfit.neckDepth": 0.003, "outfit.neckWidth": -0.003,
+    "outfit.fullness": 0.50, "outfit.hemFlare": 0.12
+  },
+  "paint": {
+    "schema": "parahuman-paint/1", "style": "oil", "seed": 82721,
+    "dials": {
+      "form": 0.88, "breaks": 1.18, "flush": 0.97, "freckles": 0.72,
+      "age": 0.42, "brows": 0.70, "stubble": 0, "folds": 1.13,
+      "wear": 0.76, "dirt": 0.28, "contrast": 1.02
+    }
+  }
+}

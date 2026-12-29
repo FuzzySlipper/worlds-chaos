@@ -4,11 +4,18 @@ using Rusty.Engine;
 
 namespace Chaos.Field;
 
-// One opt-in sitter, kept out of the town simulation and the saved roster.
+// One animated figure in the opt-in Orchard Cross study, kept out of the town simulation and the saved roster.
 // The finished brush marks are shared across all three material choices.
-internal sealed class MapmakerStudy : IDisposable
+internal sealed class OrchardSitter : IDisposable
 {
-    private const ulong SitterId = 90_080;
+    private readonly ulong sitterId;
+    private readonly Color hairTint;
+    private readonly float idleOffset;
+    internal string Name { get; }
+    private readonly AnimationClipLayer[] layers = new AnimationClipLayer[2];
+    private Vector3 crossing;
+    private double? walkStart;
+    private float walkPhase, stride;
     private readonly IEngineContext engine;
     private readonly Stack<IDisposable> owned = new();
     private readonly Appearance look;
@@ -25,20 +32,28 @@ internal sealed class MapmakerStudy : IDisposable
     private Quaternion turn;
     private bool visible;
 
-    internal MapmakerStudy(IEngineContext engine)
+    internal OrchardSitter(IEngineContext engine, string name)
     {
         this.engine = engine;
+        Name = name;
+        // Each fit has a distinct appearance and Studio hair dye in linear RGB.
+        (sitterId, hairTint, idleOffset) = name switch
+        {
+            "marta" => (90_081UL, new Color(.1903f, .0627f, .0345f, 1), 1.72f),
+            "pavel" => (90_082UL, new Color(.0696f, .0502f, .0428f, 1), 4.76f),
+            _ => (90_080UL, new Color(.1582f, .0983f, .0768f, 1), 0f)
+        };
         try
         {
-            using var source = engine.Content.OpenReference(new("atelier/ivar.glb"));
+            using var source = engine.Content.OpenReference(new($"atelier/{name}.glb"));
             var model = Keep(engine.Animation.OpenAnimatedMeshFromContent(new(source)));
             look = Keep(engine.Animation.CreateAnimatedMeshAppearance(new(model)));
             var shapes = engine.Animation.ReadMorphTargets(model).ToArray();
             blinkLeft = Array.FindIndex(shapes, s => s.Name == "blink_L");
             blinkRight = Array.FindIndex(shapes, s => s.Name == "blink_R");
             weights = new float[shapes.Length];
-            atlas = Texture("ivar", TextureWrap.Clamp);
-            dry = Texture("ivar-dry", TextureWrap.Repeat);
+            atlas = Texture(name, TextureWrap.Clamp);
+            dry = Texture(name + "-dry", TextureWrap.Repeat);
             partyShader = Keep(engine.Graphics.OpenResource(new RenderResourceRequest("shaders/painted.wgsl")).Handle);
             roomShader = Keep(engine.Graphics.OpenResource(new RenderResourceRequest("shaders/mapmaker.wgsl")).Handle);
         }
@@ -62,7 +77,7 @@ internal sealed class MapmakerStudy : IDisposable
         bool hair = surface is Surface.Locks or Surface.Scalp;
         var spec = hair
             ? new MaterialRequest(white, new RenderResourceReference(dry), .8f,
-                new Color(.1582f, .0983f, .0768f, 1), Vector3.Zero, 0, false,
+                hairTint, Vector3.Zero, 0, false,
                 surface == Surface.Scalp ? MaterialAlphaMode.Blend : MaterialAlphaMode.Opaque, 0)
             : new MaterialRequest(white, new RenderResourceReference(atlas),
                 surface == Surface.Skin ? .87f : .94f, white, Vector3.Zero, 0, true);
@@ -70,7 +85,7 @@ internal sealed class MapmakerStudy : IDisposable
             spec = spec with { Shader = new MaterialShader(partyShader, new Vector4((int)surface, 0, 0, 0)) { Skinned = true } };
         if (finish == "room")
             spec = spec with { Shader = new MaterialShader(roomShader,
-                new Vector4((int)surface, place == "path" ? 0 : 1, ChaosVoxelCountry.RebaseQuantum, 0),
+                new Vector4((int)surface, place is "path" or "green" or "walk" ? 0 : 1, ChaosVoxelCountry.RebaseQuantum, 0),
                 new Vector4(feet, 0), new Vector4(hearth, 0), new Vector4(window, 0)) { Skinned = true } };
         return Keep(engine.Graphics.CreateMaterial(spec));
     }
@@ -80,7 +95,7 @@ internal sealed class MapmakerStudy : IDisposable
         string key = finish == "room" ? place : finish;
         if (!treatments.TryGetValue(key, out var materials))
         {
-            // Slot order from the light copy. Spectacles have no paint map.
+            // Slot order from the light copy. Metal fittings keep their own materials.
             materials =
             [
                 new(0, Paint(finish, Surface.Cloth)), new(1, Paint(finish, Surface.Locks)),
@@ -92,13 +107,16 @@ internal sealed class MapmakerStudy : IDisposable
         FinishName = finish;
     }
 
-    internal void Place(string location, Vector3 at, Vector3 camera, Vector3 firelight, Vector3 daylight)
+    internal void Place(string location, Vector3 at, Vector3 camera, Vector3 firelight, Vector3 daylight, Vector3 walk = default)
     {
         place = location;
-        feet = at + Vector3.UnitY * .003f; // sole below the root in Standing-Idle
+        feet = at + Vector3.UnitY * (Name == "marta" ? 0 : .003f);
+        crossing = walk;
+        walkStart = null;
+        walkPhase = stride = 0;
         hearth = firelight - at;
         window = daylight - at;
-        var direction = camera - at;
+        var direction = walk == default ? camera - at : walk;
         turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.Atan2(direction.X, direction.Z));
         Select(FinishName);
     }
@@ -106,26 +124,39 @@ internal sealed class MapmakerStudy : IDisposable
     internal bool InRange(ChaosVoxelCountry country, Vector3 viewer) =>
         Vector3.DistanceSquared(viewer, country.LocalFromWorld(feet.X, feet.Y, feet.Z)) < 35 * 35;
 
-    internal ReadOnlySpan<AppearanceFact> Include(ReadOnlySpan<AppearanceFact> others, ChaosVoxelCountry country, Vector3 viewer)
+    internal ReadOnlySpan<AppearanceFact> Include(ReadOnlySpan<AppearanceFact> others, ChaosVoxelCountry country, Vector3 viewer, double seconds)
     {
         Vector3 at = country.LocalFromWorld(feet.X, feet.Y, feet.Z);
+        if (crossing != default)
+        {
+            // Three strides across the level lane. Ease in and out with
+            // the idle blend so the feet settle at the end of the walk.
+            walkStart ??= seconds;
+            float t = Math.Clamp((float)(seconds - walkStart.Value - .45) / 1.25f, 0, 3.4f);
+            float edge = Math.Min(t, 3.4f - t);
+            stride = Math.Min(1, edge / .4f);
+            float distance = edge < .4f ? .5f * edge * stride : edge - .2f;
+            if (t > 1.7f) distance = 3 - distance;
+            at += crossing * (distance / 3);
+            walkPhase = distance - MathF.Floor(distance);
+        }
         visible = InRange(country, viewer);
         if (!visible) return others;
         if (facts.Length < others.Length + 1) facts = new AppearanceFact[others.Length + 1];
         others.CopyTo(facts);
-        facts[others.Length] = new(SitterId, false, 0, new Transform(at, turn, Vector3.One), look, true, RenderLayer.Scene);
+        facts[others.Length] = new(sitterId, false, 0, new Transform(at, turn, Vector3.One), look, true, RenderLayer.Scene);
         return facts.AsSpan(0, others.Length + 1);
     }
 
     internal void Animate(double seconds)
     {
         if (!visible) return;
-        if (instance == null)
-        {
-            instance = engine.Animation.CreateInstance(new(look, SitterId));
-            engine.Animation.SetPlayback(new(instance, AnimationPlaybackKind.Play, "Standing-Idle",
-                AnimationLoopMode.Repeat, 1, 1, true, 0, false, 0));
-        }
+        instance ??= engine.Animation.CreateInstance(new(look, sitterId));
+        // Keep the three villagers from breathing and blinking in unison.
+        seconds += idleOffset;
+        layers[0] = new(0, (float)(seconds % 8), false, 1, false, 0, 0, 0);
+        layers[1] = new(1, walkPhase, true, stride, false, 0, 0, 0);
+        engine.Animation.SetLayers(new(instance, layers.AsMemory(0, stride > 0 ? 2 : 1), default));
         if (blinkLeft < 0 || blinkRight < 0) return;
         float shut = Math.Max(0, 1 - MathF.Abs((float)(seconds % 4.2) - .12f) * 10);
         if (shut == weights[blinkLeft]) return;

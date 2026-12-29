@@ -1,5 +1,9 @@
 {
   "first": "Victor",
+  "foundation": "drover",
+  "outfit": "fitted-everyday/men/trade",
+  "beard": true,
+  "spectacles": true,
   "pitchMm": 4,
   "clothPitchMm": 9,
   "recipe": {

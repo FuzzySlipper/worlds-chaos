@@ -38,6 +38,23 @@ public sealed class MapmakerStudyTests
             Draw();
             Assert.Contains("Ivar · cottage", game.StudyMapmaker("cottage"));
             Draw();
+            foreach (var (id, name) in new[] { ("marta", "Marta"), ("pavel", "Pavel") })
+            {
+                foreach (string view in new[] { "home", "portrait", "path", "walk" })
+                {
+                    Assert.StartsWith($"{name} · {view} · room", game.StudyOrchard(id, view));
+                    Draw();
+                }
+                step += 125;
+                Draw();
+                step += 180;
+                Draw();
+            }
+            Assert.StartsWith("Orchard Cross · green", game.StudyOrchard("all", "green"));
+            Draw();
+            Assert.Equal("Orchard Cross · paint", game.StudyMapmaker("paint"));
+            Draw();
+            Assert.Empty(game.Country.ValleyTown.CaptureHouses());
             game.GoTo("cottage");
             Draw();
             Assert.StartsWith("Start with", game.StudyMapmaker("room"));

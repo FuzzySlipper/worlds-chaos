@@ -3,7 +3,7 @@
 import { Quaternion, Vector3, CatmullRomCurve3, TubeGeometry } from 'three';
 import { primitive, linear } from '../glb.mjs';
 
-export function relax(root) {
+export function relax(root, skirt = false) {
   const rest = root.listAnimations().find((a) => a.getName() === 'Standing-Idle');
   for (const channel of rest.listChannels()) {
     if (channel.getTargetPath() !== 'rotation') continue;
@@ -18,7 +18,10 @@ export function relax(root) {
     const bind = new Quaternion(...joint.getRotation());
     const parent = new Quaternion(...joint.getParentNode().getWorldRotation());
     const axis = new Vector3(0, 0, 1).applyQuaternion(parent.invert());
-    const adjust = new Quaternion().setFromAxisAngle(axis, id.endsWith('_l') ? -0.13 : 0.105);
+    const adjust = new Quaternion().setFromAxisAngle(
+      axis,
+      (id.endsWith('_l') ? -0.13 : 0.105) * (skirt ? 0.32 : 1),
+    );
     for (let i = 0; i < values.getCount(); i++) {
       const q = new Quaternion(...values.getElement(i, []));
       if (hand) q.slerp(bind, 0.77);

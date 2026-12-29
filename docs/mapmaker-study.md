@@ -3,7 +3,8 @@
 One new adult resident to judge against the [six rural interiors](orchard-interiors.md).
 On seed 7 choose **~ → Studies → Mapmaker study → By the hearth**. Allow a few
 seconds for the district and figure to appear. Walk around him or use the
-other viewpoints.
+other viewpoints. Compare him with [Marta and Pavel](orchard-residents.md)
+on the green.
 
 ## Stepped colour by the hearth
 
@@ -146,7 +147,7 @@ it to another head or a longer beard.
 The [packer](../scripts/atelier/resident/pack.mjs) uses Studio’s light copy
 with face cleanup off and [point sampling](../scripts/atelier/resident/point.mjs)
 for the atlas. The 4096-square sheet holds the stepped edges around
-curved surfaces. The [game](../src/Chaos/Field/MapmakerStudy.cs) binds
+curved surfaces. The [game](../src/Chaos/Field/OrchardSitter.cs) binds
 both the atlas and the lock tile with `TextureFilter.Nearest` for all
 three finishes. No mip blending. Check for shimmer on the edges from
 the doorway when moving. The [idle fitting](../scripts/atelier/resident/fit.mjs)
