@@ -98,7 +98,7 @@ internal sealed class PortePart
     {
         WharfStone or Salt or StoneQuoin or Flagstone or StoneDark or Stone or Cinder or StoveTile
             or ChaosRoomSlot.Brick or ChaosRoomSlot.Fieldstone or ChaosRoomSlot.Slate => ChaosStructureSlot.StoneMasonry,
-        SeaGlass or LanternPane or WindowGlow => ChaosStructureSlot.WindowGlass,
+        ClearGlass or SeaGlass or LanternPane or WindowGlow => ChaosStructureSlot.WindowGlass,
         Iron or Locket or Bilge or CopperSeam or BottleTin => ChaosStructureSlot.IronTrim,
         ChaosRoomSlot.Lime or Butter => ChaosStructureSlot.PlasterWall,
         _ => ChaosStructureSlot.TimberBeam

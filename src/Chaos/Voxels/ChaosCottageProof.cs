@@ -186,7 +186,7 @@ internal sealed partial class ChaosCottage
         Shingle or ShingleDark or ShingleMoss or Zinc or Seam or RoofSlate or RidgeSlate => "roof",
         Timber or TimberDark or ChaosRoomSlot.Joist => "beam",
         DoorWood or Teak or GoodsDoor => "door",
-        WindowGlow or LanternGlow or UpperGlass or Sash or SkyGlass or SmokedGlass or LamplitGlass => "window_glass",
+        WindowGlow or LanternGlow or UpperGlass or ClearGlass or Sash or SkyGlass or SmokedGlass or LamplitGlass => "window_glass",
         WindowLead => "window_frame",
         ShutterGreen or Louver or DeepGreen => "shutter",
         ChimneyBrick or ChaosRoomSlot.Brick or ChaosRoomSlot.Soot => "chimney",

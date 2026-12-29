@@ -26,7 +26,7 @@ internal sealed partial class ChaosCottage
                 var mesh = Keep(engine.Graphics.CreateCubeMesh(new CubeMeshRequest(
                     new((uint)piece.Width, (uint)piece.Height, (uint)piece.Depth),
                     VoxelSize * piece.PitchCells, default, piece.Cells, palette.Bindings)
-                { CornerOcclusion = ChaosCottagePalette.CornerShade }));
+                { CornerOcclusion = ChaosCottagePalette.CornerShade, SeeThroughSlots = ChaosCottagePalette.SeeThroughSlots }));
                 appearance = Keep(engine.Graphics.CreateMeshAppearance(mesh));
                 drawn.Add(piece, appearance);
             }

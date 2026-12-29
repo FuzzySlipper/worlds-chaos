@@ -144,9 +144,9 @@ internal sealed partial class ChaosCottage
         face.Box(x - half, low, 0, x + half + 1, high, 3, lit ? LanternPane : SeaGlass);
         if (open)
         {
-            // The lower panes admit a real view of the harbour from the room.
+            // Glaze the lower panes with see-through reflective glass so the harbour reads cleanly from inside.
             face.Box(x - half + 1, low + 1, -5, x + half, high - 4, 4, 0);
-            face.Box(x - half + 1, low + 1, 0, x + half, low + 3, 2, SeaGlass);
+            face.Box(x - half + 1, low + 1, 1, x + half, high - 4, 2, ClearGlass);
         }
         for (int i = -half; i <= half; i += half)
             face.Box(x + i, low, 2, x + i + 1, high, 4, Pile);

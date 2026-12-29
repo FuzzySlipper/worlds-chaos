@@ -221,7 +221,7 @@ internal sealed partial class TownWalk : IDisposable
     private void Mesh(string key, int x, int y, int z, float pitch, uint[] cells, VoxelSceneMaterialBinding[] bindings)
     {
         var mesh=Keep(engine.Graphics.CreateCubeMesh(new CubeMeshRequest(new((uint)x,(uint)y,(uint)z),
-            pitch, default,cells,bindings){CornerOcclusion=ChaosCottagePalette.CornerShade,Relief=true}));
+            pitch, default,cells,bindings){CornerOcclusion=ChaosCottagePalette.CornerShade,SeeThroughSlots=ChaosCottagePalette.SeeThroughSlots,Relief=true}));
         looks[key]=Keep(engine.Graphics.CreateMeshAppearance(mesh));
     }
     private static Quaternion Rotation(int facing) => Quaternion.CreateFromAxisAngle(Vector3.UnitY, -facing * MathF.PI / 2);

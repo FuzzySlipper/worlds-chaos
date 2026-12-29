@@ -130,9 +130,10 @@ internal sealed partial class ChaosCottage
             c.Box(lo - 3, 13, z - 2, hi + 3, 14, z + 3, Oak);
             if (rear)
             {
-                // Open the reveal through to the real meadow. Set the sash
-                // back into the wall so the jambs have depth from both sides.
+                // Open the reveal through to the real meadow, glazed with clear panes
+                // inside the wooden sash so the jambs have depth from both sides.
                 seat.Box(lo, 15, 36, hi, top, 43, 0);
+                seat.Box(lo, 15, 40, hi, top, 41, ChaosCottageSlot.ClearGlass);
                 foreach (int x in (int[])[cx - 4, cx, cx + 4])
                     seat.Box(x, 15, 40, x + 1, top, 41, Frame);
                 foreach (int y in (int[])[20, 25])

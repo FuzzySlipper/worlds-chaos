@@ -39,6 +39,7 @@ internal static class ChaosCottageSlot
     internal const uint UpperGlass = 31;
     internal const uint SlateFlag = 32;
     internal const uint WindowBoxSoil = 33;
+    internal const uint ClearGlass = 34;
     internal const uint Weatherboard = 70, Ivory = 71, Louver = 72, DeepGreen = 73,
         Teak = 74, Deck = 75, Zinc = 76, Seam = 77, Sash = 78, Sand = 79;
     internal const uint RedStock = 80, PurpleStock = 81, BuffStock = 82, ArchBrick = 83,
@@ -75,6 +76,8 @@ internal static class ChaosCottageSlot
 internal sealed partial class ChaosCottagePalette : IDisposable
 {
     internal const float CornerShade = 0.54f;
+    internal static readonly uint[] SeeThroughSlots = [ChaosCottageSlot.ClearGlass];
+    internal static readonly VoxelMaterialOcclusion[] Occlusion = [new(ChaosCottageSlot.ClearGlass, false)];
     private static readonly Color White = new(1, 1, 1, 1);
 
     private sealed record ReliefSpec(string Picture, uint Border, float Wear);
@@ -83,6 +86,8 @@ internal sealed partial class ChaosCottagePalette : IDisposable
     {
         public float Roughness { get; init; } = 0.90f;
         public float Metalness { get; init; }
+        public float Alpha { get; init; } = 1f;
+        public float ScreenReflection { get; init; }
         public Vector3 Emission { get; init; }
         public (float Amplitude, float Rate) Flicker { get; init; }
         public (float Cube, float Patch, float Stretch) Tones { get; init; } = (0.18f, 0.16f, 0.20f);
@@ -519,6 +524,13 @@ internal sealed partial class ChaosCottagePalette : IDisposable
             Grime = (0x241C2E, .50f),
             Grain = .04f,
         },
+        // Antique crown window glass: light cool-green tint with full Fresnel sky/scene reflection.
+        [ChaosCottageSlot.ClearGlass] = new(0x7DA2AA)
+        {
+            Roughness = 0.05f,
+            Alpha = 0.16f,
+            ScreenReflection = 0.38f,
+        },
         [ChaosCottageSlot.WindowGlow] = new(0xD7954C)
         {
             Roughness = 0.35f,
@@ -907,8 +919,11 @@ internal sealed partial class ChaosCottagePalette : IDisposable
             if (slot is >= ChaosCottageSlot.Felt and < ChaosCottageSlot.OxbloodBoard && !includeCaravan) continue;
             if (slot >= ChaosCottageSlot.OxbloodBoard && !includePorte) continue;
             if (slot is >= ChaosCottageSlot.Weatherboard and < ChaosCottageSlot.RedStock && !includeVeranda) continue;
+            bool blended = look.Alpha < 1f;
+            Vector3 rgb = ChaosVoxelPalette.Linear(look.BaseColor);
+            Color baseColor = blended ? new(rgb.X, rgb.Y, rgb.Z, look.Alpha) : ChaosVoxelPalette.Opaque(look.BaseColor);
             MaterialRequest request = new MaterialRequest(
-                ChaosVoxelPalette.Opaque(look.BaseColor),
+                baseColor,
                 default,
                 look.Roughness,
                 White,
@@ -919,6 +934,8 @@ internal sealed partial class ChaosCottagePalette : IDisposable
                 false) with
             {
                 Metalness = look.Metalness,
+                AlphaMode = blended ? MaterialAlphaMode.Blend : MaterialAlphaMode.Opaque,
+                ScreenReflection = look.ScreenReflection,
             };
 
             Finish finish = slot switch
@@ -936,7 +953,7 @@ internal sealed partial class ChaosCottagePalette : IDisposable
                 _ => Finish.Plain,
             };
             bool detailed = finish != Finish.Plain && cottage is not null;
-            RenderResource? shader = detailed ? cottage : plain;
+            RenderResource? shader = blended ? null : (detailed ? cottage : plain);
             if (shader is not null)
             {
                 request = request with

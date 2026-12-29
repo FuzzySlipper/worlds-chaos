@@ -404,6 +404,7 @@ internal sealed partial class ChaosValleyTown : IDisposable
                             cottagePalette.Bindings)
                         {
                             CornerOcclusion = ChaosCottagePalette.CornerShade,
+                            SeeThroughSlots = ChaosCottagePalette.SeeThroughSlots,
                             Relief = true,
                             Deferred = true,
                         }));
@@ -708,6 +709,7 @@ internal sealed partial class ChaosValleyTown : IDisposable
             bindings)
         {
             CornerOcclusion = ChaosCottagePalette.CornerShade,
+            SeeThroughSlots = grid.Palette == PortePaletteKind.Cottage ? ChaosCottagePalette.SeeThroughSlots : default,
             Relief = grid.Relief,
             Deferred = deferred,
         }));

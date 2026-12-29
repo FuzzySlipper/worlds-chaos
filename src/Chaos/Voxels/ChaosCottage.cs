@@ -92,6 +92,7 @@ internal sealed partial class ChaosCottage : IDisposable
         palette = Keep(new ChaosCottagePalette(engine, originVx, floorVy, originVz, Plan, comparison));
         session = Keep(engine.Spatial.CreateSession(new SpatialSessionConfig(VoxelSize, ChunkEdge, VoxelSurfaceMode.GreedyCubes)));
         engine.Voxel.ConfigureVertexOcclusion(new VoxelVertexOcclusionRequest(session, ChaosCottagePalette.CornerShade));
+        engine.Voxel.ConfigureMaterialOcclusion(new VoxelMaterialOcclusionRequest(session, ChaosCottagePalette.Occlusion));
         presentation = Keep(engine.VoxelScenePresentation.ProjectScene(new(session, palette.Bindings)));
 
         // Rebase before admission so local coordinates match ChaosVoxelCountry immediately.
@@ -400,10 +401,10 @@ internal sealed partial class ChaosCottage : IDisposable
         if (plan.Form.Dormer) BuildFrontDormer(c, centerX: DormerX, baseZ: z0 - 2, baseY: upperTop - 4);
 
         // 5. Recessed mullioned bay windows with stone sills, oak lintels, sage shutters & flower boxes.
-        // Front right ground window (facing -Z, directly sunlit & warm!).
-        BuildInsetWindow(c, centerX: -34, baseY: 14, wallZ: z0, halfW: 11, height: 18, inwardDirZ: +1, withShutters: plan.Form.Shutters, withFlowerBox: plan.Form.FlowerBox);
+        // Ground-floor front windows look straight into the furnished room through see-through leaded glass.
+        BuildInsetWindow(c, centerX: -34, baseY: 14, wallZ: z0, halfW: 11, height: 18, inwardDirZ: +1, withShutters: plan.Form.Shutters, withFlowerBox: plan.Form.FlowerBox, clearGlass: true);
         if (!plan.Form.Turret)
-            BuildInsetWindow(c, 32 + plan.East, 14, z0, 9, 16, +1, plan.Form.Shutters, false);
+            BuildInsetWindow(c, 32 + plan.East, 14, z0, 9, 16, +1, plan.Form.Shutters, false, clearGlass: true);
         // Back wall windows (+Z).
         BuildInsetWindow(c, centerX: -24, baseY: 14, wallZ: z1, halfW: 9, height: 16, inwardDirZ: -1, withShutters: plan.Form.Shutters, withFlowerBox: false);
         BuildInsetWindow(c, centerX: plan.EastWindow, baseY: 14, wallZ: z1, halfW: 9, height: 16, inwardDirZ: -1, withShutters: plan.Form.Shutters, withFlowerBox: false);
@@ -433,7 +434,7 @@ internal sealed partial class ChaosCottage : IDisposable
         HingeWorld = WorldFromLocalCube(-11, 3, -37);
         MeshResource doorMesh = Keep(engine.Graphics.CreateCubeMesh(new CubeMeshRequest(
             new(DoorWidth, DoorHeight, DoorDepth), VoxelSize, default, cells, palette.Bindings)
-            { CornerOcclusion = ChaosCottagePalette.CornerShade, Relief = true }));
+            { CornerOcclusion = ChaosCottagePalette.CornerShade, SeeThroughSlots = ChaosCottagePalette.SeeThroughSlots, Relief = true }));
         FrontDoor = Keep(engine.Graphics.CreateMeshAppearance(doorMesh));
 
         // 10. Living wilderness yard: winding flagstones, roofed stone well, fenced kitchen garden, firewood shelter, barrel, bench & climbing ivy!
@@ -784,11 +785,11 @@ internal sealed partial class ChaosCottage : IDisposable
 
     private static void BuildInsetWindow(
         CubeCanvas c, int centerX, int baseY, int wallZ, int halfW, int height, int inwardDirZ,
-        bool withShutters, bool withFlowerBox)
+        bool withShutters, bool withFlowerBox, bool clearGlass = false)
     {
         int outZ = -inwardDirZ; // direction pointing outward from wall
 
-        // 1. Cut deep 3-cube architectural window recess + place warm candlelit WindowGlow behind crossed mullions.
+        // 1. Cut deep 3-cube architectural window recess + place either clear reflective glass or backlit WindowGlow behind crossed mullions.
         for (int y = baseY; y < baseY + height; y++)
         for (int x = centerX - halfW; x <= centerX + halfW; x++)
         {
@@ -797,8 +798,12 @@ internal sealed partial class ChaosCottage : IDisposable
             c.Set(x, y, wallZ + inwardDirZ, 0);
 
             bool isOuterFrame = x == centerX - halfW || x == centerX + halfW || y == baseY || y == baseY + height - 1;
-            bool isMidBarX = Math.Abs(x - centerX) == 0 || Math.Abs(Math.Abs(x - centerX) - halfW / 2) == 0 && halfW >= 10;
-            bool isMidBarY = y == baseY + height / 2 || (height >= 16 && (y == baseY + height / 3 || y == baseY + (2 * height) / 3));
+            bool isMidBarX = clearGlass
+                ? Math.Abs(x - centerX) is 0 or 5
+                : Math.Abs(x - centerX) == 0 || (Math.Abs(Math.Abs(x - centerX) - halfW / 2) == 0 && halfW >= 10);
+            bool isMidBarY = clearGlass
+                ? (y == baseY + 6 || y == baseY + 9 || y == baseY + 12)
+                : y == baseY + height / 2 || (height >= 16 && (y == baseY + height / 3 || y == baseY + (2 * height) / 3));
 
             if (isOuterFrame)
             {
@@ -807,17 +812,25 @@ internal sealed partial class ChaosCottage : IDisposable
             }
             else
             {
-                // Leaded muntin grid proud by 1 cube in front of glowing amber glass!
+                // Leaded muntin grid proud by 1 cube in front of the glass!
                 if (isMidBarX || isMidBarY)
                     c.Set(x, y, wallZ + inwardDirZ * 2, ChaosCottageSlot.WindowLead);
                 else
                     c.Set(x, y, wallZ + inwardDirZ * 2, 0);
 
-                // Keep the window head in shade and the firelight down near the sill.
-                // The short dormer has just one visible row from the path.
-                bool upper = height >= 16 && y > baseY + 2 * height / 3;
-                c.Set(x, y, wallZ + inwardDirZ * 3, upper ? ChaosCottageSlot.UpperGlass : ChaosCottageSlot.WindowGlow);
-                c.Set(x, y, wallZ + inwardDirZ * 4, ChaosCottageSlot.TimberDark);
+                if (clearGlass)
+                {
+                    c.Set(x, y, wallZ + inwardDirZ * 3, ChaosCottageSlot.ClearGlass);
+                    c.Set(x, y, wallZ + inwardDirZ * 4, 0);
+                }
+                else
+                {
+                    // Keep the window head in shade and the firelight down near the sill.
+                    // The short dormer has just one visible row from the path.
+                    bool upper = height >= 16 && y > baseY + 2 * height / 3;
+                    c.Set(x, y, wallZ + inwardDirZ * 3, upper ? ChaosCottageSlot.UpperGlass : ChaosCottageSlot.WindowGlow);
+                    c.Set(x, y, wallZ + inwardDirZ * 4, ChaosCottageSlot.TimberDark);
+                }
             }
         }
 
