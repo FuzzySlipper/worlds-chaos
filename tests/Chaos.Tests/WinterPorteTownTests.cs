@@ -290,4 +290,62 @@ public sealed class WinterPorteTownTests
             Assert.Equal(ChaosTownGood.GuestBed, olenReloaded?.Seat?.For);
         });
     }
+
+    [Fact]
+    public void Noon_silk_market_is_lively_and_paired_residents_face_counters_or_partners()
+    {
+        using var host = CountryWeaponInput.CreateHost();
+        host.Call(engine =>
+        {
+            using var game = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
+            game.Start();
+
+            game.AdvanceToHour(12.5);
+            game.GoTo("porte");
+            game.Country.ValleyTown.FillNow(game.Country.OriginX, game.Country.OriginZ);
+            game.World.Porte.WakeNow(game.Country, game.Player.Feet);
+            Assert.True(game.World.Porte.IsAwake);
+
+            game.World.Porte.AllTowns.Step(most: 500);
+            IReadOnlyList<TownFault> liveFaults = TownFaults.Of(game.World.Porte.Town);
+            Assert.True(liveFaults.Count == 0,
+                $"Noon live SpotCheck produced {liveFaults.Count} faults:\n" + string.Join("\n", liveFaults.Select(f => $"  [{f.Kind}] b={f.Building} at={f.At} {f.Says}")));
+
+            ChaosPorteSite port = game.Country.Land.WinterPorte;
+            int inMarket = 0;
+            int hawkersTending = 0;
+            foreach (PorteResidentSpec spec in ChaosPorteDay.Residents)
+            {
+                ActorId who = game.World.Ledger.Know(ActorOrigin.Seeded(ChaosMap.WinterPorte, spec.OriginName));
+                if (game.World.Roster.PresenceOf(who) != Presence.Awake) continue;
+                Being? being = game.World.Porte.Reasons.Now(who, game.World.Clock.Now);
+                if (being?.Seat?.For == ChaosTownGood.Market) hawkersTending++;
+
+                Standing stand = game.World.Roster.StandingOf(who);
+                Vector3 inTown = new Vector3(stand.Feet.X + game.Country.OriginX, stand.Feet.Y, stand.Feet.Z + game.Country.OriginZ) - port.Origin;
+                if (inTown.X is >= 18f and <= 66f && inTown.Z is >= 26f and <= 58f)
+                    inMarket++;
+            }
+
+            Assert.True(hawkersTending >= 2, $"Expected >= 2 hawkers staffing Silk Market stalls at noon, got {hawkersTending}.");
+            Assert.True(inMarket >= 10, $"Expected lively noon Silk Market (>= 10 residents in square), got {inMarket}.");
+
+            // Verify conversational market pairs and Customs clerks face across toward each other rather than parallel walls.
+            IReadOnlyList<TownSpot> openSpots = game.World.Porte.Source.Model.OpenAirSpots;
+            TownSpot? chatA = openSpots.FirstOrDefault(s => s.Name == "market-chat-1a");
+            TownSpot? chatB = openSpots.FirstOrDefault(s => s.Name == "market-chat-1b");
+            Assert.NotNull(chatA);
+            Assert.NotNull(chatB);
+            Vector3 ab = Vector3.Normalize(chatB!.At.Feet - chatA!.At.Feet);
+            Assert.True(Vector3.Dot(RustyWorlds.Walking.Facing.Forward(chatA.At.Yaw), ab) > 0.9f, "market-chat-1a should face partner 1b.");
+            Assert.True(Vector3.Dot(RustyWorlds.Walking.Facing.Forward(chatB.At.Yaw), -ab) > 0.9f, "market-chat-1b should face partner 1a.");
+
+            int customsNum = game.World.Porte.Source.BuildingNumberForHouseId("quay/1/0/stamp/home/customs")!.Value;
+            IReadOnlyList<TownSpot> customsSpots = game.World.Porte.Source.Spots(ChaosMap.WinterPorte, customsNum)!;
+            TownSpot desk = Assert.Single(customsSpots, s => s.Name == "customs-desk");
+            TownSpot tally = Assert.Single(customsSpots, s => s.Name == "customs-tally");
+            float dotClerks = Vector3.Dot(RustyWorlds.Walking.Facing.Forward(desk.At.Yaw), RustyWorlds.Walking.Facing.Forward(tally.At.Yaw));
+            Assert.True(dotClerks < 0.5f, $"Customs clerks should angle toward each other across the counter, not stand parallel (dot={dotClerks:F2}).");
+        });
+    }
 }

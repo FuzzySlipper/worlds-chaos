@@ -403,12 +403,17 @@ internal sealed class ChaosPorteTownSource : ITownSource
 
             void AddFront(string name, GoodFor good, float lateral, Cover cover, float extraForward = 0.35f, float? yawOverride = null)
             {
-                if (TryFrontSpot(lateral, extraForward, out Spot spot, yawOverride))
+                // Angle paired porch/counter spots subtly inward toward their shared conversation/counter focus
+                // instead of standing parallel staring blankly into empty air.
+                float yaw = yawOverride ?? (MathF.Abs(lateral) > 0.25f
+                    ? Facing.Yaw(Vector3.Normalize(doorFwd * 0.65f - doorRight * MathF.Sign(lateral) * 0.76f))
+                    : doorStep.Yaw);
+                if (TryFrontSpot(lateral, extraForward, out Spot spot, yaw))
                     intact.Add(new TownSpot(name, good, spot, cover));
             }
 
-            // Interior spot inside an enterable hall (shifted inside the room, clear of the doorway & walls),
-            // or a spaced frontage threshold spot for non-enterable houses (where residents retire behind the door at night).
+            // Interior spot inside an enterable hall (facing across the central counter/table toward each other
+            // instead of standing side by side staring at a wall), or spaced frontage threshold for non-enterable houses.
             void AddSleep(string name, GoodFor good, int slotIndex)
             {
                 if (enterable)
@@ -418,7 +423,11 @@ internal sealed class ChaosPorteTownSource : ITownSource
                     float sideOffset = slotIndex switch { 0 => -0.9f, 1 => 0.9f, _ => 0f };
                     float backOffset = slotIndex >= 2 ? 0.6f : 1.1f;
                     Vector3 pos = footInPlace + inward * backOffset + right * sideOffset + Vector3.UnitY * 0.125f;
-                    intact.Add(new TownSpot(name, good, new Spot(ChaosMap.WinterPorte, pos, h.Yaw), Cover.Indoors));
+                    // Focal point at the room's central table/desk so occupants face across the room toward one another.
+                    Vector3 tableFocus = footInPlace + inward * 1.1f + Vector3.UnitY * 0.125f;
+                    Vector3 toTable = tableFocus - pos;
+                    float faceTableYaw = toTable.LengthSquared() > 0.04f ? Facing.Yaw(toTable) : h.Yaw;
+                    intact.Add(new TownSpot(name, good, new Spot(ChaosMap.WinterPorte, pos, faceTableYaw), Cover.Indoors));
                     return;
                 }
                 float lat = slotIndex switch { 0 => -0.85f, 1 => 0.85f, _ => 1.7f };
@@ -430,13 +439,16 @@ internal sealed class ChaosPorteTownSource : ITownSource
             switch (kind)
             {
                 case "customs":
-                    AddFront("customs-desk", ChaosTownGood.PortWork, 0f, Cover.Roof);
-                    AddFront("customs-tally", ChaosTownGood.PortWork, 1.0f, Cover.Roof);
+                    // Two clerks stand angled toward each other across the harbour ledger counter.
+                    AddFront("customs-desk", ChaosTownGood.PortWork, -0.55f, Cover.Roof,
+                        yawOverride: Facing.Yaw(Vector3.Normalize(doorFwd * 0.55f + doorRight * 0.84f)));
+                    AddFront("customs-tally", ChaosTownGood.PortWork, 0.85f, Cover.Roof,
+                        yawOverride: Facing.Yaw(Vector3.Normalize(doorFwd * 0.55f - doorRight * 0.84f)));
                     AddSleep("customs-bed-1", ChaosTownGood.Bed, 0);
                     AddSleep("customs-guest-1", ChaosTownGood.GuestBed, 1);
                     AddSleep("customs-guest-2", ChaosTownGood.GuestBed, 2);
-                    AddFront("customs-shelter-1", ChaosTownGood.Shelter, -1.0f, Cover.Roof);
-                    AddFront("customs-seat", ChaosTownGood.HomeSeat, -1.85f, Cover.Roof);
+                    AddFront("customs-shelter-1", ChaosTownGood.Shelter, -1.55f, Cover.Roof);
+                    AddFront("customs-seat", ChaosTownGood.HomeSeat, 1.75f, Cover.Roof);
                     break;
                 case "packet":
                     AddFront("packet-desk", ChaosTownGood.PortWork, 0f, Cover.Roof);
@@ -540,54 +552,73 @@ internal sealed class ChaosPorteTownSource : ITownSource
                 }
                 else if (item.Kind == "stall")
                 {
-                    // Stall counter faces +fwd (-Z in stall local); hawker tends just behind/beside it, customer stands in front.
+                    // Stall counter faces +fwd (-Z in stall local); hawker tends behind it, two shoppers face back across the wares.
+                    Vector3 stallRight = new(-fwd.Z, 0f, fwd.X);
                     Vector3 behind = atInPlace - fwd * 1.45f;
                     if (UsableOutdoorSpot(new Vector2(behind.X, behind.Z), 0.30f))
                         AddOpen($"{blockTown[cell.Cell].Block.Name}-stall-{item.Name}", ChaosTownGood.Market, behind, yaw, Cover.Roof);
-                    Vector3 front = atInPlace + fwd * 1.55f;
-                    if (UsableOutdoorSpot(new Vector2(front.X, front.Z), 0.30f))
-                        AddOpen($"{blockTown[cell.Cell].Block.Name}-browse-{item.Name}", ChaosTownGood.Stand, front, Facing.Yaw(-fwd));
+                    Vector3 frontCenter = atInPlace + fwd * 1.55f;
+                    if (UsableOutdoorSpot(new Vector2(frontCenter.X, frontCenter.Z), 0.30f))
+                        AddOpen($"{blockTown[cell.Cell].Block.Name}-browse-{item.Name}", ChaosTownGood.Stand, frontCenter, Facing.Yaw(atInPlace - frontCenter));
+                    Vector3 frontSide = atInPlace + fwd * 1.62f + stallRight * 1.05f;
+                    if (UsableOutdoorSpot(new Vector2(frontSide.X, frontSide.Z), 0.30f))
+                        AddOpen($"{blockTown[cell.Cell].Block.Name}-shop-{item.Name}", ChaosTownGood.Stand, frontSide, Facing.Yaw(atInPlace - frontSide));
+                }
+                else if (item.Kind == "well")
+                {
+                    // Conversational circle around the square well — people face the well & neighbours across it.
+                    for (int k = 0; k < 4; k++)
+                    {
+                        float angle = k * (MathF.PI * 0.5f) + 0.38f;
+                        Vector3 offset = new(MathF.Cos(angle) * 1.85f, 0f, MathF.Sin(angle) * 1.85f);
+                        Vector3 spotAt = atInPlace + offset;
+                        if (UsableOutdoorSpot(new Vector2(spotAt.X, spotAt.Z), 0.32f))
+                            AddOpen($"{blockTown[cell.Cell].Block.Name}-well-{k + 1}", ChaosTownGood.Stand, spotAt, Facing.Yaw(atInPlace - spotAt));
+                    }
                 }
             }
         }
 
-        // 4. Extra open-air standing spots along Silk Market square, Packet Steps, and Lantern Row so >= 24 residents always have room.
-        Vector3[] extraOpenLocal =
+        // 4. Conversational pairs around Silk Market square (each pair faces one another!) plus Packet Steps & Lantern Row.
+        (Vector3 A, Vector3 B)[] marketPairsLocal =
         [
-            // Silk Market square (cell 1,1 -> x in [28..56], z in [28..56], y = row 1)
-            new(42f, site.RowOffset(1), 37.5f),
-            new(45.5f, site.RowOffset(1), 42f),
-            new(38.5f, site.RowOffset(1), 42f),
-            new(42f, site.RowOffset(1), 46.5f),
-            new(35f, site.RowOffset(1), 42f),
-            new(49f, site.RowOffset(1), 42f),
-            new(40f, site.RowOffset(1), 34f),
-            new(44f, site.RowOffset(1), 34f),
-            new(40f, site.RowOffset(1), 50f),
-            new(44f, site.RowOffset(1), 50f),
-            // Packet Steps waterfront quay (cell 1,0 -> y = row 0)
-            new(40f, 0f, 10f),
-            new(44f, 0f, 10f),
-            new(40f, 0f, 16f),
-            new(44f, 0f, 16f),
-            new(36f, 0f, 6f),
-            new(48f, 0f, 6f),
-            // Lantern Row south street (cell 1,2 -> y = row 2)
-            new(40.5f, site.RowOffset(2), 68f),
-            new(43.5f, site.RowOffset(2), 68f),
-            new(40.5f, site.RowOffset(2), 75f),
-            new(43.5f, site.RowOffset(2), 75f),
-            new(40.5f, site.RowOffset(2), 61f),
-            new(43.5f, site.RowOffset(2), 61f),
+            (new(40.8f, site.RowOffset(1), 37.5f), new(42.4f, site.RowOffset(1), 37.8f)),
+            (new(45.2f, site.RowOffset(1), 41.2f), new(45.6f, site.RowOffset(1), 42.8f)),
+            (new(38.4f, site.RowOffset(1), 41.2f), new(38.8f, site.RowOffset(1), 42.8f)),
+            (new(41.0f, site.RowOffset(1), 46.2f), new(42.6f, site.RowOffset(1), 46.5f)),
+            (new(35.2f, site.RowOffset(1), 41.4f), new(35.5f, site.RowOffset(1), 43.0f)),
+            (new(48.6f, site.RowOffset(1), 41.4f), new(49.0f, site.RowOffset(1), 43.0f)),
+            (new(40.2f, site.RowOffset(1), 34.0f), new(41.8f, site.RowOffset(1), 34.2f)),
+            (new(43.2f, site.RowOffset(1), 49.8f), new(44.8f, site.RowOffset(1), 50.0f)),
         ];
-        for (int i = 0; i < extraOpenLocal.Length; i++)
+        for (int i = 0; i < marketPairsLocal.Length; i++)
         {
-            Vector3 p = extraOpenLocal[i] + shift;
-            if (!UsableOutdoorSpot(new Vector2(p.X, p.Z), 0.35f)) continue;
-            // Face toward the market square centre or along the street, never straight into a wall.
-            Vector3 toCentre = new Vector3(42f, p.Y, 42f) + shift - p;
-            float yaw = toCentre.LengthSquared() > 1f ? Facing.Yaw(toCentre) : 0f;
-            AddOpen($"square-stand-{i + 1}", ChaosTownGood.Stand, p, yaw);
+            Vector3 pa = marketPairsLocal[i].A + shift;
+            Vector3 pb = marketPairsLocal[i].B + shift;
+            if (UsableOutdoorSpot(new Vector2(pa.X, pa.Z), 0.35f))
+                AddOpen($"market-chat-{i + 1}a", ChaosTownGood.Stand, pa, Facing.Yaw(pb - pa));
+            if (UsableOutdoorSpot(new Vector2(pb.X, pb.Z), 0.35f))
+                AddOpen($"market-chat-{i + 1}b", ChaosTownGood.Stand, pb, Facing.Yaw(pa - pb));
+        }
+
+        // Extra open-air standing pairs along Packet Steps and Lantern Row.
+        (Vector3 A, Vector3 B)[] streetPairsLocal =
+        [
+            (new(40.2f, 0f, 10.0f), new(41.8f, 0f, 10.2f)),
+            (new(43.6f, 0f, 15.8f), new(45.2f, 0f, 16.0f)),
+            (new(36.0f, 0f, 6.2f), new(37.6f, 0f, 6.4f)),
+            (new(40.5f, site.RowOffset(2), 68.0f), new(42.1f, site.RowOffset(2), 68.2f)),
+            (new(40.5f, site.RowOffset(2), 75.0f), new(42.1f, site.RowOffset(2), 75.2f)),
+            (new(40.5f, site.RowOffset(2), 61.0f), new(42.1f, site.RowOffset(2), 61.2f)),
+        ];
+        for (int i = 0; i < streetPairsLocal.Length; i++)
+        {
+            Vector3 pa = streetPairsLocal[i].A + shift;
+            Vector3 pb = streetPairsLocal[i].B + shift;
+            if (UsableOutdoorSpot(new Vector2(pa.X, pa.Z), 0.35f))
+                AddOpen($"street-chat-{i + 1}a", ChaosTownGood.Stand, pa, Facing.Yaw(pb - pa));
+            if (UsableOutdoorSpot(new Vector2(pb.X, pb.Z), 0.35f))
+                AddOpen($"street-chat-{i + 1}b", ChaosTownGood.Stand, pb, Facing.Yaw(pa - pb));
         }
 
         // OpenAir is Building 0 at the front of the list.

@@ -310,6 +310,7 @@ internal sealed class ChaosPorteDay(Func<Town> town, Func<bool> isRaining)
         // Night Watch rotates opposite the rest of the town so the South Gate is always manned.
         if (info.Spec.Role == PorteRole.NightWatch)
         {
+            Vector3 marketMid = MarketCentre(here);
             switch (part)
             {
                 case PorteDayPart.Evening:
@@ -324,8 +325,14 @@ internal sealed class ChaosPorteDay(Func<Town> town, Func<bool> isRaining)
                     wishes.Add(new(ChaosTownGood.GuestBed, Near: near));
                     does = "sleeps after night watch";
                     break;
+                case PorteDayPart.Noon:
+                    wishes.Add(new(ChaosTownGood.Stand, Building.OpenAir, Near: marketMid));
+                    wishes.Add(new(ChaosTownGood.PublicSeat, Building.OpenAir, Near: marketMid));
+                    wishes.Add(new(ChaosTownGood.Stand));
+                    does = "browses the Silk Market at noon";
+                    break;
                 default:
-                    wishes.Add(new(ChaosTownGood.PublicSeat, Near: near));
+                    wishes.Add(new(ChaosTownGood.PublicSeat, Near: marketMid));
                     if (info.Home is int home) wishes.Add(new(ChaosTownGood.HomeSeat, home));
                     wishes.Add(new(ChaosTownGood.Stand));
                     does = "rests before night watch";
@@ -407,12 +414,14 @@ internal sealed class ChaosPorteDay(Func<Town> town, Func<bool> isRaining)
                         does = "minds the shop";
                         break;
                     case PorteRole.Traveller:
-                        wishes.Add(new(ChaosTownGood.PublicSeat, Near: near));
+                        wishes.Add(new(ChaosTownGood.Stand, Building.OpenAir, Near: MarketCentre(here)));
+                        wishes.Add(new(ChaosTownGood.PublicSeat, Near: MarketCentre(here)));
                         wishes.Add(new(ChaosTownGood.Stand));
                         does = "waits for the ferry";
                         break;
                     default:
-                        wishes.Add(new(ChaosTownGood.PublicSeat, Near: near));
+                        wishes.Add(new(ChaosTownGood.Stand, Building.OpenAir, Near: MarketCentre(here)));
+                        wishes.Add(new(ChaosTownGood.PublicSeat, Near: MarketCentre(here)));
                         wishes.Add(new(ChaosTownGood.Stand));
                         does = "walks the Silk Market";
                         break;
@@ -420,10 +429,33 @@ internal sealed class ChaosPorteDay(Func<Town> town, Func<bool> isRaining)
                 break;
 
             case PorteDayPart.Noon:
-                if (staysHomeInLeisure && info.Home is int nHome) wishes.Add(new(ChaosTownGood.HomeSeat, nHome));
-                wishes.Add(new(ChaosTownGood.PublicSeat, Near: near));
-                wishes.Add(new(ChaosTownGood.Stand));
-                does = "rests at noon";
+                Vector3 market = MarketCentre(here);
+                // Keep most Silk Market hawkers staffing stalls through the busy midday crowd while Pip steps out for lunch.
+                if (info.Spec.Role == PorteRole.Market && info.Spec.OriginName != "porte-pip")
+                {
+                    wishes.Add(new(ChaosTownGood.Market, Building.OpenAir, Near: market));
+                    wishes.Add(new(ChaosTownGood.Stand, Building.OpenAir, Near: market));
+                    wishes.Add(new(ChaosTownGood.Stand));
+                    does = "hawks wares in the noon market";
+                }
+                else
+                {
+                    // Draw noon townsfolk, shoppers, and off-duty workers into the Silk Market square:
+                    // alternate benches and stall-front/well-circle conversational spots so the square feels genuinely alive.
+                    bool prefersStand = (who.Value % 3) != 0;
+                    if (prefersStand)
+                    {
+                        wishes.Add(new(ChaosTownGood.Stand, Building.OpenAir, Near: market));
+                        wishes.Add(new(ChaosTownGood.PublicSeat, Building.OpenAir, Near: market));
+                    }
+                    else
+                    {
+                        wishes.Add(new(ChaosTownGood.PublicSeat, Building.OpenAir, Near: market));
+                        wishes.Add(new(ChaosTownGood.Stand, Building.OpenAir, Near: market));
+                    }
+                    wishes.Add(new(ChaosTownGood.Stand));
+                    does = prefersStand ? "mingles in the Silk Market at noon" : "rests by the Silk Market at noon";
+                }
                 break;
 
             default: // Evening
@@ -440,4 +472,13 @@ internal sealed class ChaosPorteDay(Func<Town> town, Func<bool> isRaining)
 
     private static Vector3 Near(Town here, int? home) =>
         home is int num && here.Plan?.SiteOf(num) is Site site ? site.Middle : default;
+
+    /// <summary>Centre of Winter Porte's Silk Market square (middle block, row 1), used to draw midday crowds and strollers.</summary>
+    private static Vector3 MarketCentre(Town here)
+    {
+        if (here.Plan is not { } plan || plan.Sites.Count == 0) return new Vector3(42f, 0f, 42f);
+        Vector3 sum = Vector3.Zero;
+        foreach (Site s in plan.Sites) sum += s.Middle;
+        return sum / plan.Sites.Count;
+    }
 }
