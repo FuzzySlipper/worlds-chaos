@@ -13,9 +13,10 @@ to the interrupted stroke and the reserve to stay unchanged.
 
 The [cottage study](cottage-party.md) has separate controls and its own
 preview clocks. Use **K** there to try the motion without changing country
-inventory. [SpellCast](../src/Chaos/Field/SpellCast.cs) and the free-hand
-studies are also previews. For a live caster, start the
-[range mage duel](range-mage.md) under **~ → Range**.
+inventory. The free-hand and spell studies remain available there. In the
+country, press **V** to [cast from the first person](range-mage.md#cast-from-the-first-person).
+The same [SpellCast](../src/Chaos/Field/SpellCast.cs) gestures now follow
+the actual shared attack phases. Under **~ → Range** you can duel a mage.
 
 | Where to look | What it owns today |
 | --- | --- |

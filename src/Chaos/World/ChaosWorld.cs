@@ -693,6 +693,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
     internal void OnTravelLeftScene(RoadCourse course, string noticeText)
     {
+        Casting.Stow();
+        Mage.Stop();
         ClosePackAndHotbar();
         Pointing.Forget();
         ground.SuspendCubeGround();

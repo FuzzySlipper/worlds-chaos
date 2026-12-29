@@ -17,8 +17,8 @@ Opportunity** live here and are surfaced in
   seeded markets and walk down to the Winter Porte ferry in the valley.
 - [cottage-party.md](cottage-party.md) — playable visual study, costume and carbine
   sources, Studio Brushwork recipe, shaders and instructions for rebuilding the art.
-- [range-mage.md](range-mage.md) — fight the mage, tune the four spells
-  and connect the shared casting rules to another actor.
+- [range-mage.md](range-mage.md) — cast from the first person, fight the mage,
+  and tune the four spells shared by players and NPCs.
 - [living.md](living.md) — player and NPC health, conditions, focus, breath,
   fire exposure, save state and the handoff to spell actions.
 - [first-person-combat.md](first-person-combat.md) — integration guide for procedural

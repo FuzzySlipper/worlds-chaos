@@ -46,6 +46,10 @@ Early playable slice on pinned Rusty Worlds (`0.1.88-dev`) and Rusty Engine rele
   permanently, including from the trial circles. **Studies** opens the [cottage party](docs/cottage-party.md),
   portraits, door latch, free hands, spellcasting and weapon previews.
   Choose **Return to the path** to leave a study.
+- **[Player casting](docs/range-mage.md#cast-from-the-first-person)** — **V**
+  draws or stows spell hands. Choose **1–4** or **Z/X**. Left click casts
+  a projectile, or hold for beam and shield. Right click readies a projectile
+  or cancels it. **O** changes hands.
 - **[Range mage](docs/range-mage.md)** — **~ → Range → Start mage duel**
   pits your current weapon against a bolt, fireball, beam and shield.
   **Reset range** repairs the mage's craters.

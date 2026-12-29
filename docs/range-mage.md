@@ -1,5 +1,6 @@
-# Duel the range mage
+# Player casting and the range mage
 
+Press **V** to [cast spells yourself](#cast-from-the-first-person).
 Open **~ → Range → Start mage duel** or enter `range.mage.start`.
 You arrive with your current equipment. Start a sabre duel to switch opponents,
 or use **Reset range** to dismiss the mage, disarm his remaining shots and
@@ -16,6 +17,51 @@ The default distance is 7 m.
 | [![Cold blue bolt leaving the mage](art/mage/bolt.jpg)](art/mage/bolt.jpg) | [![The mage behind the gold ward](art/mage/shield.jpg)](art/mage/shield.jpg) |
 | **Fireball** | **Beam** |
 | [![Fireball in flight](art/mage/fireball.jpg)](art/mage/fireball.jpg) | [![A violet beam reaches the player](art/mage/beam.jpg)](art/mage/beam.jpg) |
+
+## Cast from the first person
+
+In country play press **V** to draw spell hands. The four-place spell
+hotbar temporarily replaces the item row. Press **V** again to return to
+the same weapon. An interrupted reload keeps its progress. Use **R** to
+resume it once the weapon is back.
+
+| Action | Mouse and keyboard | Standard controller |
+| --- | --- | --- |
+| Draw or stow spell hands | V | Y / Triangle |
+| Choose bolt, fireball, beam or shield | 1, 2, 3, 4 | Cycle with the bumpers |
+| Previous or next spell | Z / X | LB / RB |
+| Cast bolt or fireball | Left click / U | Right trigger |
+| Prepare a projectile and hold it ready, or cancel it | Right click / Q | Left trigger |
+| Channel a beam or shield | Hold left mouse / U | Hold right trigger |
+| Cycle both hands, left hand and right hand | O | Press the right stick |
+
+Tap primary to cast a projectile immediately with its usual wind-up.
+Alternatively press secondary to gather it first. Look around while it
+waits, then press primary to send it with a short release. You can request
+that release before the gather finishes. Press secondary again or change
+spells to cancel for free. After ten seconds ready, the spell fades.
+
+The bolt starts in the right hand, the fireball and beam use both hands,
+and the ward starts in the left. Change a spell's hand choice between
+casts. The choice changes the gesture while the crosshair still aims the
+spell. The beam follows turns at its own rate and slows your walk.
+You can move while casting, but cannot jump during a cast. The HUD shows
+focus remaining and the cost per release or channel beat.
+
+| Right-handed bolt | Two-handed beam |
+| --- | --- |
+| [![Pointing a bolt toward the cottage](art/player-casting/bolt.jpg)](art/player-casting/bolt.jpg) | [![Channelling while stepping sideways](art/player-casting/beam.jpg)](art/player-casting/beam.jpg) |
+| **Fireball held ready** | **Fireball leaving both hands** |
+| [![Both hands cupping a readied fireball](art/player-casting/ready.jpg)](art/player-casting/ready.jpg) | [![Opening the hands to release](art/player-casting/fireball.jpg)](art/player-casting/fireball.jpg) |
+
+[![Stopping a beam at the shield](art/player-casting/shield.jpg)](art/player-casting/shield.jpg)
+
+To try a block, set **Mage casts** to **beam** in **~ → Range** and start
+the duel. Turn toward the mage and keep your shield up. Let it fall while
+the beam is still on you to see the difference. **Player fireballs cause
+ordinary world damage**, including fires, friendly fire and damage to you.
+Reset repairs practice craters from the mage only.
+
 
 ## What the tells mean
 
@@ -36,8 +82,7 @@ Ordinary carbine shots currently flinch. A close bomb blast can stagger.
 The mage rolls one attack after a 1.2–2 s pause. The default chances are
 50% fireball, 20% beam and 30% bolt. A separate roll gives him a 50% chance
 to raise a ward against an incoming spell or a firearm aimed his way during
-its wind-up. He drops it 0.4 s after the threat passes. The firearm reaction
-lets you draw out his shield with the equipment currently available.
+its wind-up. He drops it 0.4 s after the threat passes. A carbine shot can draw his shield and still hit him.
 You can keep moving through a cast. He walks slowly with a beam and turns
 at the beam's rate. A full beam staggers the person still caught at the end.
 
@@ -48,12 +93,12 @@ The Range sliders change the active world's tuning. Use `range.mage.defaults`
 to restore [spells.json](../content/tuning/spells.json). Edit that file and
 rebuild for lasting changes.
 
-## Connecting a player or another caster
+## How player and NPC casting connect
 
 [ChaosSpells](../src/Chaos/World/ChaosSpells.cs) owns the common rules.
 [RangeMage](../src/Chaos/Range/RangeMage.cs) owns only the opponent's
-decisions, movement and practice cleanup. A player action can use the same
-call the tests use today.
+decisions, movement and practice cleanup. [PlayerCasting](../src/Chaos/Player/PlayerCasting.cs)
+uses Engine input actions and a Worlds hotbar to choose one of the same definitions.
 
 ```csharp
 world.Spells.Begin(world.Player, ChaosSpells.Bolt, aim: gaze.Forward);
@@ -64,7 +109,9 @@ These are alternatives. Use `target:` with an actor id for a tracked target.
 For an aimed line, keep feeding the look direction to `Strikes.Aim`. The bolt
 and fireball support `hold: true`. Use `Strikes.LetsGo` to release a held
 spell or end a channel, and `Strikes.PutsAway` to put away a readied spell.
-No spell is bound to player input yet.
+The armory owns the draw transition. A press during the draw waits for the
+hands to come up. Opening the pack or map cancels a prepared cast. Leaving
+by signpost stows magic and hands the keys over to travel.
 
 - `ChaosWorld.AttackOf` builds one Worlds attack from the spell definition.
   `Strikes` owns the action, interruptions, travel, contacts and beat timing.
@@ -78,13 +125,15 @@ No spell is bound to player input yet.
 - [SpellView](../src/Chaos/World/SpellView.cs) follows the warning, flying
   shots and the actual length of each beam in `KeptUp`. The mage wears the
   existing guard outfit and uses its Motion Studio movement clips. The
-  floating seals are the current casting cue. Bespoke casting poses and
-  connecting the [first-person hand studies](first-person-combat.md) remain
-  separate art and player-control work.
+  floating seals are his current casting cue. For the player,
+  [SpellCast.Follow](../src/Chaos/Field/SpellCast.cs) samples the procedural
+  glove rig from the current warning, ready, release and recovery phases.
+  The beam joins the projected hand light to the contact point. Where the
+  shield blocks a beam, its visible end lands on the ward.
 - Saving retains wounds, spent focus and repairable terrain damage.
-  Loading leaves the duel off. Worlds 0.1.103-dev does not restore active
+  Loading leaves the duel off and spell hands stowed. Worlds 0.1.103-dev does not restore active
   strikes, channels or flying shots. Shared combat saves are tracked in
   rusty-worlds #13157.
 
-Run `dotnet test tests/Chaos.Tests --filter "MageTests|DuelTests"` to check
+Run `dotnet test tests/Chaos.Tests --filter "PlayerCastingTests|MageTests|DuelTests"` to check
 the caster, the shared rules and the existing sabre duel.

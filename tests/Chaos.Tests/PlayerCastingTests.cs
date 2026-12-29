@@ -229,4 +229,30 @@ public sealed class PlayerCastingTests
             Assert.True(w.Armory.CarbineLoaded);
         });
     }
+
+    [Fact]
+    public void Signpost_travel_puts_away_magic_and_owns_the_spell_keys_until_landing()
+    {
+        using var host = EngineTestHost.Create();
+        host.Call(engine =>
+        {
+            using var game = new ChaosProduct(engine);
+            game.Start();
+            var w = game.World;
+            var play = new Play(game);
+            play.Tap(KeyV, 25);
+            play.Tap(KeyQ, 40);
+            Assert.Equal(Bolt, w.DoingOf(w.Player).Ready?.Name);
+            Assert.Null(w.StartSignpostTravel(toNorthbank: true, paused: true));
+            Assert.True(w.Travel.IsActive);
+            Assert.False(w.Casting.Selected);
+            Assert.Null(w.DoingOf(w.Player).Ready);
+            play.Tap(KeyV);
+            play.Tap(Digit2);
+            play.Tap(KeyU, 35);
+            Assert.False(w.Casting.Selected);
+            Assert.Equal(100, w.FocusOf(w.Player));
+            Assert.Empty(w.Strikes.Shots.ToArray());
+        });
+    }
 }

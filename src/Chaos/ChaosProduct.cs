@@ -2591,7 +2591,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                     hudDirty = true;
                 }
             }
-            if (party is null && BlockWalk == null && !world.IsPackOrHotbarOpen)
+            if (party is null && BlockWalk == null && !world.IsPackOrHotbarOpen &&
+                !world.Travel.IsActive && !world.Crossings.HoldsWorld)
             {
                 if (world.Cannons.MannedCannon is { } manned) HandleMannedCannonInput(keys, manned);
                 else if (!world.Casting.Input(input.Controls, player.Forward)) HandleCountryWeaponInput(keys);
