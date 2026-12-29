@@ -20,6 +20,9 @@ The default distance is 7 m.
 
 ## Cast from the first person
 
+Use **B** for the [spellbook](spellbook.md) or hold **F** for the quick
+wheel. Either can choose the next spell while a weapon is out.
+
 In country play press **V** to draw spell hands. The four-place spell
 hotbar temporarily replaces the item row. Press **V** again to return to
 the same weapon. An interrupted reload keeps its progress. Use **R** to
@@ -41,7 +44,7 @@ waits, then press primary to send it with a short release. You can request
 that release before the gather finishes. Press secondary again or change
 spells to cancel for free. After ten seconds ready, the spell fades.
 
-The bolt starts in the right hand, the fireball and beam use both hands,
+By default the bolt starts in the right hand, the fireball and beam use both hands,
 and the ward starts in the left. Change a spell's hand choice between
 casts. The choice changes the gesture while the crosshair still aims the
 spell. The beam follows turns at its own rate and slows your walk.
@@ -130,8 +133,8 @@ by signpost stows magic and hands the keys over to travel.
   glove rig from the current warning, ready, release and recovery phases.
   The beam joins the projected hand light to the contact point. Where the
   shield blocks a beam, its visible end lands on the ward.
-- Saving retains wounds, spent focus and repairable terrain damage.
-  Loading leaves the duel off and spell hands stowed. Worlds 0.1.103-dev does not restore active
+- Saving retains spell choices, wounds, spent focus and repairable terrain damage.
+  Loading leaves the duel off and spell hands stowed. Worlds 0.1.104-dev does not restore active
   strikes, channels or flying shots. Shared combat saves are tracked in
   rusty-worlds #13157.
 

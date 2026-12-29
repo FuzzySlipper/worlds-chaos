@@ -31,6 +31,7 @@
     <RustyEngineProductInputIntent Include="worlds.pack" Value="payload:worlds.pack.v1" />
     <RustyEngineProductInputIntent Include="worlds.hotbar" Value="payload:worlds.hotbar.v1" />
     <RustyEngineProductInputIntent Include="chaos.map" Value="payload:chaos.map.v1" />
+    <RustyEngineProductInputIntent Include="chaos.spells" Value="payload:chaos.spells.v1" />
     <RustyEngineProductInputIntent Include="chaos.travel" Value="payload:chaos.travel.v1" />
     <RustyEngineProductUiContent Include="pictures" />
     <RustyEngineProductUiInput Include="$(Root)/package-lock.json" />

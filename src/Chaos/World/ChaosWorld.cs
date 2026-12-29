@@ -66,7 +66,8 @@ internal sealed record ChaosSave(
     PowderKegSaveState[]? PowderKegs = null,
     ZonesState? Zones = null,
     (int X, int Y, int Z)[]? PracticeCuts = null,
-    TravelState? Travel = null);
+    TravelState? Travel = null,
+    SpellSelections? Spells = null);
 
 /// <summary>
 /// Owns the Chaos world simulation: single world clock, places, loaded ground pieces, residents,
@@ -191,7 +192,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Armory = new ChaosArmory(saved?.Armory, new PlayerArmoryPack(this));
         Range = new ChaosRange(Land, boxes, Ledger, Roster);
         Spells = new(this);
-        Casting = new(this);
+        Casting = new(this, saved?.Spells);
         Armory.OnStowMagic = Casting.Cancel;
         Mage = new(this, saved?.PracticeCuts);
         SpellView = new(engine, boxes, this);
@@ -304,6 +305,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         PackWords = new ChaosPackWords(this);
         ValleyMapBook = new ChaosMapBook(Land, Layout, ReadPlayerValleyMapPlace);
         Play.Screen("your pack", () => IsPackOrHotbarOpen, () => Behind.GoesOn);
+        Play.Screen("spellbook", () => Casting.Folio.Screen == SpellScreen.Book, Behind.Held);
+        Play.Changes("spell wheel", () => Casting.Folio.Screen == SpellScreen.Wheel ? SpellFolio.WheelSpeed : 1);
         Play.Screen("the map", () => IsReliefMapOpen, () => Behind.Held);
 
         Reports = new ChaosReports(
@@ -693,6 +696,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
     internal void OnTravelLeftScene(RoadCourse course, string noticeText)
     {
+        Casting.Folio.Close();
         Casting.Stow();
         Mage.Stop();
         ClosePackAndHotbar();
@@ -1652,7 +1656,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     {
         PorteHouseState[]? porteHouses = capturePorteHouses is not null ? capturePorteHouses() : initialPorteHouses;
         if (porteHouses is { Length: 0 }) porteHouses = null;
-        return new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.HasVoxelEdits ? Land.ExportChunkEdits() : null, Armory.Save(), Cargo.Save(), RockHasShape: true, Hotbar: Hotbar.Save(), LitBombs: Bombs.Save(), PorteHouses: porteHouses, PorteLife: Porte.Save(), Cannons: Cannons.Save(), PowderKegs: Kegs.Save(), Zones: Zones.Save(), PracticeCuts: Mage.SaveCuts(), Travel: Travel.Read());
+        return new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.HasVoxelEdits ? Land.ExportChunkEdits() : null, Armory.Save(), Cargo.Save(), RockHasShape: true, Hotbar: Hotbar.Save(), LitBombs: Bombs.Save(), PorteHouses: porteHouses, PorteLife: Porte.Save(), Cannons: Cannons.Save(), PowderKegs: Kegs.Save(), Zones: Zones.Save(), PracticeCuts: Mage.SaveCuts(), Travel: Travel.Read(), Spells: Casting.Save());
     }
 
     internal string SaveJson() => JsonSerializer.Serialize(Save(), JsonOptions);

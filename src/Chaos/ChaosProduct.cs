@@ -226,7 +226,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         PublishUi();
     }
 
-    public void Pause() { running = false; world?.Casting.Cancel(); player.ReleaseInput(); }
+    public void Pause() { running = false; world?.Casting.Folio.Close(); world?.Casting.Cancel(); player.ReleaseInput(); }
     public void Resume() { running = true; player.ReleaseInput(); }
 
     public void Restart()
@@ -349,17 +349,12 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 hudDirty = true;
             }
 
-            FpsInputFrame frame;
-            if (openBefore)
-            {
-                input.Consume(update.Input, 0);
-                frame = default;
-            }
-            else
-            {
-                frame = player.ReadInput(update.Input, (float)facts.HostElapsedSeconds);
-            }
+            float elapsed = (float)facts.HostElapsedSeconds;
+            FpsInputFrame frame = input.Consume(update.Input, openBefore ? 0 : elapsed);
             PhysicalInputState keys = input.Physical;
+            if (HandleSpellScreens(update.Input, facts, openBefore)) return ProductUpdateResult.None;
+            if (openBefore) frame = default;
+            else player.ApplyLook(frame, elapsed);
 
             if (party is null && BlockWalk is null && world is not null && world.Play.HeldBy is null
                 && (keys.Pressed(KeyboardControl.KeyM) || WasControllerButtonPressed(update.Input, ControllerButton.Button8)))
@@ -494,6 +489,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     {
         if (country is null || world is null) return;
         CloseReliefMap();
+        world.Casting.Folio.Close();
         world.Casting.Cancel();
         world.ClosePackAndHotbar();
         packWasOpen = false;
@@ -2620,14 +2616,60 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         world = null;
     }
 
-    private void UpdateWorld(FpsInputFrame frame, PhysicalInputState keys, ProductUpdateFacts facts)
+    private bool HandleSpellScreens(ReadOnlySpan<ProductInputEvent> events, ProductUpdateFacts facts, bool packOpen)
+    {
+        if (world is null) return false;
+        SpellFolio folio = world.Casting.Folio;
+        PlayerControls controls = input.Controls;
+        bool opening = !folio.Open;
+        if (opening)
+        {
+            if (party is not null || BlockWalk is not null || flying || packOpen || world.Crossings.HoldsWorld || world.Play.HeldBy is not null ||
+                world.Cannons.MannedCannon is not null || world.Ledger.FateOf(world.Player) != Fate.Alive) return false;
+            if (controls.Pressed(SpellFolio.BookKey)) folio.Show(SpellScreen.Book);
+            else if (controls.Pressed(SpellFolio.WheelKey)) folio.Show(SpellScreen.Wheel);
+            else return false;
+        }
+        else
+        {
+            foreach (ref readonly ProductInputEvent ev in events)
+                if (ev.Kind is InputEventKind.DirectProductPayload or InputEventKind.MappedProductPayload)
+                    folio.Read(ev);
+        }
+        int previousSlot = folio.Highlight;
+        folio.Input(controls, input.Physical, opening);
+        // Only the book pauses. The wheel lets the normal simulation advance
+        // at the rate admitted by Worlds, without feeding aim or attack inputs.
+        if (folio.Screen == SpellScreen.Wheel)
+        {
+            UpdateWorld(default, input.Physical, facts, wheel: true);
+            if (world.Ledger.FateOf(world.Player) != Fate.Alive) folio.Close();
+        }
+        if (!folio.Open) player.ReleaseInput();
+        if (folio.Screen != SpellScreen.Wheel && facts.GameplayRate != world.Play.Rate)
+            engine.GameplayTime.SetRate(world.Play.Rate);
+        saves.Look();
+        hudElapsed += facts.HostElapsedSeconds;
+        // A stationary cursor needn't rebuild the book. The wheel stays live
+        // for focus regeneration, and follows the pointer without a HUD delay.
+        if (opening || !folio.Open || folio.Highlight != previousSlot || hudDirty ||
+            (folio.Screen == SpellScreen.Book ? !events.IsEmpty : !controls.Happened.IsEmpty || hudElapsed >= HudIntervalSeconds))
+        {
+            hudElapsed = 0;
+            hudDirty = false;
+            using (TimedUi.Time()) PublishUi();
+        }
+        return true;
+    }
+
+    private void UpdateWorld(FpsInputFrame frame, PhysicalInputState keys, ProductUpdateFacts facts, bool wheel = false)
     {
         if (party is not null && (keys.Pressed(KeyboardControl.KeyH) || keys.Pressed(KeyboardControl.KeyX) || keys.Pressed(KeyboardControl.KeyZ)))
             hudDirty = true;
 
         bool held = world!.Play.HeldBy is not null;
         bool packOpen = party is null && world.IsPackOrHotbarOpen;
-        if (!held && !flying && !packOpen)
+        if (!wheel && !held && !flying && !packOpen)
         {
             if (frame.JumpPressed && !world.Casting.Busy)
             {
@@ -2868,6 +2910,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             return false;
         if (world.IsReliefMapOpen) return true;
 
+        world.Casting.Folio.Close();
         world.Casting.Cancel();
         world.ClosePackAndHotbar();
         packWasOpen = false;
@@ -3197,7 +3240,16 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             return;
         }
 
-        if (world!.IsReliefMapOpen && reliefMap is { IsOpen: true } openMap)
+        if (world!.Casting.Folio.Open)
+        {
+            lastHud = default;
+            page.Publish(values, values.Object(
+                ("worlds", SampleNotice.Write(values)), ("mode", values.String("spells")),
+                ("open", values.Boolean(true)), ("spells", world.Casting.Folio.Write(values, input.Controls))));
+            return;
+        }
+
+        if (world.IsReliefMapOpen && reliefMap is { IsOpen: true } openMap)
         {
             TimeSpan mapNow = TimeSpan.FromSeconds(world.Clock.Now);
             string clockText = FormattableString.Invariant($"Day {mapNow.Days}, {mapNow:hh\\:mm\\:ss} · Paused");
@@ -3317,13 +3369,16 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             ("notice", values.String(activeNotice)),
             ("prompt", values.String(prompt)),
             ("saving", values.String(saves.Sign)),
-            ("controls", values.String(magic ? PlayerCasting.Controls(input.Controls)
-                : $"1-0 hotbar · {PlayerCasting.ToggleKey(input.Controls)} magic · M relief map · I / Tab pack · LMB shoot/strike · RMB aim · MMB second blow · R reload · O bayonet · E use · WASD move · F5/F9 save/load · ~ menu")),
+            ("controls", values.String($"{input.Controls.Label(SpellFolio.BookKey)} spellbook · Hold {input.Controls.Label(SpellFolio.WheelKey)} wheel · " +
+                (magic ? PlayerCasting.Controls(input.Controls)
+                : $"1–0 hotbar · {PlayerCasting.ToggleKey(input.Controls)} magic · M map · I pack · LMB attack · RMB aim · MMB second blow · R reload · O bayonet · E use · ~ menu"))),
             ("open", values.Boolean(world.IsPackOrHotbarOpen)),
             ("pack", packPage!.Write(values, openSearch, packSaid, packKeys)),
             ("filling", hotbarPage!.Write(values, world.Arranging, openSearch is not null, (_, place) => ChaosInventory.KeyLabelOf(place), barSaid, barKeys)),
             ("reliefMap", values.Null()),
             ("travel", values.Null()),
+            ("spellShortcut", magic || world.Cannons.MannedCannon is not null || flying ? values.Null() :
+                values.Object(("id", values.String(world.Casting.Name)), ("key", values.String(PlayerCasting.ToggleKey(input.Controls))))),
             ("hotbar", values.Array(hotbarNodes))));
     }
 }

@@ -20,15 +20,15 @@ internal sealed class PlayerCasting
     private static readonly InputAction Toggle = Key("hands", "Draw or stow spell hands", KeyboardControl.KeyV, ControllerButton.Button3);
     private static readonly InputAction Cast = Key("cast", "Cast or channel", PointerButton.Primary, ControllerButton.Button7, KeyboardControl.KeyU);
     private static readonly InputAction Ready = Key("ready", "Ready or cancel spell", PointerButton.Secondary, ControllerButton.Button6, KeyboardControl.KeyQ);
-    private static readonly InputAction Previous = Key("previous", "Previous spell", KeyboardControl.KeyZ, ControllerButton.Button4);
-    private static readonly InputAction Next = Key("next", "Next spell", KeyboardControl.KeyX, ControllerButton.Button5);
-    private static readonly InputAction ChangeHand = Key("hand", "Change casting hand", KeyboardControl.KeyO, ControllerButton.Button11);
+    internal static readonly InputAction Previous = Key("previous", "Previous spell", KeyboardControl.KeyZ, ControllerButton.Button4);
+    internal static readonly InputAction Next = Key("next", "Next spell", KeyboardControl.KeyX, ControllerButton.Button5);
+    internal static readonly InputAction ChangeHand = Key("hand", "Change casting hand", KeyboardControl.KeyO, ControllerButton.Button11);
     private static readonly InputAction[] Slots =
     [
         Key(Bolt, "Select bolt", KeyboardControl.Digit1), Key(Fireball, "Select fireball", KeyboardControl.Digit2),
         Key(Beam, "Select beam", KeyboardControl.Digit3), Key(Shield, "Select shield", KeyboardControl.Digit4)
     ];
-    internal static readonly InputAction[] Actions = [Toggle, Cast, Ready, Previous, Next, ChangeHand, .. Slots];
+    internal static readonly InputAction[] Actions = [Toggle, Cast, Ready, Previous, Next, ChangeHand, SpellFolio.BookKey, SpellFolio.WheelKey, .. Slots];
 
     private readonly ChaosWorld world;
     private readonly Hotbar spells;
@@ -40,11 +40,29 @@ internal sealed class PlayerCasting
     internal bool Readying { get; private set; }
     internal bool Selected => world.Armory.SpellHands;
     internal string Name => spells[spells.Chosen!.Value]!.Value.To!;
-    internal CastHands Hands => hands[spells.Chosen!.Value - 1];
+    private CastHands? selectedHand;
+    internal CastHands Hands => selectedHand ?? hands[spells.Chosen!.Value - 1];
+    internal SpellFolio Folio { get; }
+    internal CastHands Preferred(string id) => hands[Array.IndexOf(Names, id)];
+
+    internal void Prefer(string id, CastHands hand)
+    {
+        hands[Array.IndexOf(Names, id)] = hand;
+        if (Name == id) selectedHand = null;
+    }
+
+    internal void Choose(string id, CastHands hand)
+    {
+        Cancel();
+        spells.Press(Array.IndexOf(Names, id) + 1);
+        selectedHand = hand == Preferred(id) ? null : hand;
+    }
+
+    internal SpellSelections Save() => new(Name, Names.ToDictionary(id => id, Preferred), Folio.Slots(), selectedHand);
     private Doing? Doing => world.TryDoingOf(world.Player);
     internal bool Busy => Doing is { Ready: not null } or { IsUnderWay: true, Attack.Cast: not null } or { Is: DoingIs.Keeping };
 
-    internal PlayerCasting(ChaosWorld world)
+    internal PlayerCasting(ChaosWorld world, SpellSelections? saved)
     {
         this.world = world;
         spells = new Hotbar(Names.Length, asked => Begin(asked.To!), static _ => null,
@@ -52,6 +70,14 @@ internal sealed class PlayerCasting
         {
             GoesInHand = static (_, _) => true
         };
+        if (saved is not null)
+        {
+            foreach (string id in Names)
+                if (saved.Hands.TryGetValue(id, out var hand) && Enum.IsDefined(hand)) Prefer(id, hand);
+            if (Names.Contains(saved.Selected))
+                Choose(saved.Selected, saved.SelectedHand ?? Preferred(saved.Selected));
+        }
+        Folio = new(world, this, saved);
     }
 
     // A switch or UI handoff never releases a readied projectile.
@@ -82,18 +108,19 @@ internal sealed class PlayerCasting
         if (world.Ledger.FateOf(world.Player) != Fate.Alive) { Cancel(); return true; }
 
         int move = controls.Pressed(Previous) ? -1 : controls.Pressed(Next) ? 1 : 0;
-        if (move != 0) { Cancel(); spells.Go(move); }
+        if (move != 0) { Cancel(); selectedHand = null; spells.Go(move); }
         for (int i = 0; i < Slots.Length; i++)
             if (controls.Pressed(Slots[i]) && i + 1 != spells.Chosen)
             {
                 Cancel();
+                selectedHand = null;
                 spells.Press(i + 1);
             }
         if (controls.Pressed(ChangeHand) && !Busy && Doing?.Is == DoingIs.Free)
-            hands[spells.Chosen!.Value - 1] = Hands switch
+            Prefer(Name, Hands switch
             {
                 CastHands.Both => CastHands.Left, CastHands.Left => CastHands.Right, _ => CastHands.Both
-            };
+            });
 
         if (controls.Pressed(Ready))
         {

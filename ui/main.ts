@@ -13,6 +13,8 @@ import { mountPack, PACK_CONTRACT, PACK_INTENT, type PackFacts } from './worlds/
 import { makePicture, type ShownPicture } from './worlds/worlds-pictures.js';
 import { mountReliefMap, RELIEF_MAP_CONTRACT, RELIEF_MAP_INTENT, type ReliefMapFacts } from './relief-map.js';
 import { mountTravel, TRAVEL_CONTRACT, TRAVEL_INTENT, type TravelFacts } from './travel.js';
+import { engravings, glyph } from './spell-art.js';
+import { mountFolio, SPELL_INTENT, SPELL_CONTRACT, type SpellFacts } from './spell-folio.js';
 
 const DEVELOPER_KEY = 'Backquote';
 
@@ -41,6 +43,8 @@ interface Facts {
   readonly pack?: PackFacts | null;
   readonly filling?: HotbarFacts | null;
   readonly reliefMap?: ReliefMapFacts | null;
+  readonly spells?: SpellFacts | null;
+  readonly spellShortcut?: { id: string; key: string } | null;
   readonly travel?: TravelFacts | null;
   readonly hotbar?: readonly HotbarHudSlot[];
 }
@@ -66,6 +70,25 @@ const STYLE = `
   }
   .chaos-hotbar[hidden], .chaos-hotbar .slot[hidden] { display: none; }
   .chaos-hotbar.spells { grid-template-columns: repeat(4, minmax(70px, 100px)); }
+  .chaos-hotbar .spell-shortcut {
+    position: absolute; right: calc(100% + 16px); top: 50%; transform: translateY(-50%);
+    display: grid; justify-items: center; gap: 2px; color: #ffedc7;
+    font: 600 13px/1.25 Georgia, serif; text-shadow: 0 1px 3px black, 0 0 5px black;
+  }
+  .chaos-hotbar .spell-shortcut[hidden] { display: none; }
+  .spell-shortcut svg { width: 54px; height: 54px; filter: drop-shadow(0 3px 4px #000a); }
+  .spell-shortcut kbd {
+    position: absolute; top: 34px; right: -5px; padding: 1px 5px; border-radius: 3px;
+    color: #ffe1a1; background: #172c2e; font: bold 12px system-ui; border: 1px solid #c39e61;
+  }
+  @media (max-width: 1120px) {
+    .chaos-hotbar .spell-shortcut {
+      right: auto; left: 7px; top: auto; bottom: calc(100% + 4px);
+      transform: none; display: flex; gap: 5px; font-size: 14px;
+    }
+    .spell-shortcut svg { width: 36px; height: 36px; }
+    .spell-shortcut kbd { position: static; }
+  }
   .chaos-hotbar .slot {
     display: flex;
     flex-direction: column;
@@ -399,6 +422,13 @@ export const mountProductUi: RustyApplicationUiMount = (root, context) => {
   const hudHotbar = document.createElement('div');
   hudHotbar.className = 'chaos-hotbar';
   hudHotbar.hidden = true;
+  const plates = document.createElement('div');
+  plates.innerHTML = engravings();
+  root.append(plates);
+  const shortcut = document.createElement('div');
+  shortcut.className = 'spell-shortcut';
+  shortcut.hidden = true;
+  hudHotbar.append(shortcut);
   interface HudSlotCell {
     readonly cell: HTMLElement;
     readonly key: HTMLElement;
@@ -469,6 +499,11 @@ export const mountProductUi: RustyApplicationUiMount = (root, context) => {
     opened: opened('travel'),
   });
 
+  const folio = mountFolio(root, {
+    ask: data => context.intents?.claim(SPELL_INTENT, { kind: 'product-payload', contract: SPELL_CONTRACT, data: { ...data } }),
+    opened: opened('spells'),
+  });
+
   const menu = addOptionsMenu(root, { context });
 
   const devMenu: DeveloperMenu = mountDeveloperMenu(root, {
@@ -507,6 +542,7 @@ export const mountProductUi: RustyApplicationUiMount = (root, context) => {
       filling.show(null);
       reliefMap.show(null);
       travel.show(null);
+      folio.show(null);
       hudHotbar.hidden = true;
       follow();
       return;
@@ -516,6 +552,7 @@ export const mountProductUi: RustyApplicationUiMount = (root, context) => {
     notice.show(facts.worlds);
     const isParty = facts.mode === 'party';
     const isMap = facts.mode === 'map' || facts.reliefMap != null;
+    const isSpells = facts.mode === 'spells';
     const isTravel = facts.mode === 'travel' || facts.travel != null;
     const isOpen = facts.open === true;
 
@@ -523,12 +560,13 @@ export const mountProductUi: RustyApplicationUiMount = (root, context) => {
     filling.show(facts.filling ?? null);
     reliefMap.show(facts.reliefMap ?? null);
     travel.show(facts.travel ?? null);
+    folio.show(facts.spells ?? null);
     follow();
 
-    panel.hidden = isParty || isMap || isTravel;
-    reticle.hidden = isParty || isMap || isTravel || free || isOpen;
-    prompt.hidden = isOpen || isMap || isTravel;
-    controls.hidden = isOpen || isMap || isTravel;
+    panel.hidden = isParty || isMap || isTravel || isSpells;
+    reticle.hidden = isParty || isMap || isTravel || isSpells || free || isOpen;
+    prompt.hidden = isOpen || isMap || isTravel || isSpells;
+    controls.hidden = isOpen || isMap || isTravel || isSpells;
     time.textContent = facts.time;
     place.textContent = facts.place;
     convoy.textContent = facts.convoy;
@@ -540,8 +578,18 @@ export const mountProductUi: RustyApplicationUiMount = (root, context) => {
     controls.textContent = facts.controls ?? '';
 
     const slots = facts.hotbar ?? [];
-    hudHotbar.hidden = isParty || isMap || isTravel || isOpen || facts.filling != null || slots.length === 0;
+    hudHotbar.hidden = isParty || isMap || isTravel || isSpells || isOpen || facts.filling != null || slots.length === 0;
     if (!hudHotbar.hidden) {
+      const spell = facts.spellShortcut;
+      shortcut.hidden = !spell;
+      if (spell && (shortcut.dataset.id !== spell.id || shortcut.dataset.key !== spell.key)) {
+        shortcut.dataset.id = spell.id;
+        shortcut.dataset.key = spell.key;
+        shortcut.innerHTML = glyph(spell.id);
+        const key = document.createElement('kbd');
+        key.textContent = spell.key;
+        shortcut.append(key, spell.id.charAt(0).toUpperCase() + spell.id.slice(1));
+      }
       const json = JSON.stringify(slots);
       if (json !== lastHotbarJson) {
         lastHotbarJson = json;
@@ -573,6 +621,7 @@ export const mountProductUi: RustyApplicationUiMount = (root, context) => {
       filling.dispose();
       reliefMap.dispose();
       travel.dispose();
+      folio.dispose();
       devMenu.dispose();
       menu.dispose();
       style.remove();
@@ -582,6 +631,7 @@ export const mountProductUi: RustyApplicationUiMount = (root, context) => {
       prompt.remove();
       saveSign.remove();
       hudHotbar.remove();
+      plates.remove();
     },
   };
 };

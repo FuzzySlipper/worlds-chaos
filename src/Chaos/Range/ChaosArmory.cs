@@ -393,7 +393,7 @@ internal sealed class ChaosArmory
         }
     }
 
-    private static string DisplayItemName(string item) => item switch
+    internal static string DisplayItemName(string item) => item switch
     {
         "carbine" or WeaponIds.Carbine => "Redgate Carbine",
         "pistol" or WeaponIds.Revolver => "Dispatch Revolver",

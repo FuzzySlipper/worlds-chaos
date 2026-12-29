@@ -128,18 +128,15 @@ internal sealed class PlayerBody : IDisposable
     internal Func<Vector2, float, bool, Vector2>? Helped { get; set; }
 
     /// <summary>
-    /// Takes in what the player did and turns the view. Call it at every update, whether or not the world steps. An update can come in
-    /// several pieces, and then its time, for which a stick turns the view, belongs to the last.
+    /// Turns the view on host time after the active screen has had a chance to take the pointer and stick.
     /// </summary>
-    internal FpsInputFrame ReadInput(ReadOnlySpan<ProductInputEvent> events, float hostSeconds)
+    internal void ApplyLook(FpsInputFrame frame, float hostSeconds)
     {
-        FpsInputFrame frame = input.Consume(events, hostSeconds);
         // Turning by nothing would round the view, so that it isn't quite where it was.
         LookState turned = frame.ControllerLookRadians == Vector2.Zero && frame.PointerDelta == Vector2.Zero ? look : input.IntegrateLook(look, frame).After;
         Vector2 by = new(MathF.IEEERemainder(turned.YawRadians - look.YawRadians, MathF.Tau), turned.PitchRadians - look.PitchRadians);
         if (Helped?.Invoke(by, hostSeconds, frame.Movement != Vector2.Zero) is Vector2 helped && helped != by) TurnBy(helped);
         else look = turned;
-        return frame;
     }
 
     /// <summary>One admitted step of the body, in the water that it swims in, if any.</summary>
