@@ -81,7 +81,7 @@ fn window_light(p: vec3<f32>, sun: vec3<f32>) -> f32 {
     // The writing table interrupts the beam before it reaches the rug.
     let top = p.xz + (14. - p.y) * sun.xz / max(sun.y,.01);
     let edge = abs(top - material.parameters[1].yz * .5 - vec2<f32>(7.,14.)) - vec2<f32>(15.,9.);
-    let open = select(smoothstep(-.5,.5,max(edge.x,edge.y)),1.,p.y >= 14.);
+    let open = select(smoothstep(-.5,.5,max(edge.x,edge.y)),1.,p.y >= 14. || material.parameters[3].w > .5);
     return smoothstep(-.5,.71,min(outer,cross)) * open * smoothstep(1.5,4.2,frame.sun_color.w);
 }
 
@@ -118,9 +118,9 @@ fn shade(surface: Surface) -> vec4<f32> {
     var colour = dye * light + vec3<f32>(.038,.027,.052);
     let key = window_light(p, sun) * max(0.,dot(n, sun));
     colour += key * (dye + vec3<f32>(.19,.16,.08)) * vec3<f32>(.93,.79,.45);
-    let candle = bounce(p, n, vec3<f32>(-2.5 + added.x * .5,21.,20. + added.y * .5), 10.);
+    let candle = bounce(p, n, material.parameters[3].xyz + vec3<f32>(0.,7.,0.), 10.);
     colour += (dye + .06) * candle * flicker * vec3<f32>(.87,.42,.10);
-    if p.y < 2.2 { colour *= shade_under_table(p.xz - .5 * added); }
+    if p.y < 2.2 && material.parameters[3].w < .5 { colour *= shade_under_table(p.xz - .5 * added); }
     colour *= edges * mix(.37,1.,s.occlusion);
     let lum = dot(colour,vec3<f32>(.28,.55,.17));
     colour += (floor(lum*28.+.5)/28.-lum)*.57;

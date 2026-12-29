@@ -39,7 +39,7 @@ internal sealed partial class ChaosValleyTown
         var layout = ChaosCottage.LayOutRoom(house.Plan);
         // The brass foot, wax and two painted faces of the flame all
         // belong to one candlestick. They fall with the same patch of desk.
-        var stick = house.Plan.Desk + new Vector3(-2.5f, 14, 20);
+        var stick = house.Plan.Candlestick;
         var stickMin = house.RoomZero + stick - new Vector3(2, 3, 2);
         var stickMax = house.RoomZero + stick + new Vector3(2, 9, 2);
         foreach (var piece in layout.Pieces)
@@ -100,7 +100,7 @@ internal sealed partial class ChaosValleyTown
                 new[] { white, white, white, white }, new uint[] { 0, 1, 2, 0, 2, 3 },
                 new MeshGroup[] { new(0, 0, 6) }, new MeshMaterialBinding[] { new(0, glow ? fire : paper) })));
             var margin = new Vector3(2, glow ? 9 : 3, 2);
-            bool wick = glow && !house.Plan.Caravan && low.Y > 18 * cell;
+            bool wick = glow && !house.Plan.Caravan && layout.Uv[i].Y < .8f;
             drawn.Add(new(Keep(engine.Graphics.CreateMeshAppearance(mesh)), Vector3.Zero,
                 wick ? stickMin : house.RoomZero + low / cell - margin,
                 wick ? stickMax : house.RoomZero + high / cell + margin));

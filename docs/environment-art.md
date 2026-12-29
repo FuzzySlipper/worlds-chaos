@@ -570,12 +570,14 @@ in place of the twelve scenic wings behind the harbour.
 
 ### A room with two ways out
 
-[![Window seat, seal and tiled stove](art/ferry-steps/customs-room.webp)](town-blocks.md#through-the-customs-house)
+[![Customs grille, inspection counter and seal](art/porte-rooms/customs.jpg)](winter-porte-rooms.md)
 
-The four valley waterfront halls open straight onto the quay. Keep the
-window seat low enough to see the street above it. Stand at the door
-and check for a clear aisle past the desk. The wax seal tells you whose
-room this is. The stove should hold the warmest light.
+The four valley waterfront halls open straight onto the quay. Give each
+trade a different route from the threshold. At customs, the counter turns
+to stop you at the seal. In the packet station a passage between waiting
+passengers leads towards the clock. In the baths, keep the changing
+corner out of sight. Compare [all seven rooms](winter-porte-rooms.md) with the
+[first customs study](art/ferry-steps/customs-room.webp).
 
 Look back from [the lane after a blast](art/ferry-steps/customs-alley.webp).
 Keep the construction legible in section. Let boards split along longer

@@ -30,6 +30,22 @@ internal sealed record CottagePlan(string Id, CottageForm Form, CottageHousehold
     public int DeskX => East / 2;
     public int DeskZ => Rear / 2;
     public Vector3 Desk => new(DeskX, 0, DeskZ);
+    internal int WicketPitch => (66 + East) / 3;
+    internal int Wicket(int bay) => -21 + WicketPitch / 2 + bay * WicketPitch;
+
+    // Anchor the candlestick, both flame cards and their pool of light
+    // to the same work surface, even when it is below desk height.
+    internal Vector3 Candlestick => Form.Urban switch
+    {
+        "customs" => new(9, 17, -4),
+        "packet" => new(4, 17, 15 + Rear),
+        "baths" => new(-33, 9, 26 + Rear),
+        "yali" => new(21, 11, -12),
+        "coffee" => new(-35, 10, -12),
+        "mercer" => new(15, 15, -21),
+        "chandler" => new(10, 12, 30),
+        _ => Desk + new Vector3(-2.5f, 14, 20)
+    };
     public Vector3 Seat => new(0, 0, Rear);
     public Vector3 Dresser => new(East, 0, DeskZ);
     public Vector3 Tower => new(East, 0, 0);

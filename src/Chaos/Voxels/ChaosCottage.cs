@@ -429,6 +429,7 @@ internal sealed partial class ChaosCottage : IDisposable
     private void BuildCottageAndYard(CubeCanvas c)
     {
         uint[] cells = BuildHouse(c, Harbour?.Frozen == true);
+        SiteBounds.AddRange(c.RoomBounds);
         HingeWorld = WorldFromLocalCube(-11, 3, -37);
         MeshResource doorMesh = Keep(engine.Graphics.CreateCubeMesh(new CubeMeshRequest(
             new(DoorWidth, DoorHeight, DoorDepth), VoxelSize, default, cells, palette.Bindings)
@@ -1629,6 +1630,7 @@ internal sealed partial class ChaosCottage : IDisposable
         Func<int, int, int> ground)
     {
         internal CottagePlan Plan => plan;
+        internal List<(Vector3 Min, Vector3 Max)> RoomBounds { get; } = [];
         internal int Ground(int x, int z) => ground(x, z);
         internal Dictionary<(int X, int Y, int Z), uint[]> Chunks { get; init; } = [];
         internal CubeCanvas Shift(int dx, int dz, int dy = 0) =>

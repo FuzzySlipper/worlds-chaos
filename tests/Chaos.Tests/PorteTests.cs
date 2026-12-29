@@ -40,6 +40,41 @@ public sealed class PorteTests
         Assert.All(all, h => Assert.Empty(ChaosCottage.Prove(h).Problems));
     }
 
+    [Fact]
+    public void Seven_trades_have_distinct_floor_plans_with_supported_tableware_and_a_clear_entrance()
+    {
+        var layouts = new HashSet<string>();
+        foreach (string id in (string[])["customs", "packet", "baths", "yali", "mercer", "chandler", "coffee"])
+        {
+            var plan = Rules.Plan(id);
+            var proof = ChaosCottage.Prove(plan);
+            var model = proof.Model;
+            bool Solid(int x, int y, int z) => model.At(x + proof.ZeroX, y, z + proof.ZeroZ) != 0;
+
+            // Compare the footprint of the furniture only. Different trim,
+            // wall paint and added window bays cannot distinguish the plans.
+            var footprint = new List<char>();
+            for (int z = -30; z <= 30; z += 2)
+            for (int x = -38; x <= 38; x += 2)
+                footprint.Add(Solid(x, 7, z) ? '#' : '.');
+            Assert.True(layouts.Add(new string([.. footprint])), id);
+            for (int x = -11; x <= 7; x++)
+            for (int z = -36; z <= -18; z++)
+            for (int y = 3; y < 32; y++)
+                Assert.False(Solid(x, y, z), $"{id} blocks the door swing at {x},{y},{z}");
+
+            var room = ChaosCottage.LayOutRoom(plan);
+            foreach (var piece in room.Pieces)
+            {
+                if (piece.Cells.Contains(ChaosRoomSlot.Wax)) continue; // In the turned brass holder.
+                var foot = piece.Corner;
+                int x = (int)MathF.Floor(foot.X + piece.Side / 8f);
+                int z = (int)MathF.Floor(foot.Z + piece.Side / 8f);
+                Assert.True(Solid(x, (int)foot.Y - 1, z), $"{id} has a floating fitting at {foot}");
+            }
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

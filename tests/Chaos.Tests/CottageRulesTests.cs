@@ -58,8 +58,11 @@ public sealed class CottageRulesTests
             Assert.Equal(.0625f, model.CubeSize);
             Assert.Equal(4, model.Meta.Spots.Count);
             Assert.All(model.Meta.Spots, s => Assert.Equal(plan.Household.Trade, s.ForWhom));
-            Assert.Equal(2 + plan.DeskX, model.Meta.Spots.Single(s => s.Id == "desk").X - proof.ZeroX);
-            Assert.Equal(20 + plan.Rear, model.Meta.Spots.Single(s => s.Id == "settle").Z - proof.ZeroZ);
+            if (!plan.Porte)
+            {
+                Assert.Equal(2 + plan.DeskX, model.Meta.Spots.Single(s => s.Id == "desk").X - proof.ZeroX);
+                Assert.Equal(20 + plan.Rear, model.Meta.Spots.Single(s => s.Id == "settle").Z - proof.ZeroZ);
+            }
             if (plan.Form.Turret)
             {
                 Assert.Equal(158, model.SizeY);
@@ -73,7 +76,10 @@ public sealed class CottageRulesTests
                     && p.Corner.X + p.Side / 8f == plan.DeskX - 4
                     && p.Corner.Z + p.Side / 8f == plan.DeskZ + 17);
             else
-                Assert.Contains(room.Pieces, p => p.Corner.Y == 17.5f && p.Corner.X == plan.DeskX - 3f);
+                Assert.Contains(room.Pieces, p => p.Cells.Contains(ChaosRoomSlot.Wax)
+                    && p.Corner.Y == plan.Candlestick.Y + 3.5f
+                    && p.Corner.X + p.Side / 8f == plan.Candlestick.X
+                    && p.Corner.Z + p.Side / 8f == plan.Candlestick.Z);
             Assert.Equal(room.Positions.Length, room.Uv.Length);
         }
         Assert.True(footprints.Count >= 5);

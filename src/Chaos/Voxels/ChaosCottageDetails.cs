@@ -115,22 +115,105 @@ internal sealed partial class ChaosCottage
         // quarter-size cubes, including the lip and hollow of the ink bottle.
         var home = plan.Household;
         var desk = plan.Desk;
-        if (home.PorteTrade)
-        {
-            if (home.Trade is "importer" or "coffee seller")
-            {
-                Turn(desk + new Vector3(11, 16, 14), Brass, [9, 10, 11, 12, 12, 11, 10, 7, 5, 4, 7, 8, 9, 8, 7, 5, 4, 3, 3, 3, 4], Walnut);
-                foreach (int x in (int[])[4, 16])
-                    Turn(desk + new Vector3(x, 16, 11), Linen, [3, 4, 5, 6, 6, 7, 7], Glaze);
-            }
-            else if (home.Trade == "bath keeper")
-                Turn(desk + new Vector3(17, 14, 8), Brass, [6, 8, 10, 11, 12, 12, 13], Glaze);
-            else
-                Turn(desk + new Vector3(1, 14, 7), Bottle, [3, 5, 5, 5, 5, 4, 3, 4], Brass);
-        }
         List<Vector3> positions = [], normals = [];
         List<Vector2> uv = [];
         List<uint> indices = [];
+        if (plan.Porte)
+        {
+            int rear = plan.Rear;
+            int east = plan.East;
+            // Preserve the direction of the weave as rugs move to the
+            // waiting aisle, bed or low tables. A strip can run either way.
+            void Rug(int x, int z, int width, int depth)
+            {
+                if (!home.Rug) return;
+                if (depth > width)
+                    Print((0, 0, 256, 144), new(x, 2.045f, z + depth), new(0, 0, -depth), new(width, 0, 0));
+                else Print((0, 0, 256, 144), new(x + width, 2.045f, z + depth), new(-width, 0, 0), new(0, 0, -depth));
+            }
+
+            void Pot(Vector3 at)
+            {
+                Turn(at, Brass, [9, 10, 11, 12, 12, 11, 10, 7, 5, 4, 7, 8, 9, 8, 7, 5, 4, 3, 3, 3, 4], Walnut);
+                foreach (int side in (int[])[-1, 1])
+                    Turn(at + new Vector3(side * 4, 0, -3), Linen, [3, 4, 5, 6, 6, 7, 7], Glaze);
+            }
+
+            if (home.Curtains)
+                foreach (int x in (int[])[-24, plan.EastWindow])
+                    foreach (int side in (int[])[-1, 1])
+                        Print((0, 248, 48, 144), new(x + 5 * side, 34, 33.8f + rear),
+                            new(side * 8f, 0, -.55f), new(0, -22, -1.2f), -Vector3.UnitZ);
+            switch (plan.Form.Urban)
+            {
+                case "customs":
+                    Rug(-19, -34, 46, 22);
+                    Print((264, 0, 240, 133), new(22, 17.05f, 1), new(-15, 0, -1), new(1, 0, -9));
+                    Turn(new(20, 17, -6), Bottle, [3, 5, 5, 5, 5, 4, 3, 4], Brass);
+                    Print((408, 160, 48, 80), new(20, 25, -6), new(4, 0, -.3f), new(0, -6.4f, .2f));
+                    Print((56, 248, 64, 80), new(40, 17.05f, -3), new(-6, 0, 0), new(0, 0, -6));
+                    Print((466, 244, 46, 96), new(8, 31, 34.65f + rear), new(-9, 0, 0), new(0, -15, -.2f));
+                    break;
+                case "packet":
+                    Rug(-11, -30, 25, 48);
+                    for (int i = 0; i < 3; i++)
+                        Print((162, 394, 68, 34), new(plan.Wicket(i) + 4, 17.05f, 18 + rear), new(-9, 0, 0), new(0, 0, -5));
+                    Print((128, 248, 64, 48), new(25, 12.05f, -24), new(-7, 0, 0), new(0, 0, -5));
+                    break;
+                case "baths":
+                    Turn(new(-17, 9, 27 + rear), Brass, [6, 8, 10, 11, 12, 12, 13], Glaze);
+                    Turn(new(-25, 9, 25 + rear), Glaze, [5, 6, 7, 8, 8, 8, 7, 6, 5, 4, 4, 5], Indigo);
+                    Print((236, 394, 68, 34), new(-26, 17.04f, -17), new(-10, 0, 0), new(0, 0, -8));
+                    for (int j = 0; j < 3; j++)
+                        Print((466, 244, 46, 96), new(17 + 13 * j, 28, 24.92f + j % 2 * 2), new(-9, 0, 0), new(0, -15, 0));
+                    break;
+                case "yali":
+                    Rug(-25, -19, 60, 35);
+                    Pot(new(30, 11, -10));
+                    Print((0, 248, 48, 144), new(-42, 36, 17.8f + rear), new(10, 0, 0), new(0, -27, -1), -Vector3.UnitZ);
+                    Print((0, 248, 48, 144), new(-5, 36, 17.8f + rear), new(-10, 0, 0), new(0, -27, -1));
+                    Print((200, 248, 112, 64), new(-15, 13.05f, 34 + rear), new(-13, 0, 0), new(0, 0, -10));
+                    Print((0, 160, 144, 80), new(12, 31, 34.7f + rear), new(-15, 0, 0), new(0, -9, 0));
+                    Turn(new(41 + east, 12, 11), Bottle, [5, 7, 8, 9, 10, 9, 7, 6, 5, 5, 6], Ochre);
+                    Print((56, 336, 96, 88), new(46 + east, 23, 11), new(-10, 0, 0), new(0, -9, 0));
+                    break;
+                case "coffee":
+                    Rug(-28, -8, 52, 31);
+                    Pot(new(1, 12, 19));
+                    for (int z = -29; z <= 8; z += 5)
+                    {
+                        Turn(new(44, 24, z), Glaze, [4, 5, 6, 7, 7, 8], Linen);
+                        Turn(new(44, 30, z), z < -10 ? Ochre : Indigo, [5, 6, 7, 7, 7, 6, 5, 4, 4, 5], Brass);
+                    }
+                    Turn(new(-26, 10, -10), Glaze, [5, 6, 7, 8, 8, 9], Linen);
+                    Turn(new(36, 17, -17), Brass, [9, 11, 13, 14, 14, 14, 14, 14, 14, 13, 11, 10, 9, 6, 6, 6, 5, 4], Walnut);
+                    for (int z = -10; z <= 10; z += 5)
+                        Turn(new(33, 17, z), Linen, [4, 4, 5, 6, 7, 7], Glaze);
+                    Print((466, 244, 46, 96), new(4, 31, 34.65f), new(-9, 0, 0), new(0, -15, -.2f));
+                    break;
+                case "mercer":
+                    Rug(-17, -24, 25, 45);
+                    Print((236, 394, 68, 34), new(26, 21.05f, -12), new(-7, 0, 0), new(0, 0, -8));
+                    Print((0, 0, 256, 144), new(21, 35, 27.92f), new(-15, 0, 0), new(0, -26, 0));
+                    Print((200, 248, 112, 64), new(27, 15.05f, 3), new(-12, 0, 0), new(0, 0, -10));
+                    break;
+                case "chandler":
+                    Turn(new(22, 12, 30), Brass, [6, 8, 9, 11, 12, 13], Walnut);
+                    Turn(new(36, 15, -22), Bottle, [4, 6, 6, 6, 5, 4, 3, 3], Brass);
+                    Print((56, 248, 64, 80), new(3, 31, 34.65f), new(-10, 0, 0), new(0, -14, 0));
+                    break;
+            }
+
+            var stick = plan.Candlestick;
+            Turn(stick, Brass, [6, 5, 3, 2, 2, 2, 3, 2, 2, 2, 2, 2, 4, 4], Brass);
+            Turn(stick + new Vector3(0, 3.5f, 0), Wax, [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2], Wax);
+            uint painted = (uint)indices.Count;
+            Print((0, 432, 64, 80), new(-44.5f, 17, 15.5f), new(0, 0, -15), new(0, -11, 0));
+            Print((0, 432, 64, 80), new(-43.4f, 12, 1.7f), new(0, 0, 10), new(.35f, -5.6f, 0));
+            Print((464, 160, 40, 80), stick + new Vector3(.54f, 8.1f, 0), new(-1.08f, 0, 0), new(0, -1.8f, 0));
+            Print((464, 160, 40, 80), stick + new Vector3(0, 8.1f, .48f), new(0, 0, -.96f), new(0, -1.8f, 0));
+            return new(pieces, [.. positions], [.. normals], [.. uv], [.. indices], painted);
+        }
         if (plan.Caravan)
         {
             // The tent has a portable stove, no window drapes or chimney.
@@ -228,18 +311,7 @@ internal sealed partial class ChaosCottage
         }
 
         // The court hangs a celestial chart and a painted folio in the same frames.
-        if (home.PorteTrade)
-        {
-            Print((198, 312, 116, 30), new(-38.92f, 35, 18), new(0, 0, -20), new(0, -5, 0));
-            Print((466, 244, 46, 96), new(3 + plan.DeskX, 31, 34.65f + plan.Rear), new(-9, 0, 0), new(0, -15, -.2f));
-            if (home.Trade is "purser" or "customs inspector")
-                Print((408, 160, 48, 80), desk + new Vector3(1, 22, 7), new(4, 0, -.3f), new(0, -6.4f, .2f));
-            if (home.Trade == "purser")
-                Print((162, 394, 68, 34), desk + new Vector3(13, 14.05f, 15), new(-10, 0, 0), new(0, 0, -5));
-            if (home.Trade == "bath keeper")
-                Print((236, 394, 68, 34), desk + new Vector3(16, 20.05f, 19), new(-11, 0, 0), new(0, 0, -9));
-        }
-        else if (home.HeightsTrade)
+        if (home.HeightsTrade)
         {
             if (home.Trade == "signaller")
             {

@@ -18,7 +18,7 @@ along its routed approach road.
 
 | Destination and playable buildings | Street | Room |
 | --- | --- | --- |
-| **Winter Porte** · `chaos.goto porte` · 20 buildings. Coffee house, mercer, chandler and the four [waterfront halls](town-blocks.md#through-the-customs-house). | [![Lantern Row](art/districts/market.webp)](art/districts/market.webp) | [![Coffee house](art/districts/fresh.webp)](art/districts/fresh.webp) |
+| **Winter Porte** · `chaos.goto porte` · 20 buildings. Coffee house, mercer, chandler and the four [waterfront halls](winter-porte-rooms.md). | [![Lantern Row](art/districts/market.webp)](art/districts/market.webp) | [![Coffee house](art/porte-rooms/coffee.jpg)](art/porte-rooms/coffee.jpg) |
 | **Painted Heights** · `chaos.goto heights` · 17 buildings. Cacao market, dye house, rain court and signal hall. Four gun positions overlook the slope. | [![Maize square](art/districts/court.webp)](art/districts/court.webp) | [![The dyer’s samples](art/districts/dyer.webp)](art/districts/dyer.webp) |
 | **Court of Hours** · `chaos.goto celestial` · 9 buildings. Lodge, observatory and lampmakers’ hall. | [![The domes on the upper court](art/districts/towers.webp)](art/districts/towers.webp) | [![Astronomer’s desk](art/districts/sky.webp)](art/districts/sky.webp) |
 | **Reedbank** · `chaos.goto still_current` · 17 buildings. Silk shop, post office and teahouse. | [![Reedbank](art/districts/still_current.webp)](art/districts/still_current.webp) | [![The postmaster’s desk](art/districts/post.webp)](art/districts/post.webp) |
@@ -78,7 +78,8 @@ For a short test on seed 7 use `chaos.goto porte` and then
 look toward the middle of the divan. In a test save try
 `chaos.blast 1.68`, then `chaos.reload`.
 
-[![The coffee house after reloading](art/districts/reload.webp)](art/districts/reload.webp)
+The original damage study shows the [earlier coffee house](art/districts/fresh.webp)
+and [the same room after reloading](art/districts/reload.webp).
 
 The wall, furniture and door use 6.25 cm cells. Textile prints, pottery and
 flame sprites are small scenic fittings. Cuts in their support area remove

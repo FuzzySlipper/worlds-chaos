@@ -61,13 +61,20 @@ internal sealed partial class ChaosCottage
         Window(-34, 10, 31, rear: false);
         if (!plan.Form.Turret) Window(32 + east, 8, 29, rear: false);
         BuildChimneyBreast(c);
+        if (plan.Household.Curtains) CurtainRods();
+        if (plan.Porte)
+        {
+            new PorteRoom(c).Furnish();
+            return;
+        }
         BuildDesk(desk);
         BuildSettle(seat);
         BuildDresser(c.Shift(east, plan.DeskZ));
         BuildCupboard(c);
         // A framed oil, cup hooks and curtain rods give the painted surfaces real edges.
         if (plan.Household.Means != "modest") c.Box(-43, 29, -1, -42, 40, 17, Frame);
-        if (plan.Household.Curtains)
+
+        void CurtainRods()
         {
             foreach (int x in (int[])[-24, plan.EastWindow])
             {
@@ -96,7 +103,6 @@ internal sealed partial class ChaosCottage
         if (plan.Household.Mosaic) TileStudy(c);
         if (plan.Household.CanalTrade) FitCanalRoom(c);
         if (plan.Household.HeightsTrade) FitHeightsRoom(c);
-        if (plan.Household.PorteTrade) PorteRoom(c);
         if (plan.Household.CaravanTrade)
         {
             HangingRug(seat,plan.DeskX,29,33,12,15,Indigo);

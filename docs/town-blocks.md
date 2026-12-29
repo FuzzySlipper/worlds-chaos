@@ -49,6 +49,9 @@ office and baths. The front doors face the water. Aim at the door
 within 2.5 m and press **E**. Step clear of its inward swing to close
 it from the room side. The upper floors are scenery.
 
+See [the seven working layouts](winter-porte-rooms.md) for the current
+interiors. The door and breach sequence below shows the earlier furniture.
+
 | At the customs door | After pressing E |
 | --- | --- |
 | [![Door shut](art/ferry-steps/customs-closed.webp)](art/ferry-steps/customs-closed.webp) | [![Entrance from the portico](art/ferry-steps/customs-open.webp)](art/ferry-steps/customs-open.webp) |
