@@ -12,7 +12,8 @@ internal sealed class MapmakerStudy : IDisposable
     private readonly IEngineContext engine;
     private readonly Stack<IDisposable> owned = new();
     private readonly Appearance look;
-    private readonly RenderResource atlas, whiskers, partyShader, roomShader;
+    private readonly RenderResource atlas, dry, partyShader, roomShader;
+    private enum Surface { Skin, Cloth, Locks, Scalp }
     private readonly Dictionary<string, MeshMaterialBinding[]> treatments = [];
     private string place = "";
     private Vector3 hearth, window;
@@ -36,10 +37,8 @@ internal sealed class MapmakerStudy : IDisposable
             blinkLeft = Array.FindIndex(shapes, s => s.Name == "blink_L");
             blinkRight = Array.FindIndex(shapes, s => s.Name == "blink_R");
             weights = new float[shapes.Length];
-            atlas = Keep(engine.Graphics.OpenResource(new RenderResourceRequest("atelier/ivar.png",
-                TextureFilter.NearestMipmapped, TextureWrap.Clamp)).Handle);
-            whiskers = Keep(engine.Graphics.OpenResource(new RenderResourceRequest("atelier/ivar-dry.png",
-                TextureFilter.NearestMipmapped, TextureWrap.Repeat)).Handle);
+            atlas = Texture("ivar", TextureWrap.Clamp);
+            dry = Texture("ivar-dry", TextureWrap.Repeat);
             partyShader = Keep(engine.Graphics.OpenResource(new RenderResourceRequest("shaders/painted.wgsl")).Handle);
             roomShader = Keep(engine.Graphics.OpenResource(new RenderResourceRequest("shaders/mapmaker.wgsl")).Handle);
         }
@@ -52,18 +51,26 @@ internal sealed class MapmakerStudy : IDisposable
 
     internal string FinishName { get; private set; } = "room";
 
-    private Material Paint(string finish, int kind)
+    // A brush cell keeps its edge at conversation distance and across the room.
+    private RenderResource Texture(string name, TextureWrap wrap) =>
+        Keep(engine.Graphics.OpenResource(new RenderResourceRequest($"atelier/{name}.png",
+            TextureFilter.Nearest, wrap)).Handle);
+
+    private Material Paint(string finish, Surface surface)
     {
         Color white = new(1, 1, 1, 1);
-        bool beard = kind == 2;
-        var tint = beard ? new Color(.19f, .142f, .104f, 1) : white;
-        var spec = new MaterialRequest(white, new RenderResourceReference(beard ? whiskers : atlas),
-            kind == 0 ? .87f : .94f, tint, Vector3.Zero, 0, true);
-        if (finish == "crunch" && !beard)
-            spec = spec with { Shader = new MaterialShader(partyShader, new Vector4(kind, 0, 0, 0)) { Skinned = true } };
+        bool hair = surface is Surface.Locks or Surface.Scalp;
+        var spec = hair
+            ? new MaterialRequest(white, new RenderResourceReference(dry), .8f,
+                new Color(.1582f, .0983f, .0768f, 1), Vector3.Zero, 0, false,
+                surface == Surface.Scalp ? MaterialAlphaMode.Blend : MaterialAlphaMode.Opaque, 0)
+            : new MaterialRequest(white, new RenderResourceReference(atlas),
+                surface == Surface.Skin ? .87f : .94f, white, Vector3.Zero, 0, true);
+        if (finish == "crunch" && !hair)
+            spec = spec with { Shader = new MaterialShader(partyShader, new Vector4((int)surface, 0, 0, 0)) { Skinned = true } };
         if (finish == "room")
             spec = spec with { Shader = new MaterialShader(roomShader,
-                new Vector4(kind, place == "path" ? 0 : 1, ChaosVoxelCountry.RebaseQuantum, 0),
+                new Vector4((int)surface, place == "path" ? 0 : 1, ChaosVoxelCountry.RebaseQuantum, 0),
                 new Vector4(feet, 0), new Vector4(hearth, 0), new Vector4(window, 0)) { Skinned = true } };
         return Keep(engine.Graphics.CreateMaterial(spec));
     }
@@ -73,9 +80,12 @@ internal sealed class MapmakerStudy : IDisposable
         string key = finish == "room" ? place : finish;
         if (!treatments.TryGetValue(key, out var materials))
         {
-            // The reducer emits one steady mesh and one morphing face.
-            // Hair and spectacles retain their own materials and cutouts.
-            materials = [new(0, Paint(finish, 1)), new(1, Paint(finish, 2)), new(4, Paint(finish, 0))];
+            // Slot order from the light copy. Spectacles have no paint map.
+            materials =
+            [
+                new(0, Paint(finish, Surface.Cloth)), new(1, Paint(finish, Surface.Locks)),
+                new(2, Paint(finish, Surface.Scalp)), new(3, Paint(finish, Surface.Skin))
+            ];
             treatments.Add(key, materials);
         }
         engine.Animation.UpdateAnimatedMeshMaterials(new(look, materials));

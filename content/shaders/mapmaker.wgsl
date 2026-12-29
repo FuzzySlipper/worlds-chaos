@@ -42,10 +42,6 @@ fn shade(s: Surface) -> vec4<f32> {
     if face {
         paint += dye*vec3<f32>(.134,.099,.081);
     }
-    // Keep the individual whiskers, but limit the flare from backlit tips.
-    if settings.x > 1.5 {
-        paint = dye * (.71*light + .20) + vec3<f32>(.028,.021,.026);
-    }
     paint *= .90+.10*s.occlusion;
     let luma = dot(paint,vec3<f32>(.28,.55,.17));
     paint += (floor(luma*28.+.5)/28.-luma)*.48;

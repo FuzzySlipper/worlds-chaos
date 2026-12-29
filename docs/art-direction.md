@@ -93,6 +93,11 @@ woods, including the new forked oak trunks and the atlas rebuild. Use
 
 [The mapmaker study](mapmaker-study.md) compares direct brush paint,
 light from the room and the original cottage shader on one new face.
+Try one physical brush scale for the whole figure. Ivar uses 5 mm on
+the resting surface, including his brows, beard, shirt stripes, lapel
+and seams. Vary the length and contrast of a group of marks. When a
+stripe disappears, widen the repeat until there is room for the ink.
+Check the packed paint with nearest sampling, at actual size.
 Look at the eyes at talking distance, then step back. If the linen
 sleeve is the brightest thing in the room, adjust how it takes the
 window light before changing the colour of the cloth.
@@ -100,7 +105,7 @@ window light before changing the colour of the cloth.
 ![Painted portrait showing the planes of the face and the construction of the uniform](art/portrait.jpg)
 
 *Follow the change of plane from lid to cheek, then compare that soft edge
-with the piping on the coat. They need different amounts of detail.*
+with the piping on the coat. The piping can hold a sharper contrast on the same grid.*
 
 Start with believable human proportions. A uniform is a fitted wool coat
 with a few things sewn onto it. Keep the shoulder, cuff, fingers and

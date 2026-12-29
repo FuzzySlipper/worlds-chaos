@@ -3,16 +3,40 @@
 One new adult resident to judge against the [six rural interiors](orchard-interiors.md).
 On seed 7 choose **~ → Studies → Mapmaker study → By the hearth**. Allow a few
 seconds for the district and figure to appear. Walk around him or use the
-other viewpoints. [Watch the idle and blink in the game](art/mapmaker-study/ivar.mp4).
+other viewpoints.
 
-**Room light** is my starting choice for the next fitting. At the fireplace
-the window side of the face stays cool, the ear picks up amber, and the
-waistcoat still belongs with the painted dresser. Look at the light shirt
-outside too. The plain finish loses some folds to the sun. The old portrait
-treatment gives a stronger outline to the face but warms the fabric and
-takes colour out of the fine checks.
+## One brush scale
 
-## Compare the paint
+Ivar wears a cream striped shirt, spruce herringbone and bronze frames.
+The study uses **5 mm** for a paint cell on the resting figure. Look at
+the steps on the lapel next to the cheek. The wool can change colour
+more often while the face holds longer planes. Both have the same
+smallest mark. The room finish keeps the warmth of the hearth on his ear
+and lets the window catch the opposite cheek.
+
+| By the fire | Outside the cottage |
+| --- | --- |
+| [![Hearth light on the beard, linen and tweed](art/mapmaker-study/fireside.png)](art/mapmaker-study/fireside.png) | [![The same head and waistcoat in sunlight](art/mapmaker-study/daylight.png)](art/mapmaker-study/daylight.png) |
+
+Open the crops at actual size. Each comes straight from a 3840 × 2160
+world frame. In the pitch trial the body, pose, UVs and camera stayed
+fixed. The left and right halves of each pair come from the same frame.
+The hearth can flicker slightly between frames.
+
+- [4 mm](art/mapmaker-study/pitch-4.png) keeps the clearest turn of the lip and more small marks in the skin.
+- [5 mm](art/mapmaker-study/pitch-5.png) groups the cheek colour while keeping the seam of the mouth and the dark turn of the collar.
+- [6.25 mm](art/mapmaker-study/pitch-625.png) makes the brows and bridge of the nose start to join into bars.
+
+Only the middle pitch ships in the study. Change `pitchMm` in the recipe
+and bake again to try another. A new cloth simulation can move the folds
+a little. Keep a settled fitting for a controlled comparison.
+
+## Earlier lighting study
+
+The [idle and blink](art/mapmaker-study/ivar.mp4) and the six rows below
+show the original separate whiskers and mixed brush pitches. Use these
+720p captures for the lighting comparison. For the current paint use the
+lossless crops above.
 
 One rig, one set of brush marks and the same camera within each row. Captured
 in fine weather at `chaos.sun 102 46`. Two fixed steps separate adjacent
@@ -41,9 +65,10 @@ the original 1280 × 720 frame.
 | `chaos.ivar crunch` | Use the original cottage portrait shader on the painted face and clothes. |
 | `chaos.ivar off` | Release the study and return to the ordinary weapon view. |
 
-The two additional seed 7 angles use `chaos.ivar cottage` followed by
-`chaos.view -3112.75 -812.469 1.67 60 -5`, and `chaos.ivar path` followed
-by `chaos.view -3112.813 -806.156 1.67 332 -8`. The study uses the landmark
+For the new crops use seed 7, fine weather and `chaos.sun 102 46`.
+Indoors use `chaos.ivar portrait` followed by
+`chaos.view -3112.937 -812.281 1.67 55 -17`. Outside use `chaos.ivar path`
+and `chaos.view -3112.813 -806.156 1.67 332 -8`. The study uses the landmark
 positions in each house to place the figure, including rotated houses.
 The third finish uses the cloth colour treatment without a second height
 map. The room finish uses the [house lighting convention](../content/shaders/mapmaker.wgsl)
@@ -53,55 +78,61 @@ with the window and hearth positions for these two rooms.
 
 Ivar uses the Victor base and a new [face and outfit recipe](../scripts/atelier/resident/ivar.json).
 His longer nose, hollow temples and creases beneath the eyes are part of
-the fit. The folded linen shirt has a fine pinstripe. Dark piping edges the
+the fit. The linen shirt has a spaced pinstripe. Dark piping edges the
 spruce tweed and picks out the slant of its pockets. Brass buttons keep
 their own geometry. The oval bronze spectacle rims are fixed to the head,
 with open centres so the eye paint and blink show through.
 
-The reference is the Wandering Years
-[resident fitting workflow](https://github.com/FuzzySlipper/rusty-wandering/blob/964d3c6f/authoring/tools/people/README.md).
-In its `face-variety/Preparation.zip`, `build.mjs` supplies `stampDabs`
-and `steppedLocks`. The cut brush tests contact on the mesh, then samples
-the wet footprint in rest space. Its pitches are 3.85 mm on the face,
-5 mm on other skin, 8.75 mm on cloth, 6.2 mm on leather and about 2.19 mm
-on seams. Accent strokes get a finer grid. The drawn lids and lips stay
-fine. The hair uses the split 32 × 52 dry brush with five levels of pickup.
-There is no final pixel filter over the finished character.
+The [bake](../scripts/atelier/resident/bake.mjs) uses Wandering’s fitting
+workbench and stepped hair brush. The [surface painter](../scripts/atelier/resident/paint.mjs)
+gives Studio one sample per [resting cell](../scripts/atelier/resident/cells.mjs)
+before painting begins. It tests the base strokes, stripes, seam lines,
+facial accents and wear against those same samples. Two UV islands can
+share a cell, while opposite sides of a fold can keep different colours.
+The hair tile approximates the pitch over its repeating locks. Each eye
+has a central pupil cell and the nearest odd number of cells across it.
 
-[Chaos’s bake](../scripts/atelier/resident/bake.mjs) combines that brush with
-the settled everyday trade pattern. The [packer](../scripts/atelier/resident/pack.mjs)
-uses Studio’s character light copy, Wandering’s
-[iris painter](https://github.com/FuzzySlipper/rusty-wandering/blob/964d3c6f/authoring/tools/people/irises.mjs)
-and [surface whiskers](https://github.com/FuzzySlipper/rusty-wandering/blob/964d3c6f/authoring/tools/people/gear/whiskers.js).
-Chaos keeps one complete figure. The [idle fitting](../scripts/atelier/resident/fit.mjs)
-softens the grip and brings the elbows in. The head drives the short beard
-and glasses in this standing study.
+The [cropped beard](../scripts/atelier/resident/beard.mjs) uses the same
+pattern for the pigment on the cheek and the small change of silhouette
+under the jaw. The face carries both. The moustache turns down towards
+the mouth corners and leaves the lip seam free. This fit depends on
+Ivar’s landmarks. Check the profile and a speaking pose before adapting
+it to another head or a longer beard.
+
+The [packer](../scripts/atelier/resident/pack.mjs) uses Studio’s light copy
+with face cleanup off and [point sampling](../scripts/atelier/resident/point.mjs)
+for the atlas. The 4096-square sheet holds the stepped edges around
+curved surfaces. The [game](../src/Chaos/Field/MapmakerStudy.cs) binds
+both the atlas and the lock tile with `TextureFilter.Nearest` for all
+three finishes. No mip blending. Check for shimmer on the weave from
+the doorway when moving. The [idle fitting](../scripts/atelier/resident/fit.mjs)
+softens the grip and brings the elbows in.
 
 ## Rebuild and review
 
 Use Node 24, unzip, the two authoring checkouts with their assets installed,
-and a WebGPU device for cloth. The study used Asset Studio `8508633` and
-Wandering `964d3c6f`. Wandering’s private tailoring archives and Studio’s
+and a WebGPU device for cloth. The study used Asset Studio `917cc5c` and
+Wandering `29d7ffee`. Wandering’s private tailoring archives and Studio’s
 MetaHuman study inputs stay in their authoring projects. From the Chaos root
 run the following with absolute checkout paths.
 
 ```sh
 npm ci --prefix scripts/atelier
+node scripts/atelier/resident/paint.test.mjs
 node scripts/atelier/resident/bake.mjs "$STUDIO" "$WANDERING"
 node scripts/atelier/resident/pack.mjs "$STUDIO" "$WANDERING"
 ```
 
-The first command after installation writes the settled source, brush
-maps and report under `local/resident/bake`. The second writes
+`bake.mjs` writes the settled source, brush maps and report under
+`local/resident/bake`. The packer writes
 `content/atelier/ivar.glb`, `ivar.png` and `ivar-dry.png`. The game loads
-these only for the study. The supplied figure has 56,705 triangles including
+these only for the study. The supplied figure has 47,536 triangles including
 the beard and wire frames, a 4096-square paint sheet and a 125-joint rig.
 
 This is a visual fitting. Ivar has no collision, schedule, dialogue or
 saved identity. The mapmaker’s original room, the three visitors and the
 Winter Porte population keep their existing roles. Before using the outfit
 in crowds, check the shirt against the waistcoat through a walk and sit.
-The cloth solver still reported 20 layer intersections after settling, with
-a maximum depth of about 21 mm. The beard edge is also quite coarse in
-close view. A moving resident would need lighting that follows their
+This cloth solve reported 17 layer intersections with a maximum depth of
+about 17 mm. A moving resident will also need lighting that follows their
 position and a separate distance model.

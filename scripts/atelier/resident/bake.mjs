@@ -1,4 +1,4 @@
-// Use Wandering's stroke rasterizer and fitting workbench against the supplied
+// Use Wandering's fitting workbench and dry hair brush with the supplied
 // Studio checkout. The clothes settle on this character before any paint lands.
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
@@ -28,28 +28,48 @@ function extract(folder, file) {
     maxBuffer: 4 << 20,
   });
 }
-for (const file of ['build.mjs', 'load.mjs', 'dry.json', 'profiles.json', 'stencil.part', 'men-clips.glb'])
+for (const file of ['load.mjs', 'men-clips.glb'])
   writeFileSync(join(w, file), extract('face-variety', file));
-// Use the face painter's dry hair nib alongside the settled outfit painter.
+// Keep the workbench's stepped hair brush and its handoff to the cloth
+// solver. The other surfaces use our own common canvas. Each stencil
+// already owns a whole cell, so skip Studio's subpixel edge blending.
+const build = extract('face-variety', 'build.mjs')
+  .toString()
+  .replace(
+    /\{name:'brush-tip'[\s\S]*?(?=\{name:'study')/,
+    `{name:'flat-ink',setup(b){
+    b.onLoad({filter:/strokes[.]ts$/},({path})=>({
+      loader:'ts', resolveDir:dirname(path),
+      contents:read(path,'utf8')
+        .replace('this.texelAt = texelIndex(map);','this.texelAt = map.lookup;')
+        .replace('stencil?.blendBorders(rgb, this.texelAt!);','')
+    }))
+  }},`,
+  );
+writeFileSync(join(w, 'build.mjs'), build);
+const painter = fileURLToPath(new URL('paint.mjs', import.meta.url));
 const work = extract('fitted-everyday', 'work.ts')
   .toString()
   .replace("w+'/'+key+'-clips.glb'", "w+'/men-clips.glb'")
   .replace(
     'import {baker}',
-    `import {steppedLocks} from '@src/paint/locks';
+    `import {paintResident} from ${JSON.stringify(painter)};
+import {steppedLocks} from '@src/paint/locks';
 import {paintStyle,resolveDials} from '@src/paint/style';
 import {baker}`,
   )
   .replace(
-    ' const aux=await',
-    ` const mask=JSON.parse(read(w+'/dry.json'));
+    / const aux=await[\s\S]*?(?= const evidence=)/,
+    ` const pitch=${recipe.pitchMm};
+ const mask={across:Math.round(80/pitch),along:Math.round(156/pitch),steps:4,contrast:1.06,split:false};
  const dials=resolveDials(paint,scene.frame);
  const locks=steppedLocks(mask,paint.seed,{size:dials.size,dry:paintStyle(paint.style).dry,bold:dials.hair*mask.contrast});
  write(dir+'/dry.png',encodePng({width:locks.size,height:locks.size,channels:4,data:locks.color}));
  write(dir+'/frame.json',json(scene.frame));
- const aux=await`,
-  )
-  .replace("write(w+'/'+key+'.scene',aux.serialize(scene));", '');
+ const figureRead=await readFigure(scene,{sliceMs:2500});
+ const image=paintResident(figureRead,paint,pitch);
+`,
+  );
 writeFileSync(join(w, 'work.ts'), work);
 const env = {
   ...process.env,
