@@ -220,6 +220,23 @@ internal sealed class ChaosPorteLife : ITownRules, IDisposable
     internal double? NextPartAt => nextPartAt;
     internal int TimesStuck => crowd?.TimesStuck ?? 0;
 
+    // While the ground is unloaded Town.SpotOf cannot check the floor. The
+    // current seat still identifies an authored spot in the town plan. Read
+    // it before the death frees that bed or stall for another resident.
+    internal Spot LastPlaceOf(ActorId who)
+    {
+        if (Town.SpotOf(who) is Spot known) return known;
+        if (Town.Of(who) is Seat seat && source.Spots(ChaosMap.WinterPorte, seat.Building) is { } spots)
+        {
+            int index = 0;
+            foreach (TownSpot spot in spots)
+                if (spot.For == seat.For && index++ == seat.Index) return spot.At;
+        }
+        if (day.HomeOf(who) is int home && source.HouseOf(home) is { } house)
+            return new Spot(ChaosMap.WinterPorte, house.DoorstepInPlace, house.DoorYaw);
+        return new Spot(ChaosMap.WinterPorte, source.Model.GateInPlace);
+    }
+
     internal void ShiftOrigin(Vector3 delta)
     {
         bodies.ShiftOrigin(delta);
@@ -262,6 +279,9 @@ internal sealed class ChaosPorteLife : ITownRules, IDisposable
         {
             r.TalksUntil = 0;
             r.Route = null;
+            r.Goal = r.WalkTarget = null;
+            r.Rest = null;
+            r.IsThere = false;
         }
     }
 
@@ -450,6 +470,7 @@ internal sealed class ChaosPorteLife : ITownRules, IDisposable
     {
         Resident? r = FindByOrigin(originName);
         if (r is null) return "They nod politely.";
+        if (ledger.FateOf(r.Who) is Fate.Dead or Fate.Removed) return "They cannot answer.";
 
         double now = readClock();
         r.TalksUntil = readPlayed() + TalkDurationSeconds;
@@ -503,7 +524,7 @@ internal sealed class ChaosPorteLife : ITownRules, IDisposable
         {
             foreach (Resident r in residents)
             {
-                if (roster.PresenceOf(r.Who) == Presence.Away) continue;
+                if (roster.PresenceOf(r.Who) == Presence.Away || ledger.FateOf(r.Who) != Fate.Alive) continue;
                 Standing st = roster.StandingOf(r.Who);
                 Vector3 inPlace = st.Feet - roster.InScene(ChaosMap.WinterPorte, Vector3.Zero);
                 string color = r.Spec.Role is PorteRole.DayWatch or PorteRole.NightWatch ? "#1f4e8c" : "#5a2d82";
@@ -536,6 +557,11 @@ internal sealed class ChaosPorteLife : ITownRules, IDisposable
         ];
         foreach (Resident r in residents)
         {
+            if (ledger.FateOf(r.Who) == Fate.Dead)
+            {
+                lines.Add($"  {r.Spec.DisplayName,-24} [{r.Spec.Role,-10}] Dead · position vacant");
+                continue;
+            }
             Being? b = reasons.Now(r.Who, now);
             string where = b?.Seat is Seat s && Town.BuildingOf(s.Building) is Building bldg
                 ? bldg.Name
@@ -634,12 +660,16 @@ internal sealed class ChaosPorteLife : ITownRules, IDisposable
     private void Come(bool useSavedStands)
     {
         isHere = true;
+        roster.Belong(ChaosMap.WinterPorte, []);
         IReadOnlyList<PorteResidentSave> prior = useSavedStands && savedStands is not null ? savedStands : [];
         savedStands = null;
 
         for (int i = 0; i < residents.Count; i++)
         {
             Resident r = residents[i];
+            // The roster owns any remaining body. Saved poses and new shifts
+            // must never send it back to a bed, counter or market stall.
+            if (ledger.FateOf(r.Who) is Fate.Dead or Fate.Removed) continue;
             RefreshGoal(r);
             r.NeedsGoalRefresh = false;
 
@@ -690,6 +720,7 @@ internal sealed class ChaosPorteLife : ITownRules, IDisposable
 
     private void RefreshGoal(Resident r)
     {
+        if (ledger.FateOf(r.Who) != Fate.Alive) return;
         double now = readClock();
         r.Being = reasons.Now(r.Who, now);
         r.RetiresBehindDoor = false;
@@ -760,11 +791,11 @@ internal sealed class ChaosPorteLife : ITownRules, IDisposable
 
         // Snapshot everyone awake in the crowd (player + awake residents) without allocating.
         crowdBuffer.Clear();
-        if (roster.PresenceOf(player) == Presence.Awake)
+        if (roster.PresenceOf(player) == Presence.Awake && ledger.FateOf(player) == Fate.Alive)
             crowdBuffer.Add(roster.WalkerOf(player));
         for (int i = 0; i < residents.Count; i++)
         {
-            if (roster.PresenceOf(residents[i].Who) == Presence.Awake)
+            if (roster.PresenceOf(residents[i].Who) == Presence.Awake && ledger.FateOf(residents[i].Who) == Fate.Alive)
                 crowdBuffer.Add(roster.WalkerOf(residents[i].Who));
         }
 

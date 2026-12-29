@@ -397,7 +397,7 @@ public sealed class RangeTests
     }
 
     [Fact]
-    public void Named_townsfolk_go_down_never_dead_and_can_be_helped_back_up()
+    public void Carbine_kills_a_guard_and_neither_help_nor_revive_brings_back_the_dead()
     {
         using EngineTestHost host = CreateHostWithContent();
         host.Call(engine =>
@@ -422,26 +422,13 @@ public sealed class RangeTests
                 StepSeconds(game, 0.55f);
             }
 
-            // Townsfolk must be Down (never Dead) after accidental/combat harm.
-            Assert.Equal(Fate.Down, world.Ledger.FateOf(world.People.Mercer));
-
-            // Maren and Bram likewise go Down on lethal harm, never Dead.
+            Assert.Equal(Fate.Dead, world.Ledger.FateOf(world.People.Mercer));
             world.Harm.Hurt(world.People.Maren, Blow.Everything("stray-shot"));
-            Assert.Equal(Fate.Down, world.Ledger.FateOf(world.People.Maren));
-
-            // Helping Mercer back up via normal Use ("Help Captain Mercer up") restores him to Alive.
-            Assert.Null(world.UseThing("mercer"));
-            Assert.Equal(Fate.Alive, world.Ledger.FateOf(world.People.Mercer));
-            Assert.Contains("Helped Captain Mercer", world.LastNotice);
-
-            // Speaking with him works normally again once back on his feet.
-            Assert.Null(world.UseThing("mercer"));
-            Assert.Contains("Captain Mercer:", world.LastNotice);
-
-            // Reviving remaining downed townsfolk via chaos.revive brings Maren back up too.
-            string reviveReply = game.ReviveTownsfolk();
-            Assert.Contains("1", reviveReply);
-            Assert.Equal(Fate.Alive, world.Ledger.FateOf(world.People.Maren));
+            Assert.Equal(Fate.Dead, world.Ledger.FateOf(world.People.Maren));
+            Assert.NotNull(world.UseThing("mercer"));
+            Assert.Equal(0, world.ReviveDownedTownsfolk());
+            Assert.Equal(Fate.Dead, world.Ledger.FateOf(world.People.Mercer));
+            Assert.Equal(Fate.Dead, world.Ledger.FateOf(world.People.Maren));
         });
     }
 

@@ -18,7 +18,7 @@ internal sealed class ChaosLivingDebug(Func<ChaosWorld> current) : IDebugCommand
         Show(world.Player);
         if (Nearest(world) is ActorId who) Show(who);
         page.Under("Ground effects");
-        page.Says("These trials affect everyone inside the circle, including you. Wounds persist.");
+        page.Says("Circles affect everyone inside, including you. Scorch can kill townspeople permanently.");
         page.Button("Scorch at your feet", "living.zone scorch", "Orange · damages everyone standing here for six seconds.");
         page.Button("Recovery at your feet", "living.zone refuge", "Green · heals everyone standing here for six seconds.");
         page.Button("Clear trial circles", "living.zone clear");
@@ -29,6 +29,7 @@ internal sealed class ChaosLivingDebug(Func<ChaosWorld> current) : IDebugCommand
             string name = world.Ledger.OriginOf(id).Name;
             page.Under(id == world.Player ? "You" : $"Nearest · {ChaosPeople.DisplayName(name)}");
             page.Says(Describe(world, id));
+            if (world.Ledger.FateOf(id) != Fate.Alive) return;
             page.Button("Spend 80 focus", $"living.try {id.Value} focus");
             page.Button("Fortify health", $"living.try {id.Value} fortify", "Raise maximum health by four for 15 seconds.");
             page.Button("Start bleeding", $"living.try {id.Value} bleed", "Lose 0.25 health a second for six seconds.");
@@ -83,6 +84,7 @@ internal sealed class ChaosLivingDebug(Func<ChaosWorld> current) : IDebugCommand
         ChaosWorld world = current();
         ActorId who = actor == "player" ? world.Player : ulong.TryParse(actor, out ulong n) ? new ActorId(n) : ActorId.Nobody;
         if (world.Roster.PresenceOf(who) != Presence.Awake) return "That actor has left.";
+        if (world.Ledger.FateOf(who) == Fate.Dead) return "That person is dead.";
         if (world.Ledger.FateOf(who) != Fate.Alive) return "That actor is down.";
         switch (action)
         {

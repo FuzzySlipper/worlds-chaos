@@ -1,6 +1,11 @@
 using System.Globalization;
+using System.Numerics;
+using RustyWorlds.Actors;
+using RustyWorlds.Between;
 using RustyWorlds.Noticing;
+using RustyWorlds.Playing;
 using RustyWorlds.Time;
+using RustyWorlds.Walking;
 
 namespace Chaos.World;
 
@@ -19,7 +24,8 @@ internal sealed record BramOrder(
     ulong ReplacementSacks,
     string Why,
     bool IsFollowUp = false,
-    int ConvoyId = 1);
+    int ConvoyId = 1,
+    string? IssuedBy = null);
 
 /// <summary>A signed unloading receipt currently travelling north from Redgate to Northbank.</summary>
 internal sealed record PendingReceipt(
@@ -63,7 +69,7 @@ internal sealed class ChaosKnowingRules : IKnowingRules
     public string Name(string id) => id switch
     {
         "player" => "you",
-        ChaosReports.ReceiptHolder => "Maren's signed receipt",
+        ChaosReports.ReceiptHolder => "Redgate's signed receipt",
         ChaosReports.DepotBookHolder => "Northbank's depot ledger",
         _ => ChaosPeople.DisplayName(id),
     };
@@ -73,7 +79,9 @@ internal sealed class ChaosKnowingRules : IKnowingRules
     public string Say(Account account) => account.What switch
     {
         ChaosReports.Dispatched => $"{Sacks(account.Much)} left Northbank for Redgate",
-        ChaosReports.Delivered => $"{Sacks(account.Much)} unloaded into Redgate Granary",
+        ChaosReports.Delivered => $"{Sacks(account.Much)} unloaded into Redgate Granary" +
+            (account.By is string signer ? $" · {Name(signer)}'s signed receipt" : ""),
+        ChaosReports.Died when account.Who is string who => $"{Name(who)} died",
         ChaosReports.WagonCount => $"{Sacks(account.Much)} on the grain wagon",
         _ => $"{account.Matter}: {account.What}",
     };
@@ -116,6 +124,7 @@ internal sealed class ChaosReports
 
     internal const string Dispatched = "dispatched";
     internal const string Delivered = "delivered";
+    internal const string Died = "died";
     internal const string WagonCount = "on-wagon";
     internal const string WagonMatter = "grain-wagon";
     internal const string ReceiptHolder = "redgate-receipt";
@@ -213,7 +222,7 @@ internal sealed class ChaosReports
     internal static string SentMatter(int convoyId) => FormattableString.Invariant($"convoy:{convoyId}:sent");
     internal static string DeliveredMatter(int convoyId) => FormattableString.Invariant($"convoy:{convoyId}:delivered");
 
-    /// <summary>Clock line delivering Maren's signed receipt to Factor Bram in Northbank.</summary>
+    /// <summary>Clock line delivering the signed receipt to the current factor in Northbank.</summary>
     internal Timed ReceiptLine => new Due("redgate-receipt", () => pendingReceipt?.ArrivesAt, DeliverReceipt);
 
     /// <summary>Clock line firing Factor Bram's decision deadline for the active convoy.</summary>
@@ -272,7 +281,9 @@ internal sealed class ChaosReports
 
         if (getPostHolder(ChaosPeople.RedgateStorekeeperPost) is not string storekeeper) return;
 
-        Learned witnessed = Knowledge.Learns(storekeeper, receipt, How.Saw, at);
+        // Preserve the signature with the report, even if a different person holds
+        // the post by the time the message reaches Northbank.
+        Learned witnessed = Knowledge.Learns(storekeeper, receipt with { By = storekeeper }, How.Saw, at);
         Knowledge.Hears(ReceiptHolder, storekeeper, witnessed.Account, How.Told, at);
 
         pendingReceipt = new PendingReceipt(
@@ -283,13 +294,48 @@ internal sealed class ChaosReports
             ConvoyId: convoyId);
     }
 
+    // The ledger can settle a post immediately. Knowledge of a death still needs
+    // a witness on the same ground, facing the fall with a clear view.
+    internal void WitnessDeath(ChaosWorld world, ActorId who, double at, Gaze player)
+    {
+        if (world.Roster.PresenceOf(who) != Presence.Awake || at < world.Roster.Now) return;
+        Standing fallen = world.Roster.StandingOf(who);
+        string name = world.Ledger.OriginOf(who).Name;
+        var death = new Account($"death-{name}", Died) { Who = name, At = at, Happening = nextHappening++ };
+        Vector3 point = fallen.Feet + Vector3.UnitY;
+        foreach (ActorId witness in world.Roster.Awake)
+        {
+            if (witness == who || (witness == world.Player && world.Clock.Passage is not null)) continue;
+            Standing one = world.Roster.StandingOf(witness);
+            if (one.Fate != Fate.Alive || !world.Together(fallen.Place, one.Place)) continue;
+            Gaze gaze = witness == world.Player ? player : new(one.Feet + Vector3.UnitY * 1.55f, Facing.Forward(one.Yaw));
+            Vector3 to = point - gaze.Eyes;
+            float metres = to.Length();
+            if (metres > world.Living.Tuning.WitnessMetres || Vector3.Dot(to, gaze.Forward) < metres * .5f) continue;
+            if (world.Walk.Barriers.Stops(Reaching.Look, gaze.Eyes, point)) continue;
+            Knowledge.Learns(world.Ledger.OriginOf(witness).Name, death, How.Saw, at);
+        }
+    }
+
+    internal string TellPlayer(string speaker, double now, string line)
+    {
+        foreach (Learned seen in Knowledge.Of(speaker, now))
+        {
+            if (seen.How != How.Saw || seen.Account.What != Died || seen.Account.Who is not string who) continue;
+            if (Knowledge.GoesBy("player", seen.Account.Matter, now).Goes is not null) continue;
+            if (Knowledge.Hears("player", speaker, seen.Account, How.Told, now) is null) continue;
+            return $"{line} \"I saw {ChaosPeople.DisplayName(who)} fall. They died there.\"";
+        }
+        return line;
+    }
+
     /// <summary>Player asks the active Redgate storekeeper about the granary; player inherits what they know.</summary>
     internal string SpeakAsStorekeeper(string speakerOrigin, double now, RedgateRationStatus rationStatus, ulong granaryStock)
     {
         string speakerName = ChaosPeople.DisplayName(speakerOrigin);
         IReadOnlyList<Learned> all = Knowledge.Of(speakerOrigin, now);
         foreach (Learned one in all)
-            Knowledge.Hears("player", speakerOrigin, one.Account, How.Told, now);
+            if (one.Account.What != Died) Knowledge.Hears("player", speakerOrigin, one.Account, How.Told, now);
 
         Learned? delivered = Knowledge.GoesBy(speakerOrigin, DeliveredMatter(activeConvoyId), now).Goes
             ?? LatestOf(all, Delivered);
@@ -301,13 +347,11 @@ internal sealed class ChaosReports
         };
 
         if (delivered is null)
-            return $"{speakerName}: \"The granary bin is empty. Northbank's grain convoy has not reached us yet.{rationNote}\"";
+            return $"{speakerName}: \"I have no unloading record. There are {ChaosKnowingRules.Sacks(granaryStock)} in the bin.{rationNote}\"";
 
         string when = ChaosKnowingRules.FormatClock(delivered.Account.At);
         string sacks = ChaosKnowingRules.Sacks(delivered.Account.Much);
-        string factorLabel = getPostHolder(ChaosPeople.NorthbankFactorPost) is string factor
-            ? ChaosPeople.DisplayName(factor)
-            : "Northbank's factor";
+        const string factorLabel = "the Northbank depot";
         string dispatchNote = pendingReceipt is not null
             ? $"My signed receipt is on the road north to {factorLabel} (due {ChaosKnowingRules.FormatClock(pendingReceipt.ArrivesAt)})."
             : $"My signed receipt should have reached {factorLabel} by now.";
@@ -320,16 +364,16 @@ internal sealed class ChaosReports
         string speakerName = ChaosPeople.DisplayName(speakerOrigin);
         IReadOnlyList<Learned> all = Knowledge.Of(speakerOrigin, now);
         foreach (Learned one in all)
-            Knowledge.Hears("player", speakerOrigin, one.Account, How.Told, now);
+            if (one.Account.What != Died) Knowledge.Hears("player", speakerOrigin, one.Account, How.Told, now);
 
         Learned? sent = Knowledge.GoesBy(speakerOrigin, SentMatter(activeConvoyId), now).Goes ?? LatestOf(all, Dispatched);
         Learned? received = Knowledge.GoesBy(speakerOrigin, DeliveredMatter(activeConvoyId), now).Goes;
 
         List<string> parts = [];
         if (sent is not null)
-            parts.Add($"I sent {ChaosKnowingRules.Sacks(sent.Account.Much)} for Redgate at {ChaosKnowingRules.FormatClock(sent.Account.At)}.");
+            parts.Add($"{ChaosKnowingRules.Sacks(sent.Account.Much)} left for Redgate at {ChaosKnowingRules.FormatClock(sent.Account.At)}.");
         else
-            parts.Add("No consignment has left Northbank yet.");
+            parts.Add("I have no dispatch record.");
 
         if (received is null)
         {
@@ -337,19 +381,19 @@ internal sealed class ChaosReports
         }
         else
         {
-            string source = received.From is null ? "myself" : Knowledge.Rules.Name(received.From);
+            string source = SourceOf(received);
             parts.Add($"At {ChaosKnowingRules.FormatClock(received.Since)} I read {source} (observed {ChaosKnowingRules.FormatClock(received.Account.At)}): {ChaosKnowingRules.Sacks(received.Account.Much)} unloaded at Redgate.");
         }
 
-        if (orders.Count == 0 && decidesAt is double deadline)
+        if (decidesAt is double deadline)
         {
             parts.Add($"If I have to act, my deadline is {ChaosKnowingRules.FormatClock(deadline)}.");
         }
-        else if (orders.Count > 0)
+        if (orders.Count > 0 && orders[^1].IssuedBy == speakerOrigin)
         {
             BramOrder latest = orders[^1];
             parts.Add($"Order at {ChaosKnowingRules.FormatClock(latest.At)}: {DescribeAction(latest)} — {latest.Why}");
-            if (orders.Count > 1 && orders[^2].ConvoyId == latest.ConvoyId)
+            if (orders.Count > 1 && orders[^2].ConvoyId == latest.ConvoyId && orders[^2].IssuedBy == speakerOrigin)
                 parts.Add($"(Earlier at {ChaosKnowingRules.FormatClock(orders[^2].At)}: {DescribeAction(orders[^2])}.)");
         }
 
@@ -385,14 +429,11 @@ internal sealed class ChaosReports
             }
         }
         string? activeFactor = getPostHolder(ChaosPeople.NorthbankFactorPost);
-        if (holder.Equals("bram", StringComparison.OrdinalIgnoreCase) || (activeFactor is not null && holder.Equals(activeFactor, StringComparison.OrdinalIgnoreCase)))
-        {
-            if (orders.Count == 0)
-                lines.Add(decidesAt is double d ? $"Next decision deadline: {ChaosKnowingRules.FormatClock(d)}." : "No pending decision.");
-            else
-                foreach (BramOrder o in orders)
-                    lines.Add($"Order #{o.ConvoyId}{(o.IsFollowUp ? " (follow-up)" : "")} at {ChaosKnowingRules.FormatClock(o.At)}: {DescribeAction(o)} — {o.Why}");
-        }
+        if (holder.Equals(activeFactor, StringComparison.OrdinalIgnoreCase) && decidesAt is double due)
+            lines.Add($"Next decision deadline: {ChaosKnowingRules.FormatClock(due)}.");
+        foreach (BramOrder o in orders)
+            if (holder.Equals(o.IssuedBy, StringComparison.OrdinalIgnoreCase))
+                lines.Add($"Order #{o.ConvoyId}{(o.IsFollowUp ? " (follow-up)" : "")} at {ChaosKnowingRules.FormatClock(o.At)}: {DescribeAction(o)} — {o.Why}");
         return string.Join("\n", lines);
     }
 
@@ -405,7 +446,7 @@ internal sealed class ChaosReports
             .Select(l => l.Account.Happening!.Value)
             .Distinct()
             .Order()];
-        if (happenings.Length == 0) return "No convoy happenings recorded yet.";
+        if (happenings.Length == 0) return "No happenings recorded yet.";
 
         List<string> lines = [];
         foreach (long h in happenings)
@@ -450,7 +491,7 @@ internal sealed class ChaosReports
         if (orders.Exists(o => o.ConvoyId == arriving.ConvoyId && !o.IsFollowUp))
         {
             BramOrder followUp = MakeOrder(factor, arriving.ConvoyId, at, isFollowUp: true);
-            orders.Add(followUp);
+            orders.Add(followUp with { IssuedBy = factor });
             if (followUp.Action == BramAction.SendReplacement && followUp.ReplacementSacks > 0)
                 onReplacementOrdered?.Invoke(followUp.ReplacementSacks, at);
         }
@@ -474,10 +515,17 @@ internal sealed class ChaosReports
         if (getPostHolder(ChaosPeople.NorthbankFactorPost) is not string factor) return;
 
         BramOrder order = MakeOrder(factor, activeConvoyId, at, isFollowUp: false);
-        orders.Add(order);
+        orders.Add(order with { IssuedBy = factor });
         if (order.Action == BramAction.SendReplacement && order.ReplacementSacks > 0)
             onReplacementOrdered?.Invoke(order.ReplacementSacks, at);
     }
+
+    private string SourceOf(Learned delivery) => delivery.From switch
+    {
+        ReceiptHolder when delivery.Account.By is string signer => $"{Knowledge.Rules.Name(signer)}'s signed receipt",
+        string source => Knowledge.Rules.Name(source),
+        _ => "a direct report",
+    };
 
     private BramOrder MakeOrder(string factor, int convoyId, double at, bool isFollowUp)
     {
@@ -498,7 +546,7 @@ internal sealed class ChaosReports
                     At: at,
                     Action: BramAction.HoldSteady,
                     ReplacementSacks: 0,
-                    Why: $"Maren's signed receipt reports {ChaosKnowingRules.Sacks(delivery.Account.Much)} unloaded at {ChaosKnowingRules.FormatClock(delivery.Account.At)}, but I have no dispatch record to compare it against.",
+                    Why: $"{SourceOf(delivery)} reports {ChaosKnowingRules.Sacks(delivery.Account.Much)} unloaded at {ChaosKnowingRules.FormatClock(delivery.Account.At)}, but I have no dispatch record to compare it against.",
                     IsFollowUp: isFollowUp,
                     ConvoyId: convoyId);
         }
@@ -512,7 +560,7 @@ internal sealed class ChaosReports
                 At: at,
                 Action: BramAction.SendInquiry,
                 ReplacementSacks: 0,
-                Why: $"I sent {ChaosKnowingRules.Sacks(sentSacks)} at {sentAt} and have heard nothing from Redgate by {ChaosKnowingRules.FormatClock(at)}; sending a rider to inquire.",
+                Why: $"{ChaosKnowingRules.Sacks(sentSacks)} left at {sentAt} and I have heard nothing from Redgate by {ChaosKnowingRules.FormatClock(at)}; sending a rider to inquire.",
                 IsFollowUp: isFollowUp,
                 ConvoyId: convoyId);
         }
@@ -520,7 +568,7 @@ internal sealed class ChaosReports
         ulong receivedSacks = (ulong)Math.Max(0, Math.Round(delivery.Account.Much ?? 0));
         string obsAt = ChaosKnowingRules.FormatClock(delivery.Account.At);
         string readAt = ChaosKnowingRules.FormatClock(delivery.Since);
-        string from = delivery.From is null ? "direct report" : Knowledge.Rules.Name(delivery.From);
+        string from = SourceOf(delivery);
 
         if (receivedSacks >= sentSacks)
         {
@@ -540,7 +588,7 @@ internal sealed class ChaosReports
             At: at,
             Action: BramAction.SendReplacement,
             ReplacementSacks: shortfall,
-            Why: $"I sent {ChaosKnowingRules.Sacks(sentSacks)} at {sentAt}, and {from} (observed {obsAt}, read {readAt}) reports {ChaosKnowingRules.Sacks(receivedSacks)} unloaded — a shortfall of {ChaosKnowingRules.Sacks(shortfall)} with no culprit named; ordering {ChaosKnowingRules.Sacks(shortfall)} replacement{followNote}.",
+            Why: $"{ChaosKnowingRules.Sacks(sentSacks)} left at {sentAt}, and {from} (observed {obsAt}, read {readAt}) reports {ChaosKnowingRules.Sacks(receivedSacks)} unloaded — a shortfall of {ChaosKnowingRules.Sacks(shortfall)} with no culprit named; ordering {ChaosKnowingRules.Sacks(shortfall)} replacement{followNote}.",
             IsFollowUp: isFollowUp,
             ConvoyId: convoyId);
     }

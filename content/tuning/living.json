@@ -14,5 +14,7 @@
   "ZoneRadius": 3,
   "ZoneHeight": 2,
   "FireWarmth": 95,
-  "FireFlux": 3000
+  "FireFlux": 3000,
+  "BodiesToKeep": 12,
+  "WitnessMetres": 20
 }

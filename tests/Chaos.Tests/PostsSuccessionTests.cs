@@ -258,7 +258,9 @@ public sealed class PostsSuccessionTests
                 // Advance through Day 1's convoy delivery and receipt arrival: Mercer witnesses delivery and Bram reads Mercer's receipt!
                 world.Rest(ChaosGrainEconomy.DaySeconds);
                 IReadOnlyList<Learned> mercerKnows = world.Reports.Knowledge.Of("mercer", world.Clock.Now);
-                Assert.Contains(mercerKnows, l => l.Account.What == ChaosReports.Delivered);
+                Assert.Contains(mercerKnows, l => l.Account.What == ChaosReports.Delivered && l.Account.By == "mercer");
+                Assert.Contains("Captain Mercer's signed receipt", world.Reports.LatestOrder!.Why);
+                Assert.DoesNotContain("Maren", world.Reports.LatestOrder.Why);
                 Assert.Empty(world.Warned);
             });
         }

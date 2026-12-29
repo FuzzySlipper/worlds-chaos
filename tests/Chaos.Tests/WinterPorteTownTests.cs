@@ -239,7 +239,7 @@ public sealed class WinterPorteTownTests
     }
 
     [Fact]
-    public void Townsfolk_go_down_never_die_from_bombs_and_house_damage_displaces_residents_across_save_reload()
+    public void A_bomb_death_and_house_displacement_survive_the_next_shift_and_reload()
     {
         using var host = CountryWeaponInput.CreateHost();
         host.Call(engine =>
@@ -252,12 +252,12 @@ public sealed class WinterPorteTownTests
             game.Country.ValleyTown.FillNow(game.Country.OriginX, game.Country.OriginZ);
             game.World.Porte.WakeNow(game.Country, game.Player.Feet);
 
-            // 1. Protected townsfolk: heavy bomb damage knocks them Fate.Down, NEVER Fate.Dead, and revive brings them back up.
+            // A fatal injury releases the seat even if the body is still here.
             ActorId corin = game.World.Ledger.Know(ActorOrigin.Seeded(ChaosMap.WinterPorte, "porte-corin"));
             game.World.Harm.Hurt(corin, new Blow(50.0, WeaponIds.BombThrow, game.World.Player));
-            Assert.Equal(Fate.Down, game.World.Ledger.FateOf(corin));
-            Assert.Equal(1, game.World.ReviveDownedTownsfolk());
-            Assert.Equal(Fate.Alive, game.World.Ledger.FateOf(corin));
+            Assert.Equal(Fate.Dead, game.World.Ledger.FateOf(corin));
+            Assert.Equal(0, game.World.ReviveDownedTownsfolk());
+            Assert.Null(game.World.Porte.Reasons.Now(corin, game.World.Clock.Now)?.Seat);
 
             // 2. Blast the Customs House past RoofLossCubeThreshold: Town loses Customs beds, Olen is displaced to a GuestBed, and save/reload preserves it!
             ActorId olen = game.World.Ledger.Know(ActorOrigin.Seeded(ChaosMap.WinterPorte, "porte-olen"));
@@ -288,6 +288,10 @@ public sealed class WinterPorteTownTests
             Being? olenReloaded = game.World.Porte.Reasons.Now(olen, game.World.Clock.Now);
             Assert.Equal("no home any more", olenReloaded?.Reason);
             Assert.Equal(ChaosTownGood.GuestBed, olenReloaded?.Seat?.For);
+            game.AdvanceToHour(13);
+            Assert.Equal(Fate.Dead, game.World.Ledger.FateOf(corin));
+            Assert.Null(game.World.Porte.Reasons.Now(corin, game.World.Clock.Now)?.Seat);
+            Assert.Contains("Dead", game.World.Porte.DescribeResidents());
         });
     }
 

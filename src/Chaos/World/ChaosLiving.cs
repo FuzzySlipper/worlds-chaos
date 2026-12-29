@@ -240,7 +240,7 @@ internal sealed record LivingTuning(
     double Focus, double FocusPerSecond, double FocusDelaySeconds,
     double BandageHealth, double HardtackHealth, double HardtackBreath,
     double BurnPerSecond, double RecoveryPerSecond, float ZoneRadius, float ZoneHeight,
-    float FireWarmth, float FireFlux)
+    float FireWarmth, float FireFlux, int BodiesToKeep, float WitnessMetres)
 {
     internal static LivingTuning Read()
     {

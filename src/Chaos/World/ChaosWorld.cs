@@ -1526,14 +1526,20 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         actor.Add(new Doing { Guard = new Guard() });
         Living.Make(who, actor, kept);
 
-        if (origin.Name == "player")
+        if (who == Player || kept?.Pack is not null)
         {
-            HoldsThings pack = new(Contents, goods.Pack(actor.Entity, kept?.Pack, populateDefault: kept is null), who)
+            // Retain what a fallen person actually carried. HoldsThings opens the
+            // pack to another actor only once the ledger records the death.
+            HoldsThings pack = new(Contents, goods.Pack(actor.Entity, kept?.Pack, populateDefault: who == Player && kept is null), who)
             {
                 Layout = new PackLayout(ChaosGoods.PackColumns),
             };
             pack.Layout?.Restore(pack, kept?.Laid);
-            actor.Give(pack).Give(new PackUses(Contents, new ChaosPackUses(this)));
+            actor.Give(pack);
+        }
+        if (who == Player)
+        {
+            actor.Give(new PackUses(Contents, new ChaosPackUses(this)));
             actor.Add<IMind>(new PlayerStrikeObserver(this));
             return;
         }
@@ -1653,9 +1659,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
     public TrackId Health { get; } = TrackId.Parse("health");
     public bool Protects(ActorId who, ActorOrigin origin) =>
-        origin.Name == "player"
-        || origin.Name.StartsWith("range-soldier-", StringComparison.Ordinal)
-        || ChaosPeople.IsNamedTownsfolk(origin.Name);
+        who == Player || origin.Name.StartsWith("range-soldier-", StringComparison.Ordinal);
     // Worlds applies Protects and any per-actor override to every source of harm.
     public Fate WithoutHealth(ActorId who, Actor actor, Fate was, in Blow blow) => Fate.Dead;
 
@@ -1690,8 +1694,34 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Zones.FateChanged(change);
         double at = Ledger.FateSince(change.Who);
         if (change.Is is Fate.Down or Fate.Dead) Convoy?.OnCrewLost(change.Who, at);
+        if (change.Is == Fate.Dead)
+        {
+            Reports.WitnessDeath(this, change.Who, at, lastPlayerGaze);
+            // Away at home can have no explicit ledger spot. Resolve their usual place
+            // before the post or town releases it. Journeys has already put crew down.
+            if (Roster.Where(change.Who) is null && WhereAtHome(change.Who) is Spot home)
+                Roster.Send(change.Who, Whereabouts.At(home));
+            if (Roster.Where(change.Who) is Spot fallen)
+            {
+                string ground = Atlas.Together(fallen.Place, ChaosMap.Valley) ? ChaosMap.Valley : fallen.Place;
+                Roster.ClearOldest(ground, Living.Tuning.BodiesToKeep);
+            }
+        }
         People.OnActorFateChanged(change.Who, at);
         Porte.OnActorFateChanged(change.Who, at);
+    }
+
+    private Spot? WhereAtHome(ActorId who)
+    {
+        ActorOrigin origin = Ledger.OriginOf(who);
+        if (ChaosPorteDay.IsPorteResident(origin.Name)) return Porte.LastPlaceOf(who);
+        foreach (Placing person in redgateLivingCache ??= ChaosPeople.RedgateLivingFor(Layout))
+            if (person.Who == origin) return person.At;
+        foreach (Placing person in northbankLivingCache ??= ChaosPeople.NorthbankLivingFor(Layout))
+            if (person.Who == origin) return person.At;
+        foreach (Placing person in ChaosPeople.WatchhouseLiving)
+            if (person.Who == origin) return person.At;
+        return null;
     }
 
     // IStrikeRules
@@ -1903,8 +1933,20 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
                 uses.Add(new Use(ChaosPeople.SpeakVerb, $"Speak with {displayName}"));
         }
 
+        private string Speak(double now)
+        {
+            if (ChaosPorteDay.IsPorteResident(originName))
+                return world.Porte.SpeakWith(originName);
+            if (world.People.HolderOriginName(ChaosPeople.NorthbankFactorPost) == originName)
+                return world.Reports.SpeakAsFactor(originName, now);
+            if (world.People.HolderOriginName(ChaosPeople.RedgateStorekeeperPost) == originName)
+                return world.Reports.SpeakAsStorekeeper(originName, now, world.Grain.Status, world.Convoy.InGranary);
+            return world.People.SpeakLine(originName, world.Days, now % (24 * 3600), world.Convoy.OnWagon);
+        }
+
         public string? Do(in Asking asking, Verb verb)
         {
+            if (world.Ledger.FateOf(who) is Fate.Dead or Fate.Removed) return "They cannot answer.";
             if (verb == ChaosPeople.HelpUpVerb)
             {
                 if (world.Ledger.FateOf(who) != Fate.Down) return $"{displayName} is already up.";
@@ -1916,25 +1958,11 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             }
             if (verb == ChaosPeople.SpeakVerb)
             {
-                if (ChaosPorteDay.IsPorteResident(originName))
-                {
-                    world.LastNotice = world.Porte.SpeakWith(originName);
-                    return null;
-                }
-                if (world.People.HolderOriginName(ChaosPeople.NorthbankFactorPost) == originName)
-                {
-                    world.LastNotice = world.Reports.SpeakAsFactor(originName, world.Clock.Now);
-                    return null;
-                }
-                if (world.People.HolderOriginName(ChaosPeople.RedgateStorekeeperPost) == originName)
-                {
-                    world.LastNotice = world.Reports.SpeakAsStorekeeper(originName, world.Clock.Now, world.Grain.Status, world.Convoy.InGranary);
-                    return null;
-                }
+                if (world.Ledger.FateOf(who) != Fate.Alive) return "They cannot answer.";
+                double now = world.Clock.Now;
                 if (world.Convoy.ActiveDriverOrigin == originName)
-                    world.Reports.PlayerObservedWagon(world.Convoy.OnWagon, world.Clock.Now);
-
-                world.LastNotice = world.People.SpeakLine(originName, world.Days, world.Clock.Now % (24 * 3600), world.Convoy.OnWagon);
+                    world.Reports.PlayerObservedWagon(world.Convoy.OnWagon, now);
+                world.LastNotice = world.Reports.TellPlayer(originName, now, Speak(now));
                 return null;
             }
             return "Nothing to do.";

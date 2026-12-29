@@ -147,7 +147,6 @@ public sealed class LivingTests
             var captain = w.People.Mercer;
             var merchant = w.People.Maren;
             double start = w.Clock.Now;
-            w.Ledger.Protect(merchant, false);
             foreach (var who in new[] { captain, merchant, w.Player })
             {
                 w.Bodies.Give(who, w.Living.Bleeding, .5, lasts: 5, by: w.Player);
@@ -162,14 +161,14 @@ public sealed class LivingTests
             w.Rest(4.5);
             Assert.Equal(17.5, w.PlayerHealth);
             Assert.Equal(30, w.FocusOf(w.Player), 4);
-            Assert.Equal(Fate.Down, w.Ledger.FateOf(captain)); // The handover cannot depend on someone visiting them.
+            Assert.Equal(Fate.Dead, w.Ledger.FateOf(captain)); // The handover cannot depend on someone visiting them.
             Assert.Equal(Fate.Dead, w.Ledger.FateOf(merchant));
             Assert.Equal(0, w.HealthOf(captain));
             Assert.Equal(0, w.HealthOf(merchant));
             Assert.Equal(start + 4, w.Ledger.FateSince(captain), 4);
             Assert.Equal(start + 4, w.Ledger.FateSince(merchant), 4);
             game.GoTo("redgate");
-            Assert.Equal(Fate.Down, w.Ledger.FateOf(captain));
+            Assert.Equal(Fate.Dead, w.Ledger.FateOf(captain));
             Assert.Equal(0, w.HealthOf(captain));
             Assert.Equal(100, w.BreathOf(captain));
             Assert.Equal(20, w.FocusOf(captain), 4);
@@ -220,7 +219,7 @@ public sealed class LivingTests
                     w = game.World;
                 }
                 w.Rest(start + 8 * 3600 - w.Clock.Now);
-                Assert.Equal(Fate.Down, w.Ledger.FateOf(who));
+                Assert.Equal(Fate.Dead, w.Ledger.FateOf(who));
                 Assert.Equal(start + 4, w.Ledger.FateSince(who), 5);
                 Assert.Equal("osric", w.People.HolderOriginName(ChaosPeople.NorthbankFactorPost));
                 Assert.Equal(20, w.FocusOf(who), 5);

@@ -312,10 +312,6 @@ internal sealed class ChaosPeople : IPostRules
 
     internal static Placing[] LivingForApart(Part apartPart) => WatchhouseLiving;
 
-    internal static bool IsNamedTownsfolk(string originName) => originName is
-        "mercer" or "maren" or "hale" or "bram" or "osric" or "carter" or "escort-1"
-        || ChaosPorteDay.IsPorteResident(originName);
-
     internal static string DisplayName(string originName) => originName switch
     {
         "mercer" => "Captain Mercer",
@@ -346,7 +342,7 @@ internal sealed class ChaosPeople : IPostRules
         return originName switch
         {
             "mercer" => $"Captain Mercer: \"Quiet {watch} at the west gate (day {days}). Keep clear of the wall if the garrison drills.\"",
-            "hale" => $"Corporal Hale: \"Dispatches from the valley go on the desk. Captain Mercer holds the outer gate.\"",
+            "hale" => $"Corporal Hale: \"Dispatches from the valley go on the desk. The west gate watch keeps its orders there.\"",
             "osric" => $"Osric: \"Tallying sacks in Northbank yard (day {days}). If the depot needs a hand or a driver, I'm here.\"",
             "carter" => $"Tomas the Carter: \"Hauling {wagonGrain} sacks of Northbank grain to Redgate Granary. Mind the wheels.\"",
             "escort-1" => $"Guild Escort: \"Hired to see this wagon safely through Redgate's West Gate.\"",
