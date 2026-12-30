@@ -66,6 +66,9 @@ signal from the pumps.
 
 ## Works Reserve
 
+Compare the [Sixth Regiment on parade](sixth-regiment.md) in the same
+three issues. The skeletal uniforms use the saved Works Reserve colours.
+
 [![Four service cuts in Mains, Limewash and Blackout](art/register-wardrobe/metal.webp)](art/register-wardrobe/metal.webp)
 
 From left to right, the district commander, conduit sapper, works

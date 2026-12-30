@@ -20,7 +20,7 @@ internal sealed record OrchardEdit(string? Face = null, string? Hair = null, str
     string? Build = null, string? Beard = null, string? Hat = null);
 internal sealed record OrchardLook(string Name, string Trade, string Face, string Hair, string Ink,
     string Cut, string Colour, string Eyes, int Height, bool Female, string Build, string Beard, float StatureM,
-    string Hat, bool Skeletal = false)
+    string Hat, bool Skeletal = false, string? Rank = null)
 {
     public float Scale => Skeletal ? 1 : Height / (100 * StatureM);
     public string Description => Skeletal
@@ -50,6 +50,13 @@ internal sealed record OrchardCast(uint Seed, OrchardJob[] People, Dictionary<st
     // frame as the living. These choices never enter the town's random draw.
     private sealed record Operator(string Name, string Trade, string Cut, string Colour, string Face,
         string Build, string? Hat);
+
+    private sealed record Soldier(string Name, string Trade, string Rank, string Cut, string Face);
+
+    internal OrchardLook[] Reserve(IEngineContext engine, string issue) =>
+        Read<Soldier[]>(engine, "operator/reserve").Select(p => new OrchardLook(p.Name, p.Trade, p.Face,
+            "none", "none", p.Cut, issue, "none", (int)MathF.Round(100 * Frames["m"].StatureM), false,
+            "m-regular", "none", Frames["m"].StatureM, "none", Skeletal: true, Rank: p.Rank)).ToArray();
 
     internal OrchardLook[] SecondShift(IEngineContext engine) =>
         Read<Operator[]>(engine, "operator/shift").Select(p => new OrchardLook(p.Name, p.Trade, p.Face,

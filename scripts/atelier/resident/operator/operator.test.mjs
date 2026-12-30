@@ -8,6 +8,7 @@ import { io } from '../../glb.mjs';
 const folder = new URL('../../../../content/atelier/village/operator/', import.meta.url);
 const file = (name) => new URL(name + '.glb', folder);
 const jobs = JSON.parse(readFileSync(new URL('shift.json', folder)));
+const reserve = JSON.parse(readFileSync(new URL('reserve.json', folder)));
 const roster = JSON.parse(readFileSync(new URL('../roster.json', folder)));
 
 test('one rigid joint carries each bone, including the finger segments', async () => {
@@ -55,8 +56,65 @@ test('the issued coats keep their cloth slots and move with the worker', async (
       const doc = (await io.read(file(role).pathname)).getRoot();
       assert.deepEqual(
         doc.listAnimations().map((a) => a.getName()),
-        ['Standing-Idle', 'Walk', 'Winding'],
+        ['Standing-Idle', 'Walk', 'Winding', ...(role === 'sapper' ? ['Salute'] : [])],
       );
+    }
+  }
+});
+
+test('the Sixth Regiment keeps one coat and one fitted kit per rank across all issues', async () => {
+  const full = ['Standing-Idle', 'Walk', 'Winding', 'Salute'];
+  const bones = (await io.read(file('bone').pathname)).getRoot();
+  const joints = (root) =>
+    root
+      .listSkins()[0]
+      .listJoints()
+      .map((j) => j.getName());
+  const clips = (root) => root.listAnimations().map((a) => a.getName());
+  assert.deepEqual(clips(bones), full);
+  assert.equal(new Set(reserve.map((r) => r.name)).size, 8);
+  for (const group of ['enlisted', 'officers'])
+    assert.equal(reserve.filter((r) => r.rank === group).length, 4);
+  for (const { name, cut, face } of reserve) {
+    assert.ok(jobs.some((worker) => worker.face === face));
+    assert.equal(roster.cuts[cut].trims, 'register');
+    const coat = (await io.read(file(cut).pathname)).getRoot();
+    const kit = (await io.read(file('kit/' + name).pathname)).getRoot();
+    assert.deepEqual(
+      kit.listMaterials().map((m) => m.getName()),
+      ['notions', 'panel', 'facing'],
+    );
+    assert.deepEqual(
+      coat.listMaterials().map((m) => m.getName()),
+      ['details', 'outer', 'shirt', 'legs', 'notions', 'facing', 'panel'],
+    );
+    for (const part of [coat, kit]) {
+      assert.deepEqual(joints(part), joints(bones));
+      assert.deepEqual(clips(part), full);
+      for (const accessor of part.listAccessors())
+        assert.ok(accessor.getArray().every(Number.isFinite), name);
+    }
+  }
+});
+
+test('salute lifts the hand to the brim, holds, then releases the fingers and loops', async () => {
+  const bytes = readFileSync(file('bone'));
+  const { scene, animations } = await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer, '');
+  const mixer = new AnimationMixer(scene);
+  mixer.clipAction(animations[3]).play();
+  const position = (name) => scene.getObjectByName(name).getWorldPosition(new Vector3());
+  let rest;
+  for (const t of [0, 1.35, 2.25, 3.52, 3.99]) {
+    mixer.setTime(t);
+    const hand = position('hand_r'),
+      index = position('index_03_r');
+    if (t === 0) rest = index;
+    if (t > 1 && t < 3) {
+      const offset = index.sub(position('head'));
+      assert.ok(offset.distanceTo(new Vector3(-0.083, 0.073, 0.072)) < 0.012);
+    } else {
+      assert.ok(index.y < hand.y - 0.1);
+      assert.ok(index.distanceTo(rest) < 0.06);
     }
   }
 });

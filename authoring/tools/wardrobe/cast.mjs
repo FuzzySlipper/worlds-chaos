@@ -17,7 +17,9 @@ export async function castEditor(root, ctx, eyes) {
   const loadBodies = () =>
     read(ctx.apiBase + '/packs?path=' + encodeURIComponent('content/atelier/village/bodies.json'));
   let frames = await loadBodies();
-  let shift;
+  const fittings = {};
+  let rank = 'enlisted',
+    issue;
   let saved = await read(),
     book = structuredClone(saved),
     set = 'rural',
@@ -39,6 +41,7 @@ export async function castEditor(root, ctx, eyes) {
     </div>
   </header>
   <div id="towns" class="chooser" aria-label="Wardrobe set"></div>
+  <div id="ranks" class="chooser" hidden><button data-rank="enlisted">Enlisted</button><button data-rank="officers">Officers</button></div>
   <div id="liveries" class="chooser" hidden></div>
   <div id="compare-line" class="chooser"><button id="compare-bodies">Body presets</button><button id="compare-beards">Barber</button><button id="compare-hats">Hats &amp; bonnets</button><span>Compare fits and edit weights</span></div>
   <div id="samples" hidden></div>
@@ -46,7 +49,7 @@ export async function castEditor(root, ctx, eyes) {
     <div class="grid"><div class="caption"><b>Residents</b><small id="count"></small></div><div id="roll"></div></div>
     <div class="model">
       <div class="modes" role="group" aria-label="Preview">
-        <button data-mode="coat">Outfit</button><button data-mode="face">Portrait</button><button data-mode="detail">Details</button><button data-mode="walk">Walk</button><button data-mode="wind" hidden>Wind</button>
+        <button data-mode="coat">Outfit</button><button data-mode="face">Portrait</button><button data-mode="detail">Details</button><button data-mode="walk">Walk</button><button data-mode="wind" hidden>Wind</button><button data-mode="salute" hidden>Salute</button>
       </div>
       <canvas width="640" height="888" id="model" aria-label="Fitted resident. Drag to turn."></canvas>
       <div class="turn"><button id="left" aria-label="Turn left">↶</button><button id="front">Front</button><button id="right" aria-label="Turn right">↷</button></div>
@@ -122,7 +125,7 @@ export async function castEditor(root, ctx, eyes) {
     button.dataset.town = id;
     button.onclick = () => {
       const who = people[focus].id;
-      if (mode === 'wind') $('[data-mode="coat"]').click();
+      if (mode === 'wind' || mode === 'salute') $('[data-mode="coat"]').click();
       set = id;
       people = jobs(book, book.sets[id]);
       focus = Math.max(
@@ -135,28 +138,53 @@ export async function castEditor(root, ctx, eyes) {
   }
   // Authored uniforms share the adult rig but have no interchangeable
   // skin, hair, or eye paint. Keep these studies out of the cast editor's save.
-  const second = document.createElement('button');
-  second.dataset.town = 'shift';
-  second.textContent = 'Second shift';
-  $('[data-town=works_reserve]').after(second);
-  second.onclick = async () => {
+  function selectRank(key) {
+    rank = key;
+    people = fittings.reserve.filter((p) => p.rank === rank);
+    focus = 0;
+    for (const b of $('#ranks').children) b.setAttribute('aria-pressed', b.dataset.rank === rank);
+  }
+  for (const b of $('#ranks').children)
+    b.onclick = () => {
+      selectRank(b.dataset.rank);
+      refresh();
+    };
+  async function selectFitting(key) {
     const current = ++version;
     try {
-      shift ??= (
+      fittings[key] ??= (
         await read(
-          ctx.apiBase + '/packs?path=' + encodeURIComponent('content/atelier/village/operator/shift.json'),
+          ctx.apiBase +
+            '/packs?path=' +
+            encodeURIComponent('content/atelier/village/operator/' + key + '.json'),
         )
       ).map((p) => ({ ...p, id: p.name, height: 174, skeletal: true }));
       if (closed || current !== version) return;
       if (comparison.active) $('#back-cast').click();
-      set = 'shift';
-      people = shift;
+      if (mode === 'wind' || mode === 'salute') $('[data-mode="coat"]').click();
+      set = key;
+      if (key === 'reserve') {
+        issue = book.sets.works_reserve.livery;
+        selectRank(rank);
+      } else people = fittings[key];
       focus = 0;
       refresh();
     } catch (error) {
-      status('Cannot load the second shift. ' + error.message);
+      status('Cannot load this fitting. ' + error.message);
     }
-  };
+  }
+  let previous = $('[data-town=works_reserve]');
+  for (const [id, title] of [
+    ['shift', 'Second shift'],
+    ['reserve', 'Sixth Regiment'],
+  ]) {
+    const button = document.createElement('button');
+    button.dataset.town = id;
+    button.textContent = title;
+    previous.after(button);
+    previous = button;
+    button.onclick = () => selectFitting(id);
+  }
   const cards = book.people.map(() => {
     const b = document.createElement('button');
     b.type = 'button';
@@ -168,10 +196,16 @@ export async function castEditor(root, ctx, eyes) {
     $('#roll').append(b);
     return b;
   });
-  const moving = () => mode === 'walk' || mode === 'detail' || mode === 'wind';
+  let saluteStart = 0;
+  const moving = () => mode !== 'coat' && mode !== 'face';
   const paint = () => {
     if (!draw || closed) return;
-    draw(canvas, mode, angle, moving() ? performance.now() / 1000 : 1.1);
+    draw(
+      canvas,
+      mode,
+      angle,
+      moving() ? performance.now() / 1000 - (mode === 'salute' ? saluteStart : 0) : 1.1,
+    );
   };
   function animate() {
     if (closed || !moving()) return;
@@ -183,6 +217,7 @@ export async function castEditor(root, ctx, eyes) {
       if (button.dataset.mode === 'wind' && mode !== 'wind') angle = 1.11;
       if (button.dataset.mode !== 'wind' && mode === 'wind') angle = -0.18;
       mode = button.dataset.mode;
+      if (mode === 'salute') saluteStart = performance.now() / 1000;
       for (const item of root.querySelectorAll('[data-mode]'))
         item.setAttribute('aria-pressed', item === button);
       cancelAnimationFrame(tick);
@@ -306,13 +341,15 @@ export async function castEditor(root, ctx, eyes) {
   }
   function operator(look) {
     $('#name').textContent = look.trade;
-    $('#trade').textContent = 'Engine hall';
-    $('#command').textContent = 'chaos.shift ' + look.id + ' portrait';
+    $('#trade').textContent = look.rank ? label(look.rank) : 'Engine hall';
+    $('#command').textContent = look.rank
+      ? 'chaos.reserve ' + look.colour + ' ' + look.id
+      : 'chaos.shift ' + look.id + ' portrait';
     $('#command').title = 'Study this worker in the game';
     fields.replaceChildren();
     for (const item of [
       book.cuts[look.cut].label,
-      book.hats[look.hat]?.label ?? 'Bareheaded',
+      look.kit ?? book.hats[look.hat]?.label ?? 'Bareheaded',
       label(look.colour),
     ]) {
       const line = document.createElement('p');
@@ -323,12 +360,18 @@ export async function castEditor(root, ctx, eyes) {
   }
   async function refresh(message) {
     const current = ++version;
-    const town = book.sets[set];
-    const operators = set === 'shift';
-    const cast = operators ? shift : dress(book, book.seed, eyes, frames, town);
+    const regiment = set === 'reserve';
+    const town = regiment ? { ...book.sets.works_reserve, livery: issue } : book.sets[set];
+    const operators = set === 'shift' || regiment;
+    const cast = regiment
+      ? people.map((p) => ({ ...p, colour: issue }))
+      : operators
+        ? people
+        : dress(book, book.seed, eyes, frames, town);
     $('header .controls').hidden = $('#release').hidden = operators;
     $('#compare-line').hidden = comparison.active || operators;
-    $('[data-mode="wind"]').hidden = !operators;
+    $('#ranks').hidden = $('[data-mode="salute"]').hidden = !regiment;
+    $('[data-mode="wind"]').hidden = set !== 'shift';
     $('#caption').textContent = operators
       ? 'Municipal necromancy'
       : {
@@ -354,7 +397,8 @@ export async function castEditor(root, ctx, eyes) {
         b.textContent = label(dye);
         b.setAttribute('aria-pressed', town.livery === dye);
         b.onclick = () => {
-          town.livery = dye;
+          if (regiment) issue = dye;
+          else town.livery = dye;
           refresh();
         };
         swatches.append(b);
@@ -377,9 +421,11 @@ export async function castEditor(root, ctx, eyes) {
     if (operators) operator(cast[focus]);
     else options(people[focus], cast[focus]);
     status(
-      operators
-        ? 'Drag to turn. Choose Wind to see one revolution every four seconds. These four fittings are separate from the saved cast.'
-        : (message ??
+      regiment
+        ? 'Drag to turn. These uniform previews start in the saved Works Reserve colours. Choose Salute to inspect the fit at the brim.'
+        : operators
+          ? 'Drag to turn. Choose Wind to see one revolution every four seconds. These four fittings are separate from the saved cast.'
+          : (message ??
             (changed
               ? 'Unsaved cast. Use ↺ to hand a field back to the seed.'
               : 'Drag to turn. Faces, hair and builds follow the wearer across sets. Clothing and hats stay in this set.')),
