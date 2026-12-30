@@ -106,6 +106,11 @@ public sealed class MapTravelTests(ITestOutputHelper output)
             using (ChaosProduct mapGame = ChaosProduct.CreateCountry(engine, includeTrees: false))
             {
                 mapGame.Start();
+                // Stand right beside Redgate's Northbank signpost so map and signpost start from the exact same roadhead.
+                Vector3 postLocal = mapGame.World.Roster.InScene(ChaosMap.Redgate, mapGame.World.Layout.NorthbankPost.At.Feet);
+                mapGame.Player.Place(postLocal, yawDegrees: 0, onFloor: true);
+                mapGame.World.SyncPlayer(postLocal, 0, 0, false);
+
                 expectedSignpostEta = mapGame.World.Layout.SignpostTravelSecondsAt(mapGame.World.Clock.Pace);
                 Assert.True(mapGame.OpenReliefMap());
                 GrainRoadPreview nbPreview = mapGame.World.TravelRules.PlanGrainRoadTrip(targetQuery: "northbank");
@@ -173,6 +178,10 @@ public sealed class MapTravelTests(ITestOutputHelper output)
             using (ChaosProduct bendMapGame = ChaosProduct.CreateCountry(engine, includeTrees: false))
             {
                 bendMapGame.Start();
+                Vector3 postLocal = bendMapGame.World.Roster.InScene(ChaosMap.Redgate, bendMapGame.World.Layout.NorthbankPost.At.Feet);
+                bendMapGame.Player.Place(postLocal, yawDegrees: 0, onFloor: true);
+                bendMapGame.World.SyncPlayer(postLocal, 0, 0, false);
+
                 ChartedBend bend = bendMapGame.World.ValleyMapBook.PrimaryGrainBend!.Value;
                 GrainRoadPreview bendPreview = bendMapGame.World.TravelRules.PlanGrainRoadTrip(targetQuery: "bend");
                 Assert.True(bendPreview.OnGrainRoad);
@@ -731,9 +740,77 @@ public sealed class MapTravelTests(ITestOutputHelper output)
             Assert.Equal(60, w.Travel.Playback);
             Assert.Equal(initialPace, w.Clock.Pace);
 
-            // D-pad Right -> "step-down" is reachable via controller focus (never Start!).
+            // D-pad Right -> "step-down" then "pick-center" are reachable via controller focus (never Start!).
             PressPad(game, ref tick, ControllerButton.Button15);
             Assert.Equal("step-down", game.ReliefMapFocusedAction);
+            PressPad(game, ref tick, ControllerButton.Button15);
+            Assert.Equal("pick-center", game.ReliefMapFocusedAction);
+
+            // 6. R13147-1: Paused active trip can pick & reroute via BOTH keyboard (P / Enter) and controller ("pick-center" + "set-out") without advancing during selection!
+            PressPad(game, ref tick, ControllerButton.Button13); // clear focus
+            Assert.Null(game.ReliefMapFocusedAction);
+            PressKey(game, ref tick, KeyboardControl.Space); // pause Waiting
+            Assert.Equal(TravelPhase.Paused, w.Travel.Phase);
+            game.ReliefMap.ClearPick();
+            Assert.Null(game.ReliefMap.PickedPlace);
+
+            ChartedBend bend = w.ValleyMapBook.PrimaryGrainBend!.Value;
+            Spot bendSpot = w.Layout.TravelGrainRoad.At(bend.AlongMetres);
+            double frozenClock = w.Clock.Now;
+            double frozenMetres = w.Travel.Metres!.Value;
+            game.ReliefMap.Camera.Recenter(bendSpot.Feet.X, bendSpot.Feet.Z);
+
+            // Keyboard P picks the bend under the camera reticle while paused without advancing clock or metres.
+            PressKey(game, ref tick, KeyboardControl.KeyP);
+            Assert.NotNull(game.ReliefMap.PickedPlace);
+            Assert.Equal(TravelPhase.Paused, w.Travel.Phase);
+            Assert.Equal(frozenClock, w.Clock.Now, 3);
+            Assert.Equal(frozenMetres, w.Travel.Metres!.Value, 3);
+            GrainRoadPreview? bendPreview = ChaosReliefMapUi.PreviewForPicked(w, game.ReliefMap);
+            Assert.NotNull(bendPreview);
+            Assert.True(bendPreview!.OnGrainRoad);
+            Assert.True(bendPreview.CanSetOut);
+
+            // Clearing pin and pressing Enter with no pin also picks under the reticle without advancing; pressing Enter again reroutes!
+            PressKey(game, ref tick, KeyboardControl.Escape);
+            Assert.Null(game.ReliefMap.PickedPlace);
+            PressKey(game, ref tick, KeyboardControl.Enter);
+            Assert.NotNull(game.ReliefMap.PickedPlace);
+            Assert.Equal(TravelPhase.Paused, w.Travel.Phase);
+            Assert.Equal(frozenClock, w.Clock.Now, 3);
+            Assert.Equal(frozenMetres, w.Travel.Metres!.Value, 3);
+            PressKey(game, ref tick, KeyboardControl.Enter);
+            Assert.Equal(TravelPhase.Moving, w.Travel.Phase);
+            TravelViewSummary bendSummary = w.TravelRules.ReadSummary("now", "Fine", "")!;
+            Assert.True(Math.Abs(bendSummary.TargetMetres - bend.AlongMetres) <= 25.0,
+                $"Expected reroute destination near bend {bend.AlongMetres:0.##}, got {bendSummary.TargetMetres:0.##}.");
+
+            // Controller path: pause, clear pin, pan to Northbank, focus "pick-center" with D-pad & press A (0 advance), then focus "set-out" & press A to reroute!
+            PressKey(game, ref tick, KeyboardControl.Space);
+            Assert.Equal(TravelPhase.Paused, w.Travel.Phase);
+            PressPad(game, ref tick, ControllerButton.Button2); // X clears pin
+            Assert.Null(game.ReliefMap.PickedPlace);
+            double padFrozenClock = w.Clock.Now;
+            double padFrozenMetres = w.Travel.Metres!.Value;
+            game.ReliefMap.Camera.Recenter(w.Land.Northbank.X, w.Land.Northbank.Z);
+
+            for (int i = 0; i < 16 && game.ReliefMapFocusedAction != "pick-center"; i++)
+                PressPad(game, ref tick, ControllerButton.Button15);
+            Assert.Equal("pick-center", game.ReliefMapFocusedAction);
+            PressPad(game, ref tick, ControllerButton.Button0); // A activates pick-center
+            Assert.NotNull(game.ReliefMap.PickedPlace);
+            Assert.Equal(TravelPhase.Paused, w.Travel.Phase);
+            Assert.Equal(padFrozenClock, w.Clock.Now, 3);
+            Assert.Equal(padFrozenMetres, w.Travel.Metres!.Value, 3);
+
+            for (int i = 0; i < 16 && game.ReliefMapFocusedAction != "set-out"; i++)
+                PressPad(game, ref tick, ControllerButton.Button15);
+            Assert.Equal("set-out", game.ReliefMapFocusedAction);
+            PressPad(game, ref tick, ControllerButton.Button0); // A activates set-out
+            Assert.Equal(TravelPhase.Moving, w.Travel.Phase);
+            TravelViewSummary nbSummary = w.TravelRules.ReadSummary("now", "Fine", "")!;
+            Assert.True(nbSummary.TargetMetres <= 15.0,
+                $"Expected controller reroute destination near Northbank (0 m), got {nbSummary.TargetMetres:0.##}.");
 
             // D-pad Down clears focus back to map reticle; typed command reverses and halts cleanly.
             PressPad(game, ref tick, ControllerButton.Button13);
@@ -742,5 +819,276 @@ public sealed class MapTravelTests(ITestOutputHelper output)
             Assert.Contains("dir=Forward", rev);
             Assert.Equal(TravelPhase.Paused, w.Travel.Phase);
         });
+    }
+
+    /// <summary>
+    /// R13147-2 proof: standing on an in-town stretch of the grain road (such as Northbank local (0, 0, 10),
+    /// 16 m down the road from z = -6, after stepping down there) uses actual road projection instead of resetting
+    /// to metre 0, allowing travel in BOTH directions without falsely refusing Northbank or double-charging metres.
+    /// </summary>
+    [Fact]
+    public void In_town_road_start_uses_actual_projection_in_both_directions_after_stepping_down()
+    {
+        using EngineTestHost host = EngineTestHost.Create();
+        ChaosProduct game = host.Call(engine => ChaosProduct.CreateCountry(engine, includeTrees: false));
+        try
+        {
+            // 1. Default Redgate spawn (local 0,0,0) lies ~6.5 m west of the Redgate roadhead: uses actual projection!
+            host.Call(_ =>
+            {
+                ChaosWorld w = game.World;
+                game.Start();
+                Assert.Equal(ChaosMap.Redgate, w.PlayerSpot.Place);
+                GrainRoadPreview fromSpawn = w.TravelRules.PlanGrainRoadTrip(targetQuery: "northbank");
+                Assert.True(fromSpawn.CanSetOut);
+                Assert.True(fromSpawn.FromMetres < w.Layout.TravelGrainRoad.Length - 2.0,
+                    $"Redgate spawn should project to its actual in-town road metre, got {fromSpawn.FromMetres:0.##} vs {w.Layout.TravelGrainRoad.Length:0.##}.");
+
+                // Travel to 16 m inside Northbank (Northbank local (0, 0, 10)) and step down there!
+                Assert.Null(w.StartSignpostTravel(toNorthbank: true));
+                double toInTownMetre = (w.Layout.TravelGrainRoad.Length - 16.0) / w.Layout.TravelSpeedAt(w.Clock.Pace);
+                w.Travel.Advance(toInTownMetre);
+                w.Travel.Halt("stop in-town Northbank");
+                Assert.Equal(16.0, w.Travel.Metres!.Value, 0.5);
+                Assert.Null(w.Travel.StepDown());
+            });
+            TestCrossings.WaitForCrossing(host, game);
+
+            // 2. Standing on foot at 16 m inside Northbank bounds: BOTH directions use actual projection (~16 m)!
+            host.Call(_ =>
+            {
+                ChaosWorld w = game.World;
+                Assert.False(w.Travel.IsActive);
+                Assert.Equal(ChaosMap.Northbank, w.PlayerSpot.Place);
+                double roadLen = w.Layout.TravelGrainRoad.Length;
+
+                GrainRoadPreview toNorthbank = w.TravelRules.PlanGrainRoadTrip(targetQuery: "northbank");
+                Assert.True(toNorthbank.CanSetOut, $"Northbank must not be refused as already reached from 16 m: {toNorthbank.Refusal}");
+                Assert.Equal(RoadDirection.Backward, toNorthbank.Direction);
+                Assert.InRange(toNorthbank.FromMetres, 14.0, 18.0);
+                Assert.Equal(0.0, toNorthbank.ToMetres, 2);
+                Assert.InRange(toNorthbank.StretchMetres, 14.0, 18.5);
+
+                GrainRoadPreview toRedgate = w.TravelRules.PlanGrainRoadTrip(targetQuery: "redgate");
+                Assert.True(toRedgate.CanSetOut);
+                Assert.Equal(RoadDirection.Forward, toRedgate.Direction);
+                Assert.InRange(toRedgate.FromMetres, 14.0, 18.0);
+                Assert.Equal(roadLen, toRedgate.ToMetres, 2);
+                Assert.InRange(toRedgate.StretchMetres, roadLen - 18.5, roadLen - 13.5);
+
+                // Actually set out toward Redgate from 16 m: starts from ~16 m and advances forward without jumping back to 0!
+                Assert.Null(w.StartOrRerouteMapTravel(toRedgate));
+                Assert.InRange(w.Travel.Metres!.Value, 14.0, 18.0);
+                w.Travel.Advance(10);
+                Assert.True(w.Travel.Metres!.Value > 24.0, $"Expected forward progress from ~16 m, got {w.Travel.Metres!.Value:0.##}.");
+                w.Travel.Halt("done forward");
+                Assert.Null(w.Travel.StepDown());
+            });
+            TestCrossings.WaitForCrossing(host, game);
+
+            // 3. Place at Northbank's in-town road at 16 m (rotated local (0, 0, 10)), verify heading BACK to Northbank arrives at 0 m!
+            host.Call(_ =>
+            {
+                ChaosWorld w = game.World;
+                Spot nb16Spot = w.Layout.TravelGrainRoad.At(16.0);
+                Vector3 nb16Local = game.Country.JumpToWorld(nb16Spot.Feet.X, nb16Spot.Feet.Z);
+                game.Player.Place(nb16Local, yawDegrees: 0, onFloor: true);
+                w.SyncCubeGroundAfterJump(game.Country, nb16Local, 0f);
+                Assert.Equal(ChaosMap.Northbank, w.PlayerSpot.Place);
+
+                GrainRoadPreview backToNb = w.TravelRules.PlanGrainRoadTrip(targetQuery: "northbank");
+                Assert.True(backToNb.CanSetOut, $"Refusal: {backToNb.Refusal}");
+                Assert.Equal(16.0, backToNb.FromMetres, 1.0);
+                Assert.Equal(RoadDirection.Backward, backToNb.Direction);
+                Assert.Null(w.StartOrRerouteMapTravel(backToNb));
+                w.Travel.Advance(backToNb.ExpectedWorldSeconds + 5);
+                Assert.Equal(TravelPhase.Arrived, w.Travel.Phase);
+                Assert.Equal(0.0, w.Travel.Metres!.Value, 2);
+                Assert.Equal(backToNb.StretchMetres, w.Travel.Distance, 1.0);
+            });
+        }
+        finally
+        {
+            host.Call(_ => game.Dispose());
+        }
+    }
+
+    /// <summary>
+    /// R13147-3 proof: starting on foot between a dry-bank bridge checkpoint (StartAlongRoad - 2 m / EndAlongRoad + 2 m)
+    /// and a broken bridge deck — or between Redgate's West Gate checkpoint and the shut gate leaf — preserves the physical
+    /// approach side so travel toward the obstacle stops cleanly at its checkpoint (never bypassing it), retreat away
+    /// remains unobstructed, and unseen distant breaks are never leaked into previews.
+    /// </summary>
+    [Fact]
+    public void On_foot_restart_between_checkpoint_and_broken_bridge_or_shut_gate_stops_toward_obstacle_and_retreats_cleanly()
+    {
+        using EngineTestHost host = EngineTestHost.Create();
+        ChaosProduct game = host.Call(engine => ChaosProduct.CreateCountry(engine, includeTrees: false));
+        try
+        {
+            // 1. Destroy Bridge #2 (and Bridge #1 as a distant unseen break) without the player having seen either.
+            ChaosBridgeCrossing br2 = host.Call(_ =>
+            {
+                ChaosWorld w = game.World;
+                game.Start();
+                w.DestroyBridge(2);
+                if (w.Land.Bridges.Count >= 1 && w.Land.Bridges[0].Index != 2)
+                    w.DestroyBridge(w.Land.Bridges[0].Index);
+                return w.Land.Bridges.First(b => b.Index == 2);
+            });
+
+            // Helper to place the player on foot at an exact grain-road metre with live ground resident.
+            void PlaceOnFootAt(double along)
+            {
+                host.Call(_ =>
+                {
+                    ChaosWorld w = game.World;
+                    Spot s = w.Layout.TravelGrainRoad.At(along);
+                    Vector3 feet = game.Country.JumpToWorld(s.Feet.X, s.Feet.Z);
+                    game.Player.Place(feet, yawDegrees: 0, onFloor: true);
+                    w.SyncCubeGroundAfterJump(game.Country, feet, 0f);
+                });
+            }
+
+            // 1a. North dry buffer of broken Bridge #2: StartAlongRoad - 1.75 m (0.25 m past bridge-2-north!).
+            PlaceOnFootAt(br2.StartAlongRoad - 1.75);
+            host.Call(_ =>
+            {
+                ChaosWorld w = game.World;
+                GrainRoadPreview intoBroken = w.TravelRules.PlanGrainRoadTrip(targetQuery: "redgate");
+                Assert.True(intoBroken.CanSetOut, $"North buffer refusal: {intoBroken.Refusal}");
+                Assert.False(intoBroken.HasKnownBlocker, "Preview must not leak undiscovered Bridge #2 or distant breaks.");
+                Assert.Null(w.StartOrRerouteMapTravel(intoBroken));
+                w.Travel.Advance(60);
+                Assert.Equal(TravelPhase.Blocked, w.Travel.Phase);
+                Assert.Equal(ChaosValleyLayout.BridgeNorthGateName(2), w.Travel.Held?.By);
+                Assert.True(w.Travel.Metres!.Value <= br2.StartAlongRoad - 1.99,
+                    $"Must stop on north dry bank before broken Bridge #2, got metre {w.Travel.Metres!.Value:0.##}.");
+                Assert.Null(w.Travel.StepDown());
+            });
+            TestCrossings.WaitForCrossing(host, game);
+
+            // Retreat away from Bridge #2 toward Northbank from StartAlongRoad - 1.75 m stays unobstructed!
+            PlaceOnFootAt(br2.StartAlongRoad - 1.75);
+            host.Call(_ =>
+            {
+                ChaosWorld w = game.World;
+                GrainRoadPreview retreatNb = w.TravelRules.PlanGrainRoadTrip(targetQuery: "northbank");
+                Assert.True(retreatNb.CanSetOut);
+                Assert.False(retreatNb.HasKnownBlocker);
+                Assert.Null(w.StartOrRerouteMapTravel(retreatNb));
+                w.Travel.Advance(30);
+                Assert.Equal(TravelPhase.Moving, w.Travel.Phase);
+                Assert.True(w.Travel.Metres!.Value < br2.StartAlongRoad - 25.0);
+                w.Travel.Halt("retreated");
+                Assert.Null(w.Travel.StepDown());
+            });
+            TestCrossings.WaitForCrossing(host, game);
+
+            // 1b. South dry buffer of broken Bridge #2: EndAlongRoad + 1.75 m (0.25 m past bridge-2-south!).
+            PlaceOnFootAt(br2.EndAlongRoad + 1.75);
+            host.Call(_ =>
+            {
+                ChaosWorld w = game.World;
+                GrainRoadPreview intoBrokenBack = w.TravelRules.PlanGrainRoadTrip(targetQuery: "northbank");
+                Assert.True(intoBrokenBack.CanSetOut);
+                Assert.Null(w.StartOrRerouteMapTravel(intoBrokenBack));
+                w.Travel.Advance(60);
+                Assert.Equal(TravelPhase.Blocked, w.Travel.Phase);
+                Assert.Equal(ChaosValleyLayout.BridgeSouthGateName(2), w.Travel.Held?.By);
+                Assert.True(w.Travel.Metres!.Value >= br2.EndAlongRoad + 1.99,
+                    $"Must stop on south dry bank before broken Bridge #2, got metre {w.Travel.Metres!.Value:0.##}.");
+                Assert.Null(w.Travel.StepDown());
+            });
+            TestCrossings.WaitForCrossing(host, game);
+
+            // Retreat away from Bridge #2 toward Redgate from EndAlongRoad + 1.75 m stays unobstructed!
+            PlaceOnFootAt(br2.EndAlongRoad + 1.75);
+            host.Call(_ =>
+            {
+                ChaosWorld w = game.World;
+                GrainRoadPreview retreatRg = w.TravelRules.PlanGrainRoadTrip(targetQuery: "redgate");
+                Assert.True(retreatRg.CanSetOut);
+                Assert.False(retreatRg.HasKnownBlocker);
+                Assert.Null(w.StartOrRerouteMapTravel(retreatRg));
+                w.Travel.Advance(30);
+                Assert.Equal(TravelPhase.Moving, w.Travel.Phase);
+                Assert.True(w.Travel.Metres!.Value > br2.EndAlongRoad + 25.0);
+                w.Travel.Halt("retreated");
+                Assert.Null(w.Travel.StepDown());
+            });
+            TestCrossings.WaitForCrossing(host, game);
+
+            // 2. Shut Redgate's West Gate: stand between outside checkpoint and shut leaf (and inside leaf vs inside checkpoint).
+            (double wgOut, double wgIn) = host.Call(_ =>
+            {
+                ChaosWorld w = game.World;
+                w.Convoy.SetGate(shut: true);
+                return (w.Layout.WestGateOutsideMetres, w.Layout.WestGateInsideMetres);
+            });
+
+            // 2a. Outside shut West Gate leaf (wgOut + 0.4 m): heading into Redgate stops at WestGateOutsideId; retreating Northbank goes freely!
+            PlaceOnFootAt(wgOut + 0.4);
+            host.Call(_ =>
+            {
+                ChaosWorld w = game.World;
+                GrainRoadPreview intoShutGate = w.TravelRules.PlanGrainRoadTrip(targetQuery: "redgate");
+                Assert.True(intoShutGate.CanSetOut);
+                Assert.False(intoShutGate.HasKnownBlocker, "Undiscovered shut West Gate must not leak into preview.");
+                Assert.Null(w.StartOrRerouteMapTravel(intoShutGate));
+                w.Travel.Advance(60);
+                Assert.Equal(TravelPhase.Blocked, w.Travel.Phase);
+                Assert.Equal(ChaosMap.WestGateOutsideId, w.Travel.Held?.By);
+                Assert.Null(w.Travel.StepDown());
+            });
+            TestCrossings.WaitForCrossing(host, game);
+
+            PlaceOnFootAt(wgOut + 0.4);
+            host.Call(_ =>
+            {
+                ChaosWorld w = game.World;
+                GrainRoadPreview retreatOutside = w.TravelRules.PlanGrainRoadTrip(targetQuery: "northbank");
+                Assert.True(retreatOutside.CanSetOut);
+                Assert.Null(w.StartOrRerouteMapTravel(retreatOutside));
+                w.Travel.Advance(20);
+                Assert.Equal(TravelPhase.Moving, w.Travel.Phase);
+                Assert.True(w.Travel.Metres!.Value < wgOut - 15.0);
+                w.Travel.Halt("retreated");
+                Assert.Null(w.Travel.StepDown());
+            });
+            TestCrossings.WaitForCrossing(host, game);
+
+            // 2b. Inside shut West Gate leaf (wgIn - 0.4 m): heading toward Northbank stops at WestGateInsideId; retreating into Redgate arrives cleanly!
+            PlaceOnFootAt(wgIn - 0.4);
+            host.Call(_ =>
+            {
+                ChaosWorld w = game.World;
+                GrainRoadPreview outThroughShutGate = w.TravelRules.PlanGrainRoadTrip(targetQuery: "northbank");
+                Assert.True(outThroughShutGate.CanSetOut);
+                Assert.Null(w.StartOrRerouteMapTravel(outThroughShutGate));
+                w.Travel.Advance(60);
+                Assert.Equal(TravelPhase.Blocked, w.Travel.Phase);
+                Assert.Equal(ChaosMap.WestGateInsideId, w.Travel.Held?.By);
+                Assert.Null(w.Travel.StepDown());
+            });
+            TestCrossings.WaitForCrossing(host, game);
+
+            PlaceOnFootAt(wgIn - 0.4);
+            host.Call(_ =>
+            {
+                ChaosWorld w = game.World;
+                GrainRoadPreview retreatInside = w.TravelRules.PlanGrainRoadTrip(targetQuery: "redgate");
+                Assert.True(retreatInside.CanSetOut);
+                Assert.False(retreatInside.HasKnownBlocker);
+                Assert.Null(w.StartOrRerouteMapTravel(retreatInside));
+                w.Travel.Advance(60);
+                Assert.Equal(TravelPhase.Arrived, w.Travel.Phase);
+                Assert.Equal(w.Layout.TravelGrainRoad.Length, w.Travel.Metres!.Value, 2);
+            });
+        }
+        finally
+        {
+            host.Call(_ => game.Dispose());
+        }
     }
 }

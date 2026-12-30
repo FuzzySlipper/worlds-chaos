@@ -40,6 +40,7 @@ internal sealed class ChaosReliefMapUi
             list.Add("speed:16");
             list.Add("speed:60");
             list.Add("step-down");
+            list.Add("pick-center");
             list.Add("road-strip");
             return list;
         }
@@ -51,6 +52,7 @@ internal sealed class ChaosReliefMapUi
         if (toNb.CanSetOut) list.Add("go-northbank");
         GrainRoadPreview toRg = world.TravelRules.PlanGrainRoadTrip(targetQuery: "redgate");
         if (toRg.CanSetOut) list.Add("go-redgate");
+        list.Add("pick-center");
         if (map.PickedPlace is not null) list.Add("clear");
         list.Add("close");
         return list;
@@ -241,18 +243,18 @@ internal sealed class ChaosReliefMapUi
             if (travel.SteppingDown)
                 return "Loading ground — world time held.";
             if (travel.Arrived)
-                return "L / Stand here to enter  ·  U turn back  ·  M road strip  ·  Enter go to pin  ·  D-pad focus  ·  F5/F9 save/load";
+                return "L / Stand here to enter  ·  U turn back  ·  P / Enter pick stop  ·  M road strip  ·  D-pad focus  ·  F5/F9 save/load";
             if (travel.Phase == "moving")
-                return "Space / A pause  ·  M road strip  ·  T wait  ·  U turn back  ·  1-4 speed  ·  L stand here  ·  D-pad focus  ·  WASD / drag pan";
+                return "Space / A pause  ·  P pick stop  ·  M road strip  ·  T wait  ·  U turn back  ·  1-4 speed  ·  L stand here  ·  D-pad focus";
             if (travel.Phase == "waiting")
-                return "Space / A pause  ·  T stop waiting  ·  U turn back  ·  1-4 speed  ·  L stand here  ·  M road strip  ·  D-pad focus";
+                return "Space / A pause  ·  P pick stop  ·  T stop waiting  ·  U turn back  ·  1-4 speed  ·  L stand here  ·  M road strip  ·  D-pad focus";
             return preview is { OnGrainRoad: true, CanSetOut: true }
-                ? "Space / A resume  ·  Enter go to pin  ·  T wait  ·  U turn back  ·  L stand here  ·  M / Esc road strip  ·  D-pad focus"
-                : "Space / A resume  ·  T wait  ·  U turn back  ·  1-4 speed  ·  L stand here  ·  M / Esc road strip  ·  D-pad focus  ·  F5/F9 save/load";
+                ? "Space / A resume  ·  Enter go to pin  ·  P pick here  ·  T wait  ·  U turn back  ·  L stand here  ·  M / Esc road strip  ·  D-pad focus"
+                : "Space / A resume  ·  P / Enter pick stop  ·  T wait  ·  U turn back  ·  1-4 speed  ·  L stand here  ·  M / Esc road strip  ·  D-pad focus";
         }
         return preview is { OnGrainRoad: true, CanSetOut: true }
-            ? "Enter set out  ·  Click / Space pick  ·  D-pad buttons  ·  WASD / drag pan  ·  Wheel zoom  ·  C recenter  ·  Esc clear pin  ·  M fold map"
-            : "Click / Space / A pick road or town  ·  D-pad buttons  ·  WASD / drag pan  ·  Right-drag / Q-E orbit  ·  Wheel zoom  ·  C recenter  ·  M / Esc fold map";
+            ? "Enter set out  ·  Click / Space / P pick  ·  D-pad buttons  ·  WASD / drag pan  ·  Wheel zoom  ·  C recenter  ·  Esc clear pin  ·  M fold map"
+            : "Click / Space / P / A pick road or town  ·  D-pad buttons  ·  WASD / drag pan  ·  Right-drag / Q-E orbit  ·  Wheel zoom  ·  C recenter  ·  M / Esc fold map";
     }
 
     internal bool TryReadRequest(in ProductInputEvent input, out ReliefMapRequest? request) =>

@@ -11,6 +11,7 @@ internal readonly record struct ReliefCameraAction(
     bool BackRequested,
     bool ClearPickRequested,
     bool RecenterRequested,
+    bool PickAtCenterRequested,
     bool SpacePressed,
     bool EnterPressed,
     bool PadPrimaryPressed,
@@ -235,6 +236,7 @@ internal sealed class ChaosReliefCamera : IDisposable
         bool back = false;
         bool clearPick = false;
         bool recenter = false;
+        bool pickCenter = false;
         bool spacePressed = false;
         bool enterPressed = false;
         bool padPrimary = false;
@@ -272,6 +274,7 @@ internal sealed class ChaosReliefCamera : IDisposable
                         case KeyboardControl.KeyZ or KeyboardControl.Minus: keyZoomOut = down; break;
                         case KeyboardControl.KeyX or KeyboardControl.Equal: keyZoomIn = down; break;
                         case KeyboardControl.KeyC or KeyboardControl.Home when pressed: recenter = true; break;
+                        case KeyboardControl.KeyP when pressed: pickCenter = true; break;
                         case KeyboardControl.Space when pressed: spacePressed = true; break;
                         case KeyboardControl.Enter when pressed: enterPressed = true; break;
                         case KeyboardControl.Delete when pressed: clearPick = true; break;
@@ -445,7 +448,7 @@ internal sealed class ChaosReliefCamera : IDisposable
 
         if (changed) Publish(cut: false);
         return new ReliefCameraAction(
-            changed, close, back, clearPick, recenter,
+            changed, close, back, clearPick, recenter, pickCenter,
             spacePressed, enterPressed, padPrimary, focusStep, clearFocus,
             waitRequested, reverseRequested, stepDownRequested, speedPreset, pickScreen);
     }

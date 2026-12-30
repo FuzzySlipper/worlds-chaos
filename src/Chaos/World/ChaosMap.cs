@@ -46,13 +46,16 @@ internal sealed class ChaosValleyLayout
         double totalLength = raw.Length;
         double westGateOut = Math.Clamp(land.WestGateOutboundMetres, 1.0, totalLength - 1.0);
         double westGateBack = Math.Clamp(land.WestGateReturnMetres, 1.0, totalLength - 1.0);
+        double westGateIn = Math.Clamp(totalLength - westGateBack, 1.0, totalLength - 1.0);
+        WestGateOutsideMetres = westGateOut;
+        WestGateInsideMetres = westGateIn;
 
         List<Gate> outGates = [new Gate(ChaosMap.WestGateId, westGateOut)];
         List<Gate> backGates = [new Gate(ChaosMap.WestGateId, westGateBack)];
         List<Gate> travelGates =
         [
             new Gate(ChaosMap.WestGateOutsideId, westGateOut),
-            new Gate(ChaosMap.WestGateInsideId, Math.Clamp(totalLength - westGateBack, 1.0, totalLength - 1.0)),
+            new Gate(ChaosMap.WestGateInsideId, westGateIn),
         ];
         foreach (ChaosBridgeCrossing bridge in land.Bridges)
         {
@@ -166,6 +169,8 @@ internal sealed class ChaosValleyLayout
     internal Road TravelGrainRoad { get; }
     internal RoadNetwork TravelNetwork { get; }
     internal Road PorteRoad { get; }
+    internal double WestGateOutsideMetres { get; }
+    internal double WestGateInsideMetres { get; }
     internal double SignpostTravelSeconds => Math.Round(GrainRoad.Length / SignpostWalkSpeed, 3);
     internal double SignpostTravelSecondsAt(double pace) => Math.Round(TravelGrainRoad.Length / (SignpostWalkSpeed / pace), RoadCourse.TimeDigits);
     internal double TravelSpeedAt(double pace) => SignpostWalkSpeed / pace;
@@ -311,10 +316,42 @@ internal sealed class ChaosValleyLayout
         for (int i = 0; i < Land.Bridges.Count; i++)
         {
             ChaosBridgeCrossing br = Land.Bridges[i];
-            if (along >= br.StartAlongRoad - 1.5 && along <= br.EndAlongRoad + 1.5 && Land.IsBridgeDestroyed(br.Index))
+            if (along >= br.StartAlongRoad && along <= br.EndAlongRoad && Land.IsBridgeDestroyed(br.Index))
                 return true;
         }
         return Land.ColumnAt(wx, wz).IsUnderWater;
+    }
+
+    /// <summary>
+    /// Preserves the physical approach side when an on-foot player joins between a bank/gate checkpoint and
+    /// its obstacle (bridge abutment or Redgate West Gate leaf). Uses strictly static charted geometry so
+    /// unseen breaks never leak into previews while travel toward an obstacle always passes through its
+    /// approaching checkpoint and retreat away from the obstacle remains unobstructed.
+    /// </summary>
+    internal double PreserveObstacleApproachSide(double joinAlong, double targetMetres)
+    {
+        double len = TravelGrainRoad.Length;
+        for (int i = 0; i < Land.Bridges.Count; i++)
+        {
+            ChaosBridgeCrossing br = Land.Bridges[i];
+            double dNorth = Math.Clamp(br.StartAlongRoad - 2.0, 1.0, len - 1.0);
+            double dSouth = Math.Clamp(br.EndAlongRoad + 2.0, 1.0, len - 1.0);
+            if (joinAlong > dNorth && joinAlong <= br.StartAlongRoad + 0.5)
+                return targetMetres > joinAlong ? dNorth : joinAlong;
+            if (joinAlong >= br.EndAlongRoad - 0.5 && joinAlong < dSouth)
+                return targetMetres < joinAlong ? dSouth : joinAlong;
+        }
+
+        double wgOut = WestGateOutsideMetres;
+        double wgIn = WestGateInsideMetres;
+        if (wgOut < wgIn && joinAlong > wgOut && joinAlong < wgIn)
+        {
+            double wgLeaf = 0.5 * (wgOut + wgIn);
+            if (joinAlong <= wgLeaf)
+                return targetMetres > joinAlong ? wgOut : joinAlong;
+            return targetMetres < joinAlong ? wgIn : joinAlong;
+        }
+        return joinAlong;
     }
 
     /// <summary>Builds a deterministic 2-point off-road approach leg onto <see cref="TravelGrainRoad"/> so stepping onto the road counts as part of the trip.</summary>

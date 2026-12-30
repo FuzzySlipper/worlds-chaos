@@ -95,6 +95,7 @@ export interface ReliefMapRequest {
     | 'zoom'
     | 'preset'
     | 'pick'
+    | 'pick-center'
     | 'clear'
     | 'set-out'
     | 'go-northbank'
@@ -626,11 +627,13 @@ export function mountReliefMap(
   const toolbar = doc.createElement('div');
   toolbar.className = 'toolbar';
   toolbar.setAttribute('data-rusty-ui-interactive', '');
+  const pickCenterBtn = mkBtn('Pick here [P]', '', { act: 'pick-center' }, 'pick-center');
   const closeBtn = mkBtn('Fold Map [M]', 'close', { act: 'close' }, 'close');
   toolbar.append(
     mkBtn('Country', '', { act: 'preset', id: 'country' }),
     mkBtn('Approach', '', { act: 'preset', id: 'approach' }),
     mkBtn('Recenter [C]', '', { act: 'recenter' }),
+    pickCenterBtn,
     mkBtn('−', '', { act: 'zoom', steps: -1 }),
     mkBtn('+', '', { act: 'zoom', steps: 1 }),
     closeBtn,
@@ -838,6 +841,7 @@ export function mountReliefMap(
       statusEl.textContent = facts.status;
       legend.textContent = facts.controls;
 
+      pickCenterBtn.disabled = tr?.steppingDown === true;
       closeBtn.textContent = tr ? 'Road Strip [M]' : 'Fold Map [M]';
       closeBtn.disabled = tr?.steppingDown === true;
 

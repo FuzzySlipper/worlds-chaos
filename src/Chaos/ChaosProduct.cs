@@ -3418,6 +3418,12 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             }
         }
 
+        if (action.PickAtCenterRequested)
+        {
+            map.PickWorld(map.Camera.FocusWorldX, map.Camera.FocusWorldZ);
+            dirty = true;
+        }
+
         if (action.SpacePressed)
         {
             if (world.Travel.IsActive)
@@ -3431,10 +3437,18 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             }
         }
 
-        if (action.EnterPressed && pickedPreview is { OnGrainRoad: true, CanSetOut: true })
+        if (action.EnterPressed)
         {
-            if (ExecuteReliefMapAction(map, "set-out", out _))
+            if (map.PickedPlace is null)
+            {
+                map.PickWorld(map.Camera.FocusWorldX, map.Camera.FocusWorldZ);
                 dirty = true;
+            }
+            else if (pickedPreview is { OnGrainRoad: true, CanSetOut: true })
+            {
+                if (ExecuteReliefMapAction(map, "set-out", out _))
+                    dirty = true;
+            }
         }
 
         if (world.Travel.IsActive && !world.Travel.IsSteppingDown)
@@ -3497,6 +3511,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 return true;
             case "recenter":
                 map.RecenterOnTraveller();
+                return true;
+            case "pick-center":
+                map.PickWorld(map.Camera.FocusWorldX, map.Camera.FocusWorldZ);
                 return true;
             case "clear":
                 map.ClearPick();

@@ -300,8 +300,8 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules
                 StartPassed: null);
         }
 
-        // 2. Resolve origin (active trip position, Redgate/Northbank roadhead, or <= 6 m clear approach on foot).
-        if (!TryResolveOrigin(out double fromMetres, out int? startPassed, out string originLabel,
+        // 2. Resolve origin (active trip position, <= 6 m clear projection on/beside road including in-town stretches, or signpost fallback).
+        if (!TryResolveOrigin(targetMetres, out double fromMetres, out int? startPassed, out string originLabel,
                 out RouteLeg? approachLeg, out string? originRefusal))
         {
             return new GrainRoadPreview(
@@ -498,6 +498,7 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules
     }
 
     private bool TryResolveOrigin(
+        double targetMetres,
         out double fromMetres,
         out int? startPassed,
         out string originLabel,
@@ -545,43 +546,55 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules
             return false;
         }
 
-        string place = world.PlayerSpot.Place;
-        if (place == ChaosMap.Redgate)
-        {
-            fromMetres = grainRoad.Length;
-            originLabel = "Redgate";
-            return true;
-        }
-        if (place == ChaosMap.Northbank)
-        {
-            fromMetres = 0;
-            originLabel = "Northbank";
-            return true;
-        }
-
         Vector3 playerValley = world.PlayerValleyWorldFeet();
-        double joinAlong = world.Layout.ProjectGrainRoad(playerValley.X, playerValley.Z, out Vector3 joinValley, out double dist, skipDestroyedBridges: true);
-        fromMetres = joinAlong;
-        originLabel = world.Layout.DescribeBankAt(joinAlong);
+        double rawJoinAlong = world.Layout.ProjectGrainRoad(playerValley.X, playerValley.Z, out Vector3 rawJoinValley, out double rawDist, skipDestroyedBridges: true);
 
-        if (dist > MaxRoadJoinMetres)
+        if (rawDist > MaxRoadJoinMetres)
         {
+            // Keep signpost-side departures working when standing at a town signpost that sits outside the 6 m road band (e.g. Redgate's NorthbankPost).
+            string place = world.PlayerSpot.Place;
+            if (place == ChaosMap.Redgate && IsNearSignpost(playerValley, world.Layout.NorthbankPost.At))
+            {
+                fromMetres = grainRoad.Length;
+                originLabel = "Redgate";
+                return true;
+            }
+            if (place == ChaosMap.Northbank && IsNearSignpost(playerValley, world.Layout.RedgatePost.At))
+            {
+                fromMetres = 0;
+                originLabel = "Northbank";
+                return true;
+            }
+            fromMetres = rawJoinAlong;
+            originLabel = world.Layout.DescribeBankAt(rawJoinAlong);
             refusal = "Walk to the grain road first.";
             return false;
         }
 
-        if (CheckApproachObstruction(playerValley, joinValley, dist) is string blockedWhy)
+        double effectiveJoin = world.Layout.PreserveObstacleApproachSide(rawJoinAlong, targetMetres);
+        Vector3 effectiveJoinValley = effectiveJoin == rawJoinAlong ? rawJoinValley : grainRoad.At(effectiveJoin).Feet;
+        double approachDist = double.Hypot(playerValley.X - effectiveJoinValley.X, playerValley.Z - effectiveJoinValley.Z);
+        fromMetres = effectiveJoin;
+        originLabel = world.Layout.DescribeBankAt(effectiveJoin);
+
+        if (CheckApproachObstruction(playerValley, effectiveJoinValley, approachDist) is string blockedWhy)
         {
             refusal = blockedWhy;
             return false;
         }
 
-        if (dist > ApproachLegMinMetres)
+        if (approachDist > ApproachLegMinMetres)
         {
-            Road approach = world.Layout.BuildApproachRoad(playerValley, joinAlong);
+            Road approach = world.Layout.BuildApproachRoad(playerValley, effectiveJoin);
             approachLeg = new RouteLeg(approach, 0, approach.Length, RoadDirection.Forward);
         }
         return true;
+    }
+
+    private bool IsNearSignpost(Vector3 playerValley, in Spot signpostSpot)
+    {
+        Vector3 postValley = world.Atlas.In(ChaosMap.Valley, signpostSpot).Feet;
+        return double.Hypot(playerValley.X - postValley.X, playerValley.Z - postValley.Z) <= 3.0;
     }
 
     /// <summary>
