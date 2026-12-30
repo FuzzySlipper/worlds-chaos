@@ -25,7 +25,7 @@ namespace Chaos.Tests;
 /// across use prompts, shots and iron sights at narrow vs wide FOV, mouse sensitivity/inversion and zero-step
 /// redraws, portrait FOV override, free flight cuts, and relief-map return in valley and Watchhouse.
 /// </summary>
-public sealed class PlayerViewTests
+public sealed class PlayerViewTests(Xunit.Abstractions.ITestOutputHelper output)
 {
     private sealed class Play(ChaosProduct game)
     {
@@ -266,18 +266,51 @@ public sealed class PlayerViewTests
             Assert.True(player.Feet.Y > feetBeforeStairs + 0.18f, $"Expected stair climb > 0.18 m, got {player.Feet.Y - feetBeforeStairs:0.000} m");
             Assert.Equal(1.65f, player.Eyes.Y - player.Feet.Y, 0.01f);
 
-            // 3. Water: walk along the coast shoreline water with zero spurious cuts.
-            game.GoTo("coast");
-            play.Frames(3);
+            // 3. Water: find a real shallow inland water column where water surface sits above the player's feet,
+            //    verify baseline eye alignment (standing & crouched) and zero spurious cuts while wading.
+            (double waterX, double waterZ, ChaosColumn waterCol) = FindShallowWaterColumn(country.Land);
+            output.WriteLine($"Shallow water spot: ({waterX:0.0}, {waterZ:0.0}) kind={waterCol.WaterKind} waterY={waterCol.WaterY:0.00} bedY={country.Land.HeightAt(waterX, waterZ):0.00}");
+            game.SetView(waterX, waterZ, 0f, 0f, -8f);
+            play.Frames(4);
+            (double wfX, double wfY, double wfZ) = country.WorldFromLocal(player.Feet);
+            ChaosColumn standingWater = country.Land.ColumnAt(wfX, wfZ);
+            Assert.NotEqual(ChaosWaterKind.None, standingWater.WaterKind);
+            Assert.True(standingWater.WaterY - wfY >= 0.20,
+                $"Expected water surface above feet in shallow water, got waterY={standingWater.WaterY:0.00}, feetY={wfY:0.00}");
             Assert.Equal((byte)0, player.LastSample.Cut);
+            Vector3 baselineWaterEye = player.Position + Vector3.UnitY * (player.Size.Height * 0.5f - 0.15f);
+            Assert.Equal(baselineWaterEye, player.Eyes);
+            Assert.Equal(player.Eyes, player.LastSample.Descriptor.Pose.Position);
+            Assert.Equal(75d, player.LastSample.Descriptor.Projection.FovYDegrees, 4);
+            Assert.Equal(FieldKit.VerticalFieldOfView, player.LastSample.Descriptor.ViewmodelFovYDegrees, 4);
+
+            // Crouch in shallow water: eye height drops to 0.95 m above feet with Cut = 0.
+            play.Tap(KeyC, steps: 2);
+            Assert.True(player.Crouched);
+            Assert.Equal((byte)0, player.LastSample.Cut);
+            Assert.Equal(player.Position + Vector3.UnitY * (player.Size.Height * 0.5f - 0.15f), player.Eyes);
+            Assert.Equal(player.Eyes, player.LastSample.Descriptor.Pose.Position);
+            play.Tap(KeyC, steps: 2);
+            Assert.False(player.Crouched);
+            Assert.Equal((byte)0, player.LastSample.Cut);
+
+            // Wade forward through the shallow water with zero cuts and continuous Position interpolation.
             play.Update(1, input: [Play.Key(KeyW)]);
-            for (int i = 0; i < 15; i++)
+            bool stayedInWater = false;
+            for (int i = 0; i < 12; i++)
             {
                 play.Update(1);
                 Assert.Equal((byte)0, player.LastSample.Cut);
+                Assert.Equal(CameraInterpolation.Position, player.LastSample.Interpolation);
+                Assert.Equal(player.Eyes, player.LastSample.Descriptor.Pose.Position);
                 Assert.Equal(1.65f, player.Eyes.Y - player.Feet.Y, 0.02f);
+                (double wxNow, double wyNow, double wzNow) = country.WorldFromLocal(player.Feet);
+                ChaosColumn nowCol = country.Land.ColumnAt(wxNow, wzNow);
+                if (nowCol.WaterKind != ChaosWaterKind.None && nowCol.WaterY > wyNow + 0.15)
+                    stayedInWater = true;
             }
             play.Update(1, input: [Play.Key(KeyW, InputEdge.Released)]);
+            Assert.True(stayedInWater, "Expected player to remain wading with water above feet.");
 
             // 4. Walking continuously across a 64 m WorldOrigin rebase:
             //    exact step where origin rebases emits Cut = 1 while preserving facing and world eye continuity,
@@ -452,5 +485,41 @@ public sealed class PlayerViewTests
         for (int vx = vx0; vx <= vx1; vx++)
             edits.Add((vx, vy, vz, (ushort)materialSlot));
         country.ApplyExternalEdits(edits.ToArray());
+    }
+
+    private static (double X, double Z, ChaosColumn Column) FindShallowWaterColumn(ChaosLand land)
+    {
+        // Search outward from the known seed-7 lake shore near (2240, 640) and river bridges for a shallow walkable column.
+        foreach (var bridge in land.Bridges)
+        {
+            for (int dz = -24; dz <= 24; dz += 2)
+            for (int dx = -24; dx <= 24; dx += 2)
+            {
+                double x = Math.Round(bridge.X) + dx;
+                double z = Math.Round(bridge.Z) + dz;
+                ChaosColumn col = land.ColumnAt(x, z);
+                if (col.WaterKind == ChaosWaterKind.None || col.IsOnBridge) continue;
+                double bedY = ChaosVoxelPitch.Snap(land.HeightAt(x, z), ChaosVoxelPitch.Medium);
+                double depth = col.WaterY - bedY;
+                if (depth is >= 0.35 and <= 0.95)
+                    return (x, z, col);
+            }
+        }
+        for (int r = 2; r <= 120; r += 2)
+        {
+            for (int i = 0; i < 36; i++)
+            {
+                double a = i * (Math.PI * 2 / 36);
+                double x = Math.Round(2240 + Math.Cos(a) * r);
+                double z = Math.Round(640 + Math.Sin(a) * r);
+                ChaosColumn col = land.ColumnAt(x, z);
+                if (col.WaterKind == ChaosWaterKind.None || col.IsOnBridge) continue;
+                double bedY = ChaosVoxelPitch.Snap(land.HeightAt(x, z), ChaosVoxelPitch.Medium);
+                double depth = col.WaterY - bedY;
+                if (depth is >= 0.35 and <= 0.95)
+                    return (x, z, col);
+            }
+        }
+        throw new InvalidOperationException("Could not find a shallow water column in ChaosLand.");
     }
 }
