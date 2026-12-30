@@ -72,8 +72,9 @@ internal sealed partial class ChaosCottage
         RenderResource atlas, shade, flame;
         try
         {
-            atlas = Keep(engine.Graphics.OpenResource(new RenderResourceRequest(
-                "textures/cottage-room.png", TextureFilter.NearestMipmapped, TextureWrap.Clamp)).Handle);
+            using ContentReference source = engine.Content.OpenReference(new("textures/cottage-room.png"));
+            atlas = Keep(engine.Graphics.OpenResourceFromContent(new RenderResourceContentRequest(
+                source, TextureFilter.NearestMipmapped, TextureWrap.Clamp) { Deferred = true }).Handle);
             shade = Keep(engine.Graphics.OpenResource(new RenderResourceRequest("shaders/cottage-room.wgsl")).Handle);
             flame = Keep(engine.Graphics.OpenResource(new RenderResourceRequest("shaders/hearth.wgsl")).Handle);
         }

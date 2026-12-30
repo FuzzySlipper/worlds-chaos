@@ -298,7 +298,7 @@ internal sealed class ChaosBodies : IDisposable
     private Level OpenLevel(string modelPath, string motionPackPath, RenderResource pack)
     {
         using ContentReference content = engine.Content.OpenReference(new(modelPath));
-        RenderResource mesh = engine.Animation.OpenAnimatedMeshFromContent(new(content));
+        RenderResource mesh = engine.Animation.OpenAnimatedMeshFromContent(new(content) { Deferred = true });
         engine.Animation.AssociateAnimationClipPack(new(mesh, pack, "content/people/LICENSES.md", "MIT"));
         ReadOnlySpan<AnimationClipInfo> clips = engine.Animation.ReadClips(mesh).Span;
         PlayedClip[] played = new PlayedClip[ClipNames.Length];

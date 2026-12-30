@@ -78,6 +78,8 @@ public sealed class CannonTests
             using ChaosProduct game = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
             game.Start();
             game.GoTo("cannon");
+            // Fill the full 80 m Ring 0 footprint synchronously so roundshot skipping past 44 m downrange hits ground inside one host call.
+            game.Country.NearRing.Fill(game.World.Cannons.RangeBatteryWorld.X, game.World.Cannons.RangeBatteryWorld.Z);
 
             ChaosCannons cannons = game.World.Cannons;
             ChaosCannons.CannonUnit east = cannons.FindById("range-east")!;

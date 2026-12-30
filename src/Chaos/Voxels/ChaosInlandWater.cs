@@ -65,8 +65,9 @@ internal sealed class ChaosInlandWater : IDisposable
     {
         try
         {
-            var texture = engine.Graphics.OpenResource(new RenderResourceRequest(
-                $"textures/water/{name}", TextureFilter.Linear, TextureWrap.Repeat, TextureColorSpace.Linear)).Handle;
+            using var source = engine.Content.OpenReference(new($"textures/water/{name}"));
+            var texture = engine.Graphics.OpenResourceFromContent(new RenderResourceContentRequest(
+                source, TextureFilter.Linear, TextureWrap.Repeat, TextureColorSpace.Linear) { Deferred = true }).Handle;
             textures.Add(texture);
             return new(texture);
         }
@@ -145,7 +146,7 @@ internal sealed class ChaosInlandWater : IDisposable
             Array.Fill(normals, Vector3.UnitY);
             var mesh = engine.Graphics.CreateMeshResource(new MeshResourceCreateRequest(
                 vertices, normals, default, indices, new MeshGroup[] { new(0, 0, (uint)indices.Length) },
-                new MeshMaterialBinding[] { new(0, material) }));
+                new MeshMaterialBinding[] { new(0, material) }) { Deferred = true });
             resident.Add((i, j), new(mesh, engine.Graphics.CreateMeshAppearance(mesh)));
         }
     }

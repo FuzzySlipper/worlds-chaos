@@ -148,8 +148,14 @@ internal sealed class CottageParty : IDisposable
         return handle;
     }
 
-    private RenderResource Open(string file, TextureColorSpace space = TextureColorSpace.Srgb) =>
-        Own(engine.Graphics.OpenResource(new RenderResourceRequest(file, TextureFilter.NearestMipmapped, TextureWrap.Clamp, space)).Handle);
+    private RenderResource Open(string file, TextureColorSpace space = TextureColorSpace.Srgb)
+    {
+        if (file.EndsWith(".wgsl", StringComparison.Ordinal))
+            return Own(engine.Graphics.OpenResource(new RenderResourceRequest(file, TextureFilter.NearestMipmapped, TextureWrap.Clamp, space)).Handle);
+        using ContentReference source = engine.Content.OpenReference(new(file));
+        return Own(engine.Graphics.OpenResourceFromContent(
+            new RenderResourceContentRequest(source, TextureFilter.NearestMipmapped, TextureWrap.Clamp, space) { Deferred = true }).Handle);
+    }
 
     // The order here is the GLB material order in scripts/atelier.
     private Material Finish(int kind, float roughness, RenderResourceReference texture = default, RenderResourceReference height = default) =>
@@ -161,7 +167,7 @@ internal sealed class CottageParty : IDisposable
     private Appearance Load(string name, Material[] finishes, out RenderResource model)
     {
         using ContentReference source = engine.Content.OpenReference(new($"atelier/{name}.glb"));
-        model = Own(engine.Animation.OpenAnimatedMeshFromContent(new(source)));
+        model = Own(engine.Animation.OpenAnimatedMeshFromContent(new(source) { Deferred = true }));
         Appearance look = Own(engine.Animation.CreateAnimatedMeshAppearance(new(model)));
         MeshMaterialBinding[] bindings = new MeshMaterialBinding[finishes.Length];
         for (int i = 0; i < finishes.Length; i++) bindings[i] = new((uint)i, finishes[i]);

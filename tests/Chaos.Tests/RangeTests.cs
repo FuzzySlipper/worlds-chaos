@@ -314,6 +314,8 @@ public sealed class RangeTests
             using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
             ChaosWorld world = game.World;
             game.GoTo("range");
+            // Fill the full 80 m Ring 0 footprint synchronously so the 96 m shot tests the 76 m live-circle boundary without stepping country streaming.
+            game.Country.NearRing.Fill(world.Range.FiringPoint.X, world.Range.FiringPoint.Z);
             StepSeconds(game, 0.1f);
 
             // Deliberately tune beyond the live circle, aiming above any hills.

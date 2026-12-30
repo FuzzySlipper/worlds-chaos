@@ -695,7 +695,9 @@ internal sealed class ChaosAtmosphere : IDisposable
     {
         try
         {
-            return Keep(eng.Graphics.OpenResource(new RenderResourceRequest(path, TextureFilter.Linear, TextureWrap.Clamp)).Handle);
+            using ContentReference source = eng.Content.OpenReference(new(path));
+            return Keep(eng.Graphics.OpenResourceFromContent(
+                new RenderResourceContentRequest(source, TextureFilter.Linear, TextureWrap.Clamp) { Deferred = true }).Handle);
         }
         catch
         {
