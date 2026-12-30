@@ -380,6 +380,7 @@ export async function castEditor(root, ctx, eyes) {
           utilitarian: 'European utilitarian',
           celestial: 'School of magic',
           necromancers: 'Municipal necromancy',
+          heights: 'Painted terraces',
         }[town?.district ?? 'rural'];
     for (const b of $('#towns').children) {
       b.setAttribute('aria-pressed', b.dataset.town === set);

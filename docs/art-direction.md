@@ -125,6 +125,12 @@ setting. Keep the same brush size as the village. Let a few broad
 stitches carry the colour of the tiles across a shoulder. Leave room
 around a scholar's instrument so the eye can follow its motion.
 
+In the [Painted Heights](heights-wardrobe.md), cut the garment around
+the weaving. A V woven into the shoulder cloth decides where the neck
+opens. A pair of silver pins holds a wrap over fitted sleeves. Repeat
+the dyer's stepped diamonds on wide bands, then leave a field of plain
+wool behind a tool or a bundle of counting cords.
+
 For the [Green Register](register-wardrobe.md), start with a common
 issue. Change what a job wears out or gets dirty. A pipe fitter needs
 a leather front, the ward needs washable linen and a night shift at the

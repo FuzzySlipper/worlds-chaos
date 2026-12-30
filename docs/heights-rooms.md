@@ -5,6 +5,9 @@ Follow the stairs from the cacao awnings to the dye house and rain court
 on opposite sides of the square. Finish under the semaphore. These four
 ground floors open in the valley. The upper rooms are scenery.
 
+See the [Painted Heights wardrobe](heights-wardrobe.md) for the same
+rooms with their tradespeople beside the counters.
+
 | Trade | From the front | Past the stone piers | Detail |
 | --- | --- | --- | --- |
 | **Cacao exchange.** Keep a clear circuit from the beam balance to the sunlit trays. A second opening beside the scale leads to the baled goods. | [![Weighing counter](art/heights-rooms/weigh.jpg)](art/heights-rooms/weigh.jpg) | [![Cacao drying beneath the opening](art/heights-rooms/trays.jpg)](art/heights-rooms/trays.jpg) | [![Tied bales and second passage](art/heights-rooms/bales.jpg)](art/heights-rooms/bales.jpg) |

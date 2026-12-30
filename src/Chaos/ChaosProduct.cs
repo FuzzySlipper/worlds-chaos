@@ -787,6 +787,17 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         page.Button("Fists", "chaos.goto fists");
         page.Button("Casting", "chaos.goto spell");
         page.Button("Use and throw", "chaos.goto hands");
+        page.Under("Painted Heights residents");
+        page.Button("Dye court · All twelve", "chaos.dress heights saved green");
+        page.Button("Dye, accounts and stone", "chaos.dress heights saved first");
+        page.Button("Scales, dispatch and water", "chaos.dress heights saved second");
+        page.Button("Exchange, signals and loom", "chaos.dress heights saved third");
+        page.Button("Master dyer · At the samples", "chaos.dress heights saved lida-home");
+        page.Button("Cacao accountant · Cord ledger", "chaos.dress heights saved oskar-home");
+        page.Button("Keeper of rain · In the gallery", "chaos.dress heights saved mara-home");
+        page.Button("Terrace Guard · Rampart", "chaos.dress rampart saved green");
+        page.Button("Terrace Guard · Snowline", "chaos.dress snowline saved green");
+        page.Button("Terrace Guard · Night watch", "chaos.dress nightwatch saved green");
         page.Under("Sixth Regiment");
         page.Button("Enlisted · Mains", "chaos.reserve mains enlisted");
         page.Button("Officers · Mains", "chaos.reserve mains officers");
@@ -1243,10 +1254,10 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             return "Choose marta, pavel or ivar and home, portrait, path or walk. Use all green for the group.";
         string district = dress?.District ?? "rural";
         bool railway = district == "utilitarian", port = district == "winter_porte", court = district == "celestial";
-        bool works = district == "necromancers";
+        bool works = district == "necromancers", heights = district == "heights";
         string place = district switch
         {
-            "necromancers" => "Green Register", "celestial" => "Court of Hours",
+            "heights" => "Painted Heights", "necromancers" => "Green Register", "celestial" => "Court of Hours",
             "winter_porte" => "Winter Porte", "utilitarian" => "Railway Cut", _ => "Orchard Cross"
         };
         // The ferry quarter has its own coastal site, separate from the inland list.
@@ -1268,9 +1279,22 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (harbour == null) town.FillNow(country.OriginX, country.OriginZ);
         bool outside = choice is "walk" or "path" or "green" or "march" or "salute";
         bool regiment = cast?[0].Rank != null;
-        string house = works ? "pumphall" : court ? "astrolabe" : port ? "customs" : railway ? "station" : outside ? "mapmaker" : resident switch
+        string house = district switch
         {
-            "marta" => "stillroom", "pavel" => "kiln",
+            "heights" when outside => "dyeworks",
+            "heights" when dress?.Livery != null => "signal",
+            "heights" => resident switch
+            {
+                "oskar" or "ida" or "bela" => "cacao",
+                "nels" or "mara" => "raincourt",
+                "silas" or "petra" or "linus" => "signal",
+                _ => "dyeworks"
+            },
+            "necromancers" => "pumphall", "celestial" => "astrolabe",
+            "winter_porte" => "customs", "utilitarian" => "station",
+            _ when outside => "mapmaker",
+            _ when resident == "marta" => "stillroom",
+            _ when resident == "pavel" => "kiln",
             _ => choice == "survey" ? "fieldoffice" : "mapmaker"
         };
         var home = harbour == null ? town.Blueprint?.Houses.FirstOrDefault(h => h.Plan.Id == house) : null;
@@ -1286,6 +1310,14 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         Vector3 Ice(float x, float z) => Quay(x, z) + Vector3.UnitY * (PorteLanding.Ice * ChaosCottage.VoxelSize);
         var (feet, camera) = choice switch
         {
+            // Face the open sample hall. Inside each trade use the aisle
+            // beside its counter so the hands and the sash stay in view.
+            "home" when heights && house == "dyeworks" => (Point(7, -7), Point(-16, -27)),
+            "portrait" when heights && house == "dyeworks" => (Point(7, -7), Point(-3, -15)),
+            "home" when heights && house == "raincourt" => (Point(-11, 4), Point(-2, -26)),
+            "portrait" when heights && house == "raincourt" => (Point(-11, 4), Point(-7, -8)),
+            "home" when heights => (Point(-12, 9), Point(1, -20)),
+            "portrait" when heights => (Point(-12, 9), Point(-7, -3)),
             "march" when regiment => (Point(30, -95), Point(67, -157)),
             "green" or "salute" when regiment && cast!.Length > 4 => (Point(37, -91), Point(37, -160)),
             "salute" when regiment && cast!.Length == 1 => (Point(37, -100), Point(41, -124)),

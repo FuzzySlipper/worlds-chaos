@@ -6,6 +6,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { AnimationMixer, Vector3, Quaternion } from 'three';
 import { io } from '../glb.mjs';
 import { hoursDyes } from './hours-weave.mjs';
+import { terraceDyes } from './terrace-weave.mjs';
 import { dress } from '../../../authoring/tools/wardrobe/dress.mjs';
 import { neighbours, fitting, townCuts } from './neighbours.mjs';
 
@@ -109,9 +110,15 @@ test('a change of dress keeps the wearers and issues one livery at a time', () =
     const staff = dress(book, seed, eyes, frames, { ...book.sets.necromancers, edits: {} });
     assert.deepEqual(staff.map(identity), rural.map(identity));
     assert.ok(staff.every((p) => book.cuts[p.cut].trims === 'register'));
+    const heights = dress(book, seed, eyes, frames, { ...book.sets.heights, edits: {} });
+    assert.deepEqual(heights.map(identity), rural.map(identity));
+    assert.ok(heights.every((p) => book.cuts[p.cut].trims === 'terrace'));
     if (seed === 18) {
       assert.equal(new Set(staff.map((p) => p.cut)).size, 12);
       assert.equal(new Set(staff.map((p) => p.hat)).size, 12);
+      assert.equal(new Set(heights.map((p) => p.cut)).size, 12);
+      assert.equal(new Set(heights.map((p) => p.hat)).size, 12);
+      assert.equal(heights.find((p) => p.name === 'oskar').cut, 'cords');
     }
     for (const unit of units) {
       const baseline = dress(book, seed, eyes, frames, unit);
@@ -125,19 +132,28 @@ test('a change of dress keeps the wearers and issues one livery at a time', () =
   }
 });
 
-test('the published Court braids keep nine rows of stitches after shading', async () => {
-  const { data, info } = await sharp(file('village/hours.png').pathname)
+async function stitchCount(atlas, palette, bands, rows) {
+  const { data, info } = await sharp(file('village/' + atlas + '.png').pathname)
     .raw()
     .toBuffer({ resolveWithObject: true });
   const stride = info.width * info.channels;
-  const dyes = Object.keys(hoursDyes);
-  for (const id of ['cobaltBand', 'gardenBand', 'emberBand']) {
+  const dyes = Object.keys(palette);
+  for (const id of bands) {
     const top = info.height - (dyes.length - dyes.indexOf(id)) * info.width;
     const row = (y) => data.subarray((top + y) * stride, (top + y + 1) * stride);
     let runs = 1;
     for (let y = 1; y < info.width; y++) if (!row(y).equals(row(y - 1))) runs++;
-    assert.equal(runs, 9, id);
+    assert.equal(runs, rows, id);
   }
+}
+
+test('the published Court braids keep nine rows of stitches after shading', async () => {
+  await stitchCount('hours', hoursDyes, ['cobaltBand', 'gardenBand', 'emberBand'], 9);
+});
+
+test('the dye works keeps eleven rows of stitches and the guard check stays two squares deep', async () => {
+  await stitchCount('terrace', terraceDyes, ['emberBand', 'waterBand', 'dayBand', 'loomBand', 'steps'], 11);
+  await stitchCount('terrace', terraceDyes, ['checks'], 2);
 });
 
 test('the Court hands and the stroke wheel turn around a fixed pin through every build', async () => {
@@ -176,6 +192,36 @@ test('the Court hands and the stroke wheel turn around a fixed pin through every
         .multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), (-i * 2 * Math.PI) / teeth));
       assert.ok(expected.angleTo(driver.quaternion) < 0.002);
     }
+  }
+});
+
+test('the ledger has three independently suspended bunches that return to the same pose each loop', async () => {
+  const doc = await io.read(file('village/cords.glb').pathname);
+  const skin = doc.getRoot().listSkins()[0];
+  const part = doc
+    .getRoot()
+    .listMeshes()[0]
+    .listPrimitives()
+    .find((p) => p.getExtras().rigidDial);
+  const { start, count } = part.getExtras().rigidDial;
+  const joint = part.getAttribute('JOINTS_0');
+  const weights = new Set();
+  for (let i = start; i < start + count; i++)
+    weights.add(skin.listJoints()[joint.getElement(i, [])[0]].getName());
+  assert.deepEqual([...weights].sort(), ['Cords 0', 'Cords 1', 'Cords 2', 'pelvis']);
+  for (const name of ['Walk', 'Standing-Idle']) {
+    const clip = doc
+      .getRoot()
+      .listAnimations()
+      .find((a) => a.getName() === name);
+    const channels = clip.listChannels().filter((c) => c.getTargetNode().getName().startsWith('Cords '));
+    assert.equal(channels.length, 3);
+    const samples = channels.map((c) => c.getSampler().getOutput());
+    for (const q of samples) {
+      assert.deepEqual(q.getElement(0, []), q.getElement(q.getCount() - 1, []));
+      assert.notDeepEqual(q.getElement(0, []), q.getElement(3, []));
+    }
+    assert.equal(new Set(samples.map((q) => q.getElement(3, []).join())).size, 3);
   }
 });
 

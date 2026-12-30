@@ -128,6 +128,33 @@
         "silas": {"trade":"Works rifleman","cuts":["conscript"],"hats":["reserve-cap"]},
         "mara": {"trade":"Field service","cuts":["orderly"],"hats":["field-cap"]}
       }
+    },
+    "heights": {
+      "label": "Painted Heights", "district": "heights", "edits": {},
+      "roles": {
+        "lida": {"trade":"Master dyer","cuts":["dyer"],"colours":["cochineal","highwater"],"hats":["loom-cap","dye-wrap"]},
+        "oskar": {"trade":"Cacao accountant","cuts":["cords"],"colours":["counting","deepwell"],"hats":["canal","knot-cap"]},
+        "nels": {"trade":"Rain court mason","cuts":["sluice"],"colours":["highwater","ropewalk"],"hats":["canal","wind-brim"]},
+        "anja": {"trade":"Yarn grader","cuts":["hanks"],"colours":["weld","rawfleece"],"hats":["scale-band","hank-wrap"]},
+        "ida": {"trade":"Weigh house clerk","cuts":["scales"],"colours":["rawfleece","winepress"],"hats":["scale-band","hank-wrap"]},
+        "silas": {"trade":"Dispatch runner","cuts":["runner"],"colours":["scarlet","cochineal"],"hats":["road-band","knot-cap"]},
+        "mara": {"trade":"Keeper of rain","cuts":["waterline"],"colours":["deepwell","damson"],"hats":["dye-wrap","rain-fold"]},
+        "finn": {"trade":"Vat tender","cuts":["vats"],"colours":["kettles","counting"],"hats":["canal","vat-band"]},
+        "bela": {"trade":"Cacao factor","cuts":["exchange"],"colours":["winepress"],"hats":["factor-cap","knot-cap"]},
+        "petra": {"trade":"Signal clerk","cuts":["semaphore"],"colours":["relay","deepwell"],"hats":["scale-band","chart-cap"]},
+        "linus": {"trade":"Incline brakeman","cuts":["haul"],"colours":["ropewalk","highwater"],"hats":["wind-brim","vat-band"]},
+        "rosa": {"trade":"Pattern weaver","cuts":["brocade"],"colours":["damson","ropewalk"],"hats":["loom-cap","rain-fold"]}
+      }
+    },
+    "terrace_guard": {
+      "label": "Terrace Guard", "district": "heights", "edits": {},
+      "livery": "rampart", "liveries": ["rampart","snowline","nightwatch"],
+      "roles": {
+        "oskar": {"trade":"Battery command","cuts":["bastion"],"hats":["wall-crown"]},
+        "nels": {"trade":"Gun captain","cuts":["gunner"],"hats":["gun-helm"]},
+        "silas": {"trade":"Gate rifleman","cuts":["wallguard"],"hats":["wall-cap"]},
+        "mara": {"trade":"Signal officer","cuts":["beacon"],"hats":["beacon-cap"]}
+      }
     }
   },
   "faces": {
@@ -216,7 +243,23 @@
     "warden-major": {"frame":"m","label":"Command coat","base":"birch","pattern":"greatcoat","trims":"register","uniform":true},
     "sapper": {"frame":"m","label":"Sapper’s breast guard","base":"birch","pattern":"capote","trims":"register","uniform":true},
     "conscript": {"frame":"m","label":"Rifle coat","base":"birch","pattern":"warden","trims":"register","uniform":true},
-    "orderly": {"frame":"f","label":"Field dressing coat","base":"sorrel","pattern":"habit","trims":"register","uniform":true}
+    "orderly": {"frame":"f","label":"Field dressing coat","base":"sorrel","pattern":"habit","trims":"register","uniform":true},
+    "dyer": {"frame":"f","label":"Double fold mantle","base":"sorrel","pattern":"habit","trims":"terrace","panel":true},
+    "cords": {"frame":"m","label":"Counting tunic","base":"birch","pattern":"reefer","trims":"terrace","panel":true},
+    "sluice": {"frame":"m","label":"Mason’s slit tunic","base":"birch","pattern":"shearling","trims":"terrace","panel":true},
+    "hanks": {"frame":"f","label":"Sample wrap","base":"sorrel","pattern":"hearth","trims":"terrace","panel":true},
+    "scales": {"frame":"f","label":"Pinned wool dress","base":"rue","pattern":"day","trims":"terrace","panel":true},
+    "runner": {"frame":"m","label":"Relay tunic","base":"birch","pattern":"postrider","trims":"terrace","panel":true},
+    "waterline": {"frame":"f","label":"Water court mantle","base":"sorrel","pattern":"pelisse","trims":"terrace","panel":true},
+    "vats": {"frame":"m","label":"Vat tunic","base":"birch","pattern":"warden","trims":"terrace","panel":true},
+    "exchange": {"frame":"m","label":"Factor’s square cloak","base":"birch","pattern":"greatcoat","trims":"terrace","panel":true},
+    "semaphore": {"frame":"f","label":"Signal wrap","base":"rue","pattern":"day","trims":"terrace","panel":true},
+    "haul": {"frame":"m","label":"Incline jacket","base":"birch","pattern":"wayfarer","trims":"terrace","panel":true},
+    "brocade": {"frame":"f","label":"Selvedge mantle","base":"sorrel","pattern":"mantle","trims":"terrace","panel":true},
+    "bastion": {"frame":"m","label":"Command mantle","base":"birch","pattern":"duster","trims":"terrace","uniform":true},
+    "gunner": {"frame":"m","label":"Battery tunic","base":"birch","pattern":"capote","trims":"terrace","uniform":true},
+    "wallguard": {"frame":"m","label":"Gate tunic","base":"birch","pattern":"warden","trims":"terrace","uniform":true},
+    "beacon": {"frame":"f","label":"Relay dress","base":"sorrel","pattern":"habit","trims":"terrace","uniform":true}
   },
   "inks": {
     "soot":"#383035", "bark":"#54372b", "auburn":"#80412c", "copper":"#a6532a",
@@ -285,7 +328,22 @@
     "memorial": ["#333543","#969791","#252632","#395851"],
     "mains": ["#284b44","#60675d","#24343b","#82a799"],
     "limewash": ["#cac9b4","#b8bea9","#465957","#375452"],
-    "blackout": ["#2c3141","#515e60","#262632","#b4754a"]
+    "blackout": ["#2c3141","#515e60","#262632","#b4754a"],
+    "cochineal": ["#b13332","#f1d5a2","#282637","#ecb047"],
+    "counting": ["#32313b","#ead9af","#493833","#bb3c33"],
+    "highwater": ["#237773","#ddcda1","#463538","#d88a32"],
+    "weld": ["#d8882c","#f3d49b","#175b66","#962c37"],
+    "rawfleece": ["#e9cda3","#eddaac","#6b272b","#286868"],
+    "scarlet": ["#c13a23","#ead2a3","#2c3045","#f6bf4d"],
+    "deepwell": ["#1b4f5e","#efce94","#1d3049","#34a398"],
+    "kettles": ["#70412b","#b29473","#41323b","#34414a"],
+    "winepress": ["#76212d","#dcb983","#2b2734","#e3a030"],
+    "relay": ["#297e7d","#f2dab0","#3a3136","#e6ad4a"],
+    "ropewalk": ["#344865","#c4ad8b","#4c372e","#b5492a"],
+    "damson": ["#582441","#ead7af","#982e3b","#d87c30"],
+    "rampart": ["#9e2725","#f2dda9","#272533","#f7b636"],
+    "snowline": ["#dfd0ac","#faeac8","#303744","#aa2823"],
+    "nightwatch": ["#1e3547","#dad2b5","#262633","#36a594"]
   },
   "bodyWeights": {
     "m-trim": 11, "m-regular": 25, "m-broad": 16, "m-soft": 17,
@@ -360,7 +418,23 @@
     "station-cap": {"frame":"m","label":"Command cap","fit":"block","shade":0.22,"uniform":true},
     "sapper-helm": {"frame":"m","label":"Iron casque","fit":"block","shade":0.22,"uniform":true},
     "reserve-cap": {"frame":"m","label":"Reserve kepi","fit":"block","shade":0.22,"uniform":true},
-    "field-cap": {"frame":"f","label":"Field service cap","fit":"block","shade":0.12,"uniform":true}
+    "field-cap": {"frame":"f","label":"Field service cap","fit":"block","shade":0.12,"uniform":true},
+    "dye-wrap": {"frame":"f","label":"Red folded headcloth","fit":"block","shade":0.12},
+    "knot-cap": {"frame":"m","label":"Two-colour cap","fit":"block","shade":0.12},
+    "canal": {"frame":"m","label":"Cloth work roll","fit":"block","shade":0.12},
+    "hank-wrap": {"frame":"f","label":"Turmeric wrap","fit":"block","shade":0.12},
+    "scale-band": {"frame":"f","label":"Crossed bands","fit":"block","shade":0.12},
+    "road-band": {"frame":"m","label":"Runner’s crown","fit":"block","shade":0.12},
+    "rain-fold": {"frame":"f","label":"Kingfisher fold","fit":"block","shade":0.12},
+    "vat-band": {"frame":"m","label":"Indigo cord cap","fit":"block","shade":0.12},
+    "factor-cap": {"frame":"m","label":"Faced wool cap","fit":"block","shade":0.12},
+    "chart-cap": {"frame":"f","label":"Split shade","fit":"block","shade":0.22},
+    "wind-brim": {"frame":"m","label":"Upland brim","fit":"block","shade":0.22},
+    "loom-cap": {"frame":"f","label":"Plum headcloth","fit":"block","shade":0.12},
+    "wall-crown": {"frame":"m","label":"Tower cap","fit":"block","shade":0.12,"uniform":true},
+    "gun-helm": {"frame":"m","label":"Battery helmet","fit":"block","shade":0.22,"uniform":true},
+    "wall-cap": {"frame":"m","label":"High guard cap","fit":"block","shade":0.12,"uniform":true},
+    "beacon-cap": {"frame":"f","label":"Relay cap","fit":"block","shade":0.12,"uniform":true}
   },
   "edits": {}
 }

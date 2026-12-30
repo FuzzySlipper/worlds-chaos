@@ -153,6 +153,20 @@ public sealed class MapmakerStudyTests
             Assert.StartsWith("Use a lineup", game.StudyReserve("mains", "officers-floor"));
             Assert.StartsWith("Choose a single", game.StudyReserve("mains", "sergeant-glass"));
             Assert.Empty(game.Country.ValleyTown.CaptureHouses());
+            Assert.Contains("Painted Heights · green", game.StudyDress("heights", "18", "green"));
+            Assert.Equal("heights", game.Country.ValleyTown.Site.Set);
+            Draw();
+            foreach (var name in new[] { "lida", "oskar", "mara", "petra" })
+            {
+                Assert.Contains(name + " · home", game.StudyDress("heights", "18", name + "-home"));
+                Draw();
+            }
+            Assert.Contains("oskar · walk", game.StudyDress("heights", "18", "oskar-walk"));
+            step += 27;
+            Draw();
+            Assert.Contains("Terrace Guard · green", game.StudyDress("snowline", "18", "green"));
+            Draw();
+            Assert.Empty(game.Country.ValleyTown.CaptureHouses());
             Assert.Contains("Railway Cut · green", game.StudyDress("utilitarian", "18", "green"));
             Draw();
             Assert.Contains("lida · home", game.StudyDress("utilitarian", "18", "lida-home"));

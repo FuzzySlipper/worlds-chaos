@@ -159,8 +159,11 @@ export function workbench(url) {
         level = (eyes + (above - below) / 2) * scale;
         half = ((above + below) / 2) * scale;
       } else if (mode === 'detail') {
-        level = look.height * 0.00725;
-        half = 0.383 * scale;
+        // On the terraces the smallest work hangs below the sash.
+        // Include the tips of the counting cords as well as the yoke.
+        const terrace = book.cuts[cut].trims === 'terrace';
+        level = terrace ? 1.12 * scale : look.height * 0.00725;
+        half = (terrace ? 0.445 : 0.383) * scale;
       } else if (mode === 'torso') {
         half = look.rank ? 0.586 : look.height * (hat ? 0.00322 : 0.00293);
         level = look.height * 0.00462 + half;

@@ -8,6 +8,8 @@ import { porteDyes, embroider, finishPorte } from './porte-tailor.mjs';
 import { hoursDyes, courtWeave } from './hours-weave.mjs';
 import { finishHours } from './hours-tailor.mjs';
 import { finishWorks, worksDyes } from './works-tailor.mjs';
+import { finishTerrace } from './terrace-tailor.mjs';
+import { terraceDyes, terraceWeave, woven } from './terrace-weave.mjs';
 
 const folder = 'content/atelier/village';
 const { cuts } = JSON.parse(readFileSync(folder + '/roster.json'));
@@ -29,6 +31,7 @@ const colours = {
   jet: '#27525a',
 };
 async function swatches(name, pigments) {
+  const paint = { hours: courtWeave, strait: embroider, terrace: terraceWeave }[name];
   const paints = Object.keys(pigments);
   const w = 64,
     h = 64,
@@ -46,12 +49,8 @@ async function swatches(name, pigments) {
         // The Court paints the light into the weave at the same pitch as
         // the motif. A second fine wash here would break up those stitches.
         if (name === 'hours' && (id.endsWith('Band') || ['tablet', 'panel', 'facing'].includes(id))) q = 0;
-        const swatch =
-          name === 'hours'
-            ? courtWeave(id, x, y, base)
-            : name === 'strait'
-              ? embroider(id, x, y, base)
-              : base;
+        if (name === 'terrace' && woven(id)) q = 0;
+        const swatch = paint ? paint(id, x, y, base) : base;
         pixels.set(
           swatch.map((c) => max(0, min(255, c + q))),
           ((n * h + y) * w + x) * 3,
@@ -508,11 +507,13 @@ function tailor(doc, key, spec, paints) {
         button(x, y - 6, face(x, y - 6) + 13, 8);
       }
   }
-  if (spec.uniform || spec.trims === 'register') {
+  if (spec.uniform || spec.trims === 'register' || spec.trims === 'terrace') {
     cuffs(parts[1], cloth.facing, paints);
     lining(parts[0], cloth.panel, throat / 1000);
   }
-  const finish = { hours: finishHours, strait: finishPorte, register: finishWorks }[spec.trims];
+  const finish = { hours: finishHours, strait: finishPorte, register: finishWorks, terrace: finishTerrace }[
+    spec.trims
+  ];
   if (finish) {
     finish(key, {
       doc,
@@ -544,6 +545,7 @@ const charts = {
   strait: { ...colours, ...porteDyes },
   hours: { ...colours, ...hoursDyes },
   register: { ...colours, ...worksDyes },
+  terrace: { ...colours, ...terraceDyes },
 };
 const painted = new Set();
 for (const [key, spec] of Object.entries(cuts)) {

@@ -450,6 +450,11 @@ of the beans, the dyer compares wet cloth and the keeper reads the water
 level. The semaphore needs its roof intact. Trace the bronze rods over
 the map instead.
 
+Follow one length of cloth [from the dye works to the people on the
+stairs](heights-wardrobe.md). The white diamond above the vats appears
+again on a folded mantle. At a distance the red and the blue-green of
+the two workshops should still be easy to pick out in the crowd.
+
 Keep some unpainted wall between patterns. Bring the long fret inside at
 lintel height. A lower stripe can turn a corner or pick out a tread. Use
 the worn flagstones to quiet the floor under a bright open shaft.

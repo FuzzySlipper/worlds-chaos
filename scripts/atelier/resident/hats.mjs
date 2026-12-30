@@ -4,7 +4,9 @@ import sharp from 'sharp';
 import { porteHats, porteHat, porteMark } from './porte-hats.mjs';
 import { hoursHats, hoursHat, headband } from './hours-hats.mjs';
 import { worksHats, worksHat } from './works-hats.mjs';
+import { terraceHats, terraceHat, capWeave } from './terrace-hats.mjs';
 const palette = {
+  ...terraceHats,
   ...worksHats,
   ...hoursHats,
   ...porteHats,
@@ -88,6 +90,10 @@ export async function paintHat(id, path) {
                     ? [202, 146, 78]
                     : base;
           data.set(dye, ((y + first) * width + x) * 3);
+          continue;
+        }
+        if (terraceHats[id] && slot === 4) {
+          data.set(capWeave(id, x, y), ((y + first) * width + x) * 3);
           continue;
         }
         const dye = hoursHats[id] ? headband(id, slot, x, y, base) : base;
@@ -438,6 +444,7 @@ function serviceCap(tools, id, skull) {
 function panels(tools, id, skull, locks) {
   const { buildHat, bonnet, cap } = tools;
   if (worksHats[id]) return worksHat(tools, id, skull);
+  if (terraceHats[id]) return terraceHat(tools, id, skull);
   if (hoursHats[id]) return hoursHat(tools, id, skull);
   if (porteHats[id]) return porteHat(tools, id, skull);
   if (services.includes(id)) return serviceCap(tools, id, skull);
