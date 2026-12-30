@@ -275,16 +275,16 @@ public sealed class GroundGateTests
             Assert.True(bandagesBefore > 0 && hardtackBefore > 0);
 
             (double px, _, double pz) = country.WorldFromLocal(game.Player.Feet);
-            country.NearRing.Fill(px + 400.0, pz);
-            Assert.False(w.RefreshCubeGround(game.Player.Feet, game.Player.Looks.YawRadians));
-            Assert.Equal(ChaosWorld.NotReadyYet, w.Play.HeldBy);
-
-            driver.Tap(KeyM, steps: 0);
-            driver.Tap(KeyI, steps: 0);
-            driver.Tap(KeyB, steps: 0);
-            driver.Tap(KeyF, steps: 0);
-            driver.Tap(Digit9, steps: 0);
-            driver.Tap(Digit0, steps: 0);
+            // A zero-step frame still runs streaming. The previous key can
+            // finish bringing the player's ground back before the next key.
+            foreach (KeyboardControl key in new[] { KeyM, KeyI, KeyB, KeyF, Digit9, Digit0 })
+            {
+                if (w.RefreshCubeGround(game.Player.Feet, game.Player.Looks.YawRadians))
+                    country.NearRing.Fill(px + 400.0, pz);
+                Assert.False(w.RefreshCubeGround(game.Player.Feet, game.Player.Looks.YawRadians));
+                Assert.Equal(ChaosWorld.NotReadyYet, w.Play.HeldBy);
+                driver.Tap(key, steps: 0);
+            }
 
             Assert.False(game.IsReliefMapOpen);
             Assert.False(w.IsPackOrHotbarOpen);

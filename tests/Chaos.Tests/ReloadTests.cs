@@ -100,13 +100,23 @@ public sealed class ReloadTests
         var bash = table.Get(a.MeleeDeed());
         var doing = new Doing();
         doing.Begin(new BlowTimes(bash.WindUp, bash.Lasts, bash.Recovery));
-        a.OnAttackBegan(bash.Id, 3);
+        a.OnAttackBegan(bash.Id, 0);
         Assert.False(a.IsReloading);
         table.SetField(WeaponIds.Carbine, "reload", 1);
         Assert.Null(a.BeginReload(table));
-        a.Step(1, doing, 3);
+        void Advance(int count)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                a.Step(1f / 60, doing);
+                for (float left = 1f / 60; left > 0;) left = doing.Step(left).Left;
+            }
+        }
+        Advance(60);
         Assert.Equal(saved, a.CurrentReload);
-        a.Step(5);
+        Advance(18); // The bash takes 1.10 s, followed by the .14 s regrip.
+        Assert.Equal(3.06, a.ReloadElapsed, 4);
+        Advance(300);
         Assert.True(a.CarbineLoaded);
         Assert.Equal(23, a.ReserveCarbine);
     }
