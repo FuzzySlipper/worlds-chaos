@@ -1984,7 +1984,10 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             Ground valleyState = grounds.GroundAt(spot);
             if (valleyState != Ground.Ready) return valleyState;
             Vector3 inValley = Atlas.In(ChaosMap.Valley, spot).Feet;
-            return ground.IsWithinCubeReadyCircle(inValley) ? Ground.Ready : Ground.Elsewhere;
+            if (!ground.IsWithinCubeReadyCircle(inValley)) return Ground.Elsewhere;
+            return ground.Country is { } country && !country.NearRing.CollidersReadyAround(inValley.X, inValley.Z, 1.0)
+                ? Ground.Loading
+                : Ground.Ready;
         }
         Ground state = grounds.GroundAt(spot);
         if (state != Ground.Ready) return state;

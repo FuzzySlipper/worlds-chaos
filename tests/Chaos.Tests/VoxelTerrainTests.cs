@@ -1503,4 +1503,39 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
             host.Call(_ => game.Dispose());
         }
     }
+
+    [Fact]
+    public void GroundAt_reports_loading_until_actor_spot_colliders_are_resident()
+    {
+        using EngineTestHost host = CreateHostWithContent();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            ChaosWorld w = game.World;
+            ChaosVoxelCountry country = game.Country;
+            ChaosLand land = country.Land;
+
+            (double startX, _, double startZ) = country.WorldFromLocal(game.Player.Feet);
+            // Move the viewer 40 m east inside the already-filled 80 m initial ring: the player's own 8 m
+            // carry circle is immediately ready, while a leading-edge actor spot 68 m further east (108 m
+            // from startX) is inside the 76 m CubeStretchRadius yet lacks resident colliders until streamed.
+            double movedX = startX + 40.0;
+            double movedY = land.StandHeightAt(movedX, startZ);
+            Vector3 movedLocal = country.LocalFromWorld(movedX, movedY, startZ);
+            game.Player.Place(movedLocal, yawDegrees: 90, onFloor: true);
+            Assert.True(w.LoadedGround.UpdateCubeGround(movedLocal, allowDeferredGrid: false));
+
+            double edgeX = movedX + 68.0;
+            Spot leadingEdge = new(ChaosMap.Valley, new Vector3((float)edgeX, (float)land.StandHeightAt(edgeX, startZ), (float)startZ));
+            Spot beyondCircle = new(ChaosMap.Valley, new Vector3((float)(movedX + 90.0), (float)land.StandHeightAt(movedX + 90.0, startZ), (float)startZ));
+
+            Assert.False(country.NearRing.CollidersReadyAround(edgeX, startZ, 1.0));
+            Assert.Equal(Ground.Loading, w.GroundAt(leadingEdge));
+            Assert.Equal(Ground.Elsewhere, w.GroundAt(beyondCircle));
+
+            country.NearRing.Fill(movedX, startZ);
+            Assert.True(country.NearRing.CollidersReadyAround(edgeX, startZ, 1.0));
+            Assert.Equal(Ground.Ready, w.GroundAt(leadingEdge));
+        });
+    }
 }
