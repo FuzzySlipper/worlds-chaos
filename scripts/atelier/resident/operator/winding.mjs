@@ -42,7 +42,7 @@ function shoulder(elbowTarget, wrist, start, length, forearm) {
 
 // Use the ordinary standing clip for the feet and free arm. Solve the
 // working arm in world space and write the results back as local rotations.
-export async function motion(source) {
+export async function motion(source, gesture = 'Winding') {
   const { scene, animations } = await new GLTFLoader().parseAsync(
     (await io.writeBinary(source)).slice().buffer,
     '',
@@ -78,21 +78,62 @@ export async function motion(source) {
     list.push(value);
     samples.set(name, list);
   };
+  const previous = new Map();
   function setWorld(name, quaternion) {
     const bone = joint(name);
+    if (gesture === 'Salute') previous.set(bone, bone.quaternion.clone());
     bone.quaternion.copy(bone.parent.getWorldQuaternion(q()).invert().multiply(quaternion));
     bone.updateWorldMatrix(true, true);
     record(name, bone);
   }
-  function aim(name, restDirection, to) {
+  function aim(name, restDirection, to, weight = 1) {
     const direction = axis(pos(name), to);
     const rotation = q().setFromUnitVectors(restDirection.clone().normalize(), direction.normalize());
-    setWorld(name, rotation.multiply(rot[name]));
+    const target = rotation.multiply(rot[name]);
+    setWorld(name, weight === 1 ? target : orientation(name).slerp(target, weight));
+  }
+  function salute(seconds) {
+    const start = 0.51,
+      end = 2.45;
+    const arc = Math.max(0, Math.min(1, (seconds - start) / 0.73, (end + 0.81 - seconds) / 0.81));
+    const raised = arc * arc * (3 - 2 * arc);
+    const fingers = vec(0.925, 0.376, -0.062).normalize();
+    const palmTurn = basis(fingers, vec(0.03, 0.22, -1)).multiply(palmBasis);
+    // Pass outside the equipment on the way to the brim. Let the
+    // elbow flare at the end of the movement, with the wrist straight.
+    const wrist = pos(hand).lerp(pos('head').add(vec(-0.223, 0.015, 0.106)), raised);
+    wrist.x -= 0.109 * sin(raised * PI);
+    wrist.z += 0.232 * sin(raised * PI);
+    const elbow = shoulder(vec(-1, -0.52, 0.25), wrist, pos(upper), length, forearm);
+    const weight = Math.min(1, raised * 7);
+    aim(upper, span(upper, lower), elbow, weight);
+    aim(lower, span(lower, hand), wrist, weight);
+    setWorld(hand, orientation(hand).slerp(palmTurn.clone().multiply(rot[hand]), raised));
+    for (const digit of ['thumb', 'index', 'middle', 'ring', 'pinky']) {
+      const names = [1, 2, 3].map((n) => digit + '_0' + n + '_r');
+      for (const [j, name] of names.entries()) {
+        const dir = digit === 'thumb' ? vec(1, 0.34, 0.21) : fingers;
+        const restAxis = j < 2 ? span(name, names[j + 1]) : span(names[1], name);
+        const correction = q().setFromUnitVectors(
+          restAxis.applyQuaternion(palmTurn).normalize(),
+          dir.clone().normalize(),
+        );
+        setWorld(name, orientation(name).slerp(correction.multiply(palmTurn).multiply(rot[name]), raised));
+      }
+    }
   }
   action.play();
   for (let i = 0; i <= frames; i++) {
+    // The mixer skips unchanged keys. Restore the original pose before
+    // sampling or the salute's straight fingers persist on the way down.
+    for (const [bone, rotation] of previous) bone.quaternion.copy(rotation);
+    previous.clear();
     mixer.setTime((i * 8) / frames);
     scene.updateMatrixWorld(true);
+    if (gesture === 'Salute') {
+      salute((i * 4) / frames);
+      continue;
+    }
     const t = angle(i);
     // A small transfer of weight over planted boots. The gaze follows
     // the upper part of the stroke, with a little lag at each reversal.
@@ -160,9 +201,9 @@ function track(doc, clip, node, values) {
       doc.createAnimationChannel().setTargetNode(node).setTargetPath('rotation').setSampler(sampler),
     );
 }
-export function addWinding(doc, samples) {
+export function addCycle(doc, samples, name) {
   const idle = doc.getRoot().listAnimations()[0];
-  const action = doc.createAnimation('Winding');
+  const action = doc.createAnimation(name);
   const times = new Map();
   for (const ch of idle.listChannels()) {
     const path = ch.getTargetPath(),

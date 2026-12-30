@@ -5,13 +5,15 @@ import { prune } from '@gltf-transform/functions';
 import { io, primitive, attribute } from '../../glb.mjs';
 import { anatomy } from './anatomy.mjs';
 import { paint } from './bone-paint.mjs';
-import { motion, addWinding, tool } from './winding.mjs';
+import { motion, addCycle, tool } from './winding.mjs';
+import { fitKit } from './reserve/kit.mjs';
 
 const root = 'content/atelier/village/',
   target = root + 'operator/';
 mkdirSync(target, { recursive: true });
-async function save(doc, name) {
-  addWinding(doc, cycle);
+async function save(doc, name, dress = false) {
+  addCycle(doc, cycle, 'Winding');
+  if (dress) addCycle(doc, salute, 'Salute');
   doc.setLogger({ debug() {}, info() {}, warn: console.warn, error: console.error });
   await doc.transform(prune({ keepAttributes: true, keepLeaves: true }));
   await io.write(target + name + '.glb', doc);
@@ -22,6 +24,7 @@ const read = (id) => io.read(root + id + '.glb');
 const rig = await read('fitter'),
   boneMesh = rig.getRoot().listMeshes()[0];
 const cycle = await motion(rig);
+const salute = await motion(rig, 'Salute');
 await tool(target + 'crank.glb');
 for (const p of boneMesh.listPrimitives()) p.dispose();
 boneMesh.setWeights([]).setExtras({}).setName('Second shift');
@@ -59,7 +62,7 @@ for (const [name, breadth, length, jaw, bridge, slant] of variants) {
   face.addTarget(rig.createPrimitiveTarget(name).setAttribute('POSITION', attribute(rig, 'VEC3', delta)));
 }
 boneMesh.setWeights(variants.map(() => 0));
-await save(rig, 'bone');
+await save(rig, 'bone', true);
 
 async function fit(id, shape, hat = false) {
   const doc = await read(id);
@@ -98,10 +101,22 @@ async function fit(id, shape, hat = false) {
       p.setExtras({});
     }
   }
-  await save(doc, id.split('/').pop());
+  return doc;
 }
 const jobs = JSON.parse(readFileSync(target + 'shift.json'));
+const ranks = JSON.parse(readFileSync(target + 'reserve.json'));
+const uniforms = new Set(ranks.map((p) => p.cut));
 for (const job of jobs) {
-  await fit(job.cut, job.build);
-  if (job.hat) await fit('hats/' + job.hat, job.face, true);
+  if (!uniforms.has(job.cut)) await save(await fit(job.cut, job.build), job.cut);
+  if (job.hat) await save(await fit('hats/' + job.hat, job.face, true), job.hat);
+}
+mkdirSync(target + 'kit', { recursive: true });
+for (const id of uniforms) {
+  const coat = await fit(id, 'm-regular');
+  await save(coat, id, true);
+}
+for (const job of ranks) {
+  const kit = await fit(job.cut, 'm-regular');
+  fitKit(kit, job);
+  await save(kit, 'kit/' + job.name, true);
 }

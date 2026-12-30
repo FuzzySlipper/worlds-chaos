@@ -787,6 +787,15 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         page.Button("Fists", "chaos.goto fists");
         page.Button("Casting", "chaos.goto spell");
         page.Button("Use and throw", "chaos.goto hands");
+        page.Under("Sixth Regiment");
+        page.Button("Enlisted · Mains", "chaos.reserve mains enlisted");
+        page.Button("Officers · Mains", "chaos.reserve mains officers");
+        page.Button("All ranks · Saved colours", "chaos.reserve saved all");
+        page.Button("Enlisted · On the march", "chaos.reserve mains enlisted-march");
+        page.Button("Officers · Salute", "chaos.reserve blackout officers-salute");
+        page.Button("Rifle private · In the hall", "chaos.reserve mains private");
+        page.Button("Survey major · In the hall", "chaos.reserve limewash major");
+        page.Button("Colonel · In the yard", "chaos.reserve blackout colonel-path");
         page.Under("Second shift");
         page.Button("Pipe fitter · In the aisle", "chaos.shift fitter portrait");
         page.Button("Before and after", "chaos.shift pair green");
@@ -1119,6 +1128,25 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return VisitOrchard(crew[0].Name, view, roster, crew, town);
     }
 
+    [DebugCommand("chaos.reserve", Description = "Sixth Regiment. Try mains enlisted, limewash officers, blackout officers-salute, saved enlisted-march, mains private or mains captain-walk.")]
+    public string StudyReserve(string issue, string view)
+    {
+        var roster = OrchardCast.Load(engine);
+        var town = roster.Sets["works_reserve"] with { Label = "Sixth Regiment" };
+        if (issue == "saved") issue = town.Livery!;
+        if (!town.Liveries!.Contains(issue)) return "Choose saved or " + string.Join(", ", town.Liveries!);
+        var request = view.Split('-', 2);
+        string name = request[0];
+        var soldiers = roster.Reserve(engine, issue);
+        var row = soldiers.Where(p => name == "all" || p.Rank == name || p.Name == name).ToArray();
+        if (row.Length == 0) return "Choose enlisted, officers, all or " + string.Join(", ", soldiers.Select(p => p.Name));
+        string pose = request.Length > 1 ? request[1] : row.Length > 1 ? "green" : "portrait";
+        if (row.Length > 1 && pose is not ("green" or "salute" or "march")) return "Use a lineup, -salute or -march";
+        if (row.Length == 1 && pose is not ("home" or "portrait" or "walk" or "path" or "salute"))
+            return "Choose a single uniform with -home, -portrait, -walk, -path or -salute";
+        return VisitOrchard(row[0].Name, pose, roster, row, town);
+    }
+
     [DebugCommand("chaos.dress", Description = "Wardrobe set or livery, cast seed or saved, then a cast view. Try chaos.dress winter_porte 18 first or chaos.dress ice-road 18 ice.")]
     public string StudyDress(string set, string seed, string view)
     {
@@ -1238,7 +1266,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             GoTo(port ? "porte-quay" : district);
         var town = country.ValleyTown;
         if (harbour == null) town.FillNow(country.OriginX, country.OriginZ);
-        bool outside = choice is "walk" or "path" or "green";
+        bool outside = choice is "walk" or "path" or "green" or "march" or "salute";
+        bool regiment = cast?[0].Rank != null;
         string house = works ? "pumphall" : court ? "astrolabe" : port ? "customs" : railway ? "station" : outside ? "mapmaker" : resident switch
         {
             "marta" => "stillroom", "pavel" => "kiln",
@@ -1257,6 +1286,10 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         Vector3 Ice(float x, float z) => Quay(x, z) + Vector3.UnitY * (PorteLanding.Ice * ChaosCottage.VoxelSize);
         var (feet, camera) = choice switch
         {
+            "march" when regiment => (Point(30, -95), Point(67, -157)),
+            "green" or "salute" when regiment && cast!.Length > 4 => (Point(37, -91), Point(37, -160)),
+            "salute" when regiment && cast!.Length == 1 => (Point(37, -100), Point(41, -124)),
+            "green" or "salute" when regiment => (Point(37, -104), Point(37, -148)),
             "floor" when works => (Point(30, -23), Point(43, -27)),
             "glass" when works => (Point(110, -20), Point(145, -21)),
             // Stay on the service side of the porcelain line, clear of
@@ -1304,6 +1337,10 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         float yaw = MathF.Atan2(feet.X - camera.X, camera.Z - feet.Z) * 180 / MathF.PI;
         float pitch = choice switch
         {
+            "march" => -8,
+            "salute" when cast!.Length == 1 => -10,
+            "green" or "salute" when regiment && cast!.Length > 4 => -8,
+            "salute" => -13,
             "glass" => -17, "floor" => -13,
             "green" when cast?.Length > 4 => works ? 1 : -6,
             // The viewer still stands on the floor. Aim at the fitted eyes
@@ -1359,7 +1396,14 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 at += ((cast.Length - 1 - 2 * i) * 7 * across - (i % 3 - 1) * 3 * toward) * ChaosCottage.VoxelSize;
             }
             Vector3 walk = default;
-            if (choice == "walk")
+            if (choice == "march")
+            {
+                int file = i % 4;
+                int z = -95 - (i / 4) * 17;
+                at = Point(24 - file * 19, z);
+                walk = Point(96 - file * 19, z) - at;
+            }
+            else if (choice == "walk")
             {
                 at = port ? Quay(-9.25f, -5.75f) : works ? Point(1, -99) : Point(-38, -82);
                 walk = (port ? Quay(-4.75f, -5.75f) : works ? Point(73, -99) : Point(34, -82)) - at;

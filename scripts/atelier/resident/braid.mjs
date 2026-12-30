@@ -4,13 +4,29 @@ const mix = (a, b, t) => a + (b - a) * t;
 // Clip the narrow woven ribbon to the actual pleats. Carry the joint
 // weights through each intersection so it stays sewn down during a step.
 export function skirtBraid(part, out, paints, id, level, width) {
-  const attr = (name, i) => part.getAttribute(name).getElement(i, []);
-  const positions = part.getAttribute('POSITION');
   const low = (level - width / 2) / 1000,
     high = low + width / 1000;
+  clothBand(
+    part,
+    out,
+    paints,
+    id,
+    low,
+    high,
+    (p) => ({
+      u: 8 * (0.5 + Math.atan2(p[0], p[2] - 0.07) / turn),
+      v: (p[1] - low) / (high - low),
+    }),
+    true,
+  );
+}
+// A single piece of trim can end partway around a sleeve. On a
+// skirt the same projection repeats eight times across the back seam.
+export function clothBand(part, out, paints, id, low, high, project, repeat = false) {
+  const attr = (name, i) => part.getAttribute(name).getElement(i, []);
+  const positions = part.getAttribute('POSITION');
   const indices = part.getIndices().getArray(),
     tile = paints.indexOf(id);
-  const center = 0.07;
   const vertex = (i) => {
     const p = positions.getElement(i, []),
       joint = attr('JOINTS_0', i),
@@ -21,8 +37,7 @@ export function skirtBraid(part, out, paints, id, level, width) {
       p,
       n: attr('NORMAL', i),
       bones,
-      u: 8 * (0.5 + Math.atan2(p[0], p[2] - center) / turn),
-      v: (p[1] - low) / (high - low),
+      ...project(p),
     };
   };
   function along(a, b, t) {
@@ -74,10 +89,15 @@ export function skirtBraid(part, out, paints, id, level, width) {
     )
       continue;
     const tri = ids.map(vertex);
-    if (tri.some((p) => p.u < 2) && tri.some((p) => p.u > 6))
+    if (!repeat && tri.some((p) => p.inside)) continue;
+    if (repeat && tri.some((p) => p.u < 2) && tri.some((p) => p.u > 6))
       for (const point of tri) if (point.u < 2) point.u += 8;
     const strip = trim(trim(tri, 'v', 0, 1), 'v', 1, -1);
     if (strip.length < 3) continue;
+    if (!repeat) {
+      emit(trim(trim(strip, 'u', 0, 1), 'u', 1, -1), 0);
+      continue;
+    }
     for (let i = Math.floor(min(...strip.map((p) => p.u))); i < max(...strip.map((p) => p.u)); i++) {
       emit(trim(trim(strip, 'u', i, 1), 'u', i + 1, -1), i);
     }

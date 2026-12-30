@@ -87,10 +87,12 @@ export function workbench(url) {
         texture('village/' + (pattern ?? cut)),
         !skeletal && texture('eyes/' + eyes),
         !skeletal && look.beard !== 'none' && piece('groom/' + look.beard, 'beard'),
-        hat && piece((skeletal ? folder : 'hats/') + look.hat, 'hat'),
+        look.rank
+          ? piece('operator/kit/' + look.name, 'kit')
+          : hat && piece((skeletal ? folder : 'hats/') + look.hat, 'hat'),
         hat && texture('village/hats/' + look.hat),
         pattern && texture('village/' + (book.cuts[cut].trims ?? 'trims')),
-        skeletal && piece('operator/crank', 'tool'),
+        skeletal && !look.rank && piece('operator/crank', 'tool'),
       ]);
     const pieces = [head, locks, coat, beard, headwear, crank].filter(Boolean);
     const scale = skeletal ? 1 : look.height / (100 * frames[book.faces[face].frame].statureM);
@@ -139,12 +141,15 @@ export function workbench(url) {
       // highest point of a stride. The comparison includes a bare head.
       let level = 0.98,
         half = 1.05;
-      if (mode === 'wind') {
+      if (mode === 'salute') {
+        level = 1.387;
+        half = 0.783;
+      } else if (mode === 'wind') {
         level = 1.24;
         half = 0.706;
       } else if (portrait && skeletal) {
-        half = 0.249;
-        level = 1.58;
+        half = look.rank ? 0.31 : 0.249;
+        level = look.rank ? 1.595 : 1.58;
       } else if (portrait) {
         const barber = mode === 'barber';
         const brim = mode === 'hat' || !!hat;
@@ -157,7 +162,7 @@ export function workbench(url) {
         level = look.height * 0.00725;
         half = 0.383 * scale;
       } else if (mode === 'torso') {
-        half = look.height * (hat ? 0.00322 : 0.00293);
+        half = look.rank ? 0.586 : look.height * (hat ? 0.00322 : 0.00293);
         level = look.height * 0.00462 + half;
       }
       camera.left = -(camera.right = (half * width) / height);
@@ -195,7 +200,8 @@ export function workbench(url) {
           material.map = paintSlots[slot] ?? fabric;
           material.color.set(tint[slot] ?? 0xffffff);
         }
-        const next = mode === 'walk' ? 1 : mode === 'wind' && item !== crank ? 2 : 0;
+        const next =
+          mode === 'salute' ? 3 : mode === 'walk' ? 1 : mode === 'wind' && item !== crank ? 2 : 0;
         if (next !== item.current) {
           item.mixer.stopAllAction();
           item.clips[next].play();

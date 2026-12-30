@@ -137,6 +137,11 @@ shifts. Use bone geometry at the collar and cuffs. Keep the brush steps
 visible at the brow and knuckles. The unsettling part is how carefully
 the worker follows the handle with empty sockets.
 
+With [the Sixth Regiment](sixth-regiment.md), read rank first from the
+back. A high roll behind the neck, the hang of a scabbard or the longer
+line of a storm cape should still tell you who is in charge in the rain.
+Reserve the small marks on the sleeve and shoulder for speaking distance.
+
 Draw adults from the [approved body presets](orchard-wardrobe.md#body-presets).
 Keep most people within the everyday range. Give men some breadth
 across the shoulders even in a trim fit. On women, let the cut follow

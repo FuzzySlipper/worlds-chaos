@@ -1,0 +1,10 @@
+[
+  {"name":"private", "trade":"Rifle private", "rank":"enlisted", "cut":"conscript", "face":"elm", "kit":"Field cap, bedroll and rifle"},
+  {"name":"engineer", "trade":"Trench sapper", "rank":"enlisted", "cut":"sapper", "face":"ash", "kit":"Ribbed helmet, folding spade and axe"},
+  {"name":"corporal", "trade":"Battery corporal", "rank":"enlisted", "cut":"conscript", "face":"oak", "kit":"Powder cap, crossbelt and ammunition case"},
+  {"name":"sergeant", "trade":"Line sergeant", "rank":"enlisted", "cut":"conscript", "face":"alder", "kit":"Covered shako, whistle and rifle"},
+  {"name":"lieutenant", "trade":"Lieutenant", "rank":"officers", "cut":"conscript", "face":"oak", "kit":"Service kepi, map pouch and sabre"},
+  {"name":"captain", "trade":"Captain", "rank":"officers", "cut":"warden-major", "face":"elm", "kit":"Peaked cap, duty sash and sabre"},
+  {"name":"major", "trade":"Survey major", "rank":"officers", "cut":"warden-major", "face":"alder", "kit":"Campaign helmet, field glasses and chart tube"},
+  {"name":"colonel", "trade":"Colonel", "rank":"officers", "cut":"warden-major", "face":"ash", "kit":"Command cap, storm mantle and sabre"}
+]

@@ -33,6 +33,8 @@ his harness is a bigger movement than anything in his face.
 **Sapper.** A broad jaw, the green of the [Works Reserve](register-wardrobe.md#works-reserve)
 and an iron seam over the helmet. Use this one to judge the silhouette
 [through the end window](art/second-shift/window.webp).
+The [Sixth Regiment](sixth-regiment.md) adds field equipment, enlisted
+and officer distinctions, a march and a salute on this same rig.
 
 [![The faces at speaking distance](art/second-shift/looks.webp)](art/second-shift/looks.webp)
 

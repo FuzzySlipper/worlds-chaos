@@ -17,7 +17,7 @@ internal sealed class OrchardSitter : IDisposable
     internal bool Skeletal => outfit?.Skeletal == true;
     private readonly AnimationClipLayer[] layers = new AnimationClipLayer[2];
     private Vector3 crossing;
-    private double? walkStart;
+    private double? walkStart, saluteStart;
     private float walkPhase, stride;
     private readonly IEngineContext engine;
     private readonly Stack<IDisposable> owned = new();
@@ -111,6 +111,11 @@ internal sealed class OrchardSitter : IDisposable
                         hatWeights = Shape(modelHat, hat.Fit == "sewn" ? clothes.Face + "-" + clothes.Hair : clothes.Face);
                     parts = [.. parts, Wear(modelHat)];
                 }
+                if (clothes.Rank != null)
+                {
+                    parts = [.. parts, Wear(library.Model(operatorPath + "kit/" + clothes.Name))];
+                    brimShade = .17f;
+                }
                 if (bay >= 0) parts = [.. parts, Wear(library.Model(operatorPath + "crank"))];
                 var ink = cast.Colours[clothes.Colour];
                 var baseSkin = cast.Faces[cast.Cuts[clothes.Cut].Base].Skin;
@@ -177,7 +182,7 @@ internal sealed class OrchardSitter : IDisposable
             spec = spec with { Shader = new MaterialShader(partyShader, new Vector4((int)surface, 0, 0, 0)) { Skinned = true } };
         if (finish == "room")
             spec = spec with { Shader = new MaterialShader(roomShader,
-                new Vector4((int)surface, place is "path" or "green" or "walk" ? 0 : 1, ChaosVoxelCountry.RebaseQuantum,
+                new Vector4((int)surface, place is "path" or "green" or "walk" or "salute" or "march" ? 0 : 1, ChaosVoxelCountry.RebaseQuantum,
                     ReferenceEquals(map, hatCloth) ? 0 : brimShade),
                 new Vector4(feet, (outfit?.Height ?? 0) / 100f), new Vector4(hearth, 0), new Vector4(window, 0)) { Skinned = true } };
         return Keep(engine.Graphics.CreateMaterial(spec));
@@ -223,6 +228,10 @@ internal sealed class OrchardSitter : IDisposable
                         new(1, Paint(finish, Surface.Cloth, hatCloth, dyes[4])), new(2, Paint(finish, Surface.Cloth, hatCloth))]];
                 else if (hatCloth != null)
                     materials = [.. materials, [new(0, Paint(finish, Surface.Cloth, hatCloth))]];
+                if (outfit.Rank != null)
+                    materials = [.. materials, [new(0, Paint(finish, Surface.Cloth, trims)),
+                        new(1, Paint(finish, Surface.Cloth, trims, dyes[0])),
+                        new(2, Paint(finish, Surface.Cloth, trims, dyes[4]))]];
                 if (bay >= 0)
                     materials = [.. materials, [new(0, Paint(finish, Surface.Cloth, trims))]];
             }
@@ -246,6 +255,7 @@ internal sealed class OrchardSitter : IDisposable
         feet = at + Vector3.UnitY * (Name == "marta" || outfit?.Female == true ? 0 : .003f);
         crossing = walk;
         walkStart = null;
+        saluteStart = null;
         walkPhase = stride = 0;
         hearth = firelight - at;
         window = daylight - at;
@@ -294,6 +304,14 @@ internal sealed class OrchardSitter : IDisposable
             if (buildWeights.Length != 0) engine.Animation.SetMorphWeights(new(instances[2], buildWeights));
             if (beardWeights.Length != 0) engine.Animation.SetMorphWeights(new(instances[3], beardWeights));
             if (hatWeights.Length != 0) engine.Animation.SetMorphWeights(new(instances[^1], hatWeights));
+        }
+        if (place == "salute")
+        {
+            saluteStart ??= seconds;
+            layers[0] = new(3, (float)((seconds - saluteStart.Value) % 4), false, 1, false, 0, 0, 0);
+            foreach (var instance in instances)
+                engine.Animation.SetLayers(new(instance, layers.AsMemory(0, 1), default));
+            return;
         }
         if (bay >= 0)
         {
