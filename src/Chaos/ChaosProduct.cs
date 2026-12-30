@@ -2603,11 +2603,11 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     }
 
     [DebugCommand("chaos.map.preview", Description = "Read-only preview of road routes from the player's current road spot to a target (or current map pick): chaos.map.preview [northbank|redgate|porte|utilitarian|bend|bridge-2|...].")]
-    public string PreviewMapTravel(string target = "", int option = 0)
+    public string PreviewMapTravel(string target = "")
     {
         if (world is null || country is null) return "World not ready.";
         ChaosReliefMap map = EnsureReliefMap();
-        GrainRoadPreview preview = ResolveMapPreview(map, target, option);
+        GrainRoadPreview preview = ResolveMapPreview(map, target);
         return FormattableString.Invariant(
             $"onRoad={preview.OnGrainRoad} canSetOut={preview.CanSetOut} options={preview.OptionCount} selected={preview.SelectedOptionIndex} knownBlocker={preview.HasKnownBlocker} ")
             + FormattableString.Invariant(
@@ -2616,12 +2616,23 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             $"clock={world.Clock.Now:0.###} pace={world.Clock.Pace:0.###} refusal=\"{preview.Refusal ?? ""}\" knownNote=\"{preview.KnownBlockNotice ?? ""}\"");
     }
 
-    [DebugCommand("chaos.map.travel", Description = "Starts or reroutes road travel from the relief map to a named stop or current map pick: chaos.map.travel [target] [paused] [playback] [option].")]
-    public string StartMapTravel(string target = "", bool paused = false, double playback = 1, int option = 0)
+    [DebugCommand("chaos.map.route", Description = "Selects a road route option index (0-based) for the currently picked relief-map destination.")]
+    public string SelectMapRouteOption(int index = 0)
     {
         if (world is null || country is null) return "World not ready.";
         ChaosReliefMap map = EnsureReliefMap();
-        GrainRoadPreview preview = ResolveMapPreview(map, target, option);
+        map.SelectRouteOption(index);
+        hudDirty = true;
+        PublishUi();
+        return PreviewMapTravel();
+    }
+
+    [DebugCommand("chaos.map.travel", Description = "Starts or reroutes road travel from the relief map to a named stop or current map pick: chaos.map.travel [target] [paused] [playback].")]
+    public string StartMapTravel(string target = "", bool paused = false, double playback = 1)
+    {
+        if (world is null || country is null) return "World not ready.";
+        ChaosReliefMap map = EnsureReliefMap();
+        GrainRoadPreview preview = ResolveMapPreview(map, target);
         string? refusal = world.StartOrRerouteMapTravel(preview, paused: paused, playback: playback);
         if (refusal is not null)
         {
