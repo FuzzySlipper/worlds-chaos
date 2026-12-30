@@ -691,6 +691,106 @@ public sealed class PlayerOnFootRecoveryTests
         });
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Beam_keeps_35_percent_speed_and_jump_suppression_across_stance_change_during_continuous_cast(bool startCrouched)
+    {
+        using EngineTestHost host = EngineTestHost.Create();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            game.Start();
+            game.GoTo("range");
+            ChaosWorld world = game.World;
+            PlayerBody player = game.Player;
+            Play play = new(game);
+            bool targetCrouched = !startCrouched;
+
+            Vector3 laneStart = player.Feet;
+
+            // Measure baseline walking speeds in both stances via gameplay input (KeyW).
+            player.Place(laneStart, yawDegrees: 90f, onFloor: true, crouched: startCrouched);
+            play.Update(6);
+            play.Update(1, Play.Key(KeyW));
+            play.Update(49);
+            float startBaseline = player.LastStep.Speed;
+            play.Update(1, Play.Key(KeyW, InputEdge.Released));
+            Assert.True(startBaseline > 1.2f, $"Expected meaningful starting-stance speed, got {startBaseline:F3} m/s.");
+
+            player.Place(laneStart, yawDegrees: 90f, onFloor: true, crouched: targetCrouched);
+            play.Update(6);
+            play.Update(1, Play.Key(KeyW));
+            play.Update(49);
+            float targetBaseline = player.LastStep.Speed;
+            play.Update(1, Play.Key(KeyW, InputEdge.Released));
+            Assert.True(targetBaseline > 1.2f, $"Expected meaningful target-stance speed, got {targetBaseline:F3} m/s.");
+
+            // Reset to starting stance, draw spell hands, select Beam, and begin one continuous channel.
+            player.Place(laneStart, yawDegrees: 90f, onFloor: true, crouched: startCrouched);
+            play.Update(6);
+            play.Tap(KeyV, steps: 30);
+            play.Tap(Digit3, steps: 2);
+            Assert.Equal(Beam, world.Casting.Name);
+
+            // Beam has Warning=0.6s (36 steps) and Longest=3.0s (180 active channel steps).
+            play.Update(38, Play.Key(KeyU));
+            Assert.True(world.Casting.Busy);
+            Assert.Equal(Beam, world.Casting.Casting?.Name);
+            ulong beamDeed = world.Casting.Casting!.Deed;
+            Assert.Equal(beamDeed, Assert.Single(world.Strikes.KeptUp.ToArray()).With.Deed);
+            Assert.Equal(startCrouched, player.Crouched);
+
+            // Walk while channelling in the initial stance (~35% of initial baseline).
+            play.Update(1, Play.Key(KeyW));
+            play.Update(34);
+            float initialRatio = player.LastStep.Speed / startBaseline;
+            Assert.InRange(initialRatio, 0.30f, 0.40f);
+            Assert.Equal(beamDeed, Assert.Single(world.Strikes.KeptUp.ToArray()).With.Deed);
+
+            // Switch stance with gameplay input (KeyC) and attempt to jump (Space) on the exact switch tick while keeping KeyU & KeyW held.
+            float feetYBeforeSwitch = player.Feet.Y;
+            play.Update(1, Play.Key(KeyC), Play.Key(Space));
+            Assert.Equal(targetCrouched, player.Crouched);
+            Assert.True(world.Casting.Busy);
+            Assert.Equal(beamDeed, Assert.Single(world.Strikes.KeptUp.ToArray()).With.Deed);
+            Assert.True(player.Grounded);
+            Assert.False(player.InTheAir);
+            Assert.InRange(player.Feet.Y - feetYBeforeSwitch, -0.05f, 0.05f);
+            play.Update(1, Play.Key(KeyC, InputEdge.Released));
+
+            for (int i = 0; i < 15; i++)
+            {
+                play.Update(1);
+                Assert.True(world.Casting.Busy);
+                Assert.Equal(beamDeed, Assert.Single(world.Strikes.KeptUp.ToArray()).With.Deed);
+                Assert.True(player.Grounded);
+                Assert.False(player.InTheAir);
+                Assert.InRange(player.Feet.Y - feetYBeforeSwitch, -0.05f, 0.05f);
+            }
+
+            // Confirm stance changed, actor body height updated, and Beam remained the exact same active channel.
+            Assert.Equal(targetCrouched, player.Crouched);
+            Assert.Equal(targetCrouched, world.PlayerCrouches);
+            Assert.Equal(targetCrouched ? 1.1f : 1.8f, world.Roster.StandingOf(world.Player).Body.Height, 0.001f);
+
+            // Settle walking speed in the new stance while still channelling: ~35% of the new stance's baseline.
+            play.Update(45);
+            float switchedRatio = player.LastStep.Speed / targetBaseline;
+            Assert.InRange(switchedRatio, 0.30f, 0.40f);
+            Assert.True(world.Casting.Busy);
+            Assert.Equal(beamDeed, Assert.Single(world.Strikes.KeptUp.ToArray()).With.Deed);
+            Assert.True(player.Grounded);
+            Assert.False(player.InTheAir);
+
+            // Release Beam, movement, and jump cleanly.
+            play.Update(1, Play.Key(KeyU, InputEdge.Released), Play.Key(KeyW, InputEdge.Released), Play.Key(Space, InputEdge.Released));
+            play.Update(30);
+            Assert.Empty(world.Strikes.KeptUp.ToArray());
+            Assert.Empty(world.Warned);
+        });
+    }
+
     [Fact]
     public void Watchhouse_crossing_and_interrupted_signpost_travel_own_placement_and_keep_recovery_legal()
     {
