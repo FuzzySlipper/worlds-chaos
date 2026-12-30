@@ -50,6 +50,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private readonly PlayerTuning tuning = new();
     private readonly FpsInput input;
     private readonly Presses earlyPresses;
+    private readonly ChaosStickFocus stickFocus = new();
     private readonly UiStream stream;
     private readonly UiProjectionPublisher page;
     private readonly UiValueBuilder values = new();
@@ -67,6 +68,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private OrchardLibrary? fittingLibrary;
     private ChaosRangeDebugModule? rangeDebug;
     private ChaosLivingDebug? livingDebug;
+    private ChaosViewDebug? viewDebug;
     private CottageParty? party;
     internal TownWalk? BlockWalk { get; private set; }
     private CharacterObstacle[] combinedObstacles = [];
@@ -219,6 +221,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     internal Clock Clock => World.Clock;
     internal PlayerBody Player => player;
     internal Presses Presses => earlyPresses;
+    internal StickControl Stick => stickFocus.Stick;
+    internal ChaosStickFocus StickFocus => stickFocus;
+    internal ChaosViewDebug ViewDebug => viewDebug ??= new ChaosViewDebug(this);
     internal int Days => World.Days;
     internal double Played => played;
     internal ChaosSaves Saves => saves;
@@ -255,8 +260,28 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         PublishUi();
     }
 
-    public void Pause() { running = false; earlyPresses.Forget(); world?.Triggers.Clear(); world?.Casting.Folio.Close(); world?.Casting.Cancel(); player.ReleaseInput(); }
-    public void Resume() { running = true; player.ReleaseInput(); }
+    public void Pause()
+    {
+        running = false;
+        LeaveWorldActions();
+        world?.Casting.Folio.Close();
+        SyncFocus();
+        player.ReleaseInput();
+    }
+
+    public void Resume()
+    {
+        running = true;
+        player.ReleaseInput();
+        SyncFocus();
+    }
+
+    internal void SetConsoleFocus(bool active)
+    {
+        stickFocus.ConsoleSuspended = active;
+        if (active) LeaveWorldActions();
+        SyncFocus();
+    }
 
     public void Restart()
     {
@@ -276,6 +301,20 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
             if (!running)
             {
+                SyncFocus();
+                saves.Look();
+                if (saves.Sign != priorSign) PublishUi();
+                return ProductUpdateResult.None;
+            }
+
+            float elapsed = (float)facts.HostElapsedSeconds;
+            stickFocus.BeginUpdate(elapsed);
+
+            if (stickFocus.ConsoleSuspended)
+            {
+                SyncFocus();
+                StickFrame suspendedSf = stickFocus.Consume(input, update.Input, consumeInterval: true, fineAim: false, worldHeld: true);
+                if (suspendedSf.FocusCleared) OnFocusCleared();
                 saves.Look();
                 if (saves.Sign != priorSign) PublishUi();
                 return ProductUpdateResult.None;
@@ -285,7 +324,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             bool mapUiTouched = HandleReliefMapPayloads(update.Input, out mapUiClose);
             if (world is { IsReliefMapOpen: true })
             {
-                input.Consume(update.Input, 0);
+                SyncFocus();
+                StickFrame mapSf = stickFocus.ConsumeForMap(input, update.Input, out ReadOnlySpan<ProductInputEvent> mapEvents);
+                if (mapSf.FocusCleared) OnFocusCleared();
                 PhysicalInputState mapKeys = input.Physical;
                 if (mapKeys.Pressed(KeyboardControl.F5))
                 {
@@ -309,7 +350,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 else
                 {
                     ChaosReliefMap map = EnsureReliefMap();
-                    bool mapDirty = map.StepInput(update.Input, (float)facts.HostElapsedSeconds, out ReliefCameraAction action);
+                    bool mapDirty = map.StepInput(mapEvents, elapsed, out ReliefCameraAction action);
                     bool actionDirty = HandleReliefMapCameraAction(map, action);
                     if (mapDirty || actionDirty || mapUiTouched)
                         hudDirty = true;
@@ -331,6 +372,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                                 country.Step(flying ? flyEyes : player.Feet, ShiftLocalViewer, 0f, underRoof: world.IsUnderRoof);
                         }
                         CloseReliefMap();
+                        player.SnapCut();
                         PublishWorldScene(postSample, 0f, mapKeys);
                         double postRate = world.Play.Rate;
                         if (postRate != facts.GameplayRate) engine.GameplayTime.SetRate(postRate);
@@ -349,6 +391,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 if (!world.IsReliefMapOpen)
                 {
                     double closeSample = AdvanceSampleTime(facts);
+                    player.SnapCut();
                     PublishWorldScene(closeSample, 0f, mapKeys);
                 }
 
@@ -370,8 +413,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
             if (world is { Travel.IsActive: true })
             {
-                earlyPresses.Forget();
-                input.Consume(update.Input, 0);
+                SyncFocus();
+                StickFrame travelSf = stickFocus.Consume(input, update.Input, consumeInterval: false, fineAim: false, worldHeld: true);
+                if (travelSf.FocusCleared) OnFocusCleared();
                 PhysicalInputState travelKeys = input.Physical;
                 if (travelKeys.Pressed(KeyboardControl.F5))
                 {
@@ -416,7 +460,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                         using (TimedStreaming.Time())
                             country.Step(flying ? flyEyes : player.Feet, ShiftLocalViewer, 0f, underRoof: world.IsUnderRoof);
                     }
-                    player.ReleaseInput();
+                    player.DropPendingActions();
+                    SyncFocus();
                     player.SnapCut();
                     ignoreLookFrames = 8;
                     PublishWorldScene(exitSample, 0f, travelKeys);
@@ -445,30 +490,24 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             bool openBefore = party is null && world!.IsPackOrHotbarOpen;
             if (openBefore != packWasOpen)
             {
-                player.ReleaseInput();
+                player.DropPendingActions();
                 packWasOpen = openBefore;
                 hudDirty = true;
             }
+            SyncFocus();
 
-            float elapsed = (float)facts.HostElapsedSeconds;
-            FpsInputFrame frame = input.Consume(update.Input, openBefore ? 0 : elapsed);
+            bool canAim = !openBefore && !flying && party is null && BlockWalk is null && world is { Casting.Folio.Open: false };
+            bool fineAim = ChaosStickFocus.WillBeAiming(input.Physical, update.Input, world, canAim);
+            bool worldHeld = world!.Play.HeldBy is not null;
+            StickFrame sf = stickFocus.Consume(input, update.Input, consumeInterval: !openBefore, fineAim: fineAim, worldHeld: worldHeld);
             PhysicalInputState keys = input.Physical;
+            if (sf.FocusCleared) OnFocusCleared();
             if (party is null && BlockWalk is null && world is { WaitsForCubeGround: true }
                 && world.RefreshCubeGround(flying ? flyEyes : player.Feet, flying ? null : player.Looks.YawRadians))
                 world.Casting.ReconcileHold(input.Controls);
             if (HandleSpellScreens(update.Input, facts, openBefore)) return ProductUpdateResult.None;
-            if (openBefore) frame = default;
-            else
-            {
-                if (ignoreLookFrames > 0)
-                {
-                    ignoreLookFrames--;
-                    frame = frame with { PointerDelta = Vector2.Zero };
-                }
-                player.ApplyLook(frame, elapsed);
-            }
 
-            if (party is null && BlockWalk is null && world is not null && world.Play.HeldBy is null
+            if (!sf.FocusCleared && party is null && BlockWalk is null && world is not null && world.Play.HeldBy is null
                 && (keys.Pressed(KeyboardControl.KeyM) || WasControllerButtonPressed(update.Input, ControllerButton.Button8)))
             {
                 OpenReliefMap();
@@ -502,29 +541,59 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                     if (HandleOpenPackOrHotbarKeys(keys)) hudDirty = true;
                     if (!world.IsPackOrHotbarOpen && packWasOpen)
                     {
-                        player.ReleaseInput();
+                        player.DropPendingActions();
                         packWasOpen = false;
+                        SyncFocus();
                         hudDirty = true;
                     }
                 }
-                else if (!flying && world.Play.HeldBy is null && (keys.Pressed(KeyboardControl.KeyI) || keys.Pressed(KeyboardControl.Tab)))
+                else if (!flying && !sf.FocusCleared && world.Play.HeldBy is null && (keys.Pressed(KeyboardControl.KeyI) || keys.Pressed(KeyboardControl.Tab)))
                 {
                     world.TogglePack();
-                    earlyPresses.Forget();
-                    player.ReleaseInput();
                     packWasOpen = world.IsPackOrHotbarOpen;
+                    SyncFocus();
                     hudDirty = true;
                 }
             }
 
-            UpdateWorld(frame, keys, facts);
+            bool packOpenNow = party is null && world!.IsPackOrHotbarOpen;
+            FpsInputFrame frame = default;
+            if (!openBefore && !packOpenNow && !sf.FocusCleared)
+            {
+                if (sf.Focus == ControlFocus.ExternalView)
+                {
+                    FpsInputFrame flyFrame = sf.ExternalFrame;
+                    if (ignoreLookFrames > 0)
+                    {
+                        ignoreLookFrames--;
+                        flyFrame = flyFrame with { PointerDelta = Vector2.Zero };
+                    }
+                    player.ApplyLook(flyFrame, sf.IntervalConsumed);
+                    frame = flyFrame;
+                }
+                else if (sf.Focus == ControlFocus.World)
+                {
+                    stickFocus.SyncTuning(world, input);
+                    StickFrame lookSf = sf;
+                    if (ignoreLookFrames > 0)
+                    {
+                        ignoreLookFrames--;
+                        lookSf = lookSf with { PointerDelta = Vector2.Zero };
+                    }
+                    player.ApplyLook(in lookSf, lookSf.IntervalConsumed);
+                    frame = sf.WorldFrame;
+                }
+            }
+
+            UpdateWorld(frame, keys, facts, suppressWorldActions: openBefore || sf.FocusCleared);
             if (party is null && world is not null)
             {
                 world.UpdateOpenScreens();
                 if (world.IsPackOrHotbarOpen != packWasOpen)
                 {
-                    player.ReleaseInput();
+                    player.DropPendingActions();
                     packWasOpen = world.IsPackOrHotbarOpen;
+                    SyncFocus();
                     hudDirty = true;
                 }
             }
@@ -691,6 +760,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             world.Living.ClearPlayerStep();
             flying = true;
             flyEyes = player.Eyes;
+            SyncFocus();
             notice = "Flight enabled (WASD + look, Space up, C down, Shift fast).";
         }
         else
@@ -701,6 +771,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             float feetY = MathF.Max((float)groundY, flyEyes.Y - (tuning.Height - tuning.EyeBelowTop));
             feetY = (float)country.NearRing.RoomFrom(wx, feetY, wz, tuning.Radius, tuning.Height);
             player.Place(new Vector3(flyEyes.X, feetY, flyEyes.Z), player.YawDegrees, onFloor: feetY <= groundY + 0.05f);
+            SyncFocus();
             world.Living.ClearPlayerStep();
             notice = "Flight disabled — walking on 12.5 cm cubes.";
         }
@@ -727,6 +798,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         registrar.Register(this);
         registrar.Register(RangeDebug);
         registrar.Register(LivingDebug);
+        registrar.Register(ViewDebug);
         registrar.Register(new StuckDebugModule(() => world?.Porte.Crowd));
         registrar.Register(new SlowDebugModule(timings));
         registrar.Register(new MenuDebugModule(() =>
@@ -734,6 +806,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             RangeDebug.BuildRangePage(),
             LivingDebug.Page(),
             WorldPage(),
+            ViewDebug.BuildPage(),
             TownPage(),
             EveryGamesPages.Stuck(() => world?.Porte.Crowd),
             EveryGamesPages.Slow(timings),
@@ -3170,6 +3243,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         world.SetPorteHouseCapture(() => country?.CaptureAllHouses());
 
         player = new PlayerBody(engine, country.CollisionSession, tuning with { RecoveryRules = world.CreateRecoveryRules() }, input, ChaosVoxelCountry.DrawDistanceMetres);
+        stickFocus.Reset(input);
+        stickFocus.BindWorld(world, player, () => party is null && BlockWalk is null && !flying);
         world.SetOriginMovedListener(r => country.OnOriginMoved(r));
 
         if (world.Travel.IsActive)
@@ -3267,11 +3342,50 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             player.Place(feet, yawRadians * 180 / MathF.PI, onFloor: true);
             world.Living.ClearPlayerStep();
             flyEyes = player.Eyes;
+            SyncFocus();
         });
+        SyncFocus();
+    }
+
+    private void SyncFocus()
+    {
+        if (world is null) return;
+        (ControlFocus next, string? owner) = !running
+            ? (ControlFocus.Suspended, "the pause")
+            : stickFocus.ConsoleSuspended
+                ? (ControlFocus.Suspended, "the console")
+                : world.IsReliefMapOpen
+                    ? (ControlFocus.Screen, "the map")
+                    : world.Travel.IsActive
+                        ? (ControlFocus.Screen, "travel")
+                        : world.Casting.Folio.Open
+                            ? (ControlFocus.Screen, world.Casting.Folio.Screen == SpellScreen.Book ? "the spellbook" : "the spell wheel")
+                            : party is null && world.IsPackOrHotbarOpen
+                                ? (ControlFocus.Screen, world.Arranging.IsOpen ? "the hotbar" : "the pack")
+                                : flying
+                                    ? (ControlFocus.ExternalView, "the flying view")
+                                    : (ControlFocus.World, (string?)null);
+
+        stickFocus.SyncFocus(next, owner, input, earlyPresses, LeaveWorldActions, () => player?.DropPendingActions());
+    }
+
+    private void LeaveWorldActions()
+    {
+        earlyPresses.Forget();
+        world?.Triggers.Clear();
+        world?.Casting.Cancel();
+        player?.DropPendingActions();
+    }
+
+    private void OnFocusCleared()
+    {
+        LeaveWorldActions();
     }
 
     private void DisposeWorldView()
     {
+        stickFocus.UnbindWorld();
+        stickFocus.Reset();
         if (country is not null || reliefMap is not null) engine.Graphics.PublishSnapshot([]);
         if (world is not null) world.IsReliefMapOpen = false;
         if (reliefMap is not null || player is not null)
@@ -3312,7 +3426,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             if (controls.Pressed(SpellFolio.BookKey)) folio.Show(SpellScreen.Book);
             else if (controls.Pressed(SpellFolio.WheelKey)) folio.Show(SpellScreen.Wheel);
             else return false;
-            earlyPresses.Forget();
+            SyncFocus();
         }
         else
         {
@@ -3329,7 +3443,11 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             UpdateWorld(default, input.Physical, facts, wheel: true);
             if (world.Ledger.FateOf(world.Player) != Fate.Alive) folio.Close();
         }
-        if (!folio.Open) player.ReleaseInput();
+        if (!folio.Open)
+        {
+            player.DropPendingActions();
+            SyncFocus();
+        }
         if (folio.Screen != SpellScreen.Wheel && facts.GameplayRate != world.Play.Rate)
             engine.GameplayTime.SetRate(world.Play.Rate);
         saves.Look();
@@ -3346,7 +3464,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return true;
     }
 
-    private void UpdateWorld(FpsInputFrame frame, PhysicalInputState keys, ProductUpdateFacts facts, bool wheel = false)
+    private void UpdateWorld(FpsInputFrame frame, PhysicalInputState keys, ProductUpdateFacts facts, bool wheel = false, bool suppressWorldActions = false)
     {
         if (party is not null && (keys.Pressed(KeyboardControl.KeyH) || keys.Pressed(KeyboardControl.KeyX) || keys.Pressed(KeyboardControl.KeyZ)))
             hudDirty = true;
@@ -3367,7 +3485,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
         bool held = world.Play.HeldBy is not null;
         bool packOpen = party is null && world.IsPackOrHotbarOpen;
-        if (!wheel && !held && !flying && !packOpen)
+        if (!wheel && !held && !flying && !packOpen && !suppressWorldActions)
         {
             if (frame.JumpPressed && !world.Casting.Busy)
             {
@@ -3400,8 +3518,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 world.UsePointed();
                 if (world.IsPackOrHotbarOpen)
                 {
-                    player.ReleaseInput();
+                    player.DropPendingActions();
                     packWasOpen = true;
+                    SyncFocus();
                     hudDirty = true;
                 }
                 else
@@ -3494,6 +3613,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             {
                 Gaze gaze = player.Gaze;
                 Vector3 viewEyes = flying ? flyEyes : gaze.Eyes;
+                stickFocus.SyncTuning(world, input);
                 world!.Look(gaze);
                 bool hideArms = hideViewmodel || world.Cannons.MannedCannon is not null
                     || (world.IsOnValley && orchard.Count != 0 && orchard[0].InRange(country!, viewer));
@@ -3719,8 +3839,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 world.UsePointed();
                 if (world.IsPackOrHotbarOpen)
                 {
-                    player.ReleaseInput();
+                    player.DropPendingActions();
                     packWasOpen = true;
+                    SyncFocus();
                 }
                 hudDirty = true;
                 return null;
@@ -3824,7 +3945,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         world.Casting.Cancel();
         world.ClosePackAndHotbar();
         packWasOpen = false;
-        player.ReleaseInput();
+        player.DropPendingActions();
         reliefMapUi.ClearFocus();
 
         Vector3 playerWorldFeet = CurrentPlayerValleyWorldFeet();
@@ -3838,6 +3959,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
         world.IsReliefMapOpen = true;
         country.SetReliefMapMode(true);
+        SyncFocus();
         EnsureReliefMap().Open(playerWorldFeet, yawRad, intel);
         hudDirty = true;
         lastHud = default;
@@ -3865,14 +3987,15 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 underRoofNow: world.IsUnderRoof);
         }
         engine.CameraView.SetActiveCamera(player.Camera);
-        player.ReleaseInput();
+        player.DropPendingActions();
+        SyncFocus();
         player.SnapCut();
         ignoreLookFrames = 8;
         if (!world.Travel.IsActive)
         {
             double t = lastSampleTime > 0 ? lastSampleTime : 0;
             if (flying) player.PublishAt(flyEyes, t);
-            else player.Publish(t);
+            else player.Publish(t, worldHeld: world.Play.HeldBy is not null);
         }
         hudDirty = true;
         lastHud = default;

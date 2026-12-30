@@ -152,6 +152,13 @@ internal sealed class PlayerBody : IDisposable
     internal void ApplyLook(FpsInputFrame frame, float hostSeconds) =>
         view.ApplyLook(input, in frame, hostSeconds, Helped, frame.Movement != Vector2.Zero);
 
+    /// <summary>
+    /// Turns the view from a <see cref="StickFrame"/> so mouse deltas never receive stick curves,
+    /// stick fine-aim slowdown or stick aiming help.
+    /// </summary>
+    internal void ApplyLook(in StickFrame frame, float hostSeconds) =>
+        view.ApplyLook(input, in frame, hostSeconds, Helped, frame.WorldMovement != Vector2.Zero);
+
     /// <summary>One admitted step of the body, in the water that it swims in, if any.</summary>
     internal void Step(FpsInputFrame frame, float seconds, ReadOnlyMemory<CharacterObstacle> obstacles = default,
         CharacterMovementRequest water = default, SurfaceGrip grip = default,
@@ -274,6 +281,12 @@ internal sealed class PlayerBody : IDisposable
     {
         LetGoOfSticks();
         input.Controls.DropAll();
+        DropPendingActions();
+    }
+
+    /// <summary>Clears pending jump and crouch/sprint intent without wiping live physical stick axes needed by <see cref="StickControl"/> latches.</summary>
+    internal void DropPendingActions()
+    {
         jumpPending = false;
         onFoot.ReleaseInput();
     }
