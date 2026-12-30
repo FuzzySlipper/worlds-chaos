@@ -90,6 +90,12 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private string notice = "Redgate plateau — 12.5 cm / 50 cm / 2 m concentric small cubes.";
     private double hudElapsed;
     private bool hudDirty = true;
+    private int hudPublishCount;
+    private int castingHintNoticeVersion;
+    private bool wasCastingSelected;
+    private bool wasCastingOccupied;
+    private string lastCastingSpell = "";
+    private CastHands lastCastingHands;
     private double lastSampleTime;
     private int ignoreLookFrames;
     private (string Header, string Rings, string WorldLine, string Notice, string Prompt, string Saving, string Hotbar) lastHud;
@@ -244,6 +250,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         running = true;
         hudDirty = true;
         lastHud = default;
+        ResetCastingNoticeTracking();
         engine.GameplayTime.SetRate(world!.Play.Rate);
         PublishUi();
     }
@@ -523,10 +530,10 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             }
             saves.Look();
             if (saves.Sign != priorSign || pageTouched || (party is null && world!.IsPackOrHotbarOpen)) hudDirty = true;
-            if (!hudDirty && party is null && BlockWalk is null && world is not null && !world.IsPackOrHotbarOpen)
+            if (party is null && BlockWalk is null && world is not null && !world.IsPackOrHotbarOpen)
             {
-                string liveNotice = string.IsNullOrEmpty(world.LastNotice) ? notice : world.LastNotice;
-                if (ComputeWorldPrompt() != lastHud.Prompt || liveNotice != lastHud.Notice)
+                SyncCastingNoticeTracking();
+                if (!hudDirty && (ComputeWorldPrompt() != lastHud.Prompt || ComputeWorldNotice() != lastHud.Notice))
                     hudDirty = true;
             }
             hudElapsed += facts.HostElapsedSeconds;
@@ -3097,6 +3104,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         packPage = new PackPage(world.PackWords);
         hotbarPage = new HotbarPage();
         packWasOpen = false;
+        ResetCastingNoticeTracking();
         world.Powder.OnHit = hit => countryArms?.Ball?.Impact(hit);
         world.Powder.OnFlight = (point, way, gone) => countryArms?.Ball?.Fly(point, way, gone);
         world.Melee.OnContact = hit =>
@@ -3404,9 +3412,17 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             if (party is null && BlockWalk == null && !world.IsPackOrHotbarOpen &&
                 !world.Travel.IsActive && !world.Crossings.HoldsWorld)
             {
+                bool explicitCastInput = input.Controls.Pressed(PlayerCasting.Toggle)
+                    || world.Casting.PressedCast(input.Controls)
+                    || world.Casting.PressedReady(input.Controls);
                 if (world.Cannons.MannedCannon is { } manned) HandleMannedCannonInput(keys, manned);
                 else if (!world.Casting.Input(input.Controls, player.Gaze.Forward)) HandleCountryWeaponInput(keys);
                 else if (!input.Controls.Happened.IsEmpty) hudDirty = true;
+                if (explicitCastInput && world.Cannons.MannedCannon is null)
+                {
+                    castingHintNoticeVersion = world.NoticeVersion;
+                    hudDirty = true;
+                }
             }
         }
         else if (!wheel && world.WaitsForCubeGround && !flying && !packOpen && party is null && BlockWalk is null)
@@ -4564,12 +4580,11 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 $"{world.PlayConvoyLine} · Weather: {r.Weather} · Gfx: {(r.MaxGraphics ? "MAX" : "Classic")} · Grass: {r.GrassMode} · Trees: {r.TreeMode}");
         }
 
-        string activeNotice = string.IsNullOrEmpty(world.LastNotice) ? notice : world.LastNotice;
+        hudPublishCount++;
+        SyncCastingNoticeTracking();
+        string activeNotice = ComputeWorldNotice();
         bool magic = world.Casting.Selected && !world.IsPackOrHotbarOpen && world.Cannons.MannedCannon is null;
         string prompt = ComputeWorldPrompt();
-
-        if (magic || world.Casting.Occupied)
-            activeNotice = world.Casting.Hint(input.Controls);
         bool needsStow = world.Casting.RequiresStow;
         string spellKey = input.Controls.Label(needsStow ? PlayerCasting.Toggle : PlayerCasting.Weave);
         string spellHint = needsStow ? $"{spellKey} draw both hands for Beam"
@@ -4628,6 +4643,46 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
     internal string PublishedPrompt => lastHud.Prompt;
     internal string PublishedNotice => lastHud.Notice;
+    internal int HudPublishCount => hudPublishCount;
+
+    private void ResetCastingNoticeTracking()
+    {
+        castingHintNoticeVersion = world?.NoticeVersion ?? 0;
+        wasCastingSelected = world is not null && world.Casting.Selected && !world.IsPackOrHotbarOpen && world.Cannons.MannedCannon is null;
+        wasCastingOccupied = world?.Casting.Occupied ?? false;
+        lastCastingSpell = world?.Casting.Name ?? "";
+        lastCastingHands = world?.Casting.Hands ?? default;
+    }
+
+    private void SyncCastingNoticeTracking()
+    {
+        if (world is null) return;
+        bool castingSelected = world.Casting.Selected && !world.IsPackOrHotbarOpen && world.Cannons.MannedCannon is null;
+        bool castingOccupied = world.Casting.Occupied;
+        string castingSpell = world.Casting.Name;
+        CastHands castingHands = world.Casting.Hands;
+        if ((castingSelected && !wasCastingSelected)
+            || (castingOccupied && !wasCastingOccupied)
+            || (castingSelected && (castingSpell != lastCastingSpell || castingHands != lastCastingHands)))
+        {
+            castingHintNoticeVersion = world.NoticeVersion;
+        }
+        wasCastingSelected = castingSelected;
+        wasCastingOccupied = castingOccupied;
+        lastCastingSpell = castingSpell;
+        lastCastingHands = castingHands;
+    }
+
+    private string ComputeWorldNotice()
+    {
+        if (world is null) return notice;
+        string worldNotice = string.IsNullOrEmpty(world.LastNotice) ? notice : world.LastNotice;
+        bool magic = world.Casting.Selected && !world.IsPackOrHotbarOpen && world.Cannons.MannedCannon is null;
+        if (!magic && !world.Casting.Occupied) return worldNotice;
+        if (!string.IsNullOrEmpty(world.LastNotice) && world.NoticeVersion > castingHintNoticeVersion)
+            return world.LastNotice;
+        return world.Casting.Hint(input.Controls);
+    }
 
     private string ComputeWorldPrompt()
     {

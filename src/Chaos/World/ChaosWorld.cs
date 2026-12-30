@@ -691,7 +691,17 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             return unchecked(rev * 31UL + recoveryGroundBump);
         }
     }
-    internal string LastNotice { get; set; } = "";
+    private string lastNotice = "";
+    internal int NoticeVersion { get; private set; }
+    internal string LastNotice
+    {
+        get => lastNotice;
+        set
+        {
+            lastNotice = value ?? "";
+            if (lastNotice.Length > 0) NoticeVersion++;
+        }
+    }
 
     internal void SetNotice(string message) => LastNotice = message;
 

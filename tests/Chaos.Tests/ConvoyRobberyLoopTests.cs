@@ -765,6 +765,102 @@ public sealed class ConvoyRobberyLoopTests
         }
     }
 
+    [Fact]
+    public void Spell_hands_selected_surfaces_first_theft_escort_call_without_repeating_or_rebuilding_hud_every_frame()
+    {
+        using EngineTestHost host = EngineTestHost.Create();
+        ChaosProduct game = host.Call(engine => new ChaosProduct(engine, loadsIn: 2));
+        try
+        {
+            ulong tick = 1;
+            host.Call(_ =>
+            {
+                game.Start();
+                ChaosWorld w = game.World;
+                GrainRoadPreview toNb = w.TravelRules.PlanGrainRoadTrip(targetQuery: "northbank");
+                Assert.Null(w.StartOrRerouteMapTravel(toNb));
+                w.Travel.Advance(2500);
+                Assert.NotNull(w.Meetings.Offer);
+                Assert.Null(w.Meetings.Meet());
+            });
+            TestCrossings.WaitForCrossing(host, game);
+
+            host.Call(_ =>
+            {
+                ChaosWorld w = game.World;
+                Assert.True(w.Convoy.Way is { InPlay: true });
+                Assert.True(w.Things.TryGet(ChaosMap.GrainWagonId, out Usable wagon));
+
+                // Draw spell hands with the real toggle key (V), verify the casting hint is shown,
+                // and verify idle frames (< HudIntervalSeconds = 0.25 s) do NOT rebuild PublishUi every frame.
+                PressKey(game, ref tick, KeyboardControl.KeyV);
+                Assert.True(w.Casting.Selected);
+                Assert.Contains("focus", game.PublishedNotice, StringComparison.OrdinalIgnoreCase);
+
+                StepFrames(game, ref tick, 2);
+                int publishBeforeIdle = game.HudPublishCount;
+                StepFrames(game, ref tick, 10); // 10/60 s = 0.167 s < 0.25 s HUD interval
+                Assert.Equal(publishBeforeIdle, game.HudPublishCount);
+
+                // Stand beside the passing wagon aimed straight at it with spell hands still selected.
+                Vector3 ahead = Facing.Forward(wagon.Placed.Turn);
+                Vector3 beside = new(-ahead.Z, 0f, ahead.X);
+                game.Player.Place(wagon.Placed.At + beside * 1.6f, yawDegrees: 0, onFloor: true);
+                Vector3 aim = Vector3.Normalize((wagon.Placed.At + Vector3.UnitY * 0.8f) - game.Player.Eyes);
+                float wantYawDeg = Facing.Yaw(aim) * (180f / MathF.PI);
+                float wantPitchDeg = MathF.Asin(Math.Clamp(aim.Y, -0.95f, 0.95f)) * (180f / MathF.PI);
+                game.Player.Place(game.Player.Feet, wantYawDeg, onFloor: true);
+                game.Player.LookBy(0f, wantPitchDeg - game.Player.PitchDegrees);
+                StepFrames(game, ref tick, 1);
+
+                Assert.True(w.Casting.Selected);
+                Assert.StartsWith("[E] Take 1 grain sack", game.PublishedPrompt, StringComparison.Ordinal);
+
+                // First E with spell hands selected: immediately publishes the escort's one-time shout (not hidden by Casting.Hint!).
+                PressKey(game, ref tick, KeyboardControl.KeyE);
+                Assert.True(w.Casting.Selected);
+                Assert.Equal(1ul, w.PlayerGrain);
+                Assert.Contains("Guild Escort:", game.PublishedNotice);
+                Assert.Equal(w.LastNotice, game.PublishedNotice);
+
+                // Idle frames after the shout while spell hands stay selected must NOT re-trigger PublishUi every frame.
+                int publishAfterCall = game.HudPublishCount;
+                StepFrames(game, ref tick, 10);
+                Assert.Equal(publishAfterCall, game.HudPublishCount);
+                Assert.Contains("Guild Escort:", game.PublishedNotice);
+
+                // Re-aim slightly at the rolling wagon and press E a second time: succeeds immediately, NO repeat shout.
+                Assert.True(w.Things.TryGet(ChaosMap.GrainWagonId, out Usable movedWagon));
+                Vector3 aim2 = Vector3.Normalize((movedWagon.Placed.At + Vector3.UnitY * 0.8f) - game.Player.Eyes);
+                float deltaYaw2 = Facing.Yaw(aim2) * (180f / MathF.PI) - game.Player.YawDegrees;
+                while (deltaYaw2 > 180f) deltaYaw2 -= 360f;
+                while (deltaYaw2 < -180f) deltaYaw2 += 360f;
+                float wantPitch2 = MathF.Asin(Math.Clamp(aim2.Y, -0.95f, 0.95f)) * (180f / MathF.PI);
+                game.Player.LookBy(deltaYaw2, wantPitch2 - game.Player.PitchDegrees);
+                StepFrames(game, ref tick, 1);
+
+                PressKey(game, ref tick, KeyboardControl.KeyE);
+                Assert.True(w.Casting.Selected);
+                Assert.Equal(2ul, w.PlayerGrain);
+                Assert.DoesNotContain("Guild Escort:", game.PublishedNotice);
+                Assert.Contains("12 left", game.PublishedNotice);
+                Assert.Equal(w.LastNotice, game.PublishedNotice);
+
+                // Next spell key (X) returns the notice cleanly to the casting hint, again without per-frame rebuilds.
+                PressKey(game, ref tick, KeyboardControl.KeyX);
+                Assert.Contains("focus", game.PublishedNotice, StringComparison.OrdinalIgnoreCase);
+                int publishAfterSwitch = game.HudPublishCount;
+                StepFrames(game, ref tick, 10);
+                Assert.Equal(publishAfterSwitch, game.HudPublishCount);
+                Assert.Empty(w.Warned);
+            });
+        }
+        finally
+        {
+            host.Call(_ => game.Dispose());
+        }
+    }
+
     private static RobberyOutcome RunRobberyLoop(EngineTestHost host, bool chunkedWithSaves)
     {
         using InMemorySaveStore store = new();
