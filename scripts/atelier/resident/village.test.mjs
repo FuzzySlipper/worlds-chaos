@@ -9,6 +9,7 @@ import { hoursDyes } from './hours-weave.mjs';
 import { terraceDyes } from './terrace-weave.mjs';
 import { canalDyes } from './canal-tailor.mjs';
 import { houses, roadDyes, roadWeave } from './road-weave.mjs';
+import { strandDyes } from './strand-print.mjs';
 import { dress } from '../../../authoring/tools/wardrobe/dress.mjs';
 import { neighbours, fitting, townCuts } from './neighbours.mjs';
 
@@ -121,6 +122,9 @@ test('a change of dress keeps the wearers and issues one livery at a time', () =
     const caravan = dress(book, seed, eyes, frames, { ...book.sets.long_caravan, edits: {} });
     assert.deepEqual(caravan.map(identity), rural.map(identity));
     assert.ok(caravan.every((p) => book.cuts[p.cut].trims === 'road'));
+    const strand = dress(book, seed, eyes, frames, { ...book.sets.colonial, edits: {} });
+    assert.deepEqual(strand.map(identity), rural.map(identity));
+    assert.ok(strand.every((p) => book.cuts[p.cut].trims === 'strand'));
     if (seed === 18) {
       assert.equal(new Set(staff.map((p) => p.cut)).size, 12);
       assert.equal(new Set(staff.map((p) => p.hat)).size, 12);
@@ -133,6 +137,10 @@ test('a change of dress keeps the wearers and issues one livery at a time', () =
       assert.equal(new Set(caravan.map((p) => p.cut)).size, 12);
       assert.equal(new Set(caravan.map((p) => p.hat)).size, 12);
       assert.equal(caravan.find((p) => p.name === 'mara').cut, 'windward');
+      assert.equal(new Set(strand.map((p) => p.cut)).size, 12);
+      assert.equal(new Set(strand.map((p) => p.hat)).size, 12);
+      assert.equal(strand.find((p) => p.name === 'anja').cut, 'parasol');
+      assert.equal(strand.find((p) => p.name === 'rosa').cut, 'rose-fan');
     }
     for (const unit of units) {
       const baseline = dress(book, seed, eyes, frames, unit);
@@ -349,7 +357,7 @@ test('the wind reader and standard bearer carry their moving equipment into both
 
 test('the fitted trousers occupy the leg dye slot and use the dedicated fold swatch', async () => {
   const charts = {};
-  for (const [name, dyes] of Object.entries({ canal: canalDyes, road: roadDyes })) {
+  for (const [name, dyes] of Object.entries({ canal: canalDyes, road: roadDyes, strand: strandDyes })) {
     const tiles = Object.keys(dyes);
     const atlas = await sharp(file('village/' + name + '.png').pathname).metadata();
     const rows = atlas.height / atlas.width;
@@ -389,6 +397,63 @@ test('the jacket fit brings the braids forward without moving the hairline or na
       }
     }
     assert.ok(clearance > 0.06 && clearance < 0.09);
+  }
+});
+
+test('the artist and painter keep hold of the shaft across builds, the parasol folds and the fan rocks', async () => {
+  for (const key of ['parasol', 'rose-fan']) {
+    const bytes = readFileSync(file('village/' + key + '.glb'));
+    const { scene, animations } = await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer, '');
+    const mixer = new AnimationMixer(scene);
+    let cloth;
+    scene.traverse((m) => {
+      if (m.isSkinnedMesh && m.geometry.userData.held) cloth = m;
+    });
+    const { start, count } = cloth.geometry.userData.held;
+    const held = cloth.geometry.attributes.skinIndex;
+    const hand = cloth.skeleton.bones.findIndex((b) => b.name === 'hand_l');
+    const positions = cloth.geometry.morphAttributes.position;
+    for (let i = start; i < start + count; i++) {
+      assert.equal(held.getX(i), hand);
+      for (const shape of positions.slice(key === 'parasol' ? 1 : 0))
+        assert.equal(new Vector3().fromBufferAttribute(shape, i).lengthSq(), 0);
+    }
+    const vertex = (i) => cloth.localToWorld(cloth.getVertexPosition(i, new Vector3()));
+    const shaft = (i) => vertex(i).lerp(vertex(i + 6), 0.5);
+    for (const clip of animations) {
+      mixer.stopAllAction();
+      mixer.clipAction(clip).play();
+      const angles = [];
+      for (let i = 0; i <= 40; i++) {
+        mixer.setTime((clip.duration * i) / 40);
+        scene.updateMatrixWorld(true);
+        const foot = shaft(start),
+          tip = shaft(start + 65);
+        const axis = tip.sub(foot).normalize();
+        const centre = foot.addScaledVector(axis, 0.084);
+        const knuckle = scene.getObjectByName('middle_01_l').getWorldPosition(new Vector3());
+        assert.ok(centre.distanceTo(knuckle) < 0.034, key + ' ' + clip.name);
+        angles.push(axis.z);
+      }
+      if (key === 'rose-fan' && clip.name === 'Standing-Idle')
+        assert.ok(Math.max(...angles) - Math.min(...angles) > 0.65);
+    }
+    if (key === 'parasol') {
+      const span = (weight) => {
+        cloth.morphTargetInfluences[cloth.morphTargetDictionary['fold-parasol']] = weight;
+        const base = shaft(start),
+          axis = shaft(start + 65)
+            .sub(base)
+            .normalize();
+        let radius = 0;
+        for (let i = start; i < start + count; i++) {
+          radius = Math.max(radius, vertex(i).sub(base).cross(axis).length());
+        }
+        return radius;
+      };
+      assert.ok(span(0) > 0.45);
+      assert.ok(span(1) < 0.075);
+    }
   }
 });
 
@@ -436,6 +501,7 @@ test('all fitted pieces have the expected paint slots, bind frame and walk', () 
     );
     assert.equal(roster.faces[cut.base].frame, cut.frame);
     const names = frames[cut.frame].builds.map((b) => b.key);
+    if (name === 'parasol') names.unshift('fold-parasol');
     for (const mesh of model.meshes) {
       assert.deepEqual(mesh.extras.targetNames, names);
       for (const part of mesh.primitives)

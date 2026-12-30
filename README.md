@@ -47,7 +47,8 @@ Early playable slice on pinned Rusty Worlds (`0.1.88-dev`) and Rusty Engine rele
   portraits, the [Orchard Cross](docs/orchard-wardrobe.md),
   [Railway Cut](docs/railway-wardrobe.md), [Winter Porte](docs/porte-wardrobe.md),
   [Court of Hours](docs/hours-wardrobe.md), [Painted Heights](docs/heights-wardrobe.md),
-  [Still Current](docs/current-wardrobe.md), [the Long Caravan](docs/caravan-wardrobe.md)
+  [Still Current](docs/current-wardrobe.md), [the Long Caravan](docs/caravan-wardrobe.md),
+  [Survey Strand](docs/strand-wardrobe.md)
   and [Green Register](docs/register-wardrobe.md)
   wardrobes, [the second shift](docs/second-shift.md), [the Sixth Regiment](docs/sixth-regiment.md),
   door latch, free hands, spellcasting and weapon previews.

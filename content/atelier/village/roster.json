@@ -209,6 +209,33 @@
         "silas": {"trade":"Outrider","cuts":["advance"],"hats":["scout-cap"]},
         "mara": {"trade":"Standard bearer","cuts":["wind-banner"],"hats":["banner-helm"]}
       }
+    },
+    "colonial": {
+      "label": "Survey Strand", "district": "colonial", "edits": {},
+      "roles": {
+        "lida": {"trade":"Field botanist","cuts":["garden"],"colours":["gardenia","fernery"],"hats":["press-hat","garden-brim"]},
+        "oskar": {"trade":"Chief surveyor","cuts":["transit"],"colours":["drill","concession"],"hats":["river-straw","solar-hat"]},
+        "nels": {"trade":"Packet pilot","cuts":["pilot-blouse"],"colours":["cotton"],"hats":["sennet","engine-cap"]},
+        "anja": {"trade":"Botanical illustrator","cuts":["parasol"],"colours":["guava","gardenia"],"hats":["enamel-comb","shell-hat"]},
+        "ida": {"trade":"Customs housekeeper","cuts":["larder"],"colours":["breeze","cotton"],"hats":["house-cap","press-hat"]},
+        "silas": {"trade":"Sounding assistant","cuts":["sounding"],"colours":["shoal","channel"],"hats":["river-straw","sennet"]},
+        "mara": {"trade":"Customs examiner","cuts":["seals"],"colours":["channel","delft"],"hats":["garden-brim","inspector-straw"]},
+        "finn": {"trade":"Steamer fitter","cuts":["stoker-bib"],"colours":["sootblue"],"hats":["sennet","engine-cap"]},
+        "bela": {"trade":"Collector of duties","cuts":["collector"],"colours":["concession","drill"],"hats":["panama","river-straw"]},
+        "petra": {"trade":"Nursery keeper","cuts":["nursery"],"colours":["fernery"],"hats":["garden-brim","press-hat"]},
+        "linus": {"trade":"Packet master","cuts":["packet-master"],"colours":["packet","cotton"],"hats":["packet-peak","sennet"]},
+        "rosa": {"trade":"Porcelain painter","cuts":["rose-fan"],"colours":["delft"],"hats":["enamel-comb","shell-hat"]}
+      }
+    },
+    "survey_corps": {
+      "label": "River Survey Corps", "district": "colonial", "edits": {},
+      "livery": "white-station", "liveries": ["white-station","ochre-bank","blue-water"],
+      "roles": {
+        "oskar": {"trade":"Survey major","cuts":["river-major"],"hats":["sun-spike"]},
+        "nels": {"trade":"River pioneer","cuts":["pioneer"],"hats":["river-helm"]},
+        "silas": {"trade":"Landing rifleman","cuts":["landing"],"hats":["curtain-cap"]},
+        "mara": {"trade":"Signals lieutenant","cuts":["sextant"],"hats":["sounder"]}
+      }
     }
   },
   "faces": {
@@ -345,7 +372,23 @@
     "trail-captain": {"frame":"m","label":"Captain’s riding coat","base":"birch","pattern":"capote","trims":"road","boundLegs":true,"uniform":true},
     "iron-rider": {"frame":"m","label":"Laced iron coat","base":"birch","pattern":"reefer","trims":"road","boundLegs":true,"uniform":true},
     "advance": {"frame":"m","label":"Scout coat","base":"birch","pattern":"reefer","trims":"road","boundLegs":true,"uniform":true},
-    "wind-banner": {"frame":"f","label":"Standard coat","base":"sorrel","pattern":"habit","trims":"road","boundLegs":true,"uniform":true}
+    "wind-banner": {"frame":"f","label":"Standard coat","base":"sorrel","pattern":"habit","trims":"road","boundLegs":true,"uniform":true},
+    "garden": {"frame":"f","label":"Specimen jacket","base":"sorrel","pattern":"pelisse","trims":"strand","panel":true},
+    "transit": {"frame":"m","label":"Four-pocket survey coat","base":"birch","pattern":"reefer","trims":"strand","boundLegs":true,"panel":true},
+    "pilot-blouse": {"frame":"m","label":"Square sailor collar","base":"birch","pattern":"shearling","trims":"strand","boundLegs":true,"panel":true},
+    "parasol": {"frame":"f","label":"Printed walking dress","base":"sorrel","pattern":"habit","trims":"strand","panel":true},
+    "larder": {"frame":"f","label":"Key apron","base":"sorrel","pattern":"hearth","trims":"strand","panel":true},
+    "sounding": {"frame":"m","label":"Lead line shirt","base":"birch","pattern":"shearling","trims":"strand","boundLegs":true,"panel":true},
+    "seals": {"frame":"f","label":"Short customs jacket","base":"sorrel","pattern":"pelisse","trims":"strand","panel":true},
+    "stoker-bib": {"frame":"m","label":"Engine room bib","base":"birch","pattern":"shearling","trims":"strand","boundLegs":true,"panel":true},
+    "collector": {"frame":"m","label":"White reception suit","base":"birch","pattern":"formal","trims":"strand","boundLegs":true,"panel":true},
+    "nursery": {"frame":"f","label":"Garden pinafore","base":"sorrel","pattern":"hearth","trims":"strand","panel":true},
+    "packet-master": {"frame":"m","label":"Packet reefer","base":"birch","pattern":"reefer","trims":"strand","boundLegs":true,"panel":true},
+    "rose-fan": {"frame":"f","label":"China blue promenade dress","base":"sorrel","pattern":"habit","trims":"strand","panel":true},
+    "river-major": {"frame":"m","label":"Command tunic","base":"birch","pattern":"capote","trims":"strand","boundLegs":true,"uniform":true},
+    "pioneer": {"frame":"m","label":"Pioneer drill","base":"birch","pattern":"reefer","trims":"strand","boundLegs":true,"uniform":true},
+    "landing": {"frame":"m","label":"Landing jacket","base":"birch","pattern":"capote","trims":"strand","boundLegs":true,"uniform":true},
+    "sextant": {"frame":"f","label":"Signal officer’s coat","base":"sorrel","pattern":"pelisse","trims":"strand","boundLegs":true,"uniform":true}
   },
   "inks": {
     "soot":"#383035", "bark":"#54372b", "auburn":"#80412c", "copper":"#a6532a",
@@ -459,7 +502,22 @@
     "loomblue": ["#293f79","#e48b3f","#6f2846","#2d9590"],
     "storm-blue": ["#243864","#d5ad70","#232534","#d43c29"],
     "red-pass": ["#9c2436","#d9b981","#2a2536","#e2a239"],
-    "white-felt": ["#e7d3a6","#d1aa71","#313046","#167571"]
+    "white-felt": ["#e7d3a6","#d1aa71","#313046","#167571"],
+    "gardenia": ["#f4e5c2","#e4d8b9","#213e59","#346457"],
+    "drill": ["#e5d6b7","#f7eacb","#c0ad87","#765238"],
+    "cotton": ["#f5ead1","#e4dcca","#294463","#273e59"],
+    "guava": ["#eee1c2","#fedac1","#ca7361","#3d6670"],
+    "breeze": ["#e7dfbf","#cfd8d0","#5b8296","#f2edcf"],
+    "shoal": ["#f6e8bf","#e0cf9e","#997145","#a63e30"],
+    "channel": ["#2a5962","#f6ecd4","#ede0c2","#d49751"],
+    "sootblue": ["#3d5061","#dfcfaf","#3b4b55","#b14b34"],
+    "concession": ["#ebdcbf","#fbf3d4","#f0e7ca","#7b3530"],
+    "fernery": ["#e7c682","#f3e4c5","#668271","#944b2c"],
+    "packet": ["#293d55","#e6e9d9","#f3e7c5","#d99a42"],
+    "delft": ["#f9edcf","#e8dabf","#f1e6c6","#244b80"],
+    "white-station": ["#eee3c6","#ebe6d4","#f4e7c5","#1a3c59"],
+    "ochre-bank": ["#bca072","#e2cfac","#b69966","#75362b"],
+    "blue-water": ["#274663","#e2ddc3","#f7edce","#e9cb8a"]
   },
   "bodyWeights": {
     "m-trim": 11, "m-regular": 25, "m-broad": 16, "m-soft": 17,
@@ -582,7 +640,23 @@
     "command-helm": {"frame":"m","label":"Crested helm","fit":"block","shade":0.22,"uniform":true},
     "scale-helm": {"frame":"m","label":"Skirted helm","fit":"block","shade":0.22,"uniform":true},
     "scout-cap": {"frame":"m","label":"Scout cap","fit":"block","shade":0.12,"uniform":true},
-    "banner-helm": {"frame":"f","label":"Pennon helm","fit":"block","shade":0.22,"uniform":true}
+    "banner-helm": {"frame":"f","label":"Pennon helm","fit":"block","shade":0.22,"uniform":true},
+    "garden-brim": {"frame":"f","label":"Garden straw and bloom","fit":"block","shade":0.22},
+    "solar-hat": {"frame":"m","label":"Green-lined sun helmet","fit":"block","shade":0.22},
+    "sennet": {"frame":"m","label":"Tarred sailor straw","fit":"block","shade":0.22},
+    "shell-hat": {"frame":"f","label":"Pinned saucer","fit":"block","shade":0.12},
+    "house-cap": {"frame":"f","label":"Piped lawn cap","fit":"block","shade":0.12},
+    "river-straw": {"frame":"m","label":"Turned river hat","fit":"block","shade":0.22},
+    "inspector-straw": {"frame":"f","label":"Bound straw and quill","fit":"block","shade":0.22},
+    "engine-cap": {"frame":"m","label":"Engine cap","fit":"block","shade":0.12},
+    "panama": {"frame":"m","label":"Curled cream felt","fit":"block","shade":0.22},
+    "press-hat": {"frame":"f","label":"Turned garden brim","fit":"block","shade":0.22},
+    "packet-peak": {"frame":"m","label":"Packet cap","fit":"block","shade":0.12},
+    "enamel-comb": {"frame":"f","label":"Porcelain comb","fit":"sewn","shade":0.12},
+    "sun-spike": {"frame":"m","label":"Badged field helmet","fit":"block","shade":0.22,"uniform":true},
+    "river-helm": {"frame":"m","label":"Draped field helmet","fit":"block","shade":0.22,"uniform":true},
+    "curtain-cap": {"frame":"m","label":"Curtained kepi","fit":"block","shade":0.12,"uniform":true},
+    "sounder": {"frame":"f","label":"Signals peak","fit":"block","shade":0.12,"uniform":true}
   },
   "edits": {}
 }

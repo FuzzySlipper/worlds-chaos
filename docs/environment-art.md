@@ -161,6 +161,11 @@ above the partitions, light through opposing sashes and ink-blue cloth
 against warm wood. Save the busiest marks for things seen at arm's length,
 like flowers on a field plate or the pattern around a porcelain rim.
 
+In [the Survey Strand wardrobe](strand-wardrobe.md), repeat the shade
+line on a straw brim, the sprig from the quilt on a skirt, the rose
+from the dinner service on a belt plate. A visitor should be able to
+find the source of a printed flower by walking into the bungalow.
+
 | Study | Beside the mapmaker’s cottage | From the path |
 | --- | --- | --- |
 | **River bungalow** · long zinc hip, crossed green rails and a low line against the trees. Try this for a quieter house out of town. | [![The low blue roof beside the tower](art/veranda/bungalow-row.webp)](art/veranda/bungalow-row.webp) | [![The porch turns both front corners](art/veranda/bungalow-house.webp)](art/veranda/bungalow-house.webp) |

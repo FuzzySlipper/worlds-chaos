@@ -9,6 +9,7 @@ of the same jobs. Switch to [Railway Cut and its garrison](railway-wardrobe.md),
 [Court of Hours and the Meridian Guard](hours-wardrobe.md),
 [Painted Heights and the Terrace Guard](heights-wardrobe.md),
 [Still Current and the Canal Rifles](current-wardrobe.md),
+[Survey Strand and the River Survey Corps](strand-wardrobe.md),
 [the Long Caravan and Wind Lancers](caravan-wardrobe.md) or
 [Green Register and Works Reserve](register-wardrobe.md) to see
 the same wearers dressed for town.

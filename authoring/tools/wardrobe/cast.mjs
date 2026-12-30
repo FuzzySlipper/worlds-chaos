@@ -383,6 +383,7 @@ export async function castEditor(root, ctx, eyes) {
           heights: 'Painted terraces',
           still_current: 'Reedbank Street',
           long_caravan: 'Wind Road',
+          colonial: 'Survey Strand',
         }[town?.district ?? 'rural'];
     for (const b of $('#towns').children) {
       b.setAttribute('aria-pressed', b.dataset.town === set);

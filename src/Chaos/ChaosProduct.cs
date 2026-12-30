@@ -787,6 +787,20 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         page.Button("Fists", "chaos.goto fists");
         page.Button("Casting", "chaos.goto spell");
         page.Button("Use and throw", "chaos.goto hands");
+        page.Under("Survey Strand residents");
+        page.Button("At customs · Orchard Cross", "chaos.dress rural saved strand");
+        page.Button("At customs · Railway Cut", "chaos.dress utilitarian saved strand");
+        page.Button("At customs · Survey Strand", "chaos.dress colonial saved strand");
+        page.Button("Survey Strand · All twelve", "chaos.dress colonial saved green");
+        page.Button("Residence, soundings and engine", "chaos.dress colonial saved second");
+        page.Button("Collector, nursery and steamer", "chaos.dress colonial saved third");
+        page.Button("Field botanist · Bungalow", "chaos.dress colonial saved lida-home");
+        page.Button("Illustrator · On the street", "chaos.dress colonial saved anja-walk");
+        page.Button("Illustrator · In the shade", "chaos.dress colonial saved anja-home");
+        page.Button("Porcelain painter · Hand fan", "chaos.dress colonial saved rosa-home");
+        page.Button("Survey Corps · White station", "chaos.dress white-station saved green");
+        page.Button("Survey Corps · Ochre bank", "chaos.dress ochre-bank saved green");
+        page.Button("Survey Corps · Blue water", "chaos.dress blue-water saved green");
         page.Under("The Long Caravan");
         page.Button("Wind Road · All twelve", "chaos.dress long_caravan saved green");
         page.Button("Silk, maps, wheels and sails", "chaos.dress long_caravan saved first");
@@ -1206,7 +1220,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             }
             view = "green";
         }
-        int start = view switch { "first" => 0, "second" => 4, "third" => 8, _ => -1 };
+        // Keep the light, camera and four marks fixed for a change of dress.
+        int start = view switch { "first" or "strand" => 0, "second" => 4, "third" => 8, _ => -1 };
         string choice = "green";
         if (start >= cast.Length) return "Use green to see the whole group";
         if (start >= 0) cast = cast.Skip(start).Take(4).ToArray();
@@ -1219,7 +1234,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 return "Choose green or " + string.Join(", ", cast.Select(p => p.Name));
             cast = [person];
         }
-        string result = VisitOrchard(cast[0].Name, choice, roster, cast, town);
+        string result = VisitOrchard(cast[0].Name, choice, roster, cast, town, view == "strand" ? "colonial" : null);
         return $"Cast {number} · {result}\n" + string.Join("\n", cast.Select(person => person.Description));
     }
 
@@ -1257,7 +1272,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     public string StudyOrchard(string resident, string choice) => VisitOrchard(resident, choice);
 
     private string VisitOrchard(string resident, string choice, OrchardCast? roster = null, OrchardLook[]? cast = null,
-        TownDress? dress = null)
+        TownDress? dress = null, string? backdrop = null)
     {
         if (choice == "off")
         {
@@ -1275,13 +1290,13 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         bool mapmaker = resident == "ivar" && choice is "cottage" or "survey";
         if (cast == null && !(group || single || mapmaker))
             return "Choose marta, pavel or ivar and home, portrait, path or walk. Use all green for the group.";
-        string district = dress?.District ?? "rural";
+        string district = backdrop ?? dress?.District ?? "rural";
         bool railway = district == "utilitarian", port = district == "winter_porte", court = district == "celestial";
         bool works = district == "necromancers", heights = district == "heights", canal = district == "still_current";
-        bool caravan = district == "long_caravan";
+        bool caravan = district == "long_caravan", strand = district == "colonial";
         string place = district switch
         {
-            "long_caravan" => "Wind Road", "still_current" => "Still Current", "heights" => "Painted Heights",
+            "colonial" => "Survey Strand", "long_caravan" => "Wind Road", "still_current" => "Still Current", "heights" => "Painted Heights",
             "necromancers" => "Green Register", "celestial" => "Court of Hours",
             "winter_porte" => "Winter Porte", "utilitarian" => "Railway Cut", _ => "Orchard Cross"
         };
@@ -1306,6 +1321,14 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         bool regiment = cast?[0].Rank != null;
         string house = district switch
         {
+            "colonial" when outside => "portico",
+            "colonial" when dress?.Livery != null => "gallery",
+            "colonial" => resident switch
+            {
+                "lida" or "anja" or "petra" => "bungalow",
+                "oskar" or "silas" or "nels" or "linus" => "gallery",
+                _ => "portico"
+            },
             "long_caravan" when outside || dress?.Livery != null => "council",
             "long_caravan" => resident switch
             {
@@ -1351,6 +1374,15 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         Vector3 Ice(float x, float z) => Quay(x, z) + Vector3.UnitY * (PorteLanding.Ice * ChaosCottage.VoxelSize);
         var (feet, camera) = choice switch
         {
+            // Clear the steps and the shadow of the deep veranda.
+            "green" when strand && cast?.Length > 4 => (Point(-2, -128), Point(-2, -234)),
+            "green" when strand => (Point(-2, -128), Point(-2, -175)),
+            "path" when strand => (Point(-2, -128), Point(8, -169)),
+            "walk" when strand => (Point(-2, -128), Point(-2, -176)),
+            "home" when strand && house == "gallery" => (Point(-10, 4), Point(7, -25)),
+            "portrait" when strand && house == "gallery" => (Point(-10, 4), Point(-4, -8)),
+            "home" when strand => (Point(-5, -1), Point(5, -31)),
+            "portrait" when strand => (Point(-5, -1), Point(1, -14)),
             // Keep behind the two road lamps, with the full standard
             // above the right shoulder. Leave the route table clear.
             "green" when caravan && cast?.Length > 4 => (Point(-2, -90), Point(-2, -199)),
@@ -1494,8 +1526,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             }
             else if (choice == "walk")
             {
-                at = port ? Quay(-9.25f, -5.75f) : works ? Point(1, -99) : Point(-38, -82);
-                walk = (port ? Quay(-4.75f, -5.75f) : works ? Point(73, -99) : Point(34, -82)) - at;
+                int pathZ = strand ? -128 : -82;
+                at = port ? Quay(-9.25f, -5.75f) : works ? Point(1, -99) : Point(-38, pathZ);
+                walk = (port ? Quay(-4.75f, -5.75f) : works ? Point(73, -99) : Point(34, pathZ)) - at;
             }
             if (outside && harbour == null)
             {

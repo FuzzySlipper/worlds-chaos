@@ -171,6 +171,9 @@ export function workbench(url) {
       } else if (mode === 'torso') {
         half = look.rank ? 0.586 : look.height * (hat ? 0.00322 : 0.00293);
         level = look.height * 0.00462 + half;
+      } else if (cut === 'parasol') {
+        level = 1.11 * scale;
+        half = 1.22 * scale;
       } else if (cut === 'wind-banner') {
         level = 0.97 * scale;
         half = 1.07 * scale;
@@ -204,8 +207,10 @@ export function workbench(url) {
             if (index != null) mesh.morphTargetInfluences[index] = 1;
             if (item.kind === 'hair' && hat?.fit === 'block')
               mesh.morphTargetInfluences[mesh.morphTargetDictionary['hat-seat']] = 1;
-            if (item.kind === 'hair' && (book.cuts[cut].trims === 'canal' || book.cuts[cut].trims === 'road') && mesh.morphTargetDictionary.jacket != null)
+            if (item.kind === 'hair' && ['canal','road','strand'].includes(book.cuts[cut].trims) && mesh.morphTargetDictionary.jacket != null)
               mesh.morphTargetInfluences[mesh.morphTargetDictionary.jacket] = 1;
+            if (item.kind === 'cut' && mesh.morphTargetDictionary['fold-parasol'] != null)
+              mesh.morphTargetInfluences[mesh.morphTargetDictionary['fold-parasol']] = portrait || mode === 'detail' ? 1 : 0;
           }
           const material = mesh.material;
           if (!material.map) material.needsUpdate = true;
