@@ -82,6 +82,10 @@ internal sealed record TravelViewSummary(
     bool Arrived,
     bool Blocked,
     bool SteppingDown,
+    bool HasMeetingOffer,
+    string? MeetingPrompt,
+    bool CanMeet,
+    bool CanPass,
     string StatusText);
 
 /// <summary>
@@ -137,7 +141,7 @@ internal sealed class ChaosRoutePolicy(ChaosWorld world, ChaosTravelRules rules,
 /// plus dynamic road crater discovery (both ways), last-seen block knowledge, shared route previews, and view summaries.
 /// Never leaks unseen bridge breaks or unseen craters before the traveller approaches them.
 /// </summary>
-internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules
+internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeRules, IMeetingRules
 {
     internal const double MaxRoadJoinMetres = 6.0;
     internal const double MaxRoadPickMetres = 26.0;
@@ -150,6 +154,7 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules
     private readonly List<(double Start, double End)> craterIntervals = [];
     private readonly Dictionary<int, double> knownBlockedBridges = [];
     private double? knownShutWestGateAt;
+    private int? passedConvoyId;
 
     /// <summary>How many times the traveller reached the end of the road or planned stop on this world instance.</summary>
     internal int ArrivalsCount { get; private set; }
@@ -157,7 +162,7 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules
     /// <summary>How many times the traveller completed stepping down into live play.</summary>
     internal int SteppedDownCount { get; private set; }
 
-    /// <summary>Most recent road-travel event summary (block, crater, arrival, step-down, or landing failure).</summary>
+    /// <summary>Most recent road-travel event summary (block, crater, meeting, arrival, step-down, or landing failure).</summary>
     internal string LastEvent { get; private set; } = "";
 
     /// <summary>Bridges the player has physically stopped at and knows to be broken (bridge index -> world clock seen).</summary>
@@ -166,9 +171,17 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules
     /// <summary>World clock time when the player last encountered Redgate's West Gate shut, or null.</summary>
     internal double? KnownShutWestGateAt => knownShutWestGateAt;
 
+    /// <summary>Convoy ID the player explicitly passed on the current road trip (prevents a second offer for that wagon on this trip).</summary>
+    internal int? PassedConvoyId => passedConvoyId;
+
+    internal void RestorePassedConvoy(int? saved) => passedConvoyId = saved;
+
     public string MovingDoing => ChaosLiving.Travelling;
     public string WaitingDoing => "waiting-on-road";
     public string StepDownWhy => "travel-step-down";
+    string IMeetingRules.StepDownWhy => "road-meeting";
+
+    public string? RefusesToGo(bool settingOut) => settingOut ? world.ThreatUnderWay() : world.Meetings.WhyNotGo;
 
     public TravelCondition? ActualConditionAt(Road road, RoadDirection direction, double along, double moment) =>
         new(world.Layout.TravelSpeedAt(world.Clock.Pace));
@@ -206,6 +219,7 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules
 
     public void LeftScene(RoadCourse course)
     {
+        passedConvoyId = null;
         string destination = world.Travel.Destination ?? DestinationName(course.Direction);
         LastEvent = $"Set out along the grain road toward {destination}.";
         world.OnTravelLeftScene(course, LastEvent);
@@ -232,6 +246,7 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules
 
     public void SteppedDown(in Spot landed)
     {
+        passedConvoyId = null;
         SteppedDownCount++;
         world.OnTravelSteppedDown(landed);
         LastEvent = $"Stepped down in {world.CurrentPlaceName}.";
@@ -242,6 +257,83 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules
         LastEvent = end.How == TripOutcome.NoRoom
             ? "No clear room to step down here — retry, wait, or turn back."
             : end.Why ?? $"Could not step down ({end.How}).";
+        world.OnTravelLandingFailed(end, LastEvent);
+    }
+
+    // IRangeRules
+
+    public bool MayMeet(RangeWatch watch, double moment, in Spot first, in Spot second)
+    {
+        if (!world.Atlas.Together(first.Place, second.Place) || !world.Atlas.Together(first.Place, ChaosMap.Valley))
+            return false;
+        Vector3 a = world.Atlas.In(ChaosMap.Valley, first).Feet;
+        Vector3 b = world.Atlas.In(ChaosMap.Valley, second).Feet;
+        if (MathF.Abs(a.Y - b.Y) > 2.5f) return false;
+
+        // Prevent meeting across a river gap when a bridge is broken or flooded.
+        if (world.Land.ColumnAt(0.5 * (a.X + b.X), 0.5 * (a.Z + b.Z)).IsUnderWater)
+            return false;
+
+        // A shut West Gate separates travellers standing on opposite sides of the leaf.
+        if (world.Convoy.GateShut)
+        {
+            double da = world.Layout.ProjectGrainRoad(a.X, a.Z, out _, out double distA, skipDestroyedBridges: false);
+            double db = world.Layout.ProjectGrainRoad(b.X, b.Z, out _, out double distB, skipDestroyedBridges: false);
+            double gateMid = 0.5 * (world.Layout.WestGateOutsideMetres + world.Layout.WestGateInsideMetres);
+            if (distA <= 10.0 && distB <= 10.0
+                && Math.Abs(da - gateMid) <= 20.0 && Math.Abs(db - gateMid) <= 20.0
+                && (da < gateMid) != (db < gateMid))
+                return false;
+        }
+        return true;
+    }
+
+    public void Entered(RangeEvent entered) => world.Meetings.ContactEntered(entered);
+
+    public void Exited(RangeEvent exited) => world.Meetings.ContactExited(exited);
+
+    // IMeetingRules
+
+    public MeetingDecision OnContact(RangeEvent entered)
+    {
+        if (!string.Equals(entered.Kind, "contact", StringComparison.Ordinal))
+            return MeetingDecision.Pass;
+        if (world.Convoy.Way is null)
+            return MeetingDecision.Pass;
+        if (passedConvoyId is int passed && passed == world.Grain.ActiveConvoyId)
+            return MeetingDecision.Pass;
+
+        string prompt = world.Convoy.Returning
+            ? "The empty grain wagon is on the road ahead — meet it or pass?"
+            : "The grain wagon is on the road ahead — meet the convoy or pass?";
+        return MeetingDecision.Offer(prompt, to: null, journey: ChaosMap.GrainWagonId);
+    }
+
+    public void Offered(MeetingOffer offer)
+    {
+        LastEvent = offer.Why;
+        world.LastNotice = offer.Why;
+    }
+
+    public void Passed(MeetingOffer offer)
+    {
+        passedConvoyId = world.Grain.ActiveConvoyId;
+        LastEvent = "Passed the grain wagon on the road.";
+        world.LastNotice = LastEvent;
+    }
+
+    public void Met(MeetingOffer offer, in Spot landed)
+    {
+        passedConvoyId = null;
+        LastEvent = "Stepped down to meet the grain convoy.";
+        world.LastNotice = LastEvent;
+    }
+
+    public void LandingFailed(MeetingOffer offer, in TripEnd end)
+    {
+        LastEvent = end.How == TripOutcome.NoRoom
+            ? "No clear room for both you and the convoy here — retry, wait, or pass."
+            : end.Why ?? $"Could not meet the convoy ({end.How}).";
         world.OnTravelLandingFailed(end, LastEvent);
     }
 
@@ -755,7 +847,11 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules
         string dest = travel.Destination ?? DestinationName(displayDir);
         string bankName = world.Layout.DescribeBankAt(roadMetres, travel.Held?.By);
 
+        MeetingOffer? offer = world.Meetings.Offer;
+        bool hasOffer = offer is not null;
+
         string phaseLabel = travel.IsSteppingDown ? "Stepping down…"
+            : hasOffer ? "Convoy ahead"
             : travel.Phase switch
             {
                 TravelPhase.Moving => "Travelling",
@@ -768,13 +864,17 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules
 
         string stopText = travel.IsSteppingDown
             ? "Loading ground and colliders — world time held."
-            : travel.LastLanding is { Arrived: false } failed
-                ? (failed.How == TripOutcome.NoRoom ? "No clear room to stand here — retry, wait, or turn back." : failed.Why ?? $"Landing failed ({failed.How}).")
-                : travel.Held is { } held
-                    ? DescribeGateBlock(held.By)
-                    : travel.Pending is { } pending
-                        ? pending.Why
-                        : noticeText;
+            : hasOffer && world.Meetings.LastFailure is { Arrived: false } meetFailed
+                ? (meetFailed.How == TripOutcome.NoRoom ? "No clear room for both you and the convoy here — retry, wait, or pass." : meetFailed.Why ?? $"Could not meet ({meetFailed.How}).")
+                : hasOffer
+                    ? offer!.Why
+                    : travel.LastLanding is { Arrived: false } failed
+                        ? (failed.How == TripOutcome.NoRoom ? "No clear room to stand here — retry, wait, or turn back." : failed.Why ?? $"Landing failed ({failed.How}).")
+                        : travel.Held is { } held
+                            ? DescribeGateBlock(held.By)
+                            : travel.Pending is { } pending
+                                ? pending.Why
+                                : noticeText;
 
         string distanceText = string.Create(CultureInfo.InvariantCulture,
             $"{elapsedDistance:0} m travelled · {remaining:0} m to {dest} (metre {roadMetres:0} / {length:0} m)");
@@ -821,10 +921,14 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules
             CanHalt: !travel.IsSteppingDown && travel.Phase is TravelPhase.Moving or TravelPhase.Waiting,
             CanWait: !travel.IsSteppingDown && travel.Phase != TravelPhase.Waiting,
             CanReverse: !travel.IsSteppingDown,
-            CanStepDown: !travel.IsSteppingDown,
+            CanStepDown: !travel.IsSteppingDown && offer?.Forced != true,
             Arrived: travel.HasArrived,
             Blocked: travel.Phase == TravelPhase.Blocked || travel.Pending?.By == "crater",
             SteppingDown: travel.IsSteppingDown,
+            HasMeetingOffer: hasOffer,
+            MeetingPrompt: offer?.Why,
+            CanMeet: hasOffer && !travel.IsSteppingDown,
+            CanPass: hasOffer && !offer!.Forced && !travel.IsSteppingDown,
             StatusText: stopText);
     }
 
@@ -867,7 +971,7 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules
             + FormattableString.Invariant(
             $"clock={world.Clock.Now:0.###} pace={world.Clock.Pace:0.###} playback={travel.Playback:0.###} ")
             + FormattableString.Invariant(
-            $"held={heldBy} pending={pendingBy} arrived={travel.HasArrived} steppingDown={travel.IsSteppingDown} lastLanding={lastLand} ")
+            $"held={heldBy} pending={pendingBy} meeting={world.Meetings.Phase.ToString().ToLowerInvariant()} arrived={travel.HasArrived} steppingDown={travel.IsSteppingDown} lastLanding={lastLand} ")
             + FormattableString.Invariant(
             $"place=\"{where.Place}\" bank=\"{bank}\" pos=({valley.X:0.0},{valley.Y:0.0},{valley.Z:0.0}) yaw={world.PlayerYawDegrees:0.0} packGrain={world.PlayerGrain} wagon=\"{world.Convoy.StatusSummary}\"");
     }
@@ -1006,6 +1110,14 @@ internal sealed class ChaosTravelUi
                 if (req.Playback is double pb && double.IsFinite(pb) && pb >= 0)
                     travel.Playback = Math.Clamp(pb, 0, 240);
                 return true;
+            case "meet":
+                if (world.Meetings.Offer is not null)
+                    world.Meetings.Meet();
+                return true;
+            case "pass":
+                if (world.Meetings.Pass() && !travel.HasArrived && travel.Phase == TravelPhase.Paused)
+                    travel.Resume();
+                return true;
             case "step-down":
                 travel.StepDown();
                 return true;
@@ -1053,6 +1165,10 @@ internal sealed class ChaosTravelUi
             ("arrived", values.Boolean(s.Arrived)),
             ("blocked", values.Boolean(s.Blocked)),
             ("steppingDown", values.Boolean(s.SteppingDown)),
+            ("hasMeetingOffer", values.Boolean(s.HasMeetingOffer)),
+            ("meetingPrompt", s.MeetingPrompt is null ? values.Null() : values.String(s.MeetingPrompt)),
+            ("canMeet", values.Boolean(s.CanMeet)),
+            ("canPass", values.Boolean(s.CanPass)),
             ("status", values.String(s.StatusText)),
             ("controls", values.String(controlsLine)));
 
@@ -1062,7 +1178,9 @@ internal sealed class ChaosTravelUi
         if (summary is null) return values.Null();
         string controls = summary.SteppingDown
             ? "Loading ground — world time held."
-            : "Space pause / resume · M relief map · W wait · R turn back · 1-4 speed · E stand here · F5/F9 save/load";
+            : summary.HasMeetingOffer
+                ? "Enter / E meet convoy · Space pass and go on · M relief map · W wait · R turn back · F5/F9 save/load"
+                : "Space pause / resume · M relief map · W wait · R turn back · 1-4 speed · E stand here · F5/F9 save/load";
         return WriteSummary(values, summary, controls);
     }
 }

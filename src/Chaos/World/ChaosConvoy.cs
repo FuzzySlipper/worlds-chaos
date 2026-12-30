@@ -68,8 +68,13 @@ internal sealed class ChaosConvoy : IJourneyRules
     private readonly Action<ulong, double, string?>? onUnloaded;
     private readonly Action<double>? onReturnedHome;
     private readonly Action<ulong, double>? onPlayerObservedWagon;
+    private readonly Action<double>? onWagonRobbed;
+    private readonly Func<ActorId, Vector3?>? getPursuitGoal;
     private readonly Func<bool> isPlayerTravelling;
     private readonly Action? onGateOpened;
+    private readonly Action? onGateChanged;
+    private readonly Action? onConvoyEnded;
+    private readonly Func<Spot?>? getLandingPlayerSpot;
     private GateTimes gate;
     private ulong carried;
     private ulong inGranary;
@@ -77,6 +82,7 @@ internal sealed class ChaosConvoy : IJourneyRules
     private bool returning;
     private bool wagonAtNorthbank;
     private bool bringReturnInPlay;
+    private bool endingForBridgeCollapse;
     private Action<string, double, double, double>? onLandmarkPassed;
     private double? arrivedAt;
     private string? lastHeldBy;
@@ -104,19 +110,29 @@ internal sealed class ChaosConvoy : IJourneyRules
         Action<ulong, double, string?>? onUnloaded = null,
         Action<double>? onReturnedHome = null,
         Action<ulong, double>? onPlayerObservedWagon = null,
+        Action<double>? onWagonRobbed = null,
+        Func<ActorId, Vector3?>? getPursuitGoal = null,
         Func<bool>? isPlayerTravelling = null,
-        Action? onGateOpened = null)
+        Action? onGateOpened = null,
+        Action? onGateChanged = null,
+        Action? onConvoyEnded = null,
+        Func<Spot?>? getLandingPlayerSpot = null)
     {
         (this.layout, this.ledger, this.roster, this.atlas, this.ground, this.walk, this.things, this.contents, this.goods, this.doorways, this.pace, this.gate, this.notify, this.playerId, this.isGroundReady, this.getDispatchCrew, this.onUnloaded, this.onReturnedHome, this.onPlayerObservedWagon) =
             (layout, ledger, roster, atlas, ground, walk, things, contents, goods, doorways, pace, gate, notify, playerId, isGroundReady, getDispatchCrew, onUnloaded, onReturnedHome, onPlayerObservedWagon);
+        this.onWagonRobbed = onWagonRobbed;
+        this.getPursuitGoal = getPursuitGoal;
         this.isPlayerTravelling = isPlayerTravelling ?? (() => false);
         this.onGateOpened = onGateOpened;
+        this.onGateChanged = onGateChanged;
+        this.onConvoyEnded = onConvoyEnded;
+        this.getLandingPlayerSpot = getLandingPlayerSpot;
         Carter = ledger.Know(CarterOrigin);
         Escort = ledger.Know(EscortOrigin);
         Journeys = new Journeys(ledger, roster, this);
     }
 
-    internal Journeys Journeys { get; private set; }
+    internal Journeys Journeys { get; }
     internal Road OutboundRoad => layout.GrainRoad;
     internal Road ReturnRoad => layout.GrainRoadReturn;
     internal double OutboundTravelSeconds => layout.GrainRoad.Length / (Speed / pace);
@@ -396,9 +412,9 @@ internal sealed class ChaosConvoy : IJourneyRules
         ActorId[] crew = [.. one.People];
 
         if (one.InPlay) Journeys.BackToTheRoad();
-        List<JourneyState> remaining = [.. Journeys.Read().Where(s => s.Name != ChaosMap.GrainWagonId)];
-        Journeys = new Journeys(ledger, roster, this);
-        if (remaining.Count > 0) Journeys.Restore(remaining, ResolveRoad);
+        endingForBridgeCollapse = true;
+        try { Journeys.End(one); }
+        finally { endingForBridgeCollapse = false; }
         foreach (ActorId who in crew)
             if (ledger.FateOf(who) == Fate.Alive)
                 roster.Send(who, Whereabouts.At(bankSpot));
@@ -417,17 +433,11 @@ internal sealed class ChaosConvoy : IJourneyRules
         wagonAtNorthbank = false;
         lastHeldBy = null;
         SeeToTheWagon(stands: true);
+        onConvoyEnded?.Invoke();
         notify(lost > 0
             ? $"Bridge #{bridgeIndex} collapsed under the grain wagon — the wagon and {lost} sacks fell into the river!"
             : $"Bridge #{bridgeIndex} collapsed under the empty wagon — it fell into the river!");
     }
-
-    private Road ResolveRoad(string name) => name switch
-    {
-        ChaosMap.GrainRoadName => layout.GrainRoad,
-        ChaosMap.GrainRoadReturnName => layout.GrainRoadReturn,
-        _ => throw new InvalidOperationException($"Unknown road '{name}'."),
-    };
 
     /// <summary>Notifies halted journeys that a collapsed river bridge has been repaired.</summary>
     internal void NotifyBridgeRestored(int bridgeIndex) => Journeys.TryAgain(ChaosValleyLayout.BridgeGateName(bridgeIndex));
@@ -456,6 +466,7 @@ internal sealed class ChaosConvoy : IJourneyRules
             Journeys.TryAgain(ChaosMap.WestGateId);
             onGateOpened?.Invoke();
         }
+        onGateChanged?.Invoke();
     }
 
     /// <summary>Steps escort marching, gate leaf animation, and cached cargo counts.</summary>
@@ -475,6 +486,8 @@ internal sealed class ChaosConvoy : IJourneyRules
         WorkTheGate();
         doorways.Step(seconds);
         if (Way is { InPlay: true } one) MarchEscorts(one, seconds, step);
+        else if (roster.PresenceOf(Escort) == Presence.Awake && getPursuitGoal?.Invoke(Escort) is Vector3 pursuitGoal)
+            MovePursuer(Escort, pursuitGoal, seconds, step);
         carried = OnWagon;
         inGranary = InGranary;
         string? heldBy = EffectiveHeldBy;
@@ -515,8 +528,29 @@ internal sealed class ChaosConvoy : IJourneyRules
             if (moved > 0) edit.Use(wagon, ChaosGoods.Grain.Id, moved);
         });
         carried = OnWagon;
-        if (moved > 0 && taker == playerId()) onPlayerObservedWagon?.Invoke(carried, roster.Now);
+        if (moved > 0 && taker == playerId())
+        {
+            onPlayerObservedWagon?.Invoke(carried, roster.Now);
+            onWagonRobbed?.Invoke(roster.Now);
+        }
         return moved;
+    }
+
+    /// <summary>Whether a player meeting landing spot stands clear of the coming wagon's driver and cart footprints.</summary>
+    internal bool ClearOfComingWagon(in Spot candidate, float radius, double moment)
+    {
+        if (Way is not { InPlay: false } one) return true;
+        if (!atlas.Together(candidate.Place, ChaosMap.Valley)) return true;
+        double along = one.At(moment);
+        Spot driver = one.SpotAt(along);
+        Vector3 driverFeet = atlas.In(ChaosMap.Valley, driver).Feet;
+        Slab driverSlab = new(driverFeet + Facing.Forward(driver.Yaw) * ((Ahead - Heels) / 2), driver.Yaw, WagonSize.X / 2 + 0.2f, (Ahead + Heels) / 2 + 0.2f);
+        Spot cart = Behind(one, along, Trace);
+        Vector3 cartFeet = atlas.In(ChaosMap.Valley, cart).Feet;
+        Slab cartSlab = new(cartFeet, cart.Yaw, WagonSize.X / 2 + 0.2f, WagonSize.Z / 2 + 0.2f);
+        Vector3 candFeet = atlas.In(ChaosMap.Valley, candidate).Feet;
+        Slab person = Slab.Of(candFeet, radius, 0);
+        return !driverSlab.Meets(person) && !cartSlab.Meets(person);
     }
 
     /// <summary>Returns a clear placement spot for a convoy member coming into play.</summary>
@@ -530,7 +564,9 @@ internal sealed class ChaosConvoy : IJourneyRules
         {
             Spot behind = Behind(one, along, Trace);
             if (InTheWay(one, along) is not null || IsInShutGate(one, along) || !isGroundReady(behind)) return null;
-            return OnFloorSpot(near);
+            Spot landed = OnFloorSpot(near);
+            if (!walk.Fits(body, roster.InScene(landed.Place, landed.Feet))) return null;
+            return landed;
         }
         Spot march = Behind(one, along, FirstGuard + (index - 1) * 1.2f);
         return fallback(who, OnFloorSpot(march), body);
@@ -724,11 +760,13 @@ internal sealed class ChaosConvoy : IJourneyRules
 
     public void Ended(Journey journey, in Spot stands, double moment)
     {
+        if (endingForBridgeCollapse) return;
         bool wasReturning = returning || journey.Road.Name == ChaosMap.GrainRoadReturnName;
         returning = false;
         wagonAtNorthbank = false;
         if (!journey.InPlay) PutWagon(journey, journey.At(moment), stands: true);
         carried = OnWagon;
+        onConvoyEnded?.Invoke();
         if (!journey.InPlay) return;
         notify(wasReturning
             ? "The empty grain wagon stops on the road with nobody left to drive it."
@@ -842,6 +880,11 @@ internal sealed class ChaosConvoy : IJourneyRules
         {
             ActorId who = one.People[i];
             if (roster.PresenceOf(who) != Presence.Awake) continue;
+            if (getPursuitGoal?.Invoke(who) is Vector3 pursuitGoal)
+            {
+                MovePursuer(who, pursuitGoal, seconds, step);
+                continue;
+            }
             Spot target = Behind(one, one.Body, FirstGuard + (i - 1) * 1.2f);
             Vector3 goal = OnFloorScene(roster.InScene(target.Place, target.Feet));
             Walker walker = roster.WalkerOf(who);
@@ -857,6 +900,33 @@ internal sealed class ChaosConvoy : IJourneyRules
             WalkStep next = ways.Step(walker, new WalkRequest(goal, stride, seconds, grids, 8192, step));
             if (next.Kind is not (WalkKind.Straight or WalkKind.Stay)) roster.Walk(who, next.Feet, next.Yaw);
         }
+    }
+
+    private void MovePursuer(ActorId who, Vector3 targetScene, float seconds, ulong step)
+    {
+        if (roster.PresenceOf(who) != Presence.Awake || ledger.FateOf(who) != Fate.Alive) return;
+        Vector3 goal = OnFloorScene(targetScene);
+        Walker walker = roster.WalkerOf(who);
+        Vector3 off = (goal - walker.Feet) with { Y = 0 };
+        float dist = off.Length(), stride = EscortRun * seconds;
+        if (dist < 0.8f)
+        {
+            if (dist > 0.05f) roster.Walk(who, walker.Feet, Facing.Yaw(off));
+            return;
+        }
+        if (ground.GetWalkFor(roster.Where(who)!.Value) is (Wayfinder ways, ulong[] grids))
+        {
+            WalkStep next = ways.Step(walker, new WalkRequest(goal, stride, seconds, grids, 8192, step));
+            if (next.Kind is not (WalkKind.Straight or WalkKind.Stay))
+            {
+                roster.Walk(who, next.Feet, next.Yaw);
+                return;
+            }
+        }
+        Vector3 stepVec = off * MathF.Min(1f, stride / dist);
+        Vector3 nextFeet = walker.Feet + stepVec;
+        if (!walk.Barriers.Stops(Reaching.Body, walker.Feet + Vector3.UnitY * 0.6f, nextFeet + Vector3.UnitY * 0.6f))
+            roster.Walk(who, OnFloorScene(nextFeet), Facing.Yaw(off));
     }
 
     /// <summary>Single crater rule shared by both watched rolling and unseen clock settlement.</summary>
@@ -942,19 +1012,36 @@ internal sealed class ChaosConvoy : IJourneyRules
             return "crater";
 
         Spot driverSpot = one.SpotAt(along);
+        bool travelling = isPlayerTravelling();
+        Spot? landingSpot = getLandingPlayerSpot?.Invoke();
+        ActorId player = playerId();
 
         Vector3 driverScene = roster.InScene(driverSpot.Place, driverSpot.Feet);
         Slab way = new(driverScene + Facing.Forward(driverSpot.Yaw) * ((Ahead - Heels) / 2), driverSpot.Yaw, WagonSize.X / 2, (Ahead + Heels) / 2);
         roster.Near(driverSpot.Place, driverScene, 3, nearby);
         foreach (ref readonly Standing other in nearby.All)
+        {
+            if (travelling && other.Who == player) continue;
             if (other.Fate == Fate.Alive && IndexOf(one, other.Who) < 0 && way.Meets(Slab.Of(other.Feet, other.Body.Radius, 0)))
                 return ledger.OriginOf(other.Who).Name;
+        }
 
         Spot wagonSpot = Behind(one, along, Trace);
         Vector3 wagonScene = roster.InScene(wagonSpot.Place, wagonSpot.Feet);
-        Standing player = roster.StandingOf(playerId());
-        if (new Slab(wagonScene, wagonSpot.Yaw, WagonSize.X / 2 - Brushes, WagonSize.Z / 2 - Brushes).Meets(Slab.Of(player.Feet, player.Body.Radius, 0)))
-            return "player";
+        Slab wagonSlab = new(wagonScene, wagonSpot.Yaw, WagonSize.X / 2 - Brushes, WagonSize.Z / 2 - Brushes);
+        if (landingSpot is Spot planned)
+        {
+            Vector3 plannedScene = roster.InScene(planned.Place, planned.Feet);
+            Slab plannedPerson = Slab.Of(plannedScene, ChaosPeople.PersonSize.Radius, 0);
+            if (way.Meets(plannedPerson) || wagonSlab.Meets(plannedPerson))
+                return "player";
+        }
+        else if (!travelling)
+        {
+            Standing playerStanding = roster.StandingOf(player);
+            if (wagonSlab.Meets(Slab.Of(playerStanding.Feet, playerStanding.Body.Radius, 0)))
+                return "player";
+        }
         return null;
     }
 

@@ -30,16 +30,24 @@ internal sealed class ChaosReliefMapUi
         if (world.Travel.IsActive)
         {
             if (world.Travel.IsSteppingDown) return list;
+            if (world.Meetings.Offer is { } offer)
+            {
+                list.Add("meet");
+                if (!offer.Forced) list.Add("pass");
+            }
             if (pickedPreview is { OnGrainRoad: true, CanSetOut: true }) list.Add("set-out");
-            if (world.Travel.Phase is TravelPhase.Moving or TravelPhase.Waiting) list.Add("halt");
-            else if (!world.Travel.HasArrived) list.Add("resume");
+            if (world.Meetings.Offer is null)
+            {
+                if (world.Travel.Phase is TravelPhase.Moving or TravelPhase.Waiting) list.Add("halt");
+                else if (!world.Travel.HasArrived) list.Add("resume");
+            }
             list.Add("wait");
             list.Add("reverse");
             list.Add("speed:1");
             list.Add("speed:4");
             list.Add("speed:16");
             list.Add("speed:60");
-            list.Add("step-down");
+            if (world.Meetings.Offer is null) list.Add("step-down");
             list.Add("pick-center");
             list.Add("road-strip");
             return list;
@@ -242,6 +250,8 @@ internal sealed class ChaosReliefMapUi
         {
             if (travel.SteppingDown)
                 return "Loading ground — world time held.";
+            if (travel.HasMeetingOffer)
+                return "Enter meet convoy  ·  Space / A pass and go on  ·  T wait  ·  U turn back  ·  M road strip  ·  D-pad focus  ·  F5/F9 save/load";
             if (travel.Arrived)
                 return "L / Stand here to enter  ·  U turn back  ·  P / Enter pick stop  ·  M road strip  ·  D-pad focus  ·  F5/F9 save/load";
             if (travel.Phase == "moving")

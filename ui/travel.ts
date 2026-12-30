@@ -39,12 +39,16 @@ export interface TravelFacts {
   readonly arrived: boolean;
   readonly blocked: boolean;
   readonly steppingDown: boolean;
+  readonly hasMeetingOffer?: boolean;
+  readonly meetingPrompt?: string | null;
+  readonly canMeet?: boolean;
+  readonly canPass?: boolean;
   readonly status: string;
   readonly controls: string;
 }
 
 export interface TravelRequest {
-  readonly act: 'halt' | 'resume' | 'wait' | 'reverse' | 'speed' | 'step-down' | 'map';
+  readonly act: 'halt' | 'resume' | 'wait' | 'reverse' | 'speed' | 'meet' | 'pass' | 'step-down' | 'map';
   readonly seconds?: number;
   readonly playback?: number;
 }
@@ -247,6 +251,9 @@ const STYLE = `
     opacity: 0.42;
     cursor: default;
   }
+  .chaos-travel button[hidden] {
+    display: none !important;
+  }
   .chaos-travel button.active {
     background: rgb(92 72 38 / 0.95);
     border-color: #e3b868;
@@ -343,6 +350,15 @@ export function mountTravel(
 
   const mainGroup = doc.createElement('div');
   mainGroup.className = 'group';
+  const meetBtn = doc.createElement('button');
+  meetBtn.type = 'button';
+  meetBtn.className = 'primary';
+  meetBtn.textContent = 'Meet convoy [Enter]';
+  meetBtn.hidden = true;
+  const passBtn = doc.createElement('button');
+  passBtn.type = 'button';
+  passBtn.textContent = 'Pass [Space]';
+  passBtn.hidden = true;
   const haltResumeBtn = doc.createElement('button');
   haltResumeBtn.type = 'button';
   const waitBtn = doc.createElement('button');
@@ -357,7 +373,7 @@ export function mountTravel(
   const mapBtn = doc.createElement('button');
   mapBtn.type = 'button';
   mapBtn.textContent = 'Relief Map [M]';
-  mainGroup.append(haltResumeBtn, waitBtn, reverseBtn, stepDownBtn, mapBtn);
+  mainGroup.append(meetBtn, passBtn, haltResumeBtn, waitBtn, reverseBtn, stepDownBtn, mapBtn);
 
   const speedGroup = doc.createElement('div');
   speedGroup.className = 'group';
@@ -390,6 +406,16 @@ export function mountTravel(
   let current: TravelFacts | null = null;
   let open = false;
 
+  meetBtn.addEventListener('click', () => {
+    meetBtn.blur();
+    if (!current || current.steppingDown || !current.canMeet) return;
+    options.ask({ act: 'meet' });
+  });
+  passBtn.addEventListener('click', () => {
+    passBtn.blur();
+    if (!current || current.steppingDown || !current.canPass) return;
+    options.ask({ act: 'pass' });
+  });
   haltResumeBtn.addEventListener('click', () => {
     haltResumeBtn.blur();
     if (!current || current.steppingDown) return;
@@ -431,9 +457,10 @@ export function mountTravel(
       container.hidden = !nextOpen;
       if (!facts) return;
 
+      const hasOffer = facts.hasMeetingOffer === true;
       routeEl.textContent = `Grain Road · ${facts.route}`;
       badgeEl.textContent = facts.phaseLabel;
-      badgeEl.className = `badge ${facts.steppingDown ? 'loading' : facts.blocked ? 'blocked' : facts.arrived ? 'arrived' : ''}`;
+      badgeEl.className = `badge ${facts.steppingDown || hasOffer ? 'loading' : facts.blocked ? 'blocked' : facts.arrived ? 'arrived' : ''}`;
       clockEl.textContent = facts.clock;
       weatherEl.textContent = `${facts.weather} · ${facts.speedText}`;
       rightEnd.textContent = `Redgate (${Math.round(facts.length)} m)`;
@@ -453,6 +480,12 @@ export function mountTravel(
       statusEl.textContent = facts.status || `On the grain road (${facts.bank}).`;
       statusEl.className = `status${facts.blocked ? ' blocked' : ''}`;
 
+      meetBtn.hidden = !hasOffer;
+      meetBtn.disabled = !(facts.canMeet === true);
+      passBtn.hidden = !hasOffer || facts.canPass !== true;
+      passBtn.disabled = !(facts.canPass === true);
+
+      haltResumeBtn.hidden = hasOffer;
       if (facts.canHalt) {
         haltResumeBtn.textContent = 'Pause [Space]';
         haltResumeBtn.disabled = false;
@@ -463,6 +496,7 @@ export function mountTravel(
       waitBtn.textContent = facts.canWait ? 'Wait [W]' : 'Stop waiting [W]';
       waitBtn.disabled = facts.steppingDown;
       reverseBtn.disabled = !facts.canReverse;
+      stepDownBtn.hidden = hasOffer;
       stepDownBtn.disabled = !facts.canStepDown;
       stepDownBtn.className = facts.arrived || facts.blocked ? 'primary' : '';
       mapBtn.disabled = facts.steppingDown;

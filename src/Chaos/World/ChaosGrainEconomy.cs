@@ -27,6 +27,30 @@ internal sealed record ChaosGrainTuning(
     double ReplacementDelaySeconds = 60,
     int StarvationThresholdDays = 2);
 
+/// <summary>One actual unloading into Redgate Granary witnessed at the store.</summary>
+internal sealed record GranaryDeliveryRecord(
+    int ConvoyId,
+    ulong Sacks,
+    double DeliveredAt,
+    bool IsReplacement,
+    bool WasShort);
+
+/// <summary>One daily evening ration at Redgate Granary, tied to any short delivery and relief on that run.</summary>
+internal sealed record RationDayRecord(
+    int Day,
+    double At,
+    ulong Needed,
+    ulong Eaten,
+    ulong Missed,
+    RedgateRationStatus Status,
+    int? ShortConvoyId = null,
+    ulong ShortSacks = 0,
+    double? ShortDeliveredAt = null,
+    int? ReliefConvoyId = null,
+    ulong ReliefSacks = 0,
+    double? ReliefDeliveredAt = null,
+    bool ReliefBeatRation = false);
+
 /// <summary>Serializable snapshot of the Northbank-Redgate grain economy.</summary>
 internal sealed record GrainEconomySave(
     ulong NorthbankStock,
@@ -46,7 +70,12 @@ internal sealed record GrainEconomySave(
     int ConsecutiveShortageDays,
     RedgateRationStatus Status,
     bool PendingDailyDispatch = false,
-    double? NextLateDispatchAt = null);
+    double? NextLateDispatchAt = null,
+    bool ActiveConvoyIsReplacement = false,
+    IReadOnlyList<GranaryDeliveryRecord>? Deliveries = null,
+    IReadOnlyList<RationDayRecord>? RationHistory = null,
+    double? LastConsumptionAt = null,
+    ulong ActiveConvoyDispatchedLoad = 0);
 
 /// <summary>
 /// Owns Northbank grain production, Redgate daily grain consumption/shortage/starvation, daily scheduled
@@ -68,6 +97,8 @@ internal sealed class ChaosGrainEconomy
     private readonly Action<string> notify;
     private readonly Func<string>? describePosts;
 
+    private const int MaxHistoryEntries = 32;
+
     private ulong northbankStock;
     private double nextProductionAt;
     private double nextDispatchAt;
@@ -78,6 +109,8 @@ internal sealed class ChaosGrainEconomy
     private double? nextLateDispatchAt;
     private int nextConvoyId;
     private int activeConvoyId;
+    private bool activeConvoyIsReplacement;
+    private ulong activeConvoyDispatchedLoad;
     private int convoysDispatched;
     private int replacementsDispatched;
     private ulong totalProduced;
@@ -86,6 +119,9 @@ internal sealed class ChaosGrainEconomy
     private int shortageDays;
     private int consecutiveShortageDays;
     private RedgateRationStatus status;
+    private double? lastConsumptionAt;
+    private readonly List<GranaryDeliveryRecord> deliveries = [];
+    private readonly List<RationDayRecord> rationHistory = [];
 
     internal ChaosGrainEconomy(
         GrainEconomySave? saved,
@@ -122,6 +158,10 @@ internal sealed class ChaosGrainEconomy
             nextLateDispatchAt = saved.NextLateDispatchAt;
             nextConvoyId = saved.NextConvoyId;
             activeConvoyId = saved.ActiveConvoyId;
+            activeConvoyIsReplacement = saved.ActiveConvoyIsReplacement;
+            activeConvoyDispatchedLoad = saved.ActiveConvoyDispatchedLoad > 0
+                ? saved.ActiveConvoyDispatchedLoad
+                : this.tuning.ScheduledWagonLoad;
             convoysDispatched = saved.ConvoysDispatched;
             replacementsDispatched = saved.ReplacementsDispatched;
             totalProduced = saved.TotalProduced;
@@ -130,6 +170,9 @@ internal sealed class ChaosGrainEconomy
             shortageDays = saved.ShortageDays;
             consecutiveShortageDays = saved.ConsecutiveShortageDays;
             status = saved.Status;
+            lastConsumptionAt = saved.LastConsumptionAt;
+            if (saved.Deliveries is not null) deliveries.AddRange(saved.Deliveries);
+            if (saved.RationHistory is not null) rationHistory.AddRange(saved.RationHistory);
         }
         else
         {
@@ -139,6 +182,8 @@ internal sealed class ChaosGrainEconomy
             nextConsumptionAt = NextOccurrenceAfter(startClock, this.tuning.ConsumptionTimeOfDaySeconds);
             nextConvoyId = 1;
             activeConvoyId = 0;
+            activeConvoyIsReplacement = false;
+            activeConvoyDispatchedLoad = 0;
             status = RedgateRationStatus.Fed;
         }
     }
@@ -146,6 +191,7 @@ internal sealed class ChaosGrainEconomy
     internal ChaosGrainTuning Tuning => tuning;
     internal ulong NorthbankStock => northbankStock;
     internal int ActiveConvoyId => activeConvoyId;
+    internal bool ActiveConvoyIsReplacement => activeConvoyIsReplacement;
     internal int ConvoysDispatched => convoysDispatched;
     internal int ReplacementsDispatched => replacementsDispatched;
     internal ulong PendingReplacementSacks => pendingReplacementSacks;
@@ -156,6 +202,53 @@ internal sealed class ChaosGrainEconomy
     internal int ShortageDays => shortageDays;
     internal int ConsecutiveShortageDays => consecutiveShortageDays;
     internal RedgateRationStatus Status => status;
+    internal IReadOnlyList<GranaryDeliveryRecord> Deliveries => deliveries;
+    internal IReadOnlyList<RationDayRecord> RationHistory => rationHistory;
+
+    /// <summary>Most recent evening ration affected by a shortage (preferred) or a short/relief delivery, or null if all runs were routine.</summary>
+    internal RationDayRecord? LatestAffectedRation()
+    {
+        for (int i = rationHistory.Count - 1; i >= 0; i--)
+            if (rationHistory[i].Missed > 0)
+                return rationHistory[i];
+        for (int i = rationHistory.Count - 1; i >= 0; i--)
+        {
+            RationDayRecord r = rationHistory[i];
+            if (r.ShortConvoyId is not null || r.ReliefConvoyId is not null)
+                return r;
+        }
+        return null;
+    }
+
+    /// <summary>Records an actual unloading witnessed at Redgate Granary and links late relief to an already-missed ration.</summary>
+    internal void RecordDelivery(int convoyId, ulong unloaded, double deliveredAt)
+    {
+        bool isReplacement = activeConvoyIsReplacement && convoyId == activeConvoyId;
+        ulong expectedLoad = activeConvoyDispatchedLoad > 0 ? activeConvoyDispatchedLoad : tuning.ScheduledWagonLoad;
+        bool wasShort = !isReplacement && unloaded < expectedLoad;
+        deliveries.Add(new GranaryDeliveryRecord(convoyId, unloaded, deliveredAt, isReplacement, wasShort));
+        if (deliveries.Count > MaxHistoryEntries)
+            deliveries.RemoveRange(0, deliveries.Count - MaxHistoryEntries);
+
+        if (isReplacement && unloaded > 0)
+        {
+            for (int i = rationHistory.Count - 1; i >= 0; i--)
+            {
+                RationDayRecord r = rationHistory[i];
+                if (r.Missed > 0 && r.ReliefConvoyId is null)
+                {
+                    rationHistory[i] = r with
+                    {
+                        ReliefConvoyId = convoyId,
+                        ReliefSacks = unloaded,
+                        ReliefDeliveredAt = deliveredAt,
+                        ReliefBeatRation = false,
+                    };
+                    break;
+                }
+            }
+        }
+    }
 
     /// <summary>World seconds for one wagon to drive Northbank -> Redgate -> Northbank at the current clock pace.</summary>
     internal double RoundTripWorldSeconds => (2.0 * roadLengthMetres / ChaosConvoy.Speed) * pace;
@@ -198,6 +291,8 @@ internal sealed class ChaosGrainEconomy
         northbankStock -= taken;
         int id = nextConvoyId++;
         activeConvoyId = id;
+        activeConvoyIsReplacement = false;
+        activeConvoyDispatchedLoad = load;
         convoysDispatched++;
         return id;
     }
@@ -245,7 +340,12 @@ internal sealed class ChaosGrainEconomy
         consecutiveShortageDays,
         status,
         pendingDailyDispatch,
-        nextLateDispatchAt);
+        nextLateDispatchAt,
+        activeConvoyIsReplacement,
+        deliveries.Count > 0 ? [.. deliveries] : null,
+        rationHistory.Count > 0 ? [.. rationHistory] : null,
+        lastConsumptionAt,
+        activeConvoyDispatchedLoad);
 
     private void ScheduleWaitingDispatch(double at)
     {
@@ -284,9 +384,10 @@ internal sealed class ChaosGrainEconomy
         {
             ulong eaten = consumeRedgateGranary(tuning.RedgateDailyConsumption);
             totalConsumed += eaten;
+            ulong missed = 0;
             if (eaten < tuning.RedgateDailyConsumption)
             {
-                ulong missed = tuning.RedgateDailyConsumption - eaten;
+                missed = tuning.RedgateDailyConsumption - eaten;
                 totalShortageSacks += missed;
                 shortageDays++;
                 consecutiveShortageDays++;
@@ -300,6 +401,43 @@ internal sealed class ChaosGrainEconomy
                 consecutiveShortageDays = 0;
                 status = RedgateRationStatus.Fed;
             }
+
+            // Tie this evening's ration to actual deliveries that arrived in this ration window (before at).
+            GranaryDeliveryRecord? shortDel = null;
+            GranaryDeliveryRecord? reliefDel = null;
+            ulong reliefSacks = 0;
+            for (int i = 0; i < deliveries.Count; i++)
+            {
+                GranaryDeliveryRecord d = deliveries[i];
+                if (lastConsumptionAt is double prev && d.DeliveredAt <= prev + eps) continue;
+                if (d.DeliveredAt > at + eps) continue;
+                if (d.WasShort) shortDel = d;
+                if (d.IsReplacement)
+                {
+                    reliefDel = d;
+                    reliefSacks += d.Sacks;
+                }
+            }
+            int day = (int)Math.Floor(at / DaySeconds);
+            bool reliefBeatRation = shortDel is not null && reliefDel is not null && missed == 0;
+            rationHistory.Add(new RationDayRecord(
+                Day: day,
+                At: at,
+                Needed: tuning.RedgateDailyConsumption,
+                Eaten: eaten,
+                Missed: missed,
+                Status: status,
+                ShortConvoyId: shortDel?.ConvoyId,
+                ShortSacks: shortDel?.Sacks ?? 0,
+                ShortDeliveredAt: shortDel?.DeliveredAt,
+                ReliefConvoyId: reliefDel?.ConvoyId,
+                ReliefSacks: reliefSacks,
+                ReliefDeliveredAt: reliefDel?.DeliveredAt,
+                ReliefBeatRation: reliefBeatRation));
+            if (rationHistory.Count > MaxHistoryEntries)
+                rationHistory.RemoveRange(0, rationHistory.Count - MaxHistoryEntries);
+
+            lastConsumptionAt = at;
             nextConsumptionAt += DaySeconds;
         }
 
@@ -316,6 +454,8 @@ internal sealed class ChaosGrainEconomy
                     {
                         nextConvoyId++;
                         activeConvoyId = id;
+                        activeConvoyIsReplacement = true;
+                        activeConvoyDispatchedLoad = load;
                         northbankStock -= load;
                         pendingReplacementSacks -= load;
                         convoysDispatched++;
@@ -336,6 +476,8 @@ internal sealed class ChaosGrainEconomy
                 {
                     nextConvoyId++;
                     activeConvoyId = id;
+                    activeConvoyIsReplacement = false;
+                    activeConvoyDispatchedLoad = load;
                     northbankStock -= load;
                     pendingDailyDispatch = false;
                     convoysDispatched++;
@@ -354,6 +496,8 @@ internal sealed class ChaosGrainEconomy
                 {
                     nextConvoyId++;
                     activeConvoyId = id;
+                    activeConvoyIsReplacement = false;
+                    activeConvoyDispatchedLoad = load;
                     northbankStock -= load;
                     pendingDailyDispatch = false;
                     convoysDispatched++;

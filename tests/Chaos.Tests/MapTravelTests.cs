@@ -575,7 +575,7 @@ public sealed class MapTravelTests(ITestOutputHelper output)
 
                 // Player chooses to test Northbank anyway: physical reality crosses repaired Bridge #2 and clears the stale mark!
                 Assert.Null(w.StartOrRerouteMapTravel(stillRemembers));
-                w.Travel.Advance(stillRemembers.ExpectedWorldSeconds + 60);
+                TestCrossings.AdvancePassingMeetings(w, stillRemembers.ExpectedWorldSeconds + 60);
                 Assert.Equal(TravelPhase.Arrived, w.Travel.Phase);
                 Assert.False(w.TravelRules.KnownBlockedBridges.ContainsKey(2),
                     "Crossing the repaired bridge must clear the stale last-seen mark.");
@@ -847,7 +847,7 @@ public sealed class MapTravelTests(ITestOutputHelper output)
                 // Travel to 16 m inside Northbank (Northbank local (0, 0, 10)) and step down there!
                 Assert.Null(w.StartSignpostTravel(toNorthbank: true));
                 double toInTownMetre = (w.Layout.TravelGrainRoad.Length - 16.0) / w.Layout.TravelSpeedAt(w.Clock.Pace);
-                w.Travel.Advance(toInTownMetre);
+                TestCrossings.AdvancePassingMeetings(w, toInTownMetre);
                 w.Travel.Halt("stop in-town Northbank");
                 Assert.Equal(16.0, w.Travel.Metres!.Value, 0.5);
                 Assert.Null(w.Travel.StepDown());

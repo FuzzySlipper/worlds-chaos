@@ -40,6 +40,14 @@ internal readonly record struct BramSchedule(
     double ReceiptTravelSeconds = ChaosReports.DefaultReceiptTravelSeconds,
     double DecisionDeadlineOffsetSeconds = 0);
 
+/// <summary>One replacement convoy dispatched by Northbank's factor, linked to the convoy that triggered it.</summary>
+internal sealed record ReplacementDispatchNote(
+    int TriggerConvoyId,
+    int ReplacementConvoyId,
+    ulong Sacks,
+    double DispatchedAt,
+    string? IssuedBy = null);
+
 /// <summary>Serializable snapshot of what people know, any receipt in transit, the depot book, and the factor's recorded orders.</summary>
 internal sealed record ReportsSave(
     KnowledgeState Knows,
@@ -51,7 +59,9 @@ internal sealed record ReportsSave(
     int ActiveConvoyId = 1,
     double DecisionDeadlineOffsetSeconds = ChaosReports.DefaultDecisionDeadlineOffsetSeconds,
     bool DepotBookIntact = true,
-    IReadOnlyList<int>? UnreadDeskReceipts = null);
+    IReadOnlyList<int>? UnreadDeskReceipts = null,
+    IReadOnlyList<PendingReceipt>? PendingReceipts = null,
+    IReadOnlyList<ReplacementDispatchNote>? ReplacementDispatches = null);
 
 /// <summary>Memory, trust, and formatting rules for Chaos's knowledge ledger.</summary>
 internal sealed class ChaosKnowingRules : IKnowingRules
@@ -132,9 +142,10 @@ internal sealed class ChaosReports
 
     private readonly List<BramOrder> orders = [];
     private readonly List<int> unreadDeskReceipts = [];
+    private readonly List<PendingReceipt> pendingReceipts = [];
+    private readonly List<ReplacementDispatchNote> replacementDispatches = [];
     private readonly Func<string, string?> getPostHolder;
     private readonly Action<ulong, double>? onReplacementOrdered;
-    private PendingReceipt? pendingReceipt;
     private double? decidesAt;
     private readonly double receiptTravelSeconds;
     private readonly double decisionDeadlineOffsetSeconds;
@@ -169,7 +180,12 @@ internal sealed class ChaosReports
         if (saved is not null)
         {
             Knowledge.Restore(saved.Knows);
-            pendingReceipt = saved.PendingReceipt;
+            if (saved.PendingReceipts is { Count: > 0 } savedPending)
+                pendingReceipts.AddRange(savedPending);
+            else if (saved.PendingReceipt is { } singlePending)
+                pendingReceipts.Add(singlePending);
+            if (saved.ReplacementDispatches is { Count: > 0 } savedReps)
+                replacementDispatches.AddRange(savedReps);
             decidesAt = saved.DecidesAt;
             orders.AddRange(saved.Orders);
             nextHappening = saved.NextHappening;
@@ -186,7 +202,9 @@ internal sealed class ChaosReports
     }
 
     internal Knowledge Knowledge { get; } = new(new ChaosKnowingRules());
-    internal PendingReceipt? PendingReceipt => pendingReceipt;
+    internal PendingReceipt? PendingReceipt => EarliestPendingReceipt();
+    internal IReadOnlyList<PendingReceipt> PendingReceipts => pendingReceipts;
+    internal IReadOnlyList<ReplacementDispatchNote> ReplacementDispatches => replacementDispatches;
     internal double? DecidesAt => decidesAt;
     internal int ActiveConvoyId => activeConvoyId;
     internal bool DepotBookIntact => depotBookIntact;
@@ -222,14 +240,14 @@ internal sealed class ChaosReports
     internal static string SentMatter(int convoyId) => FormattableString.Invariant($"convoy:{convoyId}:sent");
     internal static string DeliveredMatter(int convoyId) => FormattableString.Invariant($"convoy:{convoyId}:delivered");
 
-    /// <summary>Clock line delivering the signed receipt to the current factor in Northbank.</summary>
-    internal Timed ReceiptLine => new Due("redgate-receipt", () => pendingReceipt?.ArrivesAt, DeliverReceipt);
+    /// <summary>Clock line delivering signed receipts to the current factor in Northbank.</summary>
+    internal Timed ReceiptLine => new Due("redgate-receipt", () => EarliestPendingReceipt()?.ArrivesAt, DeliverReceipt);
 
     /// <summary>Clock line firing Factor Bram's decision deadline for the active convoy.</summary>
     internal Timed DecisionLine => new Due("bram-decision", () => decidesAt, DecideAtDeadline);
 
     /// <summary>Records the active Northbank factor dispatching a grain convoy and entering it in Northbank's depot ledger.</summary>
-    internal void OnDispatched(int convoyId, ulong sacks, double at, string? driverOrigin = null)
+    internal void OnDispatched(int convoyId, ulong sacks, double at, string? driverOrigin = null, bool isReplacement = false)
     {
         activeConvoyId = convoyId;
         decidesAt = at + decisionDeadlineOffsetSeconds;
@@ -240,11 +258,25 @@ internal sealed class ChaosReports
             At = at,
             Happening = happening,
         };
-        if (getPostHolder(ChaosPeople.NorthbankFactorPost) is string factor)
+        string? factor = getPostHolder(ChaosPeople.NorthbankFactorPost);
+        if (factor is not null)
         {
             Learned factorLearned = Knowledge.Learns(factor, sent, How.Saw, at);
             if (depotBookIntact)
                 Knowledge.Hears(DepotBookHolder, factor, factorLearned.Account, How.Told, at);
+        }
+        if (isReplacement)
+        {
+            int triggerId = 0;
+            for (int i = orders.Count - 1; i >= 0; i--)
+            {
+                if (orders[i].Action == BramAction.SendReplacement)
+                {
+                    triggerId = orders[i].ConvoyId;
+                    break;
+                }
+            }
+            replacementDispatches.Add(new ReplacementDispatchNote(triggerId, convoyId, sacks, at, factor));
         }
         string? driver = driverOrigin ?? getPostHolder(ChaosPeople.ValleyCarterPost);
         if (driver is not null)
@@ -286,12 +318,12 @@ internal sealed class ChaosReports
         Learned witnessed = Knowledge.Learns(storekeeper, receipt with { By = storekeeper }, How.Saw, at);
         Knowledge.Hears(ReceiptHolder, storekeeper, witnessed.Account, How.Told, at);
 
-        pendingReceipt = new PendingReceipt(
+        pendingReceipts.Add(new PendingReceipt(
             ArrivesAt: at + receiptTravelSeconds,
             ObservedAt: at,
             Sacks: unloaded,
             Happening: happening,
-            ConvoyId: convoyId);
+            ConvoyId: convoyId));
     }
 
     // The ledger can settle a post immediately. Knowledge of a death still needs
@@ -330,7 +362,12 @@ internal sealed class ChaosReports
     }
 
     /// <summary>Player asks the active Redgate storekeeper about the granary; player inherits what they know.</summary>
-    internal string SpeakAsStorekeeper(string speakerOrigin, double now, RedgateRationStatus rationStatus, ulong granaryStock)
+    internal string SpeakAsStorekeeper(
+        string speakerOrigin,
+        double now,
+        RedgateRationStatus rationStatus,
+        ulong granaryStock,
+        ChaosGrainEconomy? grain = null)
     {
         string speakerName = ChaosPeople.DisplayName(speakerOrigin);
         IReadOnlyList<Learned> all = Knowledge.Of(speakerOrigin, now);
@@ -346,16 +383,52 @@ internal sealed class ChaosReports
             _ => "",
         };
 
+        string historyNote = BuildStoreHistoryNote(grain);
+
         if (delivered is null)
-            return $"{speakerName}: \"I have no unloading record. There are {ChaosKnowingRules.Sacks(granaryStock)} in the bin.{rationNote}\"";
+        {
+            string scheduleNote = grain is not null
+                ? $" The daily grain wagon leaves Northbank at {ChaosKnowingRules.FormatClock(grain.Tuning.DispatchTimeOfDaySeconds)} with {ChaosKnowingRules.Sacks(grain.Tuning.ScheduledWagonLoad)}."
+                : "";
+            return $"{speakerName}: \"I have no unloading record. There are {ChaosKnowingRules.Sacks(granaryStock)} in the bin.{scheduleNote}{rationNote}{historyNote}\"";
+        }
 
         string when = ChaosKnowingRules.FormatClock(delivered.Account.At);
         string sacks = ChaosKnowingRules.Sacks(delivered.Account.Much);
         const string factorLabel = "the Northbank depot";
-        string dispatchNote = pendingReceipt is not null
-            ? $"My signed receipt is on the road north to {factorLabel} (due {ChaosKnowingRules.FormatClock(pendingReceipt.ArrivesAt)})."
+        PendingReceipt? nextReceipt = EarliestPendingReceipt();
+        string dispatchNote = nextReceipt is not null
+            ? $"My signed receipt is on the road north to {factorLabel} (due {ChaosKnowingRules.FormatClock(nextReceipt.ArrivesAt)})."
             : $"My signed receipt should have reached {factorLabel} by now.";
-        return $"{speakerName}: \"I saw {sacks} unloaded into Redgate Granary at {when}. {dispatchNote}{rationNote}\"";
+        return $"{speakerName}: \"I saw {sacks} unloaded into Redgate Granary at {when}. {dispatchNote}{rationNote}{historyNote}\"";
+    }
+
+    private static string BuildStoreHistoryNote(ChaosGrainEconomy? grain)
+    {
+        if (grain is null || grain.RationHistory.Count == 0) return "";
+        if (grain.LatestAffectedRation() is RationDayRecord affected)
+        {
+            if (affected.Missed > 0)
+            {
+                string shortLead = affected.ShortConvoyId is int sid && affected.ShortDeliveredAt is double sat
+                    ? $"Convoy #{sid} arrived short ({ChaosKnowingRules.Sacks(affected.ShortSacks)} at {ChaosKnowingRules.FormatClock(sat)}), leaving Redgate short by {ChaosKnowingRules.Sacks(affected.Missed)} at {ChaosKnowingRules.FormatClock(affected.At)} rations."
+                    : $"Redgate fell short by {ChaosKnowingRules.Sacks(affected.Missed)} at {ChaosKnowingRules.FormatClock(affected.At)} rations.";
+                string lateRelief = affected.ReliefConvoyId is int rid && affected.ReliefDeliveredAt is double rat
+                    ? $" Relief convoy #{rid} ({ChaosKnowingRules.Sacks(affected.ReliefSacks)}) arrived at {ChaosKnowingRules.FormatClock(rat)}, after that evening's rations."
+                    : "";
+                return $" {shortLead}{lateRelief}";
+            }
+            if (affected.ReliefBeatRation && affected.ReliefConvoyId is int beatRid && affected.ReliefDeliveredAt is double beatRat)
+            {
+                string shortRef = affected.ShortConvoyId is int sid && affected.ShortDeliveredAt is double sat
+                    ? $"Convoy #{sid} arrived short ({ChaosKnowingRules.Sacks(affected.ShortSacks)} at {ChaosKnowingRules.FormatClock(sat)}), but "
+                    : "";
+                return $" {shortRef}relief convoy #{beatRid} ({ChaosKnowingRules.Sacks(affected.ReliefSacks)}) arrived at {ChaosKnowingRules.FormatClock(beatRat)} before {ChaosKnowingRules.FormatClock(affected.At)} rations and kept Redgate fed with no shortage.";
+            }
+        }
+        return grain.ShortageDays == 0
+            ? " Deliveries arrived intact and Redgate stayed fed with no shortage."
+            : "";
     }
 
     /// <summary>Player asks the active Northbank factor; they speak strictly from their own knowledge and explain the post's orders.</summary>
@@ -395,6 +468,48 @@ internal sealed class ChaosReports
             parts.Add($"Order at {ChaosKnowingRules.FormatClock(latest.At)}: {DescribeAction(latest)} — {latest.Why}");
             if (orders.Count > 1 && orders[^2].ConvoyId == latest.ConvoyId && orders[^2].IssuedBy == speakerOrigin)
                 parts.Add($"(Earlier at {ChaosKnowingRules.FormatClock(orders[^2].At)}: {DescribeAction(orders[^2])}.)");
+        }
+
+        // Report earlier non-steady orders and any dispatched relief strictly from this factor's own orders and received receipts.
+        BramOrder? notableOrder = null;
+        for (int i = orders.Count - 1; i >= 0; i--)
+        {
+            BramOrder o = orders[i];
+            if (o.Action != BramAction.HoldSteady && (o.IssuedBy == speakerOrigin || depotBookIntact))
+            {
+                notableOrder = o;
+                break;
+            }
+        }
+        if (notableOrder is not null && (orders.Count == 0 || notableOrder.ConvoyId != orders[^1].ConvoyId || orders[^1].IssuedBy != speakerOrigin))
+        {
+            parts.Add($"Earlier on convoy #{notableOrder.ConvoyId} ({ChaosKnowingRules.FormatClock(notableOrder.At)}): {DescribeAction(notableOrder)} — {notableOrder.Why}");
+            for (int i = orders.Count - 1; i >= 0; i--)
+            {
+                BramOrder prior = orders[i];
+                if (prior.ConvoyId == notableOrder.ConvoyId && prior != notableOrder && !prior.IsFollowUp)
+                {
+                    parts.Add($"(Before that at {ChaosKnowingRules.FormatClock(prior.At)}: {DescribeAction(prior)}.)");
+                    break;
+                }
+            }
+        }
+
+        if (replacementDispatches.Count > 0)
+        {
+            ReplacementDispatchNote rep = replacementDispatches[^1];
+            if (rep.IssuedBy == speakerOrigin || depotBookIntact)
+            {
+                Learned? repReceived = Knowledge.GoesBy(speakerOrigin, DeliveredMatter(rep.ReplacementConvoyId), now).Goes;
+                if (repReceived is not null)
+                {
+                    parts.Add($"Relief convoy #{rep.ReplacementConvoyId} ({ChaosKnowingRules.Sacks(rep.Sacks)} sent {ChaosKnowingRules.FormatClock(rep.DispatchedAt)}) was confirmed by {SourceOf(repReceived)} (read {ChaosKnowingRules.FormatClock(repReceived.Since)}): {ChaosKnowingRules.Sacks(repReceived.Account.Much)} unloaded at {ChaosKnowingRules.FormatClock(repReceived.Account.At)}.");
+                }
+                else
+                {
+                    parts.Add($"Relief convoy #{rep.ReplacementConvoyId} ({ChaosKnowingRules.Sacks(rep.Sacks)} sent {ChaosKnowingRules.FormatClock(rep.DispatchedAt)}) is still awaiting Redgate's signed receipt.");
+                }
+            }
         }
 
         return $"{speakerName}: \"{string.Join(" ", parts)}\"";
@@ -463,7 +578,7 @@ internal sealed class ChaosReports
 
     internal ReportsSave Save(double now) => new(
         Knowledge.Read(now),
-        pendingReceipt,
+        EarliestPendingReceipt(),
         decidesAt,
         receiptTravelSeconds,
         [.. orders],
@@ -471,29 +586,62 @@ internal sealed class ChaosReports
         activeConvoyId,
         decisionDeadlineOffsetSeconds,
         depotBookIntact,
-        [.. unreadDeskReceipts]);
+        [.. unreadDeskReceipts],
+        pendingReceipts.Count > 0 ? [.. pendingReceipts] : null,
+        replacementDispatches.Count > 0 ? [.. replacementDispatches] : null);
+
+    private PendingReceipt? EarliestPendingReceipt()
+    {
+        if (pendingReceipts.Count == 0) return null;
+        PendingReceipt best = pendingReceipts[0];
+        for (int i = 1; i < pendingReceipts.Count; i++)
+            if (pendingReceipts[i].ArrivesAt < best.ArrivesAt
+                || (pendingReceipts[i].ArrivesAt == best.ArrivesAt && pendingReceipts[i].ConvoyId < best.ConvoyId))
+                best = pendingReceipts[i];
+        return best;
+    }
 
     private void DeliverReceipt(double at)
     {
-        if (pendingReceipt is not PendingReceipt arriving) return;
-        pendingReceipt = null;
-        if (getPostHolder(ChaosPeople.NorthbankFactorPost) is not string factor)
+        if (pendingReceipts.Count == 0) return;
+        const double eps = 1e-6;
+        List<PendingReceipt> due = [];
+        for (int i = pendingReceipts.Count - 1; i >= 0; i--)
         {
-            if (!unreadDeskReceipts.Contains(arriving.ConvoyId))
-                unreadDeskReceipts.Add(arriving.ConvoyId);
-            return;
+            if (pendingReceipts[i].ArrivesAt <= at + eps)
+            {
+                due.Add(pendingReceipts[i]);
+                pendingReceipts.RemoveAt(i);
+            }
         }
-
-        ReadReceiptIntoFactor(factor, arriving.ConvoyId, at);
-
-        // If the factor already issued a deadline order for this convoy before the late receipt arrived,
-        // keep the first order in the record and add a follow-up order reflecting the new information.
-        if (orders.Exists(o => o.ConvoyId == arriving.ConvoyId && !o.IsFollowUp))
+        if (due.Count == 0) return;
+        due.Sort(static (a, b) =>
         {
-            BramOrder followUp = MakeOrder(factor, arriving.ConvoyId, at, isFollowUp: true);
-            orders.Add(followUp with { IssuedBy = factor });
-            if (followUp.Action == BramAction.SendReplacement && followUp.ReplacementSacks > 0)
-                onReplacementOrdered?.Invoke(followUp.ReplacementSacks, at);
+            int cmp = a.ArrivesAt.CompareTo(b.ArrivesAt);
+            return cmp != 0 ? cmp : a.ConvoyId.CompareTo(b.ConvoyId);
+        });
+
+        string? factor = getPostHolder(ChaosPeople.NorthbankFactorPost);
+        foreach (PendingReceipt arriving in due)
+        {
+            if (factor is null)
+            {
+                if (!unreadDeskReceipts.Contains(arriving.ConvoyId))
+                    unreadDeskReceipts.Add(arriving.ConvoyId);
+                continue;
+            }
+
+            ReadReceiptIntoFactor(factor, arriving.ConvoyId, at);
+
+            // If the factor already issued a deadline order for this convoy before the late receipt arrived,
+            // keep the first order in the record and add a follow-up order reflecting the new information.
+            if (orders.Exists(o => o.ConvoyId == arriving.ConvoyId && !o.IsFollowUp))
+            {
+                BramOrder followUp = MakeOrder(factor, arriving.ConvoyId, at, isFollowUp: true);
+                orders.Add(followUp with { IssuedBy = factor });
+                if (followUp.Action == BramAction.SendReplacement && followUp.ReplacementSacks > 0)
+                    onReplacementOrdered?.Invoke(followUp.ReplacementSacks, at);
+            }
         }
     }
 

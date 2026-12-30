@@ -248,11 +248,13 @@ public sealed class SignpostTravelTests
                 RoadDirection dirBefore = w.Travel.Course!.Value.Direction;
                 Journeys journeysBefore = w.Convoy.Journeys;
 
-                // Collapse Bridge 1 underneath the wagon: HandleBridgeBroken drops the wagon and rebuilds Convoy.Journeys!
+                // Collapse Bridge 1 underneath the wagon: HandleBridgeBroken ends the journey in place via Journeys.End
+                // so RoadRanges and RoadMeetings keep observing the same Journeys instance with no ghost offer!
                 w.DestroyBridge(bridge1.Index);
-                Assert.NotSame(journeysBefore, w.Convoy.Journeys);
+                Assert.Same(journeysBefore, w.Convoy.Journeys);
                 Assert.Null(w.Convoy.Way);
                 Assert.Equal(0ul, w.Convoy.OnWagon);
+                Assert.Null(w.Meetings.Offer);
 
                 // Player's independent trip record survives completely intact!
                 Assert.True(w.Travel.IsActive);
@@ -260,9 +262,10 @@ public sealed class SignpostTravelTests
                 Assert.Equal(dirBefore, w.Travel.Course!.Value.Direction);
                 Assert.Equal(playerMetresBefore, w.Travel.Metres!.Value, 6);
 
-                // Player can turn back cleanly to Redgate and step down.
+                // Player can turn back cleanly to Redgate and step down with zero ghost meeting offers.
                 w.Travel.Reverse(resume: true);
                 w.Travel.Advance(w.Layout.SignpostTravelSecondsAt(w.Clock.Pace) + 200);
+                Assert.Null(w.Meetings.Offer);
                 Assert.Equal(TravelPhase.Arrived, w.Travel.Phase);
                 Assert.Null(w.Travel.StepDown());
             });
@@ -601,13 +604,22 @@ public sealed class SignpostTravelTests
                 Assert.False(w.IsWagonInSight());
                 Assert.Equal(6ul, w.PlayerGrain);
 
-                // Wait until the wagon actually approaches the Redgate end (within 24 m of Travel.Where()):
-                // proximity reads Travel.Where() so IsWagonInSight becomes true, while InPlay stays false until step-down!
-                double approachTime = (w.Layout.GrainRoad.Length - 12.0) / (ChaosConvoy.Speed / w.Clock.Pace);
-                double remaining = Math.Max(1, 12 * 3600 + approachTime - w.Clock.Now);
-                w.Travel.Wait(remaining);
-                w.Travel.Advance(remaining);
-                Assert.True(w.IsWagonInSight(), "Proximity should detect the wagon approaching Travel.Where().");
+                // At 12 m out, the wagon must NOT leak early through IsWagonInSight while travelling.
+                double farApproachTime = (w.Layout.GrainRoad.Length - 12.0) / (ChaosConvoy.Speed / w.Clock.Pace);
+                double farRemaining = Math.Max(1, 12 * 3600 + farApproachTime - w.Clock.Now);
+                w.Travel.Wait(farRemaining);
+                w.Travel.Advance(farRemaining);
+                Assert.False(w.IsWagonInSight(), "Travelling HUD must not leak live wagon position before contact.");
+                Assert.Null(w.Meetings.Offer);
+
+                // Wait until the wagon actually reaches contact range (6 m) at Travel.Where():
+                // RoadMeetings offers contact so IsWagonInSight becomes true, while InPlay stays false until step-down!
+                double contactTime = (w.Layout.GrainRoad.Length - 2.0) / (ChaosConvoy.Speed / w.Clock.Pace);
+                double contactRemaining = Math.Max(1, 12 * 3600 + contactTime - w.Clock.Now);
+                w.Travel.Wait(contactRemaining);
+                w.Travel.Advance(contactRemaining);
+                Assert.NotNull(w.Meetings.Offer);
+                Assert.True(w.IsWagonInSight(), "Contact offer should mark the wagon in sight at Travel.Where().");
                 Assert.False(w.Convoy.Way!.InPlay, "Wagon must stay off live ground until step-down.");
                 Assert.Single(w.Roster.Here);
             });
@@ -637,14 +649,14 @@ public sealed class SignpostTravelTests
             w.Convoy.SetGate(shut: false);
             Assert.Null(w.Travel.Held);
             Assert.True(w.Travel.Resume());
-            w.Travel.Advance(w.Layout.SignpostTravelSecondsAt(w.Clock.Pace) + 60);
+            TestCrossings.AdvancePassingMeetings(w, w.Layout.SignpostTravelSecondsAt(w.Clock.Pace) + 60);
             Assert.Equal(TravelPhase.Arrived, w.Travel.Phase);
             Assert.Equal(0d, w.Travel.Metres!.Value, 6);
 
             // Reverse back toward Redgate with gate shut -> stops outside Redgate's West Gate!
             w.Convoy.SetGate(shut: true);
             w.Travel.Reverse(resume: true);
-            w.Travel.Advance(w.Layout.SignpostTravelSecondsAt(w.Clock.Pace) + 60);
+            TestCrossings.AdvancePassingMeetings(w, w.Layout.SignpostTravelSecondsAt(w.Clock.Pace) + 60);
             Assert.Equal(TravelPhase.Blocked, w.Travel.Phase);
             Assert.Equal(ChaosMap.WestGateOutsideId, w.Travel.Held?.By);
         });
@@ -668,7 +680,7 @@ public sealed class SignpostTravelTests
 
             // Approach Backward (from Redgate): stops on the Redgate side of the crater!
             Assert.Null(w.StartSignpostTravel(toNorthbank: true));
-            w.Travel.Advance(w.Layout.SignpostTravelSecondsAt(w.Clock.Pace));
+            TestCrossings.AdvancePassingMeetings(w, w.Layout.SignpostTravelSecondsAt(w.Clock.Pace));
             Assert.Equal(TravelPhase.Paused, w.Travel.Phase);
             Assert.Equal("crater", w.Travel.Pending?.By);
             double backStop = w.Travel.Metres!.Value;
@@ -682,7 +694,7 @@ public sealed class SignpostTravelTests
 
             // Reversing heads cleanly back to Redgate without snagging on the crater behind us!
             w.Travel.Reverse(resume: true);
-            w.Travel.Advance(w.Layout.SignpostTravelSecondsAt(w.Clock.Pace));
+            TestCrossings.AdvancePassingMeetings(w, w.Layout.SignpostTravelSecondsAt(w.Clock.Pace));
             Assert.Equal(TravelPhase.Arrived, w.Travel.Phase);
             Assert.Equal(w.Layout.TravelGrainRoad.Length, w.Travel.Metres!.Value, 6);
         });
@@ -703,7 +715,7 @@ public sealed class SignpostTravelTests
             Assert.True(w.Land.IsRoadCratered(craterSpot.Feet.X, craterSpot.Feet.Z, craterSpot.Feet.Y));
 
             Assert.Null(w.StartSignpostTravel(toNorthbank: false));
-            w.Travel.Advance(w.Layout.SignpostTravelSecondsAt(w.Clock.Pace));
+            TestCrossings.AdvancePassingMeetings(w, w.Layout.SignpostTravelSecondsAt(w.Clock.Pace));
             Assert.Equal(TravelPhase.Paused, w.Travel.Phase);
             Assert.Equal("crater", w.Travel.Pending?.By);
             double fwdStop = w.Travel.Metres!.Value;

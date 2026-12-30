@@ -67,6 +67,29 @@ internal static class TestCrossings
     }
 
     /// <summary>
+    /// Advances an active <see cref="RoadTravel"/> trip by up to <paramref name="worldSeconds"/>,
+    /// declining any optional convoy meeting offers encountered along the way.
+    /// </summary>
+    internal static TravelStep AdvancePassingMeetings(ChaosWorld world, double worldSeconds)
+    {
+        double remaining = worldSeconds;
+        TravelStep last = default;
+        for (int i = 0; i < 16 && remaining > 0; i++)
+        {
+            last = world.Travel.Advance(remaining);
+            remaining = Math.Max(0, remaining - last.Elapsed);
+            if (world.Meetings.Offer is { Forced: false })
+            {
+                world.Meetings.Pass();
+                if (!world.Travel.HasArrived) world.Travel.Resume();
+                continue;
+            }
+            break;
+        }
+        return last;
+    }
+
+    /// <summary>
     /// Advances an active signpost <see cref="RoadTravel"/> trip to arrival, requests <see cref="RoadTravel.StepDown"/>,
     /// and waits for 12.5 cm cube colliders to finish loading and place the player.
     /// </summary>
@@ -77,7 +100,7 @@ internal static class TestCrossings
             ChaosWorld world = game.World;
             Assert.True(world.Travel.IsActive, "Expected an active RoadTravel trip.");
             double budget = world.Layout.SignpostTravelSecondsAt(world.Clock.Pace) + 60 * world.Clock.Pace;
-            TravelStep step = world.Travel.Advance(budget);
+            TravelStep step = AdvancePassingMeetings(world, budget);
             Assert.Equal(TravelPhase.Arrived, world.Travel.Phase);
             Assert.Equal(Passing.Over, step.Outcome);
             Assert.Null(world.Travel.StepDown());

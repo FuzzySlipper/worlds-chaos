@@ -20,6 +20,7 @@ using RustyWorlds.Handling;
 using RustyWorlds.Hotbars;
 using RustyWorlds.Living;
 using RustyWorlds.Moving;
+using RustyWorlds.Noticing;
 using RustyWorlds.Places;
 using RustyWorlds.Playing;
 using RustyWorlds.Presentation;
@@ -86,7 +87,12 @@ internal sealed record ChaosSave(
     FightSave? Fight = null,
     KnownRoadBlocksSave? KnownRoadBlocks = null,
     OnFootState? OnFoot = null,
-    RecoveryState? Recovery = null);
+    RecoveryState? Recovery = null,
+    IReadOnlyList<RangePairState>? Ranges = null,
+    MeetingOffer? Meeting = null,
+    int? PassedConvoyId = null,
+    IReadOnlyList<ChasedNoticeSave>? ChasedNotices = null,
+    IReadOnlyList<string>? HostileWatchers = null);
 
 /// <summary>
 /// Owns the Chaos world simulation: single world clock, places, loaded ground pieces, residents,
@@ -102,6 +108,11 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
     /// <summary>Rebase threshold in metres (191 triggers at 192 m = 3 × 64 m).</summary>
     internal const float OriginWithin = 191;
+
+    /// <summary>Pairwise contact watch between the travelling player and the grain convoy.</summary>
+    internal const string ConvoyContactWatchId = "player:grain-wagon:contact";
+    internal const double ConvoyContactRangeMetres = 6.0;
+    internal const double ConvoyExitRangeMetres = 8.0;
 
     private static readonly Vector3 DoorSize = new(1.2f, 2.1f, .12f);
     private static readonly Vector3 SignSize = new(1.4f, 2.1f, .14f);
@@ -154,6 +165,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     private Func<PorteHouseState[]?>? capturePorteHouses;
     private FightSave? pendingFightRestore;
     private LitState[]? pendingLitBombsRestore;
+    private Spot? landingPlayerSpot;
     private bool crossing;
     private bool wakingPlayerForTravel;
     private ulong step;
@@ -347,15 +359,24 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             at => GroundAt(at) == Ground.Ready,
             getDispatchCrew: () => People.DispatchCrew(),
             onUnloaded: (went, at, driverOrigin) =>
-                Reports.OnUnloaded(Grain!.ActiveConvoyId, went, at, driverOrigin),
+            {
+                int convoyId = Grain!.ActiveConvoyId;
+                Grain.RecordDelivery(convoyId, went, at);
+                Reports.OnUnloaded(convoyId, went, at, driverOrigin);
+            },
             onReturnedHome: at => Grain!.NotifyWagonHome(at),
             onPlayerObservedWagon: (remaining, at) => Reports.PlayerObservedWagon(remaining, at),
+            onWagonRobbed: at => NoticingRules!.OnWagonRobbed(at),
+            getPursuitGoal: who => NoticingRules!.PursuitGoalFor(who),
             isPlayerTravelling: () => Travel?.IsActive == true,
             onGateOpened: () =>
             {
                 Travel?.TryAgain(ChaosMap.WestGateOutsideId);
                 Travel?.TryAgain(ChaosMap.WestGateInsideId);
-            });
+            },
+            onGateChanged: () => Ranges?.Refresh(),
+            onConvoyEnded: () => Ranges?.Refresh(ChaosMap.GrainWagonId),
+            getLandingPlayerSpot: () => landingPlayerSpot);
 
         Grain = new ChaosGrainEconomy(
             saved?.Grain,
@@ -366,10 +387,10 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             () => People.Posts.Holder(ChaosPeople.NorthbankFactorPost) is not null,
             () => Convoy.IsWagonHome,
             want => Convoy.ConsumeFromGranary(want),
-            (convoyId, load, at, _) =>
+            (convoyId, load, at, isReplacement) =>
             {
                 if (!Convoy.DispatchNext(load)) return false;
-                Reports.OnDispatched(convoyId, load, at, Convoy.ActiveDriverOrigin);
+                Reports.OnDispatched(convoyId, load, at, Convoy.ActiveDriverOrigin, isReplacement);
                 return true;
             },
             note =>
@@ -414,6 +435,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             {
                 Things.OriginMoved();
                 Uses.MoveOrigin(moved.LocalDelta);
+                Notices?.MoveOrigin(moved.LocalDelta);
+                NoticingRules?.MoveOrigin(moved.LocalDelta);
             }),
             new AlsoMoves("voxel country rings", moved =>
             {
@@ -429,7 +452,11 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         spots = new ClearSpots(Atlas, Roster, Walk)
         {
             OpenGround = at => Atlas.Ask(ChaosMap.Open, at) ? 0 : null,
-            Accepts = (_, at) => !ground.InABox(at),
+            Accepts = (who, at) => !ground.InABox(at)
+                && (who != Player || Meetings?.IsLanding != true
+                    || (Atlas.Together(at.Place, ChaosMap.Valley)
+                        && Meetings!.IsOnApproachSide(Atlas.In(ChaosMap.Valley, at), minClearance: 1.5f)
+                        && Convoy.ClearOfComingWagon(at, ChaosPeople.PersonSize.Radius, Clock!.Now))),
         };
 
         // Do not pass SceneOrigin into Crossings so origin only ever stands on 64 m multiples (prepared explicitly on arrival/load).
@@ -451,6 +478,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             new Due("travel-crater", () => TravelRules?.NextCraterHitAt, at => TravelRules!.HandleCraterAt(at)),
             new Due("road-crater", () => Convoy.NextCraterHitAt, Convoy.ApplyCraterHalt),
             new Due("journeys", () => Convoy.Journeys.NextAt, Convoy.Journeys.SettleAt),
+            new Due("ranges", () => Ranges?.NextAt, at => Ranges!.SettleAt(at)),
             new Due("posts-review", () => People.NextReviewAt, People.ReviewAt),
             new Due("winter-porte-day-part", () => Porte.NextPartAt, Porte.OnDayPart),
             Reports.ReceiptLine,
@@ -469,8 +497,19 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             }),
         ], saved?.Clock ?? new ClockState(12 * 3600)) { Pace = pace };
 
+        NoticingRules = new ChaosNoticing(this);
+        Notices = new Noticing(NoticingRules, Walk.Barriers, Reports.Knowledge);
         TravelRules = new ChaosTravelRules(this);
         Travel = new RoadTravel(Player, Roster, Clock, Crossings, TravelRules, Convoy.Journeys);
+        Ranges = new RoadRanges(Clock, TravelRules);
+        Meetings = new RoadMeetings(Travel, Clock, TravelRules, Convoy.Journeys) { MinimumStandOff = 3.0f };
+        Ranges.Watch(new RangeWatch(
+            ConvoyContactWatchId,
+            RoadSubject.Of("player", Travel),
+            RoadSubject.Of(ChaosMap.GrainWagonId, Convoy.Journeys, ChaosMap.GrainWagonId),
+            range: ConvoyContactRangeMetres,
+            kind: "contact",
+            exitRange: ConvoyExitRangeMetres));
         Inspector = new Inspector(
             Roster,
             Ledger,
@@ -478,6 +517,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             ChaosKnowingRules.FormatClock,
             () => Player,
             Travel,
+            Meetings,
             Convoy.Journeys)
         {
             Where = who => who == Player && Travel.IsActive ? PlayerSpot : null,
@@ -489,6 +529,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         if (saved is not null)
         {
             TravelRules.RestoreKnownBlocks(saved.KnownRoadBlocks);
+            TravelRules.RestorePassedConvoy(saved.PassedConvoyId);
             bool hasSavedTravel = saved.Travel is not null;
             Convoy.Restore(saved.Journeys, saved.ConvoyDelivered, saved.ConvoyArrivedAt, saved.ConvoyReturning, saved.WagonAtNorthbank, skipLiveActivation: hasSavedTravel);
             if (hasSavedTravel)
@@ -508,6 +549,10 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
                 Travel.Restore(saved.Travel, ResolveTravelRoad);
                 ground.SuspendCubeGround();
             }
+            if (saved.Ranges is not null) Ranges.Restore(saved.Ranges);
+            if (hasSavedTravel && saved.Meeting is not null) Meetings.Restore(saved.Meeting);
+            NoticingRules.RestoreHostiles(saved.HostileWatchers);
+            NoticingRules.QueueRestore(saved.ChasedNotices);
             // Rebuild the visit schedule from conditions, even for a post holder whose ground never loads.
             foreach (var entry in saved.People.Entries)
                 if (entry.Kept?.Condition is { Effects.Count: > 0 } && ChaosPeople.CanHoldPost(entry.Origin))
@@ -599,8 +644,14 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Porte.NotifyHouseDamaged(houseId, roofLost, gone);
     internal ChaosGrainEconomy Grain { get; }
     internal ChaosConvoy Convoy { get; }
+    internal ChaosNoticing NoticingRules { get; }
+    internal Noticing Notices { get; }
     internal ChaosTravelRules TravelRules { get; }
     internal RoadTravel Travel { get; }
+    internal RoadRanges Ranges { get; }
+    internal RoadMeetings Meetings { get; }
+    internal bool RefuseTravelInFight { get; set; } = true;
+    internal bool RefuseTravelWhileChased { get; set; } = true;
     internal Inspector Inspector { get; }
     internal ChaosGoods Goods => goods;
     internal Things Things { get; }
@@ -698,12 +749,32 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal Spot PlayerSpot => Travel is { IsActive: true } ? Atlas.Innermost(Travel.Where()) : Roster.Where(Player)!.Value;
     internal string CurrentPlaceName => Atlas.Ask(ChaosMap.Called, PlayerSpot);
 
-    internal bool IsWagonInSight(double sightMetres = 24.0)
+    internal bool IsWagonInSight()
     {
-        if (!Travel.IsActive) return Convoy.Way is { InPlay: true };
-        if (Convoy.Way is null || Convoy.WagonWorldFeet(Clock.Now) is not Vector3 wagonWorld) return false;
-        Vector3 playerWorld = PlayerValleyWorldFeet();
-        return double.Hypot(wagonWorld.X - playerWorld.X, wagonWorld.Z - playerWorld.Z) <= sightMetres;
+        if (Travel.IsActive) return Meetings.Offer is not null;
+        return Convoy.Way is { InPlay: true };
+    }
+
+    /// <summary>Switchable fight and pursuit refusal rule: committed threats under way or an active hostile pursuer prevent setting out onto the map or signposts.</summary>
+    internal string? ThreatUnderWay()
+    {
+        if (RefuseTravelInFight)
+        {
+            if (Strikes.Shots.Length > 0) return "A shot is in the air.";
+            if (Bombs.ActiveCount > 0 || Bombs.WindingUp) return "A lit bomb is still in play.";
+            foreach (ActorId who in Roster.Awake)
+            {
+                if (!Roster.TryGet(who, out Actor? actor) || !actor.TryGet(out Doing? doing)) continue;
+                if (who == Player && doing.IsActing) return "You are still in the middle of an action.";
+                if (who != Player && (IsThreatHand(doing.Of(Hands.Right)) || IsThreatHand(doing.Of(Hands.Left)) || IsThreatHand(doing.Of(Hands.None))))
+                    return "A blow is under way.";
+            }
+        }
+        return NoticingRules.PursuedBy();
+
+        bool IsThreatHand(in HandState hand) =>
+            hand.Is is DoingIs.Warning or DoingIs.Committed or DoingIs.Strike
+            && (hand.At is null || hand.At == Player);
     }
 
     internal string? SignpostTravelRefusal()
@@ -713,6 +784,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         if (Crossings.HoldsWorld) return "already crossing";
         if (Ledger.FateOf(Player) != Fate.Alive) return "cannot travel right now";
         if (Clock.Passage is not null) return "busy";
+        if (ThreatUnderWay() is string threat) return threat;
         return null;
     }
 
@@ -730,7 +802,11 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         double end = toNorthbank ? 0 : Layout.TravelGrainRoad.Length;
         string destination = toNorthbank ? "Northbank" : "Redgate";
         RouteLeg leg = new(Layout.TravelGrainRoad, start, end, direction);
-        Travel.SetOut([leg], paused: paused, playback: playback, destination: destination);
+        if (Travel.SetOut([leg], paused: paused, playback: playback, destination: destination) is string refused)
+        {
+            LastNotice = refused;
+            return refused;
+        }
         return null;
     }
 
@@ -757,12 +833,16 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             }
             OnBeforeTimePass?.Invoke(ChaosSaves.Arriving);
             Convoy.Journeys.BackToTheRoad();
-            Travel.SetOut(
+            if (Travel.SetOut(
                 preview.Legs,
                 paused: paused,
                 playback: playback ?? 1,
                 passed: preview.StartPassed,
-                destination: preview.DestinationLabel);
+                destination: preview.DestinationLabel) is string refused)
+            {
+                LastNotice = refused;
+                return refused;
+            }
             return null;
         }
 
@@ -771,7 +851,11 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
         if (playback is double pb && double.IsFinite(pb) && pb >= 0)
             Travel.Playback = Math.Clamp(pb, 0, 240);
-        Travel.Reroute(preview.Legs, resume: !paused, destination: preview.DestinationLabel);
+        if (Travel.Reroute(preview.Legs, resume: !paused, destination: preview.DestinationLabel) is string rerouteRefused)
+        {
+            LastNotice = rerouteRefused;
+            return rerouteRefused;
+        }
         return null;
     }
 
@@ -791,6 +875,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Mage.Stop();
         ClosePackAndHotbar();
         Pointing.Forget();
+        NoticingRules.ResetPlayerMotion();
+        Notices.Passes(Clock.Now);
         ground.SuspendCubeGround();
         RetireValleyActors();
         Convoy.SeeToTheWagon(stands: false);
@@ -1202,6 +1288,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Convoy.OnClockStop();
         SyncArmoryWithPack();
         Zones.Step();
+        NoticingRules.ApplyPendingRestoredNotices();
     }
 
     /// <summary>
@@ -1269,6 +1356,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Convoy.OnClockStop();
         SyncArmoryWithPack();
         Zones.Step();
+        NoticingRules.ApplyPendingRestoredNotices();
     }
 
     /// <summary>Synchronizes live cube stretch, WalkGrid, residents, things, and convoy immediately after a teleport/jump.</summary>
@@ -1333,7 +1421,10 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
         step++;
         if (Roster.PresenceOf(Player) == Presence.Awake)
+        {
             Roster.Walk(Player, playerSceneFeet, playerYawRadians);
+            NoticingRules.RecordPlayerMotion(playerSceneFeet, seconds);
+        }
         Convoy.Journeys.Step(seconds, Clock.Pace);
         Clock.Step(seconds);
         if (onValley && ready)
@@ -1347,6 +1438,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             ground.Step();
         }
         Roster.Step(Clock.Now);
+        Notices.Step(Clock.Now);
         // A reload needs both hands. A cast that borrows one interrupts
         // the work at its current stage, even when the view is hidden.
         if (Armory.IsReloading && Casting.Occupied) Armory.CancelReload();
@@ -1623,6 +1715,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         (int X, int Y, int Z, ushort Slot)[] cleared = Land.DestroyBridge(bridgeIndex);
         if (cleared.Length > 0) onBridgeCubesCleared?.Invoke(cleared);
         Convoy.HandleBridgeBroken(bridgeIndex, Clock.Now);
+        Ranges.Refresh();
     }
 
     /// <summary>Restores cleared deck cubes on a river bridge, refreshes loaded voxel rings, and notifies any halted convoy or player road trip.</summary>
@@ -1633,6 +1726,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Convoy.NotifyBridgeRestored(bridgeIndex);
         Travel.TryAgain(ChaosValleyLayout.BridgeNorthGateName(bridgeIndex));
         Travel.TryAgain(ChaosValleyLayout.BridgeSouthGateName(bridgeIndex));
+        Ranges.Refresh();
     }
 
     /// <summary>Called after player blasts edit 12.5 cm cubes so any broken bridge drops an active wagon and the WalkGrid re-derives over breaches.</summary>
@@ -1854,6 +1948,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Clock.Begin("resting", worldSeconds);
         Clock.Pass();
         Roster.Step(Clock.Now);
+        Notices.Passes(Clock.Now);
         People.ReviewAt(Clock.Now);
         Porte.AfterTimePassed();
         Zones.Step();
@@ -1928,7 +2023,9 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         RecoveryState? savedRecovery = PlayerRecovery is { LastSound: not null } or { Held: true } or { Last: not null }
             ? PlayerRecovery
             : null;
-        return new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.HasVoxelEdits ? Land.ExportChunkEdits() : null, Armory.Save(), Cargo.Save(), RockHasShape: true, Hotbar: Hotbar.Save(), LitBombs: Bombs.Save(), PorteHouses: porteHouses, PorteLife: Porte.Save(), Cannons: Cannons.Save(), PowderKegs: Kegs.Save(), Zones: Zones.Save(), PracticeCuts: Mage.SaveCuts(), Travel: Travel.Read(), Spells: Casting.Save(), Fight: SaveFight(), KnownRoadBlocks: TravelRules.SaveKnownBlocks(), OnFoot: PlayerOnFoot, Recovery: savedRecovery);
+        IReadOnlyList<RangePairState> savedRanges = Ranges.Read();
+        IReadOnlyList<ChasedNoticeSave>? savedChased = NoticingRules.SaveActive();
+        return new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.HasVoxelEdits ? Land.ExportChunkEdits() : null, Armory.Save(), Cargo.Save(), RockHasShape: true, Hotbar: Hotbar.Save(), LitBombs: Bombs.Save(), PorteHouses: porteHouses, PorteLife: Porte.Save(), Cannons: Cannons.Save(), PowderKegs: Kegs.Save(), Zones: Zones.Save(), PracticeCuts: Mage.SaveCuts(), Travel: Travel.Read(), Spells: Casting.Save(), Fight: SaveFight(), KnownRoadBlocks: TravelRules.SaveKnownBlocks(), OnFoot: PlayerOnFoot, Recovery: savedRecovery, Ranges: savedRanges.Count > 0 ? savedRanges : null, Meeting: Meetings.Read(), PassedConvoyId: Travel.IsActive ? TravelRules.PassedConvoyId : null, ChasedNotices: savedChased, HostileWatchers: NoticingRules.SaveHostiles());
     }
 
     private FightSave? SaveFight()
@@ -2310,13 +2407,20 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         // Valley is always live 12.5 cm cube ground; travel time belongs to RoadTravel, never to ground loading.
         if (Atlas.Together(to.Place, ChaosMap.Valley))
         {
-            bool isArrival = trip.Why == TravelRules.StepDownWhy;
+            bool isArrival = trip.Why == TravelRules.StepDownWhy || Meetings.IsMeetingTrip(trip);
             int minUpdates = isArrival ? Math.Max(1, ground.LoadsIn) : 1;
             return new CubeValleyMaking(this, to, isArrival, minUpdates);
         }
         return new Making(this, ground.Need(Layout.ApartPartOf(Atlas, to)));
     }
     public Spot? Room(in Traveller who, in Spot near, IReadOnlyList<Arrival> taken) => spots.Near(who.Who, near, who.Body, taken);
+    public ActorId? AlsoFits(Trip trip, IReadOnlyList<Arrival> taken)
+    {
+        if (taken.Count == 0) return null;
+        landingPlayerSpot = taken[0].At;
+        try { return Meetings.AlsoFits(trip); }
+        finally { landingPlayerSpot = null; }
+    }
     public Spot Settles(in Traveller who, in Spot found) => spots.OnFloor(found);
 
     // IUseRules
@@ -2335,6 +2439,12 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Search.Told(used);
         if (used.Who == Player)
         {
+            if (used.How == UsedHow.Done && used.Thing == ChaosMap.GrainWagonId)
+            {
+                Reports.PlayerObservedWagon(Convoy.OnWagon, Clock.Now);
+                if (used.Verb.Name == Contents.Take.Verb.Name)
+                    NoticingRules.OnWagonRobbed(Clock.Now);
+            }
             if (SyncArmoryWithPack())
                 LastNotice = "Stowed your weapon — bare hands.";
         }
@@ -2381,7 +2491,11 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         double at = Ledger.FateSince(change.Who);
         if (change.Who == Player && change.Is is Fate.Down or Fate.Dead && Travel?.IsActive == true && Clock.Passage is not null)
             Clock.Interrupt("fate", change.Is == Fate.Dead ? "You died on the road." : "You fell on the road.");
-        if (change.Is is Fate.Down or Fate.Dead) Convoy?.OnCrewLost(change.Who, at);
+        if (change.Is is Fate.Down or Fate.Dead)
+        {
+            Convoy?.OnCrewLost(change.Who, at);
+            Notices?.Forget(Ledger.OriginOf(change.Who).Name);
+        }
         if (change.Is == Fate.Dead)
         {
             Reports.WitnessDeath(this, change.Who, at, lastPlayerGaze);
@@ -2663,7 +2777,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             if (world.People.HolderOriginName(ChaosPeople.NorthbankFactorPost) == originName)
                 return world.Reports.SpeakAsFactor(originName, now);
             if (world.People.HolderOriginName(ChaosPeople.RedgateStorekeeperPost) == originName)
-                return world.Reports.SpeakAsStorekeeper(originName, now, world.Grain.Status, world.Convoy.InGranary);
+                return world.Reports.SpeakAsStorekeeper(originName, now, world.Grain.Status, world.Convoy.InGranary, world.Grain);
             return world.People.SpeakLine(originName, world.Days, now % (24 * 3600), world.Convoy.OnWagon);
         }
 

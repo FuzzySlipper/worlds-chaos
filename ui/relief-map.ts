@@ -105,6 +105,8 @@ export interface ReliefMapRequest {
     | 'wait'
     | 'reverse'
     | 'speed'
+    | 'meet'
+    | 'pass'
     | 'step-down'
     | 'road-strip';
   readonly id?: string;
@@ -725,6 +727,10 @@ export function mountReliefMap(
   tripControls.className = 'trip-controls';
   const tripMainGroup = doc.createElement('div');
   tripMainGroup.className = 'trip-group';
+  const tripMeetBtn = mkBtn('Meet convoy [Enter]', 'primary', { act: 'meet' }, 'meet');
+  tripMeetBtn.hidden = true;
+  const tripPassBtn = mkBtn('Pass [Space]', '', { act: 'pass' }, 'pass');
+  tripPassBtn.hidden = true;
   const tripPauseBtn = doc.createElement('button');
   tripPauseBtn.type = 'button';
   tripPauseBtn.className = 'btn';
@@ -732,7 +738,7 @@ export function mountReliefMap(
   const tripReverseBtn = mkBtn('Turn back [U]', '', { act: 'reverse' }, 'reverse');
   const tripStandBtn = mkBtn('Stand here [L]', '', { act: 'step-down' }, 'step-down');
   const tripStripBtn = mkBtn('Road strip [M]', '', { act: 'road-strip' }, 'road-strip');
-  tripMainGroup.append(tripPauseBtn, tripWaitBtn, tripReverseBtn, tripStandBtn, tripStripBtn);
+  tripMainGroup.append(tripMeetBtn, tripPassBtn, tripPauseBtn, tripWaitBtn, tripReverseBtn, tripStandBtn, tripStripBtn);
 
   const tripSpeedGroup = doc.createElement('div');
   tripSpeedGroup.className = 'trip-group';
@@ -907,7 +913,7 @@ export function mountReliefMap(
               ? `${prev.stretchText}${approachNote} — Note: ${prev.knownBlockNotice}`
               : `${prev.stretchText}${approachNote}`;
             setOutBtn.hidden = false;
-            setOutBtn.textContent = prev.actionLabel;
+            setOutBtn.textContent = tr?.hasMeetingOffer === true ? 'Go here' : prev.actionLabel;
             setOutBtn.disabled = tr?.steppingDown === true;
             pickedNote.textContent = tr ? 'Reroute on grain road' : 'Grain road ready';
           } else {
@@ -928,9 +934,10 @@ export function mountReliefMap(
       // Active trip control bar.
       tripBar.hidden = tr === null;
       if (tr) {
+        const hasOffer = tr.hasMeetingOffer === true;
         tripRouteEl.textContent = `Grain Road · ${tr.route}`;
         tripBadgeEl.textContent = tr.phaseLabel;
-        tripBadgeEl.className = `trip-badge ${tr.steppingDown ? 'loading' : tr.blocked ? 'blocked' : tr.arrived ? 'arrived' : ''}`;
+        tripBadgeEl.className = `trip-badge ${tr.steppingDown || hasOffer ? 'loading' : tr.blocked ? 'blocked' : tr.arrived ? 'arrived' : ''}`;
         tripMetaEl.textContent = `${tr.clock} · ${tr.weather} · ${tr.speedText}`;
         tripElapsedEl.textContent = `${tr.elapsedText} (${tr.bank})`;
         tripRemainingEl.textContent = tr.remainingText;
@@ -938,20 +945,29 @@ export function mountReliefMap(
         tripStatusEl.textContent = tr.status || `On the grain road (${tr.bank}).`;
         tripStatusEl.className = `trip-status${tr.blocked ? ' blocked' : ''}`;
 
-        if (tr.canHalt) {
-          tripPauseBtn.textContent = 'Pause [Space]';
-          tripPauseBtn.disabled = false;
-          registerBtn('halt', tripPauseBtn);
-          actionButtons.delete('resume');
-        } else {
-          tripPauseBtn.textContent = 'Resume [Space]';
-          tripPauseBtn.disabled = !tr.canResume;
-          registerBtn('resume', tripPauseBtn);
-          actionButtons.delete('halt');
+        tripMeetBtn.hidden = !hasOffer;
+        tripMeetBtn.disabled = !(tr.canMeet === true);
+        tripPassBtn.hidden = !hasOffer || tr.canPass !== true;
+        tripPassBtn.disabled = !(tr.canPass === true);
+
+        tripPauseBtn.hidden = hasOffer;
+        if (!hasOffer) {
+          if (tr.canHalt) {
+            tripPauseBtn.textContent = 'Pause [Space]';
+            tripPauseBtn.disabled = false;
+            registerBtn('halt', tripPauseBtn);
+            actionButtons.delete('resume');
+          } else {
+            tripPauseBtn.textContent = 'Resume [Space]';
+            tripPauseBtn.disabled = !tr.canResume;
+            registerBtn('resume', tripPauseBtn);
+            actionButtons.delete('halt');
+          }
         }
         tripWaitBtn.textContent = tr.canWait ? 'Wait [T]' : 'Stop waiting [T]';
         tripWaitBtn.disabled = tr.steppingDown;
         tripReverseBtn.disabled = !tr.canReverse;
+        tripStandBtn.hidden = hasOffer;
         tripStandBtn.disabled = !tr.canStepDown;
         tripStandBtn.className = `btn${tr.arrived || tr.blocked ? ' primary' : ''}`;
         tripStripBtn.disabled = tr.steppingDown;

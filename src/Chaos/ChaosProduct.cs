@@ -2357,7 +2357,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return Inspect();
     }
 
-    [DebugCommand("chaos.travel", Description = "Reports or controls signpost road travel: chaos.travel [status|northbank|redgate|halt|wait|resume|reverse|stepdown].")]
+    [DebugCommand("chaos.travel", Description = "Reports or controls signpost road travel: chaos.travel [status|northbank|redgate|halt|wait|resume|reverse|meet|pass|stepdown].")]
     public string ControlTravel(string action = "status")
     {
         if (world is null) return "World not ready.";
@@ -2377,10 +2377,14 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 return ResumeTravel();
             case "reverse":
                 return ReverseTravel();
+            case "meet":
+                return MeetRoadContact();
+            case "pass":
+                return PassRoadContact();
             case "stepdown" or "step-down":
                 return StepDownTravel();
             default:
-                return $"Unknown travel action '{action}'. Use: status, northbank, redgate, halt, wait, resume, reverse, stepdown.";
+                return $"Unknown travel action '{action}'. Use: status, northbank, redgate, halt, wait, resume, reverse, meet, pass, stepdown.";
         }
     }
 
@@ -2466,6 +2470,30 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (world is null || !world.Travel.IsActive) return "No road trip is active.";
         if (!double.IsFinite(playback) || playback < 0) return "Playback speed must be finite and non-negative.";
         world.Travel.Playback = Math.Clamp(playback, 0, 240);
+        hudDirty = true;
+        PublishUi();
+        return world.TravelRules.DescribeTravelStatus();
+    }
+
+    [DebugCommand("chaos.travel.meet", Description = "Accepts an open road-meeting offer and steps down onto live ground to meet the convoy.")]
+    public string MeetRoadContact()
+    {
+        if (world is null || !world.Travel.IsActive) return "No road trip is active.";
+        if (world.Meetings.Offer is null) return "No convoy meeting offer is open.";
+        string? refused = world.Meetings.Meet();
+        if (running) engine.GameplayTime.SetRate(world.Play.Rate);
+        hudDirty = true;
+        PublishUi();
+        return refused is null ? world.TravelRules.DescribeTravelStatus() : $"Refused: {refused}";
+    }
+
+    [DebugCommand("chaos.travel.pass", Description = "Declines an open road-meeting offer without stepping down (pass resume=true to continue moving immediately).")]
+    public string PassRoadContact(bool resume = false)
+    {
+        if (world is null || !world.Travel.IsActive) return "No road trip is active.";
+        if (world.Travel.IsSteppingDown) return "Cannot pass while stepping down.";
+        if (!world.Meetings.Pass()) return "No optional convoy meeting offer is open.";
+        if (resume && !world.Travel.HasArrived) world.Travel.Resume();
         hudDirty = true;
         PublishUi();
         return world.TravelRules.DescribeTravelStatus();
@@ -3918,7 +3946,12 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
         if (action.EnterPressed)
         {
-            if (map.PickedPlace is null)
+            if (world.Meetings.Offer is not null && !world.Travel.IsSteppingDown)
+            {
+                if (ExecuteReliefMapAction(map, "meet", out _))
+                    dirty = true;
+            }
+            else if (map.PickedPlace is null)
             {
                 map.PickWorld(map.Camera.FocusWorldX, map.Camera.FocusWorldZ);
                 dirty = true;
@@ -4050,6 +4083,27 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 if (playbackOverride is double pb && double.IsFinite(pb) && pb >= 0)
                     world.Travel.Playback = Math.Clamp(pb, 0, 240);
                 return true;
+            case "meet":
+            {
+                if (!world.Travel.IsActive || world.Travel.IsSteppingDown || world.Meetings.Offer is null) return false;
+                string? meetRefused = world.Meetings.Meet();
+                if (meetRefused is not null) map.SetStatus(meetRefused);
+                else
+                {
+                    map.SetStatus("Stepping down to meet the grain convoy — world time held.");
+                    reliefMapUi.ClearFocus();
+                }
+                return true;
+            }
+            case "pass":
+            {
+                if (!world.Travel.IsActive || world.Travel.IsSteppingDown || !world.Meetings.Pass()) return false;
+                if (!world.Travel.HasArrived && world.Travel.Phase == TravelPhase.Paused)
+                    world.Travel.Resume();
+                map.SetStatus("Passed the grain wagon on the road.");
+                reliefMapUi.ClearFocus();
+                return true;
+            }
             case "step-down":
                 if (!world.Travel.IsActive || world.Travel.IsSteppingDown) return false;
                 string? refused = world.Travel.StepDown();
@@ -4101,7 +4155,11 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         }
         if (keys.Pressed(KeyboardControl.Space) || WasControllerButtonPressed(rawEvents, ControllerButton.Button0))
         {
-            if (travel.Phase is TravelPhase.Moving or TravelPhase.Waiting) travel.Halt("Paused on the road.");
+            if (world.Meetings.Offer is not null)
+            {
+                if (world.Meetings.Pass() && !travel.HasArrived) travel.Resume();
+            }
+            else if (travel.Phase is TravelPhase.Moving or TravelPhase.Waiting) travel.Halt("Paused on the road.");
             else if (!travel.HasArrived) travel.Resume();
             return true;
         }
@@ -4119,7 +4177,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         }
         if (keys.Pressed(KeyboardControl.KeyE) || keys.Pressed(KeyboardControl.Enter))
         {
-            travel.StepDown();
+            if (world.Meetings.Offer is not null) world.Meetings.Meet();
+            else travel.StepDown();
             return true;
         }
         if (keys.Pressed(KeyboardControl.Digit1)) { travel.Playback = 1; return true; }
