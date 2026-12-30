@@ -212,6 +212,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Spells = new(this);
         Casting = new(this, saved?.Spells);
         Armory.OnStowMagic = Casting.Cancel;
+        Triggers = new(this);
         Mage = new(this, saved?.PracticeCuts);
         SpellView = new(engine, boxes, this);
         (ChaosStructureBox[] barnBoxes, Vector3 barnCenter) = ChaosStructures.BuildRangeSupplyBarn(Land, Range.FiringWorld);
@@ -565,6 +566,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal RangeMage Mage { get; }
     internal ChaosSpells Spells { get; }
     internal PlayerCasting Casting { get; }
+    internal PlayerWeapons Triggers { get; }
     internal SpellView SpellView { get; }
     internal LooseCargo Cargo { get; }
     internal MeleeContacts Melee { get; }
@@ -768,6 +770,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
     internal void OnTravelLeftScene(RoadCourse course, string noticeText)
     {
+        Triggers.Clear();
         Casting.Folio.Close();
         Casting.Stow();
         Mage.Stop();
@@ -1329,7 +1332,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         // A reload needs both hands. A cast that borrows one interrupts
         // the work at its current stage, even when the view is hidden.
         if (Armory.IsReloading && Casting.Occupied) Armory.CancelReload();
-        Armory.Step(seconds);
+        Armory.Step(seconds, TryDoingOf(Player), Clock.Played - seconds);
         StepGuards(seconds);
         Vector3 sceneOrigin = new(curOx, 0, curOz);
         Cargo.Step(seconds, playerSceneFeet, sceneOrigin, onValley && ready ? ground.Country : null);
@@ -2401,7 +2404,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     {
         if (who == Player && Weapons.TryGet(attack.Name, out WeaponSpec spec))
         {
-            Armory.OnAttackBegan(attack.Name, spec);
+            Armory.OnAttackBegan(attack.Name, Clock.Played);
             if (attack.Throws is not null)
                 Bombs.NoteThrowBegan();
             else

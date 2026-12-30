@@ -91,6 +91,31 @@ internal sealed class SupportGlove
         return travel <= 0 ? contact : ray * (far - ease * ease / (ease + travel));
     }
 
+    // A single wrist landmark in view space joins the stock and open
+    // glove rigs. Travel under the fore-end before curling around it.
+    internal const float HandOff = .36f;
+    internal static readonly Vector3 Passing = new(-.093f, -.239f, -.389f);
+
+    internal int LeaveStock(Span<JointOverride> joints, Transform hold, float away)
+    {
+        if (away >= HandOff)
+        {
+            Hide(joints);
+            return 5;
+        }
+        float reach = FieldKit.Smooth(0, HandOff, away);
+        Quaternion inverse = Quaternion.Conjugate(hold.Rotation);
+        Vector3 wrist = Vector3.Lerp(Wrist, Vector3.Transform(Passing - hold.Translation, inverse), reach);
+        wrist.Y -= .039f * MathF.Sin(MathF.PI * reach);
+        Quaternion turn = Quaternion.Slerp(Quaternion.Identity,
+            inverse * Quaternion.CreateFromYawPitchRoll(.48f, .48f, -.12f), reach);
+        Place(joints, wrist + Vector3.Transform(Grip - Wrist, turn), turn, hold, reach);
+        for (int i = 0; i < 4; i++)
+            Finger(joints, i, FieldKit.Smooth(.018f * i, .20f, away), 0);
+        LatchThumb(joints, FieldKit.Smooth(0, .14f, away), 0);
+        return Count;
+    }
+
     // The open casting glove supplies this whole arm while it is off the stock.
     internal void Hide(Span<JointOverride> joints)
     {

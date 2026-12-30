@@ -96,7 +96,7 @@ internal sealed class SpellFolio
     {
         casting.Cancel();
         world.SetPlayerGuard(false);
-        world.Armory.Handling.ClearBuffer();
+        world.Triggers.Clear();
         Screen = screen;
         Inspected = casting.Name;
         Highlight = screen == SpellScreen.Book ? Find(Inspected) : 0;

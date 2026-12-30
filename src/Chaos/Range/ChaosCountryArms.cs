@@ -6,6 +6,7 @@ using Chaos.World;
 using Rusty.Engine;
 using Rusty.Engine.Input;
 using RustyWorlds.Actors;
+using RustyWorlds.Holding;
 
 namespace Chaos.Range;
 
@@ -176,6 +177,7 @@ internal sealed class ChaosCountryArms : IDisposable
     internal FieldItem Showing => kit.Showing;
     private float castLift;
     private bool CastingAlongside => castLift > 0 && kit.Showing != FieldItem.Spell;
+    private bool LendsStock => OffHandCasting && kit.Showing is FieldItem.Carbine or FieldItem.FlintRifle;
     private bool OffHandCasting => CastingAlongside && Casting?.Hands == CastHands.Left;
 
     internal bool LoaderVisible => !CastingAlongside && kit.Showing == FieldItem.Pistol && revolverReload?.ShowLoader == true;
@@ -186,19 +188,19 @@ internal sealed class ChaosCountryArms : IDisposable
     internal void SyncFromArmory(ChaosArmory armory)
     {
         if (!HasVisuals) return;
-        var handling = armory.Handling;
-        FieldItem showing = ItemFromName(handling.Showing);
+        HeldSample grip = armory.Grips.Sample(Hands.Right);
+        FieldItem showing = ItemFromName(grip.Shown ?? "fists");
         if (showing != kit.Showing)
         {
             // The old grip is below the frame. No attachment or loader
             // should follow the new weapon back up.
             StopActions();
         }
-        kit.FollowDraw(ItemFromName(armory.Grip), showing, handling.Lowered);
+        kit.FollowDraw(ItemFromName(grip.Requested ?? "fists"), showing, grip.Lowered);
         if (!support!.Bayonet.Active) support.Bayonet.SetMounted(armory.CarbineBayonet);
         if (!flintRifle!.Rifle!.Bayonet.Active) flintRifle.Rifle.Bayonet.SetMounted(armory.FlintRifleBayonet);
 
-        GunReload? current = handling.CanReload ? armory.CurrentReload : null;
+        GunReload? current = armory.InReloadPose ? armory.CurrentReload : null;
         if (activeReloadWeapon is { } prior && prior != current?.Weapon)
         {
             bool interrupted = armory.ReloadFor(prior) is not null;
@@ -223,17 +225,17 @@ internal sealed class ChaosCountryArms : IDisposable
             {
                 case WeaponIds.Carbine:
                     support.Bayonet.SetMounted(armory.CarbineBayonet);
-                    carbineShot!.FollowReload(work, armory.CarbineBayonet, handling.Grip);
+                    carbineShot!.FollowReload(work, armory.CarbineBayonet, grip.Regrip);
                     break;
                 case WeaponIds.Revolver:
-                    revolverReload!.Follow(work, armory.ReserveRevolver, handling.Grip);
+                    revolverReload!.Follow(work, armory.ReserveRevolver, grip.Regrip);
                     break;
                 case WeaponIds.FlintPistol:
-                    flintPistol!.FollowReload(work, handling.Grip);
+                    flintPistol!.FollowReload(work, grip.Regrip);
                     break;
                 case WeaponIds.FlintRifle:
                     flintRifle.Rifle.Bayonet.SetMounted(armory.FlintRifleBayonet);
-                    flintRifle.FollowReload(work, handling.Grip);
+                    flintRifle.FollowReload(work, grip.Regrip);
                     break;
             }
         }
@@ -405,7 +407,10 @@ internal sealed class ChaosCountryArms : IDisposable
             {
                 // Sample the real warning and recovery. The view never
                 // adds a second delay before the support hand returns.
-                castLift = hand.Is == DoingIs.Recovery ? Math.Clamp(hand.Until / .16f, 0, 1)
+                HeldSample grip = armory.Grips.Sample(Hands.Right, doing);
+                castLift = grip.Support == SupportState.Returning && Casting.Hands == CastHands.Left
+                    ? 1 - grip.SupportShare
+                    : hand.Is == DoingIs.Recovery ? Math.Clamp(hand.Until / .16f, 0, 1)
                     : hand.Ready is not null || hand.IsRelease ? 1 : Math.Clamp(hand.Into / .14f, 0, 1);
             }
         }
@@ -478,9 +483,11 @@ internal sealed class ChaosCountryArms : IDisposable
                     ulong weaponObjectId = FirstId + (ulong)slot;
                     if (CastingAlongside)
                     {
-                        float drop = OffHandCasting ? kit.Showing is FieldItem.Carbine or FieldItem.FlintRifle ? .068f : 0f : .72f;
-                        root = root with { Translation = root.Translation - Vector3.UnitY * (drop * castLift) };
-                        Transform spellRoot = new(new Vector3(0, -.42f * (1 - castLift), 0), Quaternion.Identity, Vector3.One);
+                        float drop = LendsStock ? .068f : OffHandCasting ? 0 : .72f;
+                        hold = hold with { Translation = hold.Translation - Vector3.UnitY * (drop * castLift) };
+                        root = kit.ApplyDraw(Response.Apply(hold, kit.ThumbRoll));
+                        float lower = LendsStock ? 0 : .42f * (1 - castLift);
+                        Transform spellRoot = new(new Vector3(0, -lower, 0), Quaternion.Identity, Vector3.One);
                         const int open = (int)FieldItem.Spell;
                         factBuffer[count++] = new(FirstId + open, false, 0, spellRoot, equipment[open], true, RenderLayer.Viewmodel, ShadowCasting.None);
                         PoseMagic(spellRoot, eyes, player);
@@ -532,7 +539,7 @@ internal sealed class ChaosCountryArms : IDisposable
     {
         const int slot = (int)FieldItem.Spell;
         castingHands ??= engine.Animation.CreateInstance(new(equipment[slot], FirstId + slot));
-        engine.Animation.SetPose(new(castingHands, default, Casting!.Pose(hold)));
+        engine.Animation.SetPose(new(castingHands, default, Casting!.Pose(hold, LendsStock ? castLift : 1)));
         engine.Animation.SetInstanceParameter(new(castingHands, Casting.Light));
         if (Casting is { Active: true, Motion: CastMotion.Channel })
         {
@@ -551,7 +558,7 @@ internal sealed class ChaosCountryArms : IDisposable
                 effects!.Fire(hands, carry, eyes, player, seconds, FieldItem.Carbine);
                 carbineShot.Presented();
             }
-            var pose = support!.Pose(hold, kit.ThumbRoll, inertDoor!, eyes, player.Forward, player.ViewFov, carbineShot, guardHeight, OffHandCasting);
+            var pose = support!.Pose(hold, kit.ThumbRoll, inertDoor!, eyes, player.Forward, player.ViewFov, carbineShot, guardHeight, OffHandCasting ? castLift : 0);
             if (!pose.IsEmpty) engine.Animation.SetPose(new(hands, default, pose));
         }
         else if (ActiveFlint is { } flint)
@@ -559,7 +566,7 @@ internal sealed class ChaosCountryArms : IDisposable
             int slot = (int)kit.Showing;
             ref AnimationInstance? grip = ref (flint.Pistol ? ref flintGrip : ref flintStock);
             grip ??= engine.Animation.CreateInstance(new(equipment[slot], weaponObjectId));
-            engine.Animation.SetPose(new(grip, default, flint.Pose(hold, kit.ThumbRoll, guardHeight, OffHandCasting)));
+            engine.Animation.SetPose(new(grip, default, flint.Pose(hold, kit.ThumbRoll, guardHeight, OffHandCasting ? castLift : 0)));
             if (flint.Sparks || flint.PanFlash)
                 effects!.Pan(grip, carry, eyes, player, seconds, flint);
             if (flint.Discharge)

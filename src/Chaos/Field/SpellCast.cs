@@ -191,11 +191,18 @@ internal sealed class SpellCast(ReadOnlyMemory<AnimationJointInfo> rig)
         return pose.To(rest, Smooth(Release + .047f, Duration, t));
     }
 
-    internal ReadOnlyMemory<JointOverride> Pose(Transform hold)
+    internal ReadOnlyMemory<JointOverride> Pose(Transform hold, float fromStock = 1)
     {
         float l = following ? leftLift : Hands == CastHands.Right ? 0 : 1;
         float r = following ? rightLift : Hands == CastHands.Left ? 0 : 1;
-        int n = left.Place(joints, hold, Presented(-1, l), l > 0);
+        HandGesture gesture = Presented(-1, l);
+        if (fromStock < 1)
+        {
+            Vector3 wrist = SupportGlove.Passing;
+            HandGesture passing = new(wrist with { X = -wrist.X }, -.46f, -.08f, .18f, new(.39f,.50f,.61f,.66f));
+            gesture = passing.To(gesture, Smooth(SupportGlove.HandOff, 1, fromStock));
+        }
+        int n = left.Place(joints, hold, gesture, l > 0 && fromStock >= SupportGlove.HandOff);
         n += right.Place(joints.AsSpan(n), hold, Presented(1, r), r > 0);
         Illuminate(joints.AsSpan(n), hold);
         return joints.AsMemory(0, n + Motes);

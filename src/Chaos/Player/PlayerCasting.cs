@@ -6,6 +6,7 @@ using Rusty.Engine.Input;
 using RustyWorlds.Actors;
 using RustyWorlds.Hotbars;
 using RustyWorlds.Playing;
+using RustyWorlds.Pressing;
 using RustyWorlds.Presentation;
 using static Chaos.World.ChaosSpells;
 using HandMask = RustyWorlds.Actors.Hands;
@@ -36,8 +37,8 @@ internal sealed class PlayerCasting
     private readonly ChaosWorld world;
     private readonly Hotbar spells;
     private readonly CastHands[] hands = [CastHands.Right, CastHands.Both, CastHands.Both, CastHands.Left];
-    private enum Press { Cast, Ready }
-    private Press? pending;
+    private static readonly Refusal Drawing = new(RefusalKind.NotReady, "The casting hand is busy.");
+    private readonly Presses presses;
     private bool endOnRelease;
     private Vector3 direction;
     internal bool Readying { get; private set; }
@@ -89,11 +90,11 @@ internal sealed class PlayerCasting
     };
     internal bool Occupied => Casting is not null;
     internal bool Busy => Occupied && Current.Is != DoingIs.Recovery;
-    private string? pendingGrip;
 
     internal PlayerCasting(ChaosWorld world, SpellSelections? saved)
     {
         this.world = world;
+        presses = new(TryCast, static _ => null);
         spells = new Hotbar(Names.Length, asked => Begin(asked.To!), static _ => null,
             new HotbarState(Names.Select(name => (Asked?)new Asked("cast", name)).ToArray(), 1))
         {
@@ -112,7 +113,7 @@ internal sealed class PlayerCasting
     // A switch or UI handoff never releases a readied projectile.
     internal void Cancel()
     {
-        pending = null;
+        presses.Forget();
         endOnRelease = Readying = false;
         if (Casting is not Attack cast || !Busy) return;
         if (!world.Strikes.PutsAway(world.Player, deed: cast.Deed)) world.Strikes.LetsGo(world.Player, deed: cast.Deed);
@@ -156,95 +157,94 @@ internal sealed class PlayerCasting
 
         var cast = Selected ? Cast : Weave;
         var ready = Selected ? Ready : Prepare;
-        if (controls.Pressed(ready))
-        {
-            if (Busy || pending is not null || world.Spells[Name].Every > 0) Cancel();
-            else Queue(Press.Ready);
-        }
-        else if (controls.Pressed(cast))
-        {
-            if (Casting is Attack held && (Current.Ready is not null || (Readying && Busy)))
-                world.Strikes.LetsGo(world.Player, aim, deed: held.Deed);
-            else if (!Busy) Queue(Press.Cast);
-        }
+        if (controls.Pressed(ready)) Request(ready: true, aim);
+        else if (controls.Pressed(cast)) Request(ready: false, aim);
         // After loading, the old control set reports lost keys. A paid
         // channel or a held command depends on those keys, a tap does not.
         if (controls.Dropped(cast) || controls.Dropped(ready))
         {
-            if (pending is not null || Readying || Casting?.Cast?.Keeps is not null) Cancel();
+            if (presses.Kept is not null || Readying || Casting?.Cast?.Keeps is not null) Cancel();
         }
         else if (controls.Released(cast) && world.Spells[Name].Every > 0)
         {
-            if (pending == Press.Cast) endOnRelease = true;
-            else if (Casting is Attack kept) world.Strikes.LetsGo(world.Player, deed: kept.Deed);
+            ReleaseChannel();
         }
-        TryPending(aim);
         return Selected;
     }
 
     internal bool PressedCast(PlayerControls controls) => controls.Pressed(Selected ? Cast : Weave);
     internal bool PressedReady(PlayerControls controls) => controls.Pressed(Selected ? Ready : Prepare);
 
+    // The ground gate may admit a channel press after the key has gone up.
     internal void BeginBuffered(bool ready, PlayerControls controls, Vector3 aim)
     {
         if (world.Ledger.FateOf(world.Player) != Fate.Alive) return;
+        Request(ready, aim);
+        if (!ready && world.Spells[Name].Every > 0 && !controls.Held(Selected ? Cast : Weave))
+            ReleaseChannel();
+    }
+
+    private void Request(bool ready, Vector3 aim)
+    {
         if (ready)
         {
-            if (Busy || pending is not null || world.Spells[Name].Every > 0) Cancel();
-            else Queue(Press.Ready);
+            if (Busy || presses.Kept is not null || world.Spells[Name].Every > 0) Cancel();
+            else Queue("ready", aim);
         }
-        else
-        {
-            if (Casting is Attack held && (Current.Ready is not null || (Readying && Busy)))
-            {
-                world.Strikes.LetsGo(world.Player, aim, deed: held.Deed);
-                return;
-            }
-            if (!Busy)
-            {
-                Queue(Press.Cast);
-                if (world.Spells[Name].Every > 0 && !controls.Held(Selected ? Cast : Weave))
-                    endOnRelease = true;
-            }
-        }
-        TryPending(aim);
+        else if (Casting is Attack held && (Current.Ready is not null || (Readying && Busy)))
+            world.Strikes.LetsGo(world.Player, aim, deed: held.Deed);
+        else if (!Busy) Queue("cast", aim);
     }
 
-    private void Queue(Press press)
+    private void ReleaseChannel()
+    {
+        if (presses.Kept is { Do: "cast" }) endOnRelease = true;
+        else if (Casting is Attack kept) world.Strikes.LetsGo(world.Player, deed: kept.Deed);
+    }
+
+    private void Queue(string action, Vector3 aim)
     {
         if (RequiresStow) return;
-        pendingGrip = world.Armory.Grip;
-        pending = press;
+        presses.Forget();
+        endOnRelease = false;
+        direction = aim;
+        presses.Press(new Asked(action, world.Armory.Grip));
     }
 
-    internal void TryPending(Vector3 aim)
+    internal void Step(float seconds, Vector3 aim)
     {
-        if (pending is null) return;
-        if (pendingGrip != world.Armory.Grip || world.Ledger.FateOf(world.Player) != Fate.Alive) { Cancel(); return; }
-        if (!world.Armory.Handling.Drawn || Current is { Is: DoingIs.Recovery, Attack.Cast: not null }) return;
-        var doing = Doing;
-        if (doing is null || !doing.IsFree(Need(Name)))
-        {
-            if (doing?.Of(Need(Name)).Is == DoingIs.Recovery) return;
-            pending = null;
-            endOnRelease = false;
-            return;
-        }
+        if (presses.Kept is null) return;
         direction = aim;
+        presses.Stepped(seconds);
+    }
+
+    private Refusal? TryCast(Asked request)
+    {
+        var armory = world.Armory;
+        if (request.To != armory.Grip || world.Ledger.FateOf(world.Player) != Fate.Alive || Doing is not { } doing)
+            return null;
+        if (!armory.Grips.Sample(HandMask.Right).IsDrawn || Current is { Is: DoingIs.Recovery, Attack.Cast: not null })
+            return Drawing;
+
+        HandMask need = Need(Name);
+        if (armory.IsReloading && doing.IsFree(need) && world.FocusOf(world.Player) >= world.Spells[Name].Cost)
+            armory.CancelReload();
+        if (!armory.Grips.CanAct(HandMask.Right, doing, need))
+            return doing.Of(need).Is == DoingIs.Recovery ? Drawing : null;
+
+        Readying = request.Do == "ready";
         spells.Use();
-        pending = null;
         endOnRelease = false;
+        return null;
     }
 
     private void Begin(string name)
     {
-        Readying = pending == Press.Ready;
         if (!world.Spells.Begin(world.Player, name, direction, hold: Readying))
         {
             Readying = false;
             return;
         }
-        world.Armory.CancelReload();
         if (endOnRelease && Casting is Attack cast) world.Strikes.LetsGo(world.Player, deed: cast.Deed);
     }
 

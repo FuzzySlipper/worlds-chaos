@@ -13,7 +13,7 @@ internal sealed class FlintlockShot
     internal const float Scrape = .083f;
     internal const float Ignite = .12f;
     internal const float Strike = .20f;
-    internal const float Duration = WeaponHandling.FlintRecovery;
+    internal const float Duration = GripTiming.Flint;
     internal static readonly Vector3 Pan = new(-.0283f, .006f, -.0625f);
     internal static readonly Vector3 RifleMuzzle = new(0, 0, -.79f);
     internal static readonly Vector3 PistolMuzzle = new(0, 0, -.32f);
@@ -201,7 +201,7 @@ internal sealed class FlintlockShot
         : Spent ? -1.54f
         : 0f;
 
-    internal ReadOnlyMemory<JointOverride> Pose(Transform hold, float aim, float guard = 0, bool casting = false)
+    internal ReadOnlyMemory<JointOverride> Pose(Transform hold, float aim, float guard = 0, float castLift = 0)
     {
         float rt = Reloading ? ReloadCurveTime : 0f;
         float t = Reloading ? rt - PrimeAt : -1f;
@@ -265,7 +265,7 @@ internal sealed class FlintlockShot
         }
         if (Pistol)
         {
-            joints[9] = JointOverride.LocalScale(lower, release > 0 && !casting ? 1 : 0);
+            joints[9] = JointOverride.LocalScale(lower, release > 0 && castLift == 0 ? 1 : 0);
             if (Whip!.Active)
             {
                 Whip.Pose(joints.AsSpan(10), hold);
@@ -277,11 +277,8 @@ internal sealed class FlintlockShot
         else
         {
             int count = Rifle!.Pose(joints.AsSpan(9), glove, hold, guard);
-            if (casting)
-            {
-                glove.Hide(joints.AsSpan(10));
-                return joints.AsMemory(0, 15);
-            }
+            if (castLift > 0)
+                return joints.AsMemory(0, 10 + glove.LeaveStock(joints.AsSpan(10), hold, castLift));
             if (Rifle.Melee.Active || Rifle.Bayonet.Active || guard > 0) return joints.AsMemory(0, 9 + count);
             if (t > 3.18f)
             {

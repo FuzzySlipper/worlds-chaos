@@ -105,8 +105,8 @@ screen starts a deed. The item row stays available until **V**.
 - Read `Doing.Of(hand)` for contact, aiming, held spells and the view.
   Release or cancel by deed. A spell can be active while the aggregate
   view shows a weapon. `ChaosCountryArms` uses the existing glove rig and
-  samples the warning and recovery. The weapon still uses `WeaponHandling`
-  until the shared grip transition work lands.
+  samples the warning and recovery. The armory's [shared grip](first-person-combat.md#country-grip-transitions)
+  returns the support hand on the same recovery that frees it to fire.
 - `ChaosSave.Spells` stores selection, preferences and slots. Worlds'
   fight save stores both actions and shots. On load, ordinary casts and
   attacks continue. Release the player's guard and channels and put away

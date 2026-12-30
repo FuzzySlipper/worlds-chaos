@@ -62,7 +62,7 @@ internal sealed class RevolverCylinder
 internal sealed class RevolverShot(ReadOnlyMemory<AnimationJointInfo> rig, RevolverCylinder drum)
 {
     internal const float Strike = 4f / 30;
-    internal const float Duration = WeaponHandling.RevolverRecovery;
+    internal const float Duration = GripTiming.Revolver;
     internal static readonly Vector3 Muzzle = new(0, .0939f, -.26545f);
     internal static readonly Vector3 Gap = new(0, .0939f, -.0896f);
     private readonly uint cylinder = AnimationJoints.IndexOf(rig.Span, "Cylinder");

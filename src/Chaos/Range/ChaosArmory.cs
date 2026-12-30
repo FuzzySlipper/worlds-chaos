@@ -1,4 +1,6 @@
 using System.Globalization;
+using RustyWorlds.Actors;
+using RustyWorlds.Holding;
 
 namespace Chaos.Range;
 
@@ -18,7 +20,9 @@ internal sealed record ArmorySave(
     GunReload[]? Reloads = null,
     string? ActiveReload = null,
     int Chamber = 0,
-    int? Cases = null);
+    int? Cases = null,
+    HeldHandsState? Grips = null,
+    double ReloadAfter = 0);
 
 /// <summary>Bridge between <see cref="ChaosArmory"/> and the player's real inventory container so weapons and reserve ammo live once in the pack.</summary>
 internal interface IArmoryPack
@@ -68,7 +72,7 @@ internal sealed class ChaosArmory
         if (drawn) CancelReload();
         else OnStowMagic?.Invoke();
         SpellHands = drawn;
-        Handling.Switch(Grip);
+        Switch(Grip);
     }
     internal bool CarbineLoaded { get; private set; } = true;
     internal int RevolverRounds { get; private set; } = RevolverCapacity;
@@ -84,7 +88,26 @@ internal sealed class ChaosArmory
     internal int ReserveFlint => pack is { IsReady: true } ? pack.AmmoCount("flintlock") : localReserveFlint;
 
     private readonly Dictionary<string, GunReload> reloads = new(4);
-    internal WeaponHandling Handling { get; } = new();
+    internal HeldHands Grips { get; } = new(GripTiming.For);
+    internal Action? ForgetTrigger { get; set; }
+    private double reloadAfter;
+
+    private void Switch(string item)
+    {
+        ForgetTrigger?.Invoke();
+        Grips.Select(Hands.Right, item);
+    }
+
+    // Regrip is visible. Waiting for the previous shot or a fresh draw is not.
+    internal bool InReloadPose
+    {
+        get
+        {
+            HeldHandState hand = Grips.State.Right;
+            return hand.WorkNeeds != Hands.None && hand.WorkDelay <= 0 && hand.WorkRegrip <= 0
+                && hand.Phase is HeldPhase.Ready or HeldPhase.Regripping;
+        }
+    }
     internal string? ReloadingWeapon { get; private set; }
     internal bool IsReloading => ReloadingWeapon is not null;
     internal GunReload? ReloadFor(string weapon) => reloads.TryGetValue(weapon, out var work) ? work : null;
@@ -113,7 +136,7 @@ internal sealed class ChaosArmory
         if (norm == Selected) return true;
         CancelReload();
         Selected = norm;
-        Handling.Switch(norm);
+        Switch(norm);
         return true;
     }
 
@@ -125,7 +148,7 @@ internal sealed class ChaosArmory
         if (Selected == "fists" || pack is not { IsReady: true } || pack.HasWeapon(Selected)) return false;
         CancelReload();
         Selected = "fists";
-        if (!SpellHands) Handling.Switch("fists");
+        if (!SpellHands) Switch("fists");
         return true;
     }
 
@@ -239,13 +262,13 @@ internal sealed class ChaosArmory
         }
     }
 
-    internal void OnAttackBegan(string deed, WeaponSpec spec)
+    internal void OnAttackBegan(string deed, double played)
     {
         if (IsReloading) CancelReload();
         // A shot uses the interrupted gun as it stands. Melee leaves its
         // saved work intact, including a charge already inside the barrel.
         reloads.Remove(deed);
-        Handling.Began(spec);
+        reloadAfter = played + GripTiming.Recoil(deed);
         switch (deed)
         {
             case WeaponIds.Carbine:
@@ -296,13 +319,14 @@ internal sealed class ChaosArmory
             return $"No reserve rounds left for {spec.Label}.";
         }
 
-        Handling.StartReload(saved.Elapsed > 0);
+        ForgetTrigger?.Invoke();
         ReloadingWeapon = target;
         return null;
     }
 
     internal void CancelReload()
     {
+        Grips.EndWork(Hands.Right);
         if (CurrentReload is { } work)
         {
             if (work.Elapsed == 0) reloads.Remove(work.Weapon);
@@ -313,10 +337,28 @@ internal sealed class ChaosArmory
         ReloadingWeapon = null;
     }
 
-    internal void Step(float seconds)
+    internal void Step(float seconds, Doing? doing = null, double playedAtStart = 0)
     {
         if (seconds <= 0) return;
-        float available = Handling.Step(seconds);
+        // R can be pressed during ignition or a bash. Starting work while
+        // the blow is still committed would immediately interrupt it.
+        if (CurrentReload is { } work && !Grips.IsWorking &&
+            doing?.Of(Hands.Right).Is is not (DoingIs.Warning or DoingIs.Committed or DoingIs.Strike or DoingIs.Guard))
+        {
+            float delay = Grips.ShownOf(Hands.Right) == Selected ? (float)Math.Max(0, reloadAfter - playedAtStart) : 0;
+            Grips.BeginWork(Hands.Right, Hands.Both,
+                regripSeconds: work.Elapsed > 0 ? GripTiming.For(Selected).RegripSeconds : 0,
+                delaySeconds: delay);
+        }
+
+        HandStep hand = Grips.Step(seconds, doing).Right;
+        if (hand.Swapped || playedAtStart + seconds >= reloadAfter) reloadAfter = 0;
+        if (hand.Interrupted)
+        {
+            CancelReload();
+            return;
+        }
+        float available = hand.WorkAvailable;
         if (available <= 0 || CurrentReload is not { } before) return;
 
         var after = before with { Elapsed = Math.Min(before.Duration, before.Elapsed + available) };
@@ -355,6 +397,7 @@ internal sealed class ChaosArmory
             case WeaponIds.FlintPistol: FlintPistolLoaded = true; break;
             case WeaponIds.FlintRifle: FlintRifleLoaded = true; break;
         }
+        Grips.EndWork(Hands.Right);
         reloads.Remove(after.Weapon);
         ReloadingWeapon = null;
     }
@@ -379,7 +422,7 @@ internal sealed class ChaosArmory
     {
         if (CurrentReload is not { } work) return "";
         string label = table.TryGet(work.Weapon, out WeaponSpec spec) ? spec.Label : work.Weapon;
-        string stage = Handling.CanReload && Handling.Grip == 1 ? work.Label : "readying";
+        string stage = InReloadPose && Grips.Sample(Hands.Right).IsReady ? work.Label : "readying";
         return string.Create(CultureInfo.InvariantCulture,
             $"Reloading {label} — {stage} · {work.Progress * 100:0}% ({work.Duration - work.Elapsed:0.0} s left) · R pause");
     }
@@ -412,7 +455,7 @@ internal sealed class ChaosArmory
     {
         CancelReload();
         reloads.Clear();
-        Handling.ClearBuffer();
+        ForgetTrigger?.Invoke();
         Chamber = 0;
         CarbineLoaded = true;
         RevolverRounds = RevolverCapacity;
@@ -516,11 +559,13 @@ internal sealed class ChaosArmory
         ReserveRevolver,
         ReserveFlint,
         reloads.Count == 0 ? null : reloads.Values.ToArray(),
-        ReloadingWeapon, Chamber, Cases);
+        ReloadingWeapon, Chamber, Cases, Grips.State, reloadAfter);
 
     internal void Restore(ArmorySave? saved)
     {
-        SetSpellHands(false);
+        SpellHands = false;
+        ForgetTrigger?.Invoke();
+        reloadAfter = saved?.ReloadAfter ?? 0;
         ReloadingWeapon = null;
         reloads.Clear();
         Chamber = 0;
@@ -538,7 +583,7 @@ internal sealed class ChaosArmory
             localReserveRevolver = 36;
             localReserveFlint = 24;
             EnsureSelectedCarried();
-            Handling.Equip(Selected);
+            Grips.Equip(Hands.Right, Selected);
             return;
         }
 
@@ -555,11 +600,19 @@ internal sealed class ChaosArmory
         localReserveRevolver = Math.Max(0, saved.ReserveRevolver);
         localReserveFlint = Math.Max(0, saved.ReserveFlint);
         EnsureSelectedCarried();
-        Handling.Equip(Selected);
+        if (saved.Grips is HeldHandsState grips && grips.Right.Requested is not null)
+        {
+            Grips.Restore(grips, item => item == SpellGrip || HasCarried(item));
+            // Spell hands are stowed on load. Reverse a partial draw from
+            // its saved height, without replaying the draw or any press.
+            if (Grips.RequestedOf(Hands.Right) != Selected) Grips.Select(Hands.Right, Selected);
+        }
+        else Grips.Equip(Hands.Right, Selected);
         if (saved.Reloads is { } progress)
             foreach (var work in progress) reloads[work.Weapon] = work;
         if (saved.ActiveReload == PrimaryDeed() && reloads.ContainsKey(saved.ActiveReload))
             ReloadingWeapon = saved.ActiveReload;
+        else Grips.EndWork(Hands.Right);
     }
 
     private static string? TryNormalizeItem(string raw) => raw.Trim().ToLowerInvariant() switch

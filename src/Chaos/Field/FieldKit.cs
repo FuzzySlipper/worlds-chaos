@@ -119,7 +119,7 @@ internal sealed class FieldKit(FieldItem initial = FieldItem.Carbine)
         Slung = false;
     }
 
-    // In country play the input controller owns the draw, even offscreen.
+    // Worlds owns the country draw even offscreen. Only the study advances down here.
     internal void FollowDraw(FieldItem selected, FieldItem showing, float lowered)
     {
         if (Showing != showing) aim = 0;

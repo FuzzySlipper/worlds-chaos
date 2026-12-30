@@ -53,21 +53,21 @@ internal sealed class SupportHand
     }
 
     internal ReadOnlyMemory<JointOverride> Pose(Transform hold, float roll, CottageLatch door,
-        Vector3 eye, Vector3 forward, float fieldOfView, CarbineShot? shot = null, float guard = 0, bool casting = false)
+        Vector3 eye, Vector3 forward, float fieldOfView, CarbineShot? shot = null, float guard = 0, float castLift = 0)
     {
         bool spent = shot is { Spent: true };
-        if (!casting && guard == 0 && !door.Active && !Bayonet.Active && !Melee.Active && shot?.Active != true
+        if (castLift == 0 && guard == 0 && !door.Active && !Bayonet.Active && !Melee.Active && shot?.Active != true
             && lastRoll == roll && lastMounted == Bayonet.Mounted && lastSpent == spent && lastCapped == (shot?.Capped == true))
             return default;
         lastRoll = -1;
         float thumb = shot is { Active: true } ? roll * (1 - shot.SupportRelease) : rifle.Thumb(roll);
         joints[0] = JointOverride.AddLocalRotation(shootingThumb, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -1.66f), thumb);
         int count = rifle.Pose(joints.AsSpan(1), glove, hold, guard);
-        if (casting)
+        if (castLift > 0)
         {
-            glove.Hide(joints.AsSpan(2));
-            if (spent) shot!.PoseSpent(joints.AsSpan(7));
-            return joints.AsMemory(0, 7 + (spent ? CarbineShot.SpentJointCount : 0));
+            int end = 2 + glove.LeaveStock(joints.AsSpan(2), hold, castLift);
+            if (spent) shot!.PoseSpent(joints.AsSpan(end));
+            return joints.AsMemory(0, end + (spent ? CarbineShot.SpentJointCount : 0));
         }
         if (Bayonet.Active || Melee.Active || guard > 0)
         {

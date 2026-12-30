@@ -10,7 +10,7 @@ namespace Chaos.Field;
 internal sealed class CarbineShot
 {
     internal const float Strike = .095f;
-    internal const float Duration = WeaponHandling.CarbineRecovery;
+    internal const float Duration = GripTiming.Carbine;
     internal const float ReloadDuration = CarbineReload.Duration;
     internal const int JointCount = 4 + CarbineReload.Parts + SupportGlove.Count;
     internal const int SpentJointCount = 2;

@@ -5,6 +5,7 @@ using Rusty.Engine;
 using Rusty.Engine.Input;
 using Rusty.Engine.Testing;
 using RustyWorlds.Actors;
+using RustyWorlds.Holding;
 using static Chaos.World.ChaosSpells;
 using static Rusty.Engine.KeyboardControl;
 
@@ -147,6 +148,7 @@ public sealed class IndependentHandsTests
             input.Tap(KeyT, 48);
             var d = w.DoingOf(w.Player);
             Assert.Equal(Bolt, d.Of(Hands.Left).Ready?.Name);
+            Assert.Equal(SupportState.Away, w.Armory.Grips.Sample(Hands.Right, d).Support);
             input.Tap(KeyU);
             Assert.True(w.Armory.CarbineLoaded);
             input.Tap(KeyT);
@@ -161,9 +163,45 @@ public sealed class IndependentHandsTests
             Assert.Equal(elapsed, w.Armory.ReloadFor("carbine")!.Value.Elapsed, 5);
             input.Tap(KeyR);
             Assert.False(w.Armory.IsReloading);
-            input.Step(60);
+            input.Step(35);
+            HeldSample grip = w.Armory.Grips.Sample(Hands.Right, d);
+            Assert.Equal(SupportState.Returning, grip.Support);
+            Assert.Equal(d.Of(Hands.Left).Over, grip.SupportShare);
+            Assert.InRange(grip.SupportShare, .1f, .9f);
+            input.Step(25);
+            Assert.Equal(SupportState.OnItem, w.Armory.Grips.Sample(Hands.Right, d).Support);
             input.Tap(KeyR, 20);
             Assert.True(w.Armory.ReloadElapsed > elapsed);
+        });
+    }
+
+    [Fact]
+    public void Each_hand_can_queue_one_press_for_the_new_grip_and_neither_spends_before_it_rises()
+    {
+        using var host = EngineTestHost.Create();
+        host.Call(engine =>
+        {
+            using var game = new ChaosProduct(engine);
+            game.Start();
+            var input = new Play(game);
+            var w = game.World;
+            input.Step(6);
+            w.Casting.Prefer(Bolt, CastHands.Left);
+            input.Tap(Digit2);
+            input.Tap(KeyG);
+            input.Tap(KeyU, 19);
+            var d = w.DoingOf(w.Player);
+            Assert.Equal(HeldPhase.Raising, w.Armory.Grips.Sample(Hands.Right, d).Phase);
+            Assert.False(d.IsActing);
+            Assert.Equal(6, w.Armory.RevolverRounds);
+            Assert.Equal(100, w.FocusOf(w.Player));
+            input.Step(1);
+            Assert.Equal(WeaponIds.Revolver, d.Of(Hands.Right).Attack?.Name);
+            Assert.Equal(Bolt, d.Of(Hands.Left).Attack?.Name);
+            Assert.Equal(5, w.Armory.RevolverRounds);
+            input.Step(60);
+            Assert.Equal(5, w.Armory.RevolverRounds);
+            Assert.Equal(96, w.FocusOf(w.Player));
         });
     }
 

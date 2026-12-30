@@ -4,6 +4,8 @@ using Chaos.Field;
 using Chaos.Range;
 using Chaos.Saving;
 using Rusty.Engine;
+using RustyWorlds.Actors;
+using RustyWorlds.Holding;
 using static Rusty.Engine.KeyboardControl;
 
 namespace Chaos.Tests;
@@ -95,11 +97,14 @@ public sealed class ReloadTests
         Assert.Null(a.BeginReload(table));
         a.Step(3);
         var saved = a.CurrentReload;
-        a.OnAttackBegan(a.MeleeDeed(), table.Get(a.MeleeDeed()));
+        var bash = table.Get(a.MeleeDeed());
+        var doing = new Doing();
+        doing.Begin(new BlowTimes(bash.WindUp, bash.Lasts, bash.Recovery));
+        a.OnAttackBegan(bash.Id, 3);
         Assert.False(a.IsReloading);
         table.SetField(WeaponIds.Carbine, "reload", 1);
         Assert.Null(a.BeginReload(table));
-        a.Step(1);
+        a.Step(1, doing, 3);
         Assert.Equal(saved, a.CurrentReload);
         a.Step(5);
         Assert.True(a.CarbineLoaded);
@@ -124,10 +129,128 @@ public sealed class ReloadTests
         Assert.Equal(3, a.RevolverRounds);
         Assert.Equal(0, a.ReserveRevolver);
         Assert.True(a.CanBegin(gun, out _));
-        a.OnAttackBegan(gun, table.Get(gun));
+        a.OnAttackBegan(gun, 0);
         Assert.Null(a.ReloadFor(gun));
         Assert.Equal(2, a.RevolverRounds);
         Assert.Equal(3, a.Cases);
+    }
+
+    [Fact]
+    public void Loading_partway_through_a_regrip_preserves_the_seating_boundary()
+    {
+        ChaosArmory gun = new(new(Selected: "pistol", RevolverRounds: 1, ReserveRevolver: 2));
+        var table = new ChaosWeaponTable();
+        float seat = table.Get(WeaponIds.Revolver).ReloadSeconds * GunReload.Seat / GunReload.CylinderDuration;
+        Assert.Null(gun.BeginReload(table));
+        gun.Step(seat - .005f);
+        gun.CancelReload();
+        Assert.Null(gun.BeginReload(table));
+        gun.Step(.09f);
+        Assert.Equal(HeldPhase.Regripping, gun.Grips.Sample(Hands.Right).Phase);
+        var loaded = RoundTrip(gun);
+        Assert.Equal(gun.Grips.State, loaded.Grips.State);
+        loaded.Step(.054f);
+        Assert.Equal(0, loaded.RevolverRounds);
+        loaded.Step(.002f);
+        Assert.Equal(3, loaded.RevolverRounds);
+        Assert.Equal(0, loaded.ReserveRevolver);
+        gun.Step(.056f);
+        Assert.Equal(gun.ReloadElapsed, loaded.ReloadElapsed, 5);
+        Assert.Equal(gun.Chamber, loaded.Chamber);
+        loaded = RoundTrip(loaded);
+        loaded.Step(5);
+        Assert.Equal(3, loaded.RevolverRounds);
+        Assert.Equal(gun.Chamber, loaded.Chamber);
+    }
+
+    [Fact]
+    public void Changing_selection_discards_early_pulls_and_a_paused_draw_survives_loading()
+    {
+        using var host = CountryWeaponInput.CreateHost();
+        host.Call(engine =>
+        {
+            using var game = new ChaosProduct(engine);
+            game.Start();
+            var input = new CountryWeaponInput(game);
+            input.Press(steps: 10);
+            var armory = game.World.Armory;
+            input.Press(KeyX, 4);
+            var first = armory.Grips.State;
+            input.Press(KeyU, 0);
+            input.Press(KeyZ, 0);
+            Assert.Equal(first.Right.Lowered, armory.Grips.State.Right.Lowered);
+            Assert.Equal(HeldPhase.Raising, armory.Grips.State.Right.Phase);
+            input.Press(KeyU, 1);
+            input.Press(KeyX, 10);
+            Assert.Equal("pistol", armory.Grips.ShownOf(Hands.Right));
+            Assert.Equal(HeldPhase.Raising, armory.Grips.State.Right.Phase);
+            input.Press(steps: 40);
+            Assert.True(armory.CarbineLoaded);
+            Assert.Equal(6, armory.RevolverRounds);
+            input.Press(Digit1, 12);
+            var midway = armory.Grips.State;
+            var bar = game.World.Hotbar.Save();
+            input.Press(KeyU, 0);
+            input.Press(steps: 0);
+            Assert.Equal(midway, armory.Grips.State);
+            game.ReloadInPlace();
+            armory = game.World.Armory;
+            Assert.Equal(midway, armory.Grips.State);
+            Assert.Equal(bar.Places, game.World.Hotbar.Save().Places);
+            Assert.Equal(bar.Chosen, game.World.Hotbar.Chosen);
+            input.Press(steps: 50);
+            Assert.True(armory.CarbineLoaded);
+            Assert.Equal(6, armory.RevolverRounds);
+            Assert.True(armory.Grips.Sample(Hands.Right).IsReady);
+
+            input.Press(KeyX);
+            input.Press(KeyU);
+            game.Pause();
+            var paused = armory.Grips.State;
+            input.Press(steps: 50);
+            Assert.Equal(paused, armory.Grips.State);
+            game.Resume();
+            input.Press(steps: 60);
+            Assert.True(armory.CarbineLoaded);
+            Assert.Equal(6, armory.RevolverRounds);
+        });
+    }
+
+    [Fact]
+    public void Reload_waits_out_the_shot_even_after_a_save_and_stagger_pauses_the_work()
+    {
+        using var host = CountryWeaponInput.CreateHost();
+        host.Call(engine =>
+        {
+            using var game = new ChaosProduct(engine);
+            game.Start();
+            var input = new CountryWeaponInput(game);
+            input.Press(steps: 8);
+            input.Press(KeyU);
+            input.Press(KeyR, 33);
+            var a = game.World.Armory;
+            Assert.True(a.Grips.IsWorking);
+            Assert.True(a.Grips.State.Right.WorkDelay > 0);
+            Assert.Equal(0, a.ReloadElapsed);
+            game.ReloadInPlace();
+            var w = game.World;
+            a = w.Armory;
+            input.Press(steps: 13);
+            Assert.Equal(0, a.ReloadElapsed);
+            input.Press(steps: 1);
+            Assert.InRange(a.ReloadElapsed, .0149f, .0151f);
+            input.Press(steps: 126);
+            var ram = a.CurrentReload;
+            Assert.Equal(ReloadStage.Ram, ram?.Stage);
+            w.DoingOf(w.Player).Takes(HitDoes.Stagger, default, new ReelValues { Staggers = .4f });
+            input.Press(steps: 45);
+            Assert.False(a.IsReloading);
+            Assert.False(a.Grips.IsWorking);
+            Assert.Equal(ram, a.ReloadFor(WeaponIds.Carbine));
+            input.Press(KeyR, 320);
+            Assert.True(a.CarbineLoaded);
+            Assert.Equal(23, a.ReserveCarbine);
+        });
     }
 
     [Fact]
@@ -139,7 +262,7 @@ public sealed class ReloadTests
         Assert.Equal(2, a.RevolverRounds);
         Assert.Equal(6, a.Cases);
         Assert.False(a.IsReloading);
-        Assert.Equal("pistol", a.Handling.Showing);
+        Assert.Equal("pistol", a.Grips.ShownOf(Hands.Right));
     }
 
     [Fact]

@@ -27,7 +27,8 @@ the actual shared attack phases. Under **~ → Range** you can duel a mage.
 | [ChaosWorld](../src/Chaos/World/ChaosWorld.cs) | `BeginPlayerAttack`, live aim, Rusty Worlds `Strikes` and `Harm`, actor and breakable outcomes. |
 | [ThrownBombs](../src/Chaos/World/ThrownBombs.cs) | `IBlastRules` adapter over Rusty Worlds `Blasts` (`#13077`): pack debit at `LetsGo`, loose-cargo `Bumps`, 12.5 cm voxel craters and crate shattering in `WentOff`, fuse sparks, and explosion VFX while Worlds owns 120 Hz ballistic flight, bounce, 3-ray cover-attenuated harm/push, mind warnings, and `LitState` saves. |
 | [ChaosArmory](../src/Chaos/Range/ChaosArmory.cs) | Selected item, ammunition, reserves, reload progress, sabre alternation and each rifle's bayonet state. |
-| [WeaponHandling](../src/Chaos/Range/WeaponHandling.cs) | Which item is visible, draw progress, the pending attack press, recovery and regrip. |
+| Worlds `HeldHands` and [GripTiming](../src/Chaos/Range/GripTiming.cs) | Shown item, swap, draw, support hand, regrip and usable work time. |
+| [PlayerWeapons](../src/Chaos/Player/PlayerWeapons.cs) and [PlayerCasting](../src/Chaos/Player/PlayerCasting.cs) | Independent trigger and spell presses through Worlds `Presses`. |
 | [GunReload](../src/Chaos/Range/GunReload.cs) | One gun's elapsed work and duration, with the mapping to the authored motion, transfer cues and HUD stage. |
 | [ChaosCountryArms](../src/Chaos/Range/ChaosCountryArms.cs) | Country presentation. Loads the rigs, steps motion, publishes viewmodel facts and applies joint overrides. Extend this path with the existing [Field](../src/Chaos/Field) controllers. |
 
@@ -57,7 +58,8 @@ shows the wrist and silhouette checks.
 ## One accepted action, one visual start
 
 1. `HandleCountryWeaponInput` requests an attack. A press during a draw
-   waits for the new grip. There is room for one press. Another selection,
+   waits for the new grip. One early trigger and one spell can wait together.
+   Another weapon selection,
    starting a reload or entering flight clears it. When drawn, wait out
    any remaining `DoingIs.Recovery` from the previous strike, then use
    the current aim and the deed for that item.
@@ -75,6 +77,30 @@ shows the wrist and silhouette checks.
    and damage. A viewmodel uses a separate lens and shortened distances.
    Combat must work even with `HasVisuals == false`.
 
+## Country grip transitions
+
+The armory calls `Grips.Step(seconds, doing)` once before `Strikes.Step`.
+Only `Right.WorkAvailable` advances a reload. The hand can finish lowering,
+swap, come up, regrip and spend the leftover time on work in one step.
+A new selection forgets the early trigger. Returning to the shown item
+mid-draw reverses the motion at its current height. Input retries after
+the combat step, with the latest aim and the actual hands the deed needs.
+
+A carbine travels in the right hand. Firing takes both. While casting a
+left-handed spell the left hand can come off the stock. During recovery
+the stock and casting rigs meet at a common wrist position under the
+fore-end. The return follows Worlds' `SupportShare`. It adds no cooldown.
+The [cottage study](cottage-party.md) keeps its independent preview controls.
+
+[![The returning glove approaches the fore-end in the shared grip, right](art/grip-return.jpg)](art/grip-return.jpg)
+
+`ArmorySave` keeps `HeldHandsState`, the absolute play time when the
+gun mechanism settles, and the existing per-gun work. A release of the
+trigger, pause or redraw cannot spend ammunition again. The view reads
+`HeldSample` and never advances the grip. Saves from before the migration
+equip their selected item directly. Loading discards queued key presses
+and stows dedicated spell hands.
+
 ## Resuming a reload
 
 `ChaosArmory` keeps a `GunReload` for each unfinished gun. The active
@@ -85,7 +111,7 @@ a melee attack pauses work. Selecting a gun never starts reloading it
 on its own. **R** resumes. The HUD shows the stage and percentage, with
 a resume hint when no interaction prompt needs the space.
 
-`WeaponHandling` lowers the old grip in 140 ms and raises the new one in
+`HeldHands` lowers the old grip in 140 ms and raises the new one in
 220 ms. A swap can start after contact. An early **R** waits for the
 draw or the active stroke to finish. On resuming, the hand returns to
 the saved pose over 140 ms before work advances. Only the remaining part
@@ -164,6 +190,12 @@ the sliders edit. The streak switch and powder smoke slider only affect
 presentation. Smoke starts at 100%. Set it to 0% to isolate impact
 dust and the flight streak. Keep the shot log open to see material, cells removed and
 the remaining fraction of the original force at a case.
+
+The wilderness cottage at `chaos.goto cottage` is an art study. Its 6.25 cm
+scene and the separate hinged door mesh are outside the collision session
+used by country shots. A bolt or bullet can fly through the visible house.
+For a destructible door use **Shoot through oak** at Northbank. The
+[carbine impact](art/northbank-loading-door.jpg) shows the opening and the case behind it.
 
 ### One shot through multiple surfaces
 

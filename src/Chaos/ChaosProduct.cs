@@ -239,7 +239,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         PublishUi();
     }
 
-    public void Pause() { running = false; earlyPresses.Forget(); world?.Casting.Folio.Close(); world?.Casting.Cancel(); player.ReleaseInput(); }
+    public void Pause() { running = false; earlyPresses.Forget(); world?.Triggers.Clear(); world?.Casting.Folio.Close(); world?.Casting.Cancel(); player.ReleaseInput(); }
     public void Resume() { running = true; player.ReleaseInput(); }
 
     public void Restart()
@@ -586,6 +586,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (country is null || world is null) return;
         earlyPresses.Forget();
         CloseReliefMap();
+        world.Triggers.Clear();
         world.Casting.Folio.Close();
         world.Casting.Cancel();
         world.ClosePackAndHotbar();
@@ -637,7 +638,6 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         earlyPresses.Forget();
         world!.ClosePackAndHotbar();
         packWasOpen = false;
-        world!.Armory.Handling.ClearBuffer();
         countryArms?.Dispose();
         countryArms = null;
         party = new CottageParty(engine, country);
@@ -661,7 +661,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (enabled)
         {
             earlyPresses.Forget();
-            world.Armory.Handling.ClearBuffer();
+            world.Triggers.Clear();
             flying = true;
             flyEyes = player.Eyes;
             notice = "Flight enabled (WASD + look, Space up, C down, Shift fast).";
@@ -3069,7 +3069,10 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
         if (held || flying || packOpen || party is not null || BlockWalk is not null ||
             world.Cannons.MannedCannon is not null || world.Crossings.HoldsWorld)
+        {
+            world.Triggers.Clear();
             world.Casting.Cancel();
+        }
         using (TimedSteps.Time())
         {
             for (uint i = 0; i < facts.AdmittedStepCount; i++) Step(frame, (float)facts.FixedDeltaSeconds);
@@ -3285,15 +3288,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (!world.StepCubeGround(seconds, player.Feet, player.Looks.YawRadians, flying: false)) return;
         if (landing > 0 || displacement != Vector3.Zero)
             countryArms?.Response.Impulse(landing, displacement, player.Forward);
-        world.Casting.TryPending(player.Forward);
+        world.Casting.Step(seconds, player.Forward);
         countryArms?.Step(seconds, world.Armory, hideViewmodel, world.Casting, world.TryDoingOf(world.Player));
-        // The new grip can be ready a few ticks before the last strike
-        // releases the player. Let Worlds decide when recovery is over.
-        if (world.Armory.Handling.DrawnPress is { } press && world.TryDoingOf(world.Player)?.Of(Hands.Right).Is != DoingIs.Recovery)
-        {
-            world.Armory.Handling.ClearBuffer();
-            StartAttack(press);
-        }
+        world.Triggers.Step(seconds, player.Gaze);
         earlyPresses.Stepped(seconds);
     }
 
@@ -3329,13 +3326,11 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             case "attack":
                 if (world!.Casting.Selected)
                     world.Casting.BeginBuffered(ready: false, input.Controls, player.Forward);
-                else if (!world.Armory.Handling.BufferDuringDraw(WeaponPress.Primary))
-                    StartAttack(WeaponPress.Primary);
+                else world.Triggers.Press(primary: true, player.Gaze);
                 hudDirty = true;
                 return null;
             case "melee":
-                if (!world!.Casting.Selected && !world.Armory.Handling.BufferDuringDraw(WeaponPress.Melee))
-                    StartAttack(WeaponPress.Melee);
+                if (!world!.Casting.Selected) world.Triggers.Press(primary: false, player.Gaze);
                 hudDirty = true;
                 return null;
             case "cast":
@@ -3412,12 +3407,6 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         }
     }
 
-    private void StartAttack(WeaponPress press)
-    {
-        string deed = press == WeaponPress.Melee ? world!.Armory.MeleeDeed() : world!.Armory.PrimaryDeed();
-        world.BeginPlayerAttack(deed, player.Forward, player.Eyes);
-    }
-
     private ChaosReliefMap EnsureReliefMap() =>
         reliefMap ??= new ChaosReliefMap(engine, country!.Land, world!.ValleyMapBook);
 
@@ -3428,6 +3417,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (world.IsReliefMapOpen) return true;
 
         earlyPresses.Forget();
+        world.Triggers.Clear();
         world.Casting.Folio.Close();
         world.Casting.Cancel();
         world.ClosePackAndHotbar();
@@ -3986,15 +3976,11 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         bool firearm = world!.Armory.Selected is "pistol" or "flint-pistol" or "carbine" or "flint-rifle";
         bool guardHeld = keys.Held(KeyboardControl.KeyQ) || keys.Held(ControllerButton.Button6)
             || (!firearm && keys.Held(PointerButton.Secondary));
-        world.SetPlayerGuard(guardHeld);
+        world.SetPlayerGuard(guardHeld && world.Armory.Grips.Sample(Hands.Right).IsDrawn);
 
         bool primary = keys.Pressed(PointerButton.Primary) || keys.Pressed(KeyboardControl.KeyU) || keys.Pressed(ControllerButton.Button7);
         bool melee = keys.Pressed(PointerButton.Middle) || keys.Pressed(KeyboardControl.Enter);
-        if (primary || melee)
-        {
-            var press = primary ? WeaponPress.Primary : WeaponPress.Melee;
-            if (!world.Armory.Handling.BufferDuringDraw(press)) StartAttack(press);
-        }
+        if (primary || melee) world.Triggers.Press(primary, player.Gaze);
     }
 
     private void StepFlyCamera(FpsInputFrame frame, float seconds)
