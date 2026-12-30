@@ -131,6 +131,12 @@ opens. A pair of silver pins holds a wrap over fitted sleeves. Repeat
 the dyer's stepped diamonds on wide bands, then leave a field of plain
 wool behind a tool or a bundle of counting cords.
 
+For [the Long Caravan](caravan-wardrobe.md), start at the loom. Put a
+small version of a household hanging on a travelling bag. Give a rider
+the same panel on the back of a coat. Recognise the escort by its
+diagonal sash from the front, then read where each rider came from as
+they pass. Leave room in the outline for the wind to move the cloth.
+
 On [Reedbank Street](current-wardrobe.md), follow the fastening from
 the collar to the side of a work jacket or straight down a service coat.
 Give the elbows and knees room. Save the brightest colour for a wax seal,

@@ -182,6 +182,21 @@ public sealed class MapmakerStudyTests
             Assert.Contains("Canal Rifles · green", game.StudyDress("field-drab", "18", "green"));
             Draw();
             Assert.Empty(game.Country.ValleyTown.CaptureHouses());
+            Assert.Contains("The Long Caravan · green", game.StudyDress("long_caravan", "18", "green"));
+            Assert.Equal("long_caravan", game.Country.ValleyTown.Site.Set);
+            Draw();
+            foreach (var name in new[] { "lida", "oskar", "nels", "mara" })
+            {
+                Assert.Contains(name + " · home", game.StudyDress("long_caravan", "18", name + "-home"));
+                step += 42;
+                Draw();
+            }
+            Assert.Contains("Wind Lancers · green", game.StudyDress("storm-blue", "18", "green"));
+            Draw();
+            Assert.Contains("mara · walk", game.StudyDress("wind_lancers", "18", "mara-walk"));
+            step += 92;
+            Draw();
+            Assert.Empty(game.Country.ValleyTown.CaptureHouses());
             Assert.Contains("Railway Cut · green", game.StudyDress("utilitarian", "18", "green"));
             Draw();
             Assert.Contains("lida · home", game.StudyDress("utilitarian", "18", "lida-home"));

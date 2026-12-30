@@ -382,6 +382,7 @@ export async function castEditor(root, ctx, eyes) {
           necromancers: 'Municipal necromancy',
           heights: 'Painted terraces',
           still_current: 'Reedbank Street',
+          long_caravan: 'Wind Road',
         }[town?.district ?? 'rural'];
     for (const b of $('#towns').children) {
       b.setAttribute('aria-pressed', b.dataset.town === set);

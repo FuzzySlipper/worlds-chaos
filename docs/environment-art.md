@@ -518,6 +518,11 @@ inside. A hanging over a chest shows what the household carries, makes
 or needs on the next leg. Repeat one detail in the room itself. Compare
 the wheel on the stand with the twelve spokes in the wheelwright’s rug.
 
+Follow that wheel onto the [wheelwright's apron and the heavy lancer's
+back](caravan-wardrobe.md). Cut a fresh pattern for the smaller cloth.
+Keep the red pins bright and the twelve spokes separate. On the road,
+the mill's six cloth sails reappear on the wind reader's gauge.
+
 [![Map of the road and the woven pass above it](art/wind-rooms/route.jpg)](wind-road-interiors.md)
 
 Keep one volume under the crown. Let the low seats, changes of floor

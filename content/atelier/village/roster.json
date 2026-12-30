@@ -182,6 +182,33 @@
         "silas": {"trade":"Company captain","cuts":["canal-captain"],"hats":["button-brim"]},
         "mara": {"trade":"Signal lieutenant","cuts":["wire"],"hats":["rail-brim"]}
       }
+    },
+    "long_caravan": {
+      "label": "The Long Caravan", "district": "long_caravan", "edits": {},
+      "roles": {
+        "lida": {"trade":"Silk merchant","cuts":["swifts"],"colours":["blueglass","loomblue"],"hats":["weft-wrap","swift-cap"]},
+        "oskar": {"trade":"Route keeper","cuts":["wayfinder"],"colours":["waymark","loomblue","packcloth"],"hats":["saddle-cap","pass-cap"]},
+        "nels": {"trade":"Wheelwright","cuts":["spokes"],"colours":["ironwood","packcloth"],"hats":["axle-cap","tack-cap"]},
+        "anja": {"trade":"Sailmaker","cuts":["loft"],"colours":["butterlamp","lakeshore"],"hats":["mill-wrap","sail-cap"]},
+        "ida": {"trade":"Miller","cuts":["three-ears"],"colours":["oatmilk","butterlamp"],"hats":["mill-wrap","sail-cap"]},
+        "silas": {"trade":"Relay rider","cuts":["remount"],"colours":["kingfisher","waymark"],"hats":["saddle-cap","pass-cap"]},
+        "mara": {"trade":"Wind reader","cuts":["windward"],"colours":["lakeshore","blueglass"],"hats":["sail-cap","vane-cap"]},
+        "finn": {"trade":"Harness maker","cuts":["saddler"],"colours":["tack","blueglass"],"hats":["axle-cap","tack-cap"]},
+        "bela": {"trade":"Speaker of the wagons","cuts":["nine-wagons"],"colours":["damask","waymark"],"hats":["ring-cap","pass-cap"]},
+        "petra": {"trade":"Silk dyer","cuts":["skeins"],"colours":["apricot"],"hats":["swift-cap","dye-cap"]},
+        "linus": {"trade":"Drover","cuts":["drover"],"colours":["packcloth","kingfisher"],"hats":["way-cap","saddle-cap"]},
+        "rosa": {"trade":"Carpet weaver","cuts":["knotwork"],"colours":["loomblue","lakeshore","ironwood"],"hats":["weft-wrap","dye-cap"]}
+      }
+    },
+    "wind_lancers": {
+      "label": "Wind Lancers", "district": "long_caravan", "edits": {},
+      "livery": "storm-blue", "liveries": ["storm-blue","red-pass","white-felt"],
+      "roles": {
+        "oskar": {"trade":"Convoy captain","cuts":["trail-captain"],"hats":["command-helm"]},
+        "nels": {"trade":"Heavy lancer","cuts":["iron-rider"],"hats":["scale-helm"]},
+        "silas": {"trade":"Outrider","cuts":["advance"],"hats":["scout-cap"]},
+        "mara": {"trade":"Standard bearer","cuts":["wind-banner"],"hats":["banner-helm"]}
+      }
     }
   },
   "faces": {
@@ -302,7 +329,23 @@
     "quilted": {"frame":"m","label":"Padded patrol jacket","base":"birch","pattern":"reefer","trims":"canal","boundLegs":true,"uniform":true},
     "lock-rifle": {"frame":"m","label":"Cartridge jacket","base":"birch","pattern":"capote","trims":"canal","boundLegs":true,"uniform":true},
     "canal-captain": {"frame":"m","label":"Standing collar tunic","base":"birch","pattern":"reefer","trims":"canal","boundLegs":true,"uniform":true},
-    "wire": {"frame":"f","label":"Signal tunic","base":"sorrel","pattern":"pelisse","trims":"canal","boundLegs":true,"uniform":true}
+    "wire": {"frame":"f","label":"Signal tunic","base":"sorrel","pattern":"pelisse","trims":"canal","boundLegs":true,"uniform":true},
+    "swifts": {"frame":"f","label":"Swifts on lake silk","base":"sorrel","pattern":"pelisse","trims":"road","panel":true},
+    "wayfinder": {"frame":"m","label":"Pass coat","base":"birch","pattern":"capote","trims":"road","boundLegs":true,"panel":true},
+    "spokes": {"frame":"m","label":"Wheel apron","base":"birch","pattern":"shearling","trims":"road","boundLegs":true,"panel":true},
+    "loft": {"frame":"f","label":"Split sail coat","base":"sorrel","pattern":"habit","trims":"road","boundLegs":true,"panel":true},
+    "three-ears": {"frame":"f","label":"Harvest apron","base":"sorrel","pattern":"habit","trims":"road","panel":true},
+    "remount": {"frame":"m","label":"Post coat","base":"birch","pattern":"reefer","trims":"road","boundLegs":true,"panel":true},
+    "windward": {"frame":"f","label":"Sail gauge jacket","base":"sorrel","pattern":"pelisse","trims":"road","boundLegs":true,"panel":true},
+    "saddler": {"frame":"m","label":"Harness apron","base":"birch","pattern":"shearling","trims":"road","boundLegs":true,"panel":true},
+    "nine-wagons": {"frame":"m","label":"Nine wagon robe","base":"birch","pattern":"greatcoat","trims":"road","boundLegs":true,"panel":true},
+    "skeins": {"frame":"f","label":"Dip coat","base":"sorrel","pattern":"pelisse","trims":"road","panel":true},
+    "drover": {"frame":"m","label":"Pass jacket","base":"birch","pattern":"reefer","trims":"road","boundLegs":true,"panel":true},
+    "knotwork": {"frame":"f","label":"Wheel weave","base":"sorrel","pattern":"habit","trims":"road","panel":true},
+    "trail-captain": {"frame":"m","label":"Captain’s riding coat","base":"birch","pattern":"capote","trims":"road","boundLegs":true,"uniform":true},
+    "iron-rider": {"frame":"m","label":"Laced iron coat","base":"birch","pattern":"reefer","trims":"road","boundLegs":true,"uniform":true},
+    "advance": {"frame":"m","label":"Scout coat","base":"birch","pattern":"reefer","trims":"road","boundLegs":true,"uniform":true},
+    "wind-banner": {"frame":"f","label":"Standard coat","base":"sorrel","pattern":"habit","trims":"road","boundLegs":true,"uniform":true}
   },
   "inks": {
     "soot":"#383035", "bark":"#54372b", "auburn":"#80412c", "copper":"#a6532a",
@@ -401,7 +444,22 @@
     "chinablue": ["#414672","#d6d5c3","#253145","#b0cacf"],
     "sluicegrey": ["#515850","#d6d0bf","#282d33","#242935"],
     "field-drab": ["#aa9165","#eee5c7","#534735","#483b31"],
-    "soundings": ["#30465d","#d4ded6","#212a37","#1a222b"]
+    "soundings": ["#30465d","#d4ded6","#212a37","#1a222b"],
+    "blueglass": ["#147879","#ffce79","#932846","#e89332"],
+    "waymark": ["#a02b37","#e8bf72","#423045","#304a77"],
+    "ironwood": ["#b75924","#f0c17b","#2b3552","#30447a"],
+    "butterlamp": ["#efa832","#f9d48a","#743247","#bc3431"],
+    "oatmilk": ["#e8cd97","#efd8a5","#9d3636","#833051"],
+    "kingfisher": ["#2a5195","#ddad67","#1a2b45","#dc4030"],
+    "lakeshore": ["#259994","#f0bb66","#283c6c","#b43038"],
+    "tack": ["#895132","#d18a37","#3c3040","#922c34"],
+    "damask": ["#6e2249","#f8c870","#2e2b40","#c53d33"],
+    "apricot": ["#c84237","#fed692","#197976","#eca13b"],
+    "packcloth": ["#326264","#c1905a","#4e3241","#b4682c"],
+    "loomblue": ["#293f79","#e48b3f","#6f2846","#2d9590"],
+    "storm-blue": ["#243864","#d5ad70","#232534","#d43c29"],
+    "red-pass": ["#9c2436","#d9b981","#2a2536","#e2a239"],
+    "white-felt": ["#e7d3a6","#d1aa71","#313046","#167571"]
   },
   "bodyWeights": {
     "m-trim": 11, "m-regular": 25, "m-broad": 16, "m-soft": 17,
@@ -508,7 +566,23 @@
     "padded-peak": {"frame":"m","label":"Padded visor cap","fit":"block","shade":0.22,"uniform":true},
     "storm-peak": {"frame":"m","label":"Winter visor cap","fit":"block","shade":0.22,"uniform":true},
     "button-brim": {"frame":"m","label":"Flat dress hat","fit":"block","shade":0.22,"uniform":true},
-    "rail-brim": {"frame":"f","label":"Flat service hat","fit":"block","shade":0.22,"uniform":true}
+    "rail-brim": {"frame":"f","label":"Flat service hat","fit":"block","shade":0.22,"uniform":true},
+    "swift-cap": {"frame":"f","label":"Pearl drops","fit":"block","shade":0.12},
+    "pass-cap": {"frame":"m","label":"Crossing cap","fit":"block","shade":0.12},
+    "axle-cap": {"frame":"m","label":"Rolled felt","fit":"block","shade":0.12},
+    "sail-cap": {"frame":"f","label":"Tied sailcloth","fit":"block","shade":0.12},
+    "mill-wrap": {"frame":"f","label":"Miller’s coif","fit":"block","shade":0.12},
+    "saddle-cap": {"frame":"m","label":"Turned riding cap","fit":"block","shade":0.12},
+    "vane-cap": {"frame":"f","label":"Pilot cap","fit":"block","shade":0.12},
+    "tack-cap": {"frame":"m","label":"Harness roll","fit":"block","shade":0.12},
+    "ring-cap": {"frame":"m","label":"Lantern crown","fit":"block","shade":0.12},
+    "dye-cap": {"frame":"f","label":"Silk fringe","fit":"block","shade":0.12},
+    "way-cap": {"frame":"m","label":"Wind brim","fit":"block","shade":0.22},
+    "weft-wrap": {"frame":"f","label":"Woven head roll","fit":"block","shade":0.12},
+    "command-helm": {"frame":"m","label":"Crested helm","fit":"block","shade":0.22,"uniform":true},
+    "scale-helm": {"frame":"m","label":"Skirted helm","fit":"block","shade":0.22,"uniform":true},
+    "scout-cap": {"frame":"m","label":"Scout cap","fit":"block","shade":0.12,"uniform":true},
+    "banner-helm": {"frame":"f","label":"Pennon helm","fit":"block","shade":0.22,"uniform":true}
   },
   "edits": {}
 }

@@ -12,7 +12,7 @@ const ink = 0x202036,
   plum = 0x853451,
   pine = 0x174255,
   reed = 0x94c7ac;
-const lots = [
+export const lots = [
   [wine, red, gold, milk, lake, night],
   [pine, lake, oat, milk, red, plum],
   [night, blue, reed, oat, gold, wine],

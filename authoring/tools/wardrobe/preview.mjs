@@ -156,9 +156,12 @@ export function workbench(url) {
         const brim = mode === 'hat' || !!hat;
         const eyes = book.faces[face].frame === 'f' ? 1.45 : 1.59;
         const below = barber ? 0.292 : brim ? 0.254 : 0.228;
-        const above = brim ? 0.33 : 0.228;
+        const above = cut === 'wind-banner' && !barber ? 0.48 : brim ? 0.33 : 0.228;
         level = (eyes + (above - below) / 2) * scale;
         half = ((above + below) / 2) * scale;
+      } else if (mode === 'detail' && (cut === 'windward' || cut === 'wind-banner')) {
+        level = 1.4 * scale;
+        half = 0.61 * scale;
       } else if (mode === 'detail') {
         // On the terraces the smallest work hangs below the sash.
         // Include the tips of the counting cords as well as the yoke.
@@ -168,6 +171,9 @@ export function workbench(url) {
       } else if (mode === 'torso') {
         half = look.rank ? 0.586 : look.height * (hat ? 0.00322 : 0.00293);
         level = look.height * 0.00462 + half;
+      } else if (cut === 'wind-banner') {
+        level = 0.97 * scale;
+        half = 1.07 * scale;
       }
       camera.left = -(camera.right = (half * width) / height);
       camera.bottom = -(camera.top = half);
@@ -198,7 +204,7 @@ export function workbench(url) {
             if (index != null) mesh.morphTargetInfluences[index] = 1;
             if (item.kind === 'hair' && hat?.fit === 'block')
               mesh.morphTargetInfluences[mesh.morphTargetDictionary['hat-seat']] = 1;
-            if (item.kind === 'hair' && book.cuts[cut].trims === 'canal' && mesh.morphTargetDictionary.jacket != null)
+            if (item.kind === 'hair' && (book.cuts[cut].trims === 'canal' || book.cuts[cut].trims === 'road') && mesh.morphTargetDictionary.jacket != null)
               mesh.morphTargetInfluences[mesh.morphTargetDictionary.jacket] = 1;
           }
           const material = mesh.material;

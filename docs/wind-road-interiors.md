@@ -9,6 +9,10 @@ all four. Keep the space between the crown posts open to the rafters.
 The things that travel together divide the room into places for meeting,
 working and sleeping.
 
+See [the Wind Road wardrobe](caravan-wardrobe.md) for what goes on the
+road with each household. Compare the swifts on the silk merchant's
+travelling bag with the two on the hanging inside the yard.
+
 ## Hall of the Winds
 
 Two house wagons cross a pass at the end of the day. Below them the route

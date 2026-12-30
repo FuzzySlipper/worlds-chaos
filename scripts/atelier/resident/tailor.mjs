@@ -11,6 +11,8 @@ import { finishWorks, worksDyes } from './works-tailor.mjs';
 import { finishTerrace } from './terrace-tailor.mjs';
 import { terraceDyes, terraceWeave, woven } from './terrace-weave.mjs';
 import { canalDyes, canalWeave, finishCanal } from './canal-tailor.mjs';
+import { roadDyes, roadWeave } from './road-weave.mjs';
+import { finishRoad } from './road-tailor.mjs';
 
 const folder = 'content/atelier/village';
 const { cuts } = JSON.parse(readFileSync(folder + '/roster.json'));
@@ -32,7 +34,13 @@ const colours = {
   jet: '#27525a',
 };
 async function swatches(name, pigments) {
-  const paint = { hours: courtWeave, strait: embroider, terrace: terraceWeave, canal: canalWeave }[name];
+  const paint = {
+    hours: courtWeave,
+    strait: embroider,
+    terrace: terraceWeave,
+    canal: canalWeave,
+    road: roadWeave,
+  }[name];
   const paints = Object.keys(pigments);
   const w = 64,
     h = 64,
@@ -52,6 +60,13 @@ async function swatches(name, pigments) {
         if (name === 'hours' && (id.endsWith('Band') || ['tablet', 'panel', 'facing'].includes(id))) q = 0;
         if (name === 'terrace' && woven(id)) q = 0;
         if (name === 'canal' && ['panel', 'legs', 'selvedge'].includes(id)) q = 0;
+        if (
+          name === 'road' &&
+          (id.endsWith('Band') ||
+            id.endsWith('Cloth') ||
+            ['legs', 'panel', 'facing', 'fleece', 'iron', 'scales'].includes(id))
+        )
+          q = 0;
         const swatch = paint ? paint(id, x, y, base) : base;
         pixels.set(
           swatch.map((c) => max(0, min(255, c + q))),
@@ -510,7 +525,7 @@ function tailor(doc, key, spec, paints) {
         button(x, y - 6, face(x, y - 6) + 13, 8);
       }
   }
-  if (spec.uniform || ['register', 'terrace', 'canal'].includes(spec.trims)) {
+  if (spec.uniform || ['register', 'terrace', 'canal', 'road'].includes(spec.trims)) {
     cuffs(parts[1], cloth.facing, paints);
     lining(parts[0], cloth.panel, throat / 1000);
   }
@@ -520,6 +535,7 @@ function tailor(doc, key, spec, paints) {
     register: finishWorks,
     terrace: finishTerrace,
     canal: finishCanal,
+    road: finishRoad,
   }[spec.trims];
   if (finish) {
     finish(key, {
@@ -573,6 +589,7 @@ const charts = {
   register: { ...colours, ...worksDyes },
   terrace: { ...colours, ...terraceDyes },
   canal: { ...colours, ...canalDyes },
+  road: { ...colours, ...roadDyes },
 };
 const painted = new Set();
 for (const [key, spec] of Object.entries(cuts)) {

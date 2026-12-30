@@ -30,7 +30,7 @@ export function cutLining({ parts, female }) {
   keepFaces(parts[0], (x, y) => y < 0.26 || (y > 0.78 && abs(x) > 0.346));
 }
 
-export function trousers(key, { doc, parts, patch, female, uniform }) {
+export function trousers(key, { doc, parts, patch, female, uniform }, boot) {
   keepFaces(parts[4], (x, y) => y > 0.64);
   const bones = doc.getRoot().listSkins()[0].listJoints();
   const joint = (name) => bones.findIndex((b) => b.getName() === name);
@@ -40,7 +40,7 @@ export function trousers(key, { doc, parts, patch, female, uniform }) {
       .slice(-4, -1)
       .map((x) => 1000 * x);
   const merchant = key === 'broker' || key === 'redseal';
-  const wrapped = uniform || ['locksmith', 'courier', 'gauge', 'boatman'].includes(key);
+  const wrapped = boot || uniform || ['locksmith', 'courier', 'gauge', 'boatman'].includes(key);
   for (const side of [-1, 1]) {
     const suffix = side > 0 ? '_l' : '_r';
     const hip = joint('thigh' + suffix),
@@ -125,6 +125,10 @@ export function trousers(key, { doc, parts, patch, female, uniform }) {
         a = u * turn;
       const r = (48 + 23 * sin(v * 2.18) ** 2 + 6 * max(0, 1 - 8 * v)) * size + offset;
       return [x + r * sin(a), y, z + (r + 10) * cos(a)];
+    }
+    if (boot) {
+      boot(wrap, bind, side);
+      continue;
     }
     patch('gaiter', 28, 12, (u, v) => wrap(u, v, 0), false, bind);
     // Wind a single broad strip from ankle to knee. The last turn

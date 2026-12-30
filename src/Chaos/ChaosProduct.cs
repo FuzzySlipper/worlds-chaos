@@ -787,6 +787,17 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         page.Button("Fists", "chaos.goto fists");
         page.Button("Casting", "chaos.goto spell");
         page.Button("Use and throw", "chaos.goto hands");
+        page.Under("The Long Caravan");
+        page.Button("Wind Road · All twelve", "chaos.dress long_caravan saved green");
+        page.Button("Silk, maps, wheels and sails", "chaos.dress long_caravan saved first");
+        page.Button("Mill, relay, wind and harness", "chaos.dress long_caravan saved second");
+        page.Button("Speaker, dyer, drover and weaver", "chaos.dress long_caravan saved third");
+        page.Button("Silk yard · Paired swifts", "chaos.dress long_caravan saved lida-home");
+        page.Button("Wind reader · Sail gauge", "chaos.dress long_caravan saved mara-home");
+        page.Button("Wind Lancers · Storm blue", "chaos.dress storm-blue saved green");
+        page.Button("Wind Lancers · Red pass", "chaos.dress red-pass saved green");
+        page.Button("Wind Lancers · White felt", "chaos.dress white-felt saved green");
+        page.Button("Standard bearer · On the road", "chaos.dress wind_lancers saved mara-walk");
         page.Under("Still Current residents");
         page.Button("Water Board · All twelve", "chaos.dress still_current saved green");
         page.Button("Tea, letters, locks and cloth", "chaos.dress still_current saved first");
@@ -1267,9 +1278,10 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         string district = dress?.District ?? "rural";
         bool railway = district == "utilitarian", port = district == "winter_porte", court = district == "celestial";
         bool works = district == "necromancers", heights = district == "heights", canal = district == "still_current";
+        bool caravan = district == "long_caravan";
         string place = district switch
         {
-            "still_current" => "Still Current", "heights" => "Painted Heights",
+            "long_caravan" => "Wind Road", "still_current" => "Still Current", "heights" => "Painted Heights",
             "necromancers" => "Green Register", "celestial" => "Court of Hours",
             "winter_porte" => "Winter Porte", "utilitarian" => "Railway Cut", _ => "Orchard Cross"
         };
@@ -1294,6 +1306,14 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         bool regiment = cast?[0].Rank != null;
         string house = district switch
         {
+            "long_caravan" when outside || dress?.Livery != null => "council",
+            "long_caravan" => resident switch
+            {
+                "lida" or "petra" or "rosa" => "silkyard",
+                "anja" or "ida" or "mara" => "sailmill",
+                "nels" or "finn" or "linus" => "wheelwright",
+                _ => "council"
+            },
             "still_current" when outside || dress?.Livery != null => "cistern",
             "still_current" => resident switch
             {
@@ -1331,6 +1351,14 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         Vector3 Ice(float x, float z) => Quay(x, z) + Vector3.UnitY * (PorteLanding.Ice * ChaosCottage.VoxelSize);
         var (feet, camera) = choice switch
         {
+            // Keep behind the two road lamps, with the full standard
+            // above the right shoulder. Leave the route table clear.
+            "green" when caravan && cast?.Length > 4 => (Point(-2, -90), Point(-2, -199)),
+            "green" when caravan => (Point(-2, -90), Point(-2, -135)),
+            "home" when caravan && house == "council" => (Point(2, -8), Point(-25, -30)),
+            "portrait" when caravan && house == "council" => (Point(2, -8), Point(-3, -22)),
+            "home" when caravan => (Point(1, 4), Point(-16, -25)),
+            "portrait" when caravan => (Point(1, 4), Point(-7, -10)),
             // Keep the letter visible above the sorting hatch. At the
             // tea house, frame the jacket in the open round doorway.
             "home" when canal && house == "post" => (Point(-8, -7), Point(15, -28)),

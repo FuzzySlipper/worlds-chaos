@@ -8,6 +8,7 @@ import { io } from '../glb.mjs';
 import { hoursDyes } from './hours-weave.mjs';
 import { terraceDyes } from './terrace-weave.mjs';
 import { canalDyes } from './canal-tailor.mjs';
+import { houses, roadDyes, roadWeave } from './road-weave.mjs';
 import { dress } from '../../../authoring/tools/wardrobe/dress.mjs';
 import { neighbours, fitting, townCuts } from './neighbours.mjs';
 
@@ -117,6 +118,9 @@ test('a change of dress keeps the wearers and issues one livery at a time', () =
     const current = dress(book, seed, eyes, frames, { ...book.sets.still_current, edits: {} });
     assert.deepEqual(current.map(identity), rural.map(identity));
     assert.ok(current.every((p) => book.cuts[p.cut].trims === 'canal'));
+    const caravan = dress(book, seed, eyes, frames, { ...book.sets.long_caravan, edits: {} });
+    assert.deepEqual(caravan.map(identity), rural.map(identity));
+    assert.ok(caravan.every((p) => book.cuts[p.cut].trims === 'road'));
     if (seed === 18) {
       assert.equal(new Set(staff.map((p) => p.cut)).size, 12);
       assert.equal(new Set(staff.map((p) => p.hat)).size, 12);
@@ -126,6 +130,9 @@ test('a change of dress keeps the wearers and issues one livery at a time', () =
       assert.equal(new Set(current.map((p) => p.cut)).size, 12);
       assert.equal(new Set(current.map((p) => p.hat)).size, 12);
       assert.equal(current.find((p) => p.name === 'silas').cut, 'courier');
+      assert.equal(new Set(caravan.map((p) => p.cut)).size, 12);
+      assert.equal(new Set(caravan.map((p) => p.hat)).size, 12);
+      assert.equal(caravan.find((p) => p.name === 'mara').cut, 'windward');
     }
     for (const unit of units) {
       const baseline = dress(book, seed, eyes, frames, unit);
@@ -265,13 +272,93 @@ test('the letter clears the holder twice at rest and stays latched on the walk',
   assert.ok(moving.includes(true) && moving.includes(false));
 });
 
+test('each household has a travelling cloth and a narrow binding at the scale of the painted folds', async () => {
+  const { data, info } = await sharp(file('village/road.png').pathname)
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const dyes = Object.keys(roadDyes);
+  // The same wool can continue into the next row. Check whole
+  // stitches against the pattern, including where those rows agree.
+  for (const [ending, across, down] of [
+    ['Band', 24, 11],
+    ['Cloth', 31, 31],
+  ]) {
+    const squares = [];
+    for (const house of houses) {
+      const name = house + ending;
+      const top = info.height - (dyes.length - dyes.indexOf(name)) * info.width;
+      const colours = new Map();
+      for (let y = 0; y < 64; y++)
+        for (let x = 0; x < 64; x++) {
+          const i = ((top + y) * info.width + x) * info.channels;
+          const value = data.readUIntBE(i, 3);
+          const cell = (p, n) => Math.min(n - 1, Math.max(0, Math.floor(((p - 0.8) * n) / 62.4)));
+          const stitch = cell(x, across) + across * cell(y, down);
+          if (!colours.has(stitch)) colours.set(stitch, Buffer.from(roadWeave(name, x, y)).readUIntBE(0, 3));
+          assert.equal(value, colours.get(stitch), name);
+        }
+      assert.equal(colours.size, across * down);
+      squares.push([...colours.values()].join());
+    }
+    assert.equal(new Set(squares).size, houses.length);
+  }
+});
+
+test('the wind reader and standard bearer carry their moving equipment into both poses', async () => {
+  for (const [cut, names] of [
+    ['windward', ['Wind gauge']],
+    ['wind-banner', ['Banner 1', 'Banner 2', 'Banner 3']],
+  ]) {
+    const doc = await io.read(file('village/' + cut + '.glb').pathname);
+    const root = doc.getRoot(),
+      joints = root.listSkins()[0].listJoints();
+    const bound = new Set();
+    for (const part of root.listMeshes()[0].listPrimitives()) {
+      const j = part.getAttribute('JOINTS_0'),
+        w = part.getAttribute('WEIGHTS_0');
+      for (let i = 0; i < j.getCount(); i++) {
+        const indices = j.getElement(i, []),
+          weights = w.getElement(i, []);
+        for (let k = 0; k < 4; k++) if (weights[k] > 0) bound.add(joints[indices[k]].getName());
+      }
+    }
+    for (const name of names) {
+      assert.ok(bound.has(name), name);
+      for (const pose of ['Standing-Idle', 'Walk']) {
+        const clip = root.listAnimations().find((a) => a.getName() === pose);
+        const channel = clip.listChannels().find((c) => c.getTargetNode().getName() === name);
+        const data = channel.getSampler().getOutput();
+        const first = data.getElement(0, []),
+          end = data.getElement(data.getCount() - 1, []);
+        if (cut === 'windward') {
+          // A whole revolution can reverse the quaternion sign.
+          const angle = (v) => new Quaternion().fromArray(first).angleTo(new Quaternion().fromArray(v));
+          assert.ok(angle(end) < 0.002 && angle(data.getElement(24, [])) > 0.6);
+        } else {
+          const distance = (v) => new Vector3().fromArray(first).distanceTo(new Vector3().fromArray(v));
+          assert.ok(distance(end) < 0.00001);
+          let excursion = 0;
+          for (let i = 0; i < data.getCount(); i++)
+            excursion = Math.max(excursion, distance(data.getElement(i, [])));
+          assert.ok(excursion > 0.005);
+        }
+      }
+    }
+  }
+});
+
 test('the fitted trousers occupy the leg dye slot and use the dedicated fold swatch', async () => {
-  const tiles = Object.keys(canalDyes);
-  const atlas = await sharp(file('village/canal.png').pathname).metadata();
-  const rows = atlas.height / atlas.width;
-  const first = rows - tiles.length + tiles.indexOf('legs');
+  const charts = {};
+  for (const [name, dyes] of Object.entries({ canal: canalDyes, road: roadDyes })) {
+    const tiles = Object.keys(dyes);
+    const atlas = await sharp(file('village/' + name + '.png').pathname).metadata();
+    const rows = atlas.height / atlas.width;
+    const first = rows - tiles.length + tiles.indexOf('legs');
+    charts[name] = { rows, first };
+  }
   for (const [key, cut] of Object.entries(roster.cuts)) {
     if (!cut.boundLegs) continue;
+    const { rows, first } = charts[cut.trims];
     const doc = await io.read(file('village/' + key + '.glb').pathname);
     const part = doc.getRoot().listMeshes()[0].listPrimitives()[3];
     assert.equal(part.getMaterial().getName(), 'legs');

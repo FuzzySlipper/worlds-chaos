@@ -91,7 +91,7 @@ internal sealed class OrchardSitter : IDisposable
                     buildWeights = Shape(garment, clothes.Build);
                     var hair = library.Model(skin + "-" + clothes.Hair);
                     hairWeights = Shape(hair, clothes.Build, hat?.Fit == "block" ? "hat-seat" : null,
-                        pattern.Trims == "canal" ? "jacket" : null);
+                        pattern.Trims is "canal" or "road" ? "jacket" : null);
                     parts = [Wear(model), Wear(hair), Wear(garment)];
                 }
                 if (clothes.Beard != "none")

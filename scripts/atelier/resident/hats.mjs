@@ -6,7 +6,9 @@ import { hoursHats, hoursHat, headband } from './hours-hats.mjs';
 import { worksHats, worksHat } from './works-hats.mjs';
 import { terraceHats, terraceHat, capWeave } from './terrace-hats.mjs';
 import { canalHats, canalHat } from './canal-hats.mjs';
+import { roadHats, roadHat, roadBinding } from './road-hats.mjs';
 const palette = {
+  ...roadHats,
   ...canalHats,
   ...terraceHats,
   ...worksHats,
@@ -92,6 +94,10 @@ export async function paintHat(id, path) {
                     ? [202, 146, 78]
                     : base;
           data.set(dye, ((y + first) * width + x) * 3);
+          continue;
+        }
+        if (roadHats[id] && slot === 4) {
+          data.set(roadBinding(id, x, y), ((y + first) * width + x) * 3);
           continue;
         }
         if (terraceHats[id] && slot === 4) {
@@ -449,6 +455,7 @@ function panels(tools, id, skull, locks) {
   if (terraceHats[id]) return terraceHat(tools, id, skull);
   if (id === 'tea-wrap' || id === 'reed-wrap') return kerchief(tools, skull);
   if (canalHats[id]) return canalHat(tools, id, skull, locks);
+  if (roadHats[id]) return roadHat(tools, id, skull);
   if (hoursHats[id]) return hoursHat(tools, id, skull);
   if (porteHats[id]) return porteHat(tools, id, skull);
   if (services.includes(id)) return serviceCap(tools, id, skull);
