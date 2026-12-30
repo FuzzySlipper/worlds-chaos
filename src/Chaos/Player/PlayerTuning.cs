@@ -1,3 +1,6 @@
+using RustyWorlds.Moving;
+using RustyWorlds.Places;
+
 namespace Chaos.Player;
 
 /// <summary>The size and feel of the first-person body, in metres and seconds.</summary>
@@ -10,8 +13,33 @@ internal sealed record PlayerTuning
     internal float EyeBelowTop { get; init; } = .15f;
     internal float EyeHeight => Height - EyeBelowTop;
     internal float Speed { get; init; } = 4.5f;
+
+    /// <summary>Running speed in metres a second, or null when running is disabled (baseline off).</summary>
+    internal float? SprintSpeed { get; init; }
+
+    /// <summary>How fast they go crouched, or null to keep the Engine default.</summary>
+    internal float? CrouchedSpeed { get; init; }
+    internal float BackwardShare { get; init; } = 1f;
+    internal float StrafeShare { get; init; } = 1f;
+    internal float StrideLength { get; init; } = .9f;
+    internal bool KeepSprintWhenStopped { get; init; }
+    internal IMoveRules? MoveRules { get; init; }
+    internal RecoveryRules? RecoveryRules { get; init; }
     internal float JumpSpeed { get; init; } = 6.5f;
     internal float Gravity { get; init; } = 20;
     internal float PointerRadiansPerUnit { get; init; } = .002f;
     internal float FieldOfViewDegrees { get; init; } = 75;
+
+    internal MoveTuning ToMoveTuning() => new()
+    {
+        WalkSpeed = Speed,
+        SprintSpeed = SprintSpeed,
+        CrouchedSpeed = CrouchedSpeed,
+        BackwardShare = BackwardShare,
+        StrafeShare = StrafeShare,
+        StandingEyeBelowTop = EyeBelowTop,
+        CrouchedEyeBelowTop = EyeBelowTop,
+        StrideLength = StrideLength,
+        KeepSprintWhenStopped = KeepSprintWhenStopped,
+    };
 }
