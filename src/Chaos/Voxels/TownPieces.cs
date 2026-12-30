@@ -77,9 +77,18 @@ internal static class TownPieces
         uint[] cells = new uint[b.Grid.Length];
         // Building files advance one storey at a time. Engine cube
         // meshes advance up the column before moving south.
-        for (int z = 0; z < b.SizeZ; z++)
-            for (int y = 0; y < b.SizeY; y++)
-                for (int x = 0; x < b.SizeX; x++) cells[x + b.SizeX * (y + b.SizeY * z)] = slots[b.At(x, y, z)];
+        int sx = b.SizeX, sy = b.SizeY, sz = b.SizeZ;
+        ReadOnlySpan<byte> source = b.Grid;
+        for (int z = 0; z < sz; z++)
+        for (int y = 0; y < sy; y++)
+        {
+            var row = source.Slice(sx * (z + sz * y), sx);
+            int start = row.IndexOfAnyExcept((byte)0);
+            if (start < 0) continue;
+            int offset = sx * (y + sy * z);
+            int last = row.LastIndexOfAnyExcept((byte)0);
+            for (int x = start; x <= last; x++) cells[offset + x] = slots[row[x]];
+        }
         if (cottage != null)
         {
             for (int z = 0; z < ChaosCottage.DoorDepth; z++)

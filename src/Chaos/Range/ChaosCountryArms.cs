@@ -28,7 +28,6 @@ internal sealed class ChaosCountryArms : IDisposable
     private readonly Appearance? loader;
     private readonly Appearance? bombProp;
     private readonly SupportHand? support;
-    private readonly CottageLatch? inertDoor;
     private readonly CarbineShot? carbineShot;
     private readonly RevolverReload? revolverReload;
     private readonly RevolverShot? revolverShot;
@@ -52,13 +51,12 @@ internal sealed class ChaosCountryArms : IDisposable
     private bool restorePistol, restoreSword, restorePick, restoreSledge;
     private bool disposed;
 
-    internal ChaosCountryArms(IEngineContext engine, ChaosVoxelCountry country, bool warnWhenMissing = false, Action<string>? onWarning = null)
+    internal ChaosCountryArms(IEngineContext engine, bool warnWhenMissing = false, Action<string>? onWarning = null)
     {
         this.engine = engine;
         bool loadedAny = false;
         try
         {
-            inertDoor = new CottageLatch(country);
             RenderResource steel = Open("shaders/carbine.wgsl");
             loadedAny = true;
             RenderResource ramps = Open("atelier/carbine-ramps.png");
@@ -558,7 +556,7 @@ internal sealed class ChaosCountryArms : IDisposable
                 effects!.Fire(hands, carry, eyes, player, seconds, FieldItem.Carbine);
                 carbineShot.Presented();
             }
-            var pose = support!.Pose(hold, kit.ThumbRoll, inertDoor!, eyes, player.Forward, player.ViewFov, carbineShot, guardHeight, OffHandCasting ? castLift : 0);
+            var pose = support!.Pose(hold, kit.ThumbRoll, null, eyes, player.Forward, player.ViewFov, carbineShot, guardHeight, OffHandCasting ? castLift : 0);
             if (!pose.IsEmpty) engine.Animation.SetPose(new(hands, default, pose));
         }
         else if (ActiveFlint is { } flint)

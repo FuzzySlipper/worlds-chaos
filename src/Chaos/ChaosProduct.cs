@@ -627,12 +627,12 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         party = null;
         country!.Cottage?.ShowClosedDoor(country.OriginX, country.OriginZ);
         if (restoreArms && !disposed && country is not null)
-            countryArms ??= CreateCountryArms(country);
+            countryArms ??= CreateCountryArms();
         lastHud = default;
     }
 
-    private ChaosCountryArms CreateCountryArms(ChaosVoxelCountry activeCountry) =>
-        new(engine, activeCountry, warnWhenMissing: countryIncludeTrees, onWarning: msg => { notice = msg; hudDirty = true; });
+    private ChaosCountryArms CreateCountryArms() =>
+        new(engine, warnWhenMissing: countryIncludeTrees, onWarning: msg => { notice = msg; hudDirty = true; });
 
     private void VisitParty()
     {
@@ -3003,7 +3003,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         world.RestoreSavedFight(player.Eyes, player.Forward);
 
         if (party is null)
-            countryArms = CreateCountryArms(country);
+            countryArms = CreateCountryArms();
 
         world.BindPlayer(ShiftLocalViewer, (feet, yawRadians) =>
         {

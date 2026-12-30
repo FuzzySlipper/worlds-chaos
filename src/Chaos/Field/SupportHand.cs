@@ -52,11 +52,11 @@ internal sealed class SupportHand
         return SupportGlove.Reach(centre * .86f, rotation);
     }
 
-    internal ReadOnlyMemory<JointOverride> Pose(Transform hold, float roll, CottageLatch door,
+    internal ReadOnlyMemory<JointOverride> Pose(Transform hold, float roll, CottageLatch? door,
         Vector3 eye, Vector3 forward, float fieldOfView, CarbineShot? shot = null, float guard = 0, float castLift = 0)
     {
         bool spent = shot is { Spent: true };
-        if (castLift == 0 && guard == 0 && !door.Active && !Bayonet.Active && !Melee.Active && shot?.Active != true
+        if (castLift == 0 && guard == 0 && door is not { Active: true } && !Bayonet.Active && !Melee.Active && shot?.Active != true
             && lastRoll == roll && lastMounted == Bayonet.Mounted && lastSpent == spent && lastCapped == (shot?.Capped == true))
             return default;
         lastRoll = -1;
@@ -85,7 +85,7 @@ internal sealed class SupportHand
             return joints;
         }
         // At rest the support hand returns to its fitted stock grip.
-        if (!door.Active)
+        if (door is not { Active: true })
         {
             lastRoll = roll;
             lastMounted = Bayonet.Mounted;

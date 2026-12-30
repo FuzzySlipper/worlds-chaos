@@ -122,7 +122,7 @@ internal sealed class CottageParty : IDisposable
         support = new(rifleRig);
         Shot = new(rifleRig);
         Effects = Own(new ShotEffects(engine));
-        Door = new(country);
+        Door = new(country, country.StartCottage());
         Material[] hardware = new Material[6];
         for (int i = 0; i < hardware.Length; i++) hardware[i] = FinishRow(i, 0, skinned: false);
         latch = Load("latch", hardware, out _);

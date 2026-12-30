@@ -20,8 +20,10 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
         {
             host = CreateHost();
             game = host.Call(engine => ChaosProduct.CreateCountry(engine, includeTrees: false));
+            Cottage = host.Call(_ => game.Country.StartCottage());
         }
 
+        internal Chaos.Voxels.ChaosCottage Cottage { get; }
         internal EngineTestHost Host => host;
         internal Chaos.Voxels.ChaosVoxelCountry Country => game.Country;
 
@@ -1176,7 +1178,7 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
             int[] arms = [Joint("Elbow"), Joint("Upper sleeve"), right, Joint("Shooting upper sleeve")];
             var hand = flintlock ? null : new SupportHand(rig);
             var flint = flintlock ? new FlintlockShot(rig, pistol: false) : null;
-            var door = new CottageLatch(readOnly.Country);
+            var door = new CottageLatch(readOnly.Country, readOnly.Cottage);
             var stroke = flint?.Rifle?.Melee ?? hand!.Melee;
             var bayonet = flint?.Rifle?.Bayonet ?? hand!.Bayonet;
 
@@ -1253,7 +1255,7 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
             int blade = Joint("Sword bayonet"), catchStud = Joint("Bayonet catch"), palm = Joint("Support palm");
             var hand = flintlock ? null : new SupportHand(rig);
             var flint = flintlock ? new FlintlockShot(rig, pistol: false) : null;
-            var door = new CottageLatch(readOnly.Country);
+            var door = new CottageLatch(readOnly.Country, readOnly.Cottage);
             var bayonet = flint?.Rifle?.Bayonet ?? hand!.Bayonet;
             foreach (var (inspect, aim) in new[] { (false, false), (false, true), (true, false) })
             {
@@ -1318,7 +1320,7 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
             int Joint(string name) => (int)AnimationJoints.IndexOf(rig.Span, name);
             int rod = Joint("Ramrod"), cap = Joint("Copper cap"), paper = Joint("Paper cartridge");
             int palm = Joint("Support palm"), pin = Joint("Firing pin");
-            var door = new CottageLatch(readOnly.Country);
+            var door = new CottageLatch(readOnly.Country, readOnly.Cottage);
             var hand = new SupportHand(rig);
             var shot = new CarbineShot(rig);
             Transform carry = new FieldKit().Pose(1, 0, false, false);
@@ -1765,7 +1767,7 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
             uint thumbTip = AnimationJoints.IndexOf(rig.Span, "Thumb tip");
             uint elbow = AnimationJoints.IndexOf(rig.Span, "Elbow");
             uint shootingThumb = AnimationJoints.IndexOf(rig.Span, "Shooting thumb");
-            var door = new CottageLatch(readOnly.Country);
+            var door = new CottageLatch(readOnly.Country, readOnly.Cottage);
             var kit = new FieldKit();
 
             void CheckGrip(Transform hold, ReadOnlyMemory<JointOverride> overrides, int frame)

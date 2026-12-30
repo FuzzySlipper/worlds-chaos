@@ -8,6 +8,12 @@ using RustyWorlds.Roads;
 
 namespace Chaos.Tests;
 
+// The streaming walk measures a real-time deadline. Avoid competing with
+// other full valleys for the same workers while measuring it.
+[CollectionDefinition("Winter Porte streaming", DisableParallelization = true)]
+public sealed class FerryStreamingCollection { }
+
+[Collection("Winter Porte streaming")]
 public sealed class FerryTownTests
 {
     [Fact]

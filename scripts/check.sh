@@ -14,9 +14,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 unset WorldsSource
 
-# The Northbank walk is the one method split out of VoxelTerrainTests.
+# Run the Winter Porte streaming walk with the other district walks.
 # Keep the classes sharing LandTests.ReadOnlySeed in the same process.
-walk=(.VoxelTerrainTests.Walking_granary_to_northbank_with_real_workers .TownBlockTests. .FerryLayoutTests. .FerryHouseTests. .DistrictTests. .DemolitionTests. .WinterPorteTownTests.)
+walk=(.VoxelTerrainTests.Walking_granary_to_northbank_with_real_workers .FerryTownTests.Valley_town_stays_dormant .TownBlockTests. .FerryLayoutTests. .FerryHouseTests. .DistrictTests. .DemolitionTests. .WinterPorteTownTests.)
 terrain=(.VoxelTerrainTests. .LandTests. .GroundDetailTests. .InlandWaterTests. .RockTests. .RockLightTests. .FerryTownTests.)
 long=(.CottagePartyTests. .GrainEconomyTests. .PostsSuccessionTests. .WagonRoadTests. .SavingTests. .DuelTests.)
 combat=(.TownShotTests. .CannonTests. .FightSaveTests. .IndependentHandsTests. .MageTests. .MeleeTests. .PlayerCastingTests. .PowderAndFireTests. .PowderTests. .RangeTests. .ReloadTests. .SpellFolioTests.)

@@ -614,17 +614,15 @@ internal sealed partial class ChaosValleyTown : IDisposable
             int zOff = z * sy;
             for (int y = 0; y < sy; y++)
             {
-                int rowOff = (zOff + y) * sx;
-                for (int x = 0; x < sx; x++)
-                {
-                    if (cells[rowOff + x] == 0) continue;
-                    if (x < minX) minX = x;
-                    if (x > maxX) maxX = x;
-                    if (y < minY) minY = y;
-                    if (y > maxY) maxY = y;
-                    if (z < minZ) minZ = z;
-                    if (z > maxZ) maxZ = z;
-                }
+                var row = cells.AsSpan((zOff + y) * sx, sx);
+                int first = row.IndexOfAnyExcept(0u);
+                if (first < 0) continue;
+                minX = Math.Min(minX, first);
+                maxX = Math.Max(maxX, row.LastIndexOfAnyExcept(0u));
+                minY = Math.Min(minY, y);
+                maxY = Math.Max(maxY, y);
+                minZ = Math.Min(minZ, z);
+                maxZ = Math.Max(maxZ, z);
             }
         }
         if (maxX < minX) return (new PorteVoxelGrid(1, 1, 1, g.Pitch, [0], g.Palette, g.Relief), Vector3.Zero);
