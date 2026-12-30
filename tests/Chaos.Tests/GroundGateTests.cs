@@ -83,12 +83,18 @@ public sealed class GroundGateTests
                 Assert.Contains("Shut the West Gate", w.Prompt);
                 Assert.False(w.Convoy.GateShut);
 
-                // Evict Redgate's chunks so ground at the player's feet is genuinely unstreamed.
-                // Remaining inside this host.Call keeps deferred colliders from installing yet.
-                country.NearRing.Fill(leverWorld.X + 400.0, leverWorld.Z);
-                Assert.False(w.RefreshCubeGround(game.Player.Feet, game.Player.Looks.YawRadians));
-                Assert.False(w.CubeGroundReady);
-                Assert.Equal(ChaosWorld.NotReadyYet, w.Play.HeldBy);
+                // Streaming continues during held frames. Evict any returning chunks
+                // before each input so every press in this sequence exercises the
+                // NotReadyYet wait deterministically regardless of worker speed.
+                void KeepUnloaded()
+                {
+                    country.NearRing.Fill(leverWorld.X + 400.0, leverWorld.Z);
+                    Assert.False(w.RefreshCubeGround(game.Player.Feet, game.Player.Looks.YawRadians));
+                    Assert.False(w.CubeGroundReady);
+                    Assert.Equal(ChaosWorld.NotReadyYet, w.Play.HeldBy);
+                }
+
+                KeepUnloaded();
                 Assert.Equal(0.0, w.Play.Rate);
 
                 double clockBefore = w.Clock.Now;
@@ -101,15 +107,20 @@ public sealed class GroundGateTests
                 driver.Tap(KeyU, steps: 1);
                 Assert.Equal("attack", game.Presses.Kept?.Do);
 
+                KeepUnloaded();
                 driver.Tap(KeyG, steps: 1);
                 Assert.Equal("cast", game.Presses.Kept?.Do);
 
+                KeepUnloaded();
                 driver.Tap(KeyR, steps: 0);
                 Assert.Equal("reload", game.Presses.Kept?.Do);
 
+                KeepUnloaded();
                 driver.Frame(1, UpdateDriver.Key(Space), UpdateDriver.Key(KeyC), UpdateDriver.Key(KeyQ));
+                KeepUnloaded();
                 driver.Frame(0, UpdateDriver.Key(Space, InputEdge.Released), UpdateDriver.Key(KeyC, InputEdge.Released), UpdateDriver.Key(KeyQ, InputEdge.Released));
 
+                KeepUnloaded();
                 driver.Tap(KeyE, steps: 1);
                 Assert.Equal("use", game.Presses.Kept?.Do);
 
