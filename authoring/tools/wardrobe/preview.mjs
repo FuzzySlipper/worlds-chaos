@@ -114,6 +114,7 @@ export function workbench(url) {
       notions: trims,
       facing: trims,
       panel: trims,
+      legs: book.cuts[cut].boundLegs ? trims : fabric,
     };
     const whiskers = beard && new Color(book.inks[ink]).lerp(new Color(book.faces[face].skin), 0.07);
     const tint = {
@@ -197,6 +198,8 @@ export function workbench(url) {
             if (index != null) mesh.morphTargetInfluences[index] = 1;
             if (item.kind === 'hair' && hat?.fit === 'block')
               mesh.morphTargetInfluences[mesh.morphTargetDictionary['hat-seat']] = 1;
+            if (item.kind === 'hair' && book.cuts[cut].trims === 'canal' && mesh.morphTargetDictionary.jacket != null)
+              mesh.morphTargetInfluences[mesh.morphTargetDictionary.jacket] = 1;
           }
           const material = mesh.material;
           if (!material.map) material.needsUpdate = true;

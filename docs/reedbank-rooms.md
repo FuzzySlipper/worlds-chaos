@@ -6,6 +6,10 @@ three shops look for the pouring kettle, the suspended mail rail and
 the moving shuttle. The interior openings are always open. The equipment
 inside is scenery.
 
+The [Still Current wardrobe](current-wardrobe.md) brings the four trades
+into these rooms. Look through the moon gate past the tea proprietor,
+then compare the postmaster's hand seal to the carrier's letter lift.
+
 | Shop | From the public side | Beyond the partition |
 | --- | --- | --- |
 | **Willow tea house** · Set the print between two windows on the centreline of the moon gate. Leave a clear walk between the low tables. | [![Tea tins and a round opening](art/reedbank-rooms/tea.jpg)](art/reedbank-rooms/tea.jpg) | [![Afternoon light on the bench cushions](art/reedbank-rooms/willow.jpg)](art/reedbank-rooms/willow.jpg) |

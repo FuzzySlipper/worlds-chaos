@@ -59,6 +59,7 @@ detail and carry no game state.
 
 [![Four uniforms in rampart red, snowline wool and night watch blue](art/heights-wardrobe/guard.webp)](art/heights-wardrobe/guard.webp)
 
+Snowline, the pale middle row, is the ordinary issue.
 From left to right, the battery commander, gun captain, gate rifleman
 and signal officer. Keep the two rows of dark and light squares easy to
 see at a distance. The officers wear them across the shoulders and the

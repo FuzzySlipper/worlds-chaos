@@ -373,6 +373,11 @@ cover and check the ceramic contacts. The brightest point is the size of
 a switch. Leave a sliver of daylight under a moving pot or between two
 measures of rising water to show the impossible part.
 
+Use the same rule for the [people on the street](current-wardrobe.md).
+A sealed letter leaving a chest pouch needs a little clear air beneath
+it. Look at the bank of gauges through the glass before choosing the
+water engineer's instrument and the signal lieutenant's receiver.
+
 ### A second room
 
 In [Reedbank’s four open shops](reedbank-rooms.md), decide what someone

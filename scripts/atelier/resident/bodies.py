@@ -48,7 +48,7 @@ class Model:
     def extent(self):
         return [len(self.data), len(self.views), len(self.access)]
 
-    def fit(self, dest, fields, names, hair=False):
+    def fit(self, dest, fields, names, hair=False, braids=False):
         meshes = self.doc["meshes"]
         # The milliner's first target presses the crown under a stiff band.
         # Keep it independent of the lower locks that follow the bodice.
@@ -70,13 +70,15 @@ class Model:
 
         start = self.extent()
         names = ["hat-seat", *names] if seat else names
+        if braids:
+            names = [*names, "jacket"]
         for mesh in meshes:
             mesh.setdefault("extras", {})["targetNames"] = names
             mesh["weights"] = [0] * len(names)
         for part in (p for mesh in meshes for p in mesh["primitives"]):
             part["targets"] = part.get("targets", [])[:keep]
             dial = part.get("extras", {}).get("rigidDial")
-            for movement in fields.sample(self.positions(part), hair):
+            for movement in fields.sample(self.positions(part), hair, braids):
                 if dial:
                     # The hand turns about Z in bind space. Move the entire
                     # instrument together along its axis, clear of the coat.
@@ -129,7 +131,7 @@ class Fields:
             front += (drape - front) * hang.reshape(shape)[:, :waist]
             self.maps.append(field)
 
-    def sample(self, vertices, hair):
+    def sample(self, vertices, hair, braids):
         points = (vertices - self.origin).T / self.step
         for field in self.maps:
             values = [map_coordinates(axis, points, order=1, mode="nearest") for axis in field]
@@ -146,6 +148,19 @@ class Fields:
                 values[2] += front * (np.maximum(0, lift - values[2]) + .012)
                 values = [v * length for v in values]
             yield np.stack(values, axis=1).round(4)
+        if braids:
+            # Paired braids come forward over the high stand and settle
+            # on the padded breast. Keep the parting and the nape fixed.
+            lift = np.zeros_like(vertices)
+            _, y, z = vertices.T
+            t = np.clip((1.394 - y) / .165, 0, 1)
+            front = np.clip((z + .017) / .045, 0, 1)
+            # Carry the plait over the shoulder before letting it fall
+            # down the breast. A straight offset leaves a break at the turn.
+            turn = np.clip(1 - ((y - 1.303) / .090) ** 2, 0, 1) ** 2
+            lift[:, 1] = .023 * turn * front
+            lift[:, 2] = (.038 * t * (2 - t) + .051 * turn) * front
+            yield lift.round(4)
 
 
 def publish(studio, scratch):
@@ -184,7 +199,8 @@ def publish(studio, scratch):
                 for style in face["hair"]:
                     if style in ("loose", "one-braid", "two-braids"):
                         file = f"{head}-{style}.glb"
-                        Model(VILLAGE / file).fit(staged / file, fields, keys, hair=True)
+                        Model(VILLAGE / file).fit(staged / file, fields, keys, hair=True,
+                                                  braids=style == "two-braids")
         table[sex] = dict(statureM=ref["statureM"], builds=[
             dict(key=e["key"], name=e["build"].split(" · ")[-1]) for e in builds])
     index = staged / "bodies.json"

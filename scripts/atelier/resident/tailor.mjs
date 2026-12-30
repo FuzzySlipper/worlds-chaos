@@ -10,6 +10,7 @@ import { finishHours } from './hours-tailor.mjs';
 import { finishWorks, worksDyes } from './works-tailor.mjs';
 import { finishTerrace } from './terrace-tailor.mjs';
 import { terraceDyes, terraceWeave, woven } from './terrace-weave.mjs';
+import { canalDyes, canalWeave, finishCanal } from './canal-tailor.mjs';
 
 const folder = 'content/atelier/village';
 const { cuts } = JSON.parse(readFileSync(folder + '/roster.json'));
@@ -31,7 +32,7 @@ const colours = {
   jet: '#27525a',
 };
 async function swatches(name, pigments) {
-  const paint = { hours: courtWeave, strait: embroider, terrace: terraceWeave }[name];
+  const paint = { hours: courtWeave, strait: embroider, terrace: terraceWeave, canal: canalWeave }[name];
   const paints = Object.keys(pigments);
   const w = 64,
     h = 64,
@@ -50,6 +51,7 @@ async function swatches(name, pigments) {
         // the motif. A second fine wash here would break up those stitches.
         if (name === 'hours' && (id.endsWith('Band') || ['tablet', 'panel', 'facing'].includes(id))) q = 0;
         if (name === 'terrace' && woven(id)) q = 0;
+        if (name === 'canal' && ['panel', 'legs', 'selvedge'].includes(id)) q = 0;
         const swatch = paint ? paint(id, x, y, base) : base;
         pixels.set(
           swatch.map((c) => max(0, min(255, c + q))),
@@ -151,6 +153,7 @@ function tailor(doc, key, spec, paints) {
     parts = mesh.listPrimitives();
   const cloth = { notions: sheet(), facing: sheet() };
   if (spec.uniform || spec.panel) cloth.panel = sheet();
+  if (spec.boundLegs) cloth.legs = sheet();
   const female = spec.frame === 'f';
   // Work in millimetres in the garment's own rest pose. Sample the outer
   // layers of the chest and back, including raised lapels and pocket flaps.
@@ -507,18 +510,23 @@ function tailor(doc, key, spec, paints) {
         button(x, y - 6, face(x, y - 6) + 13, 8);
       }
   }
-  if (spec.uniform || spec.trims === 'register' || spec.trims === 'terrace') {
+  if (spec.uniform || ['register', 'terrace', 'canal'].includes(spec.trims)) {
     cuffs(parts[1], cloth.facing, paints);
     lining(parts[0], cloth.panel, throat / 1000);
   }
-  const finish = { hours: finishHours, strait: finishPorte, register: finishWorks, terrace: finishTerrace }[
-    spec.trims
-  ];
+  const finish = {
+    hours: finishHours,
+    strait: finishPorte,
+    register: finishWorks,
+    terrace: finishTerrace,
+    canal: finishCanal,
+  }[spec.trims];
   if (finish) {
     finish(key, {
       doc,
       anchor,
       female,
+      boundLegs: spec.boundLegs,
       uniform: spec.uniform,
       parts,
       notions: cloth.notions,
@@ -535,6 +543,24 @@ function tailor(doc, key, spec, paints) {
   } else if (spec.uniform) service();
   else civilian();
   for (const [name, values] of Object.entries(cloth)) {
+    if (name === 'legs') {
+      // Keep the five original paint slots and replace only the cut
+      // below the waist. The shoes are sewn into the details piece.
+      const legs = parts[3];
+      legs.getIndices().setArray(new Uint16Array(values.indices));
+      for (const [slot, data] of Object.entries({
+        POSITION: values.positions,
+        NORMAL: values.normals,
+        TEXCOORD_0: values.uv,
+        JOINTS_0: values.joints,
+        WEIGHTS_0: values.weights,
+      })) {
+        legs
+          .getAttribute(slot)
+          .setArray(slot === 'JOINTS_0' ? new Uint16Array(data) : new Float32Array(data));
+      }
+      continue;
+    }
     const mat = doc.createMaterial(name).setDoubleSided(true).setRoughnessFactor(0.82);
     primitive(doc, mesh, mat, values);
     if (values.rigidDial) mesh.listPrimitives().at(-1).setExtras({ rigidDial: values.rigidDial });
@@ -546,6 +572,7 @@ const charts = {
   hours: { ...colours, ...hoursDyes },
   register: { ...colours, ...worksDyes },
   terrace: { ...colours, ...terraceDyes },
+  canal: { ...colours, ...canalDyes },
 };
 const painted = new Set();
 for (const [key, spec] of Object.entries(cuts)) {

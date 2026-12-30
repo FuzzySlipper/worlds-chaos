@@ -148,12 +148,39 @@
     },
     "terrace_guard": {
       "label": "Terrace Guard", "district": "heights", "edits": {},
-      "livery": "rampart", "liveries": ["rampart","snowline","nightwatch"],
+      "livery": "snowline", "liveries": ["snowline","rampart","nightwatch"],
       "roles": {
         "oskar": {"trade":"Battery command","cuts":["bastion"],"hats":["wall-crown"]},
         "nels": {"trade":"Gun captain","cuts":["gunner"],"hats":["gun-helm"]},
         "silas": {"trade":"Gate rifleman","cuts":["wallguard"],"hats":["wall-cap"]},
         "mara": {"trade":"Signal officer","cuts":["beacon"],"hats":["beacon-cap"]}
+      }
+    },
+    "still_current": {
+      "label": "Still Current", "district": "still_current", "edits": {},
+      "roles": {
+        "lida": {"trade":"Tea house proprietor","cuts":["willow"],"colours":["celadon","chinablue"],"hats":["silk-comb","willow-comb"]},
+        "oskar": {"trade":"Postmaster","cuts":["redseal"],"colours":["letterbox","waterworks"],"hats":["felt-brim","red-knot"]},
+        "nels": {"trade":"Lock mechanic","cuts":["locksmith"],"colours":["gatework","letterbox","smokedtea"],"hats":["works-cloth","canal-roll"]},
+        "anja": {"trade":"Loom tender","cuts":["shuttle"],"colours":["silkworm"],"hats":["water-cap","reed-wrap"]},
+        "ida": {"trade":"Letter sorter","cuts":["sorter"],"colours":["ricepaper","celadon"],"hats":["folded-band","tea-wrap"]},
+        "silas": {"trade":"Rail carrier","cuts":["courier"],"colours":["canalblue"],"hats":["post-peak","works-cloth"]},
+        "mara": {"trade":"Water engineer","cuts":["gauge"],"colours":["waterworks","gatework"],"hats":["reed-wrap","water-cap"]},
+        "finn": {"trade":"Kettle fitter","cuts":["tinner"],"colours":["kilnsmoke","smokedtea","canalblue"],"hats":["works-cloth","canal-roll"]},
+        "bela": {"trade":"Tea broker","cuts":["broker"],"colours":["smokedtea","letterbox"],"hats":["felt-brim","red-knot"]},
+        "petra": {"trade":"Tea server","cuts":["tea"],"colours":["persimmon","kilnsmoke"],"hats":["folded-band","tea-wrap"]},
+        "linus": {"trade":"Barge pilot","cuts":["boatman"],"colours":["bargeman","gatework"],"hats":["rush-brim","canal-roll"]},
+        "rosa": {"trade":"Head weaver","cuts":["loom"],"colours":["chinablue","celadon"],"hats":["silk-comb","willow-comb"]}
+      }
+    },
+    "canal_rifles": {
+      "label": "Canal Rifles", "district": "still_current", "edits": {},
+      "livery": "sluicegrey", "liveries": ["sluicegrey","field-drab","soundings"],
+      "roles": {
+        "oskar": {"trade":"Section sergeant","cuts":["quilted"],"hats":["padded-peak"]},
+        "nels": {"trade":"Canal rifleman","cuts":["lock-rifle"],"hats":["storm-peak"]},
+        "silas": {"trade":"Company captain","cuts":["canal-captain"],"hats":["button-brim"]},
+        "mara": {"trade":"Signal lieutenant","cuts":["wire"],"hats":["rail-brim"]}
       }
     }
   },
@@ -259,7 +286,23 @@
     "bastion": {"frame":"m","label":"Command mantle","base":"birch","pattern":"duster","trims":"terrace","uniform":true},
     "gunner": {"frame":"m","label":"Battery tunic","base":"birch","pattern":"capote","trims":"terrace","uniform":true},
     "wallguard": {"frame":"m","label":"Gate tunic","base":"birch","pattern":"warden","trims":"terrace","uniform":true},
-    "beacon": {"frame":"f","label":"Relay dress","base":"sorrel","pattern":"habit","trims":"terrace","uniform":true}
+    "beacon": {"frame":"f","label":"Relay dress","base":"sorrel","pattern":"habit","trims":"terrace","uniform":true},
+    "willow": {"frame":"f","label":"Willow jacket","base":"sorrel","pattern":"pelisse","trims":"canal","panel":true},
+    "redseal": {"frame":"m","label":"High letter coat","base":"birch","pattern":"greatcoat","trims":"canal","boundLegs":true,"panel":true},
+    "locksmith": {"frame":"m","label":"Lock jacket","base":"birch","pattern":"reefer","trims":"canal","boundLegs":true,"panel":true},
+    "shuttle": {"frame":"f","label":"Shuttle jacket","base":"sorrel","pattern":"habit","trims":"canal","boundLegs":true,"panel":true},
+    "sorter": {"frame":"f","label":"Envelope tunic","base":"rue","pattern":"day","trims":"canal","panel":true},
+    "courier": {"frame":"m","label":"Letter rail jacket","base":"birch","pattern":"capote","trims":"canal","boundLegs":true,"panel":true},
+    "gauge": {"frame":"f","label":"Water office coat","base":"sorrel","pattern":"pelisse","trims":"canal","boundLegs":true,"panel":true},
+    "tinner": {"frame":"m","label":"Tin shop vest","base":"birch","pattern":"shearling","trims":"canal","boundLegs":true,"panel":true},
+    "broker": {"frame":"m","label":"Merchant’s overvest","base":"birch","pattern":"formal","trims":"canal","boundLegs":true,"panel":true},
+    "tea": {"frame":"f","label":"Tea apron","base":"sorrel","pattern":"hearth","trims":"canal","panel":true},
+    "boatman": {"frame":"m","label":"Boat coat","base":"birch","pattern":"reefer","trims":"canal","boundLegs":true,"panel":true},
+    "loom": {"frame":"f","label":"Indigo border coat","base":"sorrel","pattern":"capelet","trims":"canal","panel":true},
+    "quilted": {"frame":"m","label":"Padded patrol jacket","base":"birch","pattern":"reefer","trims":"canal","boundLegs":true,"uniform":true},
+    "lock-rifle": {"frame":"m","label":"Cartridge jacket","base":"birch","pattern":"capote","trims":"canal","boundLegs":true,"uniform":true},
+    "canal-captain": {"frame":"m","label":"Standing collar tunic","base":"birch","pattern":"reefer","trims":"canal","boundLegs":true,"uniform":true},
+    "wire": {"frame":"f","label":"Signal tunic","base":"sorrel","pattern":"pelisse","trims":"canal","boundLegs":true,"uniform":true}
   },
   "inks": {
     "soot":"#383035", "bark":"#54372b", "auburn":"#80412c", "copper":"#a6532a",
@@ -343,7 +386,22 @@
     "damson": ["#582441","#ead7af","#982e3b","#d87c30"],
     "rampart": ["#9e2725","#f2dda9","#272533","#f7b636"],
     "snowline": ["#dfd0ac","#faeac8","#303744","#aa2823"],
-    "nightwatch": ["#1e3547","#dad2b5","#262633","#36a594"]
+    "nightwatch": ["#1e3547","#dad2b5","#262633","#36a594"],
+    "celadon": ["#7aaba0","#e7dcbf","#28384a","#21404b"],
+    "letterbox": ["#28374a","#dfd5b6","#293244","#192732"],
+    "gatework": ["#4b6572","#c2b992","#303840","#262c33"],
+    "silkworm": ["#b85940","#e7c698","#35304a","#663330"],
+    "ricepaper": ["#dcc49a","#e5d9bd","#2d5266","#404f59"],
+    "canalblue": ["#365570","#e0dfce","#263849","#172639"],
+    "waterworks": ["#366b68","#e2dbc6","#293d46","#1d3840"],
+    "kilnsmoke": ["#47443d","#ccbb90","#363334","#2a2423"],
+    "smokedtea": ["#744731","#e1d5b3","#30313b","#292730"],
+    "persimmon": ["#ce8a60","#eadaba","#463947","#7e3529"],
+    "bargeman": ["#344960","#b2bfbe","#32343f","#1c2835"],
+    "chinablue": ["#414672","#d6d5c3","#253145","#b0cacf"],
+    "sluicegrey": ["#515850","#d6d0bf","#282d33","#242935"],
+    "field-drab": ["#aa9165","#eee5c7","#534735","#483b31"],
+    "soundings": ["#30465d","#d4ded6","#212a37","#1a222b"]
   },
   "bodyWeights": {
     "m-trim": 11, "m-regular": 25, "m-broad": 16, "m-soft": 17,
@@ -434,7 +492,23 @@
     "wall-crown": {"frame":"m","label":"Tower cap","fit":"block","shade":0.12,"uniform":true},
     "gun-helm": {"frame":"m","label":"Battery helmet","fit":"block","shade":0.22,"uniform":true},
     "wall-cap": {"frame":"m","label":"High guard cap","fit":"block","shade":0.12,"uniform":true},
-    "beacon-cap": {"frame":"f","label":"Relay cap","fit":"block","shade":0.12,"uniform":true}
+    "beacon-cap": {"frame":"f","label":"Relay cap","fit":"block","shade":0.12,"uniform":true},
+    "willow-comb": {"frame":"f","label":"Lacquer comb","fit":"sewn","shade":0.12},
+    "red-knot": {"frame":"m","label":"Six-panel cap","fit":"block","shade":0.12},
+    "works-cloth": {"frame":"m","label":"Machine shop cap","fit":"block","shade":0.12},
+    "reed-wrap": {"frame":"f","label":"Reed kerchief","fit":"block","shade":0.12},
+    "folded-band": {"frame":"f","label":"Paper band","fit":"block","shade":0.12},
+    "post-peak": {"frame":"m","label":"Letter house cap","fit":"block","shade":0.22},
+    "water-cap": {"frame":"f","label":"Board cap","fit":"block","shade":0.12},
+    "canal-roll": {"frame":"m","label":"Charcoal roll","fit":"block","shade":0.12},
+    "felt-brim": {"frame":"m","label":"Travelling felt","fit":"block","shade":0.22},
+    "tea-wrap": {"frame":"f","label":"Tea kerchief","fit":"block","shade":0.12},
+    "rush-brim": {"frame":"m","label":"Rush rain hat","fit":"block","shade":0.22},
+    "silk-comb": {"frame":"f","label":"Indigo roll and pin","fit":"sewn","shade":0.12},
+    "padded-peak": {"frame":"m","label":"Padded visor cap","fit":"block","shade":0.22,"uniform":true},
+    "storm-peak": {"frame":"m","label":"Winter visor cap","fit":"block","shade":0.22,"uniform":true},
+    "button-brim": {"frame":"m","label":"Flat dress hat","fit":"block","shade":0.22,"uniform":true},
+    "rail-brim": {"frame":"f","label":"Flat service hat","fit":"block","shade":0.22,"uniform":true}
   },
   "edits": {}
 }

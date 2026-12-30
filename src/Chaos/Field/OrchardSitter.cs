@@ -24,7 +24,7 @@ internal sealed class OrchardSitter : IDisposable
     private readonly Appearance[] parts;
     private readonly OrchardLook? outfit;
     private readonly RenderResource? fabric, hatCloth, trims;
-    private readonly bool frontPanel, serviceCap;
+    private readonly bool frontPanel, serviceCap, boundLegs;
     private readonly float brimShade;
     private readonly Color[] dyes = [];
     private readonly float scale = 1;
@@ -82,6 +82,7 @@ internal sealed class OrchardSitter : IDisposable
                 fabric = library.Texture("village/" + (pattern.Pattern ?? clothes.Cut));
                 if (pattern.Pattern != null) trims = library.Texture("village/" + pattern.Trims);
                 frontPanel = pattern.Uniform || pattern.Panel;
+                boundLegs = pattern.BoundLegs;
                 var garment = library.Model(cut);
                 var hat = clothes.Hat == "none" ? null : cast.Hats[clothes.Hat];
                 if (Skeletal) parts = [Wear(model), Wear(garment)];
@@ -89,7 +90,8 @@ internal sealed class OrchardSitter : IDisposable
                 {
                     buildWeights = Shape(garment, clothes.Build);
                     var hair = library.Model(skin + "-" + clothes.Hair);
-                    hairWeights = Shape(hair, clothes.Build, hat?.Fit == "block" ? "hat-seat" : null);
+                    hairWeights = Shape(hair, clothes.Build, hat?.Fit == "block" ? "hat-seat" : null,
+                        pattern.Trims == "canal" ? "jacket" : null);
                     parts = [Wear(model), Wear(hair), Wear(garment)];
                 }
                 if (clothes.Beard != "none")
@@ -144,12 +146,12 @@ internal sealed class OrchardSitter : IDisposable
 
     internal string FinishName { get; private set; } = "room";
 
-    private float[] Shape(RenderResource model, string key, string? second = null)
+    private float[] Shape(RenderResource model, string key, string? second = null, string? third = null)
     {
         var shapes = engine.Animation.ReadMorphTargets(model).Span;
         var selected = new float[shapes.Length];
         for (int i = 0; i < shapes.Length; i++)
-            if (shapes[i].Name == key || shapes[i].Name == second) selected[i] = 1;
+            if (shapes[i].Name == key || shapes[i].Name == second || shapes[i].Name == third) selected[i] = 1;
         return selected;
     }
 
@@ -209,7 +211,9 @@ internal sealed class OrchardSitter : IDisposable
                 Add(Paint(finish, Surface.Cloth, fabric));
                 Add(Paint(finish, Surface.Cloth, fabric, dyes[0]));
                 Add(Paint(finish, Surface.Cloth, fabric, dyes[1]));
-                Add(Paint(finish, Surface.Cloth, fabric, dyes[2]));
+                // The gathered trouser replaces the skirt or trouser in
+                // slot three. It takes its own fold paint and the usual dye.
+                Add(Paint(finish, Surface.Cloth, boundLegs ? trims : fabric, dyes[2]));
                 if (!Skeletal) Add(Paint(finish, Surface.Skin, fabric, dyes[3]));
                 if (trims != null)
                 {

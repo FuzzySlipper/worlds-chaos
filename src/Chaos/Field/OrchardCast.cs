@@ -12,7 +12,7 @@ internal sealed record TownRole(string Trade, string[] Cuts, string[] Hats, stri
 internal sealed record OrchardHead(string Frame, string Skin, string[] Hair, string[] Inks);
 internal sealed record OrchardHat(string Frame, string Label, string Fit, float Shade, bool Uniform = false);
 internal sealed record OrchardCut(string Frame, string Label, string Base, string? Pattern = null, bool Uniform = false,
-    string Trims = "trims", bool Panel = false);
+    string Trims = "trims", bool Panel = false, bool BoundLegs = false);
 internal sealed record OrchardBuild(string Key, string Name);
 internal sealed record OrchardFrame(float StatureM, OrchardBuild[] Builds);
 internal sealed record OrchardEdit(string? Face = null, string? Hair = null, string? Ink = null,

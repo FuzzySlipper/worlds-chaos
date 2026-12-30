@@ -4,6 +4,23 @@ const turn = 2 * Math.PI;
 // A joint whose local Z points out of the cloth at rest. Instruments
 // turn about it at the chest and the accountant's cords hang at the hip.
 export function pivotJoint(doc, name, bone, x, y, z, motion) {
+  const axis = new Vector3(0, 0, 1);
+  return movingJoint(doc, name, bone, x, y, z, motion, 'rotation', (driver) => {
+    const rest = new Quaternion().fromArray(driver.getRotation());
+    return (angle) => rest.clone().multiply(new Quaternion().setFromAxisAngle(axis, angle)).toArray();
+  });
+}
+
+// The carrier's letter travels in millimetres along the tunic in
+// bind space. Convert its displacement into the parent's local frame.
+export function liftJoint(doc, name, bone, x, y, z, motion) {
+  return movingJoint(doc, name, bone, x, y, z, motion, 'translation', (_, parent) => {
+    const inverse = new Matrix4().fromArray(parent.getWorldMatrix()).invert();
+    return (rise) => new Vector3(x, y + rise, z).multiplyScalar(0.001).applyMatrix4(inverse).toArray();
+  });
+}
+
+function movingJoint(doc, name, bone, x, y, z, motion, path, pose) {
   const skin = doc.getRoot().listSkins()[0];
   const parent = skin.listJoints().find((n) => n.getName() === bone);
   const pivot = new Matrix4().makeTranslation(x / 1000, y / 1000, z / 1000);
@@ -16,27 +33,23 @@ export function pivotJoint(doc, name, bone, x, y, z, motion) {
   bind.set(pivot.invert().elements, old.getArray().length);
   old.setArray(bind);
   skin.addJoint(driver);
-  const axis = new Vector3(0, 0, 1);
-  const rest = new Quaternion().fromArray(driver.getRotation());
+  const sample = pose(driver, parent);
   for (const clip of doc.getRoot().listAnimations()) {
     const seconds = [],
-      angles = [];
-    for (const [time, angle] of motion(clip)) {
-      const q = rest.clone().multiply(new Quaternion().setFromAxisAngle(axis, angle));
+      values = [];
+    for (const [time, position] of motion(clip)) {
       seconds.push(time);
-      angles.push(...q.toArray());
+      values.push(...sample(position));
     }
     if (!seconds.length) continue;
     const sampler = doc
       .createAnimationSampler()
       .setInterpolation('LINEAR')
       .setInput(attribute(doc, 'SCALAR', new Float32Array(seconds)))
-      .setOutput(attribute(doc, 'VEC4', new Float32Array(angles)));
+      .setOutput(attribute(doc, path === 'rotation' ? 'VEC4' : 'VEC3', new Float32Array(values)));
     clip
       .addSampler(sampler)
-      .addChannel(
-        doc.createAnimationChannel().setTargetNode(driver).setTargetPath('rotation').setSampler(sampler),
-      );
+      .addChannel(doc.createAnimationChannel().setTargetNode(driver).setTargetPath(path).setSampler(sampler));
   }
   const rigid = (node) => ({ j: [skin.listJoints().indexOf(node), 0, 0, 0], w: [1, 0, 0, 0] });
   return { fixed: rigid(parent), move: rigid(driver) };

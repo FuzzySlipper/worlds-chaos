@@ -22,6 +22,8 @@ public sealed class OrchardCastTests
             var reserve = roster.Sets["works_reserve"] with { Edits = [] };
             var heights = roster.Sets["heights"] with { Edits = [] };
             var terrace = roster.Sets["terrace_guard"] with { Edits = [] };
+            var current = roster.Sets["still_current"] with { Edits = [] };
+            var rifles = roster.Sets["canal_rifles"] with { Edits = [] };
             for (uint seed = 0; seed < 24; seed++)
             {
                 var rural = roster.Dress(seed, book);
@@ -50,20 +52,30 @@ public sealed class OrchardCastTests
                 Assert.Equal("bastion gunner wallguard beacon", string.Join(' ', battery.Select(p => p.Cut)));
                 Assert.Equal(rural.Length, makers.Length);
                 Assert.All(makers.Concat(battery), look => Assert.Equal("terrace", roster.Cuts[look.Cut].Trims));
+                var trades = roster.Dress(seed, book, current);
+                var companyLine = roster.Dress(seed, book, rifles);
+                Assert.Equal("quilted lock-rifle canal-captain wire", string.Join(' ', companyLine.Select(p => p.Cut)));
+                Assert.Equal(rural.Length, trades.Length);
+                Assert.All(trades.Concat(companyLine), look => Assert.Equal("canal", roster.Cuts[look.Cut].Trims));
+                Assert.All(companyLine, look => Assert.True(roster.Cuts[look.Cut].BoundLegs));
                 if (seed == 18)
                 {
                     Assert.Equal(12, makers.Select(p => p.Cut).Distinct().Count());
                     Assert.Equal(12, makers.Select(p => p.Hat).Distinct().Count());
                     Assert.Equal("cords", makers.Single(p => p.Name == "oskar").Cut);
+                    Assert.Equal(12, trades.Select(p => p.Cut).Distinct().Count());
+                    Assert.Equal(12, trades.Select(p => p.Hat).Distinct().Count());
+                    Assert.Equal("courier", trades.Single(p => p.Name == "silas").Cut);
                 }
                 foreach (var look in urban.Concat(parade).Concat(quay).Concat(watch).Concat(scholars).Concat(sentries)
-                             .Concat(staff).Concat(detail).Concat(makers).Concat(battery))
+                             .Concat(staff).Concat(detail).Concat(makers).Concat(battery).Concat(trades).Concat(companyLine))
                 {
                     var p = rural.Single(r => r.Name == look.Name);
                     Assert.Equal(p with { Trade = look.Trade, Cut = look.Cut, Colour = look.Colour, Hat = look.Hat }, look);
                     Assert.Equal(roster.Faces[p.Face].Frame, roster.Cuts[look.Cut].Frame);
                 }
-                foreach (var (company, wearers) in new[] { (unit, parade), (guard, watch), (meridian, sentries), (reserve, detail), (terrace, battery) })
+                foreach (var (company, wearers) in new[] { (unit, parade), (guard, watch), (meridian, sentries),
+                             (reserve, detail), (terrace, battery), (rifles, companyLine) })
                     foreach (var colour in company.Liveries!)
                         Assert.Equal(wearers.Select(p => p with { Colour = colour }),
                             roster.Dress(seed, book, company with { Livery = colour }));

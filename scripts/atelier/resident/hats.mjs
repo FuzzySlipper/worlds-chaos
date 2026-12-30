@@ -5,7 +5,9 @@ import { porteHats, porteHat, porteMark } from './porte-hats.mjs';
 import { hoursHats, hoursHat, headband } from './hours-hats.mjs';
 import { worksHats, worksHat } from './works-hats.mjs';
 import { terraceHats, terraceHat, capWeave } from './terrace-hats.mjs';
+import { canalHats, canalHat } from './canal-hats.mjs';
 const palette = {
+  ...canalHats,
   ...terraceHats,
   ...worksHats,
   ...hoursHats,
@@ -445,6 +447,8 @@ function panels(tools, id, skull, locks) {
   const { buildHat, bonnet, cap } = tools;
   if (worksHats[id]) return worksHat(tools, id, skull);
   if (terraceHats[id]) return terraceHat(tools, id, skull);
+  if (id === 'tea-wrap' || id === 'reed-wrap') return kerchief(tools, skull);
+  if (canalHats[id]) return canalHat(tools, id, skull, locks);
   if (hoursHats[id]) return hoursHat(tools, id, skull);
   if (porteHats[id]) return porteHat(tools, id, skull);
   if (services.includes(id)) return serviceCap(tools, id, skull);

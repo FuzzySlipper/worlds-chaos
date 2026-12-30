@@ -787,6 +787,18 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         page.Button("Fists", "chaos.goto fists");
         page.Button("Casting", "chaos.goto spell");
         page.Button("Use and throw", "chaos.goto hands");
+        page.Under("Still Current residents");
+        page.Button("Water Board · All twelve", "chaos.dress still_current saved green");
+        page.Button("Tea, letters, locks and cloth", "chaos.dress still_current saved first");
+        page.Button("Sorting, delivery and repairs", "chaos.dress still_current saved second");
+        page.Button("Broker, server, pilot and weaver", "chaos.dress still_current saved third");
+        page.Button("At the moon gate", "chaos.dress still_current saved lida-home");
+        page.Button("Carrier · Letter lift", "chaos.dress still_current saved silas-home");
+        page.Button("Water engineer · Gauge room", "chaos.dress still_current saved mara-home");
+        page.Button("Loom tender · Walk", "chaos.dress still_current saved anja-walk");
+        page.Button("Canal Rifles · Sluice grey", "chaos.dress sluicegrey saved green");
+        page.Button("Canal Rifles · Field drab", "chaos.dress field-drab saved green");
+        page.Button("Canal Rifles · Soundings", "chaos.dress soundings saved green");
         page.Under("Painted Heights residents");
         page.Button("Dye court · All twelve", "chaos.dress heights saved green");
         page.Button("Dye, accounts and stone", "chaos.dress heights saved first");
@@ -1254,10 +1266,11 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             return "Choose marta, pavel or ivar and home, portrait, path or walk. Use all green for the group.";
         string district = dress?.District ?? "rural";
         bool railway = district == "utilitarian", port = district == "winter_porte", court = district == "celestial";
-        bool works = district == "necromancers", heights = district == "heights";
+        bool works = district == "necromancers", heights = district == "heights", canal = district == "still_current";
         string place = district switch
         {
-            "heights" => "Painted Heights", "necromancers" => "Green Register", "celestial" => "Court of Hours",
+            "still_current" => "Still Current", "heights" => "Painted Heights",
+            "necromancers" => "Green Register", "celestial" => "Court of Hours",
             "winter_porte" => "Winter Porte", "utilitarian" => "Railway Cut", _ => "Orchard Cross"
         };
         // The ferry quarter has its own coastal site, separate from the inland list.
@@ -1281,6 +1294,14 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         bool regiment = cast?[0].Rank != null;
         string house = district switch
         {
+            "still_current" when outside || dress?.Livery != null => "cistern",
+            "still_current" => resident switch
+            {
+                "oskar" or "ida" or "silas" => "post",
+                "nels" or "mara" or "linus" => "cistern",
+                "anja" or "rosa" => "silk",
+                _ => "teahouse"
+            },
             "heights" when outside => "dyeworks",
             "heights" when dress?.Livery != null => "signal",
             "heights" => resident switch
@@ -1310,6 +1331,14 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         Vector3 Ice(float x, float z) => Quay(x, z) + Vector3.UnitY * (PorteLanding.Ice * ChaosCottage.VoxelSize);
         var (feet, camera) = choice switch
         {
+            // Keep the letter visible above the sorting hatch. At the
+            // tea house, frame the jacket in the open round doorway.
+            "home" when canal && house == "post" => (Point(-8, -7), Point(15, -28)),
+            "portrait" when canal && house == "post" => (Point(-8, -7), Point(1, -16)),
+            "home" when canal && house == "teahouse" => (Point(4, -3), Point(-2, -32)),
+            "portrait" when canal && house == "teahouse" => (Point(4, -3), Point(1, -16)),
+            "home" when canal => (Point(-11, 9), Point(1, -21)),
+            "portrait" when canal => (Point(-11, 9), Point(-6, -3)),
             // Face the open sample hall. Inside each trade use the aisle
             // beside its counter so the hands and the sash stay in view.
             "home" when heights && house == "dyeworks" => (Point(7, -7), Point(-16, -27)),

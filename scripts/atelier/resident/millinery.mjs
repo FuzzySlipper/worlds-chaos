@@ -10,6 +10,7 @@ import { porteHats } from './porte-hats.mjs';
 import { hoursHats } from './hours-hats.mjs';
 import { worksHats } from './works-hats.mjs';
 import { terraceHats } from './terrace-hats.mjs';
+import { canalHats } from './canal-hats.mjs';
 
 const [studio, game] = process.argv.slice(2, 4).map((s) => resolve(s));
 const tools = await workbench(studio, game);
@@ -76,6 +77,7 @@ for (const frame of ['m', 'f']) {
     if (process.argv.includes('--hours') && !hoursHats[key]) continue;
     if (process.argv.includes('--register') && !worksHats[key]) continue;
     if (process.argv.includes('--terrace') && !terraceHats[key]) continue;
+    if (process.argv.includes('--canal') && !canalHats[key]) continue;
     const fits = entry.fit === 'sewn' ? heads.flatMap((h) => h.styles) : heads;
     const zones = entry.uniform ? ['crown', 'band', 'millinery'] : ['millinery'];
     const pieces = zones.map((name, i) => {

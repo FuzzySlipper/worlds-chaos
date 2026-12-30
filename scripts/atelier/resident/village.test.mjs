@@ -7,6 +7,7 @@ import { AnimationMixer, Vector3, Quaternion } from 'three';
 import { io } from '../glb.mjs';
 import { hoursDyes } from './hours-weave.mjs';
 import { terraceDyes } from './terrace-weave.mjs';
+import { canalDyes } from './canal-tailor.mjs';
 import { dress } from '../../../authoring/tools/wardrobe/dress.mjs';
 import { neighbours, fitting, townCuts } from './neighbours.mjs';
 
@@ -113,12 +114,18 @@ test('a change of dress keeps the wearers and issues one livery at a time', () =
     const heights = dress(book, seed, eyes, frames, { ...book.sets.heights, edits: {} });
     assert.deepEqual(heights.map(identity), rural.map(identity));
     assert.ok(heights.every((p) => book.cuts[p.cut].trims === 'terrace'));
+    const current = dress(book, seed, eyes, frames, { ...book.sets.still_current, edits: {} });
+    assert.deepEqual(current.map(identity), rural.map(identity));
+    assert.ok(current.every((p) => book.cuts[p.cut].trims === 'canal'));
     if (seed === 18) {
       assert.equal(new Set(staff.map((p) => p.cut)).size, 12);
       assert.equal(new Set(staff.map((p) => p.hat)).size, 12);
       assert.equal(new Set(heights.map((p) => p.cut)).size, 12);
       assert.equal(new Set(heights.map((p) => p.hat)).size, 12);
       assert.equal(heights.find((p) => p.name === 'oskar').cut, 'cords');
+      assert.equal(new Set(current.map((p) => p.cut)).size, 12);
+      assert.equal(new Set(current.map((p) => p.hat)).size, 12);
+      assert.equal(current.find((p) => p.name === 'silas').cut, 'courier');
     }
     for (const unit of units) {
       const baseline = dress(book, seed, eyes, frames, unit);
@@ -225,6 +232,79 @@ test('the ledger has three independently suspended bunches that return to the sa
   }
 });
 
+test('the letter clears the holder twice at rest and stays latched on the walk', async () => {
+  const doc = await io.read(file('village/courier.glb').pathname);
+  const root = doc.getRoot();
+  const slot = root
+    .listMeshes()[0]
+    .listPrimitives()
+    .find((p) => p.getExtras().rigidDial);
+  const joint = root
+    .listSkins()[0]
+    .listJoints()
+    .find((n) => n.getName() === 'Letter');
+  const channel = (name) =>
+    root
+      .listAnimations()
+      .find((a) => a.getName() === name)
+      .listChannels()
+      .find((c) => c.getTargetNode() === joint);
+  assert.equal(channel('Walk'), undefined);
+  const lift = channel('Standing-Idle');
+  assert.equal(lift.getTargetPath(), 'translation');
+  const positions = lift.getSampler().getOutput();
+  const rest = new Vector3().fromArray(joint.getTranslation());
+  for (const i of [0, 80, 160])
+    assert.ok(rest.distanceTo(new Vector3().fromArray(positions.getElement(i, []))) < 1e-6);
+  for (const i of [40, 120])
+    assert.ok(rest.distanceTo(new Vector3().fromArray(positions.getElement(i, []))) > 0.137);
+  const { start, count } = slot.getExtras().rigidDial;
+  const drivers = slot.getAttribute('JOINTS_0');
+  const letter = root.listSkins()[0].listJoints().indexOf(joint);
+  const moving = Array.from({ length: count }, (_, i) => drivers.getElement(start + i, [])[0] === letter);
+  assert.ok(moving.includes(true) && moving.includes(false));
+});
+
+test('the fitted trousers occupy the leg dye slot and use the dedicated fold swatch', async () => {
+  const tiles = Object.keys(canalDyes);
+  const atlas = await sharp(file('village/canal.png').pathname).metadata();
+  const rows = atlas.height / atlas.width;
+  const first = rows - tiles.length + tiles.indexOf('legs');
+  for (const [key, cut] of Object.entries(roster.cuts)) {
+    if (!cut.boundLegs) continue;
+    const doc = await io.read(file('village/' + key + '.glb').pathname);
+    const part = doc.getRoot().listMeshes()[0].listPrimitives()[3];
+    assert.equal(part.getMaterial().getName(), 'legs');
+    const uv = part.getAttribute('TEXCOORD_0');
+    for (let i = 0; i < uv.getCount(); i++) {
+      assert.equal(Math.floor(uv.getElement(i, [])[1] * rows), first, key);
+    }
+  }
+});
+
+test('the jacket fit brings the braids forward without moving the hairline or nape', async () => {
+  for (const [id, head] of Object.entries(roster.faces)) {
+    if (!head.hair.includes('two-braids')) continue;
+    const doc = await io.read(file('village/' + id + '-two-braids.glb').pathname);
+    let clearance = 0;
+    for (const mesh of doc.getRoot().listMeshes()) {
+      const fit = mesh.getExtras().targetNames.indexOf('jacket');
+      assert.equal(mesh.getWeights()[fit], 0);
+      for (const part of mesh.listPrimitives()) {
+        const position = part.getAttribute('POSITION');
+        const delta = part.listTargets()[fit].getAttribute('POSITION');
+        for (let i = 0; i < position.getCount(); i++) {
+          const [, y, z] = position.getElement(i, []);
+          const lift = delta.getElement(i, [])[2];
+          if (y > 1.394 || z < -0.017) assert.equal(lift, 0);
+          clearance = Math.max(clearance, lift);
+        }
+      }
+    }
+    assert.ok(clearance > 0.06 && clearance < 0.09);
+  }
+});
+
 test('all fitted pieces have the expected paint slots, bind frame and walk', () => {
   for (const [id, head] of Object.entries(roster.faces)) {
     const recipe = fitting(id);
@@ -249,6 +329,7 @@ test('all fitted pieces have the expected paint slots, bind frame and walk', () 
       const expected = ['hat-seat'];
       if (['one-braid', 'two-braids', 'loose'].includes(h))
         expected.push(...frames[head.frame].builds.map((b) => b.key));
+      if (h === 'two-braids') expected.push('jacket');
       for (const m of hair.meshes) assert.deepEqual(m.extras.targetNames, expected);
     }
   }

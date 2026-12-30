@@ -131,6 +131,12 @@ opens. A pair of silver pins holds a wrap over fitted sleeves. Repeat
 the dyer's stepped diamonds on wide bands, then leave a field of plain
 wool behind a tool or a bundle of counting cords.
 
+On [Reedbank Street](current-wardrobe.md), follow the fastening from
+the collar to the side of a work jacket or straight down a service coat.
+Give the elbows and knees room. Save the brightest colour for a wax seal,
+the amber contact behind it or a single white edge at the throat. The
+carrier's box should look repairable in the same shop as the water lift.
+
 For the [Green Register](register-wardrobe.md), start with a common
 issue. Change what a job wears out or gets dirty. A pipe fitter needs
 a leather front, the ward needs washable linen and a night shift at the

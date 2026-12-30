@@ -7,7 +7,8 @@ village cut and all twelve village hats. Seed 31 is a second reading
 of the same jobs. Switch to [Railway Cut and its garrison](railway-wardrobe.md),
 [Winter Porte and the Straits Guard](porte-wardrobe.md),
 [Court of Hours and the Meridian Guard](hours-wardrobe.md),
-[Painted Heights and the Terrace Guard](heights-wardrobe.md) or
+[Painted Heights and the Terrace Guard](heights-wardrobe.md),
+[Still Current and the Canal Rifles](current-wardrobe.md) or
 [Green Register and Works Reserve](register-wardrobe.md) to see
 the same wearers dressed for town.
 
