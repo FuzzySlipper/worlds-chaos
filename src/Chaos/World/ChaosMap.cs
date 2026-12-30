@@ -47,7 +47,7 @@ internal sealed record ChaosRoadMeta(
 /// </summary>
 internal sealed class ChaosValleyLayout
 {
-    internal const double JunctionMaxHorizMetres = 4.0;
+    internal const double JunctionMaxHorizMetres = 4.6;
     internal const double JunctionTravelToleranceMetres = 0.022;
     internal const double JunctionMaxVerticalMetres = 0.75;
     internal const double OutpostJoinMaxMetres = 24.0;
@@ -208,10 +208,25 @@ internal sealed class ChaosValleyLayout
             networkRoads.Add(distRoad);
             foreach (ChaosRoadBridge rb in distBridges)
                 bridgesByIndex[rb.Index] = rb;
+            string distRoadLabel = dist.Name.EndsWith(" road", StringComparison.OrdinalIgnoreCase)
+                ? dist.Name
+                : $"{dist.Name} road";
             roadMetaByName[roadName] = new ChaosRoadMeta(
-                distRoad, $"{dist.Name} road", dist.Name, "Valley junction", distBridges);
+                distRoad, distRoadLabel, dist.Name, "Valley junction", distBridges);
             networkPlaces.Add(new RoadPlace(dist.Set, new OnRoad(distRoad, 0)));
             placeLabels[dist.Set] = dist.Name;
+        }
+
+        // Add earned secondary valley roads (reachable outpost spurs & valley cross-link byways) with real dry-bank bridge gates.
+        foreach (ChaosSecondaryRoad sec in land.SecondaryRoads)
+        {
+            if (sec.Road.Line.Count < 2) continue;
+            Road secRoad = BuildDistrictTravelRoad(land, sec.Id, sec.Road, out List<ChaosRoadBridge> secBridges);
+            networkRoads.Add(secRoad);
+            foreach (ChaosRoadBridge rb in secBridges)
+                bridgesByIndex[rb.Index] = rb;
+            roadMetaByName[sec.Id] = new ChaosRoadMeta(
+                secRoad, sec.DisplayName, sec.StartLabel, sec.EndLabel, secBridges);
         }
 
         // Connect any outpost whose dry site already lies right on a built road (never bridging genuine gaps).

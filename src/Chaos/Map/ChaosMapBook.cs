@@ -638,6 +638,34 @@ internal sealed class ChaosMapBook : IMapRules
                     IsPrimaryGrainCrossing: false));
             }
         }
+
+        int secondaryBridgeOrdinal = 0;
+        foreach (ChaosSecondaryRoad sec in land.SecondaryRoads)
+        {
+            foreach (RoadCrossing c in sec.Road.Crossings)
+            {
+                if (c.Ford || double.IsNegativeInfinity(c.WaterSurface)) continue;
+                secondaryBridgeOrdinal++;
+                double mx = 0.5 * (c.From.X + c.To.X), mz = 0.5 * (c.From.Z + c.To.Z);
+                double span = Math.Max(4.0, c.To.Along - c.From.Along);
+                double deckY = Math.Max(c.From.Height, c.To.Height);
+                float yaw = MathF.Atan2((float)(c.To.X - c.From.X), -(float)(c.To.Z - c.From.Z));
+                land.TryGetBridgeIndex(c, out int bridgeIdx);
+                result.Add(new ChartedBridge(
+                    Id: bridgeIdx > 0
+                        ? ChaosValleyLayout.BridgeGateName(bridgeIdx)
+                        : FormattableString.Invariant($"byway-bridge-{sec.Id}-{secondaryBridgeOrdinal}"),
+                    Name: $"{sec.DisplayName} crossing",
+                    RoadName: sec.DisplayName,
+                    BridgeIndex: bridgeIdx,
+                    WorldX: mx,
+                    WorldZ: mz,
+                    DeckY: deckY,
+                    SpanMetres: span,
+                    DirectionYawRadians: yaw,
+                    IsPrimaryGrainCrossing: false));
+            }
+        }
         return [.. result];
     }
 
@@ -732,6 +760,14 @@ internal sealed class ChaosMapBook : IMapRules
             for (int i = 0; i < road.Line.Count; i++)
                 pts[i] = new Vector3((float)road.Line[i].X, (float)road.Line[i].Height, (float)road.Line[i].Z);
             list.Add(($"{dist.Name} road", pts));
+        }
+        foreach (ChaosSecondaryRoad sec in land.SecondaryRoads)
+        {
+            if (sec.Road.Line.Count < 2) continue;
+            Vector3[] pts = new Vector3[sec.Road.Line.Count];
+            for (int i = 0; i < sec.Road.Line.Count; i++)
+                pts[i] = new Vector3((float)sec.Road.Line[i].X, (float)sec.Road.Line[i].Height, (float)sec.Road.Line[i].Z);
+            list.Add((sec.DisplayName, pts));
         }
         return [.. list];
     }

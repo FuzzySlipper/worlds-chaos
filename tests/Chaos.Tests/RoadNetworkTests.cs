@@ -5,6 +5,7 @@ using Chaos.World;
 using Rusty.Engine;
 using Rusty.Engine.Testing;
 using RustyWorlds.Actors;
+using RustyWorlds.Land;
 using RustyWorlds.Roads;
 using Xunit;
 using Xunit.Abstractions;
@@ -31,8 +32,8 @@ public sealed class RoadNetworkTests(ITestOutputHelper output)
         ChaosValleyLayout layout = new(land);
         RoadNetwork net = layout.TravelNetwork;
 
-        Assert.Equal(10, layout.BuiltRoadCount); // grain-road + porte-road + 8 district approaches
-        Assert.True(net.Junctions.Count >= 8, $"Seed {seed}: expected >= 8 real junctions, got {net.Junctions.Count}.");
+        Assert.True(layout.BuiltRoadCount >= 11, $"Seed {seed}: expected >= 11 built roads (10 core + earned secondary), got {layout.BuiltRoadCount}.");
+        Assert.True(net.Junctions.Count >= 10, $"Seed {seed}: expected >= 10 real junctions, got {net.Junctions.Count}.");
 
         // Every derived junction must connect distinct roads on dry, level ground outside bridge river spans,
         // and EVERY pair of links inside a junction must meet within RoadTravel's 0.05 m leg-connection tolerance!
@@ -78,36 +79,46 @@ public sealed class RoadNetworkTests(ITestOutputHelper output)
 
         if (seed == 7)
         {
-            // Seed 7: Winter Porte anchors at Northbank, so all 11 built places form 1 connected road network; 4 outposts stay off-road.
-            Assert.Equal(11, net.Places.Count);
+            // Seed 7: 10 core roads + Ashvale & Stonebridge lanes + 2 earned valley cross-links; Millford & Highwatch stay cut off!
+            Assert.Equal(13, net.Places.Count);
             Assert.True(net.Routes(net.PlaceNamed("redgate"), "porte", 0, policy).HasRoute);
             Assert.True(net.Routes(net.PlaceNamed("porte"), "redgate", 0, policy).HasRoute);
             Assert.True(net.Routes(net.PlaceNamed("redgate"), "utilitarian", 0, policy).HasRoute);
             Assert.True(net.Routes(net.PlaceNamed("redgate"), "colonial", 0, policy).HasRoute);
+            Assert.True(net.Routes(net.PlaceNamed("redgate"), "ashvale", 0, policy).HasRoute);
+            Assert.True(net.Routes(net.PlaceNamed("redgate"), "stonebridge", 0, policy).HasRoute);
             Assert.False(net.TryGetPlace("millford", out _));
-            Assert.False(net.TryGetPlace("ashvale", out _));
+            Assert.False(net.TryGetPlace("highwatch", out _));
         }
         else if (seed == 11)
         {
-            // Seed 11: Winter Porte anchors at Millford (separate component from Redgate/Northbank — real gap!).
-            Assert.Equal(12, net.Places.Count);
+            // Seed 11: Winter Porte anchors at Millford (separate component from Redgate/Northbank — real gap!), Highwatch lane joins, Stonebridge & Ashvale stay cut off!
+            Assert.Equal(13, net.Places.Count);
             Assert.True(net.TryGetPlace("millford", out _));
+            Assert.True(net.TryGetPlace("highwatch", out _));
             Assert.False(net.TryGetPlace("stonebridge", out _));
+            Assert.False(net.TryGetPlace("ashvale", out _));
             Assert.True(net.Routes(net.PlaceNamed("redgate"), "northbank", 0, policy).HasRoute);
             Assert.True(net.Routes(net.PlaceNamed("redgate"), "utilitarian", 0, policy).HasRoute);
+            Assert.True(net.Routes(net.PlaceNamed("highwatch"), "porte", 0, policy).HasRoute);
             Assert.True(net.Routes(net.PlaceNamed("millford"), "porte", 0, policy).HasRoute);
             Assert.True(net.Routes(net.PlaceNamed("porte"), "necromancers", 0, policy).HasRoute);
             Assert.False(net.Routes(net.PlaceNamed("redgate"), "porte", 0, policy).HasRoute);
+            Assert.False(net.Routes(net.PlaceNamed("redgate"), "highwatch", 0, policy).HasRoute);
             Assert.False(net.Routes(net.PlaceNamed("northbank"), "millford", 0, policy).HasRoute);
         }
         else if (seed == 23)
         {
-            // Seed 23: Winter Porte anchors at Highwatch (separate component from Redgate/Northbank — real gap!).
-            Assert.Equal(12, net.Places.Count);
+            // Seed 23: Winter Porte anchors at Highwatch (separate component from Redgate/Northbank — real gap!), Ashvale & Stonebridge lanes join, Millford stays cut off!
+            Assert.Equal(14, net.Places.Count);
             Assert.True(net.TryGetPlace("highwatch", out _));
+            Assert.True(net.TryGetPlace("ashvale", out _));
+            Assert.True(net.TryGetPlace("stonebridge", out _));
             Assert.False(net.TryGetPlace("millford", out _));
             Assert.True(net.Routes(net.PlaceNamed("redgate"), "colonial", 0, policy).HasRoute);
+            Assert.True(net.Routes(net.PlaceNamed("redgate"), "ashvale", 0, policy).HasRoute);
             Assert.True(net.Routes(net.PlaceNamed("highwatch"), "porte", 0, policy).HasRoute);
+            Assert.True(net.Routes(net.PlaceNamed("stonebridge"), "porte", 0, policy).HasRoute);
             Assert.True(net.Routes(net.PlaceNamed("porte"), "still_current", 0, policy).HasRoute);
             Assert.False(net.Routes(net.PlaceNamed("redgate"), "porte", 0, policy).HasRoute);
             Assert.False(net.Routes(net.PlaceNamed("redgate"), "highwatch", 0, policy).HasRoute);
@@ -536,6 +547,184 @@ public sealed class RoadNetworkTests(ITestOutputHelper output)
                 Assert.Equal(ChaosNoticing.ChasedRefusal, prev.Refusal);
             }
         });
+    }
+
+    [Fact]
+    public void Option_a_secondary_roads_preserve_existing_cubes_and_leave_places_cut_off_across_seeds_7_11_and_23()
+    {
+        SimplePolicy policy = new(1.4);
+        int seedsWithCutOffPlace = 0;
+
+        foreach (ulong seed in (ulong[])[7UL, 11UL, 23UL])
+        {
+            ChaosLand seeded = ChaosLand.Generate(seed);
+            LandFields fields = seeded.Fields;
+
+            long tBefore = System.Diagnostics.Stopwatch.GetTimestamp();
+            ChaosLand before = ChaosLand.FromFields(seed, fields, includeSecondaryRoads: false);
+            double beforeMs = System.Diagnostics.Stopwatch.GetElapsedTime(tBefore).TotalMilliseconds;
+
+            long tAfter = System.Diagnostics.Stopwatch.GetTimestamp();
+            ChaosLand after = ChaosLand.FromFields(seed, fields, includeSecondaryRoads: true);
+            double afterMs = System.Diagnostics.Stopwatch.GetElapsedTime(tAfter).TotalMilliseconds;
+
+            // Verify existing 10 roads (full cobble width) + all 8 town footprints + all site pads stayed identical to the last 12.5 cm cube!
+            int checkedCubes = 0;
+            void AssertSameCube(double x, double z, string where)
+            {
+                ChaosColumn c0 = before.ColumnAt(x, z);
+                ChaosColumn c1 = after.ColumnAt(x, z);
+                double y0 = ChaosVoxelPitch.Snap(c0.StandY, ChaosVoxelPitch.Medium);
+                double y1 = ChaosVoxelPitch.Snap(c1.StandY, ChaosVoxelPitch.Medium);
+                Assert.True(Math.Abs(y0 - y1) < 1e-4 && c0.TopMaterial == c1.TopMaterial,
+                    $"Seed {seed} cube shifted at {where} ({x:F1},{z:F1}): before=({y0:F3},{c0.TopMaterial}) after=({y1:F3},{c1.TopMaterial})");
+                checkedCubes++;
+            }
+
+            void CheckRoadCubes(IReadOnlyList<(double X, double Z)> pts, string label, double halfWidth)
+            {
+                for (int i = 0; i + 1 < pts.Count; i++)
+                {
+                    double dx = pts[i + 1].X - pts[i].X, dz = pts[i + 1].Z - pts[i].Z;
+                    double len = double.Hypot(dx, dz);
+                    if (len < 1e-4) continue;
+                    double rx = -dz / len, rz = dx / len;
+                    int steps = Math.Max(1, (int)Math.Ceiling(len / 2.0));
+                    for (int s = 0; s <= steps; s++)
+                    {
+                        double f = (double)s / steps;
+                        double mx = pts[i].X + dx * f, mz = pts[i].Z + dz * f;
+                        AssertSameCube(mx, mz, label);
+                        AssertSameCube(mx + rx * 1.5, mz + rz * 1.5, label);
+                        AssertSameCube(mx - rx * 1.5, mz - rz * 1.5, label);
+                        AssertSameCube(mx + rx * halfWidth, mz + rz * halfWidth, label);
+                        AssertSameCube(mx - rx * halfWidth, mz - rz * halfWidth, label);
+                    }
+                }
+            }
+
+            CheckRoadCubes([.. before.PrimaryRoadPoints.Select(p => ((double)p.X, (double)p.Z))], "grain-road", 2.5);
+            if (before.WinterPorte.RoadPoints.Length >= 2)
+                CheckRoadCubes([.. before.WinterPorte.RoadPoints.Select(p => ((double)p.X, (double)p.Z))], "porte-road", 2.0);
+            foreach (ChaosTownSite dist in before.TownSites)
+            {
+                if (dist.Approach is { Line.Count: >= 2 } app)
+                    CheckRoadCubes([.. app.Line.Select(p => (p.X, p.Z))], $"way-{dist.Set}", 2.0);
+                for (double z = dist.Origin.Z; z <= dist.Origin.Z + dist.Depth; z += 4.0)
+                    for (double x = dist.Origin.X; x <= dist.Origin.X + dist.Width; x += 4.0)
+                        AssertSameCube(x, z, $"town-{dist.Set}");
+            }
+            foreach (ChaosSitePad pad in before.SitePads)
+                for (double dz = -pad.Radius; dz <= pad.Radius; dz += 4.0)
+                    for (double dx = -pad.Radius; dx <= pad.Radius; dx += 4.0)
+                        if (dx * dx + dz * dz <= pad.Radius * pad.Radius)
+                            AssertSameCube(pad.X + dx, pad.Z + dz, $"pad-{pad.Id}");
+            for (double dz = -20; dz <= 20; dz += 4.0)
+                for (double dx = -20; dx <= 20; dx += 4.0)
+                    AssertSameCube(before.PorteSite.X + dx, before.PorteSite.Z + dz, "site-porte");
+
+            ChaosValleyLayout layout = new(after);
+            RoadNetwork net = layout.TravelNetwork;
+            Assert.NotEmpty(after.SecondaryRoads);
+            output.WriteLine($"SEED {seed}: before={beforeMs:F0}ms after={afterMs:F0}ms (+{afterMs - beforeMs:F0}ms) checkedCubes={checkedCubes} builtRoads={layout.BuiltRoadCount} secondary={after.SecondaryRoads.Count} junctions={net.Junctions.Count} places={net.Places.Count}");
+            foreach (ChaosSecondaryRoad sec in after.SecondaryRoads)
+            {
+                int jCount = net.TryGetRoad(sec.Id, out Road? r) ? net.JunctionsOn(r!).Count : 0;
+                Assert.True(jCount >= (sec.IsCrossLink ? 2 : 1),
+                    $"Seed {seed} secondary road {sec.Id} expected >= {(sec.IsCrossLink ? 2 : 1)} junctions, got {jCount}.");
+                output.WriteLine($"  + {(sec.IsCrossLink ? "BYWAY" : "SPUR "),5} {sec.Id,-14} \"{sec.DisplayName}\" ({sec.StartLabel} <-> {sec.EndLabel}) len={sec.Road.Length:F0}m junc={jCount} cut={sec.Road.MostCut:F1}m fill={sec.Road.MostFilled:F1}m grade={sec.Road.Steepest:F2} bridges={sec.Road.Crossings.Count(c => !c.Ford && !double.IsNegativeInfinity(c.WaterSurface))}");
+            }
+
+            int cutOffCount = 0;
+            foreach (ChaosSite s in after.Sites.Where(x => x.Kind == ChaosSiteKind.Outpost))
+            {
+                bool onNet = net.TryGetPlace(s.Id, out _);
+                if (!onNet) cutOffCount++;
+                layout.ProjectNetworkRoad(s.X, s.Z, out _, out double dist);
+                output.WriteLine($"  outpost {s.Id,-12} onNet={onNet} nearestRoadDist={dist:F0}m");
+            }
+            if (cutOffCount > 0) seedsWithCutOffPlace++;
+
+            bool redgateToPorte = net.Routes(net.PlaceNamed("redgate"), "porte", 0, policy, maxRoutes: 2).HasRoute;
+            int twoWayPairs = 0;
+            List<string> pNames = [.. net.Places.Select(p => p.Name)];
+            for (int i = 0; i < pNames.Count; i++)
+                for (int j = i + 1; j < pNames.Count; j++)
+                    if (net.Routes(net.PlaceNamed(pNames[i]), pNames[j], 0, policy, maxRoutes: 2).Options.Count >= 2)
+                        twoWayPairs++;
+            Assert.True(twoWayPairs > 0, $"Seed {seed}: expected real 2-way road pairs in valley network.");
+            output.WriteLine($"  redgate->porte={redgateToPorte} twoWayPairs={twoWayPairs} cutOffOutposts={cutOffCount}");
+        }
+        Assert.True(seedsWithCutOffPlace >= 1, "At least one seed must leave a place genuinely cut off from the road network.");
+    }
+
+    [Fact]
+    public void Seed7_real_two_way_valley_route_and_outpost_lane_travel_step_down_and_return()
+    {
+        using EngineTestHost host = EngineTestHost.Create();
+        ChaosProduct game = host.Call(engine => ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false));
+        try
+        {
+            host.Call(_ =>
+            {
+                game.Start();
+                ChaosWorld w = game.World;
+                Assert.True(game.OpenReliefMap());
+
+                // 1. Real two-way road choice on seeded valley 7 (Redgate -> Painted Heights via Grain-Painted Heights byway vs main road)!
+                GrainRoadPreview? twoWay = null;
+                string chosenPlaceId = "";
+                foreach (RoadPlace place in w.Layout.TravelNetwork.Places)
+                {
+                    if (string.Equals(place.Name, "redgate", StringComparison.OrdinalIgnoreCase)) continue;
+                    GrainRoadPreview cand = w.TravelRules.PlanGrainRoadTrip(targetQuery: place.Name);
+                    if (cand.CanSetOut && cand.OptionCount >= 2)
+                    {
+                        twoWay = cand;
+                        chosenPlaceId = place.Name;
+                        break;
+                    }
+                }
+                Assert.NotNull(twoWay);
+                GrainRoadPreview way1 = twoWay!;
+                GrainRoadPreview way2 = way1.WithSelectedOption(1);
+                Assert.Equal(1, way2.SelectedOptionIndex);
+                Assert.NotEqual(
+                    string.Join(",", way1.Legs!.Select(l => l.Road.Name)),
+                    string.Join(",", way2.Legs!.Select(l => l.Road.Name)));
+                output.WriteLine($"Seed 7 live 2-way choice Redgate -> {chosenPlaceId}: Way 1 = {way1.StretchMetres:F0}m, Way 2 = {way2.StretchMetres:F0}m");
+
+                // 2. Travel along a newly connected outpost lane (Stonebridge) and step down onto live 12.5 cm cube ground!
+                GrainRoadPreview toStonebridge = w.TravelRules.PlanGrainRoadTrip(targetQuery: "stonebridge");
+                Assert.True(toStonebridge.CanSetOut, $"Redgate -> Stonebridge refused: {toStonebridge.Refusal}");
+                Assert.Contains(toStonebridge.Legs!, l => l.Road.Name == "byway-stonebridge");
+                Assert.Null(w.StartOrRerouteMapTravel(toStonebridge, playback: 16));
+                TestCrossings.AdvancePassingMeetings(w, toStonebridge.ExpectedWorldSeconds + 60);
+                Assert.Equal(TravelPhase.Arrived, w.Travel.Phase);
+                Assert.Null(w.Travel.StepDown());
+            });
+            TestCrossings.WaitForCrossing(host, game);
+
+            host.Call(_ =>
+            {
+                ChaosWorld w = game.World;
+                Assert.False(w.Travel.IsActive);
+                Vector3 feet = w.PlayerValleyWorldFeet();
+                Assert.False(w.Land.ColumnAt(feet.X, feet.Z).IsUnderWater, "Outpost step-down must land on dry ground.");
+                ChaosSite stonebridge = Assert.Single(w.Land.Sites, s => s.Id == "stonebridge");
+                Assert.True(double.Hypot(feet.X - stonebridge.X, feet.Z - stonebridge.Z) < 28.0,
+                    $"Expected to land beside Stonebridge ({stonebridge.X:0},{stonebridge.Z:0}), landed at ({feet.X:0},{feet.Z:0}).");
+
+                // Can set out cleanly from Stonebridge back to Redgate!
+                GrainRoadPreview back = w.TravelRules.PlanGrainRoadTrip(targetQuery: "redgate");
+                Assert.True(back.CanSetOut, $"Return from Stonebridge to Redgate refused: {back.Refusal}");
+                Assert.Contains(back.Legs!, l => l.Road.Name == "byway-stonebridge");
+            });
+        }
+        finally
+        {
+            host.Call(_ => game.Dispose());
+        }
     }
 
     private sealed class SimplePolicy(double speed) : IRoutePolicy

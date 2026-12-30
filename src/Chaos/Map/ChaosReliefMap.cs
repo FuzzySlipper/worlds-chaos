@@ -53,6 +53,7 @@ internal sealed class ChaosReliefMap : IDisposable
     private const ulong PrimaryRoadId = 601_011;
     private const ulong PorteRoadId = 601_012;
     private const ulong DistrictRoadsId = 601_013;
+    private const ulong SecondaryRoadsId = 601_014;
     private const ulong BridgesObjectId = 601_020;
     private const ulong TownsObjectId = 601_021;
     private const ulong TravellerId = 601_050;
@@ -160,14 +161,14 @@ internal sealed class ChaosReliefMap : IDisposable
         if (alternates is not null)
         {
             int altIdx = 0;
-            Color altCenter = ChaosReliefField.Srgb(0x6D9EC2);
-            Color altBorder = ChaosReliefField.Srgb(0x284154);
+            Color altCenter = ChaosReliefField.Srgb(0x6FB3E0);
+            Color altBorder = ChaosReliefField.Srgb(0x1E3A50);
             for (int i = 0; i < alternates.Count && altIdx < 4; i++)
             {
                 Vector3[] pts = alternates[i];
                 if (pts.Length < 2) continue;
                 MeshBuilder mb = new();
-                AddRoadRibbon(mb, pts, halfWidthMetres: 6.8, borderExtraMetres: 2.8, RouteAltLift, altCenter, altBorder);
+                AddRoadRibbon(mb, pts, halfWidthMetres: 11.5, borderExtraMetres: 5.5, RouteAltLift, altCenter, altBorder);
                 if (mb.IndexCount == 0) continue;
                 Appearance look = CreateDynamicRouteAppearance(mb, routeOverlayMaterial);
                 routeOverlayFacts.Add(new AppearanceFact(RouteAltIdBase + (ulong)altIdx++, false, 0, IdentityTransform, look, true, RenderLayer.Scene));
@@ -177,7 +178,7 @@ internal sealed class ChaosReliefMap : IDisposable
         if (primary is { Count: >= 2 })
         {
             MeshBuilder mb = new();
-            AddRoadRibbon(mb, primary, halfWidthMetres: 8.8, borderExtraMetres: 3.6, RouteSelectedLift,
+            AddRoadRibbon(mb, primary, halfWidthMetres: 15.0, borderExtraMetres: 7.5, RouteSelectedLift,
                 ChaosReliefField.Srgb(0xF6D372), ChaosReliefField.Srgb(0xB83224));
             if (mb.IndexCount > 0)
             {
@@ -851,6 +852,21 @@ internal sealed class ChaosReliefMap : IDisposable
         }
         if (districtRoads.IndexCount > 0)
             staticFacts.Add(new AppearanceFact(DistrictRoadsId, false, 0, IdentityTransform, CreateStaticAppearance(districtRoads, roadMat), true, RenderLayer.Scene));
+
+        // Earned secondary country byways and outpost lanes.
+        MeshBuilder secondaryRoads = new();
+        Color bywayFill = ChaosReliefField.Srgb(0xAE8B62);
+        Color bywayEdge = ChaosReliefField.Srgb(0x523E29);
+        foreach (ChaosSecondaryRoad sec in land.SecondaryRoads)
+        {
+            if (sec.Road.Line.Count < 2) continue;
+            Vector3[] pts = new Vector3[sec.Road.Line.Count];
+            for (int i = 0; i < sec.Road.Line.Count; i++)
+                pts[i] = new Vector3((float)sec.Road.Line[i].X, (float)sec.Road.Line[i].Height, (float)sec.Road.Line[i].Z);
+            AddRoadRibbon(secondaryRoads, pts, halfWidthMetres: 5.0, borderExtraMetres: 2.0, SecondaryRoadLift - 0.020f, bywayFill, bywayEdge);
+        }
+        if (secondaryRoads.IndexCount > 0)
+            staticFacts.Add(new AppearanceFact(SecondaryRoadsId, false, 0, IdentityTransform, CreateStaticAppearance(secondaryRoads, roadMat), true, RenderLayer.Scene));
     }
 
     private void AddRoadRibbon(MeshBuilder mb, IReadOnlyList<Vector3> pts, double halfWidthMetres, double borderExtraMetres, float lift, Color centerColor, Color borderColor)

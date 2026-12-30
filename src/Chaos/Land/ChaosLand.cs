@@ -65,6 +65,7 @@ internal sealed class ChaosLand
         double WestGateReturnMetres,
         ChaosPorteSite WinterPorte,
         ChaosTownSite[] Districts,
+        ChaosSecondaryRoad[] SecondaryRoads,
         ChaosStructures Structures);
 
     private static readonly object SeedCacheLock = new();
@@ -95,12 +96,12 @@ internal sealed class ChaosLand
     private volatile bool hasVoxelEdits;
     private long editVersion;
 
-    private ChaosLand(ulong seed, LandFields fields, bool shapesRock)
+    private ChaosLand(ulong seed, LandFields fields, bool shapesRock, bool includeSecondaryRoads = true)
     {
         Seed = seed;
         Fields = fields;
         this.shapesRock = shapesRock;
-        CachedSeedData built = BuildSeedData(seed, fields);
+        CachedSeedData built = BuildSeedData(seed, fields, includeSecondaryRoads);
         seedData = built;
         Map = built.Map;
         walked = built.Walked;
@@ -120,6 +121,7 @@ internal sealed class ChaosLand
         WestGateReturnMetres = built.WestGateReturnMetres;
         WinterPorte = built.WinterPorte;
         TownSites = built.Districts;
+        SecondaryRoads = built.SecondaryRoads;
         structures = built.Structures;
     }
 
@@ -147,13 +149,14 @@ internal sealed class ChaosLand
         WestGateReturnMetres = cached.WestGateReturnMetres;
         WinterPorte = cached.WinterPorte;
         TownSites = cached.Districts;
+        SecondaryRoads = cached.SecondaryRoads;
         structures = cached.Structures.CloneForInstance();
     }
 
     /// <summary>Creates a fresh <see cref="ChaosLand"/> sharing this seed's immutable terrain/routing data with empty voxel edits and cloned structures.</summary>
     internal ChaosLand WithFreshEdits() => new(Seed, seedData, shapesRock);
 
-    private static CachedSeedData BuildSeedData(ulong seed, LandFields f)
+    private static CachedSeedData BuildSeedData(ulong seed, LandFields f, bool includeSecondaryRoads = true)
     {
         LandMap m = ChaosLandRecipe.MakeMap(f, seed);
         ChaosSite[] st = ChooseSites(m, seed);
@@ -187,9 +190,11 @@ internal sealed class ChaosLand
         ChaosSite[] allSites = [.. st, .. districts.Select(s => new ChaosSite(s.Set, s.Name, ChaosSiteKind.TradeTown,
             m.Fields.Grid.Nearest(s.Origin.X + s.Width / 2, s.Origin.Z + s.Depth / 2),
             s.Origin.X + s.Width / 2, s.Origin.Z - 3, s.Origin.Y, 1)), porteSite];
-        var spans = DistrictRoads.Connect(districts, wg, trailGround, seed, st, porte, allRoadsForBridges, crossMap);
-        ChaosStructures str = BuildStructures(wg, st, redQ, northQ, [.. allRoadsForBridges, .. spans]);
-        return new CachedSeedData(f, m, wg, padMap, crossMap, allSites, pd, pts, rds, br, len, grade, redQ, northQ, wgOut, wgBack, porte, districts, str);
+        DistrictRoadResult districtResult = DistrictRoads.Connect(
+            districts, wg, trailGround, seed, st, porte, allRoadsForBridges, crossMap,
+            primaryRoadPoints: pts, padMap: padMap, includeSecondary: includeSecondaryRoads);
+        ChaosStructures str = BuildStructures(wg, st, redQ, northQ, [.. allRoadsForBridges, .. districtResult.BridgeSpans]);
+        return new CachedSeedData(f, m, wg, padMap, crossMap, allSites, pd, pts, rds, br, len, grade, redQ, northQ, wgOut, wgBack, porte, districts, [.. districtResult.SecondaryRoads], str);
     }
 
     /// <summary>Generates a fresh country from <paramref name="seed"/> (reusing bounded cached fields/ground/routing/structures per seed; mutable cube edits are per instance).</summary>
@@ -217,7 +222,8 @@ internal sealed class ChaosLand
     }
 
     /// <summary>Restores the exact same country from saved <see cref="LandFields"/>.</summary>
-    internal static ChaosLand FromFields(ulong seed, LandFields fields) => new(seed, fields, shapesRock: true);
+    internal static ChaosLand FromFields(ulong seed, LandFields fields, bool includeSecondaryRoads = true) =>
+        new(seed, fields, shapesRock: true, includeSecondaryRoads: includeSecondaryRoads);
 
     internal ulong Seed { get; }
     internal LandFields Fields { get; }
@@ -243,6 +249,7 @@ internal sealed class ChaosLand
     internal ChaosSite Northbank => sites[1];
     internal ChaosPorteSite WinterPorte { get; }
     internal IReadOnlyList<ChaosTownSite> TownSites { get; }
+    internal IReadOnlyList<ChaosSecondaryRoad> SecondaryRoads { get; }
     internal ChaosSite PorteSite => sites[^1];
     internal bool HasVoxelEdits => hasVoxelEdits;
     internal long EditVersion => Volatile.Read(ref editVersion);
