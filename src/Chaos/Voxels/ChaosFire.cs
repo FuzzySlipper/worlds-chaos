@@ -55,6 +55,7 @@ internal sealed partial class ChaosFire : IDisposable
     }
 
     internal Fire Handle => fire;
+    internal int Ignitions { get; private set; }
     internal int TotalCharred { get; private set; }
     internal int TotalBurnt { get; private set; }
     internal int TotalGlassBroken { get; private set; }
@@ -201,6 +202,7 @@ internal sealed partial class ChaosFire : IDisposable
         float r = Math.Clamp(radiusMetres, 0.25f, 6.0f);
         NearbyBuildings(localCenter, r + .5f);
         engine.Fire.Flare(fire, localCenter, new Vector3(r, MathF.Max(0.75f, r * 0.85f), r), MathF.Max(50_000f, joules));
+        Ignitions++;
         if (emberSeconds > 0f)
         {
             ulong torchId = (ulong)Math.Abs(HashCode.Combine(
@@ -334,7 +336,7 @@ internal sealed partial class ChaosFire : IDisposable
         FireReadout r = engine.Fire.Read(fire);
         Vector3 w = ActiveWind;
         return FormattableString.Invariant(
-            $"fire: burning={r.Burning} watts={r.Watts:0} caught={r.Caught} burnt={r.Burnt} charred={TotalCharred} gone={TotalBurnt} houseBlocks={HouseBodies.Count} glass={TotalGlassBroken} atRest={r.AtRest} wind=({w.X:F1},{w.Z:F1})m/s rain={ActiveRainMmPerHour:F1}mm/h load={r.Load:P1}");
+            $"fire: burning={r.Burning} watts={r.Watts:0} ignitions={Ignitions} caught={r.Caught} burnt={r.Burnt} charred={TotalCharred} gone={TotalBurnt} houseBlocks={HouseBodies.Count} glass={TotalGlassBroken} atRest={r.AtRest} wind=({w.X:F1},{w.Z:F1})m/s rain={ActiveRainMmPerHour:F1}mm/h load={r.Load:P1}");
     }
 
     public void Dispose()

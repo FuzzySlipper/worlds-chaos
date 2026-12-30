@@ -38,6 +38,7 @@ public sealed class TownFireTests
             Assert.NotEmpty(house.Hall.Removed);
             Assert.NotEmpty(house.Door.Removed);
             Assert.False(Sight().Present);
+            Assert.Equal(1, fire.Ignitions);
             Assert.NotEmpty(fire.HouseBodies);
             int count = fire.HouseBodies.Count;
             fire.Ignite(blast.LocalPos, radiusMetres: .5f);
