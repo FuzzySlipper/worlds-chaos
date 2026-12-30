@@ -54,8 +54,11 @@ internal sealed class ChaosVoxelRing : IDisposable
     private readonly bool ownsSession;
     private readonly Dictionary<(long Cx, long Cz), (int Chunks, ulong SourceRev)> residentColumns = [];
     private readonly HashSet<VoxelChunkIdentity> residentChunkIds = [];
+    private readonly HashSet<(long Cx, long Cz)> reaskedColumns = [];
+    private readonly List<(long Cx, long Cz)> scratchReaskedDone = [];
 
     private InnerHole? activeHole;
+    private long holeVersion;
     private (double X, double Z)? lastCentre;
     private long evictedChunks;
     private long lastProgressCommitted;
@@ -99,6 +102,7 @@ internal sealed class ChaosVoxelRing : IDisposable
     internal bool VoxelGrassEnabled => sampler.VoxelGrassEnabled;
     internal long AdmittedChunks => streamer.Committed;
     internal long EvictedChunks => evictedChunks;
+    internal long HoleVersion => holeVersion;
     internal int ResidentChunks => streamer.Resident;
     internal int ResidentColumns => ResidentChunks;
     internal bool Settled => streamer.AllIsIn;
@@ -175,6 +179,7 @@ internal sealed class ChaosVoxelRing : IDisposable
         streamer.FillNow();
         TrackChunkDelta();
         activeHole = null;
+        holeVersion++;
         sampler.SetInnerHole(null);
         lastCentre = null;
         engine.VoxelScenePresentation.RefreshScene(presentation);
@@ -194,6 +199,7 @@ internal sealed class ChaosVoxelRing : IDisposable
         if (IsInsideActiveInnerHole(worldX, worldZ)) return false;
         long cx = (long)Math.Floor(worldX / chunkMetres);
         long cz = (long)Math.Floor(worldZ / chunkMetres);
+        if (reaskedColumns.Contains((cx, cz))) return false;
         if (!residentColumns.TryGetValue((cx, cz), out (int Chunks, ulong SourceRev) entry)
             || entry.Chunks <= 0
             || meshRevision < entry.SourceRev)
@@ -208,16 +214,28 @@ internal sealed class ChaosVoxelRing : IDisposable
     {
         IReadOnlyList<VoxelChunkIdentity> came = streamer.Came;
         IReadOnlyList<VoxelChunkIdentity> went = streamer.Went;
+        ulong srcRev = 0;
+        bool hasSrcRev = false;
+        ulong ReadSourceRevision()
+        {
+            if (!hasSrcRev)
+            {
+                srcRev = engine.Voxel.ReadScene(new VoxelSceneReadRequest(session)).SourceRevision;
+                hasSrcRev = true;
+            }
+            return srcRev;
+        }
+
         if (came.Count > 0)
         {
-            ulong srcRev = engine.Voxel.ReadScene(new VoxelSceneReadRequest(session)).SourceRevision;
+            ulong rev = ReadSourceRevision();
             for (int i = 0; i < came.Count; i++)
             {
                 VoxelChunkIdentity id = came[i];
                 bool added = residentChunkIds.Add(id);
                 (long X, long Z) key = (id.X, id.Z);
                 residentColumns.TryGetValue(key, out (int Chunks, ulong SourceRev) entry);
-                residentColumns[key] = (added ? entry.Chunks + 1 : entry.Chunks, Math.Max(entry.SourceRev, srcRev));
+                residentColumns[key] = (added ? entry.Chunks + 1 : entry.Chunks, Math.Max(entry.SourceRev, rev));
             }
         }
         if (went.Count > 0)
@@ -237,6 +255,28 @@ internal sealed class ChaosVoxelRing : IDisposable
         {
             residentChunkIds.Clear();
             residentColumns.Clear();
+            reaskedColumns.Clear();
+            return;
+        }
+        if (reaskedColumns.Count > 0)
+        {
+            scratchReaskedDone.Clear();
+            bool allIn = streamer.AllIsIn;
+            foreach ((long cx, long cz) key in reaskedColumns)
+            {
+                if (streamer.AreaIsIn((key.cx + 0.5) * chunkMetres, (key.cz + 0.5) * chunkMetres, 0.01))
+                {
+                    if (residentColumns.TryGetValue(key, out (int Chunks, ulong SourceRev) entry))
+                        residentColumns[key] = (entry.Chunks, Math.Max(entry.SourceRev, ReadSourceRevision()));
+                    scratchReaskedDone.Add(key);
+                }
+                else if (allIn)
+                {
+                    scratchReaskedDone.Add(key);
+                }
+            }
+            for (int i = 0; i < scratchReaskedDone.Count; i++)
+                reaskedColumns.Remove(scratchReaskedDone[i]);
         }
     }
 
@@ -260,6 +300,7 @@ internal sealed class ChaosVoxelRing : IDisposable
         double hz = (Math.Floor(worldZ / snapMetres) + 0.5) * snapMetres;
         InnerHole next = new(hx, hz, spec.InnerSkipMetres);
         activeHole = next;
+        holeVersion++;
         sampler.SetInnerHole(next);
     }
 
@@ -279,6 +320,7 @@ internal sealed class ChaosVoxelRing : IDisposable
         InnerHole? previous = activeHole;
         InnerHole next = new(hx, hz, spec.InnerSkipMetres);
         activeHole = next;
+        holeVersion++;
         sampler.SetInnerHole(next);
 
         long vyMin = (long)Math.Floor(-32.0 / spec.VoxelSize);
@@ -300,6 +342,7 @@ internal sealed class ChaosVoxelRing : IDisposable
         if (canClearHole(hx, hz)) return null;
 
         activeHole = null;
+        holeVersion++;
         sampler.SetInnerHole(null);
         long vyMin = (long)Math.Floor(-32.0 / spec.VoxelSize);
         long vyMax = (long)Math.Ceiling(192.0 / spec.VoxelSize);
@@ -332,6 +375,7 @@ internal sealed class ChaosVoxelRing : IDisposable
                 bool nowFullIn = newHole is InnerHole n2 && IsWhollyInside(cx, cz, n2, chunkMetres);
                 if (wasFullIn && nowFullIn) continue;
 
+                reaskedColumns.Add((cx, cz));
                 streamer.AskAgain(new VoxelBodySceneRegion(
                     new VoxelAddress(cx * ChunkEdge, vyMin, cz * ChunkEdge),
                     new VoxelAddress(cx * ChunkEdge + ChunkEdge - 1, vyMax, cz * ChunkEdge + ChunkEdge - 1)));

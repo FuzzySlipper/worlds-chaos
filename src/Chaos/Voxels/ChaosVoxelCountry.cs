@@ -435,14 +435,23 @@ internal sealed partial class ChaosVoxelCountry : IDisposable
     internal int TreeHybridAvgTris => trees?.HybridAvgTriangles ?? 0;
     internal bool TreesVisible => trees?.Visible ?? false;
     internal int PendingGroundTreeTiles => trees?.PendingGroundTiles ?? 0;
+    internal int DrawnTreeTiles => trees?.DrawnTileCount ?? 0;
+    internal long DrawnTreeCount => trees?.DrawnTreeCount ?? 0;
     internal int CommittedTreeTiles => trees?.TilesCommitted ?? 0;
     internal long CommittedTrees => trees?.TreesCommitted ?? 0;
+    internal int CountUnsupportedDrawnTreeTiles() => trees?.CountUnsupportedDrawnTiles() ?? 0;
+    internal int CountDrawnTreeTilesIntersecting(double minX, double minZ, double maxX, double maxZ) =>
+        trees?.CountDrawnTilesIntersecting(minX, minZ, maxX, maxZ) ?? 0;
     internal Action<long, long, VegetationRecord[]>? OnTreeTileCommitted
     {
         get => trees?.OnTileCommitted;
         set { if (trees is not null) trees.OnTileCommitted = value; }
     }
     internal VegetationReadout? ReadTreeStatus() => trees?.ReadStatus();
+
+    private long ReadTerrainLossStamp() =>
+        near.EvictedChunks + mid.EvictedChunks + far.EvictedChunks
+        + near.HoleVersion + mid.HoleVersion + far.HoleVersion;
 
     internal void SetIndoors(bool inside)
     {
@@ -548,7 +557,8 @@ internal sealed partial class ChaosVoxelCountry : IDisposable
         trees = new ChaosCubeTrees(engine, near.Session, land, palette, camera, viewerX, viewerZ, treeMode,
             excludeTree: (x, z) => Cottage?.ExcludesTree(x, z) == true || InTown(x, z),
             prepareGroundCheck: RefreshTerrainMeshRevisions,
-            hasDrawnGroundAt: HasDrawnGroundAtCached);
+            hasDrawnGroundAt: HasDrawnGroundAtCached,
+            readTerrainLossStamp: ReadTerrainLossStamp);
         SyncTreesVisibility();
     }
 
@@ -677,20 +687,15 @@ internal sealed partial class ChaosVoxelCountry : IDisposable
         if (allowRebase && (Math.Abs(worldX - originX) > RebaseThresholdMetres || Math.Abs(worldZ - originZ) > RebaseThresholdMetres))
             prepareOrigin(worldX, worldZ);
 
-        bool nearEvicted = false;
-        bool midEvicted = false;
-        bool farEvicted = false;
-        ChaosVoxelRing.InnerHole? clearedMid = null;
-        ChaosVoxelRing.InnerHole? clearedFar = null;
         if (allowRebase)
         {
-            nearEvicted = near.EvictIfDisjoint(worldX, worldZ);
-            midEvicted = mid.EvictIfDisjoint(worldX, worldZ);
-            farEvicted = far.EvictIfDisjoint(worldX, worldZ);
+            _ = near.EvictIfDisjoint(worldX, worldZ);
+            bool midEvicted = mid.EvictIfDisjoint(worldX, worldZ);
+            bool farEvicted = far.EvictIfDisjoint(worldX, worldZ);
             if (!midEvicted)
-                clearedMid = mid.ClearInnerHoleIfStale(worldX, worldZ, snapMetres: NearChunkMetres, NearCoversMiddle);
+                _ = mid.ClearInnerHoleIfStale(worldX, worldZ, snapMetres: NearChunkMetres, NearCoversMiddle);
             if (!farEvicted)
-                clearedFar = far.ClearInnerHoleIfStale(worldX, worldZ, snapMetres: 16.0,
+                _ = far.ClearInnerHoleIfStale(worldX, worldZ, snapMetres: 16.0,
                     (hx, hz) => NearCoversMiddle(worldX, worldZ) && mid.AreaIsIn(hx, hz, 150.0));
         }
 
@@ -708,12 +713,7 @@ internal sealed partial class ChaosVoxelCountry : IDisposable
                     engine.VoxelScenePresentation.RefreshScene(near.Presentation);
             }
         }
-        if (nearEvicted || midEvicted || farEvicted)
-            trees?.InvalidateAround(worldX, worldZ);
-        if (clearedMid is ChaosVoxelRing.InnerHole mh)
-            trees?.InvalidateRegion(mh.X - mh.Radius, mh.Z - mh.Radius, mh.X + mh.Radius, mh.Z + mh.Radius);
-        if (clearedFar is ChaosVoxelRing.InnerHole fh)
-            trees?.InvalidateRegion(fh.X - fh.Radius, fh.Z - fh.Radius, fh.X + fh.Radius, fh.Z + fh.Radius);
+        trees?.SuppressUnsupportedDrawnTiles();
         trees?.Step(worldX, worldZ);
         return near.CollidersReadyAround(worldX, worldZ, carryRadius);
     }
@@ -1205,33 +1205,29 @@ internal sealed partial class ChaosVoxelCountry : IDisposable
 
     private void PrepareTeleport(double worldX, double worldZ)
     {
-        bool evicted = false;
-        evicted |= near.EvictIfDisjoint(worldX, worldZ);
-        evicted |= mid.EvictIfDisjoint(worldX, worldZ);
-        evicted |= far.EvictIfDisjoint(worldX, worldZ);
+        _ = near.EvictIfDisjoint(worldX, worldZ);
+        bool midEvicted = mid.EvictIfDisjoint(worldX, worldZ);
+        bool farEvicted = far.EvictIfDisjoint(worldX, worldZ);
 
         // Make only the immediate collider circle solid synchronously; outer Ring 0, Mid, Far,
         // and inland water stream progressively on worker threads across subsequent updates.
         near.MakeNow(worldX, worldZ, TeleportNearRadius);
         bool nearChanged = near.Follow(worldX, worldZ);
 
-        ChaosVoxelRing.InnerHole? clearedMid = mid.ClearInnerHoleIfStale(worldX, worldZ, snapMetres: NearChunkMetres, NearCoversMiddle);
+        if (!midEvicted)
+            _ = mid.ClearInnerHoleIfStale(worldX, worldZ, snapMetres: NearChunkMetres, NearCoversMiddle);
         mid.UpdateInnerHole(worldX, worldZ, snapMetres: NearChunkMetres, NearCoversMiddle);
         bool midChanged = mid.Follow(worldX, worldZ);
 
-        ChaosVoxelRing.InnerHole? clearedFar = far.ClearInnerHoleIfStale(worldX, worldZ, snapMetres: 16.0, FarCanClearMiddle);
+        if (!farEvicted)
+            _ = far.ClearInnerHoleIfStale(worldX, worldZ, snapMetres: 16.0, FarCanClearMiddle);
         far.UpdateInnerHole(worldX, worldZ, snapMetres: 16.0, FarCanClearMiddle);
         bool farChanged = far.Follow(worldX, worldZ);
 
         if (nearChanged) engine.VoxelScenePresentation.RefreshScene(near.Presentation);
         if (midChanged) engine.VoxelScenePresentation.RefreshScene(mid.Presentation);
         if (farChanged) engine.VoxelScenePresentation.RefreshScene(far.Presentation);
-        if (evicted)
-            trees?.InvalidateAround(worldX, worldZ);
-        if (clearedMid is ChaosVoxelRing.InnerHole mh)
-            trees?.InvalidateRegion(mh.X - mh.Radius, mh.Z - mh.Radius, mh.X + mh.Radius, mh.Z + mh.Radius);
-        if (clearedFar is ChaosVoxelRing.InnerHole fh)
-            trees?.InvalidateRegion(fh.X - fh.Radius, fh.Z - fh.Radius, fh.X + fh.Radius, fh.Z + fh.Radius);
+        trees?.SuppressUnsupportedDrawnTiles();
         water.Follow(worldX, worldZ, fillNow: false);
 
         bool FarCanClearMiddle(double hx, double hz) => NearCoversMiddle(worldX, worldZ) && mid.AreaIsIn(hx, hz, 150.0);
