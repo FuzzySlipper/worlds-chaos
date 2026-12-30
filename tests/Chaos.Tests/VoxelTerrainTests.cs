@@ -1089,7 +1089,7 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
                 Assert.True(w.Travel.IsActive);
                 Assert.Equal(cb, w.Clock.Now, 0.05);
 
-                w.Travel.Advance(w.Layout.SignpostTravelSecondsAt(w.Clock.Pace) + 60);
+                TestCrossings.AdvancePassingMeetings(w, w.Layout.SignpostTravelSecondsAt(w.Clock.Pace) + 60);
                 Assert.Equal(RustyWorlds.Roads.TravelPhase.Arrived, w.Travel.Phase);
                 double arrived = w.Clock.Now;
                 Assert.Equal(cb + w.Layout.SignpostTravelSecondsAt(w.Clock.Pace), arrived, 0.05);
@@ -1169,7 +1169,7 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
 
                 Assert.Null(w.UseThing(w.Layout.NorthbankPost.Id));
                 Assert.True(w.Travel.IsActive);
-                w.Travel.Advance(w.Layout.SignpostTravelSecondsAt(w.Clock.Pace) + 60);
+                TestCrossings.AdvancePassingMeetings(w, w.Layout.SignpostTravelSecondsAt(w.Clock.Pace) + 60);
                 Assert.Equal(RustyWorlds.Roads.TravelPhase.Arrived, w.Travel.Phase);
                 Assert.Null(w.Travel.StepDown());
                 Assert.True(w.Travel.HoldsLoading);
