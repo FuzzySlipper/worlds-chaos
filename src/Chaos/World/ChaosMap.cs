@@ -48,9 +48,13 @@ internal sealed record ChaosRoadMeta(
 internal sealed class ChaosValleyLayout
 {
     internal const double JunctionMaxHorizMetres = 4.0;
+    internal const double JunctionTravelToleranceMetres = 0.022;
     internal const double JunctionMaxVerticalMetres = 0.75;
-    internal const double JunctionMergeMetres = 6.0;
     internal const double OutpostJoinMaxMetres = 24.0;
+    internal const string JunctionLinkRoadPrefix = "junction-link-";
+
+    internal static bool IsJunctionLinkRoad(string roadName) =>
+        roadName.StartsWith(JunctionLinkRoadPrefix, StringComparison.Ordinal);
 
     private readonly Dictionary<string, ChaosRoadMeta> roadMetaByName = new(StringComparer.Ordinal);
     private readonly Dictionary<int, ChaosRoadBridge> bridgesByIndex = [];
@@ -223,10 +227,17 @@ internal sealed class ChaosValleyLayout
             }
         }
 
-        IReadOnlyList<RoadJunction> junctions = DeriveJunctions(
+        BuiltRoadCount = networkRoads.Count;
+        (IReadOnlyList<Road> linkRoads, IReadOnlyList<RoadJunction> junctions) = DeriveConnectedNetwork(
             networkRoads,
             isWet: (x, z) => land.ColumnAt(x, z).IsUnderWater,
             isOnBridgeSpan: IsInsideAnyBridgeSpan);
+        for (int i = 0; i < linkRoads.Count; i++)
+        {
+            Road link = linkRoads[i];
+            networkRoads.Add(link);
+            roadMetaByName[link.Name] = new ChaosRoadMeta(link, "Road junction", "Junction", "Junction", []);
+        }
 
         TravelNetwork = new RoadNetwork(networkRoads, junctions, networkPlaces);
 
@@ -273,6 +284,7 @@ internal sealed class ChaosValleyLayout
     internal Road GrainRoadReturn { get; }
     internal Road TravelGrainRoad { get; }
     internal Road? TravelPorteRoad { get; }
+    internal int BuiltRoadCount { get; }
     internal RoadNetwork TravelNetwork { get; }
     internal Road PorteRoad { get; }
     internal IReadOnlyDictionary<string, ChaosRoadMeta> RoadMetaByName => roadMetaByName;
@@ -320,33 +332,57 @@ internal sealed class ChaosValleyLayout
     }
 
     /// <summary>
-    /// Derives real bidirectional <see cref="RoadJunction"/>s purely from geometric dry, same-elevation contacts
-    /// between distinct built roads. Never links across water, bridge river spans, vertical overpasses/underpasses
-    /// (<c>|dy| &gt; maxVertical</c>), or genuine horizontal gaps (<c>dist &gt; maxHoriz</c>).
+    /// Derives direct bidirectional <see cref="RoadJunction"/>s purely from geometric dry, same-elevation contacts
+    /// between distinct built roads whose transfer points genuinely meet within <see cref="RoadTravel"/>'s
+    /// <c>0.05 m</c> leg-connection tolerance (<see cref="JunctionTravelToleranceMetres"/>). Never emits a junction
+    /// that would throw on <see cref="RoadTravel.SetOut"/>, and never links across water, bridge river spans, or overpasses.
     /// </summary>
     internal static IReadOnlyList<RoadJunction> DeriveJunctions(
         IReadOnlyList<Road> roads,
         Func<double, double, bool> isWet,
         Func<Road, double, bool> isOnBridgeSpan,
+        double maxHoriz = JunctionTravelToleranceMetres,
+        double maxVertical = JunctionMaxVerticalMetres) =>
+        DeriveConnectedNetwork(
+            roads,
+            isWet,
+            isOnBridgeSpan,
+            maxHoriz: Math.Min(maxHoriz, JunctionTravelToleranceMetres),
+            maxVertical: maxVertical,
+            allowLinkRoads: false).Junctions;
+
+    /// <summary>
+    /// Derives an executable <see cref="RoadNetwork"/> link set from built roads:
+    /// contacts meeting within <see cref="JunctionTravelToleranceMetres"/> (<c>0.022 m</c>) become direct
+    /// <see cref="RoadJunction"/>s (merging multi-way crossroads only when EVERY pair of links stays within
+    /// <c>0.045 m &lt; 0.05 m</c>), while dry same-elevation near-contacts (<c>0.022 m &lt; dist &lt;= maxHoriz</c>,
+    /// such as a paved shoulder apron) are modeled as real traversable connecting <see cref="Road"/> stretches joined
+    /// at both ends within <c>0.045 m</c> so every advertised route executes cleanly in both directions through <see cref="RoadTravel"/>.
+    /// </summary>
+    internal static (IReadOnlyList<Road> LinkRoads, IReadOnlyList<RoadJunction> Junctions) DeriveConnectedNetwork(
+        IReadOnlyList<Road> roads,
+        Func<double, double, bool> isWet,
+        Func<Road, double, bool> isOnBridgeSpan,
         double maxHoriz = JunctionMaxHorizMetres,
         double maxVertical = JunctionMaxVerticalMetres,
-        double mergeMetres = JunctionMergeMetres)
+        bool allowLinkRoads = true)
     {
         Road[] sorted = [.. roads.OrderBy(r => r.Name, StringComparer.Ordinal)];
         double[][] cumulative = new double[sorted.Length][];
         for (int r = 0; r < sorted.Length; r++)
             cumulative[r] = CumulativeDistances(sorted[r].Points);
 
-        List<(int RoadA, double AlongA, int RoadB, double AlongB, double Horiz, Vector3 Mid)> contacts = [];
+        List<(int RoadA, double AlongA, Vector3 PointA, int RoadB, double AlongB, Vector3 PointB, double Horiz)> contacts = [];
         for (int a = 0; a < sorted.Length; a++)
         {
             IReadOnlyList<Vector3> ptsA = sorted[a].Points;
             double[] alongA = cumulative[a];
             for (int b = a + 1; b < sorted.Length; b++)
             {
+                if (!string.Equals(sorted[a].Place, sorted[b].Place, StringComparison.Ordinal)) continue;
                 IReadOnlyList<Vector3> ptsB = sorted[b].Points;
                 double[] alongB = cumulative[b];
-                List<(double AlongA, double AlongB, double Horiz, Vector3 Mid)> pairRaw = [];
+                List<(double AlongA, Vector3 PointA, double AlongB, Vector3 PointB, double Horiz)> pairRaw = [];
 
                 for (int i = 0; i + 1 < ptsA.Count; i++)
                 {
@@ -379,7 +415,7 @@ internal sealed class ChaosValleyLayout
                             || isWet(0.25 * pa.X + 0.75 * pb.X, 0.25 * pa.Z + 0.75 * pb.Z)))
                             continue;
 
-                        pairRaw.Add((ma, mb, dist, mid));
+                        pairRaw.Add((ma, pa, mb, pb, dist));
                     }
                 }
 
@@ -392,21 +428,19 @@ internal sealed class ChaosValleyLayout
                     return cmp != 0 ? cmp : x.AlongB.CompareTo(y.AlongB);
                 });
 
-                List<(double AlongA, double AlongB, double Horiz, Vector3 Mid)> pairKept = [];
+                List<(double AlongA, double AlongB)> pairKept = [];
                 foreach (var cand in pairRaw)
                 {
                     if (pairKept.Any(k => Math.Abs(k.AlongA - cand.AlongA) < 25.0 && Math.Abs(k.AlongB - cand.AlongB) < 25.0))
                         continue;
-                    pairKept.Add(cand);
-                    contacts.Add((a, cand.AlongA, b, cand.AlongB, cand.Horiz, cand.Mid));
+                    pairKept.Add((cand.AlongA, cand.AlongB));
+                    contacts.Add((a, cand.AlongA, cand.PointA, b, cand.AlongB, cand.PointB, cand.Horiz));
                 }
             }
         }
 
-        if (contacts.Count == 0) return [];
+        if (contacts.Count == 0) return ([], []);
 
-        // Merge contacts that coincide on any shared road (within mergeMetres) into one multi-way RoadJunction
-        // so 3+ way crossroads are a single junction and RoadNetwork never sees duplicate positions on the same road.
         contacts.Sort((x, y) =>
         {
             int cmp = x.Horiz.CompareTo(y.Horiz);
@@ -419,52 +453,194 @@ internal sealed class ChaosValleyLayout
             return cmp != 0 ? cmp : x.AlongB.CompareTo(y.AlongB);
         });
 
-        List<Dictionary<int, double>> groups = [];
+        List<Road> linkRoads = [];
+        List<List<(Road Road, double Metres, Vector3 Point)>> groups = [];
+
+        // Pass 1: exact direct contacts (within 0.022 m — half of RoadTravel's 0.05 m tolerance so multi-way merges
+        // stay strictly <= 0.045 m pairwise by the triangle inequality without ever colliding on the same road).
+        const double groupPairTolerance = 0.045;
         foreach (var c in contacts)
         {
-            int matchA = FindGroup(groups, c.RoadA, c.AlongA, mergeMetres);
-            int matchB = FindGroup(groups, c.RoadB, c.AlongB, mergeMetres);
-            if (matchA < 0 && matchB < 0)
+            Road roadA = sorted[c.RoadA], roadB = sorted[c.RoadB];
+            Vector3 actualA = roadA.At(c.AlongA).Feet;
+            Vector3 actualB = roadB.At(c.AlongB).Feet;
+            double actualHoriz = double.Hypot((double)actualA.X - actualB.X, (double)actualA.Z - actualB.Z);
+            if (actualHoriz <= JunctionTravelToleranceMetres)
+                AddDirectLink(groups, (roadA, c.AlongA, actualA), (roadB, c.AlongB, actualB), groupPairTolerance, maxVertical);
+        }
+
+        // Pass 2: dry same-elevation near-contacts (JunctionTravelToleranceMetres < dist <= maxHoriz) become real traversable
+        // connecting stretches — unless both roads already directly join a common built road right there.
+        if (allowLinkRoads)
+        {
+            foreach (var c in contacts)
             {
-                groups.Add(new Dictionary<int, double> { [c.RoadA] = c.AlongA, [c.RoadB] = c.AlongB });
-            }
-            else if (matchA >= 0 && matchB < 0)
-            {
-                groups[matchA].TryAdd(c.RoadB, c.AlongB);
-            }
-            else if (matchA < 0 && matchB >= 0)
-            {
-                groups[matchB].TryAdd(c.RoadA, c.AlongA);
-            }
-            else if (matchA != matchB)
-            {
-                int keep = Math.Min(matchA, matchB);
-                int drop = Math.Max(matchA, matchB);
-                foreach ((int rIdx, double m) in groups[drop])
-                    groups[keep].TryAdd(rIdx, m);
-                groups.RemoveAt(drop);
+                Road roadA = sorted[c.RoadA], roadB = sorted[c.RoadB];
+                Vector3 actualA = roadA.At(c.AlongA).Feet;
+                Vector3 actualB = roadB.At(c.AlongB).Feet;
+                double actualHoriz = double.Hypot((double)actualA.X - actualB.X, (double)actualA.Z - actualB.Z);
+                if (actualHoriz <= JunctionTravelToleranceMetres || actualHoriz > maxHoriz) continue;
+                if (AlreadyLinkedViaCommonRoad(groups, roadA, c.AlongA, roadB, c.AlongB, maxHoriz * 2.0))
+                    continue;
+
+                string linkName = string.Create(CultureInfo.InvariantCulture,
+                    $"{JunctionLinkRoadPrefix}{roadA.Name}-{roadB.Name}-{linkRoads.Count + 1}");
+                Road linkRoad = new(linkName, roadA.Place, [actualA, actualB]);
+                linkRoads.Add(linkRoad);
+                AddDirectLink(groups, (roadA, c.AlongA, actualA), (linkRoad, 0.0, linkRoad.At(0.0).Feet), groupPairTolerance, maxVertical);
+                AddDirectLink(groups, (linkRoad, linkRoad.Length, linkRoad.At(linkRoad.Length).Feet), (roadB, c.AlongB, actualB), groupPairTolerance, maxVertical);
             }
         }
 
         List<RoadJunction> result = [];
         for (int g = 0; g < groups.Count; g++)
         {
-            Dictionary<int, double> group = groups[g];
+            List<(Road Road, double Metres, Vector3 Point)> group = groups[g];
             if (group.Count < 2) continue;
-            List<int> roadIds = [.. group.Keys.OrderBy(k => k)];
-            List<OnRoad> links = [.. roadIds.Select(rIdx => new OnRoad(sorted[rIdx], Math.Clamp(group[rIdx], 0, sorted[rIdx].Length)))];
+            group.Sort((x, y) => string.CompareOrdinal(x.Road.Name, y.Road.Name));
+            List<OnRoad> links = [.. group.Select(entry => new OnRoad(entry.Road, Math.Clamp(entry.Metres, 0, entry.Road.Length)))];
             string jName = string.Create(CultureInfo.InvariantCulture,
-                $"junction-{sorted[roadIds[0]].Name}-{sorted[roadIds[1]].Name}-{g + 1}");
+                $"junction-{group[0].Road.Name}-{group[1].Road.Name}-{g + 1}");
             result.Add(new RoadJunction(jName, links));
         }
-        return result;
+        return (linkRoads, result);
 
-        static int FindGroup(List<Dictionary<int, double>> list, int roadIdx, double along, double tol)
+        static bool AlreadyLinkedViaCommonRoad(
+            List<List<(Road Road, double Metres, Vector3 Point)>> groups,
+            Road roadA, double alongA, Road roadB, double alongB, double maxSpan)
         {
-            for (int i = 0; i < list.Count; i++)
-                if (list[i].TryGetValue(roadIdx, out double existing) && Math.Abs(existing - along) <= tol)
+            for (int ga = 0; ga < groups.Count; ga++)
+            {
+                if (!GroupHasRoadNear(groups[ga], roadA, alongA, 0.1)) continue;
+                for (int gb = 0; gb < groups.Count; gb++)
+                {
+                    if (!GroupHasRoadNear(groups[gb], roadB, alongB, 0.1)) continue;
+                    if (ga == gb) return true;
+                    foreach (var ea in groups[ga])
+                    foreach (var eb in groups[gb])
+                        if (ReferenceEquals(ea.Road, eb.Road) && Math.Abs(ea.Metres - eb.Metres) <= maxSpan)
+                            return true;
+                }
+            }
+            return false;
+        }
+
+        static bool GroupHasRoadNear(List<(Road Road, double Metres, Vector3 Point)> group, Road road, double along, double tol)
+        {
+            for (int i = 0; i < group.Count; i++)
+                if (ReferenceEquals(group[i].Road, road) && Math.Abs(group[i].Metres - along) <= tol)
+                    return true;
+            return false;
+        }
+
+        static void AddDirectLink(
+            List<List<(Road Road, double Metres, Vector3 Point)>> groups,
+            (Road Road, double Metres, Vector3 Point) left,
+            (Road Road, double Metres, Vector3 Point) right,
+            double pairTol,
+            double maxVertical)
+        {
+            int matchL = FindCompatibleGroup(groups, left, pairTol, maxVertical);
+            int matchR = FindCompatibleGroup(groups, right, pairTol, maxVertical);
+
+            if (matchL >= 0 && matchL == matchR)
+            {
+                AddMemberIfMissing(groups[matchL], left);
+                AddMemberIfMissing(groups[matchL], right);
+                return;
+            }
+            if (matchL >= 0 && matchR < 0 && CanAddToGroup(groups[matchL], right, pairTol, maxVertical))
+            {
+                AddMemberIfMissing(groups[matchL], left);
+                AddMemberIfMissing(groups[matchL], right);
+                return;
+            }
+            if (matchR >= 0 && matchL < 0 && CanAddToGroup(groups[matchR], left, pairTol, maxVertical))
+            {
+                AddMemberIfMissing(groups[matchR], right);
+                AddMemberIfMissing(groups[matchR], left);
+                return;
+            }
+            if (matchL >= 0 && matchR >= 0 && CanMergeGroups(groups[matchL], groups[matchR], pairTol, maxVertical))
+            {
+                int keep = Math.Min(matchL, matchR);
+                int drop = Math.Max(matchL, matchR);
+                foreach (var entry in groups[drop]) AddMemberIfMissing(groups[keep], entry);
+                AddMemberIfMissing(groups[keep], left);
+                AddMemberIfMissing(groups[keep], right);
+                groups.RemoveAt(drop);
+                return;
+            }
+
+            // Cannot safely merge without shifting an existing transfer point past pairTol -> keep as a distinct exact junction.
+            groups.Add([left, right]);
+        }
+
+        static int FindCompatibleGroup(
+            List<List<(Road Road, double Metres, Vector3 Point)>> groups,
+            (Road Road, double Metres, Vector3 Point) cand,
+            double pairTol,
+            double maxVertical)
+        {
+            for (int i = 0; i < groups.Count; i++)
+            {
+                List<(Road Road, double Metres, Vector3 Point)> group = groups[i];
+                bool sharesRoadHere = false;
+                for (int j = 0; j < group.Count; j++)
+                {
+                    if (ReferenceEquals(group[j].Road, cand.Road)
+                        && Math.Abs(group[j].Metres - cand.Metres) <= pairTol)
+                    {
+                        sharesRoadHere = true;
+                        break;
+                    }
+                }
+                if (sharesRoadHere && CanAddToGroup(group, cand, pairTol, maxVertical))
                     return i;
+            }
             return -1;
+        }
+
+        static bool CanAddToGroup(
+            List<(Road Road, double Metres, Vector3 Point)> group,
+            (Road Road, double Metres, Vector3 Point) cand,
+            double pairTol,
+            double maxVertical)
+        {
+            for (int i = 0; i < group.Count; i++)
+            {
+                var ex = group[i];
+                if (ReferenceEquals(ex.Road, cand.Road)
+                    && Math.Abs(ex.Metres - cand.Metres) > pairTol)
+                    return false;
+                if (double.Hypot((double)ex.Point.X - cand.Point.X, (double)ex.Point.Z - cand.Point.Z) > pairTol)
+                    return false;
+                if (Math.Abs(ex.Point.Y - cand.Point.Y) > maxVertical)
+                    return false;
+            }
+            return true;
+        }
+
+        static bool CanMergeGroups(
+            List<(Road Road, double Metres, Vector3 Point)> a,
+            List<(Road Road, double Metres, Vector3 Point)> b,
+            double pairTol,
+            double maxVertical)
+        {
+            for (int i = 0; i < b.Count; i++)
+                if (!CanAddToGroup(a, b[i], pairTol, maxVertical))
+                    return false;
+            return true;
+        }
+
+        static void AddMemberIfMissing(
+            List<(Road Road, double Metres, Vector3 Point)> group,
+            (Road Road, double Metres, Vector3 Point) cand)
+        {
+            for (int i = 0; i < group.Count; i++)
+                if (ReferenceEquals(group[i].Road, cand.Road))
+                    return;
+            group.Add(cand);
         }
     }
 
@@ -699,6 +875,7 @@ internal sealed class ChaosValleyLayout
         for (int i = 0; i < roads.Count; i++)
         {
             Road road = roads[i];
+            if (IsJunctionLinkRoad(road.Name)) continue;
             double along = ProjectRoad(road, worldX, worldZ, out Vector3 feet, out double dist, skipDestroyedBridges);
             if (dist < bestDist)
             {

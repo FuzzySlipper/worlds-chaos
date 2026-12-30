@@ -31,29 +31,34 @@ public sealed class RoadNetworkTests(ITestOutputHelper output)
         ChaosValleyLayout layout = new(land);
         RoadNetwork net = layout.TravelNetwork;
 
-        Assert.Equal(10, net.Roads.Count); // grain-road + porte-road + 8 district approaches
+        Assert.Equal(10, layout.BuiltRoadCount); // grain-road + porte-road + 8 district approaches
         Assert.True(net.Junctions.Count >= 8, $"Seed {seed}: expected >= 8 real junctions, got {net.Junctions.Count}.");
 
-        // Every derived junction must connect distinct roads on dry, level ground outside bridge river spans.
+        // Every derived junction must connect distinct roads on dry, level ground outside bridge river spans,
+        // and EVERY pair of links inside a junction must meet within RoadTravel's 0.05 m leg-connection tolerance!
         foreach (RoadJunction j in net.Junctions)
         {
             Assert.True(j.Links.Count >= 2);
-            Vector3 first = j.Links[0].At().Feet;
-            Assert.False(land.ColumnAt(first.X, first.Z).IsUnderWater, $"Seed {seed} {j.Name} lies in water.");
             for (int i = 0; i < j.Links.Count; i++)
             {
                 OnRoad link = j.Links[i];
                 Assert.False(layout.IsInsideAnyBridgeSpan(link.Road, link.Metres),
                     $"Seed {seed} {j.Name} on {link.Road.Name} lies inside a bridge river span.");
-                Vector3 pt = link.At().Feet;
-                Assert.True(double.Hypot((double)first.X - pt.X, (double)first.Z - pt.Z) <= ChaosValleyLayout.JunctionMaxHorizMetres + 0.01,
-                    $"Seed {seed} {j.Name} horizontal spread {double.Hypot((double)first.X - pt.X, (double)first.Z - pt.Z):F2} m exceeds limit.");
-                Assert.True(Math.Abs(first.Y - pt.Y) <= ChaosValleyLayout.JunctionMaxVerticalMetres + 0.01,
-                    $"Seed {seed} {j.Name} vertical mismatch {Math.Abs(first.Y - pt.Y):F2} m exceeds limit.");
+                Vector3 pi = link.At().Feet;
+                Assert.False(land.ColumnAt(pi.X, pi.Z).IsUnderWater, $"Seed {seed} {j.Name} on {link.Road.Name} lies in water.");
+                for (int k = i + 1; k < j.Links.Count; k++)
+                {
+                    Vector3 pk = j.Links[k].At().Feet;
+                    double gap = double.Hypot((double)pi.X - pk.X, (double)pi.Z - pk.Z);
+                    Assert.True(gap <= 0.05,
+                        $"Seed {seed} {j.Name} link pair ({link.Road.Name}, {j.Links[k].Road.Name}) gap {gap:F4} m exceeds RoadTravel 0.05 m tolerance.");
+                    Assert.True(Math.Abs(pi.Y - pk.Y) <= ChaosValleyLayout.JunctionMaxVerticalMetres + 0.01,
+                        $"Seed {seed} {j.Name} vertical mismatch {Math.Abs(pi.Y - pk.Y):F2} m exceeds limit.");
+                }
             }
         }
 
-        // Verify symmetric reachability (A -> B iff B -> A with identical distance) across all registered RoadPlaces.
+        // Verify symmetric reachability (A -> B iff B -> A with identical distance) AND executable leg transitions (<= 0.05 m) across all RoadPlaces.
         SimplePolicy policy = new(1.4);
         List<string> placeNames = [.. net.Places.Select(p => p.Name)];
         foreach (string a in placeNames)
@@ -64,7 +69,11 @@ public sealed class RoadNetworkTests(ITestOutputHelper output)
             RouteChoices rev = net.Routes(net.PlaceNamed(b), a, 0, policy, maxRoutes: 2);
             Assert.Equal(fwd.HasRoute, rev.HasRoute);
             if (fwd.HasRoute)
+            {
                 Assert.Equal(fwd.Best!.Distance, rev.Best!.Distance, 1);
+                AssertLegsMeetWithinTravelTolerance(fwd.Best.Legs, $"Seed {seed} {a}->{b}");
+                AssertLegsMeetWithinTravelTolerance(rev.Best!.Legs, $"Seed {seed} {b}->{a}");
+            }
         }
 
         if (seed == 7)
@@ -155,6 +164,121 @@ public sealed class RoadNetworkTests(ITestOutputHelper output)
         RoadNetwork net = new([levelA, levelB, branchC], threeWay);
         SimplePolicy policy = new(1.4);
         Assert.True(net.Routes(new OnRoad(levelA, 0), new OnRoad(branchC, branchC.Length), 0, policy).HasRoute);
+    }
+
+    [Fact]
+    public void Offset_dry_near_contact_and_nearby_distinct_contacts_execute_both_ways_through_RoadTravel_SetOut()
+    {
+        using EngineTestHost host = EngineTestHost.Create();
+        SimplePolicy policy = new(1.4);
+
+        // 1. Two level dry roads along X from 0..50 and 51..100 at the same Z (1 m separation, no bridge):
+        //    - Direct DeriveJunctions must NOT emit an unexecutable > 0.05 m junction.
+        //    - DeriveConnectedNetwork models a real 1 m traversable connecting stretch joined within 0.045 m at both ends,
+        //      and RoadTravel.SetOut executes the resulting route cleanly in BOTH directions!
+        Road west = new("west-road", ChaosMap.Valley, [new Vector3(0, 5, 0), new Vector3(50, 5, 0)]);
+        Road east = new("east-road", ChaosMap.Valley, [new Vector3(51, 5, 0), new Vector3(100, 5, 0)]);
+
+        Assert.Empty(ChaosValleyLayout.DeriveJunctions(
+            [west, east],
+            isWet: (_, _) => false,
+            isOnBridgeSpan: (_, _) => false));
+
+        (IReadOnlyList<Road> links, IReadOnlyList<RoadJunction> junctions) = ChaosValleyLayout.DeriveConnectedNetwork(
+            [west, east],
+            isWet: (_, _) => false,
+            isOnBridgeSpan: (_, _) => false);
+        Road linkRoad = Assert.Single(links);
+        Assert.Equal(1.0, linkRoad.Length, 3);
+        Assert.Equal(2, junctions.Count);
+
+        RoadNetwork offsetNet = new([west, east, linkRoad], junctions);
+        RoutePreview fwd = offsetNet.Routes(new OnRoad(west, 0), new OnRoad(east, 49), 0, policy).Best!;
+        RoutePreview rev = offsetNet.Routes(new OnRoad(east, 49), new OnRoad(west, 0), 0, policy).Best!;
+        Assert.Equal(100.0, fwd.Distance, 2);
+        Assert.Equal(100.0, rev.Distance, 2);
+        AssertLegsMeetWithinTravelTolerance(fwd.Legs, "offset 0->100");
+        AssertLegsMeetWithinTravelTolerance(rev.Legs, "offset 100->0");
+
+        List<RouteLeg> fwdLegs = [.. fwd.Legs.Select(l => l.Leg)];
+        List<RouteLeg> revLegs = [.. rev.Legs.Select(l => l.Leg)];
+
+        // 2. Two distinct branches meeting a spine 2 m apart (at X=50 and X=52):
+        //    Must NOT merge into a single shifted junction that breaks 0.05 m tolerance; must produce
+        //    two exact junctions so B -> C and C -> B both execute cleanly through RoadTravel.SetOut!
+        Road spine = new("spine", ChaosMap.Valley, [new Vector3(0, 5, 0), new Vector3(100, 5, 0)]);
+        Road branchB = new("branch-b", ChaosMap.Valley, [new Vector3(50, 5, 0), new Vector3(50, 5, 40)]);
+        Road branchC = new("branch-c", ChaosMap.Valley, [new Vector3(52, 5, 0), new Vector3(52, 5, -40)]);
+
+        (IReadOnlyList<Road> closeLinks, IReadOnlyList<RoadJunction> closeJunctions) = ChaosValleyLayout.DeriveConnectedNetwork(
+            [spine, branchB, branchC],
+            isWet: (_, _) => false,
+            isOnBridgeSpan: (_, _) => false);
+        Assert.Empty(closeLinks);
+        Assert.Equal(2, closeJunctions.Count);
+
+        RoadNetwork closeNet = new([spine, branchB, branchC], closeJunctions);
+        RoutePreview bToC = closeNet.Routes(new OnRoad(branchB, 40), new OnRoad(branchC, 40), 0, policy).Best!;
+        RoutePreview cToB = closeNet.Routes(new OnRoad(branchC, 40), new OnRoad(branchB, 40), 0, policy).Best!;
+        Assert.Equal(82.0, bToC.Distance, 2);
+        Assert.Equal(82.0, cToB.Distance, 2);
+        AssertLegsMeetWithinTravelTolerance(bToC.Legs, "B->C");
+        AssertLegsMeetWithinTravelTolerance(cToB.Legs, "C->B");
+
+        host.Call(engine =>
+        {
+            // Forward 0 -> 100 via SetOut, then Reroute 100 -> 0 back across the 1 m connecting stretch.
+            using (ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false))
+            {
+                game.Start();
+                Assert.Null(game.World.Travel.SetOut(fwdLegs, passed: 0, destination: "East end", playback: 60));
+                game.World.Travel.Advance(200);
+                Assert.Equal(TravelPhase.Arrived, game.World.Travel.Phase);
+                Assert.Equal(100.0, game.World.Travel.Distance, 1);
+
+                Assert.Null(game.World.Travel.Reroute(revLegs, destination: "West start", resume: true));
+                game.World.Travel.Advance(200);
+                Assert.Equal(TravelPhase.Arrived, game.World.Travel.Phase);
+                Assert.Equal(200.0, game.World.Travel.Distance, 1);
+            }
+
+            // Fresh reverse 100 -> 0 directly via SetOut.
+            using (ChaosProduct revGame = ChaosProduct.CreateCountry(engine, includeTrees: false))
+            {
+                revGame.Start();
+                Assert.Null(revGame.World.Travel.SetOut(revLegs, passed: 0, destination: "West start", playback: 60));
+                revGame.World.Travel.Advance(200);
+                Assert.Equal(TravelPhase.Arrived, revGame.World.Travel.Phase);
+                Assert.Equal(100.0, revGame.World.Travel.Distance, 1);
+            }
+
+            // Nearby distinct junctions B -> C (SetOut) and C -> B (Reroute & fresh SetOut).
+            using (ChaosProduct closeGame = ChaosProduct.CreateCountry(engine, includeTrees: false))
+            {
+                closeGame.Start();
+                Assert.Null(closeGame.World.Travel.SetOut([.. bToC.Legs.Select(l => l.Leg)], passed: 0, destination: "Branch C", playback: 60));
+                closeGame.World.Travel.Advance(200);
+                Assert.Equal(TravelPhase.Arrived, closeGame.World.Travel.Phase);
+                Assert.Equal(82.0, closeGame.World.Travel.Distance, 1);
+
+                Assert.Null(closeGame.World.Travel.Reroute([.. cToB.Legs.Select(l => l.Leg)], destination: "Branch B", resume: true));
+                closeGame.World.Travel.Advance(200);
+                Assert.Equal(TravelPhase.Arrived, closeGame.World.Travel.Phase);
+                Assert.Equal(164.0, closeGame.World.Travel.Distance, 1);
+            }
+        });
+    }
+
+    private static void AssertLegsMeetWithinTravelTolerance(IReadOnlyList<RouteLegPreview> legs, string label)
+    {
+        for (int i = 0; i + 1 < legs.Count; i++)
+        {
+            Spot end = legs[i].Leg.Road.At(legs[i].Leg.ToMetres, legs[i].Leg.Direction);
+            Spot next = legs[i + 1].Leg.Road.At(legs[i + 1].Leg.FromMetres, legs[i + 1].Leg.Direction);
+            Assert.Equal(end.Place, next.Place);
+            double gap = double.Hypot((double)end.Feet.X - next.Feet.X, (double)end.Feet.Z - next.Feet.Z);
+            Assert.True(gap <= 0.05, $"{label} leg {i}->{i + 1} gap {gap:F4} m exceeds RoadTravel 0.05 m tolerance.");
+        }
     }
 
     [Fact]

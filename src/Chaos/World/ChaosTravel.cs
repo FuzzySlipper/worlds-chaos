@@ -761,10 +761,13 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
         List<string> names = [];
         for (int i = 0; i < legs.Count; i++)
         {
+            if (ChaosValleyLayout.IsJunctionLinkRoad(legs[i].Road.Name)) continue;
             string name = world.Layout.RoadDisplayName(legs[i].Road.Name);
             if (names.Count == 0 || !string.Equals(names[^1], name, StringComparison.Ordinal))
                 names.Add(name);
         }
+        if (names.Count == 0 && legs.Count > 0)
+            names.Add(world.Layout.RoadDisplayName(legs[0].Road.Name));
         return names.Count switch
         {
             0 => "Road",
