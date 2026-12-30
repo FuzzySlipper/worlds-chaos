@@ -10,7 +10,6 @@ import { fitting, neighbours } from './neighbours.mjs';
 import { relax } from './fit.mjs';
 import { fitEyes } from './eyes.mjs';
 import { clearEyes } from './fringe.mjs';
-import { shapeBeard } from './beard.mjs';
 import { skirtFold, straps } from './trades.mjs';
 
 const [studio, game] = process.argv.slice(2, 4).map((v) => resolve(v));
@@ -119,13 +118,8 @@ for (const id of process.argv.slice(4).filter((v) => !v.startsWith('--'))) {
     const face = await io.readBinary(await reduce(head, 14800, ['Character']));
     saveAtlas(face, id);
     fitEyes(face, head, recipe.irisDropMm);
-    if (recipe.beard) {
-      const frame = JSON.parse(read(join(dir, 'frame.json')));
-      for (const mesh of face.getRoot().listMeshes())
-        if (['figure', 'face'].includes(mesh.getName()))
-          shapeBeard(mesh.listPrimitives()[0].getAttribute('POSITION').getArray(), frame);
-    }
     await exportPiece(face, id, female);
+    if (process.argv.includes('--head')) continue;
     write(join(out, id + '-dry.png'), read(join(dir, 'dry.png')));
     for (const style of ['atelier', 'alternate']) {
       const src = open(join(dir, style + '.glb'));
@@ -176,6 +170,16 @@ for (const id of process.argv.slice(4).filter((v) => !v.startsWith('--'))) {
     lift();
   }
   if (outerFit) fitOuter(packed, body, batches, outerFit, skirt);
+  if (cut === 'trade') {
+    // The settled waistcoat catches a fold of the right sleeve. Bring
+    // that side seam back against the ribs before fitting wider arms.
+    const p = body.POSITION;
+    for (const i of new Set(batches[1])) {
+      const x = -p[3 * i], y = p[3 * i + 1], z = p[3 * i + 2];
+      const side = Math.max(0, 1 - ((y - 1.185) / .135) ** 2 - ((z - .032) / .128) ** 2);
+      if (x > .174) p[3 * i] += (x - .174) * side * side;
+    }
+  }
   if (skirt?.hemClearance) fitHem(body, panel, skirt);
   updateBounds(packed, body);
   const doc = await io.readBinary(packed.save());

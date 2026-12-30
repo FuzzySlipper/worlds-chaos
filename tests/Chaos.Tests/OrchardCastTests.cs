@@ -18,7 +18,7 @@ public sealed class OrchardCastTests
             Assert.Equal("lilac alder elm sorrel plum birch rose oak ash rue yew quince",
                 string.Join(' ', roll.Select(p => p.Face)));
             var keeper = roll.Single(p => p.Name == "anja");
-            Assert.Equal("anja · Beekeeper · sorrel/two-braids/auburn · day/ochre · slate · 172 cm", keeper.Description);
+            Assert.StartsWith("anja · Beekeeper · sorrel/two-braids/auburn · day/ochre · slate · 172 cm · ", keeper.Description);
             Assert.Equal(12, roll.DistinctBy(p => p.Cut).Count());
             var reversed = roster with { People = roster.People.Reverse().ToArray() };
             Assert.Equal(roll, reversed.Dress(18, book).Reverse());
@@ -35,10 +35,47 @@ public sealed class OrchardCastTests
                 {
                     var head = roster.Faces[person.Face];
                     Assert.Equal(head.Frame, roster.Cuts[person.Cut].Frame);
+                    Assert.Contains(roster.Frames[head.Frame].Builds, b => b.Key == person.Build);
+                    if (person.Female) Assert.Equal("none", person.Beard);
+                    else Assert.Contains(person.Beard, roster.Grooming.Keys);
                     Assert.Contains(person.Hair, head.Hair);
                     Assert.Contains(person.Eyes, book.Eyes.Keys);
                     if (person.Name == "anja")
                         Assert.Equal(("quince", "loose", "peat"), (person.Face, person.Hair, person.Eyes));
+                }
+            }
+        });
+    }
+
+    [Fact]
+    public void Body_and_beard_weights_leave_height_independent_and_allow_deliberate_overrides()
+    {
+        using var host = CountryWeaponInput.CreateHost();
+        host.Call(engine =>
+        {
+            var book = ResidentWardrobe.Load(engine);
+            var roster = OrchardCast.Load(engine) with { Edits = [] };
+            var men = roster.Frames["m"].Builds;
+            var ordinary = men[0].Key;
+            var chosen = men[^1].Key;
+            var bodyWeights = new Dictionary<string, int>(roster.BodyWeights);
+            foreach (var build in men) bodyWeights[build.Key] = build.Key == ordinary ? 1 : 0;
+            var weighted = roster with
+            {
+                BodyWeights = bodyWeights,
+                Grooming = new() { ["none"] = 0, ["full"] = 1 },
+                Edits = new() { ["oskar"] = new(Build: chosen, Beard: "none") }
+            };
+            for (uint seed = 0; seed < 16; seed++)
+            {
+                var a = roster.Dress(seed, book);
+                var b = weighted.Dress(seed, book);
+                for (int i = 0; i < a.Length; i++)
+                {
+                    var expected = a[i].Female ? a[i] : a[i].Name == "oskar" ?
+                        a[i] with { Build = chosen, Beard = "none" } :
+                        a[i] with { Build = ordinary, Beard = "full" };
+                    Assert.Equal(expected, b[i]);
                 }
             }
         });

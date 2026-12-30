@@ -110,6 +110,12 @@ a long skirt and a work apron carry the same colour steps in motion.
 Check the [twelve village fits](orchard-wardrobe.md) at the same distance.
 A job should suggest a cut. Let different wearers bring their own
 colour, height, hairline and face to it.
+Draw adults from the [approved body presets](orchard-wardrobe.md#body-presets).
+Keep most people within the everyday range. Give men some breadth
+across the shoulders even in a trim fit. On women, let the cut follow
+the bust, waist and hips through the layers. Check the same person at
+three-quarter view and in profile. Keep the beard rooted along the
+jaw and the moustache clear of the mouth corners as the head turns.
 Check the packed paint with nearest sampling, at actual size.
 Look at the eyes at talking distance, then step back. If the linen
 sleeve is the brightest thing in the room, adjust how it takes the

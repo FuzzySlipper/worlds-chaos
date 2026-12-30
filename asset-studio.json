@@ -27,6 +27,16 @@
     "maxActive": 2,
     "idleTimeoutMinutes": 20
   },
+  "toolJobs": [
+    {
+      "id": "wardrobe-bodies",
+      "label": "Wardrobe · Publish body presets",
+      "command": ["python3", "scripts/atelier/resident/bodies.py"],
+      "lockKey": "wardrobe",
+      "lockMode": "reject",
+      "timeoutSeconds": 600
+    }
+  ],
   "services": {
     "chaos-api": {
       "label": "Chaos Buildings API",

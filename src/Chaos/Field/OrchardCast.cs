@@ -8,25 +8,34 @@ namespace Chaos.Field;
 internal sealed record OrchardJob(string Id, string Trade, string Frame, string[] Cuts, string[] Colours);
 internal sealed record OrchardHead(string Frame, string Skin, string[] Hair, string[] Inks);
 internal sealed record OrchardCut(string Frame, string Label, string Base);
+internal sealed record OrchardBuild(string Key, string Name);
+internal sealed record OrchardFrame(float StatureM, OrchardBuild[] Builds);
 internal sealed record OrchardEdit(string? Face = null, string? Hair = null, string? Ink = null,
-    string? Cut = null, string? Colour = null, string? Eyes = null, int? Height = null);
+    string? Cut = null, string? Colour = null, string? Eyes = null, int? Height = null,
+    string? Build = null, string? Beard = null);
 internal sealed record OrchardLook(string Name, string Trade, string Face, string Hair, string Ink,
-    string Cut, string Colour, string Eyes, int Height, bool Female)
+    string Cut, string Colour, string Eyes, int Height, bool Female, string Build, string Beard, float StatureM)
 {
-    public float Scale => Height / (Female ? 159f : 175f);
-    public string Description => $"{Name} · {Trade} · {Face}/{Hair}/{Ink} · {Cut}/{Colour} · {Eyes} · {Height} cm";
+    public float Scale => Height / (100 * StatureM);
+    public string Description => $"{Name} · {Trade} · {Face}/{Hair}/{Ink} · {Cut}/{Colour} · {Eyes} · {Height} cm · {Build} · {Beard}";
 }
 
 internal sealed record OrchardCast(uint Seed, OrchardJob[] People, Dictionary<string, OrchardHead> Faces,
     Dictionary<string, OrchardCut> Cuts, Dictionary<string, string> Inks, Dictionary<string, string[]> Colours,
-    Dictionary<string, OrchardEdit> Edits)
+    Dictionary<string, OrchardEdit> Edits, Dictionary<string, int> BodyWeights, Dictionary<string, int> Grooming)
 {
+    internal Dictionary<string, OrchardFrame> Frames { get; private init; } = [];
+
     internal static OrchardCast Load(IEngineContext engine)
     {
-        using var source = engine.Content.OpenReference(new("atelier/village/roster.json"));
-        uint length = (uint)engine.Content.ReadReferenceInfo(source).Span[0].ByteLength;
-        return JsonSerializer.Deserialize<OrchardCast>(
-            engine.Content.ReadBytes(new(source, 0, length)).Span, JsonSerializerOptions.Web)!;
+        T Read<T>(string file)
+        {
+            using var source = engine.Content.OpenReference(new($"atelier/village/{file}.json"));
+            uint length = (uint)engine.Content.ReadReferenceInfo(source).Span[0].ByteLength;
+            return JsonSerializer.Deserialize<T>(
+                engine.Content.ReadBytes(new(source, 0, length)).Span, JsonSerializerOptions.Web)!;
+        }
+        return Read<OrchardCast>("roster") with { Frames = Read<Dictionary<string, OrchardFrame>>("bodies") };
     }
 
     // Same unsigned draw as the Wardrobe preview. Independent named draws
@@ -41,6 +50,20 @@ internal sealed record OrchardCast(uint Seed, OrchardJob[] People, Dictionary<st
             h = (h ^ (h >> 15)) * 0x846ca68b;
             return h ^ (h >> 16);
         }
+        string Weighted(string channel, string? pin, string[] keys, Dictionary<string, int> weights)
+        {
+            if (pin != null && keys.Contains(pin)) return pin;
+            int Weight(string key) => Math.Max(0, weights.GetValueOrDefault(key, 1));
+            int total = keys.Sum(Weight);
+            if (total == 0) return keys[0];
+            int roll = (int)(Rank(channel) % (uint)total);
+            foreach (var key in keys)
+                if ((roll -= Weight(key)) < 0) return key;
+            return keys[0];
+        }
+
+        var builds = Frames.ToDictionary(f => f.Key, f => f.Value.Builds.Select(b => b.Key).ToArray());
+        var beards = Grooming.Keys.Order(StringComparer.Ordinal).ToArray();
 
         // Reserve pinned identities before drawing without replacement.
         var worn = Edits.Values.Select(e => e.Face).ToHashSet();
@@ -62,7 +85,10 @@ internal sealed record OrchardCast(uint Seed, OrchardJob[] People, Dictionary<st
             cast.Add(new(job.Id, job.Trade, face, edit?.Hair ?? Pick("hair", head.Hair),
                 edit?.Ink ?? Pick("ink", head.Inks), cut, edit?.Colour ?? Pick("colour", job.Colours),
                 edit?.Eyes ?? Pick("eyes", book.Eyes.Keys),
-                edit?.Height ?? (female ? 155 : 166) + (int)(Rank(job.Id + "/height") % 19), female));
+                edit?.Height ?? (female ? 155 : 166) + (int)(Rank(job.Id + "/height") % 19), female,
+                Weighted(job.Id + "/body-shape", edit?.Build, builds[job.Frame], BodyWeights),
+                female ? "none" : Weighted(job.Id + "/facial", edit?.Beard, beards, Grooming),
+                Frames[job.Frame].StatureM));
         }
         return People.Select(job => cast.First(look => look.Name == job.Id)).ToArray();
     }

@@ -1,3 +1,4 @@
+import { compare, publishBodies } from './samples.mjs';
 import { dress } from './dress.mjs';
 import { workbench } from './dist/preview.mjs';
 
@@ -6,13 +7,16 @@ const label = (id) => id.replaceAll('-', ' ').replace(/^./, (c) => c.toUpperCase
 export async function castEditor(root, ctx, eyes) {
   const path = ctx.apiBase + '/packs?path=' + encodeURIComponent('content/atelier/village/roster.json');
   const url = ctx.apiBase + '/plugin-assets/' + ctx.pluginId + '/content/atelier/';
-  async function read() {
-    const response = await fetch(path, { cache: 'no-store' });
+  async function read(file = path) {
+    const response = await fetch(file, { cache: 'no-store' });
     const { data, error } = await response.json();
     // Don't replace a failed catalogue read with an empty cast on Save.
     if (!response.ok) throw Error(error || response.statusText);
     return data;
   }
+  const loadBodies = () =>
+    read(ctx.apiBase + '/packs?path=' + encodeURIComponent('content/atelier/village/bodies.json'));
+  let frames = await loadBodies();
   let saved = await read(),
     book = structuredClone(saved),
     focus = 0,
@@ -31,6 +35,8 @@ export async function castEditor(root, ctx, eyes) {
       <button id="revert">Revert</button><button class="primary" id="publish">Save cast</button>
     </div>
   </header>
+  <div id="compare-line" class="chooser"><button id="compare-bodies">Body presets</button><button id="compare-beards">Barber</button><span>Compare fits and edit weights</span></div>
+  <div id="samples" hidden></div>
   <div class="studio">
     <div class="grid"><div class="caption"><b>Residents</b><small id="count"></small></div><div id="roll"></div></div>
     <div class="model">
@@ -50,13 +56,42 @@ export async function castEditor(root, ctx, eyes) {
   </div>
   <footer role="status"></footer>`;
   const $ = (s) => root.querySelector(s);
-  const viewer = workbench(url);
+  let viewer = workbench(url);
   const canvas = $('#model'),
     note = $('footer'),
     fields = $('#fields');
   const status = (text) => {
     note.textContent = text;
   };
+  function dirty() {
+    const clean = JSON.stringify(book) === JSON.stringify(saved);
+    $('#revert').disabled = $('#publish').disabled = clean;
+  }
+  const comparison = compare(root, ctx, {
+    show(index) {
+      if (index != null) focus = index;
+      refresh();
+    },
+    changed() {
+      dirty();
+      status('Save cast to keep the new weights.');
+    },
+    publish(button, note) {
+      return publishBodies(
+        ctx.apiBase,
+        button,
+        note,
+        async () => {
+          frames = await loadBodies();
+          viewer.dispose();
+          viewer = workbench(url);
+          for (const card of cards) delete card.dataset.shown;
+          refresh();
+        },
+        () => closed,
+      );
+    },
+  });
   const cards = book.people.map((person, i) => {
     const b = document.createElement('button');
     b.type = 'button';
@@ -160,7 +195,18 @@ export async function castEditor(root, ctx, eyes) {
     field('face', 'Face', sameFrame(book.faces));
     field('hair', 'Hair', head.hair);
     field('ink', 'Hair dye', Object.keys(book.inks).sort());
+    if (job.frame === 'm')
+      field('beard', 'Whiskers', Object.keys(book.grooming), (k) =>
+        k === 'none' ? 'Clean shaven' : k === 'van-dyke' ? 'Van Dyke' : label(k),
+      );
     field('eyes', 'Eyes', Object.keys(eyes).sort());
+    const bodies = frames[job.frame].builds;
+    field(
+      'build',
+      'Build',
+      bodies.map((b) => b.key),
+      (k) => bodies.find((b) => b.key === k).name,
+    );
     field(
       'height',
       'Height',
@@ -179,9 +225,9 @@ export async function castEditor(root, ctx, eyes) {
   }
   async function refresh(message) {
     const current = ++version;
-    const cast = dress(book, book.seed, eyes);
+    const cast = dress(book, book.seed, eyes, frames);
     const changed = JSON.stringify(book) !== JSON.stringify(saved);
-    $('#revert').disabled = $('#publish').disabled = !changed;
+    dirty();
     $('#count').textContent = cast.length + ' fits';
     $('#seed').value = book.seed;
     for (const [i, card] of cards.entries()) {
@@ -197,12 +243,24 @@ export async function castEditor(root, ctx, eyes) {
     );
     draw = null;
     try {
+      if (comparison.active) {
+        await comparison.draw({
+          book,
+          frames,
+          cast,
+          focus,
+          viewer,
+          isCurrent: () => current === version && !closed,
+          changed: dirty,
+        });
+        return;
+      }
       for (const i of new Set([focus, ...cast.keys()])) {
         const look = cast[i],
           card = cards[i],
           key = JSON.stringify(look);
         if (card.dataset.shown === key && i !== focus) continue;
-        const render = await viewer.fit(book, look);
+        const render = await viewer.fit(book, look, frames);
         if (current !== version || closed) return;
         if (card.dataset.shown !== key) {
           render(card.querySelector('canvas'), 'face', -0.06, 0.8);
@@ -247,6 +305,10 @@ export async function castEditor(root, ctx, eyes) {
         if (book.edits[id]) latest.edits[id] = book.edits[id];
         else delete latest.edits[id];
       }
+      for (const field of ['bodyWeights', 'grooming'])
+        for (const [key, value] of Object.entries(book[field])) {
+          if (saved[field][key] !== value) latest[field][key] = value;
+        }
       const response = await fetch(path, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },

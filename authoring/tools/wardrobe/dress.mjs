@@ -1,6 +1,6 @@
 // Match OrchardCast.Dress so the Studio preview can change seed without
 // loading the game. Edits are pinned independently of the seed.
-export function dress(catalog, seed, eyes) {
+export function dress(catalog, seed, eyes, frames) {
   const { people, faces, edits } = catalog;
   function rank(name) {
     let h = seed ^ 2166136261;
@@ -8,6 +8,15 @@ export function dress(catalog, seed, eyes) {
     h = Math.imul(h ^ (h >>> 16), 0x7feb352d);
     h = Math.imul(h ^ (h >>> 15), 0x846ca68b);
     return (h ^ (h >>> 16)) >>> 0;
+  }
+  function weighted(channel, fixed, keys, weights) {
+    if (keys.includes(fixed)) return fixed;
+    const weight = (key) => Math.max(0, weights[key] ?? 1);
+    const total = keys.reduce((sum, key) => sum + weight(key), 0);
+    if (!total) return keys[0];
+    let draw = rank(channel) % total;
+    for (const key of keys) if ((draw -= weight(key)) < 0) return key;
+    return keys[0];
   }
   const worn = new Set(Object.values(edits).map((e) => e.face));
   const used = new Set(Object.values(edits).map((e) => e.cut));
@@ -43,6 +52,16 @@ export function dress(catalog, seed, eyes) {
       colour: pick('colour', job.colours),
       eyes: pick('eyes', Object.keys(eyes)),
       height: pin.height ?? (job.frame === 'f' ? 155 : 166) + (rank(job.id + '/height') % 19),
+      build: weighted(
+        job.id + '/body-shape',
+        pin.build,
+        frames[job.frame].builds.map((b) => b.key),
+        catalog.bodyWeights,
+      ),
+      beard:
+        job.frame === 'm'
+          ? weighted(job.id + '/facial', pin.beard, Object.keys(catalog.grooming).sort(), catalog.grooming)
+          : 'none',
     });
   }
   return people.map((job) => byName.get(job.id));

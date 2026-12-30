@@ -8,8 +8,9 @@ namespace Chaos.Field;
 // The finished brush marks are shared across all three material choices.
 internal sealed class OrchardSitter : IDisposable
 {
+    internal const int MaxParts = 4;
     internal ulong Id { get; }
-    private readonly Color hairTint;
+    private readonly Color hairTint, whiskerTint;
     private readonly float idleOffset;
     internal string Name { get; }
     private readonly AnimationClipLayer[] layers = new AnimationClipLayer[2];
@@ -33,6 +34,7 @@ internal sealed class OrchardSitter : IDisposable
     private string place = "";
     private Vector3 hearth, window;
     private readonly float[] weights;
+    private readonly float[] buildWeights = [], hairWeights = [], beardWeights = [];
     private readonly int blinkLeft, blinkRight;
     private AnimationInstance[]? instances;
     private Vector3 feet;
@@ -48,7 +50,7 @@ internal sealed class OrchardSitter : IDisposable
         }, new Color(fit.Hair[0], fit.Hair[1], fit.Hair[2], 1)) { }
 
     internal OrchardSitter(IEngineContext engine, OrchardLibrary library, OrchardCast cast, OrchardLook outfit, int seat)
-        : this(engine, library, outfit.Name, outfit.Eyes, (91_000UL + 3UL * (ulong)seat, 1.31f * seat),
+        : this(engine, library, outfit.Name, outfit.Eyes, (91_000UL + MaxParts * (ulong)seat, 1.31f * seat),
             Dye(cast.Inks[outfit.Ink]), outfit, cast) { }
 
     private OrchardSitter(IEngineContext engine, OrchardLibrary library, string name, string eyes,
@@ -71,7 +73,18 @@ internal sealed class OrchardSitter : IDisposable
                 scale = clothes.Scale;
                 string cut = "village/" + clothes.Cut;
                 fabric = library.Texture(cut);
-                parts = [Wear(model), Wear(library.Model(skin + "-" + clothes.Hair)), Wear(library.Model(cut))];
+                var garment = library.Model(cut);
+                buildWeights = Shape(garment, clothes.Build);
+                var hair = library.Model(skin + "-" + clothes.Hair);
+                hairWeights = Shape(hair, clothes.Build);
+                parts = [Wear(model), Wear(hair), Wear(garment)];
+                if (clothes.Beard != "none")
+                {
+                    var beard = library.Model("village/groom/" + clothes.Beard);
+                    beardWeights = Shape(beard, clothes.Face);
+                    whiskerTint = Dye(cast.Inks[clothes.Ink], skin: cast.Faces[clothes.Face].Skin);
+                    parts = [.. parts, Wear(beard)];
+                }
                 var ink = cast.Colours[clothes.Colour];
                 var baseSkin = cast.Faces[cast.Cuts[clothes.Cut].Base].Skin;
                 dyes = [Dye(ink[0]), Dye(ink[1]), Dye(ink[2]), Dye(cast.Faces[clothes.Face].Skin, baseSkin)];
@@ -95,16 +108,27 @@ internal sealed class OrchardSitter : IDisposable
 
     internal string FinishName { get; private set; } = "room";
 
+    private float[] Shape(RenderResource model, string key)
+    {
+        var shapes = engine.Animation.ReadMorphTargets(model).Span;
+        var selected = new float[shapes.Length];
+        for (int i = 0; i < shapes.Length; i++)
+            if (shapes[i].Name == key) selected[i] = 1;
+        return selected;
+    }
+
     // Dye the plate in linear light. In the exposed skin slot, transfer
     // the colour from the original wearer's skin to this head's tone.
-    private static Color Dye(string target, string ground = "#ffffff")
+    private static Color Dye(string target, string ground = "#ffffff", string? skin = null)
     {
         static float Linear(string hex, int i)
         {
             var channel = Convert.ToByte(hex.Substring(i, 2), 16) / 255f;
             return channel <= .04045f ? channel / 12.92f : MathF.Pow((channel + .055f) / 1.055f, 2.4f);
         }
-        float Ratio(int i) => Linear(target, i) / Linear(ground, i);
+        // Let a little of the cheek colour through the whiskers at their roots.
+        float Ratio(int i) => skin == null ? Linear(target, i) / Linear(ground, i)
+            : .93f * Linear(target, i) + .07f * Linear(skin, i);
         return new Color(Ratio(1), Ratio(3), Ratio(5), 1);
     }
 
@@ -114,7 +138,7 @@ internal sealed class OrchardSitter : IDisposable
         bool hair = surface is Surface.Locks or Surface.Scalp;
         var spec = hair
             ? new MaterialRequest(white, new RenderResourceReference(dry), .8f,
-                hairTint, Vector3.Zero, 0, false,
+                tint ?? hairTint, Vector3.Zero, 0, false,
                 surface == Surface.Scalp ? MaterialAlphaMode.Blend : MaterialAlphaMode.Opaque, 0)
             : new MaterialRequest(white, new RenderResourceReference(map ?? atlas),
                 surface == Surface.Skin ? .87f : .94f, tint ?? white, Vector3.Zero, 0, true);
@@ -155,6 +179,8 @@ internal sealed class OrchardSitter : IDisposable
                         new(4, Paint(finish, Surface.Skin, fabric, dyes[3]))
                     ]
                 ];
+                if (outfit.Beard != "none")
+                    materials = [.. materials, [new(0, Paint(finish, Surface.Locks, tint: whiskerTint))]];
             }
             treatments.Add(key, materials);
         }
@@ -216,6 +242,9 @@ internal sealed class OrchardSitter : IDisposable
             instances = new AnimationInstance[parts.Length];
             for (int i = 0; i < parts.Length; i++)
                 instances[i] = Keep(engine.Animation.CreateInstance(new(parts[i], Id + (ulong)i)));
+            if (hairWeights.Length != 0) engine.Animation.SetMorphWeights(new(instances[1], hairWeights));
+            if (buildWeights.Length != 0) engine.Animation.SetMorphWeights(new(instances[2], buildWeights));
+            if (beardWeights.Length != 0) engine.Animation.SetMorphWeights(new(instances[3], beardWeights));
         }
         // Keep the villagers from breathing and blinking in unison.
         seconds += idleOffset;

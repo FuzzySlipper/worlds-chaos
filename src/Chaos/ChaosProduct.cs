@@ -959,6 +959,22 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return $"Cast {number} · {result}\n" + string.Join("\n", cast.Select(person => person.Description));
     }
 
+    [DebugCommand("chaos.fit", Description = "Inspect a saved resident with a build and beard. Use keep for either. Example: chaos.fit oskar m-broad swept portrait")]
+    public string FitResident(string name, string build, string beard, string view)
+    {
+        var roster = OrchardCast.Load(engine);
+        var look = roster.Dress(roster.Seed, wardrobe ?? ResidentWardrobe.Load(engine)).FirstOrDefault(p => p.Name == name);
+        if (look == null || view is not ("portrait" or "home" or "path" or "walk"))
+            return "Choose a resident, build, beard and portrait, home, path or walk";
+        var options = roster.Frames[look.Female ? "f" : "m"].Builds;
+        if (build != "keep" && !options.Any(b => b.Key == build))
+            return "Choose keep or " + string.Join(", ", options.Select(b => b.Key));
+        if (beard != "keep" && (look.Female ? beard != "none" : !roster.Grooming.ContainsKey(beard)))
+            return look.Female ? "Choose keep or none" : "Choose keep or " + string.Join(", ", roster.Grooming.Keys);
+        var trial = look with { Build = build == "keep" ? look.Build : build, Beard = beard == "keep" ? look.Beard : beard };
+        return VisitOrchard(name, view, roster, [trial]) + "\n" + trial.Description;
+    }
+
     [DebugCommand("chaos.orchard", Description = "Orchard Cross fitting. Choose marta, pavel or ivar and home, portrait, path or walk. Use all green for the group.")]
     public string StudyOrchard(string resident, string choice) => VisitOrchard(resident, choice);
 
@@ -2826,9 +2842,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                     armFacts = country!.WithScenery(armFacts, sampleTime);
                     if (orchard.Count != 0)
                     {
-                        // Copy the scene once for the cast. Each fit has at most a head, hair and clothing.
+                        // Copy the scene once for the cast, including any separate whiskers.
                         int count = armFacts.Length;
-                        int capacity = count + 3 * orchard.Count;
+                        int capacity = count + OrchardSitter.MaxParts * orchard.Count;
                         if (orchardFacts.Length < capacity) orchardFacts = new AppearanceFact[capacity];
                         armFacts.CopyTo(orchardFacts);
                         foreach (var sitter in orchard)

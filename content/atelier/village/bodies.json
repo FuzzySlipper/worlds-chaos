@@ -1,0 +1,76 @@
+{
+  "m": {
+    "statureM": 1.7404140800237657,
+    "builds": [
+      {
+        "key": "m-trim",
+        "name": "Trim"
+      },
+      {
+        "key": "m-regular",
+        "name": "Regular"
+      },
+      {
+        "key": "m-broad",
+        "name": "Broad"
+      },
+      {
+        "key": "m-soft",
+        "name": "Soft"
+      },
+      {
+        "key": "m-solid",
+        "name": "Solid"
+      },
+      {
+        "key": "m-round",
+        "name": "Round"
+      },
+      {
+        "key": "m-powerful",
+        "name": "Powerful"
+      },
+      {
+        "key": "m-heavy",
+        "name": "Heavy"
+      }
+    ]
+  },
+  "f": {
+    "statureM": 1.5979413372278213,
+    "builds": [
+      {
+        "key": "f-trim",
+        "name": "Trim"
+      },
+      {
+        "key": "f-regular",
+        "name": "Regular"
+      },
+      {
+        "key": "f-broad",
+        "name": "Broad"
+      },
+      {
+        "key": "f-soft",
+        "name": "Soft"
+      },
+      {
+        "key": "f-solid",
+        "name": "Solid"
+      },
+      {
+        "key": "f-round",
+        "name": "Round"
+      },
+      {
+        "key": "f-powerful",
+        "name": "Powerful"
+      },
+      {
+        "key": "f-heavy",
+        "name": "Heavy"
+      }
+    ]
+  }
+}

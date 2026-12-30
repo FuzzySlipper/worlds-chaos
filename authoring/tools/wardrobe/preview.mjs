@@ -55,7 +55,9 @@ export function workbench(url) {
       const surfaces = [];
       scene.traverse((m) => {
         if (!m.isSkinnedMesh) return;
-        const slot = kind === 'hair' ? (m.name.includes('scalp') ? 'scalp' : 'hair') : m.material.name;
+        let slot = m.material.name;
+        if (kind === 'hair') slot = m.name.includes('scalp') || slot === 'hair.scalp' ? 'scalp' : 'hair';
+        if (kind === 'beard') slot = 'beard';
         m.material.dispose();
         m.material = new MeshStandardMaterial({
           side: DoubleSide,
@@ -67,11 +69,11 @@ export function workbench(url) {
         });
         surfaces.push([m, slot]);
       });
-      return { scene, mixer, surfaces, clips: animations.map((a) => mixer.clipAction(a)) };
+      return { kind, scene, mixer, surfaces, clips: animations.map((a) => mixer.clipAction(a)) };
     });
-  async function fit(book, look) {
+  async function fit(book, look, frames) {
     const { face, hair, ink, eyes, cut, colour } = look;
-    const [head, locks, coat, paint, dry, fabric, iris] = await Promise.all([
+    const [head, locks, coat, paint, dry, fabric, iris, beard] = await Promise.all([
       piece(face, 'face'),
       piece(face + '-' + hair, 'hair'),
       piece(cut, 'cut'),
@@ -79,24 +81,32 @@ export function workbench(url) {
       texture('village/' + face + '-dry'),
       texture('village/' + cut),
       texture('eyes/' + eyes),
+      look.beard === 'none' ? null : piece('groom/' + look.beard, 'beard'),
     ]);
-    const scale = look.height / (book.faces[face].frame === 'f' ? 159 : 175);
+    const pieces = beard ? [head, locks, coat, beard] : [head, locks, coat];
+    const scale = look.height / (100 * frames[book.faces[face].frame].statureM);
     const [outer, shirt, legs] = book.colours[colour];
     const base = new Color(book.faces[book.cuts[cut].base].skin),
       skin = new Color(book.faces[face].skin);
     skin.setRGB(skin.r / base.r, skin.g / base.g, skin.b / base.b);
-    const paintSlots = { figure: paint, eyes: iris, hair: dry, scalp: dry };
-    const tint = { hair: book.inks[ink], scalp: book.inks[ink], outer, shirt, legs, skin };
+    const paintSlots = { figure: paint, eyes: iris, hair: dry, scalp: dry, beard: dry };
+    const whiskers = new Color(book.inks[ink]).lerp(new Color(book.faces[face].skin), 0.07);
+    const tint = { hair: book.inks[ink], scalp: book.inks[ink], beard: whiskers, outer, shirt, legs, skin };
     // Models are shared. Bind dye and pose at draw time so painting one
     // small card never changes the active figure's next walk frame.
     return (canvas, mode, angle = 0, time = 1) => {
       if (closed) return;
-      const portrait = mode === 'face';
+      const portrait = mode === 'face' || mode === 'barber';
       const { width, height } = canvas;
       if (gl.domElement.width !== width || gl.domElement.height !== height)
         gl.setSize(width, height, false);
-      const level = portrait ? (book.faces[face].frame === 'f' ? 1.45 : 1.59) * scale : 0.945;
-      const half = portrait ? 0.228 * scale : 1.015;
+      const neck = mode === 'barber' ? 0.032 : 0;
+      const level = portrait
+        ? ((book.faces[face].frame === 'f' ? 1.45 : 1.59) - neck) * scale
+        : mode === 'torso'
+          ? look.height * 0.00755
+          : 0.945;
+      const half = portrait ? (0.228 + neck) * scale : mode === 'torso' ? look.height * 0.00293 : 1.015;
       camera.left = -(camera.right = (half * width) / height);
       camera.bottom = -(camera.top = half);
       camera.position.y = level;
@@ -104,9 +114,15 @@ export function workbench(url) {
       dummy.clear();
       dummy.scale.setScalar(scale);
       dummy.rotation.y = angle;
-      for (const item of [head, locks, coat]) {
+      for (const item of pieces) {
         dummy.add(item.scene);
         for (const [mesh, slot] of item.surfaces) {
+          if (item.kind !== 'face' && mesh.morphTargetDictionary) {
+            const key = item.kind === 'beard' ? face : look.build;
+            const index = mesh.morphTargetDictionary[key];
+            mesh.morphTargetInfluences.fill(0);
+            if (index != null) mesh.morphTargetInfluences[index] = 1;
+          }
           const material = mesh.material;
           if (!material.map) material.needsUpdate = true;
           material.map = paintSlots[slot] ?? fabric;

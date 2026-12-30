@@ -15,12 +15,12 @@
     { "id": "rosa", "trade": "Dyer", "frame": "f", "cuts": ["day","stroll"], "colours": ["rust","mulberry","brick"] }
   ],
   "faces": {
-    "alder":  { "skin":"#bd8969", "frame":"m", "hair":["side-parted","short"], "inks":["pewter","salt"] },
-    "ash":    { "skin":"#824f38", "frame":"m", "hair":["short","side-parted"], "inks":["soot","bark"] },
-    "birch":  { "skin":"#da9d74", "frame":"m", "hair":["side-parted","short"], "inks":["copper","straw","auburn"] },
-    "elm":    { "skin":"#af6e49", "frame":"m", "hair":["short","side-parted"], "inks":["bark","soot"] },
-    "oak":    { "skin":"#c58865", "frame":"m", "hair":["side-parted","short"], "inks":["bark","auburn","iron"] },
-    "yew":    { "skin":"#c48b64", "frame":"m", "hair":["short","side-parted"], "inks":["soot","bark"] },
+    "alder":  { "skin":"#bd8969", "frame":"m", "hair":["side-parted","short","thinning","balding"], "inks":["pewter","salt"] },
+    "ash":    { "skin":"#824f38", "frame":"m", "hair":["short","side-parted","receding","waves"], "inks":["soot","bark"] },
+    "birch":  { "skin":"#da9d74", "frame":"m", "hair":["side-parted","short","waves","combed-back"], "inks":["copper","straw","auburn"] },
+    "elm":    { "skin":"#af6e49", "frame":"m", "hair":["short","side-parted","receding","balding"], "inks":["bark","soot"] },
+    "oak":    { "skin":"#c58865", "frame":"m", "hair":["side-parted","short","thinning","combed-back"], "inks":["bark","auburn","iron"] },
+    "yew":    { "skin":"#c48b64", "frame":"m", "hair":["short","side-parted","waves","combed-back"], "inks":["soot","bark"] },
     "lilac":  { "skin":"#d7a381", "frame":"f", "hair":["low-bun","loose"], "inks":["straw","copper","auburn"] },
     "plum":   { "skin":"#be8264", "frame":"f", "hair":["low-bun","one-braid"], "inks":["salt","iron","pewter"] },
     "quince": { "skin":"#a4674b", "frame":"f", "hair":["low-bun","loose"], "inks":["soot","bark"] },
@@ -57,6 +57,17 @@
     "ochre":["#b37931","#e5af65","#5f4839"],
     "ink":["#37465b","#d2c9bd","#46424a"],
     "oat":["#b3ae8a","#e3c797","#61523f"]
+  },
+  "bodyWeights": {
+    "m-trim": 11, "m-regular": 25, "m-broad": 16, "m-soft": 17,
+    "m-solid": 15, "m-round": 12, "m-powerful": 2, "m-heavy": 2,
+    "f-trim": 11, "f-regular": 25, "f-broad": 16, "f-soft": 17,
+    "f-solid": 15, "f-round": 12, "f-powerful": 2, "f-heavy": 2
+  },
+  "grooming": {
+    "none": 21, "moustache": 13, "swept": 12, "walrus": 4, "whiskers": 9,
+    "mutton-chops": 8, "friendly-chops": 4, "chin-curtain": 7, "van-dyke": 7,
+    "full": 9, "bushy": 4, "long": 2
   },
   "edits": {}
 }

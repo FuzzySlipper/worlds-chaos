@@ -88,6 +88,12 @@ public sealed class MapmakerStudyTests
             Draw();
             Assert.Contains("lida · portrait", game.StudyCast("saved", "lida"));
             Draw();
+            Assert.Contains("friendly-chops", game.FitResident("oskar", "keep", "friendly-chops", "walk"));
+            Draw();
+            step += 63;
+            Draw();
+            Assert.StartsWith("Choose", game.FitResident("anja", "keep", "swept", "portrait"));
+            Assert.StartsWith("Choose", game.FitResident("anja", "m-heavy", "none", "portrait"));
             Assert.Contains("Ivar · cottage", game.StudyMapmaker("cottage"));
             Draw();
             Assert.Empty(game.Country.ValleyTown.CaptureHouses());

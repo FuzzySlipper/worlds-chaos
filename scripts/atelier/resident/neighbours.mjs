@@ -294,7 +294,6 @@ export function fitting(id, alternate = false) {
     pitchMm: 4,
     clothPitchMm: 9,
     irisDropMm: male ? 0.8 : 0,
-    beard: id === 'elm',
     params: {
       'style.skinTone': skin,
       'style.hairColor': '#79543a',
