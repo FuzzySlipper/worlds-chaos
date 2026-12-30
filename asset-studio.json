@@ -61,6 +61,18 @@
   },
   "plugins": [
     {
+      "id": "wardrobe",
+      "label": "Orchard Cross wardrobe",
+      "tabLabel": "Wardrobe",
+      "group": "People",
+      "uiModule": "authoring/tools/wardrobe/wardrobe.mjs",
+      "slots": ["tab"],
+      "config": {
+        "recipes": "content/atelier/wardrobe.json",
+        "portraits": "docs/art/orchard-eyes"
+      }
+    },
+    {
       "id": "buildings",
       "label": "Buildings & Towns",
       "tabLabel": "Buildings",

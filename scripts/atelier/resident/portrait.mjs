@@ -33,12 +33,15 @@ const brushes = {
   },
 };
 
-export function studyPaint(name = 'current') {
+export const defaultPortrait = 'grouped';
+
+// Keep "current" as the original reference for the recorded brush trials.
+export function studyPaint(name = defaultPortrait) {
   if (name === 'cloth') return { portrait: 'current', halfSteps: true };
   if (name === 'balance') return { portrait: 'grouped', halfSteps: true };
   if (name !== 'current' && !Object.hasOwn(brushes, name)) {
-    console.warn('Unknown portrait treatment. Using the current brush.');
-    name = 'current';
+    console.warn('Unknown portrait treatment. Using grouped skin.');
+    name = defaultPortrait;
   }
   return { portrait: name, halfSteps: false };
 }

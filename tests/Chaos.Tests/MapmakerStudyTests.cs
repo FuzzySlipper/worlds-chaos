@@ -1,3 +1,4 @@
+using Chaos.Field;
 using Rusty.Engine;
 
 namespace Chaos.Tests;
@@ -19,9 +20,22 @@ public sealed class MapmakerStudyTests
                 game.Update(new ProductUpdate(facts, []));
             }
             Assert.StartsWith("Start with", game.StudyMapmaker("paint"));
+            Assert.StartsWith("Start with", game.StudyEyes("next"));
             Assert.Contains("Ivar · cottage · room", game.StudyMapmaker("cottage"));
             Draw();
             var eye = game.Player.Eyes;
+            var book = ResidentWardrobe.Load(engine);
+            var recipe = game.StudyEyes("recipe");
+            Assert.Equal("ivar " + book.Fits["ivar"].Eyes, recipe);
+            foreach (var swatch in book.Eyes.Keys)
+            {
+                Assert.Equal("ivar " + swatch, game.StudyEyes(swatch));
+                Draw();
+                Assert.Equal(eye, game.Player.Eyes);
+            }
+            Assert.StartsWith("Choose", game.StudyEyes("missing"));
+            Assert.Equal(recipe, game.StudyEyes("recipe"));
+            Assert.NotEqual(recipe, game.StudyEyes("next"));
             foreach (var treatment in new[] { "paint", "crunch", "room" })
             {
                 Assert.Equal($"Ivar · {treatment}", game.StudyMapmaker(treatment));
@@ -52,12 +66,31 @@ public sealed class MapmakerStudyTests
             }
             Assert.StartsWith("Orchard Cross · green", game.StudyOrchard("all", "green"));
             Draw();
+            var defaults = game.StudyEyes("recipe");
+            foreach (string id in new[] { "marta", "ivar", "pavel" })
+                Assert.Contains(id + " " + book.Fits[id].Eyes, defaults);
+            var cast = game.StudyEyes("7");
+            Draw();
+            Assert.Equal(defaults, game.StudyEyes("recipe"));
+            Assert.Equal(cast, game.StudyEyes("7"));
             Assert.Equal("Orchard Cross · paint", game.StudyMapmaker("paint"));
             Draw();
             Assert.Empty(game.Country.ValleyTown.CaptureHouses());
             game.GoTo("cottage");
             Draw();
+            Assert.StartsWith("Start with", game.StudyEyes("next"));
             Assert.StartsWith("Start with", game.StudyMapmaker("room"));
         });
+    }
+
+    [Fact]
+    public void ResidentWardrobe_selects_eye_paint_independently_of_cast_and_card_order()
+    {
+        var book = new ResidentWardrobe(new() { ["amber"] = [], ["green"] = [], ["blue"] = [] }, []);
+        var reverse = book with { Eyes = book.Eyes.Reverse().ToDictionary() };
+        var choices = Enumerable.Range(0, 500).Select(i => book.PickEyes(7, (ulong)i)).ToArray();
+        Assert.Equal(book.Eyes.Count, choices.Distinct().Count());
+        for (int i = choices.Length - 1; i >= 0; i--)
+            Assert.Equal(choices[i], reverse.PickEyes(7, (ulong)i));
     }
 }

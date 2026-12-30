@@ -8,7 +8,7 @@ namespace Chaos.Field;
 // The finished brush marks are shared across all three material choices.
 internal sealed class OrchardSitter : IDisposable
 {
-    private readonly ulong sitterId;
+    internal ulong Id { get; }
     private readonly Color hairTint;
     private readonly float idleOffset;
     internal string Name { get; }
@@ -22,6 +22,9 @@ internal sealed class OrchardSitter : IDisposable
     private readonly RenderResource atlas, dry, partyShader, roomShader;
     private enum Surface { Skin, Cloth, Locks, Scalp }
     private readonly Dictionary<string, MeshMaterialBinding[]> treatments = [];
+    private readonly Dictionary<string, RenderResource> swatches = [];
+    private readonly Dictionary<(string Finish, string Paint), Material> eyeMaterials = [];
+    internal string EyePaint { get; private set; }
     private string place = "";
     private Vector3 hearth, window;
     private readonly float[] weights;
@@ -32,16 +35,17 @@ internal sealed class OrchardSitter : IDisposable
     private Quaternion turn;
     private bool visible;
 
-    internal OrchardSitter(IEngineContext engine, string name)
+    internal OrchardSitter(IEngineContext engine, string name, ResidentFit fit)
     {
         this.engine = engine;
         Name = name;
-        // Each fit has a distinct appearance and Studio hair dye in linear RGB.
-        (sitterId, hairTint, idleOffset) = name switch
+        EyePaint = fit.Eyes;
+        hairTint = new Color(fit.Hair[0], fit.Hair[1], fit.Hair[2], 1);
+        (Id, idleOffset) = name switch
         {
-            "marta" => (90_081UL, new Color(.1903f, .0627f, .0345f, 1), 1.72f),
-            "pavel" => (90_082UL, new Color(.0696f, .0502f, .0428f, 1), 4.76f),
-            _ => (90_080UL, new Color(.1582f, .0983f, .0768f, 1), 0f)
+            "marta" => (90_081UL, 1.72f),
+            "pavel" => (90_082UL, 4.76f),
+            _ => (90_080UL, 0f)
         };
         try
         {
@@ -71,7 +75,7 @@ internal sealed class OrchardSitter : IDisposable
         Keep(engine.Graphics.OpenResource(new RenderResourceRequest($"atelier/{name}.png",
             TextureFilter.Nearest, wrap)).Handle);
 
-    private Material Paint(string finish, Surface surface)
+    private Material Paint(string finish, Surface surface, RenderResource? eye = null)
     {
         Color white = new(1, 1, 1, 1);
         bool hair = surface is Surface.Locks or Surface.Scalp;
@@ -79,7 +83,7 @@ internal sealed class OrchardSitter : IDisposable
             ? new MaterialRequest(white, new RenderResourceReference(dry), .8f,
                 hairTint, Vector3.Zero, 0, false,
                 surface == Surface.Scalp ? MaterialAlphaMode.Blend : MaterialAlphaMode.Opaque, 0)
-            : new MaterialRequest(white, new RenderResourceReference(atlas),
+            : new MaterialRequest(white, new RenderResourceReference(eye ?? atlas),
                 surface == Surface.Skin ? .87f : .94f, white, Vector3.Zero, 0, true);
         if (finish == "crunch" && !hair)
             spec = spec with { Shader = new MaterialShader(partyShader, new Vector4((int)surface, 0, 0, 0)) { Skinned = true } };
@@ -90,7 +94,7 @@ internal sealed class OrchardSitter : IDisposable
         return Keep(engine.Graphics.CreateMaterial(spec));
     }
 
-    internal void Select(string finish)
+    internal void Select(string finish, string? eye = null)
     {
         string key = finish == "room" ? place : finish;
         if (!treatments.TryGetValue(key, out var materials))
@@ -99,10 +103,19 @@ internal sealed class OrchardSitter : IDisposable
             materials =
             [
                 new(0, Paint(finish, Surface.Cloth)), new(1, Paint(finish, Surface.Locks)),
-                new(2, Paint(finish, Surface.Scalp)), new(3, Paint(finish, Surface.Skin))
+                new(2, Paint(finish, Surface.Scalp)), new(3, Paint(finish, Surface.Skin)),
+                default // slot 4, shared paint on the two globes
             ];
             treatments.Add(key, materials);
         }
+        EyePaint = eye ?? EyePaint;
+        if (!eyeMaterials.TryGetValue((key, EyePaint), out var iris))
+        {
+            if (!swatches.TryGetValue(EyePaint, out var swatch))
+                swatches[EyePaint] = swatch = Texture("eyes/" + EyePaint, TextureWrap.Clamp);
+            eyeMaterials[(key, EyePaint)] = iris = Paint(finish, Surface.Cloth, swatch);
+        }
+        materials[4] = new(4, iris);
         engine.Animation.UpdateAnimatedMeshMaterials(new(look, materials));
         FinishName = finish;
     }
@@ -144,14 +157,14 @@ internal sealed class OrchardSitter : IDisposable
         if (!visible) return others;
         if (facts.Length < others.Length + 1) facts = new AppearanceFact[others.Length + 1];
         others.CopyTo(facts);
-        facts[others.Length] = new(sitterId, false, 0, new Transform(at, turn, Vector3.One), look, true, RenderLayer.Scene);
+        facts[others.Length] = new(Id, false, 0, new Transform(at, turn, Vector3.One), look, true, RenderLayer.Scene);
         return facts.AsSpan(0, others.Length + 1);
     }
 
     internal void Animate(double seconds)
     {
         if (!visible) return;
-        instance ??= engine.Animation.CreateInstance(new(look, sitterId));
+        instance ??= engine.Animation.CreateInstance(new(look, Id));
         // Keep the three villagers from breathing and blinking in unison.
         seconds += idleOffset;
         layers[0] = new(0, (float)(seconds % 8), false, 1, false, 0, 0, 0);

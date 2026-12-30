@@ -20,7 +20,7 @@
     "temple": -0.4, "underEye": 0.9, "browPad": 0.4, "drape": 0.54
   },
   "params": {
-    "style.skinTone": "#d39c7b", "style.eyeColor": "#485640",
+    "style.skinTone": "#d39c7b",
     "style.hairStyle": "low-bun", "style.hairColor": "#5e3627", "style.hairPart": "center",
     "style.hairVolume": 0.5, "style.hairWave": 0.54, "style.hairRecede": 0.16,
     "outfit.topColor": "#82987f", "outfit.bottomColor": "#903d32",

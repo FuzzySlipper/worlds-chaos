@@ -5,9 +5,9 @@ import { paintFolds } from './folds.mjs';
 import { resized } from './point.mjs';
 import { finishPortrait, portraitPainter, studyPaint } from './portrait.mjs';
 
-test('a portrait trial leaves the original hand and cloth settings intact', () => {
+test('grouped skin and plain folds are the default and the earlier comparisons remain available', () => {
   const painter = { style: { dry: 0.45, breaks: 1 }, dials: { form: 1, size: 1 } };
-  assert.deepEqual(studyPaint(), { portrait: 'current', halfSteps: false });
+  assert.deepEqual(studyPaint(), { portrait: 'grouped', halfSteps: false });
   for (const key of ['current', 'quiet', 'grouped', 'cut', 'cloth', 'balance']) {
     const { portrait, halfSteps } = studyPaint(key);
     const hand = portraitPainter(painter, portrait);

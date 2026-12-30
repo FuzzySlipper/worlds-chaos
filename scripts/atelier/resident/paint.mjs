@@ -5,7 +5,7 @@ import { paintStyle, resolveDials } from '@src/paint/style';
 import { STROKE, mapTexels, openCanvas, stampStrokes, fillGround, finishTexture } from '@src/paint/texels';
 import { surfaceCells } from './cells.mjs';
 import { whiskerPaint } from './beard.mjs';
-import { portraitPainter, finishPortrait } from './portrait.mjs';
+import { defaultPortrait, portraitPainter, finishPortrait } from './portrait.mjs';
 import { workCloth } from './trades.mjs';
 import { paintFolds } from './folds.mjs';
 
@@ -53,7 +53,7 @@ export function paintResident(figure, settings, options) {
     pitchMm: mm,
     clothPitchMm: clothMm = mm,
     beard,
-    portrait = 'current',
+    portrait = defaultPortrait,
     halfSteps = false,
   } = options;
   const { scene, reliefs, sheets } = figure;

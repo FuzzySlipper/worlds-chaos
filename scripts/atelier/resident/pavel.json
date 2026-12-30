@@ -4,6 +4,7 @@
   "outfit": "fitted-aprons/men/forge",
   "fastening": "rivets",
   "pitchMm": 4,
+  "irisDropMm": 0.65,
   "clothPitchMm": 9,
   "recipe": {
     "skullWidth": 1.2, "earHeight": -0.85, "earSize": 2.1, "earFlare": -0.6,
@@ -16,7 +17,7 @@
     "temple": -0.8, "underEye": 1.7, "browPad": 1.2, "drape": 0.97, "masseter": 1.6
   },
   "params": {
-    "style.skinTone": "#995b41", "style.eyeColor": "#442e20",
+    "style.skinTone": "#995b41",
     "style.hairStyle": "short", "style.hairColor": "#39302c",
     "style.hairLength": 0.36, "style.hairVolume": 0.51, "style.hairWave": 0.7, "style.hairRecede": 0.67,
     "outfit.topColor": "#47637b", "outfit.bottomColor": "#50453b", "outfit.shoeColor": "#51382b",

@@ -1,13 +1,13 @@
 # Orchard Cross portrait trials
 
-The [three residents](orchard-residents.md) currently wear plain cloth
-painted on a 9 mm grid. The 4 mm skin grid keeps an eye readable, but
-small changes of colour on a cheek can draw more attention than the
-eye itself. These studies keep the current figures available for comparison.
+The [three residents](orchard-residents.md#wardrobe) now wear **Grouped**
+skin and the original **9 mm** plain cloth. Grouping the cheeks brought
+the face closer to the cloth. The extra fabric tones made little
+difference in the rooms. These comparisons predate the new eye paint.
 
 ## Brushwork
 
-Each strip reads **Current · Quiet · Grouped · Cut**, left to right.
+Each strip reads **Original · Quiet · Grouped · Cut**, left to right.
 Open a strip at actual size. The clothes are the same in all four views.
 
 [![Marta in the stillroom, four face treatments](art/portrait-paint/marta.webp)](art/portrait-paint/marta.webp)
@@ -30,7 +30,7 @@ Check that the jaw still rounds into the neck.
 
 ## Cloth and skin together
 
-Each of these wider strips reads **Current · Extra cloth tones · Grouped face · Both**.
+Each of these wider strips reads **Original · Extra cloth tones · Grouped face · Both**.
 The second and fourth use the same 9 mm fabric marks, with intermediate
 steps in brightness and hue and another broad wash across each panel.
 
@@ -45,7 +45,7 @@ Each panel is a lossless crop of a 3840 × 2160 world frame.
 ## Trying a treatment
 
 The optional last argument of the [resident bake](../scripts/atelier/resident/bake.mjs)
-chooses a treatment. Omit it to keep the current style. For example,
+chooses a treatment. Omit it for grouped skin and plain folds. For example,
 after the [authoring setup](mapmaker-study.md#rebuild-and-review), run
 
 ```sh
@@ -58,7 +58,7 @@ fitting, rerunning the cloth solver can move a fold.
 
 | Argument | Skin | Cloth |
 | --- | --- | --- |
-| `current` | Original 4 mm painter | Original |
+| `current` | Original 4 mm painter, saved under its trial name | Original |
 | `quiet` | Wider brushes, less dry pigment and weaker accents | Original |
 | `grouped` | 8 mm ground mixed into the 4 mm paint on the head and neck | Original |
 | `cut` | More of the broad ground and harder light steps | Original |
@@ -70,4 +70,4 @@ fitted eyes, nose and mouth to keep the finer brush where features turn
 tightly. Grouped and Cut deposit the same base strokes on both grids in
 the resting pose. The drawn lines stay on the fine grid. The skin brush
 also affects visible hands, but the broad ground fades out below the neck.
-All versions retain point sampling and the original eye and hair maps.
+All versions retain point sampling. The wardrobe chooses the eyes separately.

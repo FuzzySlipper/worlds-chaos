@@ -4,6 +4,7 @@
   "outfit": "fitted-everyday/men/trade",
   "beard": true,
   "spectacles": true,
+  "irisDropMm": 1,
   "pitchMm": 4,
   "clothPitchMm": 9,
   "recipe": {
@@ -17,7 +18,7 @@
     "temple": -1.8, "underEye": 1.4, "browPad": 0.7, "drape": 0.92, "masseter": -0.3
   },
   "params": {
-    "style.skinTone": "#c48d70", "style.eyeColor": "#53513a",
+    "style.skinTone": "#c48d70",
     "style.hairStyle": "side-parted", "style.hairColor": "#56443c",
     "style.hairVolume": 0.46, "style.hairWave": 0.61, "style.hairRecede": 0.38,
     "style.hairLength": 0.53, "style.facialHair": "none",

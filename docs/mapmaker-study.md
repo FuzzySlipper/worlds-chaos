@@ -8,7 +8,9 @@ on the green.
 
 ## Stepped colour by the hearth
 
-The face, beard, hands and leather keep the **4 mm** brush. The folds
+The [current portrait](art/orchard-eyes/ivar-hazel.webp) has grouped
+skin and hazel eyes. The pictures below record the earlier cloth trials.
+The features, beard, hands and leather keep the **4 mm** brush. The folds
 and dye on the shirt, waistcoat and trousers use **9 mm** marks. Watch
 how the blue in the shadow by the pocket gives way to sage on the
 shoulder. The shirt turns from warm cream to grey at the elbow.
@@ -124,8 +126,10 @@ workbench and stepped hair brush. The [surface painter](../scripts/atelier/resid
 gives Studio one sample per [resting cell](../scripts/atelier/resident/cells.mjs)
 before painting begins. Two UV islands can share a cell, while opposite
 sides of a fold can keep different colours.
-The hair tile approximates the pitch over its repeating locks. Each eye
-has a central pupil cell and the nearest odd number of cells across it.
+The hair tile approximates the pitch over its repeating locks. The
+[eye paint](orchard-residents.md#wardrobe) has its own scale. Ivar’s
+iris sits 1 mm lower on the globe to keep the glint visible under his
+lid and behind the wire frames.
 
 For unprinted garments the [fold painter](../scripts/atelier/resident/folds.mjs)
 reads the curvature of the settled fabric and how sheltered each fold is.
@@ -148,7 +152,7 @@ The [packer](../scripts/atelier/resident/pack.mjs) uses Studio’s light copy
 with face cleanup off and [point sampling](../scripts/atelier/resident/point.mjs)
 for the atlas. The 4096-square sheet holds the stepped edges around
 curved surfaces. The [game](../src/Chaos/Field/OrchardSitter.cs) binds
-both the atlas and the lock tile with `TextureFilter.Nearest` for all
+the atlas, lock tile and eye paint with `TextureFilter.Nearest` for all
 three finishes. No mip blending. Check for shimmer on the edges from
 the doorway when moving. The [idle fitting](../scripts/atelier/resident/fit.mjs)
 softens the grip and brings the elbows in.
@@ -164,14 +168,16 @@ run the following with absolute checkout paths.
 ```sh
 npm ci --prefix scripts/atelier
 node scripts/atelier/resident/paint.test.mjs
+node scripts/atelier/resident/eye-paint.mjs
 node scripts/atelier/resident/bake.mjs "$STUDIO" "$WANDERING"
 node scripts/atelier/resident/pack.mjs "$STUDIO" "$WANDERING"
+node scripts/atelier/resident/eyes.test.mjs
 ```
 
 `bake.mjs` writes the settled source, brush maps and report under
 `local/resident/bake`. The packer writes
 `content/atelier/ivar.glb`, `ivar.png` and `ivar-dry.png`. The game loads
-these only for the study. The supplied figure has 47,536 triangles including
+these only for the study. The supplied figure has about 47,500 triangles including
 the beard and wire frames, a 4096-square paint sheet and a 125-joint rig.
 
 This is a visual fitting. Ivar has no collision, schedule, dialogue or

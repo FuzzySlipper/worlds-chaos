@@ -93,8 +93,13 @@ woods, including the new forked oak trunks and the atlas rebuild. Use
 
 [The mapmaker study](mapmaker-study.md) compares direct brush paint,
 light from the room and the original cottage shader on one new face.
-Ivar uses **4 mm** paint cells on his face and **9 mm** on the linen,
-waistcoat and trousers. Follow the
+Use **grouped skin** on new residents. Lay in the broad planes of
+the cheek, forehead and neck at **8 mm**. Keep **4 mm** marks where the
+lid, nose and lip turn. Give the [eyes](orchard-residents.md#wardrobe)
+a round pupil under the upper lid and a single warm glint. Check the
+gaze from both sides and through glasses.
+
+Use **9 mm** cloth marks on the linen, waistcoat and trousers. Follow the
 [first-person sleeve](../scripts/atelier/sleeve.mjs) for how much to
 paint. Let the colour change in groups of marks. A shoulder can turn
 from slate to sage over the width of a hand. Keep the sharp changes

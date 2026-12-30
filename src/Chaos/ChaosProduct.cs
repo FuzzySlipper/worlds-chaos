@@ -58,6 +58,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private ChaosVoxelCountry? country;
     private ChaosCountryArms? countryArms;
     private readonly List<OrchardSitter> orchard = [];
+    private ResidentWardrobe? wardrobe;
     private ChaosRangeDebugModule? rangeDebug;
     private ChaosLivingDebug? livingDebug;
     private CottageParty? party;
@@ -686,6 +687,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         page.Button("Pavel · Daylight", "chaos.orchard pavel path");
         page.Button("Pavel · Walk", "chaos.orchard pavel walk");
         page.Button("All three on the green", "chaos.orchard all green");
+        page.Button("Next eye paint", "chaos.eyes next");
+        page.Button("Recipe eyes", "chaos.eyes recipe");
         page.Button("End resident study", "chaos.ivar off");
         page.Under("Mapmaker study");
         page.Button("By the hearth", "chaos.ivar cottage");
@@ -900,6 +903,28 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     {
         foreach (var sitter in orchard) sitter.Dispose();
         orchard.Clear();
+        wardrobe = null;
+    }
+
+    [DebugCommand("chaos.eyes", Description = "Compare eye paint on the current Orchard Cross fit. Choose next, recipe, a swatch name or a cast seed.")]
+    public string StudyEyes(string choice)
+    {
+        if (wardrobe == null || orchard.Count == 0) return "Start with chaos.orchard marta portrait";
+        var swatches = wardrobe.Eyes.Keys.Order(StringComparer.Ordinal).ToArray();
+        bool cast = ulong.TryParse(choice, out ulong seed);
+        if (!cast && choice is not ("next" or "recipe") && !wardrobe.Eyes.ContainsKey(choice))
+            return $"Choose next, recipe, a seed or {string.Join(", ", swatches)}";
+        foreach (var sitter in orchard)
+        {
+            string paint = choice switch
+            {
+                "recipe" => wardrobe.Fits[sitter.Name].Eyes,
+                "next" => swatches[(Array.IndexOf(swatches, sitter.EyePaint) + 1) % swatches.Length],
+                _ => cast ? wardrobe.PickEyes(seed, sitter.Id) : choice
+            };
+            sitter.Select(sitter.FinishName, paint);
+        }
+        return string.Join(" · ", orchard.Select(s => $"{s.Name} {s.EyePaint}"));
     }
 
     [DebugCommand("chaos.orchard", Description = "Orchard Cross fitting. Choose marta, pavel or ivar and home, portrait, path or walk. Use all green for the group.")]
@@ -958,13 +983,15 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (orchard.Count != (group ? 3 : 1) || (!group && orchard[0].Name != resident)) ClearOrchardStudy();
         if (orchard.Count == 0)
         {
+            wardrobe ??= ResidentWardrobe.Load(engine);
+            void Seat(string name) => orchard.Add(new OrchardSitter(engine, name, wardrobe.Fits[name]));
             if (group)
             {
-                orchard.Add(new OrchardSitter(engine, "marta"));
-                orchard.Add(new OrchardSitter(engine, "ivar"));
-                orchard.Add(new OrchardSitter(engine, "pavel"));
+                Seat("marta");
+                Seat("ivar");
+                Seat("pavel");
             }
-            else orchard.Add(new OrchardSitter(engine, resident));
+            else Seat(resident);
         }
         for (int i = 0; i < orchard.Count; i++)
         {
