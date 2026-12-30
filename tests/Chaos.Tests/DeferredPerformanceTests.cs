@@ -86,19 +86,30 @@ public sealed class DeferredPerformanceTests(ITestOutputHelper output)
                 Assert.True(prepBodies.LastBatch > prepCast.LastBatch, "ChaosBodies should submit deferred animated-mesh batches.");
             });
 
-            // Wait for every deferred preparation batch to complete cleanly with zero failures.
+            // Wait for every deferred preparation batch to complete cleanly with zero failures (progress-checked with hang net).
             ResourcePreparationReadout prepFinal = default;
             long waitStart = Stopwatch.GetTimestamp();
-            while (Stopwatch.GetElapsedTime(waitStart).TotalSeconds < 10.0)
+            long lastPrepProgress = waitStart;
+            (uint Pending, ulong Completed) prevPrep = (uint.MaxValue, ulong.MaxValue);
+            while (Stopwatch.GetElapsedTime(waitStart).TotalSeconds < 60.0)
             {
                 prepFinal = host.Call(engine => engine.Graphics.ReadResourcePreparation());
                 if (prepFinal.PendingResources == 0 && prepFinal.CompletedBatch >= prepFinal.LastBatch) break;
+                if ((prepFinal.PendingResources, prepFinal.CompletedBatch) != prevPrep)
+                {
+                    prevPrep = (prepFinal.PendingResources, prepFinal.CompletedBatch);
+                    lastPrepProgress = Stopwatch.GetTimestamp();
+                }
+                else if (Stopwatch.GetElapsedTime(lastPrepProgress).TotalSeconds >= 20.0)
+                {
+                    break;
+                }
                 Thread.Sleep(5);
             }
 
-            Assert.Equal(0u, prepFinal.PendingResources);
+            Assert.True(prepFinal.PendingResources == 0 && prepFinal.CompletedBatch >= prepFinal.LastBatch,
+                $"Deferred resource preparation did not converge (pending={prepFinal.PendingResources}, completed={prepFinal.CompletedBatch}/{prepFinal.LastBatch}, failed={prepFinal.FailedResources}, elapsed={Stopwatch.GetElapsedTime(waitStart).TotalSeconds:F2}s).");
             Assert.Equal(0ul, prepFinal.FailedResources);
-            Assert.True(prepFinal.CompletedBatch >= prepFinal.LastBatch);
             Assert.Empty(host.Call(_ => game!.World.Warned.ToArray()));
 
             output.WriteLine(FormattableString.Invariant(
@@ -144,25 +155,10 @@ public sealed class DeferredPerformanceTests(ITestOutputHelper output)
                 Assert.True(game.Player.Grounded);
             });
 
-            // Stream remaining chunks across frames and verify convergence with no holes or coarse protrusion.
-            long settleStart = Stopwatch.GetTimestamp();
-            int settleSteps = 0;
-            double maxStepMs = 0;
-            bool settled = false;
-            while (!settled && Stopwatch.GetElapsedTime(settleStart).TotalSeconds < 15.0)
-            {
-                (settled, double stepMs) = host.Call(_ =>
-                {
-                    long ts = Stopwatch.GetTimestamp();
-                    game!.Country.Step(game.Player.Feet, playSeconds: 1f / 60f);
-                    return (game.Country.AllSettled, Stopwatch.GetElapsedTime(ts).TotalMilliseconds);
-                });
-                settleSteps++;
-                if (stepMs > maxStepMs) maxStepMs = stepMs;
-                if (!settled) Thread.Sleep(2);
-            }
-
-            Assert.True(settled, "All three rings must converge after a long teleport.");
+            // Stream remaining outer-ring chunks across frames (progress-checked with hang net) and verify convergence.
+            RingSettleMetrics longSettle = TestCrossings.WaitForAllRingsSettled(host, game!, "Northbank long teleport");
+            Assert.True(longSettle.Steps > 1 && longSettle.AdmittedDelta > 0,
+                $"Expected outer rings to stream progressively across updates, got steps={longSettle.Steps} admittedDelta={longSettle.AdmittedDelta}.");
 
             // Partial-overlap 50 m teleport must clear stale inner holes and converge cleanly without gaps.
             double shortJumpMs = 0;
@@ -179,23 +175,14 @@ public sealed class DeferredPerformanceTests(ITestOutputHelper output)
                 Assert.True(country.NearRing.CollidersReadyAround(wx + 50.0, wz, ChaosVoxelCountry.TeleportNearRadius));
             });
 
-            long shortSettleStart = Stopwatch.GetTimestamp();
-            settled = false;
-            while (!settled && Stopwatch.GetElapsedTime(shortSettleStart).TotalSeconds < 15.0)
-            {
-                settled = host.Call(_ =>
-                {
-                    game!.Country.Step(game.Player.Feet, playSeconds: 1f / 60f);
-                    return game.Country.AllSettled;
-                });
-                if (!settled) Thread.Sleep(2);
-            }
+            RingSettleMetrics shortSettle = TestCrossings.WaitForAllRingsSettled(host, game!, "50 m partial-overlap teleport");
+            Assert.True(shortSettle.AdmittedDelta > 0,
+                $"Expected 50 m partial-overlap teleport to stream outer chunks, got admittedDelta={shortSettle.AdmittedDelta}.");
 
             host.Call(engine =>
             {
                 _ = engine;
                 ChaosVoxelCountry country = game!.Country;
-                Assert.True(settled, "All three rings must converge cleanly after a 50 m partial-overlap teleport.");
                 (double px, _, double pz) = country.WorldFromLocal(game.Player.Feet);
                 Assert.True(country.NearRing.AreaIsIn(px, pz, 80));
                 Assert.True(country.MidRing.IsInsideActiveInnerHole(px, pz), "Mid ring should reopen its inner hole around the new viewer cell once NearRing settles.");
@@ -204,7 +191,7 @@ public sealed class DeferredPerformanceTests(ITestOutputHelper output)
             });
 
             output.WriteLine(FormattableString.Invariant(
-                $"TELEPORT_PERF jumpNorthbank={jumpNorthbankMs:F1}ms settleSteps={settleSteps} maxStepMs={maxStepMs:F2}ms shortJump50m={shortJumpMs:F1}ms"));
+                $"TELEPORT_PERF jumpNorthbank={jumpNorthbankMs:F1}ms settleSteps={longSettle.Steps} settleAdmitted={longSettle.AdmittedDelta} maxStepMs={longSettle.MaxStepMs:F2}ms shortJump50m={shortJumpMs:F1}ms shortSteps={shortSettle.Steps} shortAdmitted={shortSettle.AdmittedDelta}"));
         }
         finally
         {

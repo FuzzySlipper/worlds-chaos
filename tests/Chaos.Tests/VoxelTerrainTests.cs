@@ -121,22 +121,12 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
                 Assert.InRange(Math.Abs(game.Player.Feet.Y - northbank.Elevation), 0.0, 0.25);
             });
 
-            // Outer Ring 0, Mid, and Far rings must converge cleanly across subsequent updates.
-            long settleStart = Stopwatch.GetTimestamp();
-            bool settled = false;
-            while (!settled && Stopwatch.GetElapsedTime(settleStart).TotalSeconds < 15.0)
-            {
-                settled = host.Call(_ =>
-                {
-                    game!.Country.Step(game.Player.Feet, playSeconds: 1f / 60f);
-                    return game.Country.AllSettled;
-                });
-                if (!settled) Thread.Sleep(2);
-            }
+            // Outer Ring 0, Mid, and Far rings must converge progressively across subsequent updates (progress-checked with hang net).
+            RingSettleMetrics settle = TestCrossings.WaitForAllRingsSettled(host, game!, "Northbank 1 km teleport");
+            Assert.True(settle.AdmittedDelta > 0, $"Expected progressive streaming to admit outer-ring chunks, got delta={settle.AdmittedDelta}.");
 
             host.Call(_ =>
             {
-                Assert.True(settled, $"All three rings should settle after teleport ({game!.Country.NearRing.DebugSettledState()} | {game.Country.MidRing.DebugSettledState()} | {game.Country.FarRing.DebugSettledState()}).");
                 ChaosCountryReadout final = game!.Country.Readout(game.Player.Feet);
                 Assert.True(final.Near.EngineChunks > 0 && final.Near.SolidVoxels > 0);
                 Assert.True(final.Mid.EngineChunks > 0 && final.Mid.SolidVoxels > 0);

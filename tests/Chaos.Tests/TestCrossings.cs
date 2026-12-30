@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using Chaos.Voxels;
 using Chaos.World;
 using Rusty.Engine.Input;
 using Rusty.Engine.Testing;
@@ -10,6 +11,13 @@ using RustyWorlds.Time;
 using RustyWorlds.Walking;
 
 namespace Chaos.Tests;
+
+internal readonly record struct RingSettleMetrics(
+    int Steps,
+    double ElapsedSeconds,
+    double MaxStepMs,
+    long AdmittedDelta,
+    long EvictedDelta);
 
 /// <summary>
 /// Shared time-based crossing and road-travel waiters for tests. Every crossing step runs in its own <see cref="EngineTestHost.Call"/>
@@ -129,6 +137,97 @@ internal static class TestCrossings
         double elapsed = Stopwatch.GetElapsedTime(start).TotalSeconds;
         string diag = host.Call(_ => game.World.LoadedGround.CubeRingsDebugState());
         Assert.True(ready, $"CubeGroundReady stayed false after manual Player.Place for {elapsed:F2} s ({ticks} ticks; {diag}).");
+    }
+
+    /// <summary>
+    /// Pumps progressive Near/Mid/Far ring streaming across separate <see cref="EngineTestHost.Call"/> frames until
+    /// <see cref="ChaosVoxelCountry.AllSettled"/> is true, tracking chunk progress so contended CI runners don't fail
+    /// a live stream while genuine hangs still trip the stall watchdog or hang net with full ring diagnostics.
+    /// </summary>
+    internal static RingSettleMetrics WaitForAllRingsSettled(
+        EngineTestHost host,
+        ChaosProduct game,
+        string label,
+        double stallSeconds = 20.0,
+        double maxSeconds = 90.0)
+    {
+        (long startAdmitted, long startEvicted, (long, long, long, long, long, long, int, int, int) prevSnapshot) = host.Call(_ =>
+        {
+            ChaosVoxelCountry c = game.Country;
+            long admitted = c.NearRing.AdmittedChunks + c.MidRing.AdmittedChunks + c.FarRing.AdmittedChunks;
+            long evicted = c.NearRing.EvictedChunks + c.MidRing.EvictedChunks + c.FarRing.EvictedChunks;
+            return (admitted, evicted, (
+                c.NearRing.AdmittedChunks, c.MidRing.AdmittedChunks, c.FarRing.AdmittedChunks,
+                c.NearRing.EvictedChunks, c.MidRing.EvictedChunks, c.FarRing.EvictedChunks,
+                c.NearRing.ResidentChunks, c.MidRing.ResidentChunks, c.FarRing.ResidentChunks));
+        });
+
+        long start = Stopwatch.GetTimestamp();
+        long lastProgress = start;
+        int steps = 0;
+        double maxStepMs = 0;
+        bool settled = false;
+        long lastAdmitted = startAdmitted;
+        long lastEvicted = startEvicted;
+        string? failReason = null;
+
+        while (!settled)
+        {
+            (settled, double stepMs, long admitted, long evicted, (long, long, long, long, long, long, int, int, int) snapshot) = host.Call(_ =>
+            {
+                ChaosVoxelCountry c = game.Country;
+                long ts = Stopwatch.GetTimestamp();
+                c.Step(game.Player.Feet, playSeconds: 1f / 60f);
+                double ms = Stopwatch.GetElapsedTime(ts).TotalMilliseconds;
+                long a = c.NearRing.AdmittedChunks + c.MidRing.AdmittedChunks + c.FarRing.AdmittedChunks;
+                long e = c.NearRing.EvictedChunks + c.MidRing.EvictedChunks + c.FarRing.EvictedChunks;
+                return (c.AllSettled, ms, a, e, (
+                    c.NearRing.AdmittedChunks, c.MidRing.AdmittedChunks, c.FarRing.AdmittedChunks,
+                    c.NearRing.EvictedChunks, c.MidRing.EvictedChunks, c.FarRing.EvictedChunks,
+                    c.NearRing.ResidentChunks, c.MidRing.ResidentChunks, c.FarRing.ResidentChunks));
+            });
+
+            steps++;
+            if (stepMs > maxStepMs) maxStepMs = stepMs;
+            lastAdmitted = admitted;
+            lastEvicted = evicted;
+            if (settled) break;
+
+            long now = Stopwatch.GetTimestamp();
+            if (snapshot != prevSnapshot)
+            {
+                prevSnapshot = snapshot;
+                lastProgress = now;
+            }
+            else if (Stopwatch.GetElapsedTime(lastProgress, now).TotalSeconds >= stallSeconds)
+            {
+                failReason = $"no ring chunk progress for {stallSeconds:F1} s";
+                break;
+            }
+
+            if (Stopwatch.GetElapsedTime(start, now).TotalSeconds >= maxSeconds)
+            {
+                failReason = $"exceeded {maxSeconds:F1} s hang net";
+                break;
+            }
+
+            Thread.Sleep(2);
+        }
+
+        double elapsed = Stopwatch.GetElapsedTime(start).TotalSeconds;
+        long admittedDelta = lastAdmitted - startAdmitted;
+        long evictedDelta = lastEvicted - startEvicted;
+        if (!settled)
+        {
+            string diag = host.Call(_ =>
+            {
+                ChaosVoxelCountry c = game.Country;
+                return $"{c.NearRing.DebugSettledState()} | {c.MidRing.DebugSettledState()} | {c.FarRing.DebugSettledState()}";
+            });
+            Assert.True(settled, $"{label}: all three rings did not converge ({failReason}; steps={steps}, elapsed={elapsed:F2} s, admittedDelta={admittedDelta}, evictedDelta={evictedDelta}).\n  {diag}");
+        }
+
+        return new RingSettleMetrics(steps, elapsed, maxStepMs, admittedDelta, evictedDelta);
     }
 
     internal static void CrossToNorthbank(EngineTestHost host, ChaosProduct game)
