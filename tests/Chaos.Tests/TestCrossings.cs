@@ -77,14 +77,69 @@ internal static class TestCrossings
         return WaitForCrossing(host, game, maxSeconds, onHeldTick);
     }
 
+    /// <summary>
+    /// Places the player by hand at <paramref name="sceneFeet"/> and pumps deferred voxel streaming across separate
+    /// <see cref="EngineTestHost.Call"/> frames until <see cref="ChaosWorld.CubeGroundReady"/> is true and
+    /// <see cref="Roster.Walk"/> has moved the player's spot to the new location.
+    /// </summary>
+    internal static void PlaceAndWaitForGround(
+        EngineTestHost host,
+        ChaosProduct game,
+        Func<ChaosWorld, Vector3> sceneFeet,
+        float yawDegrees = 0,
+        double maxSeconds = 15.0)
+    {
+        long start = Stopwatch.GetTimestamp();
+        int ticks = 0;
+        bool ready = false;
+        while (!ready && Stopwatch.GetElapsedTime(start).TotalSeconds < maxSeconds)
+        {
+            ticks++;
+            ready = host.Call(_ =>
+            {
+                ChaosWorld world = game.World;
+                Vector3 target = sceneFeet(world);
+                if (!world.IsOnValley)
+                {
+                    game.Player.Place(target, yawDegrees: yawDegrees, onFloor: true);
+                    game.Step(Still, 1f / 60f);
+                    return true;
+                }
+
+                (double wx, double _, double wz) = game.Country.WorldFromLocal(target);
+                double carryRadius = world.Range.IsNearRange(wx, wz)
+                    ? ChaosGround.RangeCarryRadius
+                    : ChaosGround.CubeCarryRadius;
+                if (!game.Country.NearRing.CollidersReadyAround(wx, wz, carryRadius))
+                {
+                    if (!world.Travel.IsActive && !world.Travel.HoldsLoading)
+                        game.Country.Step(target, playSeconds: 0f, underRoof: world.IsUnderRoof);
+                    return false;
+                }
+
+                game.Player.Place(target, yawDegrees: yawDegrees, onFloor: true);
+                game.Step(Still, 1f / 60f);
+                if (world.CubeGroundReady) return true;
+                if (!world.Travel.IsActive && !world.Travel.HoldsLoading)
+                    game.Country.Step(game.Player.Feet, playSeconds: 0f, underRoof: world.IsUnderRoof);
+                return false;
+            });
+            if (!ready) Thread.Sleep(4);
+        }
+        double elapsed = Stopwatch.GetElapsedTime(start).TotalSeconds;
+        string diag = host.Call(_ => game.World.LoadedGround.CubeRingsDebugState());
+        Assert.True(ready, $"CubeGroundReady stayed false after manual Player.Place for {elapsed:F2} s ({ticks} ticks; {diag}).");
+    }
+
     internal static void CrossToNorthbank(EngineTestHost host, ChaosProduct game)
     {
+        PlaceAndWaitForGround(
+            host,
+            game,
+            world => world.Roster.InScene(ChaosMap.Redgate, world.Layout.NorthbankPost.At.Feet + Facing.Forward(world.Layout.NorthbankPost.At.Yaw) * 1.2f));
         host.Call(_ =>
         {
             ChaosWorld world = game.World;
-            Vector3 postFeet = world.Roster.InScene(ChaosMap.Redgate, world.Layout.NorthbankPost.At.Feet + Facing.Forward(world.Layout.NorthbankPost.At.Yaw) * 1.2f);
-            game.Player.Place(postFeet, yawDegrees: 0, onFloor: true);
-            game.Step(Still, 1f / 60f);
             Assert.Null(world.UseThing(world.Layout.NorthbankPost.Id));
             Assert.True(world.Travel.IsActive);
         });
@@ -99,12 +154,13 @@ internal static class TestCrossings
 
     internal static void CrossToRedgate(EngineTestHost host, ChaosProduct game)
     {
+        PlaceAndWaitForGround(
+            host,
+            game,
+            world => world.Roster.InScene(ChaosMap.Northbank, world.Layout.RedgatePost.At.Feet + Facing.Forward(world.Layout.RedgatePost.At.Yaw) * 1.2f));
         host.Call(_ =>
         {
             ChaosWorld world = game.World;
-            Vector3 postFeet = world.Roster.InScene(ChaosMap.Northbank, world.Layout.RedgatePost.At.Feet + Facing.Forward(world.Layout.RedgatePost.At.Yaw) * 1.2f);
-            game.Player.Place(postFeet, yawDegrees: 0, onFloor: true);
-            game.Step(Still, 1f / 60f);
             Assert.Null(world.UseThing(world.Layout.RedgatePost.Id));
             Assert.True(world.Travel.IsActive);
         });

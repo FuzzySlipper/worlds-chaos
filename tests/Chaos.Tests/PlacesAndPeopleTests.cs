@@ -159,7 +159,7 @@ public sealed class PlacesAndPeopleTests
 
             TestCrossings.FinishSignpostTravel(host, game);
 
-            double clockBeforeRedgate = host.Call(_ =>
+            float lookRgPostYaw = host.Call(_ =>
             {
                 ChaosWorld world = game.World;
                 game.Step(Still, 1f / 60);
@@ -187,19 +187,32 @@ public sealed class PlacesAndPeopleTests
                 float walked = Vector2.Distance(new(startFeet.X, startFeet.Z), new(game.Player.Feet.X, game.Player.Feet.Z));
                 Assert.True(walked > 1f, $"Expected walking in Northbank > 1 m, walked {walked:F2} m");
 
-                // Speak with Factor Bram.
-                Vector3 bramFeet = world.Roster.StandingOf(world.People.Bram).Feet;
-                game.Player.Place(bramFeet + new Vector3(0, 0, 1.3f), yawDegrees: 0, onFloor: true);
-                game.Step(Still, 1f / 60);
+                return Facing.Yaw(-Facing.Forward(world.Layout.RedgatePost.At.Yaw)) * (180f / MathF.PI);
+            });
+
+            // Speak with Factor Bram.
+            TestCrossings.PlaceAndWaitForGround(
+                host,
+                game,
+                world => world.Roster.StandingOf(world.People.Bram).Feet + new Vector3(0, 0, 1.3f),
+                yawDegrees: 0);
+            host.Call(_ =>
+            {
+                ChaosWorld world = game.World;
                 Assert.Null(world.UseThing("bram"));
                 Assert.Contains("Factor Bram", world.LastNotice);
+            });
 
-                // Return to Redgate via Northbank's signpost.
+            // Return to Redgate via Northbank's signpost (wait for ground at the manual placement so deferred colliders settle).
+            TestCrossings.PlaceAndWaitForGround(
+                host,
+                game,
+                world => world.Roster.InScene(ChaosMap.Northbank, world.Layout.RedgatePost.At.Feet + Facing.Forward(world.Layout.RedgatePost.At.Yaw) * 1.2f),
+                yawDegrees: lookRgPostYaw);
+            double clockBeforeRedgate = host.Call(_ =>
+            {
+                ChaosWorld world = game.World;
                 double clockBefore = game.Clock.Now;
-                Vector3 postInFront = world.Layout.RedgatePost.At.Feet + Facing.Forward(world.Layout.RedgatePost.At.Yaw) * 1.2f;
-                float lookRgPostYaw = Facing.Yaw(-Facing.Forward(world.Layout.RedgatePost.At.Yaw)) * (180f / MathF.PI);
-                game.Player.Place(world.Roster.InScene(ChaosMap.Northbank, postInFront), yawDegrees: lookRgPostYaw, onFloor: true);
-                game.Step(Still, 1f / 60);
                 Assert.Null(world.UseThing(world.Layout.RedgatePost.Id));
                 Assert.True(world.Travel.IsActive);
                 return clockBefore;
