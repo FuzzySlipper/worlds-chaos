@@ -59,7 +59,9 @@ internal sealed record WeaponSpec(
     float Penetration = 0,
     float Impulse = 0,
     float BlastRadius = 0,
-    float Power = 0)
+    float Power = 0,
+    Hands Needs = Hands.Both,
+    Hands GuardWith = Hands.Both)
 {
     internal const float FullBombSpeed = 14.5f;
     internal const float FullBombLift = 3.2f;
@@ -102,7 +104,7 @@ internal sealed record WeaponSpec(
             bool shortLob = Id == WeaponIds.BombLob;
             return new(Id, Reach, WindUp, Recovery)
             {
-                Starts = StartsHeight,
+                Hands = Needs, Starts = StartsHeight,
                 Lasts = 0f,
                 HalfArc = 0f,
                 Most = 1,
@@ -115,7 +117,7 @@ internal sealed record WeaponSpec(
         }
         return new(Id, Reach, WindUp, Recovery)
         {
-            Starts = StartsHeight,
+            Hands = Needs, Starts = StartsHeight,
             Lasts = Lasts,
             HalfArc = HalfArcDegrees * MathF.PI / 180f,
             Most = 1,
@@ -150,6 +152,7 @@ internal sealed class ChaosWeaponTable
     {
         WriteIndented = true,
         PropertyNameCaseInsensitive = true,
+        Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter<Hands>() },
     };
 
     private static readonly WeaponSpec[] Defaults =
@@ -166,16 +169,16 @@ internal sealed class ChaosWeaponTable
         // Dispatch six-shot revolver (RevolverShot.Strike = 4/30 s)
         new(WeaponIds.Revolver, "Dispatch Revolver", IsShot: true, Damage: 1.1, Reach: 72f, Speed: 720f, Girth: 0.04f,
             WindUp: 4f / 30f, Lasts: 0f, Recovery: 0.35f, HalfArcDegrees: 0f, StartsHeight: 0.92f, Capacity: 6, ReloadSeconds: 2.60f, AmmoKind: "revolver",
-            Penetration: 3, Impulse: 16),
+            Penetration: 3, Impulse: 16, Needs: Hands.Right, GuardWith: Hands.Left),
         new(WeaponIds.RevolverWhip, "Revolver Pistol Whip", IsShot: false, Damage: 0.6, Reach: 1.5f, Speed: 0f, Girth: 0.05f,
-            WindUp: 8f / 30f, Lasts: 0.04f, Recovery: 0.45f, HalfArcDegrees: 24f, StartsHeight: 0.78f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: null),
+            WindUp: 8f / 30f, Lasts: 0.04f, Recovery: 0.45f, HalfArcDegrees: 24f, StartsHeight: 0.78f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: null, Needs: Hands.Right, GuardWith: Hands.Left),
 
         // Flintlock pistol & rifle (FlintlockShot.Strike = 0.20 s — real scrape/pan delay before ball leaves bore)
         new(WeaponIds.FlintPistol, "Flintlock Pistol", IsShot: true, Damage: 1.3, Reach: 72f, Speed: 680f, Girth: 0.04f,
             WindUp: 0.20f, Lasts: 0f, Recovery: 0.40f, HalfArcDegrees: 0f, StartsHeight: 0.92f, Capacity: 1, ReloadSeconds: 9.47f, AmmoKind: "flintlock",
-            Penetration: 4, Impulse: 21),
+            Penetration: 4, Impulse: 21, Needs: Hands.Right, GuardWith: Hands.Left),
         new(WeaponIds.FlintPistolWhip, "Flintlock Pistol Whip", IsShot: false, Damage: 0.65, Reach: 1.6f, Speed: 0f, Girth: 0.05f,
-            WindUp: 10f / 30f, Lasts: 0.04f, Recovery: 0.50f, HalfArcDegrees: 24f, StartsHeight: 0.78f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: null),
+            WindUp: 10f / 30f, Lasts: 0.04f, Recovery: 0.50f, HalfArcDegrees: 24f, StartsHeight: 0.78f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: null, Needs: Hands.Right, GuardWith: Hands.Left),
         new(WeaponIds.FlintRifle, "Flintlock Rifle", IsShot: true, Damage: 1.8, Reach: 76f, Speed: 900f, Girth: 0.04f,
             WindUp: 0.20f, Lasts: 0f, Recovery: 0.40f, HalfArcDegrees: 0f, StartsHeight: 0.92f, Capacity: 1, ReloadSeconds: 11.10f, AmmoKind: "flintlock",
             Penetration: 7, Impulse: 30),
@@ -186,11 +189,11 @@ internal sealed class ChaosWeaponTable
 
         // Survey guard sabre (Sabre.Contact = 0.30 s cut, 8/30 s thrust)
         new(WeaponIds.SabreForehand, "Sabre Forehand Cut", IsShot: false, Damage: 1.0, Reach: 2.0f, Speed: 0f, Girth: 0.05f,
-            WindUp: 0.30f, Lasts: 0.06f, Recovery: 0.16f, HalfArcDegrees: 32f, StartsHeight: 0.78f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: null),
+            WindUp: 0.30f, Lasts: 0.06f, Recovery: 0.16f, HalfArcDegrees: 32f, StartsHeight: 0.78f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: null, Needs: Hands.Right, GuardWith: Hands.Right),
         new(WeaponIds.SabreBackhand, "Sabre Backhand Cut", IsShot: false, Damage: 1.0, Reach: 2.0f, Speed: 0f, Girth: 0.05f,
-            WindUp: 0.30f, Lasts: 0.06f, Recovery: 0.16f, HalfArcDegrees: 32f, StartsHeight: 0.78f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: null),
+            WindUp: 0.30f, Lasts: 0.06f, Recovery: 0.16f, HalfArcDegrees: 32f, StartsHeight: 0.78f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: null, Needs: Hands.Right, GuardWith: Hands.Right),
         new(WeaponIds.SabreThrust, "Sabre Thrust", IsShot: false, Damage: 1.1, Reach: 2.25f, Speed: 0f, Girth: 0.05f,
-            WindUp: 8f / 30f, Lasts: 0.04f, Recovery: 0.18f, HalfArcDegrees: 14f, StartsHeight: 0.78f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: null),
+            WindUp: 8f / 30f, Lasts: 0.04f, Recovery: 0.18f, HalfArcDegrees: 14f, StartsHeight: 0.78f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: null, Needs: Hands.Right, GuardWith: Hands.Right),
 
         // Mining pickaxe (PickaxeSwing.Contact = 0.60 s)
         new(WeaponIds.Pickaxe, "Pickaxe Swing", IsShot: false, Damage: 0.9, Reach: 1.9f, Speed: 0f, Girth: 0.05f,
@@ -207,26 +210,26 @@ internal sealed class ChaosWeaponTable
         // Sapper cast-iron black-powder hand bomb (HandAction.Release = 19/30 s)
         new(WeaponIds.BombThrow, "Iron Bomb Throw", IsShot: false, Damage: 4.5, Reach: 24f, Speed: 0f, Girth: 0.065f,
             WindUp: 19f / 30f, Lasts: 0.04f, Recovery: 0.55f, HalfArcDegrees: 0f, StartsHeight: 0.88f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: "bomb",
-            Impulse: 32f, BlastRadius: 2.6f, Power: 4.6f),
+            Impulse: 32f, BlastRadius: 2.6f, Power: 4.6f, Needs: Hands.Right, GuardWith: Hands.None),
         new(WeaponIds.BombLob, "Iron Bomb Short Lob", IsShot: false, Damage: 4.5, Reach: 12f, Speed: 0f, Girth: 0.065f,
             WindUp: 19f / 30f, Lasts: 0.04f, Recovery: 0.50f, HalfArcDegrees: 0f, StartsHeight: 0.88f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: "bomb",
-            Impulse: 32f, BlastRadius: 2.6f, Power: 4.6f),
+            Impulse: 32f, BlastRadius: 2.6f, Power: 4.6f, Needs: Hands.Right, GuardWith: Hands.None),
 
         // Field & garrison artillery ordnance (fired from manned/battery voxel cannons)
         new(WeaponIds.CannonRoundShot, "Cannon Round Shot", IsShot: true, Damage: 12.0, Reach: 180f, Speed: 58f, Girth: 0.14f,
             WindUp: 0f, Lasts: 0f, Recovery: 0f, HalfArcDegrees: 0f, StartsHeight: 0.8f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: null,
-            Penetration: 12f, Impulse: 72f, BlastRadius: 0.54f, Power: 7.4f),
+            Penetration: 12f, Impulse: 72f, BlastRadius: 0.54f, Power: 7.4f, Needs: Hands.None, GuardWith: Hands.None),
         new(WeaponIds.CannonShell, "Cannon Explosive Shell", IsShot: true, Damage: 9.0, Reach: 180f, Speed: 44f, Girth: 0.16f,
             WindUp: 0f, Lasts: 0f, Recovery: 0f, HalfArcDegrees: 0f, StartsHeight: 0.8f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: null,
-            Penetration: 0f, Impulse: 64f, BlastRadius: 3.5f, Power: 6.4f),
+            Penetration: 0f, Impulse: 64f, BlastRadius: 3.5f, Power: 6.4f, Needs: Hands.None, GuardWith: Hands.None),
         new(WeaponIds.CannonGrapeshot, "Cannon Grapeshot", IsShot: true, Damage: 1.15, Reach: 58f, Speed: 215f, Girth: 0.045f,
             WindUp: 0f, Lasts: 0f, Recovery: 0f, HalfArcDegrees: 0f, StartsHeight: 0.8f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: null,
-            Penetration: 4.2f, Impulse: 14f),
+            Penetration: 4.2f, Impulse: 14f, Needs: Hands.None, GuardWith: Hands.None),
 
         // Destructible black-powder kegs (chain-react via Worlds Blasts.SetsOff & ignite spreading voxel fire)
         new(WeaponIds.PowderKeg, "Black-Powder Keg", IsShot: false, Damage: 8.5, Reach: 4.2f, Speed: 0f, Girth: 0.28f,
             WindUp: 0f, Lasts: 0f, Recovery: 0f, HalfArcDegrees: 0f, StartsHeight: 0.4f, Capacity: 0, ReloadSeconds: 0f, AmmoKind: null,
-            Penetration: 0f, Impulse: 56f, BlastRadius: 2.9f, Power: 5.8f),
+            Penetration: 0f, Impulse: 56f, BlastRadius: 2.9f, Power: 5.8f, Needs: Hands.None, GuardWith: Hands.None),
 
         // Bare-knuckle / gloved fists (Fists.Contact = 5/30 jab, 0.20 cross, 0.30 hook)
         new(WeaponIds.FistJab, "Left Jab", IsShot: false, Damage: 0.45, Reach: 1.45f, Speed: 0f, Girth: 0.05f,

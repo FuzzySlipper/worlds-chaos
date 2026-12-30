@@ -91,6 +91,14 @@ internal sealed class SupportGlove
         return travel <= 0 ? contact : ray * (far - ease * ease / (ease + travel));
     }
 
+    // The open casting glove supplies this whole arm while it is off the stock.
+    internal void Hide(Span<JointOverride> joints)
+    {
+        joints[0] = JointOverride.LocalScale(palm, 0);
+        joints[1] = JointOverride.LocalScale(cuff, 0);
+        sleeve.Hide(joints[2..]);
+    }
+
     internal void Place(Span<JointOverride> joints, Vector3 at, Quaternion turn, Transform hold, float follow,
         Vector3 shoulderShift = default)
     {

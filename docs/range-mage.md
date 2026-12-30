@@ -1,6 +1,6 @@
 # Player casting and the range mage
 
-Press **V** to [cast spells yourself](#cast-from-the-first-person).
+Press **G** to [cast with equipment out](spellbook.md#cast-alongside-a-weapon) or **V** to [draw spell hands](#cast-from-the-first-person).
 Open **~ → Range → Start mage duel** or enter `range.mage.start`.
 You arrive with your current equipment. Start a sabre duel to switch opponents,
 or use **Reset range** to dismiss the mage, disarm his remaining shots and
@@ -46,8 +46,8 @@ spells to cancel for free. After ten seconds ready, the spell fades.
 
 By default the bolt starts in the right hand, the fireball and beam use both hands,
 and the ward starts in the left. Change a spell's hand choice between
-casts. The choice changes the gesture while the crosshair still aims the
-spell. The beam follows turns at its own rate and slows your walk.
+casts. Beam always needs both. The choice changes the gesture and
+[spell strength](spellbook.md#cast-alongside-a-weapon). The crosshair still aims the spell. The beam follows turns at its own rate and slows your walk.
 You can move while casting, but cannot jump during a cast. The HUD shows
 focus remaining and the cost per release or channel beat.
 
@@ -75,7 +75,7 @@ Reset repairs practice craters from the mage only.
 | Violet triangles · beam | 0.6 s | 0.6 s | 12 m, turns at 40°/s, 0.4 damage every 0.25 s for up to 3 s | 4 per beat |
 | Gold ward · shield | 0.3 s | 0.3 s | Blocks magic within about 70° either side of facing. Bullets and melee pass through. | 4 every 0.5 s |
 
-The Crossroads ring uses 8%, 25% and 2% of a full health bar for a bolt,
+The table gives base values before hand modifiers. The Crossroads ring uses 8%, 25% and 2% of a full health bar for a bolt,
 fireball and beam beat. Chaos multiplies those percentages by the starting
 20 HP once. A tougher target withstands more hits. The ring's four light hits
 translate to 4 HP for this practice opponent. Weapon damage still comes from
@@ -134,9 +134,9 @@ by signpost stows magic and hands the keys over to travel.
   The beam joins the projected hand light to the contact point. Where the
   shield blocks a beam, its visible end lands on the ward.
 - Saving retains spell choices, wounds, spent focus and repairable terrain damage.
-  Loading leaves the duel off and spell hands stowed. Worlds 0.1.104-dev does not restore active
-  strikes, channels or flying shots. Shared combat saves are tracked in
-  rusty-worlds #13157.
+  Worlds 0.1.109-dev resumes both hands and flying shots. Player actions
+  that depended on held keys are released. A practice duel stays off on
+  load. See [the handoff rules](spellbook.md#wiring).
 
 Run `dotnet test tests/Chaos.Tests --filter "PlayerCastingTests|MageTests|DuelTests"` to check
 the caster, the shared rules and the existing sabre duel.

@@ -42,13 +42,13 @@ internal sealed class MeleeContacts(ChaosWorld world)
     internal void Prepare(float seconds, Vector3 origin)
     {
         if (swing is null || delivered) return;
-        var doing = world.TryDoingOf(world.Player);
-        if (doing is null || doing.Attack != swing || !world.IsOnValley)
+        var doing = world.TryDoingOf(world.Player)?.Of(swing.Hands);
+        if (doing?.Attack != swing || !world.IsOnValley)
         {
             swing = null;
             return;
         }
-        if (sampled || aim == Vector3.Zero || doing.Into + seconds < swing.WindUp - .00001f) return;
+        if (sampled || aim == Vector3.Zero || doing.Value.Into + seconds < swing.WindUp - .00001f) return;
 
         sampled = true;
         float distance = world.Walk.Barriers.Clear(swing.As, eyes, eyes + aim * swing.Reach, out wall);
@@ -78,8 +78,8 @@ internal sealed class MeleeContacts(ChaosWorld world)
     internal bool MetSurface(in News news)
     {
         if (news.Kind != NewsKind.Missed || !solid || swing is null) return false;
-        var doing = world.TryDoingOf(world.Player);
-        if (doing?.Attack != swing || doing.Into < swing.WindUp) return false;
+        var doing = world.TryDoingOf(world.Player)?.Of(swing.Hands);
+        if (doing?.Attack != swing || doing.Value.Into < swing.WindUp) return false;
         reached = true;
         return true;
     }
@@ -87,8 +87,8 @@ internal sealed class MeleeContacts(ChaosWorld world)
     internal void Finish()
     {
         if (!sampled || delivered || swing is null) return;
-        var doing = world.TryDoingOf(world.Player);
-        if (!reached && (doing?.Attack != swing || doing.Into < swing.WindUp))
+        var doing = world.TryDoingOf(world.Player)?.Of(swing.Hands);
+        if (!reached && (doing?.Attack != swing || doing.Value.Into < swing.WindUp))
         {
             // Worlds can split the step around another combatant's lunge.
             sampled = solid = false;

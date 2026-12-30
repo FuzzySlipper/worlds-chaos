@@ -12,14 +12,15 @@ internal sealed record MageTuning(float Health, float Distance, float Speed, flo
 
 internal sealed record Spell(float Warning, float Recovery, float Cost, double Damage = 0, float Speed = 0,
     float Reach = 0, float Hold = 0, float Radius = 0, float Power = 0, float Impulse = 0,
-    float Every = 0, float Longest = 0, float Turn = 0, float FacingCosine = 0)
+    float Every = 0, float Longest = 0, float Turn = 0, float FacingCosine = 0,
+    Hands Needs = Hands.Left)
 {
     internal Attack Attack(string name, bool firstPerson)
     {
         bool shield = name == ChaosSpells.Shield;
         return new(name, Reach, Warning, Recovery)
         {
-            As = Reaching.Spell, Starts = firstPerson ? .85f : .76f, Girth = .08f, Speed = Speed,
+            Hands = Needs, As = Reaching.Spell, Starts = firstPerson ? .85f : .76f, Girth = .08f, Speed = Speed,
             Cast = new(shield ? CastTo.Oneself : CastTo.Line)
             {
                 Harms = !shield, FlinchBreaks = false, Slows = name != ChaosSpells.Bolt, Holds = Hold,
@@ -31,12 +32,15 @@ internal sealed record Spell(float Warning, float Recovery, float Cost, double D
     }
 }
 
-internal sealed record SpellBook(MageTuning Mage, Dictionary<string, Spell> Spells)
+internal sealed record SpellBook(MageTuning Mage, Dictionary<string, Spell> Spells, float LeftPower, float PairPower)
 {
     internal static SpellBook Read()
     {
         using Stream stream = typeof(SpellBook).Assembly.GetManifestResourceStream("spells.json")!;
-        return JsonSerializer.Deserialize<SpellBook>(stream)!;
+        return JsonSerializer.Deserialize<SpellBook>(stream, new JsonSerializerOptions
+        {
+            Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter<Hands>() }
+        })!;
     }
 }
 
@@ -50,24 +54,67 @@ internal sealed class ChaosSpells(ChaosWorld world)
     internal void Defaults() => Book = SpellBook.Read();
     internal void Tune(MageTuning mage) => Book = Book with { Mage = mage };
 
-    internal bool Begin(ActorId who, string name, Vector3? aim = null, ActorId? target = null, bool hold = false)
+    // The range drill keeps its original strength. Everyone else uses the
+    // same hand rule, fixed when the deed begins, even after changing gear.
+    internal float Power(Hands hands) => hands switch
     {
-        if (!Book.Spells.TryGetValue(name, out Spell? spell) || world.Roster.PresenceOf(who) != Presence.Awake
-            || world.Ledger.FateOf(who) != Fate.Alive || world.TryDoingOf(who) is not { Is: DoingIs.Free } doing
-            || world.FocusOf(who) < spell.Cost) return false;
-        return world.Strikes.Begin(who, name, aim, target, hold) && doing.Attack?.Name == name && doing.IsUnderWay;
+        Hands.Left => Book.LeftPower,
+        Hands.Both => Book.PairPower,
+        _ => 1
+    };
+
+    internal Attack For(ActorId who, string name, Hands hands)
+    {
+        Spell spell = this[name];
+        if (spell.Needs == Hands.Both) hands = Hands.Both;
+        return spell.Attack(name, who == world.Player) with
+        {
+            Hands = hands,
+            Force = who == world.Mage.Who ? 1 : Power(hands)
+        };
     }
 
-    // The first payment is at release, including beat zero of a channel.
-    internal bool Pay(ActorId who, Attack attack) => world.Living.SpendFocus(who, this[attack.Name].Cost);
+    internal bool Begin(ActorId who, string name, Vector3? aim = null, ActorId? target = null, bool hold = false)
+    {
+        if (!Book.Spells.ContainsKey(name) || world.Roster.PresenceOf(who) != Presence.Awake
+            || world.Ledger.FateOf(who) != Fate.Alive) return false;
+        // A recognized but refused command also returns true. Only a new
+        // deed means that this hand actually started a spell.
+        return world.Strikes.Begin(who, name, out ulong deed, aim, target, hold) && deed != 0;
+    }
+
+    // Bursts carry the originating deed, but not its force. Keep this index
+    // only for the flight. Worlds saves the force on each shot already.
+    private readonly Dictionary<ulong, float> fireballs = [];
+
+    internal bool Pay(ActorId who, Attack attack)
+    {
+        if (!world.Living.SpendFocus(who, this[attack.Name].Cost)) return false;
+        if (attack.Name == Fireball) fireballs[attack.Deed] = attack.Force;
+        return true;
+    }
+
+    internal void RestoreFlights()
+    {
+        fireballs.Clear();
+        foreach (ref readonly Shot shot in world.Strikes.Shots)
+            if (shot.Attack.Name == Fireball) fireballs[shot.Attack.Deed] = shot.Attack.Force;
+    }
+
+    internal float Power(in Burst burst) => burst.Of.Name == Fireball ? fireballs.GetValueOrDefault(burst.Deed, 1f) : 1f;
+
+    internal float ShieldArc(float power) => MathF.Min(MathF.PI, MathF.Acos(this[Shield].FacingCosine) * power);
 
     internal bool Blocked(ActorId defender, ActorId caster)
     {
-        if (caster == defender || world.TryDoingOf(defender) is not { Is: DoingIs.Keeping, Attack.Name: Shield }
+        if (caster == defender || world.TryDoingOf(defender) is not Doing doing
             || world.Roster.PresenceOf(caster) == Presence.Away) return false;
+        HandState ward = doing.Of(Hands.Left);
+        if (ward is not { Is: DoingIs.Keeping, Attack.Name: Shield }) ward = doing.Of(Hands.Right);
+        if (ward is not { Is: DoingIs.Keeping, Attack.Name: Shield }) return false;
         Standing standing = world.Roster.StandingOf(defender);
         var to = (world.Roster.StandingOf(caster).Feet - standing.Feet) with { Y = 0 };
-        return Vector3.Dot(to, Facing.Forward(standing.Yaw)) >= this[Shield].FacingCosine * to.Length();
+        return Vector3.Dot(to, Facing.Forward(standing.Yaw)) >= MathF.Cos(ShieldArc(ward.Attack.Force)) * to.Length();
     }
 
     private readonly Dictionary<ActorId, ActorId> beamed = [];
@@ -129,6 +176,7 @@ internal sealed class ChaosSpells(ChaosWorld world)
     internal void Ended(in ShotEnd end)
     {
         if (end.Shot.Attack.Cast is not Cast cast) return;
+        fireballs.Remove(end.Shot.Attack.Deed);
         bool cancelled = stopped.Remove(cast);
         if (cast.Bursts is Charge burst) duds.Remove(burst);
         else if (!cancelled && end.On is EndedOn.Somebody or EndedOn.Wall or EndedOn.Breakable)

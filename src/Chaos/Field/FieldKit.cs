@@ -128,7 +128,7 @@ internal sealed class FieldKit(FieldItem initial = FieldItem.Carbine)
         down = lowered;
     }
 
-    internal Transform Pose(float delta, double seconds, bool walking, bool aiming, bool bayonet = false, bool advanceDraw = true)
+    internal Transform Pose(float delta, double seconds, bool walking, bool aiming, bool bayonet = false, bool advanceDraw = true, float? guardHeight = null)
     {
         if (aiming && !Slung) Inspecting = false;
         inspect = Approach(inspect, Inspecting, delta / .52f);
@@ -159,7 +159,8 @@ internal sealed class FieldKit(FieldItem initial = FieldItem.Carbine)
         float turn = Ease(inspect), raise = Ease(aim), lower = Ease(down);
         Vector3 pose = Vector3.Lerp(Vector3.Lerp(item.Carry.Position, item.Inspect.Position, turn), item.Raised.Position, raise);
         Vector3 angles = Vector3.Lerp(Vector3.Lerp(item.Carry.Turn, item.Inspect.Turn, turn), item.Raised.Turn, raise);
-        if (cover > 0 && Showing != FieldItem.Fists)
+        float guard = guardHeight ?? Guard;
+        if (guard > 0 && Showing != FieldItem.Fists)
         {
             // Bring the fore-end across the line of sight. Let the pistol
             // settle outside the protecting arm, clear of the left cuff.
@@ -173,11 +174,11 @@ internal sealed class FieldKit(FieldItem initial = FieldItem.Carbine)
                 FieldItem.Sledgehammer => new(new(.114f, .008f, -.522f), new(.18f, .84f, -1.28f)),
                 _ => item.Raised
             };
-            pose = Vector3.Lerp(pose, block.Position, Guard);
-            angles = Vector3.Lerp(angles, block.Turn, Guard);
-            pose.Y += .016f * MathF.Sin(Guard * MathF.PI);
+            pose = Vector3.Lerp(pose, block.Position, guard);
+            angles = Vector3.Lerp(angles, block.Turn, guard);
+            pose.Y += .016f * MathF.Sin(guard * MathF.PI);
         }
-        float sway = (1 - raise) * (1 - lower) * (1 - .6f * Guard);
+        float sway = (1 - raise) * (1 - lower) * (1 - .6f * guard);
         pose.X += sway * (.006f * walk * MathF.Sin(stride) + .001f * (float)Math.Sin(seconds * 1.8));
         pose.Y += sway * (.004f * walk * MathF.Cos(2 * stride) + .002f * (float)Math.Sin(seconds * 2.5));
         if (advanceDraw)

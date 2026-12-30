@@ -2917,7 +2917,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         countryArms?.Step(seconds, world.Armory, hideViewmodel, world.Casting, world.TryDoingOf(world.Player));
         // The new grip can be ready a few ticks before the last strike
         // releases the player. Let Worlds decide when recovery is over.
-        if (world.Armory.Handling.DrawnPress is { } press && world.TryDoingOf(world.Player)?.Is != DoingIs.Recovery)
+        if (world.Armory.Handling.DrawnPress is { } press && world.TryDoingOf(world.Player)?.Of(Hands.Right).Is != DoingIs.Recovery)
         {
             world.Armory.Handling.ClearBuffer();
             StartAttack(press);
@@ -3169,7 +3169,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         }
         if (keys.Pressed(KeyboardControl.KeyX)) { world!.Armory.Cycle(1); countryArms?.SyncFromArmory(world.Armory); hudDirty = true; }
         if (keys.Pressed(KeyboardControl.KeyZ)) { world!.Armory.Cycle(-1); countryArms?.SyncFromArmory(world.Armory); hudDirty = true; }
-        if (keys.Pressed(KeyboardControl.KeyO))
+        if (keys.Pressed(KeyboardControl.KeyO) && !world!.Casting.Occupied)
         {
             (bool changed, _, string msg) = world!.Armory.ToggleBayonet();
             if (changed) countryArms?.TriggerBayonet();
@@ -3178,7 +3178,12 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         }
         if (keys.Pressed(KeyboardControl.KeyR))
         {
-            if (world!.Armory.IsReloading)
+            if (world!.Casting.Occupied)
+            {
+                notice = "Finish casting before reloading.";
+                hudDirty = true;
+            }
+            else if (world.Armory.IsReloading)
             {
                 world.Armory.CancelReload();
                 notice = "";
@@ -3191,11 +3196,14 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             hudDirty = true;
         }
 
-        bool guardHeld = (keys.Held(PointerButton.Secondary) || keys.Held(KeyboardControl.KeyQ))
-            && world!.Armory.Selected is "sword" or "fists" or "sledgehammer";
-        world!.SetPlayerGuard(guardHeld);
+        // Aim down sights with secondary. The separate guard key can
+        // raise a pistol's free arm while the trigger hand is in use.
+        bool firearm = world!.Armory.Selected is "pistol" or "flint-pistol" or "carbine" or "flint-rifle";
+        bool guardHeld = keys.Held(KeyboardControl.KeyQ) || keys.Held(ControllerButton.Button6)
+            || (!firearm && keys.Held(PointerButton.Secondary));
+        world.SetPlayerGuard(guardHeld);
 
-        bool primary = keys.Pressed(PointerButton.Primary) || keys.Pressed(KeyboardControl.KeyU);
+        bool primary = keys.Pressed(PointerButton.Primary) || keys.Pressed(KeyboardControl.KeyU) || keys.Pressed(ControllerButton.Button7);
         bool melee = keys.Pressed(PointerButton.Middle) || keys.Pressed(KeyboardControl.Enter);
         if (primary || melee)
         {
@@ -3355,13 +3363,18 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (!world.IsPackOrHotbarOpen && prompt.Length == 0) prompt = world.Armory.ResumeHint;
 
         bool magic = world.Casting.Selected && !world.IsPackOrHotbarOpen && world.Cannons.MannedCannon is null;
-        if (magic)
+        if (magic || world.Casting.Occupied)
         {
             activeNotice = world.Casting.Hint(input.Controls);
             prompt = world.Prompt;
         }
+        bool needsStow = world.Casting.RequiresStow;
+        string spellKey = input.Controls.Label(needsStow ? PlayerCasting.Toggle : PlayerCasting.Weave);
+        string spellHint = needsStow ? $"{spellKey} draw both hands for Beam"
+            : $"{spellKey} cast · {input.Controls.Label(PlayerCasting.Prepare)} ready · {PlayerCasting.ToggleKey(input.Controls)} spell hands";
         HotbarHudSlot[] barSlots = magic ? world.Casting.Hud(input.Controls) : world.OnHotbarHud();
         string hotbarSig = string.Join('|', barSlots.Select(s => $"{s.KeyLabel}:{s.Text}:{s.Badge}:{s.Picture}:{s.WhyNot}:{(s.Chosen ? 1 : 0)}"));
+        hotbarSig += $"|{world.Casting.Name}:{spellKey}";
         (string, string, string, string, string, string, string) nextHud = (header, placeLine, convoyLine, activeNotice, prompt, saves.Sign, hotbarSig);
         if (!world.IsPackOrHotbarOpen && nextHud == lastHud) return;
         lastHud = nextHud;
@@ -3400,14 +3413,14 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             ("saving", values.String(saves.Sign)),
             ("controls", values.String($"{input.Controls.Label(SpellFolio.BookKey)} spellbook · Hold {input.Controls.Label(SpellFolio.WheelKey)} wheel · " +
                 (magic ? PlayerCasting.Controls(input.Controls)
-                : $"1–0 hotbar · {PlayerCasting.ToggleKey(input.Controls)} magic · M map · I pack · LMB attack · RMB aim · MMB second blow · R reload · O bayonet · E use · ~ menu"))),
+                : $"{spellHint} · LMB attack · RMB aim · Q guard · R reload · E use · M map · I pack · ~ menu"))),
             ("open", values.Boolean(world.IsPackOrHotbarOpen)),
             ("pack", packPage!.Write(values, openSearch, packSaid, packKeys)),
             ("filling", hotbarPage!.Write(values, world.Arranging, openSearch is not null, (_, place) => ChaosInventory.KeyLabelOf(place), barSaid, barKeys)),
             ("reliefMap", values.Null()),
             ("travel", values.Null()),
             ("spellShortcut", magic || world.Cannons.MannedCannon is not null || flying ? values.Null() :
-                values.Object(("id", values.String(world.Casting.Name)), ("key", values.String(PlayerCasting.ToggleKey(input.Controls))))),
+                values.Object(("id", values.String(world.Casting.Name)), ("key", values.String(spellKey)))),
             ("hotbar", values.Array(hotbarNodes))));
     }
 }

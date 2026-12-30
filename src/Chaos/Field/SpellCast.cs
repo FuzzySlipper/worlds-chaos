@@ -80,17 +80,23 @@ internal sealed class SpellCast(ReadOnlyMemory<AnimationJointInfo> rig)
 
     // A country cast samples the existing study's key poses. Only the idle
     // return and hand visibility blends have their own presentation time.
-    internal void Follow(PlayerCasting casting, Doing doing, float seconds)
+    internal void Follow(PlayerCasting casting, HandState doing, float seconds)
     {
-        Hands = casting.Hands;
+        Attack? attack = doing.Ready ?? doing.Attack;
+        Hands = attack?.Cast is null ? casting.Hands : attack.Hands switch
+        {
+            RustyWorlds.Actors.Hands.Left => CastHands.Left,
+            RustyWorlds.Actors.Hands.Right => CastHands.Right,
+            _ => CastHands.Both
+        };
         float leftGoal = Hands == CastHands.Right ? 0 : 1;
         float rightGoal = Hands == CastHands.Left ? 0 : 1;
         float lift = seconds / .16f;
         leftLift = following ? leftLift + Math.Clamp(leftGoal - leftLift, -lift, lift) : leftGoal;
         rightLift = following ? rightLift + Math.Clamp(rightGoal - rightLift, -lift, lift) : rightGoal;
         following = true;
-        Attack? attack = doing.Ready ?? doing.Attack;
-        if (attack?.Cast is null || attack.Name != casting.Name)
+        if (!casting.Selected) (leftLift, rightLift) = (leftGoal, rightGoal);
+        if (attack?.Cast is null)
         {
             if (Active)
             {

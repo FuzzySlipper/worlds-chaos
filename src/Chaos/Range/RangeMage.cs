@@ -165,8 +165,10 @@ internal sealed class RangeMage
     private bool Threatened(Standing player, Vector3 toPlayer)
     {
         Doing doing = world.DoingOf(world.Player);
-        if (doing.Attack is not { } attack || !(doing.IsUnderWay || doing.Is == DoingIs.Keeping)) return false;
-        return (attack.Cast?.Harms == true || attack.Speed > 0)
+        static bool Threat(HandState hand) =>
+            hand.Is is DoingIs.Warning or DoingIs.Committed or DoingIs.Strike or DoingIs.Keeping &&
+            hand.Attack is { } attack && (attack.Cast?.Harms == true || attack.Speed > 0);
+        return (Threat(doing.Of(Hands.Right)) || Threat(doing.Of(Hands.Left)))
             && Vector3.Dot(Facing.Forward(player.Yaw), -toPlayer) > .85f * toPlayer.Length();
     }
 

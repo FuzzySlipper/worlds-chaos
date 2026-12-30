@@ -3,7 +3,7 @@
 In country play, press **B** to open the book. It pauses the world. Choose a
 spell on the left to see its cost, cast time, effect and available hands.
 **Select** closes the book with that spell chosen. Your weapon stays out.
-The medallion beside the item bar shows which spell **V** will draw.
+The medallion beside the item bar shows the spell and its key.
 
 [![Fireball selected with the Dispatch Revolver equipped](art/spellbook/spellbook.jpg)](art/spellbook/spellbook.jpg)
 
@@ -35,40 +35,78 @@ and ends a channel. Selecting a spell spends no focus.
 | Cancel the wheel | Right-click or Backspace | B |
 | Draw or stow magic | V | Y |
 
-## Hands and weapons
+## Cast alongside a weapon
 
-With a revolver, flintlock pistol, sabre or iron bomb, choose left or right.
-A long gun or two-handed tool leaves the left hand for magic. With fists,
-the book selects both hands. A forced grip leaves the spell's preferred
-hand intact. The book records edits as you make them. On the wheel a hand
-change is a preview until you release on that spell.
+Select the revolver with **2**. Hold **F**, point left at Shield on the
+default wheel and release **F**. Hold **G** until the gold ward rises,
+then fire with the left mouse button. The right hand can shoot while the
+left keeps the ward up. Release **G** to lower it. Try the same thing with
+the sabre in slot **5**. The ward stops frontal magic. A blade or bullet
+still gets through.
 
-[![Fireball beside the weapon and item bar](art/spellbook/shortcut.jpg)](art/spellbook/shortcut.jpg)
+| Revolver and ward | Sabre and ward |
+| --- | --- |
+| [![Firing while keeping up the ward](art/independent-hands/wardshot.jpg)](art/independent-hands/wardshot.jpg) | [![Cutting with the sabre while guarding against spells](art/independent-hands/sabre.jpg)](art/independent-hands/sabre.jpg) |
 
-For now **V** still draws [the existing casting rig](range-mage.md#cast-from-the-first-person).
-With magic drawn, all three gestures are available and **1–4** still select
-the four spells in their original order. Changing a wheel slot leaves both
-that order and the item bar intact. Independent weapon actions, hand-specific
-recovery and power differences await the shared hand work.
+- **G** casts the selected projectile. Hold it to sustain a ward or beam.
+  **T** prepares a projectile. Press **G** to release it at the latest aim
+  or **T** again to cancel for free. With a pistol, try firing a shot while
+  holding a left-handed bolt ready.
+- **Q** guards with the weapon or an empty arm. The pistol guard uses the
+  left hand, so it can accompany a shot but must give way to a left-hand
+  spell. The sabre guards with the right. Long guns and two-handed tools
+  need both hands. Right mouse still aims a gun.
+- **V** puts the weapon away and draws spell hands. Use the existing
+  [casting controls](range-mage.md#cast-from-the-first-person) in this mode.
+  Press **V** again to return to your weapon.
+
+| Hand | Starting strength | What stays available |
+| --- | ---: | --- |
+| Left | 80% | A pistol, a sabre or a thrown bomb in the right hand |
+| Right | 100% | The left arm can guard with a pistol. The right must finish spell recovery before it can attack or guard again. |
+| Both | 125% | Neither hand. Use fists or put the weapon away with V. |
+
+With a pistol, sabre or bomb, change hands in the book or point to a spell
+on the wheel and press **O**. Long guns, picks and sledges lend the left
+hand. It must come back before a shot, swing or reload. Casting interrupts
+a reload without discarding the stage or refunding a cartridge. Use **R** to
+resume it once the hand returns.
+
+[![Preparing a fireball while carrying the carbine](art/independent-hands/rifleball.jpg)](art/independent-hands/rifleball.jpg)
+
+Fists use both hands. **Beam always needs both**, so switch to **V** first
+if holding equipment. In dedicated casting mode **O** can still change
+the other spells between left, right and both. The book remembers the
+preference for each spell. Forced grips leave that preference intact.
+
+Strength scales spell damage, the ward's protection angle, and the force
+and impulse of a fireball. Focus prices and blast radii stay fixed. The
+range mage keeps the practice values. The percentages live in
+[spells.json](../content/tuning/spells.json).
 
 ## Wiring
 
-- [SpellFolio](../src/Chaos/Player/SpellFolio.cs) reads the same spell
-  definitions as the player and mage. It owns a separate Worlds hotbar for
-  the wheel. Its press chooses the spell through `PlayerCasting`. Only the
-  existing cast action can start a spell.
-- The [book and compass](../ui/spell-folio.ts) send book edits through the
-  `chaos.spells` intent. Chaos resolves the equipment restrictions and
-  projects the current choices, bindings and numbers. Mouse and stick aim
-  reach the wheel before camera rotation. Worlds controls the time rate.
-- `ChaosSave.Spells` keeps the chosen spell, hand preferences, any hand
-  forced by that selection, and eight spell IDs or empty places. Older
-  saves get the compass defaults. No menu, pointer, preview or pending
-  button press survives a load.
-- When independent hands arrive in Worlds (#13181), feed the grip choices
-  from the shared action rules into `SpellFolio.Grip`. Keep power, timing,
-  action overlap and interruption in combat. The UI should display those
-  answers for the current equipment.
+[SpellFolio](../src/Chaos/Player/SpellFolio.cs) and
+[PlayerCasting](../src/Chaos/Player/PlayerCasting.cs) resolve the selected
+hand before the shared spell rules create an attack. The book projects
+the same cost and strength. The wheel uses its own Worlds hotbar. Neither
+screen starts a deed. The item row stays available until **V**.
 
-Run `dotnet test tests/Chaos.Tests --filter "SpellFolioTests|PlayerCastingTests"`
-for selection, saves, modal input and the handoff to first-person casting.
+- Weapon and soldier attacks declare `Needs` in the tuning tables. Player
+  weapons also declare `GuardWith`. Spells declare their normal hand or
+  require both. `Strikes.Begin` decides whether the hands are free. Its
+  returned deed number distinguishes a start from a refused command.
+  The spell and the weapon share one actor, guard, stagger and clock.
+- Read `Doing.Of(hand)` for contact, aiming, held spells and the view.
+  Release or cancel by deed. A spell can be active while the aggregate
+  view shows a weapon. `ChaosCountryArms` uses the existing glove rig and
+  samples the warning and recovery. The weapon still uses `WeaponHandling`
+  until the shared grip transition work lands.
+- `ChaosSave.Spells` stores selection, preferences and slots. Worlds'
+  fight save stores both actions and shots. On load, ordinary casts and
+  attacks continue. Release the player's guard and channels and put away
+  spells waiting for a key, leaving the other hand alone. NPCs keep
+  their own orders. Restore fireball force from the saved shots by deed.
+  Match the blast name too so an ignited keg uses its own strength.
+
+Run `dotnet test tests/Chaos.Tests --filter "IndependentHandsTests|SpellFolioTests|PlayerCastingTests|FightSaveTests"`.

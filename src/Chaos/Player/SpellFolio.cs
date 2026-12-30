@@ -5,6 +5,7 @@ using Chaos.Range;
 using Chaos.World;
 using Rusty.Engine;
 using Rusty.Engine.Input;
+using RustyWorlds.Actors;
 using RustyWorlds.Hotbars;
 using RustyWorlds.Playing;
 using RustyWorlds.Presentation;
@@ -60,16 +61,12 @@ internal sealed class SpellFolio
         return 0;
     }
 
-    // Weapon restrictions belong here until the shared hand commitments
-    // arrive. This is a selection policy only, never a damage or timing rule.
-    internal HandChoice Grip => casting.Selected ? HandChoice.Free : world.Armory.Selected switch
-    {
-        "fists" => HandChoice.Pair,
-        "pistol" or "flint-pistol" or "sword" or "bomb" => HandChoice.One,
-        _ => HandChoice.Support
-    };
+    internal HandChoice Grip => casting.Selected ? HandChoice.Free
+        : world.Armory.Selected == "fists" ? HandChoice.Pair
+        : world.Weapons.Get(world.Armory.PrimaryDeed()).Needs == Hands.Right ? HandChoice.One
+        : HandChoice.Support;
 
-    internal CastHands Hand(string id) => Grip switch
+    internal CastHands Hand(string id) => world.Spells[id].Needs == Hands.Both ? CastHands.Both : Grip switch
     {
         HandChoice.Pair => CastHands.Both,
         HandChoice.Support => CastHands.Left,
@@ -77,7 +74,8 @@ internal sealed class SpellFolio
         _ => id == casting.Name ? casting.Hands : casting.Preferred(id)
     };
 
-    private bool Allows(CastHands hand) => Grip == HandChoice.Free || Grip == HandChoice.One && hand != CastHands.Both;
+    private bool Allows(CastHands hand) => Candidate is string id && world.Spells[id].Needs != Hands.Both &&
+        (Grip == HandChoice.Free || Grip == HandChoice.One && hand != CastHands.Both);
 
     private void SetHand(CastHands hand)
     {
@@ -257,12 +255,15 @@ internal sealed class SpellFolio
         {
             string id = Names[i];
             var s = world.Spells[id];
+            var hand = Candidate == id && preview.HasValue ? preview.Value : Hand(id);
+            var power = world.Spells.Power(PlayerCasting.Mask(hand));
             list[i] = v.Object(("id", v.String(id)), ("slot", v.Number(Find(id))),
-                ("hand", v.String((Candidate == id && preview.HasValue ? preview.Value : Hand(id)).ToString())),
+                ("hand", v.String(hand.ToString())), ("requiresBoth", v.Boolean(s.Needs == Hands.Both)),
+                ("power", v.Number(Math.Round(power * 100))),
                 ("cost", v.Number(s.Cost)), ("warning", v.Number(s.Warning)),
-                ("damage", v.Number(s.Damage)), ("reach", v.Number(s.Reach)), ("radius", v.Number(s.Radius)),
+                ("damage", v.Number(s.Damage * power)), ("reach", v.Number(s.Reach)), ("radius", v.Number(s.Radius)),
                 ("every", v.Number(s.Every)), ("longest", v.Number(s.Longest)),
-                ("facing", v.Number(s.FacingCosine)));
+                ("facing", v.Number(id == Shield ? Math.Round(world.Spells.ShieldArc(power) * 360 / Math.PI) : 0)));
         }
         return v.Object(("mode", v.String(Screen == SpellScreen.Book ? "book" : "wheel")),
             ("spells", v.Array(list)), ("selected", v.String(casting.Name)), ("inspected", v.String(Inspected)),
@@ -271,7 +272,7 @@ internal sealed class SpellFolio
             ("grip", v.String(Grip.ToString())), ("weapon", v.String(casting.Selected ? "Spell hands" : ChaosArmory.DisplayItemName(world.Armory.Selected))),
             ("bookKey", v.String(keys.Label(BookKey))), ("wheelKey", v.String(keys.Label(WheelKey))),
             ("handKey", v.String(keys.Label(PlayerCasting.ChangeHand))), ("drawKey", v.String(PlayerCasting.ToggleKey(keys))),
-            ("controller", v.Boolean(keys.OnController)));
+            ("castKey", v.String(keys.Label(PlayerCasting.Weave))), ("controller", v.Boolean(keys.OnController)));
     }
 }
 

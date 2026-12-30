@@ -1,6 +1,7 @@
 [
   {
     "Id": "sabre-from-right",
+    "Needs": "Right",
     "Label": "Sabre Cut from Right",
     "Damage": 1.0,
     "Push": 0.4,
@@ -36,6 +37,7 @@
   },
   {
     "Id": "sabre-from-left",
+    "Needs": "Right",
     "Label": "Sabre Cut from Left",
     "Damage": 1.0,
     "Push": 0.4,
@@ -71,6 +73,7 @@
   },
   {
     "Id": "sabre-from-above",
+    "Needs": "Right",
     "Label": "Sabre Cleave from Above",
     "Damage": 1.5,
     "Push": 0.5,
@@ -106,6 +109,7 @@
   },
   {
     "Id": "sabre-thrust",
+    "Needs": "Right",
     "Label": "Sabre Point Thrust",
     "Damage": 1.0,
     "Push": 0.45,

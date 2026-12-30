@@ -53,7 +53,8 @@ internal sealed record SoldierBlowSpec(
     bool Heavy = false,
     float EndsUp = 0f,
     float ToSide = 0f,
-    float[]? Way = null)
+    float[]? Way = null,
+    Hands Needs = Hands.Right)
 {
     internal float HitTime => Back + Holds + Strike;
     internal float TotalTime => Back + Holds + Strike + Recovery;
@@ -77,6 +78,7 @@ internal sealed record SoldierBlowSpec(
         ComesAtMost = ComesAtMost,
     })
     {
+        Hands = Needs,
         Push = Push,
         Heavy = Heavy,
         Way = Way is { Length: >= 3 } ? Vector3.Normalize(ToVec(Way)) : Vector3.UnitZ,
@@ -98,6 +100,7 @@ internal sealed class ChaosSoldierBlowTable
     {
         WriteIndented = true,
         PropertyNameCaseInsensitive = true,
+        Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter<Hands>() },
     };
 
     private static readonly SoldierBlowSpec[] Defaults =

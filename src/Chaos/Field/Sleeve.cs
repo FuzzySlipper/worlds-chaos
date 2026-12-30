@@ -7,6 +7,13 @@ namespace Chaos.Field;
 /// Each arm has its own rest direction and elbow preference.</summary>
 internal readonly struct Sleeve(uint elbow, uint upper, uint fold, Vector3 bind, Vector3 pole)
 {
+    internal void Hide(Span<JointOverride> joints)
+    {
+        joints[0] = JointOverride.LocalScale(elbow, 0);
+        joints[1] = JointOverride.LocalScale(upper, 0);
+        joints[2] = JointOverride.LocalScale(fold, 0);
+    }
+
     internal const float UpperArm = .322f;
 
     internal static Quaternion Align(Vector3 from, Vector3 to)

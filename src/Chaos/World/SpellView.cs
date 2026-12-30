@@ -95,7 +95,7 @@ internal sealed class SpellView(IEngineContext engine, BoxWorld boxes, ChaosWorl
         }
         foreach (ref readonly KeptUp cast in world.Strikes.KeptUp)
         {
-            if (!world.Together(cast.Place, world.PlayerSpot.Place) || world.TryDoingOf(cast.By)?.Is != DoingIs.Keeping) continue;
+            if (!world.Together(cast.Place, world.PlayerSpot.Place) || world.TryDoingOf(cast.By)?.Of(cast.With.Hands).Is != DoingIs.Keeping) continue;
             Open();
             Vector3 start = world.Roster.InScene(cast.Place, cast.From);
             if (cast.With.Name == Shield)

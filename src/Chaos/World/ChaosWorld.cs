@@ -1223,6 +1223,9 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             ground.Step();
         }
         Roster.Step(Clock.Now);
+        // A reload needs both hands. A cast that borrows one interrupts
+        // the work at its current stage, even when the view is hidden.
+        if (Armory.IsReloading && Casting.Occupied) Armory.CancelReload();
         Armory.Step(seconds);
         StepGuards(seconds);
         Vector3 sceneOrigin = new(curOx, 0, curOz);
@@ -1290,13 +1293,18 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         }
     }
 
-    /// <summary>Drives the player's shared <see cref="Guard"/> from input edges (forbidden while holding a firearm or bomb).</summary>
+    internal Hands PlayerGuardHands => Armory.SpellHands || Armory.IsReloading ? Hands.None
+        : Weapons.Get(Armory.PrimaryDeed()).GuardWith;
+
     internal void SetPlayerGuard(bool held)
     {
-        bool allowed = held && Armory.Selected is "sword" or "fists" or "sledgehammer";
+        if (TryDoingOf(Player) is not { Guard: Guard guard } doing) return;
+        Hands need = PlayerGuardHands;
+        doing.GuardTakes = need;
+        bool allowed = held && need != Hands.None
+            && (doing.BusyHands & need) == 0;
         if (allowed == playerGuardHeld) return;
         playerGuardHeld = allowed;
-        if (TryDoingOf(Player)?.Guard is not Guard guard) return;
         if (allowed) guard.Press();
         else guard.Release();
     }
@@ -1386,12 +1394,14 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     private GuardNow GuardNowOf(ActorId who, Actor actor)
     {
         Doing? doing = actor.TryGet(out Doing? d) ? d : null;
-        bool forbidden = who == Player && Armory.Selected is not ("sword" or "fists" or "sledgehammer");
+        Hands need = who == Player ? PlayerGuardHands : Hands.Right;
+        if (doing is not null) doing.GuardTakes = need;
+        bool forbidden = need == Hands.None;
         return new GuardNow
         {
             Values = guardValues,
             Breath = actor.Get<StatsComponent>().GetTrack(Living.Breath.Track).ValueFloat,
-            Hands = doing is { IsUnderWay: true } ? GuardHands.Taken : GuardHands.Free,
+            Hands = doing is not null && (doing.BusyHands & need) != 0 ? GuardHands.Taken : GuardHands.Free,
             Forbidden = forbidden,
         };
     }
@@ -1744,7 +1754,9 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
                 }
             }
 
-            IReadOnlyList<string> dropped = Strikes.Restore(fight.Strikes, ResolveSavedAttack);
+            IReadOnlyList<string> dropped = Strikes.Restore(fight.Strikes,
+                (who, name) => ResolveSavedAttack(who, name, fight.Strikes));
+            Spells.RestoreFlights();
             if (dropped.Count > 0)
             {
                 // RangeMage is intentionally sent Away on load (practice drill), so its dropped in-progress cast is expected.
@@ -1765,18 +1777,23 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             Spells.RestoreBeamed(fight.Beamed);
             pendingPlayerPush = fight.PendingPlayerPush;
 
-            // On load, the player is no longer holding input keys: drop held/ready spells, end held channels/wards, and release guard.
-            Strikes.PutsAway(Player);
+            // Commands already committed keep running. Only actions
+            // depending on a physically held key are released on load.
+            foreach (UnderWayState action in fight.Strikes.UnderWay)
+            {
+                if (action.Who != Player) continue;
+                if (action.Ready is { } held) Strikes.PutsAway(Player, deed: held.Deed);
+                if (action.Making is { } making) Strikes.PutsAway(Player, deed: making.Deed);
+                if (action.Is == DoingIs.Keeping) Strikes.LetsGo(Player, deed: action.Deed);
+                else if (action.Attack is string name && Spells.Book.Spells.TryGetValue(name, out var spell) && spell.Every > 0)
+                    Strikes.PutsAway(Player, deed: action.Deed);
+            }
             if (TryDoingOf(Player) is Doing playerDoing)
             {
-                if (playerDoing.Is == DoingIs.Keeping)
-                    Strikes.LetsGo(Player);
-                else if (playerDoing.Attack?.Cast?.Keeps is not null)
-                    Strikes.Drops(Player);
-
+                playerDoing.GuardTakes = PlayerGuardHands;
                 playerDoing.Guard?.Release();
-
-                if (playerDoing.IsUnderWay && playerDoing.Attack is { Speed: 0, Cast: null } atk && !WeaponIds.IsBomb(atk.Name))
+                if (playerDoing.Of(Hands.Right) is { Is: DoingIs.Warning or DoingIs.Committed or DoingIs.Strike,
+                    Attack: { Speed: 0, Cast: null } atk } && !WeaponIds.IsBomb(atk.Name))
                 {
                     Melee.Begin(atk);
                     Melee.Aim(playerEyes, playerForward);
@@ -1787,10 +1804,18 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Bombs.Restore(litBombs);
     }
 
-    private Attack? ResolveSavedAttack(ActorId who, string name)
+    private Attack? ResolveSavedAttack(ActorId who, string name, StrikesState state)
     {
-        if (Spells.Book.Spells.TryGetValue(name, out Spell? spell))
-            return spell.Attack(name, firstPerson: who == Player);
+        if (Spells.Book.Spells.ContainsKey(name))
+        {
+            // In-flight shots carry their own force. A cast still winding up
+            // needs the hand at the start of the deed, not today's equipment.
+            string? lane = state.UnderWay.FirstOrDefault(a => a.Who == who && a.Attack == name)?.Hand;
+            return Spells.For(who, name, lane switch
+            {
+                "left" => Hands.Left, "right" => Hands.Right, _ => Hands.Both
+            });
+        }
         if (who == Player && Weapons.TryGet(name, out WeaponSpec spec))
             return spec.ToAttack();
         if (who != Player && SoldierBlows.TryGet(name, out SoldierBlowSpec? soldierBlow))
@@ -2177,7 +2202,11 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal void AimPlayerAttack(Vector3 aim, Vector3 eyes)
     {
         Melee.Aim(eyes, aim);
-        Strikes.Aim(Player, aim);
+        if (TryDoingOf(Player) is not Doing doing) return;
+        HandState right = doing.Of(Hands.Right);
+        Strikes.Aim(Player, aim, Hands.Right);
+        if (right.Attack?.Hands != Hands.Both && right.Ready?.Hands != Hands.Both)
+            Strikes.Aim(Player, aim, Hands.Left);
     }
 
     public HitSteps<BlowAt>? Steps => strikeSteps;
@@ -2241,12 +2270,13 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         if (Spells.Book.Spells.TryGetValue(deed, out Spell? spell))
         {
             if (FocusOf(who) < spell.Cost) refusal = "not enough focus";
-            Attack cast = spell.Attack(deed, who == Player);
+            Attack cast = Spells.For(who, deed, who == Player ? Casting.Need(deed) : spell.Needs);
             return who == Player && cast.As == Reaching.Spell && deed != ChaosSpells.Shield
                 ? cast with { Starts = 1 - eyeBelowTop / Roster.StandingOf(who).Body.Height } : cast;
         }
         if (who == Player && Weapons.TryGet(deed, out WeaponSpec spec))
         {
+            if (actor.TryGet(out Doing? doing)) doing.GuardTakes = PlayerGuardHands;
             if (!Armory.CanBegin(deed, out refusal)) return null;
             // The camera is a fixed distance below the crown. Using the same
             // percentage of standing and crouched height can miss by half a cell.
@@ -2296,7 +2326,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
                 why = "over";
                 return null;
             }
-            return Spells.Hit(who, attack.Name, met, 1, out why);
+            return Spells.Hit(who, attack.Name, met, attack.Force, out why);
         }
         if (who == Player && Melee.Stops(attack))
         {

@@ -5,7 +5,7 @@ export const SPELL_INTENT = 'chaos.spells';
 export const SPELL_CONTRACT = 'chaos.spells.v1';
 
 interface Spell {
-  id: string; slot: number; hand: string;
+  id: string; slot: number; hand: string; requiresBoth: boolean; power: number;
   cost: number; damage: number; reach: number; radius: number;
   every: number; longest: number;
   facing: number; warning: number;
@@ -14,7 +14,7 @@ export interface SpellFacts {
   mode: 'book' | 'wheel'; selected: string; inspected: string; point: number;
   focus: number; maximum: number; spells: Spell[];
   grip: 'Free' | 'One' | 'Pair' | 'Support'; weapon: string;
-  bookKey: string; wheelKey: string; handKey: string; drawKey: string; controller: boolean;
+  bookKey: string; wheelKey: string; handKey: string; drawKey: string; castKey: string; controller: boolean;
 }
 interface Request {
   act: 'close' | 'browse' | 'assign' | 'select' | 'hand' | 'remove';
@@ -30,7 +30,7 @@ const number = (value: number) => Number(value.toFixed(2)).toString();
 const form = (s: Spell) => s.every ? (s.facing ? 'Sustained ward' : 'Sustained ray') : s.radius ? 'Explosive projectile' : 'Quick projectile';
 const payment = (s: Spell) => `${number(s.cost)} focus${s.every ? ' / beat' : ''}`;
 function effect(s: Spell): string {
-  if (s.facing) return `Stops spells in a ${Math.round(360 * Math.acos(s.facing) / Math.PI)}° arc for up to ${number(s.longest)} s. Bullets and blades pass through.`;
+  if (s.facing) return `Stops spells in a ${s.facing}° arc for up to ${number(s.longest)} s. Bullets and blades pass through.`;
   if (s.every) return `Deals ${number(s.damage)} damage every ${number(s.every)} s. Keep the ray on a foe to stagger them.`;
   if (s.radius) return `Bursts on impact for up to ${number(s.damage)} damage. The blast can ignite timber and hurt you.`;
   return `A swift dart of light. Deals ${number(s.damage)} damage to the first target it strikes.`;
@@ -228,16 +228,23 @@ export function mountFolio(root: HTMLElement, options: Options) {
     ['Cast time', number(picked.warning) + ' s'], range].map(([label, value]) =>
       `<span><small>${label}</small><b>${value}</b></span>`).join('');
     for (const b of hands) {
-      b.disabled = f.grip !== 'Free' && !(f.grip === 'One' && b.dataset.hand !== 'Both');
+      b.disabled = picked.requiresBoth || f.grip !== 'Free' && !(f.grip === 'One' && b.dataset.hand !== 'Both');
       b.setAttribute('aria-pressed', String(picked.hand === b.dataset.hand));
     }
-    get('.grip').textContent = grip(f);
+    get('.grip').textContent = grip(f, picked);
+    get('.hand-title').textContent = 'Casting hand  ·  ' + picked.power + '%';
     get('.select').textContent = 'Select ' + title(picked.id);
     remove.disabled = !picked.slot;
     remove.textContent = 'Remove from slot ' + picked.slot;
     get('.close kbd').textContent = f.bookKey;
   }
-  function grip(f: SpellFacts): string {
+  function needsStow(f: SpellFacts, s: Spell): boolean {
+    return s.requiresBoth && (f.grip === 'One' || f.grip === 'Support');
+  }
+  function grip(f: SpellFacts, s?: Spell): string {
+    if (s && needsStow(f, s)) return 'Both hands required · ' + f.drawKey + ' to put weapon away';
+    if (s?.requiresBoth) return 'Both hands required';
+
     switch (f.grip) {
       case 'One': return f.weapon + ' · Choose either hand';
       case 'Pair': return 'Empty hands · Both hands';
@@ -289,17 +296,18 @@ export function mountFolio(root: HTMLElement, options: Options) {
       (f.controller ? 'Choose a slot with the bumpers. Press X to assign the spell.' :
         'Drag a spell or click a slot to assign it. Right‑click to clear a slot.') :
       (!f.point ? (f.controller ? 'Tilt the right stick to choose a spell' : 'Move the mouse or press 1–8 to choose a spell') :
-        active && active.cost > f.focus ? 'Not enough focus to cast' : grip(f));
+        active && active.cost > f.focus ? 'Not enough focus to cast' : grip(f, active));
     footer.replaceChildren();
     if (book) {
       hint('↑ ↓', 'Browse');
       hint(f.controller ? 'X' : '1–8', 'Assign');
       hint(f.controller ? 'Y' : 'Del', 'Clear');
       hint(f.controller ? 'A' : 'Enter', 'Select');
-      if (f.grip !== 'Free') hint(f.drawKey, 'Draw magic after selection');
+      if (needsStow(f, inspected)) hint(f.drawKey, 'Draw both hands');
+      else if (f.grip !== 'Free') hint(f.castKey, 'Cast after selection');
     } else {
       hint(f.wheelKey, 'Release to select');
-      if (f.point && active && (f.grip === 'Free' || f.grip === 'One')) hint(f.handKey, 'Change hand');
+      if (f.point && active && !active.requiresBoth && (f.grip === 'Free' || f.grip === 'One')) hint(f.handKey, 'Change hand');
       hint(f.controller ? 'B' : 'RMB', 'Cancel');
       hint(f.bookKey, 'Spellbook');
     }

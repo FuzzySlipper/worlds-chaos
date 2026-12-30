@@ -35,7 +35,7 @@ internal sealed class ThrownBombs(ChaosWorld world) : IBlastRules
     internal Blasts Blasts { get; private set; } = null!;
     internal int ActiveCount => Blasts.Lit.Length;
     internal bool WindingUp => !throwCancelled
-        && world.TryDoingOf(world.Player) is { Attack.Throws: not null, Is: DoingIs.Warning or DoingIs.Committed };
+        && world.TryDoingOf(world.Player)?.Of(Hands.Right) is { Attack.Throws: not null, Is: DoingIs.Warning or DoingIs.Committed };
     internal BombDetonation? LastDetonation { get; private set; }
     internal Action<BombDetonation>? OnDetonated { get; set; }
     internal Action<Vector3, Vector3>? OnFuseSpark { get; set; }
@@ -168,7 +168,7 @@ internal sealed class ThrownBombs(ChaosWorld world) : IBlastRules
                 why = "drill ended";
                 return null;
             }
-            return world.Spells.Hit(caster, blast.Of.Name, met, share, out why);
+            return world.Spells.Hit(caster, blast.Of.Name, met, share * world.Spells.Power(blast), out why);
         }
         why = null;
         double maxDamage = world.Weapons.TryGet(blast.Of.Name, out WeaponSpec spec) && spec.Damage > 0 ? spec.Damage : 4.5;
@@ -214,9 +214,10 @@ internal sealed class ThrownBombs(ChaosWorld world) : IBlastRules
         {
             Spell spell = world.Spells[ChaosSpells.Fireball];
             blastRadius = blast.Of.With.Reach;
-            blastPower = spell.Power;
-            impulse = spell.Impulse;
-            maxDamage = (float)spell.Damage;
+            float strength = world.Spells.Power(blast);
+            blastPower = spell.Power * strength;
+            impulse = spell.Impulse * strength;
+            maxDamage = (float)spell.Damage * strength;
         }
 
         int removed = 0;

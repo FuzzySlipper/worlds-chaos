@@ -163,11 +163,13 @@ internal sealed partial class ChaosLiving : IBodyRules, IZoneRules
 
     public double Rate(ActorId who, Actor actor, GaugeKind gauge, double at)
     {
+        static bool Exerting(HandState hand) => hand.Is is DoingIs.Warning or DoingIs.Committed or DoingIs.Strike
+            or DoingIs.Stagger or DoingIs.Keeping;
         if (world.Ledger.FateOf(who) != Fate.Alive) return 0;
         if (gauge == Focus) return Tuning.FocusPerSecond / pace;
         if (gauge != Breath) return 0;
         if (world.Clock.Doing is null && actor.TryGet(out Doing? doing)
-            && (doing.IsUnderWay || doing.Is is DoingIs.Stagger or DoingIs.Keeping || doing.Guard is { IsUp: true } guard && !guard.Fresh(world.Guarding)))
+            && (Exerting(doing.Of(Hands.Right)) || Exerting(doing.Of(Hands.Left)) || doing.Guard is { IsUp: true } guard && !guard.Fresh(world.Guarding)))
             return 0;
         return Tuning.BreathPerSecond / pace;
     }

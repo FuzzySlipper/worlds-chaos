@@ -8,6 +8,7 @@ using RustyWorlds.Hotbars;
 using RustyWorlds.Playing;
 using RustyWorlds.Presentation;
 using static Chaos.World.ChaosSpells;
+using HandMask = RustyWorlds.Actors.Hands;
 
 namespace Chaos.Player;
 
@@ -17,7 +18,9 @@ internal sealed class PlayerCasting
     private static InputAction Key(string name, string label, ActionControl key, ControllerButton button = ControllerButton.None,
         ActionControl second = default) => new("spell-" + name, label, key, button) { Group = "Magic", SecondKey = second };
 
-    private static readonly InputAction Toggle = Key("hands", "Draw or stow spell hands", KeyboardControl.KeyV, ControllerButton.Button3);
+    internal static readonly InputAction Weave = Key("weave", "Cast with current equipment", KeyboardControl.KeyG, ControllerButton.Button2);
+    internal static readonly InputAction Prepare = Key("prepare", "Ready or cancel with current equipment", KeyboardControl.KeyT, ControllerButton.Button12);
+    internal static readonly InputAction Toggle = Key("hands", "Draw or stow spell hands", KeyboardControl.KeyV, ControllerButton.Button3);
     private static readonly InputAction Cast = Key("cast", "Cast or channel", PointerButton.Primary, ControllerButton.Button7, KeyboardControl.KeyU);
     private static readonly InputAction Ready = Key("ready", "Ready or cancel spell", PointerButton.Secondary, ControllerButton.Button6, KeyboardControl.KeyQ);
     internal static readonly InputAction Previous = Key("previous", "Previous spell", KeyboardControl.KeyZ, ControllerButton.Button4);
@@ -28,7 +31,7 @@ internal sealed class PlayerCasting
         Key(Bolt, "Select bolt", KeyboardControl.Digit1), Key(Fireball, "Select fireball", KeyboardControl.Digit2),
         Key(Beam, "Select beam", KeyboardControl.Digit3), Key(Shield, "Select shield", KeyboardControl.Digit4)
     ];
-    internal static readonly InputAction[] Actions = [Toggle, Cast, Ready, Previous, Next, ChangeHand, SpellFolio.BookKey, SpellFolio.WheelKey, .. Slots];
+    internal static readonly InputAction[] Actions = [Toggle, Cast, Ready, Weave, Prepare, Previous, Next, ChangeHand, SpellFolio.BookKey, SpellFolio.WheelKey, .. Slots];
 
     private readonly ChaosWorld world;
     private readonly Hotbar spells;
@@ -41,7 +44,8 @@ internal sealed class PlayerCasting
     internal bool Selected => world.Armory.SpellHands;
     internal string Name => spells[spells.Chosen!.Value]!.Value.To!;
     private CastHands? selectedHand;
-    internal CastHands Hands => selectedHand ?? hands[spells.Chosen!.Value - 1];
+    internal CastHands Hands => world.Spells[Name].Needs == HandMask.Both ? CastHands.Both
+        : selectedHand ?? hands[spells.Chosen!.Value - 1];
     internal SpellFolio Folio { get; }
     internal CastHands Preferred(string id) => hands[Array.IndexOf(Names, id)];
 
@@ -60,7 +64,32 @@ internal sealed class PlayerCasting
 
     internal SpellSelections Save() => new(Name, Names.ToDictionary(id => id, Preferred), Folio.Slots(), selectedHand);
     private Doing? Doing => world.TryDoingOf(world.Player);
-    internal bool Busy => Doing is { Ready: not null } or { IsUnderWay: true, Attack.Cast: not null } or { Is: DoingIs.Keeping };
+    internal static HandMask Mask(CastHands hand) => hand switch
+    {
+        CastHands.Left => HandMask.Left, CastHands.Right => HandMask.Right, _ => HandMask.Both
+    };
+
+    internal HandMask Need(string name) => Mask(Folio.Hand(name));
+    internal bool RequiresStow => !Selected && world.Armory.Selected != "fists" && world.Spells[Name].Needs == HandMask.Both;
+
+    // One spell command, alongside a separate weapon command. Doing's
+    // aggregate view can show the shot even while the other hand holds a ward.
+    internal static HandState SpellHand(Doing doing)
+    {
+        HandState left = doing.Of(HandMask.Left);
+        return left.Ready?.Cast is not null || left.Attack?.Cast is not null ? left : doing.Of(HandMask.Right);
+    }
+
+    internal HandState Current => Doing is { } doing ? SpellHand(doing) : default;
+    internal Attack? Casting => Current switch
+    {
+        { Ready.Cast: not null } ready => ready.Ready,
+        { Attack.Cast: not null } active => active.Attack,
+        _ => null
+    };
+    internal bool Occupied => Casting is not null;
+    internal bool Busy => Occupied && Current.Is != DoingIs.Recovery;
+    private string? pendingGrip;
 
     internal PlayerCasting(ChaosWorld world, SpellSelections? saved)
     {
@@ -85,8 +114,8 @@ internal sealed class PlayerCasting
     {
         pending = null;
         endOnRelease = Readying = false;
-        if (!Busy) return;
-        if (!world.Strikes.PutsAway(world.Player)) world.Strikes.LetsGo(world.Player);
+        if (Casting is not Attack cast || !Busy) return;
+        if (!world.Strikes.PutsAway(world.Player, deed: cast.Deed)) world.Strikes.LetsGo(world.Player, deed: cast.Deed);
     }
 
     internal void Stow()
@@ -101,52 +130,78 @@ internal sealed class PlayerCasting
         {
             if (Selected) { Stow(); return true; }
             if (world.Ledger.FateOf(world.Player) != Fate.Alive) return true;
+            Cancel();
             world.SetPlayerGuard(false);
             world.Armory.SetSpellHands(true);
         }
-        if (!Selected) return false;
         if (world.Ledger.FateOf(world.Player) != Fate.Alive) { Cancel(); return true; }
 
-        int move = controls.Pressed(Previous) ? -1 : controls.Pressed(Next) ? 1 : 0;
-        if (move != 0) { Cancel(); selectedHand = null; spells.Go(move); }
-        for (int i = 0; i < Slots.Length; i++)
-            if (controls.Pressed(Slots[i]) && i + 1 != spells.Chosen)
-            {
-                Cancel();
-                selectedHand = null;
-                spells.Press(i + 1);
-            }
-        if (controls.Pressed(ChangeHand) && !Busy && Doing?.Is == DoingIs.Free)
-            Prefer(Name, Hands switch
-            {
-                CastHands.Both => CastHands.Left, CastHands.Left => CastHands.Right, _ => CastHands.Both
-            });
+        if (Selected)
+        {
+            int move = controls.Pressed(Previous) ? -1 : controls.Pressed(Next) ? 1 : 0;
+            if (move != 0) { Cancel(); selectedHand = null; spells.Go(move); }
+            for (int i = 0; i < Slots.Length; i++)
+                if (controls.Pressed(Slots[i]) && i + 1 != spells.Chosen)
+                {
+                    Cancel();
+                    selectedHand = null;
+                    spells.Press(i + 1);
+                }
+            if (controls.Pressed(ChangeHand) && !Occupied && world.Spells[Name].Needs != HandMask.Both)
+                Prefer(Name, Hands switch
+                {
+                    CastHands.Both => CastHands.Left, CastHands.Left => CastHands.Right, _ => CastHands.Both
+                });
+        }
 
-        if (controls.Pressed(Ready))
+        var cast = Selected ? Cast : Weave;
+        var ready = Selected ? Ready : Prepare;
+        if (controls.Pressed(ready))
         {
             if (Busy || pending is not null || world.Spells[Name].Every > 0) Cancel();
-            else pending = Press.Ready;
+            else Queue(Press.Ready);
         }
-        else if (controls.Pressed(Cast))
+        else if (controls.Pressed(cast))
         {
-            if (Doing?.Ready is not null || (Readying && Busy)) world.Strikes.LetsGo(world.Player, aim);
-            else if (!Busy) pending = Press.Cast;
+            if (Casting is Attack held && (Current.Ready is not null || (Readying && Busy)))
+                world.Strikes.LetsGo(world.Player, aim, deed: held.Deed);
+            else if (!Busy) Queue(Press.Cast);
         }
-        if (controls.Dropped(Cast) || controls.Dropped(Ready)) Cancel();
-        else if (controls.Released(Cast) && world.Spells[Name].Every > 0)
+        // After loading, the old control set reports lost keys. A paid
+        // channel or a held command depends on those keys, a tap does not.
+        if (controls.Dropped(cast) || controls.Dropped(ready))
+        {
+            if (pending is not null || Readying || Casting?.Cast?.Keeps is not null) Cancel();
+        }
+        else if (controls.Released(cast) && world.Spells[Name].Every > 0)
         {
             if (pending == Press.Cast) endOnRelease = true;
-            else if (Busy) world.Strikes.LetsGo(world.Player);
+            else if (Casting is Attack kept) world.Strikes.LetsGo(world.Player, deed: kept.Deed);
         }
         TryPending(aim);
-        return true;
+        return Selected;
+    }
+
+    private void Queue(Press press)
+    {
+        if (RequiresStow) return;
+        pendingGrip = world.Armory.Grip;
+        pending = press;
     }
 
     internal void TryPending(Vector3 aim)
     {
         if (pending is null) return;
-        if (!Selected || world.Ledger.FateOf(world.Player) != Fate.Alive) { Cancel(); return; }
-        if (!world.Armory.Handling.Drawn || Doing?.Is == DoingIs.Recovery) return;
+        if (pendingGrip != world.Armory.Grip || world.Ledger.FateOf(world.Player) != Fate.Alive) { Cancel(); return; }
+        if (!world.Armory.Handling.Drawn || Current is { Is: DoingIs.Recovery, Attack.Cast: not null }) return;
+        var doing = Doing;
+        if (doing is null || !doing.IsFree(Need(Name)))
+        {
+            if (doing?.Of(Need(Name)).Is == DoingIs.Recovery) return;
+            pending = null;
+            endOnRelease = false;
+            return;
+        }
         direction = aim;
         spells.Use();
         pending = null;
@@ -161,7 +216,8 @@ internal sealed class PlayerCasting
             Readying = false;
             return;
         }
-        if (endOnRelease) world.Strikes.LetsGo(world.Player);
+        world.Armory.CancelReload();
+        if (endOnRelease && Casting is Attack cast) world.Strikes.LetsGo(world.Player, deed: cast.Deed);
     }
 
     internal FpsInputFrame Movement(FpsInputFrame frame)
@@ -170,22 +226,26 @@ internal sealed class PlayerCasting
         return frame with
         {
             SprintHeld = false, JumpPressed = false, JumpHeld = false,
-            Movement = Name == Beam ? frame.Movement * .35f : frame.Movement
+            Movement = Casting?.Name == Beam ? frame.Movement * .35f : frame.Movement
         };
     }
 
     internal string Hint(PlayerControls keys)
     {
-        var d = Doing;
-        var spell = world.Spells[Name];
+        var d = Current;
+        string name = Casting?.Name ?? Name;
+        var spell = world.Spells[name];
         double focus = world.FocusOf(world.Player);
-        string action = d?.Ready is not null ? $"Ready · {keys.Label(Cast)} release · {keys.Label(Ready)} cancel"
-            : d?.Is == DoingIs.Keeping ? "Channelling"
+        var cast = Selected ? Cast : Weave;
+        var ready = Selected ? Ready : Prepare;
+        string action = d.Ready is not null ? $"Ready · {keys.Label(cast)} release · {keys.Label(ready)} cancel"
+            : d.Is == DoingIs.Keeping ? "Channelling"
+            : d.Is == DoingIs.Recovery && Occupied ? "Recovering"
             : Busy ? Readying ? "Gathering" : "Casting"
             : focus < spell.Cost ? $"Needs {spell.Cost:0.#} focus"
-            : spell.Every > 0 ? $"Hold {keys.Label(Cast)} to channel"
-            : $"{keys.Label(Cast)} cast · {keys.Label(Ready)} ready";
-        return $"{char.ToUpperInvariant(Name[0]) + Name[1..]} · {Hands} · {focus:0} focus · {action}";
+            : spell.Every > 0 ? $"Hold {keys.Label(cast)} to channel"
+            : $"{keys.Label(cast)} cast · {keys.Label(ready)} ready";
+        return $"{char.ToUpperInvariant(name[0]) + name[1..]} · {Casting?.Hands ?? Need(name)} · {focus:0} focus · {action}";
     }
 
     internal static string ToggleKey(PlayerControls keys) => keys.Label(Toggle);

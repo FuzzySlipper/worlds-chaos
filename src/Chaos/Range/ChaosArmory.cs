@@ -108,7 +108,8 @@ internal sealed class ChaosArmory
             return false;
         }
         error = null;
-        SetSpellHands(false);
+        if (SpellHands) SetSpellHands(false);
+        else if (norm != Selected) OnStowMagic?.Invoke();
         if (norm == Selected) return true;
         CancelReload();
         Selected = norm;

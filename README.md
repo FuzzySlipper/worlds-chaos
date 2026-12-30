@@ -48,7 +48,8 @@ Early playable slice on pinned Rusty Worlds (`0.1.88-dev`) and Rusty Engine rele
   Choose **Return to the path** to leave a study.
 - **[Spellbook and quick wheel](docs/spellbook.md)** — press **B** to arrange
   spells and pick a hand. Hold **F**, point and release to change spells
-  while keeping your weapon equipped.
+  while keeping your weapon equipped. **G** casts, **T** readies or cancels.
+  Try [firing a revolver while holding a ward](docs/spellbook.md#cast-alongside-a-weapon).
 - **[Player casting](docs/range-mage.md#cast-from-the-first-person)** — **V**
   draws or stows spell hands. Choose **1–4** or **Z/X**. Left click casts
   a projectile, or hold for beam and shield. Right click readies a projectile

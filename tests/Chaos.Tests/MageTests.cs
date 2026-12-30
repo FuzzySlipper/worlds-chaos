@@ -159,7 +159,9 @@ public class MageTests
             w.Roster.Walk(mage, w.Roster.StandingOf(mage).Feet, MathF.PI / 2);
             Assert.True(w.Spells.Begin(w.Player, Bolt, Vector3.UnitX));
             Ticks(w, 65);
-            Assert.Equal(left - 1.6, w.HealthOf(mage), 3);
+            // With the carbine out this is a left-hand bolt.
+            Assert.Equal(Hands.Left, w.Casting.Need(Bolt));
+            Assert.Equal(left - w.Spells[Bolt].Damage * w.Spells.Book.LeftPower, w.HealthOf(mage), 3);
         });
     }
 

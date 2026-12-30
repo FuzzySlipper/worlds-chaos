@@ -4,7 +4,9 @@ In country play, **R** starts, pauses or resumes work on the selected
 firearm. **X** and **Z** switch items. Fire with left mouse or **U**.
 Use middle mouse or **Enter** for the second blow, including a bash or
 pistol whip during a reload. With a rifle, **O** toggles the bayonet.
-Right mouse or **Q** aims a gun or guards with fists or sabre.
+Right mouse aims guns or guards with melee weapons. **Q** guards.
+**G** casts [alongside the weapon](spellbook.md#cast-alongside-a-weapon).
+**T** readies or cancels a projectile.
 
 Try this at **~ → Range → Jump to firing range** (`chaos.goto range`). Fire once, start reloading and pause
 when the ramrod comes out. Switch to the revolver, fire, then return
@@ -308,7 +310,8 @@ actually starts a new pose, especially where a controller ignores
 | --- | --- |
 | [![Both gloves covering the face](art/high-guard.jpg)](art/high-guard.jpg) | [![The left arm covers while the revolver drops](art/pistol-guard.jpg)](art/pistol-guard.jpg) |
 
-In the country, the world supplies guard height for fists and sabre.
+In the country, the world supplies guard height. Pistols block with the
+left arm, the sabre with the right, and fists, long guns and tools use both.
 Resolve protection with the defender state, facing and timing in
 `ChaosWorld.Guards`. Both sides spend the same persistent
 [breath gauge](living.md) on held guards and blocked blows. The study also has **G** guards for the other
