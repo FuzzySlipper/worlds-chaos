@@ -1,3 +1,4 @@
+using Chaos.Range;
 using Chaos.World;
 using RustyWorlds.Actors;
 using RustyWorlds.Playing;
@@ -10,6 +11,8 @@ namespace Chaos.Player;
 internal sealed class PlayerWeapons
 {
     private static readonly Refusal Drawing = new(RefusalKind.NotReady, "The grip is changing.");
+    private static readonly Asked Primary = new("primary");
+    private static readonly Asked Melee = new("melee");
     private readonly ChaosWorld world;
     private readonly Presses presses;
     private Gaze gaze;
@@ -26,9 +29,8 @@ internal sealed class PlayerWeapons
     internal void Press(bool primary, Gaze aim)
     {
         gaze = aim;
-        string deed = primary ? world.Armory.PrimaryDeed() : world.Armory.MeleeDeed();
         presses.Forget();
-        presses.Press(new Asked(deed));
+        presses.Press(primary ? Primary : Melee);
     }
 
     internal void Step(float seconds, Gaze aim)
@@ -38,13 +40,17 @@ internal sealed class PlayerWeapons
         presses.Stepped(seconds);
     }
 
+    // The bayonet can change during the draw. Check and start the stroke
+    // with the equipment in hand when the buffered press is retried.
+    private WeaponSpec Resolve(Asked request) =>
+        world.Weapons.Get(request == Primary ? world.Armory.PrimaryDeed() : world.Armory.MeleeDeed());
+
     private Refusal? WaitForDraw(Asked request)
     {
         var doing = world.TryDoingOf(world.Player);
         if (doing is null || world.Armory.SpellHands) return null;
-        var need = world.Weapons.Get(request.Do).Needs;
         if (!world.Armory.Grips.Sample(Hands.Right).IsDrawn) return Drawing;
-        return doing.Of(need).Is == DoingIs.Recovery ? Drawing : null;
+        return doing.Of(Resolve(request).Needs).Is == DoingIs.Recovery ? Drawing : null;
     }
 
     private Refusal? Attack(Asked request)
@@ -54,7 +60,7 @@ internal sealed class PlayerWeapons
         if (armory.SpellHands || doing is null) return null;
         if (!armory.Grips.Sample(Hands.Right).IsDrawn) return Drawing;
 
-        var spec = world.Weapons.Get(request.Do);
+        var spec = Resolve(request);
         // A bash can take over a regrip. Do not cancel an ongoing
         // reload for an ordinary trigger squeeze on that same gun.
         if (armory.IsReloading && !spec.IsShot && doing.IsFree(spec.Needs))

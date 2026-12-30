@@ -173,6 +173,39 @@ public sealed class ReloadTests
         Assert.Equal(gun.Chamber, loaded.Chamber);
     }
 
+    [Theory]
+    [InlineData(KeyZ, false, WeaponIds.CarbineBayonet)]
+    [InlineData(KeyZ, true, WeaponIds.CarbineStock)]
+    [InlineData(Digit4, false, WeaponIds.FlintRifleBayonet)]
+    [InlineData(Digit4, true, WeaponIds.FlintRifleStock)]
+    public void Buffered_melee_uses_the_bayonet_at_the_end_of_the_draw(
+        KeyboardControl draw, bool initiallyMounted, string expected)
+    {
+        using var host = CountryWeaponInput.CreateHost();
+        host.Call(engine =>
+        {
+            using var game = new ChaosProduct(engine);
+            game.Start();
+            var input = new CountryWeaponInput(game);
+            var world = game.World;
+            var armory = world.Armory;
+            input.Press(steps: 10);
+            input.Press(Digit2, 30);
+            Assert.Equal("pistol", armory.Selected);
+            input.Press(draw, 3);
+            if (initiallyMounted) input.Press(KeyO);
+            input.Press(Enter);
+            input.Press(KeyO);
+            Assert.False(armory.Grips.Sample(Hands.Right).IsDrawn);
+            Assert.False(world.DoingOf(world.Player).IsActing);
+
+            input.Press(steps: 19);
+            Assert.Equal(expected, world.DoingOf(world.Player).Of(Hands.Right).Attack?.Name);
+            input.Press(steps: 90);
+            Assert.Equal(expected, Assert.Single(world.Blows.Entries).Weapon);
+        });
+    }
+
     [Fact]
     public void Changing_selection_discards_early_pulls_and_a_paused_draw_survives_loading()
     {
