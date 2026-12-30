@@ -7,9 +7,10 @@
 #   scripts/check.sh terrain  the other VoxelTerrainTests, land, rock and water
 #   scripts/check.sh long     the long-running classes named below
 #   scripts/check.sh combat   firearms, melee, artillery, powder/fire, spells and fight saves
+#   scripts/check.sh travel   convoy robbery, signpost travel and relief-map travel
 #   scripts/check.sh rest     every other test, so a new one is never left out, and the buildings
 #
-# GitHub runs walk, terrain, long, combat and rest side by side, each on a machine of its own.
+# GitHub runs walk, terrain, long, combat, travel and rest side by side, each on a machine of its own.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 unset WorldsSource
@@ -20,6 +21,7 @@ walk=(.VoxelTerrainTests.Walking_granary_to_northbank_with_real_workers .FerryTo
 terrain=(.VoxelTerrainTests. .LandTests. .GroundDetailTests. .InlandWaterTests. .RockTests. .RockLightTests. .FerryTownTests.)
 long=(.CottagePartyTests. .GrainEconomyTests. .PostsSuccessionTests. .WagonRoadTests. .SavingTests. .DuelTests.)
 combat=(.TownFireTests. .TownShotTests. .CannonTests. .FightSaveTests. .IndependentHandsTests. .MageTests. .MeleeTests. .PlayerCastingTests. .PowderAndFireTests. .PowderTests. .RangeTests. .ReloadTests. .SpellFolioTests.)
+travel=(.ConvoyRobberyLoopTests. .SignpostTravelTests. .MapTravelTests.)
 
 only() { local filter; printf -v filter '|FullyQualifiedName~%s' "$@"; echo "${filter:1}"; }
 allBut() { local filter; printf -v filter '&FullyQualifiedName!~%s' "$@"; echo "${filter:1}"; }
@@ -31,8 +33,9 @@ case $part in
   terrain) tests=(--filter "($(only "${terrain[@]}"))&$(allBut "${walk[@]}")") ;;
   long) tests=(--filter "$(only "${long[@]}")") ;;
   combat) tests=(--filter "$(only "${combat[@]}")") ;;
-  rest) tests=(--filter "$(allBut "${walk[@]}" "${terrain[@]}" "${long[@]}" "${combat[@]}")") ;;
-  *) echo "There is no part '$part': walk, terrain, long, combat, rest, or none for everything." >&2; exit 2 ;;
+  travel) tests=(--filter "$(only "${travel[@]}")") ;;
+  rest) tests=(--filter "$(allBut "${walk[@]}" "${terrain[@]}" "${long[@]}" "${combat[@]}" "${travel[@]}")") ;;
+  *) echo "There is no part '$part': walk, terrain, long, combat, travel, rest, or none for everything." >&2; exit 2 ;;
 esac
 
 CI=true dotnet build src/Chaos/Chaos.csproj --nologo -t:StageRustyEngineCoreClrProduct
