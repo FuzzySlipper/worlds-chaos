@@ -22,7 +22,7 @@ internal sealed class OrchardSitter : IDisposable
     private readonly Appearance[] parts;
     private readonly OrchardLook? outfit;
     private readonly RenderResource? fabric, hatCloth, trims;
-    private readonly bool uniform, serviceCap;
+    private readonly bool frontPanel, serviceCap;
     private readonly float brimShade;
     private readonly Color[] dyes = [];
     private readonly float scale = 1;
@@ -77,7 +77,7 @@ internal sealed class OrchardSitter : IDisposable
                 var pattern = cast.Cuts[clothes.Cut];
                 fabric = library.Texture("village/" + (pattern.Pattern ?? clothes.Cut));
                 if (pattern.Pattern != null) trims = library.Texture("village/" + pattern.Trims);
-                uniform = pattern.Uniform;
+                frontPanel = pattern.Uniform || pattern.Panel;
                 var garment = library.Model(cut);
                 buildWeights = Shape(garment, clothes.Build);
                 var hair = library.Model(skin + "-" + clothes.Hair);
@@ -204,7 +204,7 @@ internal sealed class OrchardSitter : IDisposable
                     // colours. Facings and the buttoned front take the issue dyes.
                     materials[2] = [.. materials[2], new(5, Paint(finish, Surface.Cloth, trims)),
                         new(6, Paint(finish, Surface.Cloth, trims, dyes[4]))];
-                    if (uniform) materials[2] = [.. materials[2], new(7, Paint(finish, Surface.Cloth, trims, dyes[0]))];
+                    if (frontPanel) materials[2] = [.. materials[2], new(7, Paint(finish, Surface.Cloth, trims, dyes[0]))];
                 }
                 if (outfit.Beard != "none")
                     materials = [.. materials, [new(0, Paint(finish, Surface.Locks, tint: whiskerTint))]];

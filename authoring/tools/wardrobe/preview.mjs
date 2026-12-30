@@ -142,6 +142,9 @@ export function workbench(url) {
         const above = brim ? 0.33 : 0.228;
         level = (eyes + (above - below) / 2) * scale;
         half = ((above + below) / 2) * scale;
+      } else if (mode === 'detail') {
+        level = look.height * 0.00725;
+        half = 0.383 * scale;
       } else if (mode === 'torso') {
         half = look.height * (hat ? 0.00322 : 0.00293);
         level = look.height * 0.00462 + half;

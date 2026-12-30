@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import sharp from 'sharp';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { AnimationMixer, Vector3 } from 'three';
+import { AnimationMixer, Vector3, Quaternion } from 'three';
+import { io } from '../glb.mjs';
+import { hoursDyes } from './hours-weave.mjs';
 import { dress } from '../../../authoring/tools/wardrobe/dress.mjs';
 import { neighbours, fitting, townCuts } from './neighbours.mjs';
 
@@ -99,6 +102,10 @@ test('a change of dress keeps the wearers and issues one livery at a time', () =
     const port = dress(book, seed, eyes, frames, { ...book.sets.winter_porte, edits: {} });
     assert.deepEqual(port.map(identity), rural.map(identity));
     assert.ok(port.every((p) => book.cuts[p.cut].trims === 'strait'));
+    const court = dress(book, seed, eyes, frames, { ...book.sets.celestial, edits: {} });
+    assert.deepEqual(court.map(identity), rural.map(identity));
+    assert.ok(court.every((p) => book.cuts[p.cut].trims === 'hours'));
+    if (seed === 18) assert.equal(new Set(court.map((p) => p.cut)).size, 12);
     for (const unit of units) {
       const baseline = dress(book, seed, eyes, frames, unit);
       assert.deepEqual(baseline.map(identity), rural.filter((p) => unit.roles[p.name]).map(identity));
@@ -107,6 +114,56 @@ test('a change of dress keeps the wearers and issues one livery at a time', () =
           dress(book, seed, eyes, frames, { ...unit, livery: colour }),
           baseline.map((p) => ({ ...p, colour })),
         );
+    }
+  }
+});
+
+test('the published Court braids keep nine rows of stitches after shading', async () => {
+  const { data, info } = await sharp(file('village/hours.png').pathname)
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const stride = info.width * info.channels;
+  const dyes = Object.keys(hoursDyes);
+  for (const id of ['cobaltBand', 'gardenBand', 'emberBand']) {
+    const top = info.height - (dyes.length - dyes.indexOf(id)) * info.width;
+    const row = (y) => data.subarray((top + y) * stride, (top + y + 1) * stride);
+    let runs = 1;
+    for (let y = 1; y < info.width; y++) if (!row(y).equals(row(y - 1))) runs++;
+    assert.equal(runs, 9, id);
+  }
+});
+
+test('the two brass dial hands move around a fixed pin through every build', async () => {
+  for (const id of ['sphere', 'meridian']) {
+    const doc = await io.read(file('village/' + id + '.glb').pathname);
+    const root = doc.getRoot();
+    const skin = root.listSkins()[0];
+    const hand = skin.listJoints().findIndex((j) => j.getName() === 'Hour hand');
+    assert.ok(hand > 0);
+    const parts = root.listMeshes()[0].listPrimitives();
+    const part = parts.find((p) => p.getExtras().rigidDial);
+    const { start, count } = part.getExtras().rigidDial;
+    const joint = part.getAttribute('JOINTS_0');
+    const drivers = new Set();
+    for (let i = start; i < start + count; i++) drivers.add(joint.getElement(i, [])[0]);
+    assert.ok(drivers.has(hand) && drivers.size === 2);
+    for (const shape of part.listTargets()) {
+      const delta = shape.getAttribute('POSITION');
+      const expected = [0, 0, delta.getElement(start, [])[2]];
+      for (let i = start; i < start + count; i++) assert.deepEqual(delta.getElement(i, []), expected);
+    }
+    const bytes = readFileSync(file('village/' + id + '.glb'));
+    const { scene, animations } = await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer, '');
+    const mixer = new AnimationMixer(scene);
+    mixer.clipAction(animations[0]).play();
+    const driver = scene.getObjectByName('Hour_hand');
+    const rest = new Quaternion().copy(driver.quaternion);
+    for (let i = 0; i <= 16; i++) {
+      mixer.setTime(i * 0.5);
+      const expected = rest
+        .clone()
+        .multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), (-i * Math.PI) / 8));
+      assert.ok(expected.angleTo(driver.quaternion) < 0.002);
     }
   }
 });
@@ -145,7 +202,7 @@ test('all fitted pieces have the expected paint slots, bind frame and walk', () 
       assert.equal(townCuts[cut.pattern]?.[0] ?? roster.cuts[cut.pattern].base, cut.base);
       assert.ok(readFileSync(file('village/' + (cut.trims ?? 'trims') + '.png')).length);
       slots.push('notions', 'facing');
-      if (cut.uniform) slots.push('panel');
+      if (cut.uniform || cut.panel) slots.push('panel');
       assert.ok(readFileSync(file('village/' + cut.pattern + '.png')).length);
     }
     assert.deepEqual(

@@ -16,6 +16,8 @@ public sealed class OrchardCastTests
             var unit = roster.Sets["garrison"] with { Edits = [] };
             var port = roster.Sets["winter_porte"] with { Edits = [] };
             var guard = roster.Sets["quay_guard"] with { Edits = [] };
+            var court = roster.Sets["celestial"] with { Edits = [] };
+            var meridian = roster.Sets["meridian_guard"] with { Edits = [] };
             for (uint seed = 0; seed < 24; seed++)
             {
                 var rural = roster.Dress(seed, book);
@@ -28,13 +30,18 @@ public sealed class OrchardCastTests
                 Assert.Equal("admiral sentinel outrider lantern", string.Join(' ', watch.Select(p => p.Cut)));
                 Assert.Equal(rural.Length, quay.Length);
                 Assert.All(quay.Concat(watch), look => Assert.Equal("strait", roster.Cuts[look.Cut].Trims));
-                foreach (var look in urban.Concat(parade).Concat(quay).Concat(watch))
+                var scholars = roster.Dress(seed, book, court);
+                var sentries = roster.Dress(seed, book, meridian);
+                Assert.Equal("equinox threshold lancer flame", string.Join(' ', sentries.Select(p => p.Cut)));
+                Assert.Equal(rural.Length, scholars.Length);
+                Assert.All(scholars.Concat(sentries), look => Assert.Equal("hours", roster.Cuts[look.Cut].Trims));
+                foreach (var look in urban.Concat(parade).Concat(quay).Concat(watch).Concat(scholars).Concat(sentries))
                 {
                     var p = rural.Single(r => r.Name == look.Name);
                     Assert.Equal(p with { Trade = look.Trade, Cut = look.Cut, Colour = look.Colour, Hat = look.Hat }, look);
                     Assert.Equal(roster.Faces[p.Face].Frame, roster.Cuts[look.Cut].Frame);
                 }
-                foreach (var (company, wearers) in new[] { (unit, parade), (guard, watch) })
+                foreach (var (company, wearers) in new[] { (unit, parade), (guard, watch), (meridian, sentries) })
                     foreach (var colour in company.Liveries!)
                         Assert.Equal(wearers.Select(p => p with { Colour = colour }),
                             roster.Dress(seed, book, company with { Livery = colour }));

@@ -2,7 +2,9 @@
 // point-sampled dye ramp. Keep the contrast in the edges and trimmings.
 import sharp from 'sharp';
 import { porteHats, porteHat, porteMark } from './porte-hats.mjs';
+import { hoursHats, hoursHat, headband } from './hours-hats.mjs';
 const palette = {
+  ...hoursHats,
   ...porteHats,
   slouch: ['80604a', '4c3327', '3d3029', 'c89b57'],
   flat: ['515b61', '3a4148', '40352d', 'a59073'],
@@ -86,7 +88,8 @@ export async function paintHat(id, path) {
           data.set(dye, ((y + first) * width + x) * 3);
           continue;
         }
-        const rgb = base.map((c, i) =>
+        const dye = hoursHats[id] ? headband(id, slot, x, y, base) : base;
+        const rgb = dye.map((c, i) =>
           Math.max(0, Math.min(255, c + tone + (i === 0 ? 3 : -2) * Math.round(wash))),
         );
         data.set(rgb, ((y + first) * width + x) * 3);
@@ -432,6 +435,7 @@ function serviceCap(tools, id, skull) {
 
 function panels(tools, id, skull, locks) {
   const { buildHat, bonnet, cap } = tools;
+  if (hoursHats[id]) return hoursHat(tools, id, skull);
   if (porteHats[id]) return porteHat(tools, id, skull);
   if (services.includes(id)) return serviceCap(tools, id, skull);
   if (id === 'flat') return workCap(tools, skull);

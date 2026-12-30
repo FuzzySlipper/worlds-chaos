@@ -119,6 +119,12 @@ equipment readable across the street even if two units wear the same wool.
 Give the whole unit a small palette chosen together. Keep brass, linen
 straps and leather in their own colours.
 
+In the [Court of Hours](hours-wardrobe.md), show wealth by the amount
+of cloth, the shape of the headdress and where the light catches a
+setting. Keep the same brush size as the village. Let a few broad
+stitches carry the colour of the tiles across a shoulder. Leave room
+around a scholar's instrument so the eye can follow its motion.
+
 Draw adults from the [approved body presets](orchard-wardrobe.md#body-presets).
 Keep most people within the everyday range. Give men some breadth
 across the shoulders even in a trim fit. On women, let the cut follow

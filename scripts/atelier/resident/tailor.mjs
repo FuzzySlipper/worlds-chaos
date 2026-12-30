@@ -5,6 +5,8 @@ import sharp from 'sharp';
 import { BufferGeometry, Float32BufferAttribute, SphereGeometry } from 'three';
 import { io, primitive, rgb } from '../glb.mjs';
 import { porteDyes, embroider, finishPorte } from './porte-tailor.mjs';
+import { hoursDyes, courtWeave } from './hours-weave.mjs';
+import { finishHours } from './hours-tailor.mjs';
 
 const folder = 'content/atelier/village';
 const { cuts } = JSON.parse(readFileSync(folder + '/roster.json'));
@@ -40,8 +42,17 @@ async function swatches(name, pigments) {
         let q =
           5 * Math.round(wave) + (metal ? (y < 18 ? 23 : y > 40 ? -35 : 0) : y < 3 ? 11 : y > 59 ? -21 : 0);
         if (id === 'panel') q += Math.round(1.2 * cos(0.41 * x + 0.07 * y)) * 4;
+        // The Court paints the light into the weave at the same pitch as
+        // the motif. A second fine wash here would break up those stitches.
+        if (name === 'hours' && (id.endsWith('Band') || ['tablet', 'panel', 'facing'].includes(id))) q = 0;
+        const swatch =
+          name === 'hours'
+            ? courtWeave(id, x, y, base)
+            : name === 'strait'
+              ? embroider(id, x, y, base)
+              : base;
         pixels.set(
-          (name === 'strait' ? embroider(id, x, y, base) : base).map((c) => max(0, min(255, c + q))),
+          swatch.map((c) => max(0, min(255, c + q))),
           ((n * h + y) * w + x) * 3,
         );
       }
@@ -139,7 +150,7 @@ function tailor(doc, key, spec, paints) {
   const mesh = doc.getRoot().listMeshes()[0],
     parts = mesh.listPrimitives();
   const cloth = { notions: sheet(), facing: sheet() };
-  if (spec.uniform) cloth.panel = sheet();
+  if (spec.uniform || spec.panel) cloth.panel = sheet();
   const female = spec.frame === 'f';
   // Work in millimetres in the garment's own rest pose. Sample the outer
   // layers of the chest and back, including raised lapels and pocket flaps.
@@ -184,7 +195,7 @@ function tailor(doc, key, spec, paints) {
       const x = a.position.getX(i),
         y = a.position.getY(i),
         z = a.position.getZ(i);
-      const joint = bind ?? anchor(x, y, z);
+      const joint = typeof bind === 'function' ? bind(x, y, z) : (bind ?? anchor(x, y, z));
       out.positions.push(x / 1000, y / 1000, z / 1000);
       out.normals.push(a.normal.getX(i), a.normal.getY(i), a.normal.getZ(i));
       out.colors.push(1, 1, 1);
@@ -194,7 +205,7 @@ function tailor(doc, key, spec, paints) {
     }
     for (const i of geo.index.array) out.indices.push(index + i);
   }
-  function patch(id, n, m, fn, flip = false) {
+  function patch(id, n, m, fn, flip = false, bind) {
     const p = [],
       uv = [],
       indices = [];
@@ -214,13 +225,13 @@ function tailor(doc, key, spec, paints) {
     g.setAttribute('uv', new Float32BufferAttribute(uv, 2));
     g.setIndex(indices);
     g.computeVertexNormals();
-    add(id, g);
+    add(id, g, bind);
   }
-  function oval(id, x, y, z, rx, ry = rx, rz = 4) {
+  function oval(id, x, y, z, rx, ry = rx, rz = 4, bind) {
     const g = new SphereGeometry(1, 12, 6);
     g.scale(rx, ry, rz);
     g.translate(x, y, z);
-    add(id, g, anchor(x, y, z));
+    add(id, g, bind ?? anchor(x, y, z));
   }
   function button(x, y, z, r = 8) {
     oval('ink', x, y, z, r + 1, r + 1, 3);
@@ -500,8 +511,11 @@ function tailor(doc, key, spec, paints) {
     cuffs(parts[1], cloth.facing, paints);
     lining(parts[0], cloth.panel, throat / 1000);
   }
-  if (spec.trims === 'strait') {
-    finishPorte(key, {
+  if (spec.trims === 'hours' || spec.trims === 'strait') {
+    const finish = spec.trims === 'hours' ? finishHours : finishPorte;
+    finish(key, {
+      doc,
+      anchor,
       female,
       uniform: spec.uniform,
       parts,
@@ -521,9 +535,14 @@ function tailor(doc, key, spec, paints) {
   for (const [name, values] of Object.entries(cloth)) {
     const mat = doc.createMaterial(name).setDoubleSided(true).setRoughnessFactor(0.82);
     primitive(doc, mesh, mat, values);
+    if (values.rigidDial) mesh.listPrimitives().at(-1).setExtras({ rigidDial: values.rigidDial });
   }
 }
-const charts = { trims: colours, strait: { ...colours, ...porteDyes } };
+const charts = {
+  trims: colours,
+  strait: { ...colours, ...porteDyes },
+  hours: { ...colours, ...hoursDyes },
+};
 const painted = new Set();
 for (const [key, spec] of Object.entries(cuts)) {
   if (

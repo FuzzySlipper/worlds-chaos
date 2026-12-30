@@ -31,13 +31,13 @@ export async function castEditor(root, ctx, eyes) {
   root.innerHTML = `
   <header>
     <div><small>Wardrobe &nbsp; / &nbsp; <span id="caption"></span></small><h1 id="location"></h1></div>
-    <div id="towns" class="controls" aria-label="Wardrobe set"></div>
     <div class="controls">
       <label>Cast seed <input type="number" min="0" max="4294967295" step="1" id="seed"></label>
       <button id="next" title="Try the next seed">Next cast</button>
       <button id="revert">Revert</button><button class="primary" id="publish">Save cast</button>
     </div>
   </header>
+  <div id="towns" class="chooser" aria-label="Wardrobe set"></div>
   <div id="liveries" class="chooser" hidden></div>
   <div id="compare-line" class="chooser"><button id="compare-bodies">Body presets</button><button id="compare-beards">Barber</button><button id="compare-hats">Hats &amp; bonnets</button><span>Compare fits and edit weights</span></div>
   <div id="samples" hidden></div>
@@ -45,7 +45,7 @@ export async function castEditor(root, ctx, eyes) {
     <div class="grid"><div class="caption"><b>Residents</b><small id="count"></small></div><div id="roll"></div></div>
     <div class="model">
       <div class="modes" role="group" aria-label="Preview">
-        <button data-mode="coat">Outfit</button><button data-mode="face">Portrait</button><button data-mode="walk">Walk</button>
+        <button data-mode="coat">Outfit</button><button data-mode="face">Portrait</button><button data-mode="detail">Details</button><button data-mode="walk">Walk</button>
       </div>
       <canvas width="640" height="888" id="model" aria-label="Fitted resident. Drag to turn."></canvas>
       <div class="turn"><button id="left" aria-label="Turn left">↶</button><button id="front">Front</button><button id="right" aria-label="Turn right">↷</button></div>
@@ -142,12 +142,13 @@ export async function castEditor(root, ctx, eyes) {
     $('#roll').append(b);
     return b;
   });
+  const moving = () => mode === 'walk' || mode === 'detail';
   const paint = () => {
     if (!draw || closed) return;
-    draw(canvas, mode, angle, mode === 'walk' ? performance.now() / 1000 : 1.1);
+    draw(canvas, mode, angle, moving() ? performance.now() / 1000 : 1.1);
   };
   function animate() {
-    if (closed || mode !== 'walk') return;
+    if (closed || !moving()) return;
     if (root.getClientRects().length) paint();
     tick = requestAnimationFrame(animate);
   }
@@ -158,7 +159,7 @@ export async function castEditor(root, ctx, eyes) {
         item.setAttribute('aria-pressed', item === button);
       cancelAnimationFrame(tick);
       paint();
-      if (mode === 'walk') animate();
+      if (moving()) animate();
     };
   $('[data-mode="coat"]').click();
   $('#left').onclick = () => {
@@ -276,12 +277,12 @@ export async function castEditor(root, ctx, eyes) {
     const current = ++version;
     const town = book.sets[set];
     const cast = dress(book, book.seed, eyes, frames, town);
-    $('#caption').textContent =
-      town?.district === 'winter_porte'
-        ? 'Northern empire'
-        : town
-          ? 'European utilitarian'
-          : 'Rural Europe';
+    $('#caption').textContent = {
+      rural: 'Rural Europe',
+      winter_porte: 'Northern empire',
+      utilitarian: 'European utilitarian',
+      celestial: 'School of magic',
+    }[town?.district ?? 'rural'];
     for (const b of $('#towns').children) {
       b.setAttribute('aria-pressed', b.dataset.town === set);
       if (b.dataset.town === set) $('#location').textContent = b.textContent;

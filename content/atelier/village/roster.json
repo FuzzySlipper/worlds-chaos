@@ -74,6 +74,33 @@
         "silas": {"trade":"Ice patrol","cuts":["outrider"],"hats":["ice-cap"]},
         "mara": {"trade":"Lantern officer","cuts":["lantern"],"hats":["lantern-cap"]}
       }
+    },
+    "celestial": {
+      "label": "Court of Hours", "district": "celestial", "edits": {},
+      "roles": {
+        "lida": {"trade":"Keeper of folios","cuts":["archive"],"colours":["cobalt"],"hats":["rose-veil","folio"]},
+        "oskar": {"trade":"Court astronomer","cuts":["sphere","calendar"],"colours":["zenith","cypress"],"hats":["almanac","astrolabe"]},
+        "nels": {"trade":"Instrument engraver","cuts":["compass","lens"],"colours":["copper","indigo"],"hats":["bench","felt"]},
+        "anja": {"trade":"Illuminator","cuts":["pigment"],"colours":["marigold","basil"],"hats":["herb-wrap","minium"]},
+        "ida": {"trade":"Mirror polisher","cuts":["mirror"],"colours":["sea-glass","marigold"],"hats":["linen-veil","minium"]},
+        "silas": {"trade":"Hour herald","cuts":["herald","wick-trimmer"],"colours":["cypress"],"hats":["quill","twist"]},
+        "mara": {"trade":"Lady of the Meridian","cuts":["meridian","archive"],"colours":["nightfall","cobalt"],"hats":["folio","coronet"]},
+        "finn": {"trade":"Lamplighter","cuts":["wick-trimmer"],"colours":["kiln","copper"],"hats":["bench","twist"]},
+        "bela": {"trade":"Master of the calendar","cuts":["calendar","sphere"],"colours":["pomegranate"],"hats":["almanac","astrolabe"]},
+        "petra": {"trade":"Apothecary","cuts":["herbal"],"colours":["basil"],"hats":["linen-veil","herb-wrap"]},
+        "linus": {"trade":"Lens grinder","cuts":["lens","compass"],"colours":["indigo"],"hats":["felt","bench"]},
+        "rosa": {"trade":"Court poet","cuts":["verse"],"colours":["poetry"],"hats":["rose-veil","coronet"]}
+      }
+    },
+    "meridian_guard": {
+      "label": "Meridian Guard", "district": "celestial", "edits": {},
+      "livery": "solar", "liveries": ["solar","alabaster","vesper"],
+      "roles": {
+        "oskar": {"trade":"Master of the watch","cuts":["equinox"],"hats":["eclipse"]},
+        "nels": {"trade":"Gate sentinel","cuts":["threshold"],"hats":["brass-helm"]},
+        "silas": {"trade":"Sky lancer","cuts":["lancer"],"hats":["pennon"]},
+        "mara": {"trade":"Keeper of the flame","cuts":["flame"],"hats":["brazier"]}
+      }
     }
   },
   "faces": {
@@ -130,7 +157,23 @@
     "admiral": {"frame":"m","label":"Fleet coat","base":"birch","pattern":"duster","trims":"strait","uniform":true},
     "sentinel": {"frame":"m","label":"Quay watch","base":"birch","pattern":"capote","trims":"strait","uniform":true},
     "outrider": {"frame":"m","label":"Ice patrol","base":"birch","pattern":"postrider","trims":"strait","uniform":true},
-    "lantern": {"frame":"f","label":"Lantern officer","base":"sorrel","pattern":"pelisse","trims":"strait","uniform":true}
+    "lantern": {"frame":"f","label":"Lantern officer","base":"sorrel","pattern":"pelisse","trims":"strait","uniform":true},
+    "archive": {"frame":"f","label":"Archive robe","base":"sorrel","pattern":"habit","trims":"hours","panel":true},
+    "sphere": {"frame":"m","label":"Meridian robe","base":"birch","pattern":"duster","trims":"hours","panel":true},
+    "compass": {"frame":"m","label":"Engraver’s vest","base":"birch","pattern":"shearling","trims":"hours","panel":true},
+    "pigment": {"frame":"f","label":"Illuminator’s cape","base":"sorrel","pattern":"capelet","trims":"hours","panel":true},
+    "mirror": {"frame":"f","label":"Mirror mantle","base":"sorrel","pattern":"hearth","trims":"hours","panel":true},
+    "herald": {"frame":"m","label":"Herald’s riding coat","base":"birch","pattern":"postrider","trims":"hours","panel":true},
+    "meridian": {"frame":"f","label":"Robe of the wandering star","base":"sorrel","pattern":"pelisse","trims":"hours","panel":true},
+    "wick-trimmer": {"frame":"m","label":"Lamp jacket","base":"birch","pattern":"warden","trims":"hours","panel":true},
+    "calendar": {"frame":"m","label":"Almanac robe","base":"birch","pattern":"greatcoat","trims":"hours","panel":true},
+    "herbal": {"frame":"f","label":"Garden dress","base":"rue","pattern":"day","trims":"hours","panel":true},
+    "lens": {"frame":"m","label":"Lens maker’s tunic","base":"birch","pattern":"reefer","trims":"hours","panel":true},
+    "verse": {"frame":"f","label":"Divan silks","base":"sorrel","pattern":"mantle","trims":"hours","panel":true},
+    "equinox": {"frame":"m","label":"Gilt mantle","base":"birch","pattern":"duster","trims":"hours","uniform":true},
+    "threshold": {"frame":"m","label":"Guard coat","base":"birch","pattern":"capote","trims":"hours","uniform":true},
+    "lancer": {"frame":"m","label":"Lancer’s coat","base":"birch","pattern":"postrider","trims":"hours","uniform":true},
+    "flame": {"frame":"f","label":"Flame keeper’s robe","base":"sorrel","pattern":"habit","trims":"hours","uniform":true}
   },
   "inks": {
     "soot":"#383035", "bark":"#54372b", "auburn":"#80412c", "copper":"#a6532a",
@@ -169,7 +212,22 @@
     "samite": ["#4b3249","#b65c46","#713a41","#d1a057"],
     "deep-water": ["#193e40","#3d4044","#302d39","#a03432"],
     "ice-road": ["#c6c3b0","#544947","#414457","#6c3144"],
-    "imperial-wine": ["#702033","#554034","#342d3e","#ce9445"]
+    "imperial-wine": ["#702033","#554034","#342d3e","#ce9445"],
+    "cobalt": ["#273982","#3e9896","#282d58","#e0bd75"],
+    "zenith": ["#273577","#399592","#352d46","#e2ad54"],
+    "copper": ["#9d492e","#34646f","#40303b","#ca974c"],
+    "marigold": ["#983b42","#d99236","#65344a","#2b797e"],
+    "sea-glass": ["#307578","#d6b378","#513535","#264d74"],
+    "cypress": ["#1a6058","#d7a855","#334253","#832e40"],
+    "nightfall": ["#293777","#9f3952","#73324b","#36a39e"],
+    "kiln": ["#933b2a","#d5a052","#372d39","#227473"],
+    "pomegranate": ["#73273e","#7f5253","#372d40","#ce8740"],
+    "basil": ["#7b3c4c","#39766d","#4e3636","#cc9243"],
+    "indigo": ["#334571","#458888","#3c3242","#b27038"],
+    "poetry": ["#e3c590","#8b475e","#702d45","#256877"],
+    "solar": ["#244676","#2a6064","#322e4a","#35b3ab"],
+    "alabaster": ["#e4d4ad","#98513b","#373856","#a4343a"],
+    "vesper": ["#442657","#543960","#2a304c","#cd8449"]
   },
   "bodyWeights": {
     "m-trim": 11, "m-regular": 25, "m-broad": 16, "m-soft": 17,
@@ -212,7 +270,23 @@
     "watch-fez": {"frame":"m","label":"Watch fez","fit":"block","shade":0.105,"uniform":true},
     "ice-cap": {"frame":"m","label":"Patrol kalpak","fit":"block","shade":0.105,"uniform":true},
     "admiralty": {"frame":"m","label":"Admiralty cap","fit":"block","shade":0.19,"uniform":true},
-    "lantern-cap": {"frame":"f","label":"Lantern cap","fit":"block","shade":0.105,"uniform":true}
+    "lantern-cap": {"frame":"f","label":"Lantern cap","fit":"block","shade":0.105,"uniform":true},
+    "folio": {"frame":"f","label":"Linen headwrap","fit":"block","shade":0.12},
+    "astrolabe": {"frame":"m","label":"Astronomer’s turban","fit":"block","shade":0.12},
+    "bench": {"frame":"m","label":"Embroidered cap","fit":"block","shade":0.12},
+    "minium": {"frame":"f","label":"Turquoise veil","fit":"block","shade":0.12},
+    "linen-veil": {"frame":"f","label":"Folded gauze","fit":"block","shade":0.12},
+    "quill": {"frame":"m","label":"Herald’s cap","fit":"block","shade":0.12},
+    "coronet": {"frame":"f","label":"Crown of hours","fit":"block","shade":0.12},
+    "twist": {"frame":"m","label":"Saffron headwrap","fit":"block","shade":0.12},
+    "almanac": {"frame":"m","label":"Calendar turban","fit":"block","shade":0.12},
+    "herb-wrap": {"frame":"f","label":"Garden scarf","fit":"block","shade":0.12},
+    "felt": {"frame":"m","label":"Folded felt","fit":"block","shade":0.12},
+    "rose-veil": {"frame":"f","label":"Pearl net","fit":"block","shade":0.12},
+    "eclipse": {"frame":"m","label":"Plumed circlet","fit":"block","shade":0.18,"uniform":true},
+    "brass-helm": {"frame":"m","label":"Fluted helm","fit":"block","shade":0.18,"uniform":true},
+    "pennon": {"frame":"m","label":"Crested helm","fit":"block","shade":0.18,"uniform":true},
+    "brazier": {"frame":"f","label":"Dawn crown","fit":"block","shade":0.18,"uniform":true}
   },
   "edits": {}
 }

@@ -75,7 +75,13 @@ class Model:
             mesh["weights"] = [0] * len(names)
         for part in (p for mesh in meshes for p in mesh["primitives"]):
             part["targets"] = part.get("targets", [])[:keep]
+            dial = part.get("extras", {}).get("rigidDial")
             for movement in fields.sample(self.positions(part), hair):
+                if dial:
+                    # The hand turns about Z in bind space. Move the entire
+                    # instrument together along its axis, clear of the coat.
+                    plate = movement[dial["start"]:dial["start"] + dial["count"]]
+                    plate[:] = (0, 0, plate[:, 2].max())
                 self.views.append(dict(buffer=0, byteOffset=len(self.data), byteLength=movement.nbytes,
                                        target=34962))
                 self.data.extend(movement.tobytes())

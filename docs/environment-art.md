@@ -295,6 +295,13 @@ finest work, down to the painted margin of a turning page.
 
 [![The armillary sphere beneath the star vault](art/hours-rooms/meridian.jpg)](court-interiors.md)
 
+**Carry the room into the street.** The [Court wardrobe](hours-wardrobe.md)
+takes the turquoise step of the dado around a collar, the brass of the
+armillary down to a moving pin and the low tile course around a skirt.
+Keep the panel between collar and sash as quiet as the plaster.
+
+[![Mara in the chart room beside the brass sky](art/hours-wardrobe/vault.webp)](hours-wardrobe.md)
+
 | From the approach | Against the sky | First desk study |
 | --- | --- | --- |
 | [![House of Listening, a broad reading gallery under a wind tower](art/court/lodge.webp)](art/court/lodge.webp) | [![Five swaying lamps and the smaller dome](art/court/wind.webp)](art/court/wind.webp) | [![The poet’s painted folio](art/court/poet.webp)](art/court/poet.webp) |

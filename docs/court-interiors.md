@@ -10,6 +10,10 @@ to come home, the book six and the fire four.
 
 ## Tower of the Wandering Star
 
+Use `chaos.dress celestial 18 oskar` to compare the [astronomer's
+working dial](hours-wardrobe.md#the-moving-jewel) with the rings in
+the room. Use `chaos.ivar off` to clear the fitting.
+
 The chart room and the instrument share a sightline from the street.
 The two hemispheres on the desk let the astronomer compare a drawing
 with the star turning above the dial. Keep the lower centre of the

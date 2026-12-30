@@ -104,6 +104,17 @@ public sealed class MapmakerStudyTests
             Assert.Contains("Ivar · cottage", game.StudyMapmaker("cottage"));
             Draw();
             Assert.Empty(game.Country.ValleyTown.CaptureHouses());
+            Assert.Contains("Court of Hours · green", game.StudyDress("celestial", "18", "green"));
+            Assert.Equal("celestial", game.Country.ValleyTown.Site.Set);
+            Draw();
+            Assert.Contains("oskar · home", game.StudyDress("celestial", "18", "oskar-home"));
+            Draw();
+            step += 60;
+            Draw();
+            Assert.Contains("mara · portrait", game.StudyDress("celestial", "18", "mara"));
+            Draw();
+            Assert.Contains("Meridian Guard · green", game.StudyDress("vesper", "18", "green"));
+            Draw();
             Assert.Contains("Railway Cut · green", game.StudyDress("utilitarian", "18", "green"));
             Draw();
             Assert.Contains("lida · home", game.StudyDress("utilitarian", "18", "lida-home"));
