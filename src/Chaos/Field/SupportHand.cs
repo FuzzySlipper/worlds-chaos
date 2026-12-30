@@ -35,12 +35,12 @@ internal sealed class SupportHand
 
     // The scene and the hands use different lenses. Match the same point
     // on the screen, including off-centre and when the player looks down.
-    internal static Transform OnHandle(CottageLatch door, Vector3 eye, Vector3 forward, float fieldOfView)
+    internal static Transform OnHandle(CottageLatch door, Vector3 eye, Vector3 forward, float fieldOfView, float handFov = FieldKit.VerticalFieldOfView)
     {
         Vector3 right = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitY));
         Vector3 up = Vector3.Cross(right, forward);
         Vector3 Camera(Vector3 v) => new(Vector3.Dot(v, right), Vector3.Dot(v, up), -Vector3.Dot(v, forward));
-        float lens = MathF.Tan(FieldKit.VerticalFieldOfView * MathF.PI / 360) / MathF.Tan(fieldOfView * MathF.PI / 360);
+        float lens = MathF.Tan(handFov * MathF.PI / 360) / MathF.Tan(fieldOfView * MathF.PI / 360);
         Vector3 centre = Camera(door.Handle - eye) * new Vector3(lens, lens, 1);
         // The index and thumb meet at the upper end of the spindle.
         Quaternion turn = door.Lever.Rotation;
@@ -53,7 +53,7 @@ internal sealed class SupportHand
     }
 
     internal ReadOnlyMemory<JointOverride> Pose(Transform hold, float roll, CottageLatch? door,
-        Vector3 eye, Vector3 forward, float fieldOfView, CarbineShot? shot = null, float guard = 0, float castLift = 0)
+        Vector3 eye, Vector3 forward, float fieldOfView, CarbineShot? shot = null, float guard = 0, float castLift = 0, float handFov = FieldKit.VerticalFieldOfView)
     {
         bool spent = shot is { Spent: true };
         if (castLift == 0 && guard == 0 && door is not { Active: true } && !Bayonet.Active && !Melee.Active && shot?.Active != true
@@ -100,7 +100,7 @@ internal sealed class SupportHand
         }
 
         float t = door.Time;
-        if (!door.Returning && t <= Released) target = OnHandle(door, eye, forward, fieldOfView);
+        if (!door.Returning && t <= Released) target = OnHandle(door, eye, forward, fieldOfView, handFov);
         float reach = Smooth(.19f, .85f, t) * (1 - Smooth(Released, 2.32f, t)) * (1 - door.ReturnBlend);
         Quaternion inverse = Quaternion.Conjugate(hold.Rotation);
         Vector3 Model(Vector3 p) => Vector3.Transform(p - hold.Translation, inverse);

@@ -14,12 +14,12 @@ internal sealed class PracticeBall
     internal bool Flying { get; private set; }
     internal void Reset() => Flying = false;
 
-    internal void Launch(Transform grip, Vector3 eyes, Vector3 forward, float fov, float elapsed)
+    internal void Launch(Transform grip, Vector3 eyes, Vector3 forward, float fov, float elapsed, float handFov = FieldKit.VerticalFieldOfView)
     {
         Vector3 right = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitY));
         Vector3 up = Vector3.Cross(right, forward);
         Quaternion camera = Quaternion.CreateFromRotationMatrix(Matrix4x4.CreateWorld(Vector3.Zero, forward, up));
-        float lens = MathF.Tan(fov * MathF.PI / 360) / MathF.Tan(FieldKit.VerticalFieldOfView * MathF.PI / 360);
+        float lens = MathF.Tan(fov * MathF.PI / 360) / MathF.Tan(handFov * MathF.PI / 360);
         Vector3 local = grip.Translation * new Vector3(lens, lens, 1);
         launch = new(eyes + Vector3.Transform(local, camera), camera * grip.Rotation, new Vector3(lens));
         velocity = forward * 8.4f + up * 1.55f - right * (local.X * 2.5f);

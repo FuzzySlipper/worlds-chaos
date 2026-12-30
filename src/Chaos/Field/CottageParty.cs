@@ -403,13 +403,14 @@ internal sealed class CottageParty : IDisposable
 
         bool use = keys.Pressed(KeyboardControl.KeyE);
         bool ready = CarryingCarbine && !aiming;
+        Vector3 forward = player.Gaze.Forward;
         int greet = -1;
         if (Door.Active)
         {
-            if (use || !ready || !Door.InReach(eyes, player.Forward, following: true)) Door.Cancel();
+            if (use || !ready || !Door.InReach(eyes, forward, following: true)) Door.Cancel();
         }
-        else if (use && !handling && !blocking && !Busy && !(ready && Door.Begin(eyes, player.Forward)))
-            greet = Greet(eyes, player.Forward);
+        else if (use && !handling && !blocking && !Busy && !(ready && Door.Begin(eyes, forward)))
+            greet = Greet(eyes, forward);
 
         bool primary = keys.Pressed(PointerButton.Primary) || keys.Pressed(KeyboardControl.KeyU);
         bool melee = keys.Pressed(PointerButton.Middle) || keys.Pressed(KeyboardControl.Enter);
@@ -499,7 +500,7 @@ internal sealed class CottageParty : IDisposable
         }
         if (Action.Releasing)
         {
-            Ball.Launch(Action.Prop(hold), eyes, player.Forward, player.ViewFov, Action.Time - HandAction.Release);
+            Ball.Launch(Action.Prop(hold), eyes, player.Gaze.Forward, player.ViewFov, Action.Time - HandAction.Release, player.HandFov);
             Action.Presented();
         }
         bool isBomb = kit.Showing == FieldItem.Bomb;
@@ -553,7 +554,7 @@ internal sealed class CottageParty : IDisposable
         }
         if (kit.Showing == FieldItem.Carbine)
         {
-            var pose = support.Pose(hold, kit.ThumbRoll, Door, eyes, player.Forward, player.ViewFov, Shot, Guard);
+            var pose = support.Pose(hold, kit.ThumbRoll, Door, eyes, player.Gaze.Forward, player.ViewFov, Shot, Guard, handFov: player.HandFov);
             if (!pose.IsEmpty) engine.Animation.SetPose(new(hands, default, pose));
         }
         if (Flint is { } flint)

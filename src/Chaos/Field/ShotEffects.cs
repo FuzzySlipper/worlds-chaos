@@ -33,20 +33,20 @@ internal sealed class ShotEffects : IDisposable
 
     // The same lens conversion joins casting motes to a channel and the
     // muzzle to its flash. The renderer uses a separate lens for the hands.
-    internal static Vector3 ToWorld(Vector3 p, Vector3 forward, float fov)
+    internal static Vector3 ToWorld(Vector3 p, Vector3 forward, float fov, float handFov = VerticalFieldOfView)
     {
         Vector3 right = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitY));
         Vector3 up = Vector3.Cross(right, forward);
-        float lens = MathF.Tan(fov * MathF.PI / 360) / MathF.Tan(VerticalFieldOfView * MathF.PI / 360);
+        float lens = MathF.Tan(fov * MathF.PI / 360) / MathF.Tan(handFov * MathF.PI / 360);
         return (right * p.X + up * p.Y) * lens - forward * p.Z;
     }
 
     // Fire from the unrecoiled pose. Convert the model lens to the world
     // lens before letting smoke and sparks travel independently of the gun.
     internal static (Vector3 At, Vector3 Direction, Vector3 Vent, Vector3 Across) Barrel(Transform hold, Vector3 eyes,
-        Vector3 forward, float fov, FieldItem item)
+        Vector3 forward, float fov, FieldItem item, float handFov = VerticalFieldOfView)
     {
-        Vector3 World(Vector3 p) => ToWorld(p, forward, fov);
+        Vector3 World(Vector3 p) => ToWorld(p, forward, fov, handFov);
         Vector3 Point(Vector3 local) => eyes + World(hold.Translation + Vector3.Transform(local, hold.Rotation));
         var (muzzle, vent) = item switch
         {
@@ -64,7 +64,7 @@ internal sealed class ShotEffects : IDisposable
     internal void Pan(AnimationInstance gun, Transform carry, Vector3 eyes, PlayerBody player, double seconds, FlintlockShot shot)
     {
         weapon = shot.Pistol ? FieldItem.FlintPistol : FieldItem.FlintRifle;
-        var (_, forward, vent, across) = Barrel(carry, eyes, player.Forward, player.ViewFov, weapon);
+        var (_, forward, vent, across) = Barrel(carry, eyes, player.Forward, player.ViewFov, weapon, player.HandFov);
         Vector3 up = Vector3.Normalize(Vector3.Cross(across, forward));
         Vector3 fan = Vector3.Normalize(up - .94f * across - .35f * forward);
         if (shot.Sparks)
@@ -107,7 +107,7 @@ internal sealed class ShotEffects : IDisposable
         litGun = gun;
         panLight = false;
         weapon = item;
-        var (muzzle, direction, vent, across) = Barrel(carry, eyes, player.Forward, player.ViewFov, item);
+        var (muzzle, direction, vent, across) = Barrel(carry, eyes, player.Forward, player.ViewFov, item, player.HandFov);
         float plume = item switch { FieldItem.Pistol => 1.15f, FieldItem.FlintPistol => 2.7f, FieldItem.FlintRifle => 7.2f, _ => 6 };
         Ball.Muzzle(muzzle);
         if (SmokeScale > 0)

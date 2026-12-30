@@ -557,8 +557,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     internal ChaosBlastResult BlastAhead(float radiusMetres = 1.6f)
     {
         if (country is null || world is null || !world.IsOnValley) return default;
-        Vector3 eye = flying ? flyEyes : player.Eyes;
-        Vector3 dir = Vector3.Normalize(player.Forward);
+        Gaze gaze = flying ? new Gaze(flyEyes, player.Forward) : player.Gaze;
+        Vector3 eye = gaze.Eyes;
+        Vector3 dir = Vector3.Normalize(gaze.Forward);
         SpatialHit cannonHit = engine.Spatial.CastRay(new(country.CollisionSession, eye, dir, 80,
             new(uint.MaxValue, uint.MaxValue), default, default, default));
         ChaosBlastResult result;
@@ -570,7 +571,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         }
         else
         {
-            result = country.BlastCrater(eye, player.Forward, radiusMetres);
+            result = country.BlastCrater(eye, gaze.Forward, radiusMetres);
             if (result.Hit)
             {
                 Vector3 localHit = country.LocalFromWorld(result.GlobalHitPoint.X, result.GlobalHitPoint.Y, result.GlobalHitPoint.Z);
@@ -2270,8 +2271,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
     private Vector3 AimLocalPoint(float fallbackDistance)
     {
-        Vector3 eye = flying ? flyEyes : player.Eyes;
-        Vector3 dir = Vector3.Normalize(player.Forward);
+        Gaze gaze = flying ? new Gaze(flyEyes, player.Forward) : player.Gaze;
+        Vector3 eye = gaze.Eyes;
+        Vector3 dir = Vector3.Normalize(gaze.Forward);
         SpatialHit hit = engine.Spatial.CastRay(new(country!.CollisionSession, eye, dir, 60,
             new(uint.MaxValue, uint.MaxValue), default, default, default));
         return hit.Present ? hit.Point + hit.Normal * 0.12f : eye + dir * fallbackDistance;
@@ -3228,7 +3230,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 country.Atmosphere.SyncWeather(country.WeatherSystem, player.Feet, country.OriginX, country.OriginZ, world.Clock.Now, world.Clock.Pace, 0, forceRefresh: true, underRoofNow: true);
         }
 
-        world.RestoreSavedFight(player.Eyes, player.Forward);
+        Gaze initialGaze = player.Gaze;
+        world.RestoreSavedFight(initialGaze.Eyes, initialGaze.Forward);
 
         if (party is null)
             countryArms = CreateCountryArms();
@@ -3367,6 +3370,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             }
             if (frame.UsePressed && party is null && BlockWalk == null)
             {
+                world.Look(player.Gaze);
                 world.Casting.Cancel();
                 world.UsePointed();
                 if (world.IsPackOrHotbarOpen)
@@ -3384,7 +3388,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 !world.Travel.IsActive && !world.Crossings.HoldsWorld)
             {
                 if (world.Cannons.MannedCannon is { } manned) HandleMannedCannonInput(keys, manned);
-                else if (!world.Casting.Input(input.Controls, player.Forward)) HandleCountryWeaponInput(keys);
+                else if (!world.Casting.Input(input.Controls, player.Gaze.Forward)) HandleCountryWeaponInput(keys);
                 else if (!input.Controls.Happened.IsEmpty) hudDirty = true;
             }
         }
@@ -3455,11 +3459,13 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             }
             else
             {
-                world!.Look(player.Gaze);
+                Gaze gaze = player.Gaze;
+                Vector3 viewEyes = flying ? flyEyes : gaze.Eyes;
+                world!.Look(gaze);
                 bool hideArms = hideViewmodel || world.Cannons.MannedCannon is not null
                     || (world.IsOnValley && orchard.Count != 0 && orchard[0].InRange(country!, viewer));
                 ReadOnlySpan<AppearanceFact> armFacts = countryArms is not null
-                    ? countryArms.BuildFacts(world.Armory, keys, player, flying ? flyEyes : player.Eyes, sampleTime, hostSeconds, flying, world.PlayerGuardHeight, hideArms, world.Bombs)
+                    ? countryArms.BuildFacts(world.Armory, keys, player, viewEyes, sampleTime, hostSeconds, flying, world.PlayerGuardHeight, hideArms, world.Bombs)
                     : [];
                 countryArms?.Ball?.Present();
                 if (world.IsOnValley)
@@ -3469,14 +3475,14 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                     armFacts = world.Cannons.WithFacts(armFacts, flying ? flyEyes : player.Feet, country.OriginX, country.OriginZ);
                     armFacts = world.Kegs.WithFacts(armFacts, flying ? flyEyes : player.Feet, country.OriginX, country.OriginZ);
                 }
-                world.Publish(world.IsOnValley ? country!.Cottage?.ClosedDoorFact(country.OriginX, country.OriginZ) : null, armFacts, flying ? flyEyes : player.Eyes, countryArms?.ChannelPoint);
+                world.Publish(world.IsOnValley ? country!.Cottage?.ClosedDoorFact(country.OriginX, country.OriginZ) : null, armFacts, viewEyes, countryArms?.ChannelPoint);
             }
             if (world!.IsOnValley)
                 foreach (var sitter in orchard) sitter.Animate(sampleTime);
             if (flying)
                 player.PublishAt(flyEyes, sampleTime);
             else
-                player.Publish(sampleTime);
+                player.Publish(sampleTime, worldHeld: world.Play.HeldBy is not null);
         }
     }
 
@@ -3642,14 +3648,16 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 world.Living.NotePlayerStep(in moved);
             }
             if (player.Crouched != world.PlayerCrouches) world.ReshapePlayer(player.Size);
-            world.AimPlayerAttack(player.Forward, player.Eyes);
+            Gaze aimGaze = player.Gaze;
+            world.AimPlayerAttack(aimGaze.Forward, aimGaze.Eyes);
         }
         if (!world.StepCubeGround(seconds, player.Feet, player.Looks.YawRadians, flying: false)) return;
+        Gaze postGaze = player.Gaze;
         if (landing > 0 || displacement != Vector3.Zero)
-            countryArms?.Response.Impulse(landing, displacement, player.Forward);
-        world.Casting.Step(seconds, player.Forward);
+            countryArms?.Response.Impulse(landing, displacement, postGaze.Forward);
+        world.Casting.Step(seconds, postGaze.Forward);
         countryArms?.Step(seconds, world.Armory, hideViewmodel, world.Casting, world.TryDoingOf(world.Player));
-        world.Triggers.Step(seconds, player.Gaze);
+        world.Triggers.Step(seconds, postGaze);
         earlyPresses.Stepped(seconds);
     }
 
@@ -3669,10 +3677,11 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private Refusal? AskGroundDeed(Asked asked)
     {
         if (WouldRefuseGroundDeed(asked) is Refusal no) return no;
+        Gaze gaze = player.Gaze;
         switch (asked.Do)
         {
             case "use":
-                world!.Look(player.Gaze);
+                world!.Look(gaze);
                 world.Casting.Cancel();
                 world.UsePointed();
                 if (world.IsPackOrHotbarOpen)
@@ -3684,20 +3693,20 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 return null;
             case "attack":
                 if (world!.Casting.Selected)
-                    world.Casting.BeginBuffered(ready: false, input.Controls, player.Forward);
-                else world.Triggers.Press(primary: true, player.Gaze);
+                    world.Casting.BeginBuffered(ready: false, input.Controls, gaze.Forward);
+                else world.Triggers.Press(primary: true, gaze);
                 hudDirty = true;
                 return null;
             case "melee":
-                if (!world!.Casting.Selected) world.Triggers.Press(primary: false, player.Gaze);
+                if (!world!.Casting.Selected) world.Triggers.Press(primary: false, gaze);
                 hudDirty = true;
                 return null;
             case "cast":
-                world!.Casting.BeginBuffered(ready: false, input.Controls, player.Forward);
+                world!.Casting.BeginBuffered(ready: false, input.Controls, gaze.Forward);
                 hudDirty = true;
                 return null;
             case "ready-cast":
-                world!.Casting.BeginBuffered(ready: true, input.Controls, player.Forward);
+                world!.Casting.BeginBuffered(ready: true, input.Controls, gaze.Forward);
                 hudDirty = true;
                 return null;
             case "reload":

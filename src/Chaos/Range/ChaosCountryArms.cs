@@ -542,7 +542,7 @@ internal sealed class ChaosCountryArms : IDisposable
         if (Casting is { Active: true, Motion: CastMotion.Channel })
         {
             Vector4 light = Casting.Light;
-            ChannelPoint = eyes + ShotEffects.ToWorld(new(light.X, light.Y, light.Z), player.Forward, player.ViewFov);
+            ChannelPoint = eyes + ShotEffects.ToWorld(new(light.X, light.Y, light.Z), player.Gaze.Forward, player.ViewFov, player.HandFov);
         }
     }
 
@@ -556,7 +556,7 @@ internal sealed class ChaosCountryArms : IDisposable
                 effects!.Fire(hands, carry, eyes, player, seconds, FieldItem.Carbine);
                 carbineShot.Presented();
             }
-            var pose = support!.Pose(hold, kit.ThumbRoll, null, eyes, player.Forward, player.ViewFov, carbineShot, guardHeight, OffHandCasting ? castLift : 0);
+            var pose = support!.Pose(hold, kit.ThumbRoll, null, eyes, player.Gaze.Forward, player.ViewFov, carbineShot, guardHeight, OffHandCasting ? castLift : 0, player.HandFov);
             if (!pose.IsEmpty) engine.Animation.SetPose(new(hands, default, pose));
         }
         else if (ActiveFlint is { } flint)

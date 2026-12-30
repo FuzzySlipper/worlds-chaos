@@ -29,6 +29,7 @@ internal sealed record PlayerTuning
     internal float Gravity { get; init; } = 20;
     internal float PointerRadiansPerUnit { get; init; } = .002f;
     internal float FieldOfViewDegrees { get; init; } = 75;
+    internal float HandFieldOfViewDegrees { get; init; } = Field.FieldKit.VerticalFieldOfView;
 
     internal MoveTuning ToMoveTuning() => new()
     {
@@ -41,5 +42,18 @@ internal sealed record PlayerTuning
         CrouchedEyeBelowTop = EyeBelowTop,
         StrideLength = StrideLength,
         KeepSprintWhenStopped = KeepSprintWhenStopped,
+    };
+
+    internal ViewTuning ToViewTuning(float drawnTo = 120f) => new()
+    {
+        StandingEyeBelowTop = EyeBelowTop,
+        CrouchedEyeBelowTop = EyeBelowTop,
+        WorldFovDegrees = FieldOfViewDegrees,
+        HandFovDegrees = HandFieldOfViewDegrees,
+        NearPlane = .05,
+        FarPlane = drawnTo,
+        SampleDelaySeconds = 1d / 60,
+        AimWorldScale = 1f,
+        AimTurnScale = 1f,
     };
 }
