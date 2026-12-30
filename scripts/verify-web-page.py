@@ -133,8 +133,18 @@ def main() -> int:
                 grounded_since = None
                 last_inspect = ""
 
-                while True:
-                    state = page.evaluate(
+                def report_faults() -> int:
+                    print("verify-web-page: FAILED:", file=sys.stderr)
+                    for f in faults:
+                        print(f"  {f}", file=sys.stderr)
+                    if console_tail:
+                        print("  recent browser log:", file=sys.stderr)
+                        for line in console_tail[-15:]:
+                            print(f"    {line}", file=sys.stderr)
+                    return 1
+
+                def read_page_state() -> dict:
+                    return page.evaluate(
                         """() => {
                             const fail = document.querySelector('#rusty-runtime-shell-failure');
                             const cover = document.querySelector('.worlds-loading');
@@ -154,23 +164,23 @@ def main() -> int:
                         }"""
                     )
 
+                def record_dom_faults(state: dict) -> None:
                     if state["failure"]:
                         faults.append(f"shell-failure: {state['failure'].strip()}")
                     if state["trouble"]:
                         faults.append(f"loading-trouble ({state['says']}): {state['trouble'].strip()}")
+
+                while True:
+                    state = read_page_state()
+                    record_dom_faults(state)
                     if faults:
-                        print("verify-web-page: FAILED:", file=sys.stderr)
-                        for f in faults:
-                            print(f"  {f}", file=sys.stderr)
-                        if console_tail:
-                            print("  recent browser log:", file=sys.stderr)
-                            for line in console_tail[-15:]:
-                                print(f"    {line}", file=sys.stderr)
-                        return 1
+                        return report_faults()
 
                     ready = state["hostState"] != "starting" and not state["coverVisible"] and state["hasDebug"]
                     if ready:
                         raw = page.evaluate("() => globalThis.rustyDebug.execute('chaos.inspect')")
+                        if faults:
+                            return report_faults()
                         last_inspect = _extract_result_text(raw)
                         near_m = NEAR_RE.search(last_inspect)
                         has_ground = (
@@ -187,6 +197,12 @@ def main() -> int:
                                 if args.picture:
                                     args.picture.parent.mkdir(parents=True, exist_ok=True)
                                     page.screenshot(path=str(args.picture))
+                                    if faults:
+                                        return report_faults()
+                                final_state = read_page_state()
+                                record_dom_faults(final_state)
+                                if faults:
+                                    return report_faults()
                                 elapsed = time.monotonic() - started
                                 print(f"verify-web-page: OK in {elapsed:.1f}s -> {last_inspect}")
                                 return 0
