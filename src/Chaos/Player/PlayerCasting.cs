@@ -175,6 +175,21 @@ internal sealed class PlayerCasting
     internal bool PressedCast(PlayerControls controls) => controls.Pressed(Selected ? Cast : Weave);
     internal bool PressedReady(PlayerControls controls) => controls.Pressed(Selected ? Ready : Prepare);
 
+    // Preserve release/drop edges for an already active cast while ground loading holds input,
+    // and reconcile held channel state before the first resumed step independently of buffered presses.
+    internal void ReconcileHold(PlayerControls controls)
+    {
+        var cast = Selected ? Cast : Weave;
+        var ready = Selected ? Ready : Prepare;
+        if (controls.Dropped(cast) || controls.Dropped(ready))
+        {
+            if (presses.Kept is not null || Readying || Casting?.Cast?.Keeps is not null) Cancel();
+            return;
+        }
+        if (Casting is Attack kept && kept.Cast?.Keeps is not null && (controls.Released(cast) || !controls.Held(cast)))
+            world.Strikes.LetsGo(world.Player, deed: kept.Deed);
+    }
+
     // The ground gate may admit a channel press after the key has gone up.
     internal void BeginBuffered(bool ready, PlayerControls controls, Vector3 aim)
     {

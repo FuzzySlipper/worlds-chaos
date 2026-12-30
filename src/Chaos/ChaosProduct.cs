@@ -437,8 +437,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             float elapsed = (float)facts.HostElapsedSeconds;
             FpsInputFrame frame = input.Consume(update.Input, openBefore ? 0 : elapsed);
             PhysicalInputState keys = input.Physical;
-            if (party is null && BlockWalk is null && world is { WaitsForCubeGround: true })
-                world.RefreshCubeGround(flying ? flyEyes : player.Feet, flying ? null : player.Looks.YawRadians);
+            if (party is null && BlockWalk is null && world is { WaitsForCubeGround: true }
+                && world.RefreshCubeGround(flying ? flyEyes : player.Feet, flying ? null : player.Looks.YawRadians))
+                world.Casting.ReconcileHold(input.Controls);
             if (HandleSpellScreens(update.Input, facts, openBefore)) return ProductUpdateResult.None;
             if (openBefore) frame = default;
             else
@@ -3030,11 +3031,16 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             hudDirty = true;
 
         Vector3 viewer = flying ? flyEyes : player.Feet;
-        if (party is null && BlockWalk is null && world!.WaitsForCubeGround)
+        bool waitedForGround = world!.WaitsForCubeGround;
+        if (party is null && BlockWalk is null && waitedForGround)
             world.RefreshCubeGround(viewer, flying ? null : player.Looks.YawRadians);
 
-        if (world!.Play.HeldBy is null)
+        if (world.Play.HeldBy is null)
+        {
+            if (waitedForGround)
+                world.Casting.ReconcileHold(input.Controls);
             earlyPresses.Stepped(0);
+        }
         else if (world.Play.HeldBy != ChaosWorld.NotReadyYet)
             earlyPresses.Forget();
 
@@ -3101,6 +3107,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         }
 
         viewer = flying ? flyEyes : player.Feet;
+        bool waitingBeforeStream = world.WaitsForCubeGround;
         if (world.IsOnValley && !world.Travel.IsActive && world.Crossings.UnderWay is not { HoldsWorld: true })
         {
             using (TimedStreaming.Time())
@@ -3109,7 +3116,11 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 world.RefreshCubeGround(viewer, flying ? null : player.Looks.YawRadians);
         }
         if (world.Play.HeldBy is null)
+        {
+            if (waitingBeforeStream)
+                world.Casting.ReconcileHold(input.Controls);
             earlyPresses.Stepped(0);
+        }
         else if (world.Play.HeldBy != ChaosWorld.NotReadyYet)
             earlyPresses.Forget();
         double rate = world.Play.Rate;
@@ -3398,6 +3409,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
     private void BufferWhileWaitingForGround(FpsInputFrame frame, PhysicalInputState keys)
     {
+        world!.Casting.ReconcileHold(input.Controls);
         if (frame.JumpPressed)
             earlyPresses.Press(new Asked("jump"));
         if (frame.UsePressed)

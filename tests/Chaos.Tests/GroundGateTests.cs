@@ -30,6 +30,9 @@ public sealed class GroundGateTests
 
         internal static ProductInputEvent Key(KeyboardControl key, InputEdge edge = InputEdge.Pressed) =>
             new() { Kind = InputEventKind.Key, Keyboard = key, Edge = edge };
+
+        internal static ProductInputEvent Pad(ControllerButton button, InputEdge edge = InputEdge.Pressed) =>
+            new() { Kind = InputEventKind.ControllerButton, ControllerButton = button, Edge = edge };
     }
 
     private static bool PumpUntilReady(EngineTestHost host, ChaosProduct game, UpdateDriver driver, double maxSeconds = 12.0)
@@ -295,5 +298,69 @@ public sealed class GroundGateTests
             Assert.Equal(hardtackBefore, w.PlayerItemCount(ChaosGoods.Hardtack.Id));
             Assert.Null(game.Presses.Kept);
         });
+    }
+
+    [Fact]
+    public void Releasing_active_channel_while_waiting_for_ground_clears_kept_up_without_draining_focus()
+    {
+        using EngineTestHost host = EngineTestHost.Create();
+        ChaosProduct game = host.Call(engine => ChaosProduct.CreateCountry(engine, includeTrees: false));
+        try
+        {
+            UpdateDriver driver = new(game);
+            ChaosWorld w = game.World;
+            ChaosVoxelCountry country = game.Country;
+            double focusAtWait = 0;
+
+            host.Call(_ =>
+            {
+                game.Start();
+                game.GoTo("range");
+                // Draw spell hands (Button3) and cycle twice to Beam (Button5 x 2), matching PlayerCastingTests.
+                driver.Frame(30, UpdateDriver.Pad(ControllerButton.Button3), UpdateDriver.Pad(ControllerButton.Button3, InputEdge.Released));
+                driver.Frame(1, UpdateDriver.Pad(ControllerButton.Button5), UpdateDriver.Pad(ControllerButton.Button5, InputEdge.Released));
+                driver.Frame(1, UpdateDriver.Pad(ControllerButton.Button5), UpdateDriver.Pad(ControllerButton.Button5, InputEdge.Released));
+                Assert.Equal(ChaosSpells.Beam, w.Casting.Name);
+
+                // Hold Button7 until Beam is actively channelling in KeptUp.
+                driver.Frame(40, UpdateDriver.Pad(ControllerButton.Button7));
+                Assert.Equal(ChaosSpells.Beam, Assert.Single(w.Strikes.KeptUp.ToArray()).With.Name);
+                focusAtWait = w.FocusOf(w.Player);
+
+                // Evict the near ring and refresh so the player waits on unstreamed ground.
+                (double px, double _, double pz) = country.WorldFromLocal(game.Player.Feet);
+                country.NearRing.Fill(px + 400.0, pz);
+                Assert.False(w.RefreshCubeGround(game.Player.Feet, game.Player.Looks.YawRadians));
+                Assert.Equal(ChaosWorld.NotReadyYet, w.Play.HeldBy);
+
+                // Release Button7 on a zero-step waiting frame while ground is not ready.
+                driver.Frame(0, UpdateDriver.Pad(ControllerButton.Button7, InputEdge.Released));
+                Assert.Equal(ChaosWorld.NotReadyYet, w.Play.HeldBy);
+                Assert.Equal(focusAtWait, w.FocusOf(w.Player));
+            });
+
+            // Let terrain settle across host.Call boundaries.
+            Assert.True(PumpUntilReady(host, game, driver), $"Ground did not settle ({host.Call(_ => country.NearRing.DebugSettledState())}).");
+
+            host.Call(_ =>
+            {
+                Assert.True(w.CubeGroundReady);
+                Assert.Null(w.Play.HeldBy);
+
+                // First resumed step must immediately clear KeptUp; subsequent steps must not drain focus.
+                driver.Frame(1);
+                Assert.Empty(w.Strikes.KeptUp.ToArray());
+                Assert.Equal(focusAtWait, w.FocusOf(w.Player));
+
+                for (int i = 0; i < 20; i++) driver.Frame(1);
+                Assert.Empty(w.Strikes.KeptUp.ToArray());
+                Assert.Equal(focusAtWait, w.FocusOf(w.Player));
+                Assert.Empty(w.Warned);
+            });
+        }
+        finally
+        {
+            host.Call(_ => game.Dispose());
+        }
     }
 }
