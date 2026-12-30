@@ -239,4 +239,39 @@ public sealed class IndependentHandsTests
             Assert.Equal(w.Spells.Book.PairPower, w.Spells.Power(w.Casting.Need(Fireball)));
         });
     }
+
+    [Fact]
+    public void Controller_bumpers_cast_alongside_the_trigger_or_cycle_in_dedicated_mode()
+    {
+        using var host = EngineTestHost.Create();
+        host.Call(engine =>
+        {
+            using var game = new ChaosProduct(engine);
+            game.Start();
+            var input = new Play(game);
+            input.Equip("pistol", Bolt, CastHands.Left);
+            var w = game.World;
+            var d = w.DoingOf(w.Player);
+            static ProductInputEvent Pad(ControllerButton button, InputEdge edge = InputEdge.Pressed) =>
+                new() { Kind = InputEventKind.ControllerButton, ControllerButton = button, Edge = edge };
+            void Tap(ControllerButton button, int steps) => input.Step(steps, Pad(button), Pad(button, InputEdge.Released));
+            Tap(ControllerButton.Button2, 1);
+            Assert.False(w.Casting.Occupied);
+            Tap(ControllerButton.Button5, 40);
+            Assert.Equal(Bolt, d.Of(Hands.Left).Ready?.Name);
+            Tap(ControllerButton.Button7, 1);
+            Assert.Equal(WeaponIds.Revolver, d.Of(Hands.Right).Attack?.Name);
+            Assert.Equal(Bolt, d.Of(Hands.Left).Ready?.Name);
+            Tap(ControllerButton.Button4, 40);
+            Assert.Equal(96, w.FocusOf(w.Player));
+            Assert.Equal(5, w.Armory.RevolverRounds);
+            Tap(ControllerButton.Button3, 30);
+            Assert.True(w.Casting.Selected);
+            Tap(ControllerButton.Button5, 1);
+            Assert.Equal(Fireball, w.Casting.Name);
+            Tap(ControllerButton.Button4, 1);
+            Assert.Equal(Bolt, w.Casting.Name);
+            Assert.False(w.Casting.Occupied);
+        });
+    }
 }

@@ -18,8 +18,8 @@ internal sealed class PlayerCasting
     private static InputAction Key(string name, string label, ActionControl key, ControllerButton button = ControllerButton.None,
         ActionControl second = default) => new("spell-" + name, label, key, button) { Group = "Magic", SecondKey = second };
 
-    internal static readonly InputAction Weave = Key("weave", "Cast with current equipment", KeyboardControl.KeyG, ControllerButton.Button2);
-    internal static readonly InputAction Prepare = Key("prepare", "Ready or cancel with current equipment", KeyboardControl.KeyT, ControllerButton.Button12);
+    internal static readonly InputAction Weave = Key("weave", "Cast with current equipment", KeyboardControl.KeyG, ControllerButton.Button4);
+    internal static readonly InputAction Prepare = Key("prepare", "Ready or cancel with current equipment", KeyboardControl.KeyT, ControllerButton.Button5);
     internal static readonly InputAction Toggle = Key("hands", "Draw or stow spell hands", KeyboardControl.KeyV, ControllerButton.Button3);
     private static readonly InputAction Cast = Key("cast", "Cast or channel", PointerButton.Primary, ControllerButton.Button7, KeyboardControl.KeyU);
     private static readonly InputAction Ready = Key("ready", "Ready or cancel spell", PointerButton.Secondary, ControllerButton.Button6, KeyboardControl.KeyQ);

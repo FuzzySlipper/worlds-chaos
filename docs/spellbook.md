@@ -5,7 +5,7 @@ spell on the left to see its cost, cast time, effect and available hands.
 **Select** closes the book with that spell chosen. Your weapon stays out.
 The medallion beside the item bar shows the spell and its key.
 
-[![Fireball selected with the Dispatch Revolver equipped](art/spellbook/spellbook.jpg)](art/spellbook/spellbook.jpg)
+[![Shield selected with the Dispatch Revolver equipped](art/spellbook/spellbook.jpg)](art/spellbook/spellbook.jpg)
 
 ## Arrange the wheel
 
@@ -20,7 +20,7 @@ cancel. Releasing over an empty slot or tapping **F** without aiming also
 keeps the previous choice. Opening either screen puts away a prepared spell
 and ends a channel. Selecting a spell spends no focus.
 
-[![Choosing the left hand for Beam on the wheel](art/spellbook/quick-wheel.jpg)](art/spellbook/quick-wheel.jpg)
+[![Choosing the left hand for Shield on the wheel](art/spellbook/quick-wheel.jpg)](art/spellbook/quick-wheel.jpg)
 
 | Action | Keyboard and mouse | Standard controller |
 | --- | --- | --- |
@@ -33,9 +33,14 @@ and ends a channel. Selecting a spell spends no focus.
 | Point on the wheel | Mouse, 1–8 or Z / X | Right stick or bumpers |
 | Change hand when available | O | Press right stick |
 | Cancel the wheel | Right-click or Backspace | B |
+| Cast or sustain with equipment out | G | LB / L1 |
+| Ready or cancel with equipment out | T | RB / R1 |
+| Weapon attack and guard | Left mouse / Q | Right / left trigger |
 | Draw or stow magic | V | Y |
 
 ## Cast alongside a weapon
+
+[![Shield ready beside the revolver hotbar](art/spellbook/shortcut.jpg)](art/spellbook/shortcut.jpg)
 
 Select the revolver with **2**. Hold **F**, point left at Shield on the
 default wheel and release **F**. Hold **G** until the gold ward rises,
