@@ -3,21 +3,23 @@
 # against the pinned Rusty Engine and Rusty Worlds releases.
 #
 #   scripts/check.sh          everything
-#   scripts/check.sh walk     the Northbank walk, town blocks and demolition
+#   scripts/check.sh walk     the Northbank walk, town blocks, Winter Porte and demolition
 #   scripts/check.sh terrain  the other VoxelTerrainTests, land, rock and water
 #   scripts/check.sh long     the long-running classes named below
+#   scripts/check.sh combat   firearms, melee, artillery, powder/fire, spells and fight saves
 #   scripts/check.sh rest     every other test, so a new one is never left out, and the buildings
 #
-# GitHub runs walk, terrain, long and rest side by side, each on a machine of its own.
+# GitHub runs walk, terrain, long, combat and rest side by side, each on a machine of its own.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 unset WorldsSource
 
 # The Northbank walk is the one method split out of VoxelTerrainTests.
 # Keep the classes sharing LandTests.ReadOnlySeed in the same process.
-walk=(.VoxelTerrainTests.Walking_granary_to_northbank_with_real_workers .TownBlockTests. .FerryLayoutTests. .FerryHouseTests. .DistrictTests. .DemolitionTests.)
+walk=(.VoxelTerrainTests.Walking_granary_to_northbank_with_real_workers .TownBlockTests. .FerryLayoutTests. .FerryHouseTests. .DistrictTests. .DemolitionTests. .WinterPorteTownTests.)
 terrain=(.VoxelTerrainTests. .LandTests. .GroundDetailTests. .InlandWaterTests. .RockTests. .RockLightTests. .FerryTownTests.)
 long=(.CottagePartyTests. .GrainEconomyTests. .PostsSuccessionTests. .WagonRoadTests. .SavingTests. .DuelTests.)
+combat=(.CannonTests. .FightSaveTests. .MageTests. .MeleeTests. .PlayerCastingTests. .PowderAndFireTests. .PowderTests. .RangeTests. .ReloadTests. .SpellFolioTests.)
 
 only() { local filter; printf -v filter '|FullyQualifiedName~%s' "$@"; echo "${filter:1}"; }
 allBut() { local filter; printf -v filter '&FullyQualifiedName!~%s' "$@"; echo "${filter:1}"; }
@@ -28,8 +30,9 @@ case $part in
   walk) tests=(--filter "$(only "${walk[@]}")") ;;
   terrain) tests=(--filter "($(only "${terrain[@]}"))&$(allBut "${walk[@]}")") ;;
   long) tests=(--filter "$(only "${long[@]}")") ;;
-  rest) tests=(--filter "$(allBut "${walk[@]}" "${terrain[@]}" "${long[@]}")") ;;
-  *) echo "There is no part '$part': walk, terrain, long, rest, or none for everything." >&2; exit 2 ;;
+  combat) tests=(--filter "$(only "${combat[@]}")") ;;
+  rest) tests=(--filter "$(allBut "${walk[@]}" "${terrain[@]}" "${long[@]}" "${combat[@]}")") ;;
+  *) echo "There is no part '$part': walk, terrain, long, combat, rest, or none for everything." >&2; exit 2 ;;
 esac
 
 CI=true dotnet build src/Chaos/Chaos.csproj --nologo -t:StageRustyEngineCoreClrProduct
