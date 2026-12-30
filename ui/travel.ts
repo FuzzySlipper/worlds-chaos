@@ -9,13 +9,26 @@ export interface TravelFacts {
   readonly phase: string;
   readonly phaseLabel: string;
   readonly clock: string;
+  readonly clockNow: number;
+  readonly clockPace: number;
   readonly weather: string;
   readonly place: string;
+  readonly bank: string;
   readonly convoy: string;
+  readonly packGrain: number;
+  readonly facingYaw: number;
   readonly metres: number;
+  readonly targetMetres: number;
   readonly length: number;
   readonly fraction: number;
+  readonly targetFraction: number;
+  readonly elapsedSeconds: number;
+  readonly elapsedDistance: number;
+  readonly remainingMetres: number;
+  readonly expectedRemaining: number;
   readonly distanceText: string;
+  readonly elapsedText: string;
+  readonly remainingText: string;
   readonly playback: number;
   readonly speedText: string;
   readonly canResume: boolean;
@@ -31,7 +44,7 @@ export interface TravelFacts {
 }
 
 export interface TravelRequest {
-  readonly act: 'halt' | 'resume' | 'wait' | 'reverse' | 'speed' | 'step-down';
+  readonly act: 'halt' | 'resume' | 'wait' | 'reverse' | 'speed' | 'step-down' | 'map';
   readonly seconds?: number;
   readonly playback?: number;
 }
@@ -63,7 +76,7 @@ const STYLE = `
 
   .chaos-travel .card {
     pointer-events: auto;
-    width: min(760px, 94vw);
+    width: min(820px, 94vw);
     padding: 16px 20px 14px;
     background: rgb(20 24 28 / 0.92);
     border: 1.5px solid rgb(206 165 88 / 0.72);
@@ -124,6 +137,7 @@ const STYLE = `
     gap: 12px;
     font: 12.5px/1.35 system-ui, sans-serif;
     color: #c8d2da;
+    font-variant-numeric: tabular-nums;
   }
 
   .chaos-travel .track-wrap {
@@ -152,6 +166,16 @@ const STYLE = `
     border-radius: 999px;
     background: linear-gradient(90deg, #b8883c, #e5bf74);
   }
+  .chaos-travel .target-pin {
+    position: absolute;
+    top: -3px;
+    width: 4px;
+    height: 14px;
+    margin-left: -2px;
+    border-radius: 2px;
+    background: #e56a4e;
+    box-shadow: 0 0 6px rgb(229 106 78 / 0.7);
+  }
   .chaos-travel .marker {
     position: absolute;
     top: 50%;
@@ -167,8 +191,10 @@ const STYLE = `
     display: flex;
     justify-content: space-between;
     gap: 10px;
+    flex-wrap: wrap;
     font: 12px/1.3 system-ui, sans-serif;
     color: #b7c2cb;
+    font-variant-numeric: tabular-nums;
   }
 
   .chaos-travel .status {
@@ -205,7 +231,7 @@ const STYLE = `
     margin-right: 2px;
   }
   .chaos-travel button {
-    padding: 6px 12px;
+    padding: 6px 11px;
     border-radius: 4px;
     border: 1px solid rgb(120 132 142 / 0.6);
     background: rgb(38 48 58 / 0.95);
@@ -256,9 +282,13 @@ export function mountTravel(
   const container = doc.createElement('div');
   container.className = 'chaos-travel';
   container.hidden = true;
+  container.addEventListener('mousedown', (e) => {
+    if ((e.target as HTMLElement | null)?.closest('button')) e.preventDefault();
+  });
 
   const card = doc.createElement('div');
   card.className = 'card';
+  card.setAttribute('data-rusty-ui-interactive', '');
 
   const head = doc.createElement('div');
   head.className = 'head';
@@ -291,15 +321,18 @@ export function mountTravel(
   track.className = 'track';
   const fill = doc.createElement('div');
   fill.className = 'fill';
+  const targetPin = doc.createElement('div');
+  targetPin.className = 'target-pin';
   const marker = doc.createElement('div');
   marker.className = 'marker';
-  track.append(fill, marker);
+  track.append(fill, targetPin, marker);
 
   const distanceRow = doc.createElement('div');
   distanceRow.className = 'distance';
-  const distanceEl = doc.createElement('span');
+  const elapsedEl = doc.createElement('span');
+  const remainingEl = doc.createElement('span');
   const convoyEl = doc.createElement('span');
-  distanceRow.append(distanceEl, convoyEl);
+  distanceRow.append(elapsedEl, remainingEl, convoyEl);
   trackWrap.append(endpoints, track, distanceRow);
 
   const statusEl = doc.createElement('p');
@@ -320,8 +353,11 @@ export function mountTravel(
   reverseBtn.textContent = 'Turn back [R]';
   const stepDownBtn = doc.createElement('button');
   stepDownBtn.type = 'button';
-  stepDownBtn.textContent = 'Step down [E]';
-  mainGroup.append(haltResumeBtn, waitBtn, reverseBtn, stepDownBtn);
+  stepDownBtn.textContent = 'Stand here [E]';
+  const mapBtn = doc.createElement('button');
+  mapBtn.type = 'button';
+  mapBtn.textContent = 'Relief Map [M]';
+  mainGroup.append(haltResumeBtn, waitBtn, reverseBtn, stepDownBtn, mapBtn);
 
   const speedGroup = doc.createElement('div');
   speedGroup.className = 'group';
@@ -334,7 +370,10 @@ export function mountTravel(
     const btn = doc.createElement('button');
     btn.type = 'button';
     btn.textContent = `${pb}×`;
-    btn.addEventListener('click', () => options.ask({ act: 'speed', playback: pb }));
+    btn.addEventListener('click', () => {
+      btn.blur();
+      options.ask({ act: 'speed', playback: pb });
+    });
     speedGroup.append(btn);
     return { pb, btn };
   });
@@ -352,22 +391,31 @@ export function mountTravel(
   let open = false;
 
   haltResumeBtn.addEventListener('click', () => {
+    haltResumeBtn.blur();
     if (!current || current.steppingDown) return;
     if (current.canHalt) options.ask({ act: 'halt' });
     else if (current.canResume) options.ask({ act: 'resume' });
   });
   waitBtn.addEventListener('click', () => {
+    waitBtn.blur();
     if (!current || current.steppingDown) return;
     if (current.canWait) options.ask({ act: 'wait' });
     else options.ask({ act: 'halt' });
   });
   reverseBtn.addEventListener('click', () => {
+    reverseBtn.blur();
     if (!current || current.steppingDown) return;
     options.ask({ act: 'reverse' });
   });
   stepDownBtn.addEventListener('click', () => {
+    stepDownBtn.blur();
     if (!current || current.steppingDown) return;
     options.ask({ act: 'step-down' });
+  });
+  mapBtn.addEventListener('click', () => {
+    mapBtn.blur();
+    if (!current || current.steppingDown) return;
+    options.ask({ act: 'map' });
   });
 
   return {
@@ -391,22 +439,22 @@ export function mountTravel(
       rightEnd.textContent = `Redgate (${Math.round(facts.length)} m)`;
 
       const pct = Math.max(0, Math.min(100, facts.fraction * 100));
+      const targetPct = Math.max(0, Math.min(100, facts.targetFraction * 100));
       marker.style.left = `${pct.toFixed(2)}%`;
-      if (facts.direction === 'forward') {
-        fill.style.left = '0%';
-        fill.style.width = `${pct.toFixed(2)}%`;
-      } else {
-        fill.style.left = `${pct.toFixed(2)}%`;
-        fill.style.width = `${(100 - pct).toFixed(2)}%`;
-      }
+      targetPin.style.left = `${targetPct.toFixed(2)}%`;
+      const lo = Math.min(pct, targetPct);
+      const hi = Math.max(pct, targetPct);
+      fill.style.left = `${lo.toFixed(2)}%`;
+      fill.style.width = `${Math.max(0.5, hi - lo).toFixed(2)}%`;
 
-      distanceEl.textContent = facts.distanceText;
+      elapsedEl.textContent = `${facts.elapsedText} (${facts.bank})`;
+      remainingEl.textContent = facts.remainingText;
       convoyEl.textContent = facts.convoy;
-      statusEl.textContent = facts.status || `On the grain road (${facts.place}).`;
+      statusEl.textContent = facts.status || `On the grain road (${facts.bank}).`;
       statusEl.className = `status${facts.blocked ? ' blocked' : ''}`;
 
       if (facts.canHalt) {
-        haltResumeBtn.textContent = 'Halt [Space]';
+        haltResumeBtn.textContent = 'Pause [Space]';
         haltResumeBtn.disabled = false;
       } else {
         haltResumeBtn.textContent = 'Resume [Space]';
@@ -417,6 +465,7 @@ export function mountTravel(
       reverseBtn.disabled = !facts.canReverse;
       stepDownBtn.disabled = !facts.canStepDown;
       stepDownBtn.className = facts.arrived || facts.blocked ? 'primary' : '';
+      mapBtn.disabled = facts.steppingDown;
 
       for (const item of speedButtons) {
         item.btn.disabled = facts.steppingDown;

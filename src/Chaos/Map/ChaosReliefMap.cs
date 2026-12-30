@@ -161,52 +161,55 @@ internal sealed class ChaosReliefMap : IDisposable
         sceneDirty = true;
     }
 
-    /// <summary>Handles one update of map input while open and republishes the map diorama snapshot.</summary>
-    internal bool StepInput(ReadOnlySpan<ProductInputEvent> events, float hostSeconds, out bool shouldClose)
+    /// <summary>Updates the live traveller pawn pose and player-only intel while open during a road trip without altering static map detail.</summary>
+    internal void SyncTraveller(Vector3 playerWorldFeet, float playerYawRadians, ReliefMapIntel intel)
     {
-        shouldClose = false;
+        bool moved = Vector3.DistanceSquared(travellerWorldFeet, playerWorldFeet) > 1e-4f
+            || MathF.Abs(travellerYawRadians - playerYawRadians) > 1e-3f;
+        bool reportsChanged = currentIntel.DatedReports.Count != intel.DatedReports.Count
+            || currentIntel.KnownMovers.Count != intel.KnownMovers.Count;
+        travellerWorldFeet = playerWorldFeet;
+        travellerYawRadians = playerYawRadians;
+        currentIntel = intel;
+        if (moved && pickedPlace is { } prior)
+            pickedPlace = mapBook.Survey(prior.WorldX, prior.WorldZ, prior.WorldY, prior.PlaceId, CurrentTravellerPlace());
+        if (moved || reportsChanged) sceneDirty = true;
+        if (isOpen && sceneDirty) PublishScene();
+    }
+
+    /// <summary>Updates the map status message shown in the Survey & Dispatches slate.</summary>
+    internal void SetStatus(string message)
+    {
+        statusMessage = message ?? "";
+        sceneDirty = true;
+    }
+
+    /// <summary>Handles one update of map input while open, returning camera/travel actions and republishing the diorama snapshot.</summary>
+    internal bool StepInput(ReadOnlySpan<ProductInputEvent> events, float hostSeconds, out ReliefCameraAction action, bool handleStandardPicks = true)
+    {
+        action = default;
         if (!isOpen || disposed) return false;
 
-        ReliefCameraAction action = camera.ProcessInput(events, hostSeconds);
+        action = camera.ProcessInput(events, hostSeconds);
         bool dirty = action.CameraChanged;
 
-        if (action.CloseRequested)
+        if (handleStandardPicks)
         {
-            shouldClose = true;
-            return true;
-        }
-        if (action.BackRequested)
-        {
-            if (pickedPlace is not null)
+            if (action.ClearPickRequested && pickedPlace is not null)
             {
                 ClearPick();
                 dirty = true;
             }
-            else
+            if (action.RecenterRequested)
             {
-                shouldClose = true;
-                return true;
+                RecenterOnTraveller();
+                dirty = true;
             }
-        }
-        if (action.ClearPickRequested && pickedPlace is not null)
-        {
-            ClearPick();
-            dirty = true;
-        }
-        if (action.RecenterRequested)
-        {
-            RecenterOnTraveller();
-            dirty = true;
-        }
-        if (action.PickAtScreenNormalized is Vector2 norm)
-        {
-            PickScreen(norm);
-            dirty = true;
-        }
-        else if (action.PickAtCenterRequested)
-        {
-            PickWorld(camera.FocusWorldX, camera.FocusWorldZ);
-            dirty = true;
+            if (action.PickAtScreenNormalized is Vector2 norm)
+            {
+                PickScreen(norm);
+                dirty = true;
+            }
         }
 
         if (camera.FlushPendingSample()) dirty = true;

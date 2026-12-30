@@ -82,7 +82,8 @@ internal sealed record ChaosSave(
     (int X, int Y, int Z)[]? PracticeCuts = null,
     TravelState? Travel = null,
     SpellSelections? Spells = null,
-    FightSave? Fight = null);
+    FightSave? Fight = null,
+    KnownRoadBlocksSave? KnownRoadBlocks = null);
 
 /// <summary>
 /// Owns the Chaos world simulation: single world clock, places, loaded ground pieces, residents,
@@ -483,6 +484,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
         if (saved is not null)
         {
+            TravelRules.RestoreKnownBlocks(saved.KnownRoadBlocks);
             bool hasSavedTravel = saved.Travel is not null;
             Convoy.Restore(saved.Journeys, saved.ConvoyDelivered, saved.ConvoyArrivedAt, saved.ConvoyReturning, saved.WagonAtNorthbank, skipLiveActivation: hasSavedTravel);
             if (hasSavedTravel)
@@ -702,15 +704,61 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         OnBeforeTimePass?.Invoke(ChaosSaves.Arriving);
         Convoy.Journeys.BackToTheRoad();
         RoadDirection direction = toNorthbank ? RoadDirection.Backward : RoadDirection.Forward;
-        Travel.SetOut(Layout.TravelGrainRoad, direction, ChaosValleyLayout.SignpostWalkSpeed / pace, paused: paused, playback: playback);
+        double start = toNorthbank ? Layout.TravelGrainRoad.Length : 0;
+        double end = toNorthbank ? 0 : Layout.TravelGrainRoad.Length;
+        string destination = toNorthbank ? "Northbank" : "Redgate";
+        RouteLeg leg = new(Layout.TravelGrainRoad, start, end, direction);
+        Travel.SetOut([leg], paused: paused, playback: playback, destination: destination);
         return null;
     }
 
-    internal Road ResolveTravelRoad(string name) => name switch
+    /// <summary>
+    /// Starts or reroutes a grain-road trip from a <see cref="GrainRoadPreview"/> produced by <see cref="ChaosTravelRules.PlanGrainRoadTrip"/>.
+    /// Uses the same refusals as signposts when starting on foot, preserves elapsed time and distance when rerouting,
+    /// and never mutates world state when refused.
+    /// </summary>
+    internal string? StartOrRerouteMapTravel(GrainRoadPreview preview, bool paused = false, double? playback = null)
     {
-        ChaosMap.TravelGrainRoadName => Layout.TravelGrainRoad,
-        _ => throw new InvalidOperationException($"Unknown travel road '{name}'."),
-    };
+        if (!preview.CanSetOut || preview.Legs is null || preview.Legs.Count == 0)
+        {
+            string why = preview.Refusal ?? "Cannot set out along the grain road from here.";
+            LastNotice = why;
+            return why;
+        }
+
+        if (!Travel.IsActive)
+        {
+            if (SignpostTravelRefusal() is string why)
+            {
+                LastNotice = why;
+                return why;
+            }
+            OnBeforeTimePass?.Invoke(ChaosSaves.Arriving);
+            Convoy.Journeys.BackToTheRoad();
+            Travel.SetOut(
+                preview.Legs,
+                paused: paused,
+                playback: playback ?? 1,
+                passed: preview.StartPassed,
+                destination: preview.DestinationLabel);
+            return null;
+        }
+
+        if (Travel.IsSteppingDown)
+            return "Wait for landing to finish.";
+
+        if (playback is double pb && double.IsFinite(pb) && pb >= 0)
+            Travel.Playback = Math.Clamp(pb, 0, 240);
+        Travel.Reroute(preview.Legs, resume: !paused, destination: preview.DestinationLabel);
+        return null;
+    }
+
+    internal Road ResolveTravelRoad(string name)
+    {
+        if (name == ChaosMap.TravelGrainRoadName) return Layout.TravelGrainRoad;
+        if (Layout.TryParseApproachRoad(name, out Road? approach, out _) && approach is not null) return approach;
+        throw new InvalidOperationException($"Unknown travel road '{name}'.");
+    }
 
     internal void OnTravelLeftScene(RoadCourse course, string noticeText)
     {
@@ -786,6 +834,33 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             string learnedAt = ChaosKnowingRules.FormatClock(one.Since);
             string summary = Reports.Knowledge.Rules.Say(one.Account);
             reports.Add(new ReliefMapReport(source, observedAt, learnedAt, summary));
+        }
+
+        // Only bridges and gates the player has personally stopped at are marked on the map (staying marked until revisited).
+        foreach ((int bridgeIndex, double seenAt) in TravelRules.KnownBlockedBridges.OrderBy(kv => kv.Key))
+        {
+            ChaosBridgeCrossing? br = Land.Bridges.FirstOrDefault(b => b.Index == bridgeIndex);
+            string when = ChaosKnowingRules.FormatClock(seenAt);
+            reports.Add(new ReliefMapReport(
+                Source: "Seen yourself",
+                ObservedAt: when,
+                LearnedAt: when,
+                Summary: $"Bridge #{bridgeIndex} found broken (last seen)",
+                WorldX: br?.X,
+                WorldZ: br?.Z));
+        }
+        if (TravelRules.KnownShutWestGateAt is double gateSeenAt)
+        {
+            double westOut = Math.Clamp(Land.WestGateOutboundMetres, 1.0, Layout.TravelGrainRoad.Length - 1.0);
+            Vector3 wg = Layout.TravelGrainRoad.At(westOut).Feet;
+            string when = ChaosKnowingRules.FormatClock(gateSeenAt);
+            reports.Add(new ReliefMapReport(
+                Source: "Seen yourself",
+                ObservedAt: when,
+                LearnedAt: when,
+                Summary: "Redgate West Gate found shut (last seen)",
+                WorldX: wg.X,
+                WorldZ: wg.Z));
         }
 
         List<ReliefMapMover> movers = [];
@@ -1684,7 +1759,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     {
         PorteHouseState[]? porteHouses = capturePorteHouses is not null ? capturePorteHouses() : initialPorteHouses;
         if (porteHouses is { Length: 0 }) porteHouses = null;
-        return new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.HasVoxelEdits ? Land.ExportChunkEdits() : null, Armory.Save(), Cargo.Save(), RockHasShape: true, Hotbar: Hotbar.Save(), LitBombs: Bombs.Save(), PorteHouses: porteHouses, PorteLife: Porte.Save(), Cannons: Cannons.Save(), PowderKegs: Kegs.Save(), Zones: Zones.Save(), PracticeCuts: Mage.SaveCuts(), Travel: Travel.Read(), Spells: Casting.Save(), Fight: SaveFight());
+        return new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.HasVoxelEdits ? Land.ExportChunkEdits() : null, Armory.Save(), Cargo.Save(), RockHasShape: true, Hotbar: Hotbar.Save(), LitBombs: Bombs.Save(), PorteHouses: porteHouses, PorteLife: Porte.Save(), Cannons: Cannons.Save(), PowderKegs: Kegs.Save(), Zones: Zones.Save(), PracticeCuts: Mage.SaveCuts(), Travel: Travel.Read(), Spells: Casting.Save(), Fight: SaveFight(), KnownRoadBlocks: TravelRules.SaveKnownBlocks());
     }
 
     private FightSave? SaveFight()

@@ -2,20 +2,92 @@ using System.Globalization;
 using System.Numerics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Chaos.World;
 using Rusty.Engine;
 using RustyWorlds.Presentation;
+using RustyWorlds.Roads;
 
 namespace Chaos.Map;
 
 /// <summary>
-/// Writes the Chaos relief map HUD projection facts for <c>ui/relief-map.ts</c> and reads button/label
-/// actions back through the typed <c>chaos.map</c> (<c>chaos.map.v1</c>) Engine input intent.
+/// Writes the Chaos relief map HUD projection facts (including grain-road previews, active trip status,
+/// and controller focus state) for <c>ui/relief-map.ts</c> and reads UI/button actions back through
+/// the typed <c>chaos.map</c> (<c>chaos.map.v1</c>) Engine input intent.
 /// </summary>
 internal sealed class ChaosReliefMapUi
 {
     internal static UiIntent Intent { get; } = new("chaos.map", "chaos.map.v1");
 
-    internal uint Write(UiValueBuilder values, ChaosReliefMap? map, string clockText)
+    /// <summary>Currently focused map HUD button id for controller D-pad navigation, or null when focus rests on the map reticle.</summary>
+    internal string? FocusedActionId { get; private set; }
+
+    internal void ClearFocus() => FocusedActionId = null;
+
+    /// <summary>Builds the ordered list of focusable travel/map action button IDs available in the current state.</summary>
+    internal List<string> AvailableFocusActions(ChaosWorld world, ChaosReliefMap map, GrainRoadPreview? pickedPreview)
+    {
+        List<string> list = [];
+        if (world.Travel.IsActive)
+        {
+            if (world.Travel.IsSteppingDown) return list;
+            if (pickedPreview is { OnGrainRoad: true, CanSetOut: true }) list.Add("set-out");
+            if (world.Travel.Phase is TravelPhase.Moving or TravelPhase.Waiting) list.Add("halt");
+            else if (!world.Travel.HasArrived) list.Add("resume");
+            list.Add("wait");
+            list.Add("reverse");
+            list.Add("speed:1");
+            list.Add("speed:4");
+            list.Add("speed:16");
+            list.Add("speed:60");
+            list.Add("step-down");
+            list.Add("road-strip");
+            return list;
+        }
+
+        if (pickedPreview is { OnGrainRoad: true, CanSetOut: true })
+            list.Add("set-out");
+
+        GrainRoadPreview toNb = world.TravelRules.PlanGrainRoadTrip(targetQuery: "northbank");
+        if (toNb.CanSetOut) list.Add("go-northbank");
+        GrainRoadPreview toRg = world.TravelRules.PlanGrainRoadTrip(targetQuery: "redgate");
+        if (toRg.CanSetOut) list.Add("go-redgate");
+        if (map.PickedPlace is not null) list.Add("clear");
+        list.Add("close");
+        return list;
+    }
+
+    internal bool MoveFocus(ChaosWorld world, ChaosReliefMap map, GrainRoadPreview? pickedPreview, int delta)
+    {
+        if (delta == 0) return false;
+        List<string> actions = AvailableFocusActions(world, map, pickedPreview);
+        if (actions.Count == 0)
+        {
+            FocusedActionId = null;
+            return false;
+        }
+        int cur = FocusedActionId is null ? -1 : actions.IndexOf(FocusedActionId);
+        int next = cur < 0
+            ? (delta > 0 ? 0 : actions.Count - 1)
+            : (cur + delta % actions.Count + actions.Count) % actions.Count;
+        FocusedActionId = actions[next];
+        return true;
+    }
+
+    internal void ValidateFocus(ChaosWorld world, ChaosReliefMap map, GrainRoadPreview? pickedPreview)
+    {
+        if (FocusedActionId is null) return;
+        List<string> actions = AvailableFocusActions(world, map, pickedPreview);
+        if (!actions.Contains(FocusedActionId))
+            FocusedActionId = null;
+    }
+
+    internal uint Write(
+        UiValueBuilder values,
+        ChaosReliefMap? map,
+        ChaosWorld world,
+        string clockText,
+        string weatherName,
+        string noticeText)
     {
         if (map is not { IsOpen: true })
             return values.Null();
@@ -36,6 +108,9 @@ internal sealed class ChaosReliefMapUi
                 ("picked", values.Boolean(l.IsPicked)));
         }
 
+        GrainRoadPreview? pickedPreview = PreviewForPicked(world, map);
+        ValidateFocus(world, map, pickedPreview);
+
         uint pickedValue;
         if (map.PickedPlace is { } p)
         {
@@ -53,12 +128,22 @@ internal sealed class ChaosReliefMapUi
                 ("mapZ", values.Number(Math.Round(mapPt.Z, 3))),
                 ("distance", values.String(p.DistanceText)),
                 ("wind", values.String(p.WindFromPlayer)),
-                ("way", values.String(p.RelativeWayFromPlayer)));
+                ("way", values.String(p.RelativeWayFromPlayer)),
+                ("preview", WritePreview(values, pickedPreview, world.Travel.IsActive)));
         }
         else
         {
             pickedValue = values.Null();
         }
+
+        TravelViewSummary? travelSummary = world.TravelRules.ReadSummary(clockText, weatherName, noticeText);
+        string controlsLine = BuildControlsLine(travelSummary, pickedPreview);
+        uint travelValue = travelSummary is not null
+            ? ChaosTravelUi.WriteSummary(values, travelSummary, controlsLine)
+            : values.Null();
+
+        GrainRoadPreview nbQuick = world.TravelRules.PlanGrainRoadTrip(targetQuery: "northbank");
+        GrainRoadPreview rgQuick = world.TravelRules.PlanGrainRoadTrip(targetQuery: "redgate");
 
         ReliefMapIntel intel = map.Intel;
         uint[] reports = new uint[intel.DatedReports.Count];
@@ -103,61 +188,78 @@ internal sealed class ChaosReliefMapUi
             ("weather", values.String(intel.LocalWeather)),
             ("status", values.String(map.StatusMessage)),
             ("picked", pickedValue),
+            ("travel", travelValue),
+            ("quickNorthbank", WritePreview(values, nbQuick, world.Travel.IsActive)),
+            ("quickRedgate", WritePreview(values, rgQuick, world.Travel.IsActive)),
+            ("focusedAction", FocusedActionId is null ? values.Null() : values.String(FocusedActionId)),
             ("labels", values.Array(labelArray)),
             ("reports", values.Array(reports)),
             ("movers", values.Array(movers)),
-            ("controls", values.String("Drag / WASD / L-Stick: Pan  ·  Right-Drag / Q-E / R-F / R-Stick: Orbit & Tilt  ·  Wheel / Z-X / Triggers: Zoom  ·  Click / Space / A: Pick  ·  C / Y: Recenter  ·  M / Esc / B: Fold map")));
+            ("controls", values.String(controlsLine)));
     }
 
-    internal bool TryHandle(ChaosReliefMap? map, in ProductInputEvent input, out bool closeRequested)
+    internal static GrainRoadPreview? PreviewForPicked(ChaosWorld world, ChaosReliefMap map)
     {
-        closeRequested = false;
-        if (!Intent.TryRead(input, ReliefMapJson.Default.ReliefMapRequest, out ReliefMapRequest? req))
-            return false;
-        if (map is not { IsOpen: true }) return true;
-
-        switch (req.Act)
-        {
-            case "close":
-                closeRequested = true;
-                return true;
-            case "back":
-                if (map.PickedPlace is not null) map.ClearPick();
-                else closeRequested = true;
-                return true;
-            case "recenter":
-                map.RecenterOnTraveller();
-                return true;
-            case "zoom":
-                map.Camera.ZoomBySteps(Math.Clamp(req.Steps, -6, 6));
-                map.PublishScene();
-                return true;
-            case "preset":
-                if (req.Id == "country")
-                {
-                    map.Camera.Recenter(0, 0, ChaosReliefCamera.CountryDistance, 0f, -62f);
-                    map.PublishScene();
-                }
-                else if (req.Id == "approach")
-                {
-                    map.Camera.ZoomToDistance(ChaosReliefCamera.ApproachDistance);
-                    map.PublishScene();
-                }
-                return true;
-            case "pick":
-                if (!string.IsNullOrWhiteSpace(req.Id))
-                    map.TryPickNamed(req.Id, focusCamera: req.Focus, out _);
-                return true;
-            case "clear":
-                map.ClearPick();
-                return true;
-            default:
-                return true;
-        }
+        if (map.PickedPlace is not { } p) return null;
+        return world.TravelRules.PlanGrainRoadTrip(
+            targetQuery: p.PlaceId,
+            targetWorldX: p.WorldX,
+            targetWorldZ: p.WorldZ,
+            targetLabel: p.Name);
     }
+
+    private static uint WritePreview(UiValueBuilder values, GrainRoadPreview? p, bool isReroute)
+    {
+        if (p is null) return values.Null();
+        string stretchText = p.CanSetOut
+            ? string.Create(CultureInfo.InvariantCulture,
+                $"{p.OriginLabel} → {p.DestinationLabel} · {p.StretchMetres:0} m · ~{ChaosTravelRules.FormatDuration(p.ExpectedWorldSeconds)}")
+            : "";
+        string actionLabel = isReroute ? "Go here [Enter]" : "Set out [Enter]";
+        return values.Object(
+            ("onGrainRoad", values.Boolean(p.OnGrainRoad)),
+            ("canSetOut", values.Boolean(p.CanSetOut)),
+            ("hasKnownBlocker", values.Boolean(p.HasKnownBlocker)),
+            ("refusal", p.Refusal is null ? values.Null() : values.String(p.Refusal)),
+            ("knownBlockNotice", p.KnownBlockNotice is null ? values.Null() : values.String(p.KnownBlockNotice)),
+            ("origin", values.String(p.OriginLabel)),
+            ("destination", values.String(p.DestinationLabel)),
+            ("direction", values.String(p.Direction == RoadDirection.Forward ? "forward" : "backward")),
+            ("fromMetres", values.Number(Math.Round(p.FromMetres, 1))),
+            ("toMetres", values.Number(Math.Round(p.ToMetres, 1))),
+            ("approachMetres", values.Number(Math.Round(p.ApproachMetres, 1))),
+            ("stretchMetres", values.Number(Math.Round(p.StretchMetres, 1))),
+            ("expectedSeconds", values.Number(Math.Round(p.ExpectedWorldSeconds, 3))),
+            ("stretchText", values.String(stretchText)),
+            ("actionLabel", values.String(actionLabel)));
+    }
+
+    private static string BuildControlsLine(TravelViewSummary? travel, GrainRoadPreview? preview)
+    {
+        if (travel is not null)
+        {
+            if (travel.SteppingDown)
+                return "Loading ground — world time held.";
+            if (travel.Arrived)
+                return "L / Stand here to enter  ·  U turn back  ·  M road strip  ·  Enter go to pin  ·  D-pad focus  ·  F5/F9 save/load";
+            if (travel.Phase == "moving")
+                return "Space / A pause  ·  M road strip  ·  T wait  ·  U turn back  ·  1-4 speed  ·  L stand here  ·  D-pad focus  ·  WASD / drag pan";
+            if (travel.Phase == "waiting")
+                return "Space / A pause  ·  T stop waiting  ·  U turn back  ·  1-4 speed  ·  L stand here  ·  M road strip  ·  D-pad focus";
+            return preview is { OnGrainRoad: true, CanSetOut: true }
+                ? "Space / A resume  ·  Enter go to pin  ·  T wait  ·  U turn back  ·  L stand here  ·  M / Esc road strip  ·  D-pad focus"
+                : "Space / A resume  ·  T wait  ·  U turn back  ·  1-4 speed  ·  L stand here  ·  M / Esc road strip  ·  D-pad focus  ·  F5/F9 save/load";
+        }
+        return preview is { OnGrainRoad: true, CanSetOut: true }
+            ? "Enter set out  ·  Click / Space pick  ·  D-pad buttons  ·  WASD / drag pan  ·  Wheel zoom  ·  C recenter  ·  Esc clear pin  ·  M fold map"
+            : "Click / Space / A pick road or town  ·  D-pad buttons  ·  WASD / drag pan  ·  Right-drag / Q-E orbit  ·  Wheel zoom  ·  C recenter  ·  M / Esc fold map";
+    }
+
+    internal bool TryReadRequest(in ProductInputEvent input, out ReliefMapRequest? request) =>
+        Intent.TryRead(input, ReliefMapJson.Default.ReliefMapRequest, out request);
 }
 
-internal sealed record ReliefMapRequest(string Act, string? Id = null, int Steps = 0, bool Focus = false);
+internal sealed record ReliefMapRequest(string Act, string? Id = null, int Steps = 0, bool Focus = false, double? Playback = null);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(ReliefMapRequest))]

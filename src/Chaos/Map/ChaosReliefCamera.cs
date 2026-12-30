@@ -11,7 +11,15 @@ internal readonly record struct ReliefCameraAction(
     bool BackRequested,
     bool ClearPickRequested,
     bool RecenterRequested,
-    bool PickAtCenterRequested,
+    bool SpacePressed,
+    bool EnterPressed,
+    bool PadPrimaryPressed,
+    int FocusStep,
+    bool ClearFocusRequested,
+    bool WaitRequested,
+    bool ReverseRequested,
+    bool StepDownRequested,
+    double? SpeedPreset,
     Vector2? PickAtScreenNormalized);
 
 /// <summary>
@@ -227,7 +235,15 @@ internal sealed class ChaosReliefCamera : IDisposable
         bool back = false;
         bool clearPick = false;
         bool recenter = false;
-        bool pickCenter = false;
+        bool spacePressed = false;
+        bool enterPressed = false;
+        bool padPrimary = false;
+        int focusStep = 0;
+        bool clearFocus = false;
+        bool waitRequested = false;
+        bool reverseRequested = false;
+        bool stepDownRequested = false;
+        double? speedPreset = null;
         Vector2? pickScreen = null;
         double aspect = CurrentAspect();
 
@@ -256,10 +272,18 @@ internal sealed class ChaosReliefCamera : IDisposable
                         case KeyboardControl.KeyZ or KeyboardControl.Minus: keyZoomOut = down; break;
                         case KeyboardControl.KeyX or KeyboardControl.Equal: keyZoomIn = down; break;
                         case KeyboardControl.KeyC or KeyboardControl.Home when pressed: recenter = true; break;
-                        case KeyboardControl.Enter or KeyboardControl.Space when pressed: pickCenter = true; break;
+                        case KeyboardControl.Space when pressed: spacePressed = true; break;
+                        case KeyboardControl.Enter when pressed: enterPressed = true; break;
                         case KeyboardControl.Delete when pressed: clearPick = true; break;
-                        case KeyboardControl.Backspace when pressed: back = true; break;
-                        case KeyboardControl.KeyM or KeyboardControl.Escape when pressed: close = true; break;
+                        case KeyboardControl.Backspace or KeyboardControl.Escape when pressed: back = true; break;
+                        case KeyboardControl.KeyM when pressed: close = true; break;
+                        case KeyboardControl.KeyT when pressed: waitRequested = true; break;
+                        case KeyboardControl.KeyU when pressed: reverseRequested = true; break;
+                        case KeyboardControl.KeyL when pressed: stepDownRequested = true; break;
+                        case KeyboardControl.Digit1 when pressed: speedPreset = 1; break;
+                        case KeyboardControl.Digit2 when pressed: speedPreset = 4; break;
+                        case KeyboardControl.Digit3 when pressed: speedPreset = 16; break;
+                        case KeyboardControl.Digit4 when pressed: speedPreset = 60; break;
                     }
                     break;
                 }
@@ -282,11 +306,14 @@ internal sealed class ChaosReliefCamera : IDisposable
                     {
                         case ControllerButton.Button4 or ControllerButton.Button6: padZoomOut = down; break;
                         case ControllerButton.Button5 or ControllerButton.Button7: padZoomIn = down; break;
-                        case ControllerButton.Button0 when pressed: pickCenter = true; break;
+                        case ControllerButton.Button0 when pressed: padPrimary = true; break;
                         case ControllerButton.Button1 when pressed: back = true; break;
                         case ControllerButton.Button2 when pressed: clearPick = true; break;
-                        case ControllerButton.Button3 or ControllerButton.Button9 when pressed: recenter = true; break;
+                        case ControllerButton.Button3 when pressed: recenter = true; break;
                         case ControllerButton.Button8 when pressed: close = true; break;
+                        case ControllerButton.Button14 when pressed: focusStep--; break;
+                        case ControllerButton.Button15 when pressed: focusStep++; break;
+                        case ControllerButton.Button12 or ControllerButton.Button13 when pressed: clearFocus = true; break;
                     }
                     break;
                 }
@@ -417,7 +444,10 @@ internal sealed class ChaosReliefCamera : IDisposable
         }
 
         if (changed) Publish(cut: false);
-        return new ReliefCameraAction(changed, close, back, clearPick, recenter, pickCenter, pickScreen);
+        return new ReliefCameraAction(
+            changed, close, back, clearPick, recenter,
+            spacePressed, enterPressed, padPrimary, focusStep, clearFocus,
+            waitRequested, reverseRequested, stepDownRequested, speedPreset, pickScreen);
     }
 
     /// <summary>Moves camera focus so the relief point under <paramref name="fromScreen"/> follows the pointer to <paramref name="toScreen"/>.</summary>

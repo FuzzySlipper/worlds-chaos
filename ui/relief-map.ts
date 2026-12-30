@@ -1,3 +1,5 @@
+import type { TravelFacts } from './travel.js';
+
 export const RELIEF_MAP_INTENT = 'chaos.map';
 export const RELIEF_MAP_CONTRACT = 'chaos.map.v1';
 
@@ -9,6 +11,24 @@ export interface ReliefMapLabelFacts {
   readonly y: number;
   readonly priority: boolean;
   readonly picked: boolean;
+}
+
+export interface ReliefMapPreviewFacts {
+  readonly onGrainRoad: boolean;
+  readonly canSetOut: boolean;
+  readonly hasKnownBlocker: boolean;
+  readonly refusal: string | null;
+  readonly knownBlockNotice: string | null;
+  readonly origin: string;
+  readonly destination: string;
+  readonly direction: 'forward' | 'backward';
+  readonly fromMetres: number;
+  readonly toMetres: number;
+  readonly approachMetres: number;
+  readonly stretchMetres: number;
+  readonly expectedSeconds: number;
+  readonly stretchText: string;
+  readonly actionLabel: string;
 }
 
 export interface ReliefMapPickedFacts {
@@ -25,6 +45,7 @@ export interface ReliefMapPickedFacts {
   readonly distance: string;
   readonly wind: string;
   readonly way: string;
+  readonly preview?: ReliefMapPreviewFacts | null;
 }
 
 export interface ReliefMapReportFacts {
@@ -56,6 +77,10 @@ export interface ReliefMapFacts {
   readonly weather: string;
   readonly status: string;
   readonly picked: ReliefMapPickedFacts | null;
+  readonly travel?: TravelFacts | null;
+  readonly quickNorthbank?: ReliefMapPreviewFacts | null;
+  readonly quickRedgate?: ReliefMapPreviewFacts | null;
+  readonly focusedAction?: string | null;
   readonly labels: readonly ReliefMapLabelFacts[];
   readonly reports: readonly ReliefMapReportFacts[];
   readonly movers: readonly ReliefMapMoverFacts[];
@@ -63,10 +88,28 @@ export interface ReliefMapFacts {
 }
 
 export interface ReliefMapRequest {
-  readonly act: 'close' | 'back' | 'recenter' | 'zoom' | 'preset' | 'pick' | 'clear';
+  readonly act:
+    | 'close'
+    | 'back'
+    | 'recenter'
+    | 'zoom'
+    | 'preset'
+    | 'pick'
+    | 'clear'
+    | 'set-out'
+    | 'go-northbank'
+    | 'go-redgate'
+    | 'halt'
+    | 'resume'
+    | 'wait'
+    | 'reverse'
+    | 'speed'
+    | 'step-down'
+    | 'road-strip';
   readonly id?: string;
   readonly steps?: number;
   readonly focus?: boolean;
+  readonly playback?: number;
 }
 
 export interface MountedReliefMap {
@@ -103,9 +146,10 @@ const STYLE = `
   .chaos-relief-map .toolbar,
   .chaos-relief-map .picked-card,
   .chaos-relief-map .intel-card,
+  .chaos-relief-map .trip-bar,
   .chaos-relief-map .legend {
     pointer-events: auto;
-    background: rgb(22 25 28 / 0.88);
+    background: rgb(22 25 28 / 0.90);
     border: 1.5px solid rgb(196 158 84 / 0.68);
     border-radius: 5px;
     box-shadow: 0 6px 22px rgb(0 0 0 / 0.52), inset 0 0 0 1px rgb(244 226 184 / 0.12);
@@ -152,6 +196,7 @@ const STYLE = `
     gap: 6px;
     padding: 6px 8px;
     font-family: system-ui, sans-serif;
+    flex-wrap: wrap;
   }
   .chaos-relief-map .btn {
     padding: 5px 10px;
@@ -164,13 +209,35 @@ const STYLE = `
     cursor: pointer;
     white-space: nowrap;
   }
-  .chaos-relief-map .btn:hover {
+  .chaos-relief-map .btn:hover:not(:disabled) {
     background: rgb(58 64 70 / 0.96);
     border-color: #e2be72;
+  }
+  .chaos-relief-map .btn:disabled {
+    opacity: 0.42;
+    cursor: default;
+  }
+  .chaos-relief-map .btn.active {
+    background: rgb(92 72 38 / 0.95);
+    border-color: #e3b868;
+    color: #fff2ce;
+  }
+  .chaos-relief-map .btn.primary {
+    background: rgb(146 106 42 / 0.96);
+    border-color: #f0ca7c;
+    color: #16130d;
+  }
+  .chaos-relief-map .btn.primary:hover:not(:disabled) {
+    background: rgb(174 128 54 / 0.98);
   }
   .chaos-relief-map .btn.close {
     background: rgb(88 40 34 / 0.9);
     border-color: rgb(206 116 98 / 0.7);
+  }
+  .chaos-relief-map .btn.focused {
+    outline: 2px solid #ffe08a;
+    outline-offset: 2px;
+    box-shadow: 0 0 10px rgb(255 224 138 / 0.65);
   }
 
   .chaos-relief-map .labels {
@@ -235,7 +302,7 @@ const STYLE = `
     position: fixed;
     top: 86px;
     right: 22px;
-    width: 280px;
+    width: 288px;
     padding: 10px 12px;
     font-family: system-ui, sans-serif;
   }
@@ -258,6 +325,20 @@ const STYLE = `
     font-size: 11.5px;
     color: #9ba3ab;
   }
+  .chaos-relief-map .quick-row {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-top: 8px;
+    padding-top: 6px;
+    border-top: 1px solid rgb(196 158 84 / 0.25);
+  }
+  .chaos-relief-map .quick-row[hidden],
+  .chaos-relief-map .btn[hidden],
+  .chaos-relief-map .picked-preview[hidden],
+  .chaos-relief-map .traveller-tag[hidden] {
+    display: none !important;
+  }
   .chaos-relief-map .report-item {
     margin: 5px 0 0;
     padding: 4px 6px;
@@ -276,9 +357,12 @@ const STYLE = `
     position: fixed;
     bottom: 52px;
     left: 22px;
-    width: min(360px, 44vw);
+    width: min(390px, 46vw);
     padding: 11px 14px;
     font-family: system-ui, sans-serif;
+  }
+  .chaos-relief-map .picked-card.above-trip {
+    bottom: 186px;
   }
   .chaos-relief-map .picked-card[hidden] { display: none; }
   .chaos-relief-map .picked-top {
@@ -308,10 +392,24 @@ const STYLE = `
     color: #e6dfd2;
   }
   .chaos-relief-map .picked-metrics {
-    margin: 6px 0 0;
+    margin: 5px 0 0;
     font-size: 11.5px;
     color: #c2beb4;
     font-variant-numeric: tabular-nums;
+  }
+  .chaos-relief-map .picked-preview {
+    margin-top: 7px;
+    padding: 6px 8px;
+    border-radius: 4px;
+    background: rgb(32 38 44 / 0.88);
+    border-left: 3px solid #d4a652;
+    font-size: 12px;
+    color: #f5e5be;
+  }
+  .chaos-relief-map .picked-preview.warn {
+    border-left-color: #e06d52;
+    background: rgb(54 30 26 / 0.88);
+    color: #ffdcd2;
   }
   .chaos-relief-map .picked-foot {
     margin-top: 8px;
@@ -324,11 +422,99 @@ const STYLE = `
     font-size: 11px;
     color: #a7b0b8;
   }
+  .chaos-relief-map .picked-actions {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+
+  .chaos-relief-map .trip-bar {
+    position: fixed;
+    left: 50%;
+    bottom: 46px;
+    transform: translateX(-50%);
+    width: min(860px, 94vw);
+    padding: 10px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    font-family: system-ui, sans-serif;
+  }
+  .chaos-relief-map .trip-bar[hidden] { display: none; }
+  .chaos-relief-map .trip-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .chaos-relief-map .trip-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font: 700 14.5px/1.2 Georgia, serif;
+    color: #f6dfaa;
+  }
+  .chaos-relief-map .trip-badge {
+    padding: 1.5px 8px;
+    border-radius: 999px;
+    font: 600 10.5px/1.35 system-ui, sans-serif;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    background: rgb(46 58 68 / 0.95);
+    border: 1px solid rgb(138 158 176 / 0.5);
+    color: #d9e6f0;
+  }
+  .chaos-relief-map .trip-badge.blocked {
+    background: rgb(118 46 32 / 0.92);
+    border-color: rgb(232 132 104 / 0.78);
+    color: #ffe3d8;
+  }
+  .chaos-relief-map .trip-badge.arrived {
+    background: rgb(46 92 54 / 0.92);
+    border-color: rgb(146 212 152 / 0.75);
+    color: #e4fbe6;
+  }
+  .chaos-relief-map .trip-badge.loading {
+    background: rgb(88 70 36 / 0.92);
+    border-color: rgb(228 190 108 / 0.78);
+    color: #fff0cb;
+  }
+  .chaos-relief-map .trip-metrics {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    color: #c8d2da;
+    font-variant-numeric: tabular-nums;
+  }
+  .chaos-relief-map .trip-status {
+    margin: 0;
+    font-size: 12px;
+    color: #f2e0b4;
+  }
+  .chaos-relief-map .trip-status.blocked {
+    color: #ffcfc2;
+  }
+  .chaos-relief-map .trip-controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .chaos-relief-map .trip-group {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
 
   .chaos-relief-map .legend {
     position: fixed;
     left: 50%;
-    bottom: 14px;
+    bottom: 12px;
     transform: translateX(-50%);
     padding: 5px 12px;
     font: 11.5px/1.3 system-ui, sans-serif;
@@ -356,8 +542,12 @@ export function mountReliefMap(
   container.setAttribute('role', 'dialog');
   container.setAttribute('aria-label', 'Valley Relief Map');
   container.hidden = true;
+  // Prevent HUD button clicks from stealing DOM keyboard focus away from gameplay shortcuts.
+  container.addEventListener('mousedown', (e) => {
+    if ((e.target as HTMLElement | null)?.closest('button')) e.preventDefault();
+  });
 
-  // Projected map labels layer (behind HUD bars so controls remain clear).
+  // Projected map labels layer.
   const labelsLayer = doc.createElement('div');
   labelsLayer.className = 'labels';
   const travellerTag = doc.createElement('button');
@@ -367,9 +557,29 @@ export function mountReliefMap(
   travellerTag.hidden = true;
   travellerTag.addEventListener('click', (e) => {
     e.stopPropagation();
+    travellerTag.blur();
     options.ask({ act: 'recenter' });
   });
   container.append(labelsLayer, travellerTag);
+
+  const actionButtons = new Map<string, HTMLButtonElement>();
+  const registerBtn = (actionId: string, btn: HTMLButtonElement): HTMLButtonElement => {
+    actionButtons.set(actionId, btn);
+    return btn;
+  };
+  const mkBtn = (label: string, extraClass: string, req: ReliefMapRequest, actionId?: string): HTMLButtonElement => {
+    const b = doc.createElement('button');
+    b.type = 'button';
+    b.className = `btn ${extraClass}`.trim();
+    b.textContent = label;
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      b.blur();
+      options.ask(req);
+    });
+    if (actionId) actionButtons.set(actionId, b);
+    return b;
+  };
 
   // Top cartouche & toolbar.
   const cartouche = doc.createElement('div');
@@ -416,29 +626,19 @@ export function mountReliefMap(
   const toolbar = doc.createElement('div');
   toolbar.className = 'toolbar';
   toolbar.setAttribute('data-rusty-ui-interactive', '');
-  const mkBtn = (label: string, extraClass: string, req: ReliefMapRequest): HTMLButtonElement => {
-    const b = doc.createElement('button');
-    b.type = 'button';
-    b.className = `btn ${extraClass}`.trim();
-    b.textContent = label;
-    b.addEventListener('click', (e) => {
-      e.stopPropagation();
-      options.ask(req);
-    });
-    return b;
-  };
+  const closeBtn = mkBtn('Fold Map [M]', 'close', { act: 'close' }, 'close');
   toolbar.append(
     mkBtn('Country', '', { act: 'preset', id: 'country' }),
     mkBtn('Approach', '', { act: 'preset', id: 'approach' }),
     mkBtn('Recenter [C]', '', { act: 'recenter' }),
     mkBtn('−', '', { act: 'zoom', steps: -1 }),
     mkBtn('+', '', { act: 'zoom', steps: 1 }),
-    mkBtn('Fold Map [M]', 'close', { act: 'close' }),
+    closeBtn,
   );
   cartouche.append(plate, toolbar);
   container.append(cartouche);
 
-  // Top-right player-only dispatches & weather slate.
+  // Top-right player-only dispatches, weather & quick grain-road departures.
   const intelCard = doc.createElement('div');
   intelCard.className = 'intel-card';
   intelCard.setAttribute('data-rusty-ui-interactive', '');
@@ -451,10 +651,15 @@ export function mountReliefMap(
   statusEl.className = 'intel-muted';
   const moversWrap = doc.createElement('div');
   const reportsWrap = doc.createElement('div');
-  intelCard.append(intelHead, weatherEl, moversWrap, reportsWrap, statusEl);
+  const quickRow = doc.createElement('div');
+  quickRow.className = 'quick-row';
+  const quickNbBtn = mkBtn('To Northbank', 'primary', { act: 'go-northbank' }, 'go-northbank');
+  const quickRgBtn = mkBtn('To Redgate', 'primary', { act: 'go-redgate' }, 'go-redgate');
+  quickRow.append(quickNbBtn, quickRgBtn);
+  intelCard.append(intelHead, weatherEl, moversWrap, reportsWrap, quickRow, statusEl);
   container.append(intelCard);
 
-  // Bottom-left picked destination / waypoint inspector.
+  // Bottom-left picked destination / grain-road preview card.
   const pickedCard = doc.createElement('div');
   pickedCard.className = 'picked-card';
   pickedCard.setAttribute('data-rusty-ui-interactive', '');
@@ -470,16 +675,76 @@ export function mountReliefMap(
   pickedDetail.className = 'picked-detail';
   const pickedMetrics = doc.createElement('p');
   pickedMetrics.className = 'picked-metrics';
+  const pickedPreview = doc.createElement('div');
+  pickedPreview.className = 'picked-preview';
+  pickedPreview.hidden = true;
   const pickedFoot = doc.createElement('div');
   pickedFoot.className = 'picked-foot';
   const pickedNote = doc.createElement('span');
-  pickedNote.textContent = 'Surveyed waypoint · no travel started';
-  const clearBtn = mkBtn('Clear pin', '', { act: 'clear' });
-  pickedFoot.append(pickedNote, clearBtn);
-  pickedCard.append(pickedTop, pickedDetail, pickedMetrics, pickedFoot);
+  const pickedActions = doc.createElement('div');
+  pickedActions.className = 'picked-actions';
+  const setOutBtn = mkBtn('Set out [Enter]', 'primary', { act: 'set-out' }, 'set-out');
+  const clearBtn = mkBtn('Clear pin', '', { act: 'clear' }, 'clear');
+  pickedActions.append(setOutBtn, clearBtn);
+  pickedFoot.append(pickedNote, pickedActions);
+  pickedCard.append(pickedTop, pickedDetail, pickedMetrics, pickedPreview, pickedFoot);
   container.append(pickedCard);
 
-  // Bottom controls legend.
+  // Active grain-road trip control bar (visible when travelling on the map).
+  const tripBar = doc.createElement('div');
+  tripBar.className = 'trip-bar';
+  tripBar.setAttribute('data-rusty-ui-interactive', '');
+  tripBar.hidden = true;
+
+  const tripHead = doc.createElement('div');
+  tripHead.className = 'trip-head';
+  const tripTitleWrap = doc.createElement('div');
+  tripTitleWrap.className = 'trip-title';
+  const tripRouteEl = doc.createElement('span');
+  const tripBadgeEl = doc.createElement('span');
+  tripBadgeEl.className = 'trip-badge';
+  tripTitleWrap.append(tripRouteEl, tripBadgeEl);
+  const tripMetaEl = doc.createElement('span');
+  tripMetaEl.style.cssText = 'font-size:12px;color:#c8d2da;font-variant-numeric:tabular-nums';
+  tripHead.append(tripTitleWrap, tripMetaEl);
+
+  const tripMetrics = doc.createElement('div');
+  tripMetrics.className = 'trip-metrics';
+  const tripElapsedEl = doc.createElement('span');
+  const tripRemainingEl = doc.createElement('span');
+  const tripConvoyEl = doc.createElement('span');
+  tripMetrics.append(tripElapsedEl, tripRemainingEl, tripConvoyEl);
+
+  const tripStatusEl = doc.createElement('p');
+  tripStatusEl.className = 'trip-status';
+
+  const tripControls = doc.createElement('div');
+  tripControls.className = 'trip-controls';
+  const tripMainGroup = doc.createElement('div');
+  tripMainGroup.className = 'trip-group';
+  const tripPauseBtn = doc.createElement('button');
+  tripPauseBtn.type = 'button';
+  tripPauseBtn.className = 'btn';
+  const tripWaitBtn = mkBtn('Wait [T]', '', { act: 'wait' }, 'wait');
+  const tripReverseBtn = mkBtn('Turn back [U]', '', { act: 'reverse' }, 'reverse');
+  const tripStandBtn = mkBtn('Stand here [L]', '', { act: 'step-down' }, 'step-down');
+  const tripStripBtn = mkBtn('Road strip [M]', '', { act: 'road-strip' }, 'road-strip');
+  tripMainGroup.append(tripPauseBtn, tripWaitBtn, tripReverseBtn, tripStandBtn, tripStripBtn);
+
+  const tripSpeedGroup = doc.createElement('div');
+  tripSpeedGroup.className = 'trip-group';
+  const speedPresets = [1, 4, 16, 60];
+  const speedBtns = speedPresets.map((pb) => {
+    const btn = mkBtn(`${pb}×`, '', { act: 'speed', playback: pb }, `speed:${pb}`);
+    tripSpeedGroup.append(btn);
+    return { pb, btn };
+  });
+  tripControls.append(tripMainGroup, tripSpeedGroup);
+
+  tripBar.append(tripHead, tripMetrics, tripStatusEl, tripControls);
+  container.append(tripBar);
+
+  // Bottom context-sensitive controls legend.
   const legend = doc.createElement('div');
   legend.className = 'legend';
   container.append(legend);
@@ -487,10 +752,19 @@ export function mountReliefMap(
   root.append(style, container);
 
   let open = false;
+  let currentTravel: TravelFacts | null = null;
   let lastLabelsJson = '';
   let lastReportsJson = '';
 
-  // Escape closes the picked pin or relief map before reaching the options menu.
+  tripPauseBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    tripPauseBtn.blur();
+    if (!currentTravel || currentTravel.steppingDown) return;
+    if (currentTravel.canHalt) options.ask({ act: 'halt' });
+    else if (currentTravel.canResume) options.ask({ act: 'resume' });
+  });
+
+  // Escape closes picked pin or relief map without ending/resuming an active trip.
   const onKeyDown = (event: KeyboardEvent): void => {
     if (!open || event.repeat) return;
     if (event.code === 'Escape') {
@@ -507,7 +781,6 @@ export function mountReliefMap(
     lastLabelsJson = sig;
     labelsLayer.replaceChildren();
 
-    // Draw priority/picked labels first, skipping any that collide tightly in screen space.
     const sorted = [...labels].sort((a, b) => {
       if (a.picked !== b.picked) return a.picked ? -1 : 1;
       if (a.priority !== b.priority) return a.priority ? -1 : 1;
@@ -515,10 +788,9 @@ export function mountReliefMap(
     });
     const placed: { x: number; y: number }[] = [];
     for (const label of sorted) {
-      // Normalized bottom-left (0..1, 0..1) -> CSS top-left percentage.
       const sx = label.x * 100;
       const sy = (1 - label.y) * 100;
-      if (sy < 11 || sy > 90 || sx < 4 || sx > 96) continue;
+      if (sy < 11 || sy > 88 || sx < 4 || sx > 96) continue;
       if (!label.picked && placed.some((p) => Math.abs(p.x - sx) < 7.5 && Math.abs(p.y - sy) < 3.4))
         continue;
       placed.push({ x: sx, y: sy });
@@ -531,6 +803,7 @@ export function mountReliefMap(
       el.textContent = label.name;
       el.addEventListener('click', (e) => {
         e.stopPropagation();
+        el.blur();
         options.ask({ act: 'pick', id: label.id, focus: false });
       });
       labelsLayer.append(el);
@@ -547,6 +820,7 @@ export function mountReliefMap(
         container.hidden = !open;
         options.opened(open);
         if (!open) {
+          currentTravel = null;
           lastLabelsJson = '';
           lastReportsJson = '';
           labelsLayer.replaceChildren();
@@ -554,12 +828,30 @@ export function mountReliefMap(
       }
       if (!facts) return;
 
+      const tr = facts.travel ?? null;
+      currentTravel = tr;
+
       titleEl.textContent = facts.title;
       subtitleEl.textContent = `${facts.clock} · ${facts.scale} (~${facts.spanMetres} m across) · Focus (${facts.focusX.toFixed(0)}, ${facts.focusZ.toFixed(0)})`;
       compassSvg.style.transform = `rotate(${(-facts.yawDegrees).toFixed(1)}deg)`;
       weatherEl.textContent = `Local weather: ${facts.weather} · Standing (${facts.travellerX.toFixed(0)}, ${facts.travellerZ.toFixed(0)})`;
       statusEl.textContent = facts.status;
       legend.textContent = facts.controls;
+
+      closeBtn.textContent = tr ? 'Road Strip [M]' : 'Fold Map [M]';
+      closeBtn.disabled = tr?.steppingDown === true;
+
+      // Quick grain-road endpoint buttons when on foot on the grain road.
+      const qNb = facts.quickNorthbank ?? null;
+      const qRg = facts.quickRedgate ?? null;
+      const showQuick = tr === null && (qNb?.canSetOut === true || qRg?.canSetOut === true);
+      quickRow.hidden = !showQuick;
+      if (showQuick) {
+        quickNbBtn.hidden = !(qNb?.canSetOut === true);
+        if (qNb?.canSetOut) quickNbBtn.textContent = `To Northbank (${Math.round(qNb.stretchMetres)} m)`;
+        quickRgBtn.hidden = !(qRg?.canSetOut === true);
+        if (qRg?.canSetOut) quickRgBtn.textContent = `To Redgate (${Math.round(qRg.stretchMetres)} m)`;
+      }
 
       const reportsSig = JSON.stringify({ reports: facts.reports, movers: facts.movers });
       if (reportsSig !== lastReportsJson) {
@@ -578,7 +870,7 @@ export function mountReliefMap(
           empty.textContent = 'No dated dispatches received.';
           reportsWrap.append(empty);
         } else {
-          for (const rep of facts.reports.slice(0, 3)) {
+          for (const rep of facts.reports.slice(0, 4)) {
             const box = doc.createElement('div');
             box.className = 'report-item';
             const meta = doc.createElement('span');
@@ -590,17 +882,86 @@ export function mountReliefMap(
         }
       }
 
+      // Picked card + grain road preview.
+      pickedCard.classList.toggle('above-trip', tr !== null);
       if (facts.picked) {
         const p = facts.picked;
+        const prev = p.preview ?? null;
         pickedCard.hidden = false;
         pickedName.textContent = p.name;
         pickedKind.textContent = p.kind;
         pickedDetail.textContent = p.detail;
         pickedMetrics.textContent =
           `${p.distance} (${p.wind}) · Elev ${p.worldY.toFixed(1)} m · World (${p.worldX.toFixed(1)}, ${p.worldZ.toFixed(1)})`;
+
+        if (prev) {
+          pickedPreview.hidden = false;
+          if (prev.canSetOut) {
+            pickedPreview.className = `picked-preview${prev.hasKnownBlocker ? ' warn' : ''}`;
+            const approachNote = prev.approachMetres > 0.1 ? ` (incl. ${prev.approachMetres.toFixed(1)} m onto road)` : '';
+            pickedPreview.textContent = prev.hasKnownBlocker && prev.knownBlockNotice
+              ? `${prev.stretchText}${approachNote} — Note: ${prev.knownBlockNotice}`
+              : `${prev.stretchText}${approachNote}`;
+            setOutBtn.hidden = false;
+            setOutBtn.textContent = prev.actionLabel;
+            setOutBtn.disabled = tr?.steppingDown === true;
+            pickedNote.textContent = tr ? 'Reroute on grain road' : 'Grain road ready';
+          } else {
+            pickedPreview.className = 'picked-preview';
+            pickedPreview.textContent = prev.refusal ?? 'Surveyed waypoint · no travel started';
+            setOutBtn.hidden = true;
+            pickedNote.textContent = prev.onGrainRoad ? 'Cannot set out from here' : 'Off-road (C3)';
+          }
+        } else {
+          pickedPreview.hidden = true;
+          setOutBtn.hidden = true;
+          pickedNote.textContent = 'Surveyed waypoint · no travel started';
+        }
       } else {
         pickedCard.hidden = true;
       }
+
+      // Active trip control bar.
+      tripBar.hidden = tr === null;
+      if (tr) {
+        tripRouteEl.textContent = `Grain Road · ${tr.route}`;
+        tripBadgeEl.textContent = tr.phaseLabel;
+        tripBadgeEl.className = `trip-badge ${tr.steppingDown ? 'loading' : tr.blocked ? 'blocked' : tr.arrived ? 'arrived' : ''}`;
+        tripMetaEl.textContent = `${tr.clock} · ${tr.weather} · ${tr.speedText}`;
+        tripElapsedEl.textContent = `${tr.elapsedText} (${tr.bank})`;
+        tripRemainingEl.textContent = tr.remainingText;
+        tripConvoyEl.textContent = tr.convoy;
+        tripStatusEl.textContent = tr.status || `On the grain road (${tr.bank}).`;
+        tripStatusEl.className = `trip-status${tr.blocked ? ' blocked' : ''}`;
+
+        if (tr.canHalt) {
+          tripPauseBtn.textContent = 'Pause [Space]';
+          tripPauseBtn.disabled = false;
+          registerBtn('halt', tripPauseBtn);
+          actionButtons.delete('resume');
+        } else {
+          tripPauseBtn.textContent = 'Resume [Space]';
+          tripPauseBtn.disabled = !tr.canResume;
+          registerBtn('resume', tripPauseBtn);
+          actionButtons.delete('halt');
+        }
+        tripWaitBtn.textContent = tr.canWait ? 'Wait [T]' : 'Stop waiting [T]';
+        tripWaitBtn.disabled = tr.steppingDown;
+        tripReverseBtn.disabled = !tr.canReverse;
+        tripStandBtn.disabled = !tr.canStepDown;
+        tripStandBtn.className = `btn${tr.arrived || tr.blocked ? ' primary' : ''}`;
+        tripStripBtn.disabled = tr.steppingDown;
+
+        for (const item of speedBtns) {
+          item.btn.disabled = tr.steppingDown;
+          item.btn.classList.toggle('active', Math.abs(tr.playback - item.pb) < 0.01);
+        }
+      }
+
+      // Highlight controller-focused action button.
+      const focused = facts.focusedAction ?? null;
+      for (const [id, btn] of actionButtons)
+        btn.classList.toggle('focused', focused === id && !btn.hidden && !btn.disabled);
 
       if (facts.travellerScreen) {
         const tx = facts.travellerScreen.x * 100;

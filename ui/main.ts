@@ -490,12 +490,23 @@ export const mountProductUi: RustyApplicationUiMount = (root, context) => {
     opened: opened('pack'),
     onto: filling,
   });
+  const restoreFocus = (): void => {
+    if (context.ui.interactionMode() === 'gameplay' && context.ui.active())
+      context.ui.focusGameplay();
+  };
+
   const reliefMap = mountReliefMap(root, {
-    ask: (data) => context.intents?.claim(RELIEF_MAP_INTENT, { kind: 'product-payload', contract: RELIEF_MAP_CONTRACT, data: { ...data } }),
+    ask: (data) => {
+      context.intents?.claim(RELIEF_MAP_INTENT, { kind: 'product-payload', contract: RELIEF_MAP_CONTRACT, data: { ...data } });
+      restoreFocus();
+    },
     opened: opened('map'),
   });
   const travel = mountTravel(root, {
-    ask: (data) => context.intents?.claim(TRAVEL_INTENT, { kind: 'product-payload', contract: TRAVEL_CONTRACT, data: { ...data } }),
+    ask: (data) => {
+      context.intents?.claim(TRAVEL_INTENT, { kind: 'product-payload', contract: TRAVEL_CONTRACT, data: { ...data } });
+      restoreFocus();
+    },
     opened: opened('travel'),
   });
 

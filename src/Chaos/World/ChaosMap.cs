@@ -112,6 +112,13 @@ internal sealed class ChaosValleyLayout
         GrainRoad = land.BuildPrimaryRoad(ChaosMap.GrainRoadName, ChaosMap.Valley, reverse: false, outGates);
         GrainRoadReturn = land.BuildPrimaryRoad(ChaosMap.GrainRoadReturnName, ChaosMap.Valley, reverse: true, backGates);
         TravelGrainRoad = land.BuildPrimaryRoad(ChaosMap.TravelGrainRoadName, ChaosMap.Valley, reverse: false, travelGates);
+        TravelNetwork = new RoadNetwork(
+            [TravelGrainRoad],
+            [],
+            [
+                new RoadPlace("northbank", new OnRoad(TravelGrainRoad, 0)),
+                new RoadPlace("redgate", new OnRoad(TravelGrainRoad, TravelGrainRoad.Length)),
+            ]);
         PorteOrigin = land.WinterPorte.Origin;
         PorteRoad = land.WinterPorte.BuildIncomingRoad(ChaosMap.PorteRoadName, ChaosMap.Valley);
 
@@ -157,9 +164,11 @@ internal sealed class ChaosValleyLayout
     internal Road GrainRoad { get; }
     internal Road GrainRoadReturn { get; }
     internal Road TravelGrainRoad { get; }
+    internal RoadNetwork TravelNetwork { get; }
     internal Road PorteRoad { get; }
     internal double SignpostTravelSeconds => Math.Round(GrainRoad.Length / SignpostWalkSpeed, 3);
     internal double SignpostTravelSecondsAt(double pace) => Math.Round(TravelGrainRoad.Length / (SignpostWalkSpeed / pace), RoadCourse.TimeDigits);
+    internal double TravelSpeedAt(double pace) => SignpostWalkSpeed / pace;
     internal DoorSide WatchhouseDoor { get; }
     internal DoorSide NorthbankPost { get; }
     internal DoorSide RedgatePost { get; }
@@ -223,6 +232,146 @@ internal sealed class ChaosValleyLayout
             return false;
         }
         return int.TryParse(rest, NumberStyles.Integer, CultureInfo.InvariantCulture, out bridgeIndex) && bridgeIndex > 0;
+    }
+
+    internal const string ApproachRoadPrefix = "grain-approach:";
+
+    /// <summary>
+    /// Projects a world (X, Z) point onto <see cref="TravelGrainRoad"/> across the entire polyline.
+    /// When <paramref name="skipDestroyedBridges"/> is false, uses strictly static charted geometry (never reading live voxel edits or bridge breaks).
+    /// When true, avoids snapping onto destroyed bridge spans or water, falling back to the nearest dry bank approach.
+    /// </summary>
+    internal double ProjectGrainRoad(double worldX, double worldZ, out Vector3 roadFeet, out double horizontalDistance, bool skipDestroyedBridges = false)
+    {
+        IReadOnlyList<Vector3> pts = TravelGrainRoad.Points;
+        double bestAlong = 0;
+        double bestDistSq = double.PositiveInfinity;
+        Vector3 bestFeet = pts.Count > 0 ? pts[0] : Vector3.Zero;
+        double segStart = 0;
+
+        for (int i = 0; i + 1 < pts.Count; i++)
+        {
+            Vector3 a = pts[i], b = pts[i + 1];
+            double dx = b.X - a.X, dz = b.Z - a.Z;
+            double lenSq = dx * dx + dz * dz;
+            double segLen = Math.Sqrt(lenSq);
+            double t = lenSq > 1e-9 ? Math.Clamp(((worldX - a.X) * dx + (worldZ - a.Z) * dz) / lenSq, 0.0, 1.0) : 0.0;
+            double along = segStart + segLen * t;
+            double px = a.X + dx * t;
+            double py = a.Y + (b.Y - a.Y) * t;
+            double pz = a.Z + dz * t;
+
+            if (!skipDestroyedBridges || !IsDestroyedBridgeOrWaterSpan(along, px, pz))
+            {
+                double ex = worldX - px, ez = worldZ - pz;
+                double dSq = ex * ex + ez * ez;
+                if (dSq < bestDistSq)
+                {
+                    bestDistSq = dSq;
+                    bestAlong = along;
+                    bestFeet = new Vector3((float)px, (float)py, (float)pz);
+                }
+            }
+            segStart += segLen;
+        }
+
+        if (skipDestroyedBridges)
+        {
+            // Also consider dry bank approaches of any destroyed bridge so standing near a broken abutment snaps to the player's own dry bank.
+            for (int i = 0; i < Land.Bridges.Count; i++)
+            {
+                ChaosBridgeCrossing br = Land.Bridges[i];
+                if (!Land.IsBridgeDestroyed(br.Index)) continue;
+                ConsiderDryCandidate(Math.Clamp(br.StartAlongRoad - 2.0, 0, TravelGrainRoad.Length));
+                ConsiderDryCandidate(Math.Clamp(br.EndAlongRoad + 2.0, 0, TravelGrainRoad.Length));
+            }
+        }
+
+        roadFeet = bestFeet;
+        horizontalDistance = double.IsFinite(bestDistSq) ? Math.Sqrt(bestDistSq) : double.PositiveInfinity;
+        return Math.Clamp(bestAlong, 0, TravelGrainRoad.Length);
+
+        void ConsiderDryCandidate(double candAlong)
+        {
+            Spot s = TravelGrainRoad.At(candAlong);
+            if (Land.ColumnAt(s.Feet.X, s.Feet.Z).IsUnderWater) return;
+            double ex = worldX - s.Feet.X, ez = worldZ - s.Feet.Z;
+            double dSq = ex * ex + ez * ez;
+            if (dSq < bestDistSq)
+            {
+                bestDistSq = dSq;
+                bestAlong = candAlong;
+                bestFeet = s.Feet;
+            }
+        }
+    }
+
+    private bool IsDestroyedBridgeOrWaterSpan(double along, double wx, double wz)
+    {
+        for (int i = 0; i < Land.Bridges.Count; i++)
+        {
+            ChaosBridgeCrossing br = Land.Bridges[i];
+            if (along >= br.StartAlongRoad - 1.5 && along <= br.EndAlongRoad + 1.5 && Land.IsBridgeDestroyed(br.Index))
+                return true;
+        }
+        return Land.ColumnAt(wx, wz).IsUnderWater;
+    }
+
+    /// <summary>Builds a deterministic 2-point off-road approach leg onto <see cref="TravelGrainRoad"/> so stepping onto the road counts as part of the trip.</summary>
+    internal Road BuildApproachRoad(Vector3 fromValleyFeet, double joinMetres)
+    {
+        double clamped = Math.Clamp(joinMetres, 0, TravelGrainRoad.Length);
+        Spot join = TravelGrainRoad.At(clamped);
+        string name = string.Create(CultureInfo.InvariantCulture,
+            $"{ApproachRoadPrefix}{fromValleyFeet.X:R}|{fromValleyFeet.Y:R}|{fromValleyFeet.Z:R}|{clamped:R}");
+        return new Road(name, ChaosMap.Valley, [fromValleyFeet, join.Feet]);
+    }
+
+    /// <summary>Reconstructs a saved off-road approach leg by name for <see cref="RoadTravel.Restore"/>.</summary>
+    internal bool TryParseApproachRoad(string name, out Road? road, out double joinMetres)
+    {
+        road = null;
+        joinMetres = 0;
+        if (!name.StartsWith(ApproachRoadPrefix, StringComparison.Ordinal)) return false;
+        string[] parts = name[ApproachRoadPrefix.Length..].Split('|');
+        if (parts.Length != 4) return false;
+        if (!float.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out float x)
+            || !float.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float y)
+            || !float.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float z)
+            || !double.TryParse(parts[3], NumberStyles.Float, CultureInfo.InvariantCulture, out double jm)
+            || !float.IsFinite(x) || !float.IsFinite(y) || !float.IsFinite(z)
+            || !double.IsFinite(jm))
+            return false;
+        joinMetres = Math.Clamp(jm, 0, TravelGrainRoad.Length);
+        Spot join = TravelGrainRoad.At(joinMetres);
+        road = new Road(name, ChaosMap.Valley, [new Vector3(x, y, z), join.Feet]);
+        return true;
+    }
+
+    /// <summary>Describes which town, dry river bank, gate side, or road stretch a grain-road metre corresponds to.</summary>
+    internal string DescribeBankAt(double alongMetres, string? heldGateName = null)
+    {
+        if (!string.IsNullOrEmpty(heldGateName))
+        {
+            if (heldGateName == ChaosMap.WestGateOutsideId) return "Outside Redgate West Gate";
+            if (heldGateName == ChaosMap.WestGateInsideId) return "Inside Redgate West Gate";
+            if (TryParseTravelBridgeGate(heldGateName, out int bIdx, out bool isNorth))
+                return isNorth ? $"Northbank dry bank of Bridge #{bIdx}" : $"Redgate dry bank of Bridge #{bIdx}";
+        }
+        if (alongMetres <= 30.0) return "Northbank";
+        if (alongMetres >= TravelGrainRoad.Length - 22.0) return "Redgate";
+        for (int i = 0; i < Land.Bridges.Count; i++)
+        {
+            ChaosBridgeCrossing br = Land.Bridges[i];
+            if (alongMetres >= br.StartAlongRoad - 18.0 && alongMetres <= br.StartAlongRoad + 0.5)
+                return $"Northbank bank of Bridge #{br.Index}";
+            if (alongMetres >= br.EndAlongRoad - 0.5 && alongMetres <= br.EndAlongRoad + 18.0)
+                return $"Redgate bank of Bridge #{br.Index}";
+        }
+        double westOut = Math.Clamp(Land.WestGateOutboundMetres, 1.0, TravelGrainRoad.Length - 1.0);
+        if (Math.Abs(alongMetres - westOut) <= 12.0)
+            return alongMetres <= westOut + 0.5 ? "Outside Redgate West Gate" : "Inside Redgate West Gate";
+        return "Grain road";
     }
 
     private static bool FarFromExistingGates(List<Gate> gates, double metres, double minGap)
