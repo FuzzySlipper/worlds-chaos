@@ -27,7 +27,9 @@ five-second recording from the game at 1920 × 1080 and 20 frames per second.
 | --- | --- | --- |
 | [![Marta in the stillroom](art/orchard-eyes/marta-moss.webp)](art/orchard-eyes/marta-moss.webp) | [![Ivar by the hearth](art/orchard-eyes/ivar-hazel.webp)](art/orchard-eyes/ivar-hazel.webp) | [![Pavel in the pottery](art/orchard-eyes/pavel-umber.webp)](art/orchard-eyes/pavel-umber.webp) |
 
-In [Asset Studio → People → Wardrobe](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Awardrobe)
+In [Asset Studio → People → Wardrobe](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Awardrobe),
+choose **Eye studies** for these three portraits or **Village cast** for the
+[twelve generated residents](orchard-wardrobe.md). In the studies,
 use **Compare eyes** to try a colour on everyone. **Individual** returns
 to your choices. Pick a swatch under a portrait to change that person.
 **Save recipes** writes the assignments to the project's
@@ -125,11 +127,11 @@ the face morphs for blinks and speech, the idle and the walk.
 
 ### Casting more residents
 
-Choose a fitted model for the body and outfit, then draw the eyes once
-per person. Keep the resolved paint ID with that person when the roster
-becomes persistent. Changing jobs or outfits should leave the gaze and
-colour alone. The current study only varies the eye slot at runtime.
-Body shape, hair geometry and draped clothes still require a fitted bake.
+Marta, Pavel and Ivar each keep a single fitted outfit. The
+[village wardrobe](orchard-wardrobe.md) separates heads, hair and
+clothing on two common frames. Keep the resolved paint ID with that
+person when the roster becomes persistent. Changing jobs or outfits
+should leave the gaze and colour alone.
 
 This follows Wandering's [fitEyes](https://github.com/FuzzySlipper/rusty-wandering/blob/1d895ab1/authoring/tools/people/irises.mjs),
 [FittedWardrobe](https://github.com/FuzzySlipper/rusty-wandering/blob/1d895ab1/src/CraftSurvive.Game/Modules/People/FittedWardrobe.cs)

@@ -1,0 +1,274 @@
+import { dress } from './dress.mjs';
+import { workbench } from './dist/preview.mjs';
+
+const label = (id) => id.replaceAll('-', ' ').replace(/^./, (c) => c.toUpperCase());
+
+export async function castEditor(root, ctx, eyes) {
+  const path = ctx.apiBase + '/packs?path=' + encodeURIComponent('content/atelier/village/roster.json');
+  const url = ctx.apiBase + '/plugin-assets/' + ctx.pluginId + '/content/atelier/';
+  async function read() {
+    const response = await fetch(path, { cache: 'no-store' });
+    const { data, error } = await response.json();
+    // Don't replace a failed catalogue read with an empty cast on Save.
+    if (!response.ok) throw Error(error || response.statusText);
+    return data;
+  }
+  let saved = await read(),
+    book = structuredClone(saved),
+    focus = 0,
+    angle = -0.18,
+    mode = 'coat';
+  let version = 0,
+    draw = null,
+    tick,
+    closed = false;
+  root.innerHTML = `
+  <header>
+    <div><small>Wardrobe &nbsp; / &nbsp; Rural Europe</small><h1>Orchard Cross</h1></div>
+    <div class="controls">
+      <label>Cast seed <input type="number" min="0" max="4294967295" step="1" id="seed"></label>
+      <button id="next" title="Try the next seed">Next cast</button>
+      <button id="revert">Revert</button><button class="primary" id="publish">Save cast</button>
+    </div>
+  </header>
+  <div class="studio">
+    <div class="grid"><div class="caption"><b>Residents</b><small id="count"></small></div><div id="roll"></div></div>
+    <div class="model">
+      <div class="modes" role="group" aria-label="Preview">
+        <button data-mode="coat">Outfit</button><button data-mode="face">Portrait</button><button data-mode="walk">Walk</button>
+      </div>
+      <canvas width="640" height="888" id="model" aria-label="Fitted resident. Drag to turn."></canvas>
+      <div class="turn"><button id="left" aria-label="Turn left">↶</button><button id="front">Front</button><button id="right" aria-label="Turn right">↷</button></div>
+    </div>
+    <div class="choices">
+      <div class="caption"><h2 id="name"></h2><small id="trade"></small></div>
+      <div id="fields"></div>
+      <div class="cloth"></div>
+      <button id="release">Release choices</button>
+      <code id="command"></code>
+    </div>
+  </div>
+  <footer role="status"></footer>`;
+  const $ = (s) => root.querySelector(s);
+  const viewer = workbench(url);
+  const canvas = $('#model'),
+    note = $('footer'),
+    fields = $('#fields');
+  const status = (text) => {
+    note.textContent = text;
+  };
+  const cards = book.people.map((person, i) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.title = person.trade;
+    b.innerHTML = '<canvas width="172" height="178"></canvas><span></span>';
+    b.querySelector('span').textContent = label(person.id);
+    b.onclick = () => {
+      focus = i;
+      refresh();
+    };
+    $('#roll').append(b);
+    return b;
+  });
+  const paint = () => {
+    if (!draw || closed) return;
+    draw(canvas, mode, angle, mode === 'walk' ? performance.now() / 1000 : 1.1);
+  };
+  function animate() {
+    if (closed || mode !== 'walk') return;
+    if (root.getClientRects().length) paint();
+    tick = requestAnimationFrame(animate);
+  }
+  for (const button of root.querySelectorAll('[data-mode]'))
+    button.onclick = () => {
+      mode = button.dataset.mode;
+      for (const item of root.querySelectorAll('[data-mode]'))
+        item.setAttribute('aria-pressed', item === button);
+      cancelAnimationFrame(tick);
+      paint();
+      if (mode === 'walk') animate();
+    };
+  $('[data-mode="coat"]').click();
+  $('#left').onclick = () => {
+    angle -= Math.PI / 4;
+    paint();
+  };
+  $('#right').onclick = () => {
+    angle += Math.PI / 4;
+    paint();
+  };
+  $('#front').onclick = () => {
+    angle = 0;
+    paint();
+  };
+  canvas.onpointerdown = (e) => canvas.setPointerCapture(e.pointerId);
+  canvas.onpointermove = (e) => {
+    if (canvas.hasPointerCapture(e.pointerId)) {
+      angle += e.movementX * 0.015;
+      paint();
+    }
+  };
+
+  function options(job, look) {
+    const edit = book.edits[job.id] ?? {};
+    $('#name').textContent = label(job.id);
+    $('#trade').textContent = job.trade;
+    $('#release').disabled = !Object.keys(edit).length;
+    $('#command').textContent = 'chaos.cast ' + book.seed + ' ' + job.id;
+    $('#command').title = 'The game reads saved choices on build';
+    fields.replaceChildren();
+    function pin(key, value) {
+      // A hairstyle is a mesh made for an individual skull.
+      if (key === 'hair' && value != null) edit.face = look.face;
+      if (key === 'face' && value !== look.face) delete edit.hair;
+      if (value == null) delete edit[key];
+      else edit[key] = value;
+      if (Object.keys(edit).length) book.edits[job.id] = edit;
+      else delete book.edits[job.id];
+      refresh();
+    }
+    function field(key, caption, choices, describe = label) {
+      const row = document.createElement('div');
+      const id = 'wear-' + key;
+      row.innerHTML = '<label></label><select></select><button>↺</button>';
+      const name = row.querySelector('label'),
+        select = row.querySelector('select'),
+        reset = row.querySelector('button');
+      name.htmlFor = select.id = id;
+      name.textContent = caption;
+      reset.type = 'button';
+      const pinned = edit[key] != null;
+      reset.title = pinned
+        ? 'Let seed choose ' + caption.toLowerCase()
+        : key === 'hair'
+          ? 'Keep this hair and face'
+          : 'Keep this ' + caption.toLowerCase();
+      reset.textContent = pinned ? '↺' : '○';
+      reset.setAttribute('aria-label', reset.title);
+      row.classList.toggle('pinned', pinned);
+      reset.onclick = () => pin(key, pinned ? null : look[key]);
+      for (const value of choices)
+        select.add(new Option(describe(value), value, false, value === look[key]));
+      select.onchange = () => pin(key, key === 'height' ? Number(select.value) : select.value);
+      fields.append(row);
+    }
+    const sameFrame = (table) =>
+      Object.keys(table)
+        .filter((k) => table[k].frame === job.frame)
+        .sort();
+    const head = book.faces[look.face];
+    field('face', 'Face', sameFrame(book.faces));
+    field('hair', 'Hair', head.hair);
+    field('ink', 'Hair dye', Object.keys(book.inks).sort());
+    field('eyes', 'Eyes', Object.keys(eyes).sort());
+    field(
+      'height',
+      'Height',
+      Array.from({ length: 19 }, (_, i) => (job.frame === 'f' ? 155 : 166) + i),
+      (v) => v + ' cm',
+    );
+    field('cut', 'Clothes', sameFrame(book.cuts), (v) => book.cuts[v].label);
+    field('colour', 'Cloth dye', Object.keys(book.colours).sort());
+    const colours = $('.cloth');
+    colours.replaceChildren();
+    for (const hex of book.colours[look.colour]) {
+      const swatch = document.createElement('i');
+      swatch.style.background = hex;
+      colours.append(swatch);
+    }
+  }
+  async function refresh(message) {
+    const current = ++version;
+    const cast = dress(book, book.seed, eyes);
+    const changed = JSON.stringify(book) !== JSON.stringify(saved);
+    $('#revert').disabled = $('#publish').disabled = !changed;
+    $('#count').textContent = cast.length + ' fits';
+    $('#seed').value = book.seed;
+    for (const [i, card] of cards.entries()) {
+      card.setAttribute('aria-pressed', i === focus);
+      card.classList.toggle('pinned', !!book.edits[book.people[i].id]);
+    }
+    options(book.people[focus], cast[focus]);
+    status(
+      message ??
+        (changed
+          ? 'Unsaved cast. Edited fields stay fixed across seeds. Use ↺ to hand a field back to the seed.'
+          : 'Drag to turn. Use ○ to keep a choice across seeds. Keeping a hairstyle also keeps its face. Check room light in game.'),
+    );
+    draw = null;
+    try {
+      for (const i of new Set([focus, ...cast.keys()])) {
+        const look = cast[i],
+          card = cards[i],
+          key = JSON.stringify(look);
+        if (card.dataset.shown === key && i !== focus) continue;
+        const render = await viewer.fit(book, look);
+        if (current !== version || closed) return;
+        if (card.dataset.shown !== key) {
+          render(card.querySelector('canvas'), 'face', -0.06, 0.8);
+          card.dataset.shown = key;
+        }
+        if (i === focus) {
+          draw = render;
+          paint();
+        }
+      }
+    } catch (error) {
+      if (current === version) status('Preview unavailable. ' + error.message);
+    }
+  }
+  $('#seed').onchange = (e) => {
+    if (e.target.value === '' || !e.target.checkValidity()) {
+      e.target.value = book.seed;
+      return;
+    }
+    book.seed = Number(e.target.value);
+    refresh();
+  };
+  $('#next').onclick = () => {
+    book.seed = (book.seed + 1) >>> 0;
+    refresh();
+  };
+  $('#revert').onclick = () => {
+    book = structuredClone(saved);
+    refresh();
+  };
+  $('#release').onclick = () => {
+    delete book.edits[book.people[focus].id];
+    refresh();
+  };
+  $('#publish').onclick = async () => {
+    root.inert = true;
+    try {
+      const latest = await read();
+      if (book.seed !== saved.seed) latest.seed = book.seed;
+      for (const { id } of book.people) {
+        if (JSON.stringify(saved.edits[id]) === JSON.stringify(book.edits[id])) continue;
+        if (book.edits[id]) latest.edits[id] = book.edits[id];
+        else delete latest.edits[id];
+      }
+      const response = await fetch(path, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(latest),
+      });
+      if (!response.ok) {
+        status('Save failed. Your changes are still here. ' + response.statusText);
+        return;
+      }
+      saved = latest;
+      book = structuredClone(saved);
+      refresh('Cast saved. The next game build will use these recipes.');
+    } catch (error) {
+      status('Could not save the cast. ' + error.message);
+    } finally {
+      root.inert = false;
+    }
+  };
+  refresh();
+  return () => {
+    closed = true;
+    cancelAnimationFrame(tick);
+    viewer.dispose();
+  };
+}

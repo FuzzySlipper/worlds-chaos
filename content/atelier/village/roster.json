@@ -1,0 +1,62 @@
+{
+  "seed": 18,
+  "people": [
+    { "id": "lida", "trade": "Postmistress", "frame": "f", "cuts": ["spencer","naturalist"], "colours": ["ink","rust","spruce"] },
+    { "id": "oskar", "trade": "Surveyor", "frame": "m", "cuts": ["surveyor","double"], "colours": ["heather","spruce","ink"] },
+    { "id": "nels", "trade": "Wheelwright", "frame": "m", "cuts": ["forge","smock"], "colours": ["walnut","brick","oat"] },
+    { "id": "anja", "trade": "Beekeeper", "frame": "f", "cuts": ["stroll","day"], "colours": ["ochre","oat","heather"] },
+    { "id": "ida", "trade": "Ink maker", "frame": "f", "cuts": ["pinafore","market"], "colours": ["ink","oat","lake"] },
+    { "id": "silas", "trade": "Toll clerk", "frame": "m", "cuts": ["double","trade"], "colours": ["rust","lake","ochre"] },
+    { "id": "mara", "trade": "Schoolmistress", "frame": "f", "cuts": ["naturalist","spencer"], "colours": ["mulberry","lake","ink"] },
+    { "id": "finn", "trade": "Orchard hand", "frame": "m", "cuts": ["flannel","smock"], "colours": ["lake","brick","oat"] },
+    { "id": "bela", "trade": "Bookbinder", "frame": "m", "cuts": ["trade","forge","double"], "colours": ["spruce","rust","ochre"] },
+    { "id": "petra", "trade": "Fruit seller", "frame": "f", "cuts": ["market","pinafore"], "colours": ["brick","ochre","oat"] },
+    { "id": "linus", "trade": "Cooper", "frame": "m", "cuts": ["smock","flannel","forge"], "colours": ["oat","spruce","walnut"] },
+    { "id": "rosa", "trade": "Dyer", "frame": "f", "cuts": ["day","stroll"], "colours": ["rust","mulberry","brick"] }
+  ],
+  "faces": {
+    "alder":  { "skin":"#bd8969", "frame":"m", "hair":["side-parted","short"], "inks":["pewter","salt"] },
+    "ash":    { "skin":"#824f38", "frame":"m", "hair":["short","side-parted"], "inks":["soot","bark"] },
+    "birch":  { "skin":"#da9d74", "frame":"m", "hair":["side-parted","short"], "inks":["copper","straw","auburn"] },
+    "elm":    { "skin":"#af6e49", "frame":"m", "hair":["short","side-parted"], "inks":["bark","soot"] },
+    "oak":    { "skin":"#c58865", "frame":"m", "hair":["side-parted","short"], "inks":["bark","auburn","iron"] },
+    "yew":    { "skin":"#c48b64", "frame":"m", "hair":["short","side-parted"], "inks":["soot","bark"] },
+    "lilac":  { "skin":"#d7a381", "frame":"f", "hair":["low-bun","loose"], "inks":["straw","copper","auburn"] },
+    "plum":   { "skin":"#be8264", "frame":"f", "hair":["low-bun","one-braid"], "inks":["salt","iron","pewter"] },
+    "quince": { "skin":"#a4674b", "frame":"f", "hair":["low-bun","loose"], "inks":["soot","bark"] },
+    "rose":   { "skin":"#885039", "frame":"f", "hair":["low-bun","two-braids"], "inks":["soot","bark"] },
+    "rue":    { "skin":"#d6a089", "frame":"f", "hair":["low-bun","one-braid"], "inks":["pewter","salt"] },
+    "sorrel": { "skin":"#d4a181", "frame":"f", "hair":["low-bun","two-braids"], "inks":["bark","auburn","soot"] }
+  },
+  "cuts": {
+    "surveyor":  { "frame":"m", "label":"Survey coat", "base":"alder" },
+    "flannel":   { "frame":"m", "label":"Work shirt", "base":"birch" },
+    "double":    { "frame":"m", "label":"Double waistcoat", "base":"ash" },
+    "forge":     { "frame":"m", "label":"Smith's apron", "base":"elm" },
+    "smock":     { "frame":"m", "label":"Belted smock", "base":"yew" },
+    "trade":     { "frame":"m", "label":"Trade waistcoat", "base":"oak" },
+    "spencer":   { "frame":"f", "label":"Short jacket", "base":"plum" },
+    "market":    { "frame":"f", "label":"Market apron", "base":"sorrel" },
+    "day":       { "frame":"f", "label":"Day dress", "base":"rue" },
+    "naturalist":{ "frame":"f", "label":"Field jacket", "base":"quince" },
+    "pinafore":  { "frame":"f", "label":"Pinafore", "base":"rose" },
+    "stroll":    { "frame":"f", "label":"Travelling cape", "base":"lilac" }
+  },
+  "inks": {
+    "soot":"#383035", "bark":"#54372b", "auburn":"#80412c", "copper":"#a6532a",
+    "iron":"#72635b", "straw":"#bd9057", "pewter":"#988e82", "salt":"#c7bca6"
+  },
+  "colours": {
+    "walnut":["#834828","#799ca4","#524848"],
+    "brick":["#c68c5e","#aa4d39","#534d51"],
+    "rust":["#a8432d","#e2ceae","#805238"],
+    "lake":["#2d5863","#62879c","#49443e"],
+    "spruce":["#395b46","#c4cdaa","#874234"],
+    "heather":["#67464e","#b694a0","#4a4545"],
+    "mulberry":["#772d43","#b44c5d","#433346"],
+    "ochre":["#b37931","#e5af65","#5f4839"],
+    "ink":["#37465b","#d2c9bd","#46424a"],
+    "oat":["#b3ae8a","#e3c797","#61523f"]
+  },
+  "edits": {}
+}

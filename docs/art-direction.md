@@ -107,6 +107,9 @@ for folds, the turn of the lapel and the shadow under a pocket flap.
 At the doorway it should still read as one plain wool waistcoat.
 Check the [other Orchard Cross residents](orchard-residents.md) for how
 a long skirt and a work apron carry the same colour steps in motion.
+Check the [twelve village fits](orchard-wardrobe.md) at the same distance.
+A job should suggest a cut. Let different wearers bring their own
+colour, height, hairline and face to it.
 Check the packed paint with nearest sampling, at actual size.
 Look at the eyes at talking distance, then step back. If the linen
 sleeve is the brightest thing in the room, adjust how it takes the

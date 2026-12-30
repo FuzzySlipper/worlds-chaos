@@ -58,7 +58,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private ChaosVoxelCountry? country;
     private ChaosCountryArms? countryArms;
     private readonly List<OrchardSitter> orchard = [];
+    private AppearanceFact[] orchardFacts = [];
     private ResidentWardrobe? wardrobe;
+    private OrchardLibrary? fittingLibrary;
     private ChaosRangeDebugModule? rangeDebug;
     private ChaosLivingDebug? livingDebug;
     private CottageParty? party;
@@ -678,6 +680,11 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         page.Button("Casting", "chaos.goto spell");
         page.Button("Use and throw", "chaos.goto hands");
         page.Under("Orchard Cross residents");
+        page.Button("Wardrobe · All twelve", "chaos.cast saved green");
+        page.Button("Wardrobe · Post and survey", "chaos.cast saved first");
+        page.Button("Wardrobe · School and ink", "chaos.cast saved second");
+        page.Button("Wardrobe · Market and trade", "chaos.cast saved third");
+        page.Button("Wardrobe · Another cast", "chaos.cast 31 green");
         page.Button("Marta · Herbalist’s stillroom", "chaos.orchard marta home");
         page.Button("Marta · Portrait", "chaos.orchard marta portrait");
         page.Button("Marta · Daylight", "chaos.orchard marta path");
@@ -903,6 +910,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     {
         foreach (var sitter in orchard) sitter.Dispose();
         orchard.Clear();
+        orchardFacts = [];
+        fittingLibrary?.Dispose();
+        fittingLibrary = null;
         wardrobe = null;
     }
 
@@ -918,7 +928,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         {
             string paint = choice switch
             {
-                "recipe" => wardrobe.Fits[sitter.Name].Eyes,
+                "recipe" => sitter.RecipeEyes,
                 "next" => swatches[(Array.IndexOf(swatches, sitter.EyePaint) + 1) % swatches.Length],
                 _ => cast ? wardrobe.PickEyes(seed, sitter.Id) : choice
             };
@@ -927,8 +937,32 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return string.Join(" · ", orchard.Select(s => $"{s.Name} {s.EyePaint}"));
     }
 
+    [DebugCommand("chaos.cast", Description = "Wardrobe. Seed or saved, then green, first, second, third or a name (lida, lida-home, lida-walk, lida-path).")]
+    public string StudyCast(string seed, string view)
+    {
+        var roster = OrchardCast.Load(engine);
+        uint number = roster.Seed;
+        if (seed != "saved" && !uint.TryParse(seed, out number)) return "Choose saved or a cast seed";
+        var cast = roster.Dress(number, wardrobe ?? ResidentWardrobe.Load(engine));
+        int start = view switch { "first" => 0, "second" => 4, "third" => 8, _ => -1 };
+        string choice = "green";
+        if (start >= 0) cast = cast.Skip(start).Take(4).ToArray();
+        else if (view != "green")
+        {
+            string[] request = view.Split('-', 2);
+            choice = request.Length == 1 ? "portrait" : request[1];
+            cast = cast.Where(person => person.Name == request[0]).ToArray();
+            if (cast.Length == 0 || choice is not ("home" or "portrait" or "walk" or "path"))
+                return "Choose green, first, second, third or " + string.Join(", ", roster.People.Select(p => p.Id));
+        }
+        string result = VisitOrchard(cast[0].Name, choice, roster, cast);
+        return $"Cast {number} · {result}\n" + string.Join("\n", cast.Select(person => person.Description));
+    }
+
     [DebugCommand("chaos.orchard", Description = "Orchard Cross fitting. Choose marta, pavel or ivar and home, portrait, path or walk. Use all green for the group.")]
-    public string StudyOrchard(string resident, string choice)
+    public string StudyOrchard(string resident, string choice) => VisitOrchard(resident, choice);
+
+    private string VisitOrchard(string resident, string choice, OrchardCast? roster = null, OrchardLook[]? cast = null)
     {
         if (choice == "off")
         {
@@ -944,7 +978,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         bool group = resident == "all" && choice == "green";
         bool single = resident is "ivar" or "marta" or "pavel" && choice is "home" or "portrait" or "path" or "walk";
         bool mapmaker = resident == "ivar" && choice is "cottage" or "survey";
-        if (!(group || single || mapmaker))
+        if (cast == null && !(group || single || mapmaker))
             return "Choose marta, pavel or ivar and home, portrait, path or walk. Use all green for the group.";
         if (country == null || !country.Land.TownSites.Any(s => s.Set == "rural")) return "No Orchard Cross on this seed";
         if (world!.Travel.IsActive) return "Step down from road travel before visiting Orchard Cross.";
@@ -964,6 +998,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             Vector3.Transform(new Vector3(x, 2, z) * ChaosCottage.VoxelSize, home.Hall.Turn);
         var (feet, camera) = choice switch
         {
+            "green" when cast?.Length > 4 => (Point(-2, -82), Point(-2, -188)),
+            "green" when cast != null => (Point(-2, -82), Point(-2, -125)),
+            "portrait" when cast != null => (Point(-21, 9), Point(-12, -1)),
             "survey" => (Point(-20, 46), Point(-1, 5)),
             "path" => (Point(-2, -82), Point(8, -119)),
             "green" or "walk" => (Point(-2, -82), Point(-2, -126)),
@@ -975,17 +1012,27 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         float yaw = MathF.Atan2(feet.X - camera.X, camera.Z - feet.Z) * 180 / MathF.PI;
         float pitch = choice switch
         {
+            "green" when cast?.Length > 4 => -6,
+            // The viewer still stands on the floor. Aim at the fitted eyes
+            // so the shortest and tallest portraits share a framing.
+            "portrait" when cast != null => -6 + .66f * (cast[0].Height - 171),
             "portrait" => resident switch { "marta" => -18, "pavel" => -10, _ => -5 },
             "survey" => -8, "walk" or "green" => -14, "path" => -19,
             _ => resident == "ivar" ? -10 : -18
         };
         SetView(camera.X, camera.Z, 1.67f, yaw, pitch);
-        if (orchard.Count != (group ? 3 : 1) || (!group && orchard[0].Name != resident)) ClearOrchardStudy();
+        if (cast != null || orchard.Count != (group ? 3 : 1) || (!group && orchard[0].Name != resident)) ClearOrchardStudy();
         if (orchard.Count == 0)
         {
             wardrobe ??= ResidentWardrobe.Load(engine);
-            void Seat(string name) => orchard.Add(new OrchardSitter(engine, name, wardrobe.Fits[name]));
-            if (group)
+            fittingLibrary = new OrchardLibrary(engine);
+            void Seat(string name) => orchard.Add(new OrchardSitter(engine, fittingLibrary, name, wardrobe.Fits[name]));
+            if (cast != null && roster != null)
+            {
+                for (int i = 0; i < cast.Length; i++)
+                    orchard.Add(new OrchardSitter(engine, fittingLibrary, roster, cast[i], Array.FindIndex(roster.People, p => p.Id == cast[i].Name)));
+            }
+            else if (group)
             {
                 Seat("marta");
                 Seat("ivar");
@@ -996,6 +1043,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         for (int i = 0; i < orchard.Count; i++)
         {
             Vector3 at = group ? Point(-2 + (i - 1) * 16, i == 1 ? -81 : -84) : feet;
+            if (cast?.Length > 1)
+                at = Point(-2 + (cast.Length - 1 - 2 * i) * 7, -82 + (i % 3 - 1) * 3);
             Vector3 walk = default;
             if (choice == "walk")
             {
@@ -1016,7 +1065,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
         string StudyName() => orchard.Count > 1 ? "Orchard Cross" : orchard[0].Name switch
         {
-            "marta" => "Marta", "pavel" => "Pavel", _ => "Ivar"
+            "marta" => "Marta", "pavel" => "Pavel", "ivar" => "Ivar", _ => orchard[0].Name
         };
     }
 
@@ -2775,7 +2824,17 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 if (world.IsOnValley)
                 {
                     armFacts = country!.WithScenery(armFacts, sampleTime);
-                    foreach (var sitter in orchard) armFacts = sitter.Include(armFacts, country, viewer, sampleTime);
+                    if (orchard.Count != 0)
+                    {
+                        // Copy the scene once for the cast. Each fit has at most a head, hair and clothing.
+                        int count = armFacts.Length;
+                        int capacity = count + 3 * orchard.Count;
+                        if (orchardFacts.Length < capacity) orchardFacts = new AppearanceFact[capacity];
+                        armFacts.CopyTo(orchardFacts);
+                        foreach (var sitter in orchard)
+                            count += sitter.Write(orchardFacts.AsSpan(count), country, viewer, sampleTime);
+                        armFacts = orchardFacts.AsSpan(0, count);
+                    }
                     armFacts = world.Cannons.WithFacts(armFacts, flying ? flyEyes : player.Feet, country.OriginX, country.OriginZ);
                     armFacts = world.Kegs.WithFacts(armFacts, flying ? flyEyes : player.Feet, country.OriginX, country.OriginZ);
                 }

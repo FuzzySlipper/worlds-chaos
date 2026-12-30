@@ -18,48 +18,73 @@ internal sealed class OrchardSitter : IDisposable
     private float walkPhase, stride;
     private readonly IEngineContext engine;
     private readonly Stack<IDisposable> owned = new();
-    private readonly Appearance look;
+    private readonly Appearance[] parts;
+    private readonly OrchardLook? outfit;
+    private readonly RenderResource? fabric;
+    private readonly Color[] dyes = [];
+    private readonly float scale = 1;
     private readonly RenderResource atlas, dry, partyShader, roomShader;
     private enum Surface { Skin, Cloth, Locks, Scalp }
-    private readonly Dictionary<string, MeshMaterialBinding[]> treatments = [];
-    private readonly Dictionary<string, RenderResource> swatches = [];
+    private readonly Dictionary<string, MeshMaterialBinding[][]> treatments = [];
+    private readonly OrchardLibrary library;
     private readonly Dictionary<(string Finish, string Paint), Material> eyeMaterials = [];
+    internal string RecipeEyes { get; }
     internal string EyePaint { get; private set; }
     private string place = "";
     private Vector3 hearth, window;
     private readonly float[] weights;
     private readonly int blinkLeft, blinkRight;
-    private AnimationInstance? instance;
-    private AppearanceFact[] facts = [];
+    private AnimationInstance[]? instances;
     private Vector3 feet;
     private Quaternion turn;
     private bool visible;
 
-    internal OrchardSitter(IEngineContext engine, string name, ResidentFit fit)
-    {
-        this.engine = engine;
-        Name = name;
-        EyePaint = fit.Eyes;
-        hairTint = new Color(fit.Hair[0], fit.Hair[1], fit.Hair[2], 1);
-        (Id, idleOffset) = name switch
+    internal OrchardSitter(IEngineContext engine, OrchardLibrary library, string name, ResidentFit fit)
+        : this(engine, library, name, fit.Eyes, name switch
         {
             "marta" => (90_081UL, 1.72f),
             "pavel" => (90_082UL, 4.76f),
             _ => (90_080UL, 0f)
-        };
+        }, new Color(fit.Hair[0], fit.Hair[1], fit.Hair[2], 1)) { }
+
+    internal OrchardSitter(IEngineContext engine, OrchardLibrary library, OrchardCast cast, OrchardLook outfit, int seat)
+        : this(engine, library, outfit.Name, outfit.Eyes, (91_000UL + 3UL * (ulong)seat, 1.31f * seat),
+            Dye(cast.Inks[outfit.Ink]), outfit, cast) { }
+
+    private OrchardSitter(IEngineContext engine, OrchardLibrary library, string name, string eyes,
+        (ulong Id, float Offset) placement, Color tint, OrchardLook? clothes = null, OrchardCast? cast = null)
+    {
+        this.engine = engine;
+        this.library = library;
+        Name = name;
+        RecipeEyes = EyePaint = eyes;
+        hairTint = tint;
+        (Id, idleOffset) = placement;
+        outfit = clothes;
         try
         {
-            using var source = engine.Content.OpenReference(new($"atelier/{name}.glb"));
-            var model = Keep(engine.Animation.OpenAnimatedMeshFromContent(new(source)));
-            look = Keep(engine.Animation.CreateAnimatedMeshAppearance(new(model)));
+            string skin = clothes == null ? name : "village/" + clothes.Face;
+            var model = library.Model(skin);
+            Appearance Wear(RenderResource mesh) => Keep(engine.Animation.CreateAnimatedMeshAppearance(new(mesh)));
+            if (clothes != null && cast != null)
+            {
+                scale = clothes.Scale;
+                string cut = "village/" + clothes.Cut;
+                fabric = library.Texture(cut);
+                parts = [Wear(model), Wear(library.Model(skin + "-" + clothes.Hair)), Wear(library.Model(cut))];
+                var ink = cast.Colours[clothes.Colour];
+                var baseSkin = cast.Faces[cast.Cuts[clothes.Cut].Base].Skin;
+                dyes = [Dye(ink[0]), Dye(ink[1]), Dye(ink[2]), Dye(cast.Faces[clothes.Face].Skin, baseSkin)];
+            }
+            else parts = [Wear(model)];
             var shapes = engine.Animation.ReadMorphTargets(model).ToArray();
             blinkLeft = Array.FindIndex(shapes, s => s.Name == "blink_L");
             blinkRight = Array.FindIndex(shapes, s => s.Name == "blink_R");
             weights = new float[shapes.Length];
-            atlas = Texture(name, TextureWrap.Clamp);
-            dry = Texture(name + "-dry", TextureWrap.Repeat);
-            partyShader = Keep(engine.Graphics.OpenResource(new RenderResourceRequest("shaders/painted.wgsl")).Handle);
-            roomShader = Keep(engine.Graphics.OpenResource(new RenderResourceRequest("shaders/mapmaker.wgsl")).Handle);
+            atlas = library.Texture(skin);
+            dry = library.Texture(skin + "-dry", TextureWrap.Repeat);
+            partyShader = library.Shader("painted");
+            roomShader = library.Shader("mapmaker");
         }
         catch
         {
@@ -70,12 +95,20 @@ internal sealed class OrchardSitter : IDisposable
 
     internal string FinishName { get; private set; } = "room";
 
-    // A brush cell keeps its edge at conversation distance and across the room.
-    private RenderResource Texture(string name, TextureWrap wrap) =>
-        Keep(engine.Graphics.OpenResource(new RenderResourceRequest($"atelier/{name}.png",
-            TextureFilter.Nearest, wrap)).Handle);
+    // Dye the plate in linear light. In the exposed skin slot, transfer
+    // the colour from the original wearer's skin to this head's tone.
+    private static Color Dye(string target, string ground = "#ffffff")
+    {
+        static float Linear(string hex, int i)
+        {
+            var channel = Convert.ToByte(hex.Substring(i, 2), 16) / 255f;
+            return channel <= .04045f ? channel / 12.92f : MathF.Pow((channel + .055f) / 1.055f, 2.4f);
+        }
+        float Ratio(int i) => Linear(target, i) / Linear(ground, i);
+        return new Color(Ratio(1), Ratio(3), Ratio(5), 1);
+    }
 
-    private Material Paint(string finish, Surface surface, RenderResource? eye = null)
+    private Material Paint(string finish, Surface surface, RenderResource? map = null, Color? tint = null)
     {
         Color white = new(1, 1, 1, 1);
         bool hair = surface is Surface.Locks or Surface.Scalp;
@@ -83,8 +116,8 @@ internal sealed class OrchardSitter : IDisposable
             ? new MaterialRequest(white, new RenderResourceReference(dry), .8f,
                 hairTint, Vector3.Zero, 0, false,
                 surface == Surface.Scalp ? MaterialAlphaMode.Blend : MaterialAlphaMode.Opaque, 0)
-            : new MaterialRequest(white, new RenderResourceReference(eye ?? atlas),
-                surface == Surface.Skin ? .87f : .94f, white, Vector3.Zero, 0, true);
+            : new MaterialRequest(white, new RenderResourceReference(map ?? atlas),
+                surface == Surface.Skin ? .87f : .94f, tint ?? white, Vector3.Zero, 0, true);
         if (finish == "crunch" && !hair)
             spec = spec with { Shader = new MaterialShader(partyShader, new Vector4((int)surface, 0, 0, 0)) { Skinned = true } };
         if (finish == "room")
@@ -99,31 +132,45 @@ internal sealed class OrchardSitter : IDisposable
         string key = finish == "room" ? place : finish;
         if (!treatments.TryGetValue(key, out var materials))
         {
-            // Slot order from the light copy. Metal fittings keep their own materials.
-            materials =
-            [
-                new(0, Paint(finish, Surface.Cloth)), new(1, Paint(finish, Surface.Locks)),
-                new(2, Paint(finish, Surface.Scalp)), new(3, Paint(finish, Surface.Skin)),
-                default // slot 4, shared paint on the two globes
-            ];
+            // The original studies have a single fitted mesh. The generated
+            // cast keeps its face, hairstyle and cut independently reusable.
+            var locks = Paint(finish, Surface.Locks);
+            var scalp = Paint(finish, Surface.Scalp);
+            if (outfit == null)
+            {
+                materials = [[new(0, Paint(finish, Surface.Cloth)), new(1, locks),
+                    new(2, scalp), new(3, Paint(finish, Surface.Skin)), default]];
+            }
+            else
+            {
+                materials =
+                [
+                    [new(0, Paint(finish, Surface.Skin)), default],
+                    [new(0, locks), new(1, scalp)],
+                    [
+                        new(0, Paint(finish, Surface.Cloth, fabric)),
+                        new(1, Paint(finish, Surface.Cloth, fabric, dyes[0])),
+                        new(2, Paint(finish, Surface.Cloth, fabric, dyes[1])),
+                        new(3, Paint(finish, Surface.Cloth, fabric, dyes[2])),
+                        new(4, Paint(finish, Surface.Skin, fabric, dyes[3]))
+                    ]
+                ];
+            }
             treatments.Add(key, materials);
         }
         EyePaint = eye ?? EyePaint;
         if (!eyeMaterials.TryGetValue((key, EyePaint), out var iris))
-        {
-            if (!swatches.TryGetValue(EyePaint, out var swatch))
-                swatches[EyePaint] = swatch = Texture("eyes/" + EyePaint, TextureWrap.Clamp);
-            eyeMaterials[(key, EyePaint)] = iris = Paint(finish, Surface.Cloth, swatch);
-        }
-        materials[4] = new(4, iris);
-        engine.Animation.UpdateAnimatedMeshMaterials(new(look, materials));
+            eyeMaterials[(key, EyePaint)] = iris = Paint(finish, Surface.Cloth, library.Texture("eyes/" + EyePaint));
+        materials[0][^1] = new(outfit == null ? 4u : 1u, iris);
+        for (int i = 0; i < parts.Length; i++)
+            engine.Animation.UpdateAnimatedMeshMaterials(new(parts[i], materials[i]));
         FinishName = finish;
     }
 
     internal void Place(string location, Vector3 at, Vector3 camera, Vector3 firelight, Vector3 daylight, Vector3 walk = default)
     {
         place = location;
-        feet = at + Vector3.UnitY * (Name == "marta" ? 0 : .003f);
+        feet = at + Vector3.UnitY * (Name == "marta" || outfit?.Female == true ? 0 : .003f);
         crossing = walk;
         walkStart = null;
         walkPhase = stride = 0;
@@ -137,7 +184,7 @@ internal sealed class OrchardSitter : IDisposable
     internal bool InRange(ChaosVoxelCountry country, Vector3 viewer) =>
         Vector3.DistanceSquared(viewer, country.LocalFromWorld(feet.X, feet.Y, feet.Z)) < 35 * 35;
 
-    internal ReadOnlySpan<AppearanceFact> Include(ReadOnlySpan<AppearanceFact> others, ChaosVoxelCountry country, Vector3 viewer, double seconds)
+    internal int Write(Span<AppearanceFact> facts, ChaosVoxelCountry country, Vector3 viewer, double seconds)
     {
         Vector3 at = country.LocalFromWorld(feet.X, feet.Y, feet.Z);
         if (crossing != default)
@@ -154,27 +201,33 @@ internal sealed class OrchardSitter : IDisposable
             walkPhase = distance - MathF.Floor(distance);
         }
         visible = InRange(country, viewer);
-        if (!visible) return others;
-        if (facts.Length < others.Length + 1) facts = new AppearanceFact[others.Length + 1];
-        others.CopyTo(facts);
-        facts[others.Length] = new(Id, false, 0, new Transform(at, turn, Vector3.One), look, true, RenderLayer.Scene);
-        return facts.AsSpan(0, others.Length + 1);
+        if (!visible) return 0;
+        var transform = new Transform(at, turn, new Vector3(scale));
+        for (int i = 0; i < parts.Length; i++)
+            facts[i] = new(Id + (ulong)i, false, 0, transform, parts[i], true, RenderLayer.Scene);
+        return parts.Length;
     }
 
     internal void Animate(double seconds)
     {
         if (!visible) return;
-        instance ??= engine.Animation.CreateInstance(new(look, Id));
-        // Keep the three villagers from breathing and blinking in unison.
+        if (instances == null)
+        {
+            instances = new AnimationInstance[parts.Length];
+            for (int i = 0; i < parts.Length; i++)
+                instances[i] = Keep(engine.Animation.CreateInstance(new(parts[i], Id + (ulong)i)));
+        }
+        // Keep the villagers from breathing and blinking in unison.
         seconds += idleOffset;
         layers[0] = new(0, (float)(seconds % 8), false, 1, false, 0, 0, 0);
         layers[1] = new(1, walkPhase, true, stride, false, 0, 0, 0);
-        engine.Animation.SetLayers(new(instance, layers.AsMemory(0, stride > 0 ? 2 : 1), default));
+        foreach (var instance in instances)
+            engine.Animation.SetLayers(new(instance, layers.AsMemory(0, stride > 0 ? 2 : 1), default));
         if (blinkLeft < 0 || blinkRight < 0) return;
         float shut = Math.Max(0, 1 - MathF.Abs((float)(seconds % 4.2) - .12f) * 10);
         if (shut == weights[blinkLeft]) return;
         weights[blinkLeft] = weights[blinkRight] = shut;
-        engine.Animation.SetMorphWeights(new(instance, weights));
+        engine.Animation.SetMorphWeights(new(instances[0], weights));
     }
 
     private T Keep<T>(T item) where T : IDisposable
@@ -185,8 +238,43 @@ internal sealed class OrchardSitter : IDisposable
 
     public void Dispose()
     {
-        instance?.Dispose();
-        instance = null;
+        instances = null;
         while (owned.TryPop(out var item)) item.Dispose();
+    }
+}
+
+// One copy of a cut, dye chart or shader per fitting session. Materials
+// remain local to each resident so one person's light and dye stay local.
+internal sealed class OrchardLibrary(IEngineContext engine) : IDisposable
+{
+    private readonly Dictionary<string, RenderResource> assets = [];
+
+    internal RenderResource Model(string name)
+    {
+        string path = $"atelier/{name}.glb";
+        if (assets.TryGetValue(path, out var known)) return known;
+        using var source = engine.Content.OpenReference(new(path));
+        return assets[path] = engine.Animation.OpenAnimatedMeshFromContent(new(source));
+    }
+
+    internal RenderResource Texture(string name, TextureWrap wrap = TextureWrap.Clamp)
+    {
+        string path = $"atelier/{name}.png";
+        if (assets.TryGetValue(path, out var known)) return known;
+        return assets[path] = engine.Graphics.OpenResource(new RenderResourceRequest(path,
+            TextureFilter.Nearest, wrap)).Handle;
+    }
+
+    internal RenderResource Shader(string name)
+    {
+        string path = $"shaders/{name}.wgsl";
+        if (assets.TryGetValue(path, out var known)) return known;
+        return assets[path] = engine.Graphics.OpenResource(new RenderResourceRequest(path)).Handle;
+    }
+
+    public void Dispose()
+    {
+        foreach (var item in assets.Values) item.Dispose();
+        assets.Clear();
     }
 }

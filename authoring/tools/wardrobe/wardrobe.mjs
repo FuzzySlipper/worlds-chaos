@@ -107,7 +107,7 @@ export async function mount(container, ctx) {
     }
     $('#save').disabled = saving || !pending.size || !!preview;
     $('#undo').disabled = saving || (!pending.size && !preview);
-    $('[role=status]').textContent =
+    $('p[role=status]').textContent =
       message ||
       (preview
         ? 'Preview only. Pick a swatch under a portrait to change that recipe.'
@@ -144,6 +144,31 @@ export async function mount(container, ctx) {
     }
   };
   refresh();
+  const studies = $('main');
+  const roll = document.createElement('main');
+  const tabs = document.createElement('div');
+  tabs.className = 'tabs';
+  tabs.innerHTML = '<button>Village cast</button><button>Eye studies</button>';
+  root.prepend(tabs, roll);
+  function showCast(active) {
+    roll.hidden = !active;
+    studies.hidden = active;
+    tabs.children[0].setAttribute('aria-pressed', active);
+    tabs.children[1].setAttribute('aria-pressed', !active);
+  }
+  tabs.children[0].onclick = () => showCast(true);
+  tabs.children[1].onclick = () => showCast(false);
+  showCast(true);
   container.append(host);
-  return () => host.remove();
+  let close;
+  try {
+    const { castEditor } = await import('./cast.mjs');
+    close = await castEditor(roll, ctx, book.eyes);
+  } catch (error) {
+    roll.textContent = 'Cannot open the village fitting. ' + error.message;
+  }
+  return () => {
+    close?.();
+    host.remove();
+  };
 }

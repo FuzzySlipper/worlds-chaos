@@ -45,3 +45,47 @@ img[hidden] { display: none; }
   background: var(--ink); box-shadow: 0 0 0 2px #212b2c, 0 0 0 4px var(--bronze); border-color: transparent;
 }
 code { display: block; margin: 0 16px 14px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+
+.tabs { display:flex; gap:8px; padding:16px clamp(16px,3vw,52px) 0; max-width:1440px; margin:auto; }
+.tabs button { font-size:13px; padding:6px 16px; }
+.primary { background:var(--bronze); color:#181c1d; font-weight:650; }
+.primary:enabled:hover { background:#f5d3a0; }
+select, input {
+  background:#151b1c; color:#f2ecdc; font:inherit; border:1px solid #465353;
+  border-radius:4px; padding:7px 8px; min-width:0;
+}
+input { width:84px; margin-left:7px; }
+.studio { display:grid; grid-template-columns:minmax(265px,1fr) 1.15fr minmax(276px,.89fr); gap:clamp(14px,1.7vw,32px); padding-top:20px; }
+.grid,.choices { min-width:0; }
+.grid>.caption, .choices>.caption { margin:0 0 14px; min-height:32px; }
+#roll { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:8px; }
+#roll button { min-width:0; padding:0; overflow:hidden; background:#263234; position:relative; }
+#roll button[aria-pressed=true],#roll button:hover { border-color:var(--bronze); color:var(--bronze); }
+#roll canvas { width:100%; display:block; background:linear-gradient(#494d45,#77705d); image-rendering:pixelated; }
+#roll span { display:block; font-size:13px; padding:3px 0; }
+#roll .pinned::before { content:''; width:7px; height:7px; position:absolute; top:7px; left:7px; background:#f6bd74; border:1px solid #573e23; border-radius:50%; }
+.model {
+  align-self:start; display:grid; justify-items:center; position:relative; border-radius:6px;
+  background:radial-gradient(ellipse at 50% 32%,#656556,#383e38 80%); overflow:hidden;
+}
+#model { display:block; width:100%; max-height:68vh; object-fit:contain; min-width:0; cursor:grab; touch-action:none; }
+#model:active { cursor:grabbing; }
+.modes,.turn { display:flex; gap:5px; padding:10px; justify-content:center; }
+.modes button,.turn button { font-size:13px; padding:4px 11px; }
+#fields > div { display:grid; align-items:center; grid-template-columns:70px minmax(0,1fr) 28px; gap:6px; margin:0 0 14px; }
+#fields button { padding:7px 0; }
+#fields label { color:var(--muted); }
+#fields .pinned label, #fields .pinned button { color:var(--bronze); }
+#release { width:100%; }
+.cloth { display:flex; gap:4px; margin:6px 0 22px; }
+.cloth i { flex:1; height:13px; border-radius:2px; }
+#command { margin:18px 0 0; color:#c2cbc6; }
+@media(max-width:1150px) {
+  .studio { grid-template-columns:1fr minmax(270px, .9fr); }
+  .grid { grid-column:1/-1; }
+  #roll { grid-template-columns:repeat(6,minmax(0,1fr)); }
+}
+@media(max-width:720px) {
+  .studio { grid-template-columns:1fr; }
+  #roll { grid-template-columns:repeat(4,minmax(0,1fr)); }
+}

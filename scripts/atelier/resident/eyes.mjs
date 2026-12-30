@@ -41,7 +41,13 @@ export function fitEyes(doc, source, dropMm = 0) {
   const pair = figure.clone().setIndices(attribute(doc, 'SCALAR', new Uint32Array(eyes)));
   indices.setArray(new Uint32Array(rest));
   compactPrimitive(pair);
-  compactPrimitive(figure);
+  if (rest.length) compactPrimitive(figure);
+  else {
+    // On a head-only export the two globes can be the last rigid part.
+    // Leave the skeleton in place and drop the empty drawable.
+    const node = root.listNodes().find((n) => n.getMesh()?.listPrimitives().includes(figure));
+    node.setMesh(null).setSkin(null);
+  }
   const positions = pair.getAttribute('POSITION').getArray();
   const uv = pair.getAttribute('TEXCOORD_0');
   for (let i = 0; i < uv.getCount(); i++) uv.setElement(i, projection.get(key(positions, i)));

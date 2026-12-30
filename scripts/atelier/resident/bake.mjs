@@ -1,19 +1,21 @@
 // Use Wandering's fitting workbench and dry hair brush with the supplied
 // Studio checkout. The clothes settle on this character before any paint lands.
 import { studyPaint } from './portrait.mjs';
+import { fitting, neighbours } from './neighbours.mjs';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const [studio, game] = process.argv.slice(2, 4).map((v) => resolve(v));
 const tailor = join(game, 'authoring/assets/parahuman-work/metahuman-tailoring');
-const w = resolve('local/resident/bake');
 const id = process.argv[4] ?? 'ivar';
+const village = Object.hasOwn(neighbours, id);
+const w = resolve(village ? 'local/resident/village/' + id : 'local/resident/bake');
 const dir = join(w, id);
 mkdirSync(dir, { recursive: true });
 const read = (path) => JSON.parse(readFileSync(path, 'utf8'));
 const save = (name, obj) => writeFileSync(join(dir, name), JSON.stringify(obj, null, 2));
-const recipe = read(fileURLToPath(new URL(id + '.json', import.meta.url)));
+const recipe = village ? fitting(id) : read(fileURLToPath(new URL(id + '.json', import.meta.url)));
 const { pitchMm, clothPitchMm, beard } = recipe;
 const { portrait, halfSteps } = studyPaint(process.argv[5]);
 const face = read(join(tailor, 'fifth-fitting', recipe.foundation, 'identity.character.json'));
@@ -51,7 +53,7 @@ const build = extract('face-variety', 'build.mjs')
   );
 writeFileSync(join(w, 'build.mjs'), build);
 const painter = fileURLToPath(new URL('paint.mjs', import.meta.url));
-const work = extract('fitted-everyday', 'work.ts')
+let work = extract('fitted-everyday', 'work.ts')
   .toString()
   .replace("w+'/'+key+'-clips.glb'", `w+'/${clips}'`)
   .replace(
@@ -73,6 +75,32 @@ import {baker}`,
  const image=paintResident(figureRead,paint,${JSON.stringify({ pitchMm, clothPitchMm, beard, portrait, halfSteps })});
 `,
   );
+if (village) {
+  // The village uses the same garment patterns on the same two frames.
+  // Reuse each cut's approved settle when Studio recognises the pattern.
+  const settle = join(tailor, recipe.outfit + '.settled.json.gz');
+  work = work.replace(
+    'const drape=await settleNedoDrape(figure,run,out.solve);',
+    `const stored=JSON.parse((await import('node:zlib')).gunzipSync(read(${JSON.stringify(settle)}))).drape;
+     const drape=stored.source===source?stored:await settleNedoDrape(figure,run,out.solve);`,
+  );
+  // A second hairstyle fitted to this same skull needs no new cloth solve or body paint.
+  work = work
+    .replace(
+      ' const {bundle,meshes,params}=fit,root=new Group();',
+      ` if (out.alternate) return;
+      const {bundle,meshes,params}=fit,root=new Group();`,
+    )
+    .replace(
+      'process.exit(0);',
+      `
+      Object.assign(design.params,${JSON.stringify(fitting(id, true).params)});
+      design.alternate=true;
+      const other=await castle.bake(pair,'mpfb-123',{clips},undefined,design);
+      write(dir+'/alternate.glb',other);
+      process.exit(0);`,
+    );
+}
 writeFileSync(join(w, 'work.ts'), work);
 const env = {
   ...process.env,

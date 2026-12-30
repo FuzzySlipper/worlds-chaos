@@ -1,10 +1,8 @@
 // Keep the whole dressed figure on one animated skeleton for the room study.
 import { readFileSync as read, writeFileSync as write } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
+import { light, jpegMaps } from './light.mjs';
 import { NodeIO } from '@gltf-transform/core';
-import sharp from 'sharp';
 import { fitEyes } from './eyes.mjs';
 import { fastenings } from './fastenings.mjs';
 import { plantBoots } from './walk.mjs';
@@ -15,36 +13,8 @@ import { relax, spectacles } from './fit.mjs';
 const [studio, game] = process.argv.slice(2, 4).map((v) => resolve(v));
 const id = process.argv[4] ?? 'ivar';
 const output = 'content/atelier/' + id;
-const src = join(studio, 'packages/parahuman/src');
 const donor = join(game, 'authoring/tools/people');
-const { build } = createRequire(join(studio, 'package.json'))('esbuild');
-const bundle = await build({
-  stdin: {
-    contents: "export {makeLightCopy} from './light/index'; export {decodePng} from './skin/png';",
-    resolveDir: src,
-    loader: 'ts',
-  },
-  plugins: [
-    {
-      name: 'point-pack',
-      setup(b) {
-        b.onResolve({ filter: /^[.]\/pixels$/ }, ({ importer }) =>
-          importer === join(src, 'light/atlas.ts')
-            ? { path: fileURLToPath(new URL('point.mjs', import.meta.url)) }
-            : undefined,
-        );
-      },
-    },
-  ],
-  nodePaths: [join(studio, 'packages/parahuman/node_modules')],
-  bundle: true,
-  platform: 'node',
-  format: 'esm',
-  write: false,
-});
-const { makeLightCopy, decodePng } = await import(
-  'data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64')
-);
+const { makeLightCopy, decodePng } = await light(studio);
 const { open, index } = await import(join(donor, 'fit-glb.mjs'));
 const recipe = JSON.parse(read(new URL(id + '.json', import.meta.url)));
 const dir = 'local/resident/bake/' + id;
@@ -76,15 +46,7 @@ delete brows.mesh;
 delete brows.skin;
 const frame = JSON.parse(read(dir + '/frame.json'));
 delete source.mesh('hair.main').mat.normalTexture;
-const pictures = new Map();
-for (let i = 0; i < j.images.length; i++) {
-  if (j.images[i].mimeType !== 'image/jpeg') continue;
-  const { data, info } = await sharp(source.image(i))
-    .ensureAlpha()
-    .raw()
-    .toBuffer({ resolveWithObject: true });
-  pictures.set(i, { width: info.width, height: info.height, data, channels: 4 });
-}
+const pictures = await jpegMaps(source);
 const { glb, report } = await makeLightCopy(source.save(), {
   triangles: 46000,
   cleanFace: false,
