@@ -5,24 +5,27 @@ namespace Chaos.Field;
 
 // A face and a cut meet at the same frame's collar. Hair is fitted to
 // the individual skull. The skin on exposed hands follows the face.
-internal sealed record OrchardJob(string Id, string Trade, string Frame, string[] Cuts, string[] Colours);
+internal sealed record OrchardJob(string Id, string Trade, string Frame, string[] Cuts, string[] Colours, string[] Hats);
 internal sealed record OrchardHead(string Frame, string Skin, string[] Hair, string[] Inks);
+internal sealed record OrchardHat(string Frame, string Label, string Fit, float Shade);
 internal sealed record OrchardCut(string Frame, string Label, string Base);
 internal sealed record OrchardBuild(string Key, string Name);
 internal sealed record OrchardFrame(float StatureM, OrchardBuild[] Builds);
 internal sealed record OrchardEdit(string? Face = null, string? Hair = null, string? Ink = null,
     string? Cut = null, string? Colour = null, string? Eyes = null, int? Height = null,
-    string? Build = null, string? Beard = null);
+    string? Build = null, string? Beard = null, string? Hat = null);
 internal sealed record OrchardLook(string Name, string Trade, string Face, string Hair, string Ink,
-    string Cut, string Colour, string Eyes, int Height, bool Female, string Build, string Beard, float StatureM)
+    string Cut, string Colour, string Eyes, int Height, bool Female, string Build, string Beard, float StatureM,
+    string Hat)
 {
     public float Scale => Height / (100 * StatureM);
-    public string Description => $"{Name} · {Trade} · {Face}/{Hair}/{Ink} · {Cut}/{Colour} · {Eyes} · {Height} cm · {Build} · {Beard}";
+    public string Description => $"{Name} · {Trade} · {Face}/{Hair}/{Ink} · {Cut}/{Colour} · {Eyes} · {Height} cm · {Build} · {Beard} · {Hat}";
 }
 
 internal sealed record OrchardCast(uint Seed, OrchardJob[] People, Dictionary<string, OrchardHead> Faces,
     Dictionary<string, OrchardCut> Cuts, Dictionary<string, string> Inks, Dictionary<string, string[]> Colours,
-    Dictionary<string, OrchardEdit> Edits, Dictionary<string, int> BodyWeights, Dictionary<string, int> Grooming)
+    Dictionary<string, OrchardEdit> Edits, Dictionary<string, int> BodyWeights, Dictionary<string, int> Grooming,
+    Dictionary<string, OrchardHat> Hats)
 {
     internal Dictionary<string, OrchardFrame> Frames { get; private init; } = [];
 
@@ -88,7 +91,7 @@ internal sealed record OrchardCast(uint Seed, OrchardJob[] People, Dictionary<st
                 edit?.Height ?? (female ? 155 : 166) + (int)(Rank(job.Id + "/height") % 19), female,
                 Weighted(job.Id + "/body-shape", edit?.Build, builds[job.Frame], BodyWeights),
                 female ? "none" : Weighted(job.Id + "/facial", edit?.Beard, beards, Grooming),
-                Frames[job.Frame].StatureM));
+                Frames[job.Frame].StatureM, edit?.Hat ?? job.Hats[Rank(job.Id + "/hat") % job.Hats.Length]));
         }
         return People.Select(job => cast.First(look => look.Name == job.Id)).ToArray();
     }

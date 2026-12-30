@@ -975,6 +975,20 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return VisitOrchard(name, view, roster, [trial]) + "\n" + trial.Description;
     }
 
+    [DebugCommand("chaos.hat", Description = "Try a hat on a saved wearer, or none. Example: chaos.hat mara poke portrait")]
+    public string FitHat(string name, string hat, string view)
+    {
+        var roster = OrchardCast.Load(engine);
+        var look = roster.Dress(roster.Seed, wardrobe ?? ResidentWardrobe.Load(engine)).FirstOrDefault(p => p.Name == name);
+        if (look == null || view is not ("portrait" or "home" or "path" or "walk"))
+            return "Choose a resident, hat and portrait, home, path or walk";
+        var frame = roster.Faces[look.Face].Frame;
+        if (hat != "none" && roster.Hats.GetValueOrDefault(hat)?.Frame != frame)
+            return "Choose none or " + string.Join(", ", roster.Hats.Where(x => x.Value.Frame == frame).Select(x => x.Key));
+        var trial = look with { Hat = hat };
+        return VisitOrchard(name, view, roster, [trial]) + "\n" + trial.Description;
+    }
+
     [DebugCommand("chaos.orchard", Description = "Orchard Cross fitting. Choose marta, pavel or ivar and home, portrait, path or walk. Use all green for the group.")]
     public string StudyOrchard(string resident, string choice) => VisitOrchard(resident, choice);
 

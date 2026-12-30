@@ -51,6 +51,7 @@ export function dress(catalog, seed, eyes, frames) {
       ink: pick('ink', faces[face].inks),
       colour: pick('colour', job.colours),
       eyes: pick('eyes', Object.keys(eyes)),
+      hat: pin.hat ?? job.hats[rank(job.id + '/hat') % job.hats.length],
       height: pin.height ?? (job.frame === 'f' ? 155 : 166) + (rank(job.id + '/height') % 19),
       build: weighted(
         job.id + '/body-shape',

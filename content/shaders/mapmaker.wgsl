@@ -42,6 +42,13 @@ fn shade(s: Surface) -> vec4<f32> {
     if face {
         paint += dye*vec3<f32>(.134,.099,.081);
     }
+    // A cool painted half-tone under the brim. Keep the eyes open in
+    // the shade and let the real directional shadows move over it.
+    if settings.w > 0. {
+        let height = material.parameters[1].w;
+        let shade = smoothstep(.895*height, .961*height, p.y);
+        paint *= vec3<f32>(1.) - vec3<f32>(1.,.92,.73)*settings.w*shade;
+    }
     paint *= .90+.10*s.occlusion;
     let luma = dot(paint,vec3<f32>(.28,.55,.17));
     paint += (floor(luma*28.+.5)/28.-luma)*.48;

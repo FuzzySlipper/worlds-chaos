@@ -3,7 +3,7 @@
 [Open Wardrobe in Asset Studio](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Awardrobe)
 and select **Village cast**. The twelve names and occupations stay in
 place while the cast seed changes their appearance. Seed 18 shows every
-cut. Seed 31 is a second reading of the same jobs.
+cut and all twelve hats. Seed 31 is a second reading of the same jobs.
 
 [![Twelve residents on the green](art/orchard-wardrobe/green.webp)](art/orchard-wardrobe/green.webp)
 
@@ -80,6 +80,35 @@ heads. The alternatives include waves, combed back, receding, thinning
 and balding. Each man has two of these options in addition to short
 and side-parted hair.
 
+## Hats and bonnets
+
+Choose **Hats & bonnets** to see one person bareheaded and wearing each
+of the six pieces fitted to their frame. Try **Three-quarter** for
+the depth of the brim or **Back** for the gathers over a bun. Click a
+picture to keep the hat. **Next cast** can change the face and hair
+under it. **Bareheaded** stays bare until you release the choice.
+
+Each trade draws from three styles in the roster. Two people can wear
+the same hat. Changing that list leaves faces, clothes, builds and
+whiskers alone. The **Hat** field lets you choose beyond that trade's
+usual three. Use **Save cast** to keep the choice in the roster.
+
+[![The dozen in daylight outside the mapmaker's house](art/orchard-wardrobe/daylight.webp)](art/orchard-wardrobe/daylight.webp)
+
+Read left to right, in cast order. The keys work with `chaos.hat`.
+
+| First | Second | Third | Fourth |
+| --- | --- | --- | --- |
+| Lida · feathered riding hat (`riding`) | Oskar · survey felt (`slouch`) | Nels · wheelwright's cap (`flat`) | Anja · sunbonnet (`sun`) |
+| Ida · gathered linen cap (`coif`) | Silas · toll cap (`kepi`) | Mara · poke bonnet (`poke`) | Finn · harvest straw (`harvest`) |
+| Bela · silk top hat (`silk`) | Petra · market kerchief (`kerchief`) | Linus · felt bowler (`derby`) | Rosa · ribbon boater (`boater`) |
+
+Compare Anja's open brim with the deeper shade inside Mara's bonnet.
+Indoors, check the painted shadow at the brow against the
+[same faces bareheaded](art/orchard-wardrobe/faces.webp). The indoor
+and outdoor views are fittings. The study keeps the hat on until you
+change it.
+
 ## Check the cast in play
 
 On world seed 7, choose **~ → Studies → Orchard Cross residents**.
@@ -99,13 +128,15 @@ The cast seed is independent of the landscape seed.
 | `chaos.cast 18 anja-walk` | Walk across the lane |
 | `chaos.fit oskar keep friendly-chops portrait` | Keep the saved build and change the whiskers for one viewing |
 | `chaos.fit anja f-solid keep walk` | Walk in a chosen build without changing the recipe |
+| `chaos.hat mara poke portrait` | Try a poke bonnet on the saved wearer for one viewing |
+| `chaos.hat finn none path` | See the hair outside without the straw hat |
 | `chaos.eyes next` / `chaos.eyes recipe` | Cycle or restore the eyes |
 | `chaos.ivar off` | End either resident study |
 
 Open the sheets at full size. They follow the order in the table. The
 portrait sheet uses lossless crops of 3840 × 2160 game frames.
 
-[![Seed 18 in the mapmaker's room](art/orchard-wardrobe/faces.webp)](art/orchard-wardrobe/faces.webp)
+[![Seed 18 in the mapmaker's room](art/orchard-wardrobe/hats.webp)](art/orchard-wardrobe/hats.webp)
 
 [![The twelve working outfits](art/orchard-wardrobe/clothes.webp)](art/orchard-wardrobe/clothes.webp)
 
@@ -134,7 +165,7 @@ takes its colour from the wearer's head.
 [Studio preview](../authoring/tools/wardrobe/dress.mjs) draw from the
 same catalogue. They reserve chosen faces first, prefer unused faces
 and cuts, and use independent draws for build, height, hair, whiskers,
-eyes and fabric.
+hats, eyes and fabric.
 The fitting session shares meshes and textures. Each resident owns its
 own pose and materials. Treat this as a close-up art library. A crowded
 town still needs distance models, streaming and timings with residents.
@@ -156,14 +187,33 @@ Chaos stores one mesh per beard with a shape key per fitted jaw.
 The head joint carries it through idle and walk. Speaking would need
 additional lip and jaw movement.
 
+The [milliner](../scripts/atelier/resident/millinery.mjs) measures the
+head with Wandering's [hat tools](https://github.com/FuzzySlipper/rusty-wandering/blob/4a6e34d6/authoring/tools/people/gear/hats.js).
+It uses [gathered panels and cap bands](https://github.com/FuzzySlipper/rusty-wandering/blob/4a6e34d6/authoring/tools/people/gear/millinery.js)
+and [binds them to the head](https://github.com/FuzzySlipper/rusty-wandering/blob/4a6e34d6/authoring/tools/people/gear/part.js).
+Chaos keeps [its own cuts, trim and paint](../scripts/atelier/resident/hats.mjs)
+and one mesh per style. Like [Wandering's fitted wardrobe](https://github.com/FuzzySlipper/rusty-wandering/blob/4a6e34d6/src/CraftSurvive.Game/Modules/People/FittedWardrobe.cs),
+it makes room for a hat by changing the hair underneath.
+
+- **Block** pieces fit the skull. Asset Studio's Parahuman `hatRoom`
+  and `pressUnder` give each haircut one shared `hat-seat` shape that
+  presses the crown under a tight band. A kerchief uses this fit too.
+  Removing the hat restores the full crown. **Publish bodies** keeps
+  this shape alongside the long hair's adjustments for the shoulders.
+- **Sewn** pieces fit the head and hairstyle together. The bonnet or
+  coif expands over the actual hair. Check the tied ribbon against
+  the chin in profile and the rear edge on both buns and braids.
+
 ## Rebuild
 
 Use the [fitting prerequisites](mapmaker-study.md#rebuild-and-review)
 and the matching authoring sources. Run from the Chaos root with
 absolute Studio and Wandering checkout paths. The body publisher uses
 Python 3, NumPy, SciPy and the Studio CLI. For a preset edit alone,
-run only the body publisher and tests. The barber reads the source
-heads in `local/resident/village`, so keep those when refitting one face.
+run only the body publisher and tests. The barber and milliner read
+the source heads in `local/resident/village`, so keep those when refitting
+one face. For changes confined to hat cuts or paint, rerun the milliner,
+stride and tests.
 
 ```sh
 for id in alder birch ash elm yew oak plum sorrel rue quince rose lilac; do
@@ -171,6 +221,7 @@ for id in alder birch ash elm yew oak plum sorrel rue quince rose lilac; do
   node scripts/atelier/resident/separate.mjs "$STUDIO" "$WANDERING" "$id"
 done
 node scripts/atelier/resident/groom.mjs "$STUDIO" "$WANDERING"
+node scripts/atelier/resident/millinery.mjs "$STUDIO" "$WANDERING"
 node scripts/atelier/resident/stride.mjs
 python3 scripts/atelier/resident/bodies.py "$STUDIO"
 node scripts/atelier/resident/village.test.mjs
@@ -183,7 +234,7 @@ files locally.
 
 [The fittings](../scripts/atelier/resident/neighbours.mjs) pair each
 head with a cut for the initial bake. The game can then dress the head
-in any cut on the same frame. Check both hairstyles before approving a
+in any cut on the same frame. Check every hairstyle before approving a
 new head. Check the silhouette from the side, especially on the longer
 skirts and open coats.
 

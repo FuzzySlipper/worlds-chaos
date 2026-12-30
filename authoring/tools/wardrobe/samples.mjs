@@ -9,12 +9,12 @@ export function compare(root, ctx, { show, publish }) {
   panel.innerHTML = `
     <div class="chooser">
       <button id="back-cast">← Cast</button>
-      <button id="build-view">Body presets</button><button id="barber-view">Barber</button>
+      <button id="build-view">Body presets</button><button id="barber-view">Barber</button><button id="hat-view">Hats &amp; bonnets</button>
       <select id="wearer" aria-label="Wearer"></select>
       <select id="angle" aria-label="View"><option value="0">Front</option><option value="-.72">Three-quarter</option><option value="-1.57">Profile</option><option value="3.14159">Back</option></select>
       <select id="crop" aria-label="Framing"><option value="build">Full length</option><option value="torso">Waist up</option></select>
     </div>
-    <p>Choose a picture to keep that fit. Relative weights control future casts. Zero reserves a preset for hand selection.</p>
+    <p>Choose a picture to keep that fit. <span id="weight-help">Relative weights control future casts. Zero reserves a preset for hand selection.</span></p>
     <div id="variations"></div>
     <div id="library-controls" class="controls">
       <a target="_blank" rel="noopener">Edit in Body Library ↗</a>
@@ -32,6 +32,7 @@ export function compare(root, ctx, { show, publish }) {
   }
   $('#back-cast').onclick = () => open(null);
   $('#barber-view').onclick = () => open('beard');
+  $('#hat-view').onclick = $('#compare-hats').onclick = () => open('hat');
   $('#build-view').onclick = () => open('build');
   $('#compare-bodies').onclick = () => open('build');
   $('#compare-beards').onclick = () => open('beard');
@@ -44,6 +45,7 @@ export function compare(root, ctx, { show, publish }) {
   $('#refit').onclick = () => publish($('#refit'), $('#task'));
   async function draw({ book, frames, cast, focus, viewer, isCurrent, changed }) {
     const grooming = field === 'beard';
+    const hats = field === 'hat';
     const list = book.people.flatMap((job, i) => (grooming && job.frame !== 'm' ? [] : [i]));
     if (!list.includes(focus)) focus = list[0];
     wearer.replaceChildren(
@@ -51,18 +53,27 @@ export function compare(root, ctx, { show, publish }) {
         (i) => new Option(toTitle(cast[i].name) + ' · ' + book.people[i].trade, i, false, focus === i),
       ),
     );
-    $('#build-view').setAttribute('aria-pressed', !grooming);
+    $('#build-view').setAttribute('aria-pressed', field === 'build');
     $('#barber-view').setAttribute('aria-pressed', grooming);
-    $('#library-controls').hidden = grooming;
-    $('#crop').hidden = grooming;
+    $('#hat-view').setAttribute('aria-pressed', hats);
+    $('#library-controls').hidden = $('#crop').hidden = field !== 'build';
+    $('#weight-help').hidden = hats;
     const look = cast[focus],
       frame = frames[book.people[focus].frame];
-    const rows = grooming
-      ? Object.keys(book.grooming).map((key) => ({
-          key,
-          name: key === 'none' ? 'Clean shaven' : key === 'van-dyke' ? 'Van Dyke' : toTitle(key),
-        }))
-      : frame.builds;
+    const rows = hats
+      ? [
+          { key: 'none', name: 'Bareheaded' },
+          ...Object.entries(book.hats)
+            .filter(([, hat]) => hat.frame === book.people[focus].frame)
+            .map(([key, hat]) => ({ key, name: hat.label }))
+            .sort((a, b) => a.name.localeCompare(b.name)),
+        ]
+      : grooming
+        ? Object.keys(book.grooming).map((key) => ({
+            key,
+            name: key === 'none' ? 'Clean shaven' : key === 'van-dyke' ? 'Van Dyke' : toTitle(key),
+          }))
+        : frame.builds;
     const weights = grooming ? book.grooming : book.bodyWeights;
     const cards = $('#variations');
     cards.replaceChildren();
@@ -79,10 +90,14 @@ export function compare(root, ctx, { show, publish }) {
     for (const { key, name } of rows) {
       const item = document.createElement('div');
       item.innerHTML =
-        '<button><canvas></canvas><span></span></button><label>Weight <input type="number" min="0" max="1000" step="1"><output></output></label>';
+        '<button><canvas></canvas><span></span></button>' +
+        (hats
+          ? ''
+          : '<label>Weight <input type="number" min="0" max="1000" step="1"><output></output></label>');
       const btn = item.querySelector('button'),
         input = item.querySelector('input');
       btn.setAttribute('aria-pressed', look[field] === key);
+      btn.dataset.key = key;
       btn.querySelector('span').textContent = name;
       btn.title = 'Keep ' + name + ' for ' + toTitle(look.name);
       btn.onclick = () => {
@@ -90,6 +105,8 @@ export function compare(root, ctx, { show, publish }) {
         edit[field] = key;
         open(null, focus);
       };
+      cards.append(item);
+      if (hats) continue;
       input.value = share(key);
       input.setAttribute('aria-label', name + ' weight');
       input.onchange = () => {
@@ -106,16 +123,15 @@ export function compare(root, ctx, { show, publish }) {
         updateShares();
         changed();
       };
-      cards.append(item);
     }
-    updateShares();
+    if (!hats) updateShares();
     for (const [i, { key }] of rows.entries()) {
       const canvas = cards.children[i].querySelector('canvas');
-      canvas.width = grooming ? 356 : 320;
-      canvas.height = grooming ? 434 : 426;
+      canvas.width = hats ? 452 : grooming ? 356 : 320;
+      canvas.height = hats ? 492 : grooming ? 434 : 426;
       const render = await viewer.fit(book, { ...look, [field]: key }, frames);
       if (!isCurrent()) return;
-      render(canvas, grooming ? 'barber' : $('#crop').value, angle, 1.1);
+      render(canvas, hats ? 'hat' : grooming ? 'barber' : $('#crop').value, angle, 1.1);
     }
   }
   return {

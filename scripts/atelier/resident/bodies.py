@@ -50,6 +50,11 @@ class Model:
 
     def fit(self, dest, fields, names, hair=False):
         meshes = self.doc["meshes"]
+        # The milliner's first target presses the crown under a stiff band.
+        # Keep it independent of the lower locks that follow the bodice.
+        seat = hair and all(mesh.get("extras", {}).get("targetNames", [])[:1] == ["hat-seat"]
+                            for mesh in meshes)
+        keep = 1 if seat else 0
         marker = self.doc.setdefault("extras", {}).get(MARKER)
         if marker:
             # Never truncate data appended by a different mesh edit.
@@ -59,16 +64,17 @@ class Model:
             del self.data[size:]
             del self.views[views:]
             del self.access[access:]
-        elif any(p.get("targets") for mesh in meshes for p in mesh["primitives"]):
+        elif any(len(p.get("targets", [])) != keep for mesh in meshes for p in mesh["primitives"]):
             # A head or an unrelated expression target must survive an accidental fit.
             raise ValueError(f"Already has authored shape keys: {self.path}")
 
         start = self.extent()
+        names = ["hat-seat", *names] if seat else names
         for mesh in meshes:
             mesh.setdefault("extras", {})["targetNames"] = names
             mesh["weights"] = [0] * len(names)
         for part in (p for mesh in meshes for p in mesh["primitives"]):
-            part["targets"] = []
+            part["targets"] = part.get("targets", [])[:keep]
             for movement in fields.sample(self.positions(part), hair):
                 self.views.append(dict(buffer=0, byteOffset=len(self.data), byteLength=movement.nbytes,
                                        target=34962))

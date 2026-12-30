@@ -1,33 +1,12 @@
 // Fit period whiskers to the joined face tile, before Atlas packing loses
 // those landmarks. One skinned mesh per cut, with a named fit for each jaw.
+import { workbench } from './workbench.mjs';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { readFileSync as read, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 const [studio, game] = process.argv.slice(2, 4).map((v) => resolve(v));
-const { build } = await import(join(studio, 'node_modules/esbuild/lib/main.js'));
-const gear = join(game, 'authoring/tools/people/gear');
-const parahuman = join(studio, 'packages/parahuman');
-const bundle = await build({
-  stdin: {
-    contents: `
-    export { measure } from './hats.js';
-    export { growCut } from './hairlines.js';
-    export { open, save } from './part.js';
-    export { beardSurface } from './beard-surface.js';
-    export { whiskers } from './whiskers.js';`,
-    resolveDir: gear,
-  },
-  format: 'esm',
-  platform: 'node',
-  bundle: true,
-  write: false,
-  nodePaths: [join(parahuman, 'node_modules')],
-  alias: { '@studio': join(parahuman, 'src') },
-});
-const { open, save, measure, growCut, beardSurface, whiskers } = await import(
-  'data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64')
-);
+const { open, save, measure, growCut, beardSurface, whiskers } = await workbench(studio, game);
 const folder = 'content/atelier/village';
 const book = JSON.parse(read(join(folder, 'roster.json')));
 mkdirSync(join(folder, 'groom'), { recursive: true });

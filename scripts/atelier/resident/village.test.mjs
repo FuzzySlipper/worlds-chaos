@@ -19,6 +19,10 @@ test('Studio and the in-game fitting share the seed and independent choices', ()
     roll.map((p) => p.face).join(' '),
     'lilac alder elm sorrel plum birch rose oak ash rue yew quince',
   );
+  assert.equal(
+    roll.map((p) => p.hat).join(' '),
+    'riding slouch flat sun coif kepi poke harvest silk kerchief derby boater',
+  );
   const { build, ...anja } = roll[3];
   assert.ok(frames.f.builds.some((b) => b.key === build));
   assert.deepEqual(anja, {
@@ -29,11 +33,12 @@ test('Studio and the in-game fitting share the seed and independent choices', ()
     cut: 'day',
     colour: 'ochre',
     eyes: 'slate',
+    hat: 'sun',
     height: 172,
     beard: 'none',
   });
   assert.equal(new Set(roll.map((p) => p.cut)).size, 12);
-  const look = { face: 'quince', hair: 'loose', eyes: 'peat' };
+  const look = { face: 'quince', hair: 'loose', eyes: 'peat', hat: 'coif' };
   book.edits.anja = look;
   for (let seed = 0; seed < 48; seed++) {
     const cast = dress(book, seed, eyes, frames);
@@ -42,6 +47,7 @@ test('Studio and the in-game fitting share the seed and independent choices', ()
       assert.equal(book.faces[p.face].frame, book.cuts[p.cut].frame);
       assert.ok(book.faces[p.face].hair.includes(p.hair));
       const frame = book.faces[p.face].frame;
+      assert.equal(book.hats[p.hat].frame, frame);
       assert.ok(frames[frame].builds.some((b) => b.key === p.build));
       if (frame === 'f') assert.equal(p.beard, 'none');
       if (p.name === 'anja') assert.deepEqual({ ...p, ...look }, p);
@@ -86,12 +92,10 @@ test('all fitted pieces have the expected paint slots, bind frame and walk', () 
         m.primitives.map((p) => hair.materials[p.material].name ?? m.name),
       );
       assert.deepEqual(slots, ['hair.main', 'hair.scalp']);
+      const expected = ['hat-seat'];
       if (['one-braid', 'two-braids', 'loose'].includes(h))
-        for (const m of hair.meshes)
-          assert.deepEqual(
-            m.extras.targetNames,
-            frames[head.frame].builds.map((b) => b.key),
-          );
+        expected.push(...frames[head.frame].builds.map((b) => b.key));
+      for (const m of hair.meshes) assert.deepEqual(m.extras.targetNames, expected);
     }
   }
   for (const [name, cut] of Object.entries(roster.cuts)) {
@@ -114,6 +118,7 @@ test('all fitted pieces have the expected paint slots, bind frame and walk', () 
   }
   for (const job of roster.people) {
     for (const id of job.cuts) assert.equal(roster.cuts[id].frame, job.frame);
+    for (const id of job.hats) assert.equal(roster.hats[id].frame, job.frame);
     for (const dye of job.colours) assert.equal(roster.colours[dye].length, 3);
   }
   for (const { name, face, hair, cut } of dress(roster, roster.seed, eyes, frames)) {
@@ -134,6 +139,32 @@ test('all fitted pieces have the expected paint slots, bind frame and walk', () 
       );
       assert.equal(model.accessors[walk.samplers[pelvis.sampler].input].count, 65);
     }
+  }
+});
+
+test('every block and sewn panel has a fit for all eligible heads and a grounded walk', () => {
+  for (const [key, hat] of Object.entries(roster.hats)) {
+    const doc = glb('hats/' + key);
+    const expected = Object.entries(roster.faces)
+      .filter(([, f]) => f.frame === hat.frame)
+      .flatMap(([id, f]) => (hat.fit === 'sewn' ? f.hair.map((h) => id + '-' + h) : [id]))
+      .sort();
+    const mesh = doc.meshes[0];
+    assert.deepEqual(mesh.extras.targetNames.toSorted(), expected, key);
+    assert.ok(!mesh.weights.some((w) => w !== 0));
+    for (const part of mesh.primitives) {
+      const n = doc.accessors[part.attributes.POSITION].count;
+      assert.equal(part.targets.length, expected.length);
+      for (const target of part.targets) assert.equal(doc.accessors[target.POSITION].count, n);
+      for (const a of Object.values(part.attributes)) assert.equal(doc.accessors[a].count, n);
+    }
+    assert.equal(doc.materials[0].name, 'millinery');
+    assert.ok(readFileSync(file('village/hats/' + key + '.png')).length);
+    const walk = doc.animations[1];
+    const track = walk.channels.find(
+      (c) => c.target.path === 'translation' && doc.nodes[c.target.node].name === 'pelvis',
+    );
+    assert.equal(doc.accessors[walk.samplers[track.sampler].input].count, 65);
   }
 });
 

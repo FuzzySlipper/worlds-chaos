@@ -8,7 +8,7 @@ namespace Chaos.Field;
 // The finished brush marks are shared across all three material choices.
 internal sealed class OrchardSitter : IDisposable
 {
-    internal const int MaxParts = 4;
+    internal const int MaxParts = 5;
     internal ulong Id { get; }
     private readonly Color hairTint, whiskerTint;
     private readonly float idleOffset;
@@ -21,7 +21,8 @@ internal sealed class OrchardSitter : IDisposable
     private readonly Stack<IDisposable> owned = new();
     private readonly Appearance[] parts;
     private readonly OrchardLook? outfit;
-    private readonly RenderResource? fabric;
+    private readonly RenderResource? fabric, hatCloth;
+    private readonly float brimShade;
     private readonly Color[] dyes = [];
     private readonly float scale = 1;
     private readonly RenderResource atlas, dry, partyShader, roomShader;
@@ -34,7 +35,7 @@ internal sealed class OrchardSitter : IDisposable
     private string place = "";
     private Vector3 hearth, window;
     private readonly float[] weights;
-    private readonly float[] buildWeights = [], hairWeights = [], beardWeights = [];
+    private readonly float[] buildWeights = [], hairWeights = [], beardWeights = [], hatWeights = [];
     private readonly int blinkLeft, blinkRight;
     private AnimationInstance[]? instances;
     private Vector3 feet;
@@ -76,7 +77,8 @@ internal sealed class OrchardSitter : IDisposable
                 var garment = library.Model(cut);
                 buildWeights = Shape(garment, clothes.Build);
                 var hair = library.Model(skin + "-" + clothes.Hair);
-                hairWeights = Shape(hair, clothes.Build);
+                var hat = clothes.Hat == "none" ? null : cast.Hats[clothes.Hat];
+                hairWeights = Shape(hair, clothes.Build, hat?.Fit == "block" ? "hat-seat" : null);
                 parts = [Wear(model), Wear(hair), Wear(garment)];
                 if (clothes.Beard != "none")
                 {
@@ -84,6 +86,16 @@ internal sealed class OrchardSitter : IDisposable
                     beardWeights = Shape(beard, clothes.Face);
                     whiskerTint = Dye(cast.Inks[clothes.Ink], skin: cast.Faces[clothes.Face].Skin);
                     parts = [.. parts, Wear(beard)];
+                }
+                if (hat != null)
+                {
+                    string path = "village/hats/" + clothes.Hat;
+                    var modelHat = library.Model(path);
+                    hatCloth = library.Texture(path);
+                    brimShade = hat.Shade;
+                    // The bonnet's gathered back clears this specific bun or plait.
+                    hatWeights = Shape(modelHat, hat.Fit == "sewn" ? clothes.Face + "-" + clothes.Hair : clothes.Face);
+                    parts = [.. parts, Wear(modelHat)];
                 }
                 var ink = cast.Colours[clothes.Colour];
                 var baseSkin = cast.Faces[cast.Cuts[clothes.Cut].Base].Skin;
@@ -108,12 +120,12 @@ internal sealed class OrchardSitter : IDisposable
 
     internal string FinishName { get; private set; } = "room";
 
-    private float[] Shape(RenderResource model, string key)
+    private float[] Shape(RenderResource model, string key, string? second = null)
     {
         var shapes = engine.Animation.ReadMorphTargets(model).Span;
         var selected = new float[shapes.Length];
         for (int i = 0; i < shapes.Length; i++)
-            if (shapes[i].Name == key) selected[i] = 1;
+            if (shapes[i].Name == key || shapes[i].Name == second) selected[i] = 1;
         return selected;
     }
 
@@ -146,8 +158,9 @@ internal sealed class OrchardSitter : IDisposable
             spec = spec with { Shader = new MaterialShader(partyShader, new Vector4((int)surface, 0, 0, 0)) { Skinned = true } };
         if (finish == "room")
             spec = spec with { Shader = new MaterialShader(roomShader,
-                new Vector4((int)surface, place is "path" or "green" or "walk" ? 0 : 1, ChaosVoxelCountry.RebaseQuantum, 0),
-                new Vector4(feet, 0), new Vector4(hearth, 0), new Vector4(window, 0)) { Skinned = true } };
+                new Vector4((int)surface, place is "path" or "green" or "walk" ? 0 : 1, ChaosVoxelCountry.RebaseQuantum,
+                    ReferenceEquals(map, hatCloth) ? 0 : brimShade),
+                new Vector4(feet, (outfit?.Height ?? 0) / 100f), new Vector4(hearth, 0), new Vector4(window, 0)) { Skinned = true } };
         return Keep(engine.Graphics.CreateMaterial(spec));
     }
 
@@ -181,6 +194,8 @@ internal sealed class OrchardSitter : IDisposable
                 ];
                 if (outfit.Beard != "none")
                     materials = [.. materials, [new(0, Paint(finish, Surface.Locks, tint: whiskerTint))]];
+                if (hatCloth != null)
+                    materials = [.. materials, [new(0, Paint(finish, Surface.Cloth, hatCloth))]];
             }
             treatments.Add(key, materials);
         }
@@ -245,6 +260,7 @@ internal sealed class OrchardSitter : IDisposable
             if (hairWeights.Length != 0) engine.Animation.SetMorphWeights(new(instances[1], hairWeights));
             if (buildWeights.Length != 0) engine.Animation.SetMorphWeights(new(instances[2], buildWeights));
             if (beardWeights.Length != 0) engine.Animation.SetMorphWeights(new(instances[3], beardWeights));
+            if (hatWeights.Length != 0) engine.Animation.SetMorphWeights(new(instances[^1], hatWeights));
         }
         // Keep the villagers from breathing and blinking in unison.
         seconds += idleOffset;

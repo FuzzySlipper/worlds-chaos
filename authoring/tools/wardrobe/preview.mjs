@@ -73,7 +73,8 @@ export function workbench(url) {
     });
   async function fit(book, look, frames) {
     const { face, hair, ink, eyes, cut, colour } = look;
-    const [head, locks, coat, paint, dry, fabric, iris, beard] = await Promise.all([
+    const hat = book.hats[look.hat];
+    const [head, locks, coat, paint, dry, fabric, iris, beard, headwear, hatCloth] = await Promise.all([
       piece(face, 'face'),
       piece(face + '-' + hair, 'hair'),
       piece(cut, 'cut'),
@@ -82,31 +83,49 @@ export function workbench(url) {
       texture('village/' + cut),
       texture('eyes/' + eyes),
       look.beard === 'none' ? null : piece('groom/' + look.beard, 'beard'),
+      hat && piece('hats/' + look.hat, 'hat'),
+      hat && texture('village/hats/' + look.hat),
     ]);
-    const pieces = beard ? [head, locks, coat, beard] : [head, locks, coat];
+    const pieces = [head, locks, coat, beard, headwear].filter(Boolean);
     const scale = look.height / (100 * frames[book.faces[face].frame].statureM);
     const [outer, shirt, legs] = book.colours[colour];
     const base = new Color(book.faces[book.cuts[cut].base].skin),
       skin = new Color(book.faces[face].skin);
     skin.setRGB(skin.r / base.r, skin.g / base.g, skin.b / base.b);
-    const paintSlots = { figure: paint, eyes: iris, hair: dry, scalp: dry, beard: dry };
+    const paintSlots = {
+      figure: paint,
+      eyes: iris,
+      hair: dry,
+      scalp: dry,
+      beard: dry,
+      millinery: hatCloth,
+    };
     const whiskers = new Color(book.inks[ink]).lerp(new Color(book.faces[face].skin), 0.07);
     const tint = { hair: book.inks[ink], scalp: book.inks[ink], beard: whiskers, outer, shirt, legs, skin };
     // Models are shared. Bind dye and pose at draw time so painting one
     // small card never changes the active figure's next walk frame.
     return (canvas, mode, angle = 0, time = 1) => {
       if (closed) return;
-      const portrait = mode === 'face' || mode === 'barber';
+      const portrait = mode === 'face' || mode === 'barber' || mode === 'hat';
       const { width, height } = canvas;
       if (gl.domElement.width !== width || gl.domElement.height !== height)
         gl.setSize(width, height, false);
-      const neck = mode === 'barber' ? 0.032 : 0;
-      const level = portrait
-        ? ((book.faces[face].frame === 'f' ? 1.45 : 1.59) - neck) * scale
-        : mode === 'torso'
-          ? look.height * 0.00755
-          : 0.945;
-      const half = portrait ? (0.228 + neck) * scale : mode === 'torso' ? look.height * 0.00293 : 1.015;
+      // Keep the floor fixed and leave room for the silk crown at the
+      // highest point of a stride. The comparison includes a bare head.
+      let level = 0.98,
+        half = 1.05;
+      if (portrait) {
+        const barber = mode === 'barber';
+        const brim = mode === 'hat' || !!hat;
+        const eyes = book.faces[face].frame === 'f' ? 1.45 : 1.59;
+        const below = barber ? 0.292 : brim ? 0.254 : 0.228;
+        const above = brim ? 0.33 : 0.228;
+        level = (eyes + (above - below) / 2) * scale;
+        half = ((above + below) / 2) * scale;
+      } else if (mode === 'torso') {
+        half = look.height * (hat ? 0.00322 : 0.00293);
+        level = look.height * 0.00462 + half;
+      }
       camera.left = -(camera.right = (half * width) / height);
       camera.bottom = -(camera.top = half);
       camera.position.y = level;
@@ -118,10 +137,19 @@ export function workbench(url) {
         dummy.add(item.scene);
         for (const [mesh, slot] of item.surfaces) {
           if (item.kind !== 'face' && mesh.morphTargetDictionary) {
-            const key = item.kind === 'beard' ? face : look.build;
+            const key =
+              item.kind === 'hat'
+                ? hat.fit === 'sewn'
+                  ? face + '-' + hair
+                  : face
+                : item.kind === 'beard'
+                  ? face
+                  : look.build;
             const index = mesh.morphTargetDictionary[key];
             mesh.morphTargetInfluences.fill(0);
             if (index != null) mesh.morphTargetInfluences[index] = 1;
+            if (item.kind === 'hair' && hat?.fit === 'block')
+              mesh.morphTargetInfluences[mesh.morphTargetDictionary['hat-seat']] = 1;
           }
           const material = mesh.material;
           if (!material.map) material.needsUpdate = true;

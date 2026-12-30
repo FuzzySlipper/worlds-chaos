@@ -54,6 +54,7 @@ for (const [frame, reference] of [
       .toArray(values, 3 * i);
   }
   const names = Object.keys(book.cuts).filter((k) => book.cuts[k].frame === frame);
+  for (const [id, hat] of Object.entries(book.hats)) if (hat.frame === frame) names.push('hats/' + id);
   if (frame === 'm')
     for (const style of Object.keys(book.grooming)) if (style !== 'none') names.push('groom/' + style);
   for (const [key, head] of Object.entries(book.faces))

@@ -17,6 +17,8 @@ public sealed class OrchardCastTests
             var roll = roster.Dress(18, book);
             Assert.Equal("lilac alder elm sorrel plum birch rose oak ash rue yew quince",
                 string.Join(' ', roll.Select(p => p.Face)));
+            Assert.Equal("riding slouch flat sun coif kepi poke harvest silk kerchief derby boater",
+                string.Join(' ', roll.Select(p => p.Hat)));
             var keeper = roll.Single(p => p.Name == "anja");
             Assert.StartsWith("anja · Beekeeper · sorrel/two-braids/auburn · day/ochre · slate · 172 cm · ", keeper.Description);
             Assert.Equal(12, roll.DistinctBy(p => p.Cut).Count());
@@ -26,7 +28,7 @@ public sealed class OrchardCastTests
             var dressed = changed.Dress(18, book);
             Assert.Equal(keeper with { Cut = "stroll", Colour = "brick" }, dressed.Single(p => p.Name == "anja"));
             Assert.Equal(roll.Select(p => p.Face), dressed.Select(p => p.Face));
-            changed.Edits["anja"] = new(Face: "quince", Hair: "loose", Eyes: "peat");
+            changed.Edits["anja"] = new(Face: "quince", Hair: "loose", Eyes: "peat", Hat: "coif");
             for (uint seed = 0; seed < 48; seed++)
             {
                 var people = changed.Dress(seed, book);
@@ -35,13 +37,14 @@ public sealed class OrchardCastTests
                 {
                     var head = roster.Faces[person.Face];
                     Assert.Equal(head.Frame, roster.Cuts[person.Cut].Frame);
+                    Assert.Equal(head.Frame, roster.Hats[person.Hat].Frame);
                     Assert.Contains(roster.Frames[head.Frame].Builds, b => b.Key == person.Build);
                     if (person.Female) Assert.Equal("none", person.Beard);
                     else Assert.Contains(person.Beard, roster.Grooming.Keys);
                     Assert.Contains(person.Hair, head.Hair);
                     Assert.Contains(person.Eyes, book.Eyes.Keys);
                     if (person.Name == "anja")
-                        Assert.Equal(("quince", "loose", "peat"), (person.Face, person.Hair, person.Eyes));
+                        Assert.Equal(("quince", "loose", "peat", "coif"), (person.Face, person.Hair, person.Eyes, person.Hat));
                 }
             }
         });

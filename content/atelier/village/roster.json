@@ -1,18 +1,18 @@
 {
   "seed": 18,
   "people": [
-    { "id": "lida", "trade": "Postmistress", "frame": "f", "cuts": ["spencer","naturalist"], "colours": ["ink","rust","spruce"] },
-    { "id": "oskar", "trade": "Surveyor", "frame": "m", "cuts": ["surveyor","double"], "colours": ["heather","spruce","ink"] },
-    { "id": "nels", "trade": "Wheelwright", "frame": "m", "cuts": ["forge","smock"], "colours": ["walnut","brick","oat"] },
-    { "id": "anja", "trade": "Beekeeper", "frame": "f", "cuts": ["stroll","day"], "colours": ["ochre","oat","heather"] },
-    { "id": "ida", "trade": "Ink maker", "frame": "f", "cuts": ["pinafore","market"], "colours": ["ink","oat","lake"] },
-    { "id": "silas", "trade": "Toll clerk", "frame": "m", "cuts": ["double","trade"], "colours": ["rust","lake","ochre"] },
-    { "id": "mara", "trade": "Schoolmistress", "frame": "f", "cuts": ["naturalist","spencer"], "colours": ["mulberry","lake","ink"] },
-    { "id": "finn", "trade": "Orchard hand", "frame": "m", "cuts": ["flannel","smock"], "colours": ["lake","brick","oat"] },
-    { "id": "bela", "trade": "Bookbinder", "frame": "m", "cuts": ["trade","forge","double"], "colours": ["spruce","rust","ochre"] },
-    { "id": "petra", "trade": "Fruit seller", "frame": "f", "cuts": ["market","pinafore"], "colours": ["brick","ochre","oat"] },
-    { "id": "linus", "trade": "Cooper", "frame": "m", "cuts": ["smock","flannel","forge"], "colours": ["oat","spruce","walnut"] },
-    { "id": "rosa", "trade": "Dyer", "frame": "f", "cuts": ["day","stroll"], "colours": ["rust","mulberry","brick"] }
+    { "id": "lida", "trade": "Postmistress", "frame": "f", "cuts": ["spencer","naturalist"], "colours": ["ink","rust","spruce"], "hats": ["poke","boater","riding"] },
+    { "id": "oskar", "trade": "Surveyor", "frame": "m", "cuts": ["surveyor","double"], "colours": ["heather","spruce","ink"], "hats": ["derby","slouch","kepi"] },
+    { "id": "nels", "trade": "Wheelwright", "frame": "m", "cuts": ["forge","smock"], "colours": ["walnut","brick","oat"], "hats": ["derby","slouch","flat"] },
+    { "id": "anja", "trade": "Beekeeper", "frame": "f", "cuts": ["stroll","day"], "colours": ["ochre","oat","heather"], "hats": ["sun","boater","kerchief"] },
+    { "id": "ida", "trade": "Ink maker", "frame": "f", "cuts": ["pinafore","market"], "colours": ["ink","oat","lake"], "hats": ["coif","kerchief","sun"] },
+    { "id": "silas", "trade": "Toll clerk", "frame": "m", "cuts": ["double","trade"], "colours": ["rust","lake","ochre"], "hats": ["silk","kepi","derby"] },
+    { "id": "mara", "trade": "Schoolmistress", "frame": "f", "cuts": ["naturalist","spencer"], "colours": ["mulberry","lake","ink"], "hats": ["coif","riding","poke"] },
+    { "id": "finn", "trade": "Orchard hand", "frame": "m", "cuts": ["flannel","smock"], "colours": ["lake","brick","oat"], "hats": ["flat","harvest","slouch"] },
+    { "id": "bela", "trade": "Bookbinder", "frame": "m", "cuts": ["trade","forge","double"], "colours": ["spruce","rust","ochre"], "hats": ["silk","derby","flat"] },
+    { "id": "petra", "trade": "Fruit seller", "frame": "f", "cuts": ["market","pinafore"], "colours": ["brick","ochre","oat"], "hats": ["sun","coif","kerchief"] },
+    { "id": "linus", "trade": "Cooper", "frame": "m", "cuts": ["smock","flannel","forge"], "colours": ["oat","spruce","walnut"], "hats": ["derby","flat","harvest"] },
+    { "id": "rosa", "trade": "Dyer", "frame": "f", "cuts": ["day","stroll"], "colours": ["rust","mulberry","brick"], "hats": ["kerchief","poke","boater"] }
   ],
   "faces": {
     "alder":  { "skin":"#bd8969", "frame":"m", "hair":["side-parted","short","thinning","balding"], "inks":["pewter","salt"] },
@@ -68,6 +68,20 @@
     "none": 21, "moustache": 13, "swept": 12, "walrus": 4, "whiskers": 9,
     "mutton-chops": 8, "friendly-chops": 4, "chin-curtain": 7, "van-dyke": 7,
     "full": 9, "bushy": 4, "long": 2
+  },
+  "hats": {
+    "slouch":  { "frame":"m", "label":"Survey felt", "fit":"block", "shade":0.22 },
+    "flat":    { "frame":"m", "label":"Wheelwright’s cap", "fit":"block", "shade":0.18 },
+    "kepi":    { "frame":"m", "label":"Toll cap", "fit":"block", "shade":0.21 },
+    "harvest": { "frame":"m", "label":"Harvest straw", "fit":"block", "shade":0.28 },
+    "silk":    { "frame":"m", "label":"Silk topper", "fit":"block", "shade":0.16 },
+    "derby":   { "frame":"m", "label":"Felt bowler", "fit":"block", "shade":0.15 },
+    "riding":  { "frame":"f", "label":"Riding hat", "fit":"block", "shade":0.17 },
+    "sun":     { "frame":"f", "label":"Sunbonnet", "fit":"sewn", "shade":0.22 },
+    "coif":    { "frame":"f", "label":"Gathered linen cap", "fit":"sewn", "shade":0.08 },
+    "poke":    { "frame":"f", "label":"Poke bonnet", "fit":"sewn", "shade":0.23 },
+    "kerchief":{ "frame":"f", "label":"Market kerchief", "fit":"block", "shade":0.085 },
+    "boater":  { "frame":"f", "label":"Ribbon boater", "fit":"block", "shade":0.24 }
   },
   "edits": {}
 }

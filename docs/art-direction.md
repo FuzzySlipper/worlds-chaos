@@ -116,6 +116,15 @@ across the shoulders even in a trim fit. On women, let the cut follow
 the bust, waist and hips through the layers. Check the same person at
 three-quarter view and in profile. Keep the beard rooted along the
 jaw and the moustache clear of the mouth corners as the head turns.
+
+Read [hats and bonnets](orchard-wardrobe.md#hats-and-bonnets) across the
+street first. A toll clerk's short peak, a field hand's wide straw brim
+and a beekeeper's linen hood should tell us something about their day.
+Keep a broad area of quiet colour around one strong detail such as a
+ribbon, a pair of feathers or a brass pin. Let the brim cool the brow
+while the eyes stay legible. Turn the head to check the fit at the ear
+and the nape, especially where a bun or two plaits leave the bonnet.
+
 Check the packed paint with nearest sampling, at actual size.
 Look at the eyes at talking distance, then step back. If the linen
 sleeve is the brightest thing in the room, adjust how it takes the

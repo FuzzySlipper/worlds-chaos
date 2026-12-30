@@ -94,6 +94,13 @@ public sealed class MapmakerStudyTests
             Draw();
             Assert.StartsWith("Choose", game.FitResident("anja", "keep", "swept", "portrait"));
             Assert.StartsWith("Choose", game.FitResident("anja", "m-heavy", "none", "portrait"));
+            Assert.EndsWith(" · poke", game.FitHat("anja", "poke", "portrait"));
+            Draw();
+            Assert.EndsWith(" · boater", game.FitHat("anja", "boater", "walk"));
+            Draw();
+            Assert.EndsWith(" · none", game.FitHat("anja", "none", "home"));
+            Draw();
+            Assert.StartsWith("Choose", game.FitHat("anja", "kepi", "portrait"));
             Assert.Contains("Ivar · cottage", game.StudyMapmaker("cottage"));
             Draw();
             Assert.Empty(game.Country.ValleyTown.CaptureHouses());

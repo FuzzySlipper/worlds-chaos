@@ -35,7 +35,7 @@ export async function castEditor(root, ctx, eyes) {
       <button id="revert">Revert</button><button class="primary" id="publish">Save cast</button>
     </div>
   </header>
-  <div id="compare-line" class="chooser"><button id="compare-bodies">Body presets</button><button id="compare-beards">Barber</button><span>Compare fits and edit weights</span></div>
+  <div id="compare-line" class="chooser"><button id="compare-bodies">Body presets</button><button id="compare-beards">Barber</button><button id="compare-hats">Hats &amp; bonnets</button><span>Compare fits and edit weights</span></div>
   <div id="samples" hidden></div>
   <div class="studio">
     <div class="grid"><div class="caption"><b>Residents</b><small id="count"></small></div><div id="roll"></div></div>
@@ -194,6 +194,9 @@ export async function castEditor(root, ctx, eyes) {
     const head = book.faces[look.face];
     field('face', 'Face', sameFrame(book.faces));
     field('hair', 'Hair', head.hair);
+    field('hat', 'Hat', ['none', ...sameFrame(book.hats)], (k) =>
+      k === 'none' ? 'Bareheaded' : book.hats[k].label,
+    );
     field('ink', 'Hair dye', Object.keys(book.inks).sort());
     if (job.frame === 'm')
       field('beard', 'Whiskers', Object.keys(book.grooming), (k) =>
