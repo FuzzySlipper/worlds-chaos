@@ -489,6 +489,7 @@ public sealed class ReliefMapTests(ITestOutputHelper output)
                 Assert.True(game.Country.Atmosphere.MaxGraphics);
                 Assert.True(game.Country.Atmosphere.AutoExposureActive);
                 Assert.False(game.Country.Atmosphere.TabletopLightsActive);
+                Assert.True(game.Country.Atmosphere.OceanShown);
 
                 Vector3 doorInFront = world.Layout.WatchhouseDoor.At.Feet
                     + Facing.Forward(world.Layout.WatchhouseDoor.At.Yaw) * 1.2f;
@@ -504,6 +505,7 @@ public sealed class ReliefMapTests(ITestOutputHelper output)
                 Assert.False(game!.World.IsOnValley);
                 Assert.Equal(ChaosMap.Watchhouse, game.World.PlayerSpot.Place);
                 Assert.True(game.Country.Atmosphere.IsIndoors);
+                Assert.False(game.Country.Atmosphere.OceanShown);
                 Assert.True(game.Country.Atmosphere.AutoExposureActive);
                 Assert.False(game.Country.Atmosphere.TabletopLightsActive);
                 Assert.True(game.Country.Atmosphere.IndoorPrecipitationSuppressed);
@@ -525,6 +527,7 @@ public sealed class ReliefMapTests(ITestOutputHelper output)
                 game.CloseReliefMap();
                 Assert.False(game.World.IsOnValley);
                 Assert.True(game.Country.Atmosphere.IsIndoors);
+                Assert.False(game.Country.Atmosphere.OceanShown);
                 Assert.False(game.Country.Atmosphere.IsReliefMapMode);
                 Assert.False(game.Country.Atmosphere.TabletopLightsActive);
                 Assert.True(game.Country.Atmosphere.AutoExposureActive);

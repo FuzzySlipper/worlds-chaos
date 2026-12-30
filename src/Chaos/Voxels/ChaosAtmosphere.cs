@@ -67,6 +67,7 @@ internal sealed class ChaosAtmosphere : IDisposable
     private bool probesEnabled;
     private bool indoors;
     private bool underRoof;
+    private bool oceanShown;
     private OceanLook currentOceanLook;
     private Vector3? sunDirectionOverride;
     private int activeCloudLights;
@@ -95,6 +96,7 @@ internal sealed class ChaosAtmosphere : IDisposable
         fill = Keep(engine.Graphics.CreateLight(BuildFill(0f)));
         currentOceanLook = engine.Ocean.PresetLook(OceanWater.Temperate);
         ocean = TryCreateOcean(engine, session, seed, seaLevel);
+        oceanShown = ocean is not null;
         thunderClips = LoadThunderClips(engine);
 
         ApplyRendererQuality(max: true);
@@ -108,6 +110,7 @@ internal sealed class ChaosAtmosphere : IDisposable
     internal bool PostEnabled => postEnabled;
     internal bool ProbesEnabled => probesEnabled;
     internal bool HasOcean => ocean is not null;
+    internal bool OceanShown => ocean is not null && oceanShown;
     internal bool HasThunderAudio => thunderClips.Length == ThunderClipNames.Length;
     internal bool IsIndoors => indoors;
     internal bool IsUnderRoof => underRoof;
@@ -176,7 +179,7 @@ internal sealed class ChaosAtmosphere : IDisposable
             HushThunder();
             ClearCloudLights();
             engine.Weather.Hide();
-            if (ocean is not null) engine.Ocean.Hide(ocean);
+            SyncOceanVisibility();
             engine.CameraView.SetImageEffect(default);
             engine.CameraView.SetIndirectLight(default);
             engine.CameraView.SetVolumetricFog(new VolumetricFogRequest(0f, new Vector3(0.9f), 0.3f, 0f, 50f, 200f, 1f));
@@ -214,7 +217,7 @@ internal sealed class ChaosAtmosphere : IDisposable
         else
         {
             engine.Weather.Show(session, ClearSkyTone);
-            if (ocean is not null) engine.Ocean.Show(ocean, currentOceanLook);
+            SyncOceanVisibility();
             // Restore prior world/indoor lighting, sky, and exposure immediately (critical when indoors where SyncWeather returns early).
             ApplyAirVisuals(lastAir);
             ApplyPostProcess(postEnabled);
@@ -227,6 +230,7 @@ internal sealed class ChaosAtmosphere : IDisposable
     {
         if (disposed || indoors == inside) return;
         indoors = inside;
+        SyncOceanVisibility();
         if (inside)
         {
             HushThunder();
@@ -240,6 +244,18 @@ internal sealed class ChaosAtmosphere : IDisposable
         {
             lastShown = (double.NaN, -1, maxGraphics);
         }
+    }
+
+    private void SyncOceanVisibility()
+    {
+        if (ocean is null) return;
+        bool shouldShow = !indoors && !reliefMapMode;
+        if (shouldShow == oceanShown) return;
+        oceanShown = shouldShow;
+        if (shouldShow)
+            engine.Ocean.Show(ocean, currentOceanLook);
+        else
+            engine.Ocean.Hide(ocean);
     }
 
     /// <summary>Synchronizes the Engine weather, sky, clouds, rain, ocean, lightning cloud lights, and optional probe volume.</summary>
@@ -432,7 +448,7 @@ internal sealed class ChaosAtmosphere : IDisposable
             IndoorPrecipitationSuppressed = underRoof || air.Rain <= 0.05f;
         }
 
-        if (ocean is not null)
+        if (ocean is not null && !indoors)
         {
             OceanPreset sea = air.Rain >= 6f || windSpeed >= 10f ? OceanPreset.RoughSea
                 : air.Cover > 0.55f || windSpeed >= 5f ? OceanPreset.OpenSwell

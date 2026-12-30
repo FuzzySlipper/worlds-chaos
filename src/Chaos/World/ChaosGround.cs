@@ -177,8 +177,8 @@ internal sealed class ChaosGround(ChaosValleyLayout layout, BoxWorld boxes, Grou
         return ready;
     }
 
-    /// <summary>Notifies <see cref="ChaosAtmosphere"/> whether the player is inside an <c>Apart</c> interior (such as the Watchhouse).</summary>
-    internal void SetIndoors(bool indoors) => cubeCountry?.Atmosphere.SetIndoors(indoors);
+    /// <summary>Notifies <see cref="ChaosVoxelCountry"/> whether the player is inside an <c>Apart</c> interior (such as the Watchhouse).</summary>
+    internal void SetIndoors(bool indoors) => cubeCountry?.SetIndoors(indoors);
 
     /// <summary>Refreshes <see cref="ChaosAtmosphere"/> immediately after an arrival, rest, or roof transition.</summary>
     internal void SyncAtmosphere(Vector3 localViewer, bool forceRefresh = true, bool underRoof = false) =>

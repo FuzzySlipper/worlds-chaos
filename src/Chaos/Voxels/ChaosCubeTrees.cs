@@ -40,9 +40,15 @@ internal sealed class ChaosCubeTrees : IDisposable
     private readonly IEngineContext engine;
     private readonly ChaosLand land;
     private readonly Func<double, double, bool>? excludeTree;
+    private readonly Action? prepareGroundCheck;
+    private readonly Func<double, double, bool>? hasDrawnGroundAt;
     private readonly List<IDisposable> owned = [];
     private readonly VegetationField field;
     private readonly float[] flatSamples = new float[4 * 4];
+    private readonly Dictionary<(long X, long Z), PendingTile> pendingTiles = [];
+    private readonly List<(long X, long Z)> scratchTileKeys = [];
+
+    private readonly record struct PendingTile(uint Revision, VegetationRecord[] Records);
 
     // Pre-built appearances so changing foliage never has to replant a tile.
     private readonly (Appearance Near, VegetationLod[] Coarser)[] cubeLayers = new (Appearance, VegetationLod[])[TotalKinds];
@@ -50,6 +56,7 @@ internal sealed class ChaosCubeTrees : IDisposable
     private readonly (Appearance Near, VegetationLod[] Coarser)[] paintedLayers = new (Appearance, VegetationLod[])[TotalKinds];
 
     private ChaosTreeMode mode = ChaosTreeMode.Cubes;
+    private bool visible = true;
     private bool disposed;
 
     internal ChaosCubeTrees(
@@ -61,11 +68,15 @@ internal sealed class ChaosCubeTrees : IDisposable
         double focusX,
         double focusZ,
         ChaosTreeMode initialMode = ChaosTreeMode.Cubes,
-        Func<double, double, bool>? excludeTree = null)
+        Func<double, double, bool>? excludeTree = null,
+        Action? prepareGroundCheck = null,
+        Func<double, double, bool>? hasDrawnGroundAt = null)
     {
         this.engine = engine;
         this.land = land;
         this.excludeTree = excludeTree;
+        this.prepareGroundCheck = prepareGroundCheck;
+        this.hasDrawnGroundAt = hasDrawnGroundAt;
 
         long t0 = Stopwatch.GetTimestamp();
         TreeBlueprint[] blueprints = new TreeBlueprint[TotalKinds];
@@ -151,6 +162,17 @@ internal sealed class ChaosCubeTrees : IDisposable
     internal int HybridAvgTriangles => mode == ChaosTreeMode.Painted ? paintedTriangles : hybridTriangles;
     internal int TilesCommitted { get; private set; }
     internal long TreesCommitted { get; private set; }
+    internal bool Visible => visible;
+    internal int PendingGroundTiles => pendingTiles.Count;
+    internal Action<long, long, VegetationRecord[]>? OnTileCommitted { get; set; }
+
+    /// <summary>Hides or restores forest rendering without discarding valley tree tiles (used inside apart rooms and on the relief map).</summary>
+    internal void SetVisible(bool next)
+    {
+        if (disposed || visible == next) return;
+        visible = next;
+        engine.Vegetation.SetVisible(new VegetationVisibilityRequest(field, next));
+    }
 
     /// <summary>Switches between full small-cube trees and hybrid cube-trunk + sprite-leaf trees in place.</summary>
     internal void SetMode(ChaosTreeMode next)
@@ -159,21 +181,87 @@ internal sealed class ChaosCubeTrees : IDisposable
         ApplyLayers(next);
     }
 
-    /// <summary>Answers pending 64 m tile requests from the Engine with deterministic tree placements.</summary>
-    internal void Step()
+    /// <summary>
+    /// Answers pending 64 m tile requests from the Engine with deterministic tree placements once every tree in the tile
+    /// has resident, meshed voxel ground beneath it so distant trees are never drawn floating over unstreamed hills.
+    /// </summary>
+    internal void Step(double viewerWorldX, double viewerWorldZ)
     {
-        if (disposed) return;
-        VegetationReadout readout = engine.Vegetation.Read(field);
-        if (readout.PendingTiles == 0) return;
+        if (disposed || !visible) return;
 
-        VegetationTileRequest[] requests = engine.Vegetation.ReadRequests(new(field, MaxTileCommitsPerUpdate)).ToArray();
-        foreach (VegetationTileRequest req in requests)
+        VegetationReadout readout = engine.Vegetation.Read(field);
+        if (readout.PendingTiles > 0)
         {
-            VegetationRecord[] records = PopulateTile(req.X, req.Z);
-            engine.Vegetation.CommitTile(new VegetationTileCommit(field, req.X, req.Z, req.Revision, flatSamples, default, default, records));
-            TilesCommitted++;
-            TreesCommitted += records.Length;
+            ReadOnlySpan<VegetationTileRequest> requests = engine.Vegetation.ReadRequests(new(field, 0)).Span;
+            foreach (VegetationTileRequest req in requests)
+            {
+                (long X, long Z) key = (req.X, req.Z);
+                if (pendingTiles.TryGetValue(key, out PendingTile existing) && existing.Revision == req.Revision)
+                    continue;
+
+                VegetationRecord[] records = PopulateTile(req.X, req.Z);
+                if (records.Length == 0)
+                {
+                    // Empty tiles (sea, site pads, bare rock) have no trees that could float; commit immediately.
+                    pendingTiles.Remove(key);
+                    engine.Vegetation.CommitTile(new VegetationTileCommit(field, req.X, req.Z, req.Revision, flatSamples, default, default, records));
+                    TilesCommitted++;
+                    continue;
+                }
+
+                pendingTiles[key] = new PendingTile(req.Revision, records);
+            }
         }
+
+        if (pendingTiles.Count == 0) return;
+
+        prepareGroundCheck?.Invoke();
+
+        double pruneReach = ReachMetres + TileMetres * 2.0;
+        double pruneReachSq = pruneReach * pruneReach;
+        int committed = 0;
+        scratchTileKeys.Clear();
+
+        foreach (KeyValuePair<(long X, long Z), PendingTile> entry in pendingTiles)
+        {
+            (long tx, long tz) = entry.Key;
+            double centreX = (tx + 0.5) * TileMetres;
+            double centreZ = (tz + 0.5) * TileMetres;
+            double dx = centreX - viewerWorldX;
+            double dz = centreZ - viewerWorldZ;
+            if (dx * dx + dz * dz > pruneReachSq)
+            {
+                scratchTileKeys.Add(entry.Key);
+                continue;
+            }
+
+            if (committed >= MaxTileCommitsPerUpdate) continue;
+            if (!AllTreesHaveDrawnGround(tx, tz, entry.Value.Records)) continue;
+
+            engine.Vegetation.CommitTile(new VegetationTileCommit(field, tx, tz, entry.Value.Revision, flatSamples, default, default, entry.Value.Records));
+            scratchTileKeys.Add(entry.Key);
+            TilesCommitted++;
+            TreesCommitted += entry.Value.Records.Length;
+            OnTileCommitted?.Invoke(tx, tz, entry.Value.Records);
+            committed++;
+        }
+
+        foreach ((long X, long Z) key in scratchTileKeys)
+            pendingTiles.Remove(key);
+    }
+
+    private bool AllTreesHaveDrawnGround(long tileX, long tileZ, VegetationRecord[] records)
+    {
+        if (hasDrawnGroundAt is null) return true;
+        double baseX = tileX * (double)TileMetres;
+        double baseZ = tileZ * (double)TileMetres;
+        for (int i = 0; i < records.Length; i++)
+        {
+            Vector3 local = records[i].Position;
+            if (!hasDrawnGroundAt(baseX + local.X, baseZ + local.Z))
+                return false;
+        }
+        return true;
     }
 
     internal VegetationReadout ReadStatus() => engine.Vegetation.Read(field);
@@ -183,15 +271,45 @@ internal sealed class ChaosCubeTrees : IDisposable
     internal Appearance StreetOak(int kind) => paintedLayers[kind % OakKinds].Near;
 
     internal void RefreshTown(Vector3 from, Vector3 to) =>
-        engine.Vegetation.Invalidate(new(field, from.X, from.Z, to.X, to.Z));
+        InvalidateRegion(from.X, from.Z, to.X, to.Z);
 
     internal void RefreshWideClearing(double x, double z) =>
-        engine.Vegetation.Invalidate(new(field, x - 36, z - 54, x + 36, z + 36));
+        InvalidateRegion(x - 36, z - 54, x + 36, z + 36);
 
     internal void RefreshStreet(double x, double z) =>
-        engine.Vegetation.Invalidate(new(field,
+        InvalidateRegion(
             x - ChaosCottage.StreetHalfWidth, z + ChaosCottage.StreetFront,
-            x + ChaosCottage.StreetHalfWidth, z + ChaosCottage.StreetBack));
+            x + ChaosCottage.StreetHalfWidth, z + ChaosCottage.StreetBack);
+
+    internal void InvalidateAround(double worldX, double worldZ)
+    {
+        double reach = ReachMetres + TileMetres;
+        InvalidateRegion(worldX - reach, worldZ - reach, worldX + reach, worldZ + reach);
+        pendingTiles.Clear();
+    }
+
+    internal void InvalidateRegion(double minX, double minZ, double maxX, double maxZ)
+    {
+        if (disposed) return;
+        double loX = Math.Min(minX, maxX), hiX = Math.Max(minX, maxX);
+        double loZ = Math.Min(minZ, maxZ), hiZ = Math.Max(minZ, maxZ);
+        long tx0 = (long)Math.Floor(loX / TileMetres);
+        long tx1 = (long)Math.Floor(hiX / TileMetres);
+        long tz0 = (long)Math.Floor(loZ / TileMetres);
+        long tz1 = (long)Math.Floor(hiZ / TileMetres);
+        if (pendingTiles.Count > 0)
+        {
+            scratchTileKeys.Clear();
+            foreach ((long tx, long tz) key in pendingTiles.Keys)
+            {
+                if (key.tx >= tx0 && key.tx <= tx1 && key.tz >= tz0 && key.tz <= tz1)
+                    scratchTileKeys.Add(key);
+            }
+            foreach ((long X, long Z) key in scratchTileKeys)
+                pendingTiles.Remove(key);
+        }
+        engine.Vegetation.Invalidate(new(field, loX, loZ, hiX, hiZ));
+    }
 
     public void Dispose()
     {

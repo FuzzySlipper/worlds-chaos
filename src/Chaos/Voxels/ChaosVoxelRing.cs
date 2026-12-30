@@ -52,6 +52,8 @@ internal sealed class ChaosVoxelRing : IDisposable
     private readonly double chunkMetres;
     private readonly double reachMetres;
     private readonly bool ownsSession;
+    private readonly Dictionary<(long Cx, long Cz), (int Chunks, ulong SourceRev)> residentColumns = [];
+    private readonly HashSet<VoxelChunkIdentity> residentChunkIds = [];
 
     private InnerHole? activeHole;
     private (double X, double Z)? lastCentre;
@@ -152,7 +154,7 @@ internal sealed class ChaosVoxelRing : IDisposable
     {
         streamer.SetCentres([]);
         streamer.FillNow();
-        evictedChunks += streamer.Went.Count;
+        TrackChunkDelta();
         lastCentre = null;
         Fill(worldX, worldZ);
     }
@@ -171,12 +173,71 @@ internal sealed class ChaosVoxelRing : IDisposable
 
         streamer.SetCentres([]);
         streamer.FillNow();
-        evictedChunks += streamer.Went.Count;
+        TrackChunkDelta();
         activeHole = null;
         sampler.SetInnerHole(null);
         lastCentre = null;
         engine.VoxelScenePresentation.RefreshScene(presentation);
         return true;
+    }
+
+    /// <summary>Reads the current mesh revision of this ring's voxel scene once per update.</summary>
+    internal ulong ReadMeshRevision() => engine.Voxel.ReadScene(new VoxelSceneReadRequest(session)).MeshRevision;
+
+    /// <summary>
+    /// True only when global (<paramref name="worldX"/>, <paramref name="worldZ"/>) is outside any active inner hole,
+    /// its column has at least one resident non-air chunk in this ring, the session's mesh revision has caught up to that
+    /// column's commit, and <see cref="VoxelStreamer.AreaIsIn"/> confirms the column is not waiting to be re-sampled.
+    /// </summary>
+    internal bool HasDrawnGroundAt(double worldX, double worldZ, ulong meshRevision)
+    {
+        if (IsInsideActiveInnerHole(worldX, worldZ)) return false;
+        long cx = (long)Math.Floor(worldX / chunkMetres);
+        long cz = (long)Math.Floor(worldZ / chunkMetres);
+        if (!residentColumns.TryGetValue((cx, cz), out (int Chunks, ulong SourceRev) entry)
+            || entry.Chunks <= 0
+            || meshRevision < entry.SourceRev)
+            return false;
+
+        double checkX = Math.Clamp(worldX, cx * chunkMetres + 0.02, (cx + 1) * chunkMetres - 0.02);
+        double checkZ = Math.Clamp(worldZ, cz * chunkMetres + 0.02, (cz + 1) * chunkMetres - 0.02);
+        return streamer.AreaIsIn(checkX, checkZ, 0.01);
+    }
+
+    private void TrackChunkDelta()
+    {
+        IReadOnlyList<VoxelChunkIdentity> came = streamer.Came;
+        IReadOnlyList<VoxelChunkIdentity> went = streamer.Went;
+        if (came.Count > 0)
+        {
+            ulong srcRev = engine.Voxel.ReadScene(new VoxelSceneReadRequest(session)).SourceRevision;
+            for (int i = 0; i < came.Count; i++)
+            {
+                VoxelChunkIdentity id = came[i];
+                bool added = residentChunkIds.Add(id);
+                (long X, long Z) key = (id.X, id.Z);
+                residentColumns.TryGetValue(key, out (int Chunks, ulong SourceRev) entry);
+                residentColumns[key] = (added ? entry.Chunks + 1 : entry.Chunks, Math.Max(entry.SourceRev, srcRev));
+            }
+        }
+        if (went.Count > 0)
+        {
+            evictedChunks += went.Count;
+            for (int i = 0; i < went.Count; i++)
+            {
+                VoxelChunkIdentity id = went[i];
+                if (!residentChunkIds.Remove(id)) continue;
+                (long X, long Z) key = (id.X, id.Z);
+                if (!residentColumns.TryGetValue(key, out (int Chunks, ulong SourceRev) entry)) continue;
+                if (entry.Chunks <= 1) residentColumns.Remove(key);
+                else residentColumns[key] = (entry.Chunks - 1, entry.SourceRev);
+            }
+        }
+        if (streamer.Resident == 0)
+        {
+            residentChunkIds.Clear();
+            residentColumns.Clear();
+        }
     }
 
     /// <summary>
@@ -228,20 +289,22 @@ internal sealed class ChaosVoxelRing : IDisposable
     /// <summary>
     /// On a partial-overlap teleport, clears a stale inner hole if the viewer jumped to another
     /// snapped cell whose finer ring is not yet complete, so the coarser ring refills behind the viewer.
+    /// Returns the cleared hole if one was cleared.
     /// </summary>
-    internal void ClearInnerHoleIfStale(double worldX, double worldZ, double snapMetres, Func<double, double, bool> canClearHole)
+    internal InnerHole? ClearInnerHoleIfStale(double worldX, double worldZ, double snapMetres, Func<double, double, bool> canClearHole)
     {
-        if (spec.InnerSkipMetres <= 0f || activeHole is not InnerHole cur) return;
+        if (spec.InnerSkipMetres <= 0f || activeHole is not InnerHole cur) return null;
         double hx = (Math.Floor(worldX / snapMetres) + 0.5) * snapMetres;
         double hz = (Math.Floor(worldZ / snapMetres) + 0.5) * snapMetres;
-        if (cur.X == hx && cur.Z == hz) return;
-        if (canClearHole(hx, hz)) return;
+        if (cur.X == hx && cur.Z == hz) return null;
+        if (canClearHole(hx, hz)) return null;
 
         activeHole = null;
         sampler.SetInnerHole(null);
         long vyMin = (long)Math.Floor(-32.0 / spec.VoxelSize);
         long vyMax = (long)Math.Ceiling(192.0 / spec.VoxelSize);
         AskHoleBoundary(cur, null, vyMin, vyMax);
+        return cur;
     }
 
     private void AskHoleBoundary(InnerHole? oldHole, InnerHole? newHole, long vyMin, long vyMax)
@@ -306,10 +369,10 @@ internal sealed class ChaosVoxelRing : IDisposable
         for (double r = chunkMetres; r < reachMetres; r += chunkMetres)
         {
             streamer.MakeNow(worldX, worldZ, r);
-            evictedChunks += streamer.Went.Count;
+            TrackChunkDelta();
         }
         streamer.FillNow();
-        evictedChunks += streamer.Went.Count;
+        TrackChunkDelta();
         engine.VoxelScenePresentation.RefreshScene(presentation);
     }
 
@@ -324,10 +387,10 @@ internal sealed class ChaosVoxelRing : IDisposable
         for (double r = chunkMetres; r < bandLimit; r += chunkMetres)
         {
             reached &= streamer.MakeNow(worldX, worldZ, r);
-            evictedChunks += streamer.Went.Count;
+            TrackChunkDelta();
         }
         reached &= streamer.MakeNow(worldX, worldZ, radiusMetres);
-        evictedChunks += streamer.Went.Count;
+        TrackChunkDelta();
         engine.VoxelScenePresentation.RefreshScene(presentation);
         return reached;
     }
@@ -342,7 +405,7 @@ internal sealed class ChaosVoxelRing : IDisposable
         lastCentre = (worldX, worldZ);
         streamer.SetCentres([new VoxelStreamCentre(worldX, wy, worldZ, reachMetres)]);
         bool changed = streamer.Update();
-        evictedChunks += streamer.Went.Count;
+        TrackChunkDelta();
         RecordFlightProgress();
         return changed;
     }
@@ -487,7 +550,7 @@ internal sealed class ChaosVoxelRing : IDisposable
         double midZ = ((minZ + maxZ) * 0.5) * spec.VoxelSize;
         double half = Math.Max(maxX - minX, maxZ - minZ) * 0.5 * spec.VoxelSize + chunkMetres;
         streamer.MakeNow(midX, midZ, half);
-        evictedChunks += streamer.Went.Count;
+        TrackChunkDelta();
         engine.VoxelScenePresentation.RefreshScene(presentation);
     }
 

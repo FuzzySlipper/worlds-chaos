@@ -3767,7 +3767,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         ReliefMapIntel intel = world.BuildReliefMapIntel(playerWorldFeet, localWeather);
 
         world.IsReliefMapOpen = true;
-        country.Atmosphere.SetReliefMapMode(true);
+        country.SetReliefMapMode(true);
         EnsureReliefMap().Open(playerWorldFeet, yawRad, intel);
         hudDirty = true;
         lastHud = default;
@@ -3780,7 +3780,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         reliefMap?.Close();
         reliefMapUi.ClearFocus();
         world.IsReliefMapOpen = false;
-        country?.Atmosphere.SetReliefMapMode(false);
+        country?.SetReliefMapMode(false);
         if (!world.Travel.IsActive && world.IsOnValley && country is not null)
         {
             country.Atmosphere.SyncWeather(

@@ -138,6 +138,7 @@ internal sealed partial class ChaosVoxelCountry : IDisposable
     private ChaosCubeTrees? trees;
     private ChaosGrassMode grassMode = ChaosGrassMode.None;
     private ChaosTreeMode treeMode = ChaosTreeMode.Painted;
+    private ulong cachedNearMeshRev, cachedMidMeshRev, cachedFarMeshRev;
     private long originX;
     private long originZ;
     private int originRebases;
@@ -432,6 +433,52 @@ internal sealed partial class ChaosVoxelCountry : IDisposable
     internal double TreeCubeMeshMs => trees?.CubeMeshMilliseconds ?? 0;
     internal double TreeHybridMeshMs => trees?.HybridMeshMilliseconds ?? 0;
     internal int TreeHybridAvgTris => trees?.HybridAvgTriangles ?? 0;
+    internal bool TreesVisible => trees?.Visible ?? false;
+    internal int PendingGroundTreeTiles => trees?.PendingGroundTiles ?? 0;
+    internal int CommittedTreeTiles => trees?.TilesCommitted ?? 0;
+    internal long CommittedTrees => trees?.TreesCommitted ?? 0;
+    internal Action<long, long, VegetationRecord[]>? OnTreeTileCommitted
+    {
+        get => trees?.OnTileCommitted;
+        set { if (trees is not null) trees.OnTileCommitted = value; }
+    }
+    internal VegetationReadout? ReadTreeStatus() => trees?.ReadStatus();
+
+    internal void SetIndoors(bool inside)
+    {
+        if (disposed) return;
+        atmosphere.SetIndoors(inside);
+        SyncTreesVisibility();
+    }
+
+    internal void SetReliefMapMode(bool active)
+    {
+        if (disposed) return;
+        atmosphere.SetReliefMapMode(active);
+        SyncTreesVisibility();
+    }
+
+    private void SyncTreesVisibility() =>
+        trees?.SetVisible(!atmosphere.IsIndoors && !atmosphere.IsReliefMapMode);
+
+    private void RefreshTerrainMeshRevisions()
+    {
+        cachedNearMeshRev = near.ReadMeshRevision();
+        cachedMidMeshRev = mid.ReadMeshRevision();
+        cachedFarMeshRev = far.ReadMeshRevision();
+    }
+
+    /// <summary>True when at least one terrain ring currently holds a resident, meshed surface at global (<paramref name="worldX"/>, <paramref name="worldZ"/>).</summary>
+    internal bool HasDrawnGroundAt(double worldX, double worldZ)
+    {
+        RefreshTerrainMeshRevisions();
+        return HasDrawnGroundAtCached(worldX, worldZ);
+    }
+
+    private bool HasDrawnGroundAtCached(double worldX, double worldZ) =>
+        near.HasDrawnGroundAt(worldX, worldZ, cachedNearMeshRev)
+        || mid.HasDrawnGroundAt(worldX, worldZ, cachedMidMeshRev)
+        || far.HasDrawnGroundAt(worldX, worldZ, cachedFarMeshRev);
 
     internal void SetWeather(RustyWorlds.Weather.WeatherKind kind, Vector3 localViewer)
     {
@@ -499,7 +546,10 @@ internal sealed partial class ChaosVoxelCountry : IDisposable
     {
         if (!includeTrees || trees is not null || disposed) return;
         trees = new ChaosCubeTrees(engine, near.Session, land, palette, camera, viewerX, viewerZ, treeMode,
-            (x, z) => Cottage?.ExcludesTree(x, z) == true || InTown(x, z));
+            excludeTree: (x, z) => Cottage?.ExcludesTree(x, z) == true || InTown(x, z),
+            prepareGroundCheck: RefreshTerrainMeshRevisions,
+            hasDrawnGroundAt: HasDrawnGroundAtCached);
+        SyncTreesVisibility();
     }
 
     private bool InTown(double x, double z)
@@ -575,7 +625,7 @@ internal sealed partial class ChaosVoxelCountry : IDisposable
         water.Follow(worldX, worldZ);
         StepTowns(worldX, worldZ);
         Cottage?.PlaceDetails();
-        trees?.Step();
+        trees?.Step(worldX, worldZ);
         atmosphere.SyncWeather(weather, shiftedViewer, originX, originZ, clock.Now, clock.Pace, playSeconds, forceRefresh: rebased, underRoofNow: underRoof);
         fire.SyncWeather(atmosphere.LastAir.Wind, atmosphere.LastAir.Rain, playSeconds, force: rebased);
         long tEnd = Stopwatch.GetTimestamp();
@@ -609,7 +659,7 @@ internal sealed partial class ChaosVoxelCountry : IDisposable
         prepareOrigin(worldX, worldZ);
         PrepareTeleport(worldX, worldZ);
         StepTowns(worldX, worldZ);
-        trees?.Step();
+        trees?.Step(worldX, worldZ);
         double surface = ChaosVoxelPitch.Snap(land.HeightAt(worldX, worldZ), ChaosVoxelPitch.Medium);
         Vector3 local = LocalFromWorld(worldX, surface, worldZ);
         atmosphere.SyncWeather(weather, local, originX, originZ, clock.Now, clock.Pace, 0, forceRefresh: true);
@@ -627,6 +677,23 @@ internal sealed partial class ChaosVoxelCountry : IDisposable
         if (allowRebase && (Math.Abs(worldX - originX) > RebaseThresholdMetres || Math.Abs(worldZ - originZ) > RebaseThresholdMetres))
             prepareOrigin(worldX, worldZ);
 
+        bool nearEvicted = false;
+        bool midEvicted = false;
+        bool farEvicted = false;
+        ChaosVoxelRing.InnerHole? clearedMid = null;
+        ChaosVoxelRing.InnerHole? clearedFar = null;
+        if (allowRebase)
+        {
+            nearEvicted = near.EvictIfDisjoint(worldX, worldZ);
+            midEvicted = mid.EvictIfDisjoint(worldX, worldZ);
+            farEvicted = far.EvictIfDisjoint(worldX, worldZ);
+            if (!midEvicted)
+                clearedMid = mid.ClearInnerHoleIfStale(worldX, worldZ, snapMetres: NearChunkMetres, NearCoversMiddle);
+            if (!farEvicted)
+                clearedFar = far.ClearInnerHoleIfStale(worldX, worldZ, snapMetres: 16.0,
+                    (hx, hz) => NearCoversMiddle(worldX, worldZ) && mid.AreaIsIn(hx, hz, 150.0));
+        }
+
         if (!near.CollidersReadyAround(worldX, worldZ, carryRadius))
         {
             if (fillNow)
@@ -641,7 +708,13 @@ internal sealed partial class ChaosVoxelCountry : IDisposable
                     engine.VoxelScenePresentation.RefreshScene(near.Presentation);
             }
         }
-        trees?.Step();
+        if (nearEvicted || midEvicted || farEvicted)
+            trees?.InvalidateAround(worldX, worldZ);
+        if (clearedMid is ChaosVoxelRing.InnerHole mh)
+            trees?.InvalidateRegion(mh.X - mh.Radius, mh.Z - mh.Radius, mh.X + mh.Radius, mh.Z + mh.Radius);
+        if (clearedFar is ChaosVoxelRing.InnerHole fh)
+            trees?.InvalidateRegion(fh.X - fh.Radius, fh.Z - fh.Radius, fh.X + fh.Radius, fh.Z + fh.Radius);
+        trees?.Step(worldX, worldZ);
         return near.CollidersReadyAround(worldX, worldZ, carryRadius);
     }
 
@@ -1132,26 +1205,33 @@ internal sealed partial class ChaosVoxelCountry : IDisposable
 
     private void PrepareTeleport(double worldX, double worldZ)
     {
-        near.EvictIfDisjoint(worldX, worldZ);
-        mid.EvictIfDisjoint(worldX, worldZ);
-        far.EvictIfDisjoint(worldX, worldZ);
+        bool evicted = false;
+        evicted |= near.EvictIfDisjoint(worldX, worldZ);
+        evicted |= mid.EvictIfDisjoint(worldX, worldZ);
+        evicted |= far.EvictIfDisjoint(worldX, worldZ);
 
         // Make only the immediate collider circle solid synchronously; outer Ring 0, Mid, Far,
         // and inland water stream progressively on worker threads across subsequent updates.
         near.MakeNow(worldX, worldZ, TeleportNearRadius);
         bool nearChanged = near.Follow(worldX, worldZ);
 
-        mid.ClearInnerHoleIfStale(worldX, worldZ, snapMetres: NearChunkMetres, NearCoversMiddle);
+        ChaosVoxelRing.InnerHole? clearedMid = mid.ClearInnerHoleIfStale(worldX, worldZ, snapMetres: NearChunkMetres, NearCoversMiddle);
         mid.UpdateInnerHole(worldX, worldZ, snapMetres: NearChunkMetres, NearCoversMiddle);
         bool midChanged = mid.Follow(worldX, worldZ);
 
-        far.ClearInnerHoleIfStale(worldX, worldZ, snapMetres: 16.0, FarCanClearMiddle);
+        ChaosVoxelRing.InnerHole? clearedFar = far.ClearInnerHoleIfStale(worldX, worldZ, snapMetres: 16.0, FarCanClearMiddle);
         far.UpdateInnerHole(worldX, worldZ, snapMetres: 16.0, FarCanClearMiddle);
         bool farChanged = far.Follow(worldX, worldZ);
 
         if (nearChanged) engine.VoxelScenePresentation.RefreshScene(near.Presentation);
         if (midChanged) engine.VoxelScenePresentation.RefreshScene(mid.Presentation);
         if (farChanged) engine.VoxelScenePresentation.RefreshScene(far.Presentation);
+        if (evicted)
+            trees?.InvalidateAround(worldX, worldZ);
+        if (clearedMid is ChaosVoxelRing.InnerHole mh)
+            trees?.InvalidateRegion(mh.X - mh.Radius, mh.Z - mh.Radius, mh.X + mh.Radius, mh.Z + mh.Radius);
+        if (clearedFar is ChaosVoxelRing.InnerHole fh)
+            trees?.InvalidateRegion(fh.X - fh.Radius, fh.Z - fh.Radius, fh.X + fh.Radius, fh.Z + fh.Radius);
         water.Follow(worldX, worldZ, fillNow: false);
 
         bool FarCanClearMiddle(double hx, double hz) => NearCoversMiddle(worldX, worldZ) && mid.AreaIsIn(hx, hz, 150.0);
