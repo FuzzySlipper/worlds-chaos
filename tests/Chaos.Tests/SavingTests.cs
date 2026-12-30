@@ -538,10 +538,12 @@ public sealed class SavingTests
                 bridgeIndex = bridge.Index;
                 ChaosBridgeSpan span = land.Structures.BridgeSpans.First(s => s.BridgeIndex == bridgeIndex);
                 double mx = 0.5 * (span.X0 + span.X1), mz = 0.5 * (span.Z0 + span.Z1), my = 0.5 * (span.Y0 + span.Y1);
-                game.Country.JumpToWorld(mx, mz);
-
                 double dx = span.X1 - span.X0, dz = span.Z1 - span.Z0, len = Math.Sqrt(dx * dx + dz * dz);
-                double px = len > 1e-6 ? -dz / len : 0, pz = len > 1e-6 ? dx / len : 1;
+                double ax = len > 1e-6 ? dx / len : 1, az = len > 1e-6 ? dz / len : 0;
+                double px = -az, pz = ax;
+                // Stand on the bridge approach so Player, World, and NearRing are actually at the bridge together.
+                double bx = mx - ax * (0.5 * len + 4.0), bz = mz - az * (0.5 * len + 4.0);
+                game.JumpToSite(new ChaosSite("bridge-bank", "Bridge Approach", ChaosSiteKind.Outpost, 0, bx, bz, land.StandHeightAt(bx, bz), 1.0));
                 foreach (double off in new[] { -1.6, 0.0, 1.6 })
                 {
                     Vector3 eye = game.Country.LocalFromWorld(mx + px * off, my + 2.5, mz + pz * off);
@@ -552,9 +554,11 @@ public sealed class SavingTests
                 editsBeforeSave = land.RecordedEditCount;
                 Assert.True(editsBeforeSave > 50);
                 game.Shutdown();
+                Assert.NotNull(game.Saves.Newest);
             }
 
             using ChaosProduct resumed = ChaosProduct.ResumeFromStore(engine, store, includeTrees: false);
+            Assert.Null(resumed.Saves.Lost);
             Assert.False(resumed.World.Land.IsBridgePassable(bridgeIndex));
             Assert.Equal(editsBeforeSave, resumed.World.Land.RecordedEditCount);
         });
