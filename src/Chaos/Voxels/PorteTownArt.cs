@@ -101,10 +101,11 @@ internal sealed partial class PorteTownArt(ChaosTownSite site, TownSketch sketch
                     templates.Add(key, template);
                 }
                 string address = id + "/facade";
-                int[]? cut = saved.GetValueOrDefault(address)?.Removed;
-                string mesh = cut is { Length: > 0 } ? address : key;
+                var state = saved.GetValueOrDefault(address);
+                string mesh = state is { Removed.Length: > 0 } or { Charred.Length: > 0 } ? address : key;
                 var part = new PortePart(address, houseInstanceBase + 50_000UL + (ulong)facades.Count,
-                    template.Grid, corner, turn, cut, sharedMesh: mesh == key ? key : null, sharedShell: template.Shell);
+                    template.Grid, corner, turn, state?.Removed, sharedMesh: mesh == key ? key : null,
+                    sharedShell: template.Shell, charred: state?.Charred);
                 facades.Add(part);
                 if (!part.Gone)
                 {

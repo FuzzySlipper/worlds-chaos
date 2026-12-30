@@ -124,7 +124,8 @@ by signpost stows magic and hands the keys over to travel.
 - `Cast.Bursts` sends the fireball through the existing `Blasts` rules.
   The practice version digs real craters on the range and records those
   cells for repair. It skips existing edits, spreading fire, town damage,
-  cargo, cannons and powder chains. Other casts can use normal blast damage.
+  cargo, cannons and powder chains. A live fireball can
+  [blow through a building and start a fire](valley-districts.md#fireballs-and-spreading-fire).
 - [SpellView](../src/Chaos/World/SpellView.cs) follows the warning, flying
   shots and the actual length of each beam in `KeptUp`. The mage wears the
   existing guard outfit and uses its Motion Studio movement clips. The

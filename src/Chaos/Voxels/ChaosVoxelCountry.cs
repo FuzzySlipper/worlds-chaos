@@ -188,7 +188,7 @@ internal sealed partial class ChaosVoxelCountry : IDisposable
         {
             Harbour = PorteLanding.Find(land, frozen: false),
         };
-        fire = new ChaosFire(engine, near.Session, land.Seed);
+        fire = new ChaosFire(engine, near.Session, land.Seed, this);
         districts = [ChaosTownSite.Harbour(land.WinterPorte), .. land.TownSites];
         for (int i = 0; i < districts.Length; i++)
             districtIndices[districts[i].Set] = i;

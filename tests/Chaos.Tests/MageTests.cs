@@ -210,6 +210,7 @@ public class MageTests
             for (int i = 0; i < 175; i++) game.Step(default, 1f / 60);
             Assert.NotNull(w.Bombs.LastDetonation);
             Assert.NotEmpty(w.Mage.Cuts);
+            Assert.True(game.Country.FireSystem.IsAtRest);
             w.Publish(); // Exercise the live blast, including spark transforms, in the Engine snapshot.
             Assert.True(w.PlayerHealth < 20);
             // A player can have fallen into the crater when it is filled.

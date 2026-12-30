@@ -14,7 +14,7 @@ internal sealed partial class ChaosValleyTown
     private readonly List<ulong> solidsResident = [];
     private readonly HashSet<string> reportedDamaged = new(StringComparer.Ordinal);
     private bool solidAssetInstalled;
-    private Vector3 Anchor => Site.Origin - new Vector3(obstacleOriginX, 0, obstacleOriginZ);
+    internal Vector3 Anchor => Site.Origin - new Vector3(obstacleOriginX, 0, obstacleOriginZ);
 
     internal bool IsSolidsInstalled => solidsResident.Count > 0;
     internal Action<string, bool, bool>? OnHouseDamaged { get; set; }
@@ -142,7 +142,8 @@ internal sealed partial class ChaosValleyTown
         var pose = door.Pose(Anchor);
         engine.Spatial.ApplyCollisionResidency(new(session, default, default, default,
             new StaticMeshInstance[] { new(door.Instance, door.Instance, pose) }, default, default));
-        if (!house.Open && house.Hall.Removed.Count == 0 && house.Door.Removed.Count == 0)
+        if (!house.Open && house.Hall.Removed.Count == 0 && house.Door.Removed.Count == 0
+            && !house.Hall.HasChar && !house.Door.HasChar)
             houseStates.Remove(house.Id);
         else
             houseStates[house.Id] = house.Capture();
@@ -204,6 +205,20 @@ internal sealed partial class ChaosValleyTown
         }
     }
 
+    internal void CommitFire(PortePart part, int before)
+    {
+        bool cut = part.FinishCut(before) > 0;
+        var house = part.SharedMesh == null
+            ? blueprint!.Houses.FirstOrDefault(h => part == h.Hall || part == h.Door) : null;
+        if (cut) Commit(part, house);
+        else
+        {
+            // A blackened beam still supports the roof and blocks a shot.
+            part.Dirty = true;
+            Record(part, house);
+        }
+    }
+
     private void Commit(PortePart part, PorteHouse? house)
     {
         ulong[] ids = [part.Instance];
@@ -214,8 +229,13 @@ internal sealed partial class ChaosValleyTown
             Install(part);
             part.Dirty = true;
         }
+        Record(part, house);
+    }
+
+    private void Record(PortePart part, PorteHouse? house)
+    {
         if (house is null)
-            houseStates[part.Key] = new(part.Key, false, [.. part.Removed], []);
+            houseStates[part.Key] = new(part.Key, false, [.. part.Removed], [], part.SavedChar);
         else
         {
             houseStates[house.Id] = house.Capture();

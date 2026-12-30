@@ -8,7 +8,8 @@
   "LeftPower": 0.8, "PairPower": 1.25,
   "Spells": {
     "bolt":     { "Needs": "Left", "Warning": 0.5, "Recovery": 0.4, "Cost": 4,  "Damage": 1.6, "Speed": 18, "Reach": 40, "Hold": 10 },
-    "fireball": { "Needs": "Left", "Warning": 1.5, "Recovery": 0.7, "Cost": 12, "Damage": 5,   "Speed": 12, "Reach": 40, "Hold": 10, "Radius": 2, "Power": 3.2, "Impulse": 20 },
+    "fireball": { "Needs": "Left", "Warning": 1.5, "Recovery": 0.7, "Cost": 12, "Damage": 5,   "Speed": 12, "Reach": 40, "Hold": 10, "Radius": 2, "Power": 3.2, "Impulse": 20,
+                  "BreachShare": 0.62, "FlameReach": 1.1, "FlameJoules": 6400000 },
     "beam":     { "Needs": "Both", "Warning": 0.6, "Recovery": 0.6, "Cost": 4,  "Damage": 0.4, "Every": 0.25, "Longest": 3, "Reach": 12, "Turn": 40 },
     "shield":   { "Needs": "Left", "Warning": 0.3, "Recovery": 0.3, "Cost": 4,  "Every": 0.5, "Longest": 10, "FacingCosine": 0.34 }
   }

@@ -21,7 +21,7 @@ internal sealed class ShotDamage(IVoxelService voxels)
 
     internal static ShotMaterial Material(uint slot) => slot switch
     {
-        ChaosStructureSlot.TimberBeam or ChaosStructureSlot.TimberDark or ChaosStructureSlot.DoorOak
+        ChaosStructureSlot.TimberBeam or ChaosStructureSlot.TimberDark or ChaosStructureSlot.CharredTimber or ChaosStructureSlot.DoorOak
             or ChaosStructureSlot.PlankFloor or ChaosStructureSlot.WoodCrate or ChaosStructureSlot.ShutterSage
             or ChaosStructureSlot.ShutterBurgundy or ChaosStructureSlot.ShutterOchre or ChaosStructureSlot.ThatchRoof
             or >= ChaosTreeSlot.OakBark and <= ChaosTreeSlot.PineNeedleLight => ShotMaterial.Wood,

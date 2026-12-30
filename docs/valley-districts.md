@@ -89,6 +89,38 @@ until a particular plot takes damage. The edited copy belongs to that
 plot. Keep plot names and local origins stable across art changes.
 
 The separate [building previews](building-studies.md) are for inspection.
+
+## Fireballs and spreading fire
+
+Use **~ → Range → Face customs door** in a spare game, back up a few
+paces, press **V** for spell hands, choose **2** and cast with **U** or
+left mouse. Watch the boards just inside the breach and the timber over
+the entrance. `range.blows list` reports the impact. `chaos.fire` shows
+what is burning now and the counts of charred and lost cells.
+`chaos.fire.wet` wets the area under the crosshair.
+
+To try the shop wall from the same quay, use
+`chaos.view 1455.5 -2731.2 1.6 209 8` before casting.
+
+| Across the shop wall | The same shop after loading |
+| --- | --- |
+| [![Flames climbing the windows](art/districts/shop-fire.jpg)](art/districts/shop-fire.jpg) | [![Burned boards and broken panes](art/districts/shop-burnt.jpg)](art/districts/shop-burnt.jpg) |
+
+The [fireball settings](../content/tuning/spells.json) give the blast a
+2 m radius against people and a smaller destructive core (`BreachShare`).
+The flame reaches beyond the hole (`FlameReach` times the blast radius).
+Casting strength scales the impact power and heat (`FlameJoules`).
+Surviving material, rain and wind decide how the fire develops. The
+practice mage keeps his repairable craters and cannot start a town fire.
+
+[ChaosFire](../src/Chaos/Voxels/ChaosFire.Towns.cs) gives the Engine
+32-cell blocks of each nearby wall, shopfront and door as heat reaches
+them. These share the same fire as the terrain, without extra collision
+or physics. The town retains the original cell addresses. It applies the
+Engine's charring, burn-out and glass breakage by part, checks what lost
+support and updates collision for the breach. A door carries its burning
+cells when it moves. Scorched wood and holes persist per plot. Active
+flames run only on live buildings and are not saved.
 Use the actual district to check fire, movement, damage and persistence.
 
 ## Drawing and breaking rooms

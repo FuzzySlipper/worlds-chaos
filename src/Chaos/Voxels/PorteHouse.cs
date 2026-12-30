@@ -36,8 +36,8 @@ internal sealed class PorteHouse
         var leaf = new PorteVoxelGrid(ChaosCottage.DoorWidth, ChaosCottage.DoorHeight, ChaosCottage.DoorDepth,
             Cell, [.. proof.Leaf]);
         Hinge = corner + Vector3.Transform(new Vector3(proof.ZeroX - 11, 3, proof.ZeroZ - 37) * Cell, turn);
-        Hall = new(id, instance, walls, corner, turn, state?.Removed);
-        Door = new(id + "/door", instance + 1, leaf, Hinge, turn, state?.LeafRemoved, hinged: true);
+        Hall = new(id, instance, walls, corner, turn, state?.Removed, charred: state?.Charred);
+        Door = new(id + "/door", instance + 1, leaf, Hinge, turn, state?.LeafRemoved, hinged: true, charred: state?.LeafCharred);
         SetOpen(state?.Open == true);
     }
 
@@ -54,7 +54,8 @@ internal sealed class PorteHouse
         return p.X > -.35f && p.Z > (Open ? -.52f : -.32f) && p.X * p.X + p.Z * p.Z < 1.55f * 1.55f;
     }
 
-    internal PorteHouseState Capture() => new(Id, Open, [.. Hall.Removed], [.. Door.Removed]);
+    internal PorteHouseState Capture() => new(Id, Open, [.. Hall.Removed], [.. Door.Removed],
+        Hall.SavedChar, Door.SavedChar);
 }
 
 internal sealed class PortePart
@@ -69,13 +70,17 @@ internal sealed class PortePart
     internal Quaternion Turn { get; set; }
     internal PorteVoxelGrid Grid { get; private set; }
     internal List<int> Removed { get; }
+    private readonly HashSet<int> scorched = [];
+    internal bool HasChar => scorched.Count != 0;
+    internal int[]? SavedChar => HasChar ? [.. scorched.Order()] : null;
     internal PorteShell Shell { get; private set; }
     internal string? SharedMesh { get; }
     internal bool Dirty { get; set; }
     internal bool Gone => Shell.Triangles.Length == 0;
 
     internal PortePart(string key, ulong instance, PorteVoxelGrid grid, Vector3 corner,
-        Quaternion turn, int[]? removed, bool hinged = false, string? sharedMesh = null, PorteShell? sharedShell = null)
+        Quaternion turn, int[]? removed, bool hinged = false, string? sharedMesh = null, PorteShell? sharedShell = null,
+        int[]? charred = null)
     {
         Key = key;
         Instance = instance;
@@ -94,6 +99,12 @@ internal sealed class PortePart
                 if (Contains(x, y, z)) Grid.Cells[Index(x, y, z)] = 0;
             }
         }
+        if (charred != null)
+            foreach (int addr in charred)
+            {
+                var (x, y, z) = Decode(addr);
+                Char(x, y, z);
+            }
         sharesShell = sharedShell is not null && Removed.Count == 0;
         Shell = sharesShell ? sharedShell! : new(Grid);
     }
@@ -101,7 +112,7 @@ internal sealed class PortePart
     private bool Contains(int x, int y, int z) =>
         (uint)x < Grid.SizeX && (uint)y < Grid.SizeY && (uint)z < Grid.SizeZ;
     private int Index(int x, int y, int z) => x + Grid.SizeX * (y + Grid.SizeY * z);
-    private static (int X, int Y, int Z) Decode(int addr) => (addr & 255, (addr >> 8) & 255, addr >> 16);
+    internal static (int X, int Y, int Z) Decode(int addr) => (addr & 255, (addr >> 8) & 255, addr >> 16);
 
     private void EnsureCopy()
     {
@@ -119,11 +130,22 @@ internal sealed class PortePart
         return raw == 0 || Grid.Palette == PortePaletteKind.Terrain ? raw : Material(raw);
     }
 
+    internal bool Char(int x, int y, int z)
+    {
+        uint slot = SlotAt(x, y, z);
+        if (slot == ChaosStructureSlot.CharredTimber || ShotDamage.Material(slot) != ShotMaterial.Wood) return false;
+        EnsureCopy();
+        Grid.Cells[Index(x, y, z)] = Grid.Palette == PortePaletteKind.Terrain ? ChaosStructureSlot.CharredTimber : Charred;
+        scorched.Add(x | y << 8 | z << 16);
+        return true;
+    }
+
     internal void Clear(int x, int y, int z)
     {
         if (!Contains(x, y, z) || Grid.Cells[Index(x, y, z)] == 0) return;
         EnsureCopy();
         Grid.Cells[Index(x, y, z)] = 0;
+        scorched.Remove(x | y << 8 | z << 16);
         Removed.Add(x | y << 8 | z << 16);
     }
 
@@ -157,6 +179,7 @@ internal sealed class PortePart
     // The country weapons already know the strength and chip colours of these materials.
     internal static uint Material(uint slot) => slot switch
     {
+        Charred => ChaosStructureSlot.CharredTimber,
         StoneMoss or ChimneyBrick or ChimneyCap or SlateFlag or ArchBrick or RedStock or PurpleStock or BuffStock
             or Freestone or RoofSlate or RidgeSlate or Porcelain or OchreTile or RiverBrick or TilePan or TileRoll
             or ChaosRoomSlot.Paving or Limestone or Basalt or Footing or TerraceStone or RedEarth or Oxblood or BlueGreen

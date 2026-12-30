@@ -35,6 +35,7 @@ internal static class ChaosCottageSlot
     internal const uint CalendulaSoil = 26;
     internal const uint LavenderSoil = 27;
     internal const uint Pumpkin = 28;
+    internal const uint Charred = 29;
     internal const uint Firewood = 30;
     internal const uint UpperGlass = 31;
     internal const uint SlateFlag = 32;
@@ -406,6 +407,7 @@ internal sealed partial class ChaosCottagePalette : IDisposable
             Grain = 0.11f,
             Relief = new(TimberBeamRelief, Border: 3, Wear: 0.15f),
         },
+        [ChaosCottageSlot.Charred] = new(0x221D1B) { Grain = .18f, Roughness = .96f, Tones = (.08f, .12f, .07f) },
         [ChaosCottageSlot.TimberDark] = new(0x39242A)
         {
             Roughness = 0.93f,

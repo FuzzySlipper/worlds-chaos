@@ -1362,7 +1362,12 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         ChaosVoxelCountry? activeCountry = onValley && ready ? ground.Country : null;
         Cannons.Step(seconds, playerSceneFeet, curOx, curOz, activeCountry);
         Kegs.Step(seconds, playerSceneFeet, curOx, curOz, activeCountry);
-        activeCountry?.FireSystem.Step(seconds, activeCountry);
+        if (activeCountry?.FireSystem.Step(seconds) == true)
+        {
+            ground.InvalidateCubeWalkGrid(synchronous: false);
+            Porte.InvalidateGrid(deferred: true);
+            OnAutosaveReason?.Invoke(ChaosSaves.Impact);
+        }
         Powder.Finish();
         Melee.Finish();
         ApplyNonLungingPushes();

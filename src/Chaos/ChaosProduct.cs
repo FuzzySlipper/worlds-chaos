@@ -2126,7 +2126,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     {
         Vector3 eye = flying ? flyEyes : player.Eyes;
         Vector3 dir = Vector3.Normalize(player.Forward);
-        SpatialHit hit = engine.Spatial.PickVoxel(new SpatialPickRequest(country!.CollisionSession, eye, dir, 60.0));
+        SpatialHit hit = engine.Spatial.CastRay(new(country!.CollisionSession, eye, dir, 60,
+            new(uint.MaxValue, uint.MaxValue), default, default, default));
         return hit.Present ? hit.Point + hit.Normal * 0.12f : eye + dir * fallbackDistance;
     }
 

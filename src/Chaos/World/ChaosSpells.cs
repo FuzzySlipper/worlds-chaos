@@ -13,7 +13,7 @@ internal sealed record MageTuning(float Health, float Distance, float Speed, flo
 internal sealed record Spell(float Warning, float Recovery, float Cost, double Damage = 0, float Speed = 0,
     float Reach = 0, float Hold = 0, float Radius = 0, float Power = 0, float Impulse = 0,
     float Every = 0, float Longest = 0, float Turn = 0, float FacingCosine = 0,
-    Hands Needs = Hands.Left)
+    Hands Needs = Hands.Left, float BreachShare = 1, float FlameReach = 1, float FlameJoules = 0)
 {
     internal Attack Attack(string name, bool firstPerson)
     {

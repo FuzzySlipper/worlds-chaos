@@ -139,14 +139,14 @@ internal sealed class ChaosStrikeLog
         }
     }
 
-    internal void RecordBlast(double clockNow, in BombDetonation blast)
+    internal void RecordBlast(double clockNow, string weapon, string name, in BombDetonation blast)
     {
         if (!IsOn) return;
         ChaosStrikeOutcome outcome = blast.RemovedVoxels > 0
             ? ChaosStrikeOutcome.CutVoxels
             : (blast.ActorsHit > 0 ? ChaosStrikeOutcome.HitActor : ChaosStrikeOutcome.HitTarget);
-        Add(clockNow, WeaponIds.BombThrow, isShot: false, outcome,
-            string.Create(CultureInfo.InvariantCulture, $"iron bomb blasted {blast.RemovedVoxels} cubes (r={blast.BlastRadius:0.#} m, {blast.ActorsHit} hit, {blast.CratesBroken} crates)"));
+        Add(clockNow, weapon, isShot: false, outcome,
+            string.Create(CultureInfo.InvariantCulture, $"{name} blasted {blast.RemovedVoxels} cubes (r={blast.BlastRadius:0.#} m, {blast.ActorsHit} hit, {blast.CratesBroken} crates)"));
     }
 
     internal void RecordNews(double clockNow, in News news)

@@ -11,13 +11,13 @@ namespace Chaos.Voxels;
 /// <see cref="SpatialSession"/>.
 /// <para>
 /// At rest (<see cref="FireReadout.AtRest"/>), costs 0 ms per frame. When ignited by a powder keg,
-/// explosive shell, iron bomb, or debug flame, fire spreads across timber beams, crates, thatch roofs,
+/// fireball, explosive shell, iron bomb, or debug flame, fire spreads across timber beams, crates, thatch roofs,
 /// trees, grass, and spilt oil with the live <see cref="ChaosWeather"/> wind, chars wood to
 /// <see cref="ChaosStructureSlot.CharredTimber"/>, cracks <see cref="ChaosStructureSlot.WindowGlass"/>,
-/// burns voxels away through Ring 0's persistent edit store, and quenches under heavy rain or water splashes.
+/// burns voxels out of the terrain and town houses, and quenches under heavy rain or water splashes.
 /// </para>
 /// </summary>
-internal sealed class ChaosFire : IDisposable
+internal sealed partial class ChaosFire : IDisposable
 {
     /// <summary>Disjoint presentation ID band for fire lamps, emitters, and particle place lists (above towns 48M, cannons 96M, kegs 97M).</summary>
     internal const ulong FirstPresentationId = 98_000_000UL;
@@ -25,6 +25,7 @@ internal sealed class ChaosFire : IDisposable
     private const float WeatherSyncMinIntervalSeconds = 0.5f;
 
     private readonly IEngineContext engine;
+    private readonly ChaosVoxelCountry country;
     private readonly SpatialSession session;
     private readonly Fire fire;
     private readonly ulong seed;
@@ -41,9 +42,10 @@ internal sealed class ChaosFire : IDisposable
     private bool wasActive;
     private bool disposed;
 
-    internal ChaosFire(IEngineContext engine, SpatialSession session, ulong seed)
+    internal ChaosFire(IEngineContext engine, SpatialSession session, ulong seed, ChaosVoxelCountry country)
     {
         this.engine = engine;
+        this.country = country;
         this.session = session;
         this.seed = seed;
 
@@ -111,6 +113,7 @@ internal sealed class ChaosFire : IDisposable
             HeavyTimber(ChaosStructureSlot.TimberBeam),
             HeavyTimber(ChaosStructureSlot.TimberDark),
             HeavyTimber(ChaosStructureSlot.DoorOak),
+            LightWood(DryBoards) with { Skin = 540f, Seconds = 40f, Grows = 2.5f },
             HeavyTimber(ChaosStructureSlot.PlankFloor),
             HeavyTimber(ChaosTreeSlot.OakBark),
             HeavyTimber(ChaosTreeSlot.PineBark),
@@ -196,6 +199,7 @@ internal sealed class ChaosFire : IDisposable
     {
         if (disposed) return;
         float r = Math.Clamp(radiusMetres, 0.25f, 6.0f);
+        NearbyBuildings(localCenter, r + .5f);
         engine.Fire.Flare(fire, localCenter, new Vector3(r, MathF.Max(0.75f, r * 0.85f), r), MathF.Max(50_000f, joules));
         if (emberSeconds > 0f)
         {
@@ -214,6 +218,7 @@ internal sealed class ChaosFire : IDisposable
     {
         if (disposed) return;
         float r = Math.Clamp(radiusMetres, 0.25f, 6.0f);
+        NearbyBuildings(localCenter, r + 1.25f);
         engine.Fire.Cover(fire, localCenter, new Vector3(r, 1.25f, r), ChaosStructureSlot.OilPool, Math.Clamp(amount, 0.2f, 2.0f));
         wasActive = true;
     }
@@ -223,6 +228,7 @@ internal sealed class ChaosFire : IDisposable
     {
         if (disposed) return;
         float r = Math.Clamp(radiusMetres, 0.35f, 8.0f);
+        NearbyBuildings(localCenter, r + .5f);
         engine.Fire.Wet(fire, localCenter, new Vector3(r, MathF.Max(1.5f, r), r), MathF.Max(0.5f, waterMm));
         // Also snuff any lingering ember torches inside the drenched zone.
         foreach (ulong id in timedTorches.Keys.ToArray())
@@ -241,6 +247,7 @@ internal sealed class ChaosFire : IDisposable
     internal void OnOriginMoved()
     {
         if (disposed) return;
+        SyncBuildings(finished: false);
         // Clear short-lived session-local ember torches on origin shift; real burning voxels persist in global VoxelCoord!
         if (timedTorches.Count > 0)
         {
@@ -254,11 +261,11 @@ internal sealed class ChaosFire : IDisposable
 
     /// <summary>
     /// Drains Engine fire voxel transitions (charring timber, burning out voxels, cracking glass), applies them
-    /// through Ring 0's persistent edit store, and updates native <see cref="FirePresentation"/> particles and lamps.
+    /// to the terrain and town parts, and updates particles and lamps. Returns true when a house lost cells.
     /// </summary>
-    internal void Step(float seconds, ChaosVoxelCountry country)
+    internal bool Step(float seconds)
     {
-        if (disposed) return;
+        if (disposed) return false;
 
         if (timedTorches.Count > 0 && seconds > 0f)
         {
@@ -279,10 +286,12 @@ internal sealed class ChaosFire : IDisposable
 
         FireReadout readout = engine.Fire.Read(fire);
         bool activeNow = !readout.AtRest || readout.Burning > 0 || timedTorches.Count > 0;
-        if (!activeNow && !wasActive)
-            return;
+        if (!activeNow && !wasActive) return false;
 
         ReadOnlyMemory<FireChange> changes = engine.Fire.ReadChanges(fire);
+        bool opened = BurnBuildings(changes.Span);
+        SyncBuildings(finished: !activeNow);
+        if (readout.Burning > 0) FollowFlames(seconds);
         if (!changes.IsEmpty)
         {
             pendingEdits.Clear();
@@ -316,6 +325,7 @@ internal sealed class ChaosFire : IDisposable
 
         presentation.Update(MathF.Max(0f, seconds));
         wasActive = activeNow;
+        return opened;
     }
 
     internal string Describe()
@@ -324,12 +334,13 @@ internal sealed class ChaosFire : IDisposable
         FireReadout r = engine.Fire.Read(fire);
         Vector3 w = ActiveWind;
         return FormattableString.Invariant(
-            $"fire: burning={r.Burning} watts={r.Watts:0} caught={r.Caught} burnt={r.Burnt} charred={TotalCharred} gone={TotalBurnt} glass={TotalGlassBroken} atRest={r.AtRest} wind=({w.X:F1},{w.Z:F1})m/s rain={ActiveRainMmPerHour:F1}mm/h load={r.Load:P1}");
+            $"fire: burning={r.Burning} watts={r.Watts:0} caught={r.Caught} burnt={r.Burnt} charred={TotalCharred} gone={TotalBurnt} houseBlocks={HouseBodies.Count} glass={TotalGlassBroken} atRest={r.AtRest} wind=({w.X:F1},{w.Z:F1})m/s rain={ActiveRainMmPerHour:F1}mm/h load={r.Load:P1}");
     }
 
     public void Dispose()
     {
         if (disposed) return;
+        SyncBuildings(finished: true);
         disposed = true;
         foreach (ulong id in timedTorches.Keys)
         {
