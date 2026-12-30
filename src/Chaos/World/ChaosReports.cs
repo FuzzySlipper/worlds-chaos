@@ -406,27 +406,48 @@ internal sealed class ChaosReports
     private static string BuildStoreHistoryNote(ChaosGrainEconomy? grain)
     {
         if (grain is null || grain.RationHistory.Count == 0) return "";
+        const double eps = 1e-6;
         if (grain.LatestAffectedRation() is RationDayRecord affected)
         {
+            string rationClock = ChaosKnowingRules.FormatClock(affected.At);
+            bool hasShort = affected.ShortConvoyId.HasValue && affected.ShortDeliveredAt.HasValue;
+            bool hasRelief = affected.ReliefConvoyId.HasValue && affected.ReliefDeliveredAt.HasValue;
+            bool reliefBeforeRations = hasRelief && affected.ReliefDeliveredAt!.Value <= affected.At + eps;
+
             if (affected.Missed > 0)
             {
-                string shortLead = affected.ShortConvoyId is int sid && affected.ShortDeliveredAt is double sat
-                    ? $"Convoy #{sid} arrived short ({ChaosKnowingRules.Sacks(affected.ShortSacks)} at {ChaosKnowingRules.FormatClock(sat)}), leaving Redgate short by {ChaosKnowingRules.Sacks(affected.Missed)} at {ChaosKnowingRules.FormatClock(affected.At)} rations."
-                    : $"Redgate fell short by {ChaosKnowingRules.Sacks(affected.Missed)} at {ChaosKnowingRules.FormatClock(affected.At)} rations.";
-                string lateRelief = affected.ReliefConvoyId is int rid && affected.ReliefDeliveredAt is double rat
-                    ? $" Relief convoy #{rid} ({ChaosKnowingRules.Sacks(affected.ReliefSacks)}) arrived at {ChaosKnowingRules.FormatClock(rat)}, after that evening's rations."
+                if (reliefBeforeRations)
+                {
+                    string shortRef = hasShort
+                        ? $"Convoy #{affected.ShortConvoyId!.Value} arrived short ({ChaosKnowingRules.Sacks(affected.ShortSacks)} at {ChaosKnowingRules.FormatClock(affected.ShortDeliveredAt!.Value)}); "
+                        : "";
+                    return $" {shortRef}relief convoy #{affected.ReliefConvoyId!.Value} ({ChaosKnowingRules.Sacks(affected.ReliefSacks)}) arrived in time at {ChaosKnowingRules.FormatClock(affected.ReliefDeliveredAt!.Value)} before {rationClock} rations, but still left Redgate short by {ChaosKnowingRules.Sacks(affected.Missed)}.";
+                }
+
+                string shortLead = hasShort
+                    ? $"Convoy #{affected.ShortConvoyId!.Value} arrived short ({ChaosKnowingRules.Sacks(affected.ShortSacks)} at {ChaosKnowingRules.FormatClock(affected.ShortDeliveredAt!.Value)}), leaving Redgate short by {ChaosKnowingRules.Sacks(affected.Missed)} at {rationClock} rations."
+                    : $"Redgate fell short by {ChaosKnowingRules.Sacks(affected.Missed)} at {rationClock} rations.";
+                string lateRelief = hasRelief
+                    ? $" Relief convoy #{affected.ReliefConvoyId!.Value} ({ChaosKnowingRules.Sacks(affected.ReliefSacks)}) arrived at {ChaosKnowingRules.FormatClock(affected.ReliefDeliveredAt!.Value)}, after that evening's rations."
                     : "";
                 return $" {shortLead}{lateRelief}";
             }
-            if (affected.ReliefBeatRation && affected.ReliefConvoyId is int beatRid && affected.ReliefDeliveredAt is double beatRat)
+
+            if (reliefBeforeRations)
             {
-                string shortRef = affected.ShortConvoyId is int sid && affected.ShortDeliveredAt is double sat
-                    ? $"Convoy #{sid} arrived short ({ChaosKnowingRules.Sacks(affected.ShortSacks)} at {ChaosKnowingRules.FormatClock(sat)}), but "
+                string shortRef = hasShort
+                    ? $"Convoy #{affected.ShortConvoyId!.Value} arrived short ({ChaosKnowingRules.Sacks(affected.ShortSacks)} at {ChaosKnowingRules.FormatClock(affected.ShortDeliveredAt!.Value)}), but "
                     : "";
-                return $" {shortRef}relief convoy #{beatRid} ({ChaosKnowingRules.Sacks(affected.ReliefSacks)}) arrived at {ChaosKnowingRules.FormatClock(beatRat)} before {ChaosKnowingRules.FormatClock(affected.At)} rations and kept Redgate fed with no shortage.";
+                return $" {shortRef}relief convoy #{affected.ReliefConvoyId!.Value} ({ChaosKnowingRules.Sacks(affected.ReliefSacks)}) arrived at {ChaosKnowingRules.FormatClock(affected.ReliefDeliveredAt!.Value)} before {rationClock} rations and kept Redgate fed with no shortage.";
+            }
+
+            if (hasShort)
+            {
+                return $" Convoy #{affected.ShortConvoyId!.Value} arrived short ({ChaosKnowingRules.Sacks(affected.ShortSacks)} at {ChaosKnowingRules.FormatClock(affected.ShortDeliveredAt!.Value)}), but Redgate's stock covered {rationClock} rations with no shortage.";
             }
         }
-        return grain.ShortageDays == 0
+        bool anyShortDelivery = grain.Deliveries.Any(d => d.WasShort);
+        return grain.ShortageDays == 0 && !anyShortDelivery
             ? " Deliveries arrived intact and Redgate stayed fed with no shortage."
             : "";
     }

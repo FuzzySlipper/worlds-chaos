@@ -205,18 +205,18 @@ internal sealed class ChaosGrainEconomy
     internal IReadOnlyList<GranaryDeliveryRecord> Deliveries => deliveries;
     internal IReadOnlyList<RationDayRecord> RationHistory => rationHistory;
 
-    /// <summary>Most recent evening ration affected by a shortage (preferred) or a short/relief delivery, or null if all runs were routine.</summary>
+    /// <summary>Most recent evening ration affected by a shortage (preferred), a short delivery, or a relief delivery, or null if all runs were routine.</summary>
     internal RationDayRecord? LatestAffectedRation()
     {
         for (int i = rationHistory.Count - 1; i >= 0; i--)
             if (rationHistory[i].Missed > 0)
                 return rationHistory[i];
         for (int i = rationHistory.Count - 1; i >= 0; i--)
-        {
-            RationDayRecord r = rationHistory[i];
-            if (r.ShortConvoyId is not null || r.ReliefConvoyId is not null)
-                return r;
-        }
+            if (rationHistory[i].ShortConvoyId is not null)
+                return rationHistory[i];
+        for (int i = rationHistory.Count - 1; i >= 0; i--)
+            if (rationHistory[i].ReliefConvoyId is not null)
+                return rationHistory[i];
         return null;
     }
 
@@ -419,7 +419,7 @@ internal sealed class ChaosGrainEconomy
                 }
             }
             int day = (int)Math.Floor(at / DaySeconds);
-            bool reliefBeatRation = shortDel is not null && reliefDel is not null && missed == 0;
+            bool reliefBeatRation = reliefDel is not null && reliefDel.DeliveredAt <= at + eps;
             rationHistory.Add(new RationDayRecord(
                 Day: day,
                 At: at,

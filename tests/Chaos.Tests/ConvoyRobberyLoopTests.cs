@@ -219,6 +219,29 @@ public sealed class ConvoyRobberyLoopTests
         Assert.Contains("Convoy #1 arrived short (8 sacks", lateMaren);
         Assert.Contains("short by 4 sacks at 18:00:00 rations", lateMaren);
         Assert.Contains("after that evening's rations", lateMaren);
+
+        // 5. Partial relief arriving IN TIME before 18:00 (NorthbankStartingStock = 16, robSacks = 6 -> 2-sack early relief leaves deficit of 2):
+        //    Maren must report the 2 sacks arrived in time before 18:00 rations and still left a 2-sack deficit (never calling them late).
+        (int partialShortDays, ulong partialMissed, string partialMaren, _, ulong partialPack) =
+            RunThreeDayComparison(host, new ChaosGrainTuning(NorthbankStartingStock: 16), robSacks: 6);
+        Assert.Equal(1, partialShortDays);
+        Assert.Equal(2ul, partialMissed);
+        Assert.Equal(6ul, partialPack);
+        Assert.Contains("Convoy #1 arrived short (8 sacks", partialMaren);
+        Assert.Contains("relief convoy #2 (2 sacks) arrived in time", partialMaren);
+        Assert.Contains("before 18:00:00 rations, but still left Redgate short by 2 sacks", partialMaren);
+        Assert.DoesNotContain("after that evening's rations", partialMaren);
+
+        // 6. Short load covered by Redgate stock with no shortage (NorthbankStartingStock = 14, robSacks = 1 -> 13 delivered vs 12 eaten):
+        //    Maren must report Convoy #1 arrived short and stock covered rations, never falsely claiming "Deliveries arrived intact".
+        (int coveredShortDays, ulong coveredMissed, string coveredMaren, _, ulong coveredPack) =
+            RunThreeDayComparison(host, new ChaosGrainTuning(NorthbankStartingStock: 14), robSacks: 1);
+        Assert.Equal(0, coveredShortDays);
+        Assert.Equal(0ul, coveredMissed);
+        Assert.Equal(1ul, coveredPack);
+        Assert.Contains("Convoy #1 arrived short (13 sacks", coveredMaren);
+        Assert.Contains("covered 18:00:00 rations with no shortage", coveredMaren);
+        Assert.DoesNotContain("Deliveries arrived intact", coveredMaren);
     }
 
     [Fact]
