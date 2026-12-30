@@ -531,7 +531,9 @@ internal sealed class ChaosGrassSystem : IDisposable
     {
         try
         {
-            return Keep(eng.Graphics.OpenResource(new RenderResourceRequest(path, filter, TextureWrap.Clamp)).Handle);
+            using ContentReference source = eng.Content.OpenReference(new(path));
+            return Keep(eng.Graphics.OpenResourceFromContent(
+                new RenderResourceContentRequest(source, filter, TextureWrap.Clamp) { Deferred = true }).Handle);
         }
         catch
         {

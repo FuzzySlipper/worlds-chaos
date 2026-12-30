@@ -316,15 +316,16 @@ internal sealed class OrchardLibrary(IEngineContext engine) : IDisposable
         string path = $"atelier/{name}.glb";
         if (assets.TryGetValue(path, out var known)) return known;
         using var source = engine.Content.OpenReference(new(path));
-        return assets[path] = engine.Animation.OpenAnimatedMeshFromContent(new(source));
+        return assets[path] = engine.Animation.OpenAnimatedMeshFromContent(new(source) { Deferred = true });
     }
 
     internal RenderResource Texture(string name, TextureWrap wrap = TextureWrap.Clamp)
     {
         string path = $"atelier/{name}.png";
         if (assets.TryGetValue(path, out var known)) return known;
-        return assets[path] = engine.Graphics.OpenResource(new RenderResourceRequest(path,
-            TextureFilter.Nearest, wrap)).Handle;
+        using var source = engine.Content.OpenReference(new(path));
+        return assets[path] = engine.Graphics.OpenResourceFromContent(
+            new RenderResourceContentRequest(source, TextureFilter.Nearest, wrap) { Deferred = true }).Handle;
     }
 
     internal RenderResource Shader(string name)

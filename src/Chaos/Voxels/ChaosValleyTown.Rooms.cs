@@ -58,12 +58,16 @@ internal sealed partial class ChaosValleyTown
 
         try
         {
-            cloth ??= Keep(engine.Graphics.OpenResource(new RenderResourceRequest("textures/cottage-room.png",
-                TextureFilter.NearestMipmapped, TextureWrap.Clamp)).Handle);
+            if (cloth is null)
+            {
+                using ContentReference source = engine.Content.OpenReference(new("textures/cottage-room.png"));
+                cloth = Keep(engine.Graphics.OpenResourceFromContent(new RenderResourceContentRequest(
+                    source, TextureFilter.NearestMipmapped, TextureWrap.Clamp) { Deferred = true }).Handle);
+            }
             roomShader ??= Keep(engine.Graphics.OpenResource(new RenderResourceRequest("shaders/cottage-room.wgsl")).Handle);
             hearthShader ??= Keep(engine.Graphics.OpenResource(new RenderResourceRequest("shaders/hearth.wgsl")).Handle);
         }
-        catch (EngineCallException ex)
+        catch (Exception ex) when (ex is FileNotFoundException or EngineCallException)
         {
             Console.Error.WriteLine($"Town room prints unavailable: {ex.Message}");
             return drawn;

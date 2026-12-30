@@ -80,39 +80,73 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
     public void Jumping_over_a_kilometre_to_northbank_rebases_origin_streams_new_rings_and_evicts_old_chunks()
     {
         using EngineTestHost host = CreateHostWithContent();
-        host.Call(engine =>
+        ChaosProduct? game = null;
+        try
         {
-            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
-            ChaosVoxelCountry country = game.Country;
-            ChaosSite redgate = country.Land.Redgate;
-            ChaosSite northbank = country.Land.Northbank;
+            ChaosSite northbank = default!;
+            host.Call(engine =>
+            {
+                game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+                ChaosVoxelCountry country = game.Country;
+                ChaosSite redgate = country.Land.Redgate;
+                northbank = country.Land.Northbank;
 
-            double separation = Math.Sqrt(Math.Pow(northbank.X - redgate.X, 2) + Math.Pow(northbank.Z - redgate.Z, 2));
-            Assert.True(separation >= 1000, $"Expected >= 1 km separation, got {separation:0.0} m");
+                double separation = Math.Sqrt(Math.Pow(northbank.X - redgate.X, 2) + Math.Pow(northbank.Z - redgate.Z, 2));
+                Assert.True(separation >= 1000, $"Expected >= 1 km separation, got {separation:0.0} m");
 
-            long originBeforeX = country.OriginX;
-            long originBeforeZ = country.OriginZ;
+                long originBeforeX = country.OriginX;
+                long originBeforeZ = country.OriginZ;
 
-            game.JumpToSite(northbank);
+                game.JumpToSite(northbank);
 
-            Assert.Equal(1, country.OriginRebases);
-            Assert.True(country.OriginX != originBeforeX || country.OriginZ != originBeforeZ);
-            Assert.Equal(0, country.OriginX % ChaosVoxelCountry.RebaseQuantum);
-            Assert.Equal(0, country.OriginZ % ChaosVoxelCountry.RebaseQuantum);
-            Assert.True(country.AllSettled);
+                Assert.Equal(1, country.OriginRebases);
+                Assert.True(country.OriginX != originBeforeX || country.OriginZ != originBeforeZ);
+                Assert.Equal(0, country.OriginX % ChaosVoxelCountry.RebaseQuantum);
+                Assert.Equal(0, country.OriginZ % ChaosVoxelCountry.RebaseQuantum);
+                Assert.True(country.NearRing.CollidersReadyAround(northbank.X, northbank.Z, ChaosVoxelCountry.TeleportNearRadius),
+                    "Immediate collider circle must be solid right after teleport.");
+                Assert.False(country.AllSettled,
+                    "Outer near, mid, and far rings should stream progressively rather than blocking the teleport update.");
 
-            ChaosCountryReadout after = country.Readout(game.Player.Feet);
-            Assert.Equal("Northbank", after.NearestSiteName);
-            Assert.True(after.NearestSiteDistance < 2.0);
-            Assert.True(after.Near.EvictedChunks > 0, "Old Redgate near chunks should have been evicted.");
-            Assert.True(after.Mid.EvictedChunks > 0, "Old Redgate mid chunks should have been evicted.");
-            Assert.True(after.Far.EvictedChunks > 0, "Old Redgate far chunks should have been evicted.");
+                ChaosCountryReadout after = country.Readout(game.Player.Feet);
+                Assert.Equal("Northbank", after.NearestSiteName);
+                Assert.True(after.NearestSiteDistance < 2.0);
+                Assert.True(after.Near.EvictedChunks > 0, "Old Redgate near chunks should have been evicted.");
+                Assert.True(after.Mid.EvictedChunks > 0, "Old Redgate mid chunks should have been evicted.");
+                Assert.True(after.Far.EvictedChunks > 0, "Old Redgate far chunks should have been evicted.");
 
-            // Stepping on Northbank's 12.5 cm plateau must remain solidly grounded after origin rebase.
-            for (int i = 0; i < 30; i++) game.Step(Still, 1f / 60);
-            Assert.True(game.Player.Grounded, "Player should stand grounded on Northbank after origin rebase.");
-            Assert.InRange(Math.Abs(game.Player.Feet.Y - northbank.Elevation), 0.0, 0.25);
-        });
+                // Stepping on Northbank's 12.5 cm plateau must remain solidly grounded immediately after origin rebase.
+                for (int i = 0; i < 30; i++) game.Step(Still, 1f / 60);
+                Assert.True(game.Player.Grounded, "Player should stand grounded on Northbank after origin rebase.");
+                Assert.InRange(Math.Abs(game.Player.Feet.Y - northbank.Elevation), 0.0, 0.25);
+            });
+
+            // Outer Ring 0, Mid, and Far rings must converge cleanly across subsequent updates.
+            long settleStart = Stopwatch.GetTimestamp();
+            bool settled = false;
+            while (!settled && Stopwatch.GetElapsedTime(settleStart).TotalSeconds < 15.0)
+            {
+                settled = host.Call(_ =>
+                {
+                    game!.Country.Step(game.Player.Feet, playSeconds: 1f / 60f);
+                    return game.Country.AllSettled;
+                });
+                if (!settled) Thread.Sleep(2);
+            }
+
+            host.Call(_ =>
+            {
+                Assert.True(settled, $"All three rings should settle after teleport ({game!.Country.NearRing.DebugSettledState()} | {game.Country.MidRing.DebugSettledState()} | {game.Country.FarRing.DebugSettledState()}).");
+                ChaosCountryReadout final = game!.Country.Readout(game.Player.Feet);
+                Assert.True(final.Near.EngineChunks > 0 && final.Near.SolidVoxels > 0);
+                Assert.True(final.Mid.EngineChunks > 0 && final.Mid.SolidVoxels > 0);
+                Assert.True(final.Far.EngineChunks > 0 && final.Far.SolidVoxels > 0);
+            });
+        }
+        finally
+        {
+            if (game is not null) host.Call(_ => game.Dispose());
+        }
     }
 
     [Fact]
@@ -143,6 +177,8 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
             game.JumpToSite(country.Land.Northbank);
             Assert.True(country.NearRing.EvictedChunks > 0);
             country.JumpToWorld(startX, startZ);
+            // Fill the full 80 m Ring 0 footprint synchronously so SolidVoxels compares the same ring extent as startup.
+            country.NearRing.Fill(startX, startZ);
 
             ulong solidAfterReturn = country.NearRing.ReadStats().SolidVoxels;
             Assert.Equal(solidAfterBlast, solidAfterReturn);
@@ -187,6 +223,8 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
             // Scatter follows the primary view after the host submits a frame.
             ChaosSite ashvale = started.Country.Land.Sites.First(s => s.Id == "ashvale");
             started.JumpToSite(ashvale);
+            // Fill the full 80 m Ring 0 footprint so solidNone compares the same extent as SetGrass("voxels") RebuildAll.
+            started.Country.NearRing.Fill(ashvale.X, ashvale.Z);
             started.Player.Publish(0);
             return started;
         });

@@ -228,7 +228,9 @@ internal sealed class ChaosCubeTrees : IDisposable
         RenderResource? tex = null;
         try
         {
-            tex = Keep(eng.Graphics.OpenResource(new RenderResourceRequest(path, TextureFilter.NearestMipmapped, TextureWrap.Clamp)).Handle);
+            using ContentReference source = eng.Content.OpenReference(new(path));
+            tex = Keep(eng.Graphics.OpenResourceFromContent(
+                new RenderResourceContentRequest(source, TextureFilter.NearestMipmapped, TextureWrap.Clamp) { Deferred = true }).Handle);
         }
         catch
         {

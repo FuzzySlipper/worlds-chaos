@@ -12,8 +12,9 @@ internal sealed partial class ChaosCottage
         RenderResource atlas, shader;
         try
         {
-            atlas = Keep(engine.Graphics.OpenResource(new RenderResourceRequest(
-                $"textures/foliage/{name}.png", TextureFilter.NearestMipmapped, TextureWrap.Clamp)).Handle);
+            using ContentReference source = engine.Content.OpenReference(new($"textures/foliage/{name}.png"));
+            atlas = Keep(engine.Graphics.OpenResourceFromContent(new RenderResourceContentRequest(
+                source, TextureFilter.NearestMipmapped, TextureWrap.Clamp) { Deferred = true }).Handle);
             shader = Keep(engine.Graphics.OpenResource(new RenderResourceRequest(
                 "shaders/foliage-cards.wgsl") { ShaderKeywords = "GARDEN" }).Handle);
         }

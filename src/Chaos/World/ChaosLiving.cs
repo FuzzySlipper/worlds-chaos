@@ -3,6 +3,7 @@ using Rusty.Engine.Entities;
 using Rusty.Engine.Mechanics;
 using RustyWorlds.Actors;
 using RustyWorlds.Living;
+using RustyWorlds.Moving;
 
 namespace Chaos.World;
 
@@ -15,6 +16,21 @@ internal sealed partial class ChaosLiving : IBodyRules, IZoneRules
     private readonly ChaosWorld world;
     private readonly GaugeKind[] gauges;
     private readonly double pace;
+    private bool playerSprinting;
+
+    internal MoveStep LastPlayerStep { get; private set; }
+
+    internal void NotePlayerStep(in MoveStep step)
+    {
+        LastPlayerStep = step;
+        playerSprinting = step.Sprinting;
+    }
+
+    internal void ClearPlayerStep()
+    {
+        LastPlayerStep = default;
+        playerSprinting = false;
+    }
 
     internal LivingTuning Tuning { get; } = LivingTuning.Read();
     internal GaugeKind Breath { get; } = new("breath", TrackId.Parse("breath"));
@@ -168,6 +184,8 @@ internal sealed partial class ChaosLiving : IBodyRules, IZoneRules
         if (world.Ledger.FateOf(who) != Fate.Alive) return 0;
         if (gauge == Focus) return Tuning.FocusPerSecond / pace;
         if (gauge != Breath) return 0;
+        if (who == world.Player && world.Clock.Doing is null && playerSprinting)
+            return 0;
         if (world.Clock.Doing is null && actor.TryGet(out Doing? doing)
             && (Exerting(doing.Of(Hands.Right)) || Exerting(doing.Of(Hands.Left)) || doing.Guard is { IsUp: true } guard && !guard.Fresh(world.Guarding)))
             return 0;

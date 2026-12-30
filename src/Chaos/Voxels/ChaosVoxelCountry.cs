@@ -591,15 +591,22 @@ internal sealed partial class ChaosVoxelCountry : IDisposable
     // Keep the coarser surface until the entire new hole and a metre beyond it are covered.
     private bool NearCoversMiddle(double x, double z) => near.AreaIsIn(x, z, MidSpec.InnerSkipMetres + 1);
 
-    /// <summary>Teleports immediately to a named settlement site, rebasing via the single SceneOrigin and synchronously filling all rings.</summary>
+    /// <summary>
+    /// Immediate synchronous collider radius built on a teleport (covers player footing, the full 28 m
+    /// following WalkGrid including its 39.6 m corners, the 32 m firing range, and approach-walk studies
+    /// such as <c>chaos.camp</c>); outer near, mid, far, and water stream progressively.
+    /// </summary>
+    internal const double TeleportNearRadius = 44.0;
+
+    /// <summary>Teleports immediately to a named settlement site, rebasing via the single SceneOrigin and streaming outer rings progressively.</summary>
     internal Vector3 JumpTo(ChaosSite site, Action<Vector3>? onRebase = null) =>
         JumpToWorld(site.X, site.Z, onRebase);
 
-    /// <summary>Teleports immediately to global (worldX, worldZ), rebasing via the single SceneOrigin and synchronously filling all rings.</summary>
+    /// <summary>Teleports immediately to global (worldX, worldZ), rebasing via the single SceneOrigin, filling immediate colliders synchronously, and streaming outer rings progressively.</summary>
     internal Vector3 JumpToWorld(double worldX, double worldZ, Action<Vector3>? onRebase = null)
     {
         prepareOrigin(worldX, worldZ);
-        FillAll(worldX, worldZ);
+        PrepareTeleport(worldX, worldZ);
         StepTowns(worldX, worldZ);
         trees?.Step();
         double surface = ChaosVoxelPitch.Snap(land.HeightAt(worldX, worldZ), ChaosVoxelPitch.Medium);
@@ -1120,6 +1127,33 @@ internal sealed partial class ChaosVoxelCountry : IDisposable
         far.SetInnerHoleImmediate(worldX, worldZ, snapMetres: 16.0);
         far.Fill(worldX, worldZ);
         water.Follow(worldX, worldZ, fillNow: true);
+    }
+
+    private void PrepareTeleport(double worldX, double worldZ)
+    {
+        near.EvictIfDisjoint(worldX, worldZ);
+        mid.EvictIfDisjoint(worldX, worldZ);
+        far.EvictIfDisjoint(worldX, worldZ);
+
+        // Make only the immediate collider circle solid synchronously; outer Ring 0, Mid, Far,
+        // and inland water stream progressively on worker threads across subsequent updates.
+        near.MakeNow(worldX, worldZ, TeleportNearRadius);
+        bool nearChanged = near.Follow(worldX, worldZ);
+
+        mid.ClearInnerHoleIfStale(worldX, worldZ, snapMetres: NearChunkMetres, NearCoversMiddle);
+        mid.UpdateInnerHole(worldX, worldZ, snapMetres: NearChunkMetres, NearCoversMiddle);
+        bool midChanged = mid.Follow(worldX, worldZ);
+
+        far.ClearInnerHoleIfStale(worldX, worldZ, snapMetres: 16.0, FarCanClearMiddle);
+        far.UpdateInnerHole(worldX, worldZ, snapMetres: 16.0, FarCanClearMiddle);
+        bool farChanged = far.Follow(worldX, worldZ);
+
+        if (nearChanged) engine.VoxelScenePresentation.RefreshScene(near.Presentation);
+        if (midChanged) engine.VoxelScenePresentation.RefreshScene(mid.Presentation);
+        if (farChanged) engine.VoxelScenePresentation.RefreshScene(far.Presentation);
+        water.Follow(worldX, worldZ, fillNow: false);
+
+        bool FarCanClearMiddle(double hx, double hz) => NearCoversMiddle(worldX, worldZ) && mid.AreaIsIn(hx, hz, 150.0);
     }
 
     internal static long QuantizeOrigin(double metres) =>

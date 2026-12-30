@@ -54,6 +54,7 @@ internal sealed class ChaosVoxelRing : IDisposable
     private readonly bool ownsSession;
 
     private InnerHole? activeHole;
+    private (double X, double Z)? lastCentre;
     private long evictedChunks;
     private long lastProgressCommitted;
     private long lastProgressEvicted;
@@ -152,7 +153,30 @@ internal sealed class ChaosVoxelRing : IDisposable
         streamer.SetCentres([]);
         streamer.FillNow();
         evictedChunks += streamer.Went.Count;
+        lastCentre = null;
         Fill(worldX, worldZ);
+    }
+
+    /// <summary>
+    /// Evicts all resident chunks immediately when jumping to a completely non-overlapping region
+    /// (distance exceeding twice the ring reach), clearing any stale inner hole. Preserves resident
+    /// chunks when old and new rings overlap.
+    /// </summary>
+    internal bool EvictIfDisjoint(double worldX, double worldZ)
+    {
+        if (lastCentre is not (double lx, double lz)) return false;
+        double dx = worldX - lx, dz = worldZ - lz;
+        double disjoint = 2.0 * reachMetres + chunkMetres;
+        if (dx * dx + dz * dz <= disjoint * disjoint) return false;
+
+        streamer.SetCentres([]);
+        streamer.FillNow();
+        evictedChunks += streamer.Went.Count;
+        activeHole = null;
+        sampler.SetInnerHole(null);
+        lastCentre = null;
+        engine.VoxelScenePresentation.RefreshScene(presentation);
+        return true;
     }
 
     /// <summary>
@@ -201,7 +225,26 @@ internal sealed class ChaosVoxelRing : IDisposable
         AskHoleBoundary(previous, next, vyMin, vyMax);
     }
 
-    private void AskHoleBoundary(InnerHole? oldHole, InnerHole newHole, long vyMin, long vyMax)
+    /// <summary>
+    /// On a partial-overlap teleport, clears a stale inner hole if the viewer jumped to another
+    /// snapped cell whose finer ring is not yet complete, so the coarser ring refills behind the viewer.
+    /// </summary>
+    internal void ClearInnerHoleIfStale(double worldX, double worldZ, double snapMetres, Func<double, double, bool> canClearHole)
+    {
+        if (spec.InnerSkipMetres <= 0f || activeHole is not InnerHole cur) return;
+        double hx = (Math.Floor(worldX / snapMetres) + 0.5) * snapMetres;
+        double hz = (Math.Floor(worldZ / snapMetres) + 0.5) * snapMetres;
+        if (cur.X == hx && cur.Z == hz) return;
+        if (canClearHole(hx, hz)) return;
+
+        activeHole = null;
+        sampler.SetInnerHole(null);
+        long vyMin = (long)Math.Floor(-32.0 / spec.VoxelSize);
+        long vyMax = (long)Math.Ceiling(192.0 / spec.VoxelSize);
+        AskHoleBoundary(cur, null, vyMin, vyMax);
+    }
+
+    private void AskHoleBoundary(InnerHole? oldHole, InnerHole? newHole, long vyMin, long vyMax)
     {
         HashSet<(long X, long Z)> checkedCols = [];
         ScanHole(oldHole);
@@ -219,11 +262,11 @@ internal sealed class ChaosVoxelRing : IDisposable
             {
                 if (!checkedCols.Add((cx, cz))) continue;
                 bool wasFullOut = oldHole is not InnerHole o1 || !IntersectsHole(cx, cz, o1, chunkMetres);
-                bool nowFullOut = !IntersectsHole(cx, cz, newHole, chunkMetres);
+                bool nowFullOut = newHole is not InnerHole n1 || !IntersectsHole(cx, cz, n1, chunkMetres);
                 if (wasFullOut && nowFullOut) continue;
 
                 bool wasFullIn = oldHole is InnerHole o2 && IsWhollyInside(cx, cz, o2, chunkMetres);
-                bool nowFullIn = IsWhollyInside(cx, cz, newHole, chunkMetres);
+                bool nowFullIn = newHole is InnerHole n2 && IsWhollyInside(cx, cz, n2, chunkMetres);
                 if (wasFullIn && nowFullIn) continue;
 
                 streamer.AskAgain(new VoxelBodySceneRegion(
@@ -255,6 +298,7 @@ internal sealed class ChaosVoxelRing : IDisposable
     internal void Fill(double worldX, double worldZ)
     {
         double wy = land.HeightAt(worldX, worldZ);
+        lastCentre = (worldX, worldZ);
         streamer.SetCentres([new VoxelStreamCentre(worldX, wy, worldZ, reachMetres)]);
         streamer.FillNow();
         evictedChunks += streamer.Went.Count;
@@ -265,6 +309,7 @@ internal sealed class ChaosVoxelRing : IDisposable
     internal bool MakeNow(double worldX, double worldZ, double radiusMetres)
     {
         double wy = land.HeightAt(worldX, worldZ);
+        lastCentre = (worldX, worldZ);
         streamer.SetCentres([new VoxelStreamCentre(worldX, wy, worldZ, reachMetres)]);
         bool reached = streamer.MakeNow(worldX, worldZ, radiusMetres);
         evictedChunks += streamer.Went.Count;
@@ -279,6 +324,7 @@ internal sealed class ChaosVoxelRing : IDisposable
     internal bool Follow(double worldX, double worldZ)
     {
         double wy = land.HeightAt(worldX, worldZ);
+        lastCentre = (worldX, worldZ);
         streamer.SetCentres([new VoxelStreamCentre(worldX, wy, worldZ, reachMetres)]);
         bool changed = streamer.Update();
         evictedChunks += streamer.Went.Count;

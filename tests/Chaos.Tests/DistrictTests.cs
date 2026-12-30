@@ -38,6 +38,8 @@ public sealed class DistrictTests
                     Assert.Equal(2, plan.Town.Steps.Select(s => s.Foot.Y).Distinct().Count());
                     Assert.Equal(4, plan.Instances.Count(i => i.MeshKey == "heights/gun"));
                 }
+                // Synchronous single-call walk places the player straight at every house across all three rows.
+                country.NearRing.Fill(plan.Origin.X + 42, plan.Origin.Z + 42);
                 Assert.True(plan.Houses.Count >= 2);
                 if (id == "rural") Assert.Equal(6, plan.Houses.Count);
                 if (id == "colonial") Assert.Equal(3, plan.Houses.Count);

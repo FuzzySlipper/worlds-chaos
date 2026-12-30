@@ -17,6 +17,7 @@ using RustyWorlds.Actors;
 using RustyWorlds.Developing;
 using RustyWorlds.Handling;
 using RustyWorlds.Hotbars;
+using RustyWorlds.Moving;
 using RustyWorlds.Places;
 using RustyWorlds.Playing;
 using RustyWorlds.Presentation;
@@ -605,6 +606,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         Vector3 feet = country.JumpTo(site, ShiftLocalViewer);
         flying = false;
         player.Place(feet, yawDegrees, onFloor: true);
+        world.Living.ClearPlayerStep();
         flyEyes = player.Eyes;
         world.SyncCubeGroundAfterJump(country, feet, player.Looks.YawRadians);
         saves.Autosave.Ask(ChaosSaves.Arriving);
@@ -664,6 +666,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         {
             earlyPresses.Forget();
             world.Triggers.Clear();
+            world.Living.ClearPlayerStep();
             flying = true;
             flyEyes = player.Eyes;
             notice = "Flight enabled (WASD + look, Space up, C down, Shift fast).";
@@ -676,6 +679,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             float feetY = MathF.Max((float)groundY, flyEyes.Y - (tuning.Height - tuning.EyeBelowTop));
             feetY = (float)country.NearRing.RoomFrom(wx, feetY, wz, tuning.Radius, tuning.Height);
             player.Place(new Vector3(flyEyes.X, feetY, flyEyes.Z), player.YawDegrees, onFloor: feetY <= groundY + 0.05f);
+            world.Living.ClearPlayerStep();
             notice = "Flight disabled — walking on 12.5 cm cubes.";
         }
     }
@@ -2770,7 +2774,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private ChaosSavedGame TakeSnapshot(string slot, IReadOnlyList<string> reasons, long saveNumber)
     {
         if (world is not null && player is not null)
-            world.SyncPlayer(player.Feet, player.Looks.YawRadians, player.PitchDegrees, player.Crouched);
+            world.SyncPlayer(player.Feet, player.Looks.YawRadians, player.PitchDegrees, player.ReadOnFoot(), player.ReadRecovery());
 
         ChaosSave savedWorld = world!.Save();
         ChaosViewSave savedView = country!.SaveView(flying, flyEyes, party is not null);
@@ -2916,13 +2920,13 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         world.SetWheelTrackListener((what, wx, wz, at) => country?.WeatherSystem.LeaveWheelTrack(what, wx, wz, at));
         world.SetPorteHouseCapture(() => country?.CaptureAllHouses());
 
-        player = new PlayerBody(engine, country.CollisionSession, tuning, input, ChaosVoxelCountry.DrawDistanceMetres);
+        player = new PlayerBody(engine, country.CollisionSession, tuning with { RecoveryRules = world.CreateRecoveryRules() }, input, ChaosVoxelCountry.DrawDistanceMetres);
         world.SetOriginMovedListener(r => country.OnOriginMoved(r));
 
         if (world.Travel.IsActive)
         {
             Vector3 localPos = country.LocalFromWorld(initialValleyWorld.X, initialValleyWorld.Y, initialValleyWorld.Z);
-            player.Place(localPos, initialYawDegrees, onFloor: true, crouched: world.PlayerCrouches);
+            player.Place(localPos, initialYawDegrees, onFloor: true, crouched: world.PlayerCrouches, standWaits: world.PlayerOnFoot.StandWaits);
             if (MathF.Abs(world.PlayerPitchDegrees) > 0.001f) player.LookBy(0, world.PlayerPitchDegrees);
             flyEyes = player.Eyes;
             country.AttachCamera(player.Camera, initialValleyWorld.X, initialValleyWorld.Z);
@@ -2933,7 +2937,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         else if (!onValley)
         {
             world.EnterCubeGroundInApart(country, initialSpot);
-            player.Place(world.PlayerSceneFeet, initialYawDegrees, onFloor: true, crouched: world.PlayerCrouches);
+            player.Place(world.PlayerSceneFeet, initialYawDegrees, onFloor: true, crouched: world.PlayerCrouches, standWaits: world.PlayerOnFoot.StandWaits);
+            if (world.PlayerRecovery is { } savedRecovery) player.RestoreRecovery(savedRecovery);
             if (MathF.Abs(world.PlayerPitchDegrees) > 0.001f) player.LookBy(0, world.PlayerPitchDegrees);
             flyEyes = player.Eyes;
             country.AttachCamera(player.Camera, initialValleyWorld.X, initialValleyWorld.Z);
@@ -2944,7 +2949,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             Vector3 localFly = country.LocalFromWorld(savedView.FlyWorldX, savedView.FlyWorldY, savedView.FlyWorldZ);
             double groundY = ChaosVoxelPitch.Snap(country.Land.HeightAt(savedView.FlyWorldX, savedView.FlyWorldZ), ChaosVoxelPitch.Medium);
             float feetY = MathF.Max((float)groundY, localFly.Y - (tuning.Height - tuning.EyeBelowTop));
-            player.Place(new Vector3(localFly.X, feetY, localFly.Z), initialYawDegrees, onFloor: feetY <= groundY + 0.05f, crouched: world.PlayerCrouches);
+            player.Place(new Vector3(localFly.X, feetY, localFly.Z), initialYawDegrees, onFloor: feetY <= groundY + 0.05f, crouched: world.PlayerCrouches, standWaits: world.PlayerOnFoot.StandWaits);
             if (MathF.Abs(world.PlayerPitchDegrees) > 0.001f) player.LookBy(0, world.PlayerPitchDegrees);
             flying = true;
             flyEyes = localFly;
@@ -2971,12 +2976,13 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 country.ValleyTown.FillNow(country.OriginX, country.OriginZ);
                 country.ValleyTown.Step(valleyFeet.X, valleyFeet.Z, country.OriginX, country.OriginZ);
             }
-            else
+            else if (world.PlayerRecovery is not { Held: true })
             {
                 valleyFeet.Y = (float)country.NearRing.RoomFrom(valleyFeet.X, valleyFeet.Y, valleyFeet.Z, tuning.Radius, world.PlayerCrouches ? tuning.CrouchedHeight : tuning.Height);
             }
             Vector3 localFeet = country.LocalFromWorld(valleyFeet.X, valleyFeet.Y, valleyFeet.Z);
-            player.Place(localFeet, initialYawDegrees, onFloor: true, crouched: world.PlayerCrouches);
+            player.Place(localFeet, initialYawDegrees, onFloor: true, crouched: world.PlayerCrouches, standWaits: world.PlayerOnFoot.StandWaits);
+            if (world.PlayerRecovery is { } savedRecovery) player.RestoreRecovery(savedRecovery);
             if (MathF.Abs(world.PlayerPitchDegrees) > 0.001f) player.LookBy(0, world.PlayerPitchDegrees);
             flyEyes = player.Eyes;
             country.AttachCamera(player.Camera, valleyFeet.X, valleyFeet.Z);
@@ -3009,6 +3015,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         {
             flying = false;
             player.Place(feet, yawRadians * 180 / MathF.PI, onFloor: true);
+            world.Living.ClearPlayerStep();
             flyEyes = player.Eyes;
         });
     }
@@ -3124,7 +3131,18 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                     player.Jump();
                 }
             }
-            player.Crouch(frame.CrouchHeld);
+            if (input.Crouch is { } crouchAction)
+            {
+                if (input.Controls.IsSwitched(crouchAction))
+                {
+                    if (input.Controls.Pressed(crouchAction)) player.ToggleCrouch(waitIfBlocked: true);
+                }
+                else
+                {
+                    if (input.Controls.Pressed(crouchAction)) player.Crouch(true, fromHold: true);
+                    else if (input.Controls.Released(crouchAction)) player.Crouch(false, fromHold: true);
+                }
+            }
             if (frame.UsePressed && party is null && BlockWalk == null)
             {
                 world.Casting.Cancel();
@@ -3291,6 +3309,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (flying)
         {
             world!.ConsumePlayerPush();
+            world.Living.ClearPlayerStep();
             StepFlyCamera(frame, seconds);
             if (world.StepCubeGround(seconds, flyEyes, player.Looks.YawRadians, flying: true))
                 countryArms?.Step(seconds, world.Armory, hidden: true);
@@ -3338,10 +3357,12 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             }
             float fall = player.Grounded ? 0 : player.FallSpeed;
             ReadOnlyMemory<CharacterObstacle> activeObstacles = world.Obstacles;
-            if (world.IsOnValley && country is not null)
+            double playerWorldX = 0, playerWorldZ = 0;
+            bool onValley = world.IsOnValley;
+            if (onValley && country is not null)
             {
-                (double wx, _, double wz) = country.WorldFromLocal(player.Feet);
-                ReadOnlySpan<CharacterObstacle> townObstacles = country.ActiveTownObstacles(wx, wz);
+                (playerWorldX, _, playerWorldZ) = country.WorldFromLocal(player.Feet);
+                ReadOnlySpan<CharacterObstacle> townObstacles = country.ActiveTownObstacles(playerWorldX, playerWorldZ);
                 if (!townObstacles.IsEmpty)
                 {
                     int worldCount = world.Obstacles.Length;
@@ -3363,16 +3384,41 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 }
                 frame = frame with { Movement = Vector2.Zero };
             }
-            Vector3 beforeFeet = player.Feet;
+            FpsInputFrame moveFrame = world.Casting.Movement(frame);
+            if (world.Casting.Busy) player.CancelJump();
             Vector3 push = world.ConsumePlayerPush();
             push.Y = 0f;
-            Vector3 externalVelocity = push.LengthSquared() > 1e-8f && seconds > 1e-4f
-                ? push / seconds
-                : Vector3.Zero;
-            player.Step(world.Casting.Movement(frame), seconds, activeObstacles, externalVelocity: externalVelocity);
-            if (push.LengthSquared() > 1e-8f)
-                displacement = player.Feet - beforeFeet;
-            if (player.Grounded && !player.Swims) landing = fall;
+            string recoveryPlace = world.RecoveryPlace;
+            Vector3 placeOffset = world.SceneOffset(recoveryPlace);
+            bool collidersPending = onValley
+                ? !world.CubeGroundReady || (country is not null && !country.NearRing.CollidersReadyAround(playerWorldX, playerWorldZ, ChaosGround.CubeCarryRadius))
+                : world.LoadedGround.Here is not { Stretch.Ready: true };
+            player.Step(moveFrame, seconds, activeObstacles, shove: push,
+                ground: world.Walk, place: recoveryPlace, placeOffset: placeOffset,
+                collidersPending: collidersPending, groundRevision: world.RecoveryGroundRevision);
+            if (player.LastRecovery is { } recovery)
+            {
+                world.Living.ClearPlayerStep();
+                if (recovery.Moved)
+                {
+                    world.LastNotice = "Freed from obstacle.";
+                    hudDirty = true;
+                }
+                else if (recovery.FirstNotice)
+                {
+                    world.LastNotice = recovery.Outcome == RecoveryOutcome.Forbidden
+                        ? "You cannot recover here."
+                        : "You are stuck with no clear room nearby.";
+                    hudDirty = true;
+                }
+            }
+            else
+            {
+                MoveStep moved = player.LastStep;
+                if (moved.Shoved > 0f) displacement = moved.ShovedDisplacement;
+                if (moved.Grounded && !player.Swims) landing = fall;
+                world.Living.NotePlayerStep(in moved);
+            }
             if (player.Crouched != world.PlayerCrouches) world.ReshapePlayer(player.Size);
             world.AimPlayerAttack(player.Forward, player.Eyes);
         }

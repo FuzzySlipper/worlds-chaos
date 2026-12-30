@@ -19,6 +19,7 @@ using RustyWorlds.Developing;
 using RustyWorlds.Handling;
 using RustyWorlds.Hotbars;
 using RustyWorlds.Living;
+using RustyWorlds.Moving;
 using RustyWorlds.Places;
 using RustyWorlds.Playing;
 using RustyWorlds.Presentation;
@@ -83,7 +84,9 @@ internal sealed record ChaosSave(
     TravelState? Travel = null,
     SpellSelections? Spells = null,
     FightSave? Fight = null,
-    KnownRoadBlocksSave? KnownRoadBlocks = null);
+    KnownRoadBlocksSave? KnownRoadBlocks = null,
+    OnFootState? OnFoot = null,
+    RecoveryState? Recovery = null);
 
 /// <summary>
 /// Owns the Chaos world simulation: single world clock, places, loaded ground pieces, residents,
@@ -155,6 +158,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     private bool crossing;
     private bool wakingPlayerForTravel;
     private ulong step;
+    private ulong recoveryGroundBump;
     private int originRebases;
 
     internal ChaosWorld(
@@ -194,7 +198,9 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Ledger = new Ledger<ActorKept, string>(this);
         if (saved is not null) Ledger.Restore(saved.People);
 
-        PlayerCrouches = saved?.Crouched ?? false;
+        PlayerOnFoot = saved?.OnFoot ?? new OnFootState(saved?.Crouched == true ? CharacterStance.Crouched : CharacterStance.Standing, StandWaits: false);
+        PlayerCrouches = PlayerOnFoot.Stance == CharacterStance.Crouched;
+        PlayerRecovery = saved?.Recovery;
         PlayerPitchDegrees = saved?.PlayerPitchDegrees ?? 0;
         Days = saved?.Days ?? 0;
         step = saved?.Step ?? 0;
@@ -619,7 +625,20 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal ActorId Player { get; }
     internal int Days { get; private set; }
     internal bool PlayerCrouches { get; private set; }
+    internal OnFootState PlayerOnFoot { get; private set; }
+    internal RecoveryState? PlayerRecovery { get; private set; }
     internal float PlayerPitchDegrees { get; private set; }
+    internal string RecoveryPlace => IsOnValley ? ChaosMap.Valley : ChaosMap.Watchhouse;
+    internal ulong RecoveryGroundRevision
+    {
+        get
+        {
+            ulong rev = (ulong)Land.EditVersion;
+            if (ground.Country is { } country)
+                rev = unchecked(rev * 31UL + (ulong)country.NearRing.AdmittedChunks * 17UL + (ulong)country.NearRing.EvictedChunks);
+            return unchecked(rev * 31UL + recoveryGroundBump);
+        }
+    }
     internal string LastNotice { get; set; } = "";
 
     internal void SetNotice(string message) => LastNotice = message;
@@ -1126,8 +1145,11 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             foreach (SpatialEntityCollider door in shutDoors.Colliders.Span)
                 obstaclesBuffer.Add(new CharacterObstacle(door.Entity, new Transform(Vector3.Zero, Quaternion.Identity, Vector3.One), door.Min, door.Max, true, Vector3.Zero, Vector3.Zero));
             Convoy.AppendWagonObstacles(obstaclesBuffer);
-            obstacles = obstaclesBuffer.Count == 0 ? [] : [.. obstaclesBuffer];
-            return obstacles;
+            int count = obstaclesBuffer.Count;
+            if (count == 0) return ReadOnlyMemory<CharacterObstacle>.Empty;
+            if (obstacles.Length < count) obstacles = new CharacterObstacle[count];
+            obstaclesBuffer.CopyTo(obstacles);
+            return obstacles.AsMemory(0, count);
         }
     }
 
@@ -1618,6 +1640,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Convoy.RefreshRoadCraters(Clock.Now);
         ground.InvalidateCubeWalkGrid(synchronous: true);
         Porte.InvalidateGrid(deferred: true);
+        recoveryGroundBump++;
     }
 
     /// <summary>Advances the single world clock and off-screen simulation while the player is exploring the voxel country.</summary>
@@ -1635,7 +1658,107 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal void ReshapePlayer(BodySize size)
     {
         PlayerCrouches = size.Height < ChaosPeople.PersonSize.Height;
+        PlayerOnFoot = PlayerOnFoot with { Stance = PlayerCrouches ? CharacterStance.Crouched : CharacterStance.Standing };
         Roster.Reshape(Player, new Body(size));
+    }
+
+    internal RecoveryRules CreateRecoveryRules() => new()
+    {
+        RefusesRecovery = RefusesRecovery,
+        RefusesCandidate = RefusesRecoveryCandidate,
+    };
+
+    private string? RefusesRecovery(Spot current)
+    {
+        if (Play.HeldBy is not null || Travel.IsActive || Crossings.HoldsWorld)
+            return "world is held";
+        if (Ledger.FateOf(Player) != Fate.Alive)
+            return "player cannot move";
+        if (Atlas.Together(current.Place, ChaosMap.Valley) != IsOnValley)
+            return "place changed";
+        return null;
+    }
+
+    private string? RefusesRecoveryCandidate(Spot current, Spot candidate, RecoverySource source, BodySize body)
+    {
+        if (!Atlas.Together(current.Place, candidate.Place))
+            return "different ground";
+        if (GroundAt(candidate) != Ground.Ready)
+            return "ground is not ready";
+        if (ground.InABox(candidate))
+            return "inside solid structure";
+        if (!Atlas.Together(candidate.Place, ChaosMap.Valley))
+            return null;
+
+        Vector3 fromWorld = Atlas.In(ChaosMap.Valley, current).Feet;
+        Vector3 toWorld = Atlas.In(ChaosMap.Valley, candidate).Feet;
+
+        ChaosColumn toCol = Land.ColumnAt(toWorld.X, toWorld.Z);
+        if (toCol.WaterKind != ChaosWaterKind.None && toWorld.Y < toCol.WaterY - 0.15)
+            return "underwater";
+
+        if (Convoy.GateShut && CrossesShutWestGate(fromWorld, toWorld))
+            return "shut West Gate";
+
+        if (Land.HasVoxelEdits && CrossesBrokenBridge(fromWorld, toWorld))
+            return "broken bridge";
+
+        return null;
+    }
+
+    private bool CrossesShutWestGate(Vector3 fromWorld, Vector3 toWorld)
+    {
+        Vector3 a = ChaosStructures.RotateQuarter(fromWorld - Layout.RedgateOrigin, -Layout.RedgateQuarterTurns);
+        Vector3 b = ChaosStructures.RotateQuarter(toWorld - Layout.RedgateOrigin, -Layout.RedgateQuarterTurns);
+        const float gateX = ChaosMap.WestGateX;
+        if (MathF.Abs(a.X - gateX) > 10f && MathF.Abs(b.X - gateX) > 10f) return false;
+        if (MathF.Abs(a.Z) > 10f && MathF.Abs(b.Z) > 10f) return false;
+        if (MathF.Abs(b.X - gateX) < 0.45f && MathF.Abs(b.Z) <= 3.1f) return true;
+        float da = a.X - gateX, db = b.X - gateX;
+        if (da * db > 0f) return false;
+        float t = MathF.Abs(b.X - a.X) > 1e-5f ? (gateX - a.X) / (b.X - a.X) : 0.5f;
+        float crossZ = a.Z + (b.Z - a.Z) * Math.Clamp(t, 0f, 1f);
+        return MathF.Abs(crossZ) <= 3.4f;
+    }
+
+    private bool CrossesBrokenBridge(Vector3 fromWorld, Vector3 toWorld)
+    {
+        bool nearDestroyed = false;
+        foreach (ChaosBridgeCrossing bridge in Land.Bridges)
+        {
+            if (!Land.IsBridgeDestroyed(bridge.Index)) continue;
+            double reach = bridge.WidthMetres + 24.0;
+            double reachSq = reach * reach;
+            double dFromSq = (fromWorld.X - bridge.X) * (fromWorld.X - bridge.X) + (fromWorld.Z - bridge.Z) * (fromWorld.Z - bridge.Z);
+            double dToSq = (toWorld.X - bridge.X) * (toWorld.X - bridge.X) + (toWorld.Z - bridge.Z) * (toWorld.Z - bridge.Z);
+            if (dFromSq <= reachSq || dToSq <= reachSq)
+            {
+                nearDestroyed = true;
+                break;
+            }
+        }
+        if (!nearDestroyed) return false;
+
+        float horiz = Vector2.Distance(new(fromWorld.X, fromWorld.Z), new(toWorld.X, toWorld.Z));
+        if (horiz <= 0.05f) return false;
+
+        Vector3 offset = SceneOffset(ChaosMap.Valley);
+        int steps = Math.Clamp((int)MathF.Ceiling(horiz / 0.20f), 2, 48);
+        SpatialQueryFilter anything = new(uint.MaxValue, uint.MaxValue);
+        for (int i = 1; i < steps; i++)
+        {
+            Vector3 p = Vector3.Lerp(fromWorld, toWorld, i / (float)steps);
+            ChaosColumn col = Land.ColumnAt(p.X, p.Z);
+            if (col.WaterKind == ChaosWaterKind.None && !col.IsOnBridge) continue;
+
+            Vector3 sceneOrigin = new(p.X + offset.X, p.Y + 0.6f, p.Z + offset.Z);
+            SpatialHit hit = engine.Spatial.CastRay(new SpatialRaycastRequest(
+                Session, sceneOrigin, -Vector3.UnitY, 1.6f, anything, default, default, default));
+            if (hit.Present && hit.StartSolid) continue;
+            if (!hit.Present) return true;
+            if (col.WaterKind != ChaosWaterKind.None && hit.Point.Y < col.WaterY - 0.1f) return true;
+        }
+        return false;
     }
 
     /// <summary>Updates what the player is pointing at from their current gaze.</summary>
@@ -1673,6 +1796,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             town.Toggle(house);
             ground.InvalidateCubeWalkGrid(synchronous: false);
             Porte.InvalidateGrid(deferred: true);
+            recoveryGroundBump++;
             OnAutosaveReason?.Invoke(ChaosSaves.Impact);
             return null;
         }
@@ -1691,10 +1815,18 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         return refusal;
     }
 
-    /// <summary>Synchronizes the player's latest pose into the roster before taking a save snapshot.</summary>
-    internal void SyncPlayer(Vector3 playerFeet, float playerYawRadians, float playerPitchDegrees, bool crouched)
+    /// <summary>Synchronizes the player's latest pose, on-foot stance, and recovery state into the roster before taking a save snapshot.</summary>
+    internal void SyncPlayer(Vector3 playerFeet, float playerYawRadians, float playerPitchDegrees, bool crouched) =>
+        SyncPlayer(playerFeet, playerYawRadians, playerPitchDegrees,
+            new OnFootState(crouched ? CharacterStance.Crouched : CharacterStance.Standing, StandWaits: false),
+            PlayerRecovery);
+
+    internal void SyncPlayer(Vector3 playerFeet, float playerYawRadians, float playerPitchDegrees, OnFootState onFoot, RecoveryState? recovery = null)
     {
         PlayerPitchDegrees = playerPitchDegrees;
+        PlayerOnFoot = onFoot;
+        PlayerRecovery = recovery;
+        bool crouched = onFoot.Stance == CharacterStance.Crouched;
         if (crouched != PlayerCrouches)
             ReshapePlayer(crouched ? crouchedSize : ChaosPeople.PersonSize);
         if (!Travel.IsActive && !Crossings.HoldsWorld && Roster.PresenceOf(Player) == Presence.Awake)
@@ -1789,7 +1921,10 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     {
         PorteHouseState[]? porteHouses = capturePorteHouses is not null ? capturePorteHouses() : initialPorteHouses;
         if (porteHouses is { Length: 0 }) porteHouses = null;
-        return new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.HasVoxelEdits ? Land.ExportChunkEdits() : null, Armory.Save(), Cargo.Save(), RockHasShape: true, Hotbar: Hotbar.Save(), LitBombs: Bombs.Save(), PorteHouses: porteHouses, PorteLife: Porte.Save(), Cannons: Cannons.Save(), PowderKegs: Kegs.Save(), Zones: Zones.Save(), PracticeCuts: Mage.SaveCuts(), Travel: Travel.Read(), Spells: Casting.Save(), Fight: SaveFight(), KnownRoadBlocks: TravelRules.SaveKnownBlocks());
+        RecoveryState? savedRecovery = PlayerRecovery is { LastSound: not null } or { Held: true } or { Last: not null }
+            ? PlayerRecovery
+            : null;
+        return new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.HasVoxelEdits ? Land.ExportChunkEdits() : null, Armory.Save(), Cargo.Save(), RockHasShape: true, Hotbar: Hotbar.Save(), LitBombs: Bombs.Save(), PorteHouses: porteHouses, PorteLife: Porte.Save(), Cannons: Cannons.Save(), PowderKegs: Kegs.Save(), Zones: Zones.Save(), PracticeCuts: Mage.SaveCuts(), Travel: Travel.Read(), Spells: Casting.Save(), Fight: SaveFight(), KnownRoadBlocks: TravelRules.SaveKnownBlocks(), OnFoot: PlayerOnFoot, Recovery: savedRecovery);
     }
 
     private FightSave? SaveFight()
@@ -2033,6 +2168,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         }
         Convoy?.OnPartLoaded(part);
         Things.ComeAll();
+        recoveryGroundBump++;
     }
 
     private void OnCrossingEnd(TripEnd end)

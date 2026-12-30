@@ -28,6 +28,8 @@ public sealed class PowderTests
             game.Start();
             game.GoTo("range");
             var world = game.World;
+            // Fill the full 80 m Ring 0 footprint synchronously so 76 m shots test the last metre of default reach inside one host call.
+            game.Country.NearRing.Fill(world.Range.FiringPoint.X, world.Range.FiringPoint.Z);
             var input = new CountryWeaponInput(game);
             var defaults = new ChaosWeaponTable();
             input.Advance(12);
