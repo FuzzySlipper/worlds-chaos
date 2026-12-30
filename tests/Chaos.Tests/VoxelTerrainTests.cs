@@ -259,12 +259,12 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
             using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
             ChaosVoxelCountry country = game.Country;
 
-            ChaosCottageReadout info = country.Cottage.Readout();
+            ChaosCottageReadout info = country.StartCottage().Readout();
             Assert.True(info.Chunks >= 40, $"Expected cottage to span >= 40 chunks, got {info.Chunks}");
             Assert.True(info.SolidVoxels >= 100_000, $"Expected detailed 6.25 cm cottage voxels, got {info.SolidVoxels}");
             Assert.True(info.ReliefMaterials >= 12, $"Expected half-cube relief materials, got {info.ReliefMaterials}");
-            Assert.True(country.Cottage.ExcludesTree(info.WorldX, info.WorldZ));
-            Assert.False(country.Cottage.ExcludesTree(info.WorldX + 40, info.WorldZ + 40));
+            Assert.True(country.Cottage!.ExcludesTree(info.WorldX, info.WorldZ));
+            Assert.False(country.Cottage!.ExcludesTree(info.WorldX + 40, info.WorldZ + 40));
 
             string inspect = game.InspectCottage();
             Assert.Contains("cottage=", inspect);
@@ -275,7 +275,7 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
             Assert.Contains("near=", gotoOut);
             for (int i = 0; i < 20; i++) game.Step(Still, 1f / 60);
             Assert.True(game.Player.Grounded, "Player should stand grounded on the cottage meadow approach path.");
-            Assert.Equal(info.SolidVoxels, country.Cottage.Readout().SolidVoxels);
+            Assert.Equal(info.SolidVoxels, country.Cottage!.Readout().SolidVoxels);
         });
     }
 
@@ -298,8 +298,8 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
                 // The clearing straddles a tile boundary. The ivy, the painted
                 // room and all eight turned pieces must land once, even without trees.
                 game.Country.Step(game.Player.Feet);
-                Assert.Equal(10, game.Country.Cottage.PlacedDetails);
-                var garden = engine.VoxelScenePresentation.RefreshScene(game.Country.Cottage.Presentation);
+                Assert.Equal(10, game.Country.Cottage!.PlacedDetails);
+                var garden = engine.VoxelScenePresentation.RefreshScene(game.Country.Cottage!.Presentation);
                 Assert.True(garden.ScatterInstanceCount > 0);
                 Assert.Equal(0u, garden.ScatterOverBudgetCount);
                 game.JumpToSite(game.Country.Land.Northbank);
@@ -308,15 +308,15 @@ public sealed class VoxelTerrainTests(ITestOutputHelper output)
             });
             host.Call(engine =>
             {
-                Assert.Equal(0u, engine.VoxelScenePresentation.RefreshScene(game.Country.Cottage.Presentation).ScatterInstanceCount);
+                Assert.Null(game.Country.Cottage);
                 game.GoTo("cottage");
                 game.Player.Publish(0);
             });
             host.Call(engine =>
             {
                 game.Country.Step(game.Player.Feet);
-                Assert.Equal(10, game.Country.Cottage.PlacedDetails);
-                var garden = engine.VoxelScenePresentation.RefreshScene(game.Country.Cottage.Presentation);
+                Assert.Equal(10, game.Country.Cottage!.PlacedDetails);
+                var garden = engine.VoxelScenePresentation.RefreshScene(game.Country.Cottage!.Presentation);
                 Assert.Equal(near, garden.ScatterInstanceCount);
             });
         }

@@ -190,7 +190,7 @@ internal sealed class CottageParty : IDisposable
     {
         Vector3 above = p + Vector3.UnitY * 2;
         SpatialHit earth = engine.Spatial.PickVoxel(new(country.CollisionSession, above, -Vector3.UnitY, 12));
-        SpatialHit stone = engine.Spatial.PickVoxel(new(country.Cottage.Session, above, -Vector3.UnitY, 12));
+        SpatialHit stone = engine.Spatial.PickVoxel(new(country.Cottage!.Session, above, -Vector3.UnitY, 12));
         float y = earth.Present ? earth.Point.Y : p.Y;
         if (stone.Present) y = MathF.Max(y, stone.Point.Y);
         return y;
@@ -502,7 +502,7 @@ internal sealed class CottageParty : IDisposable
         facts[^4] = new(FirstId + (ulong)(facts.Length - 4), false, 0, prop, isBomb ? bomb : ball, Ball.Flying || Action.ShowProp || holdBomb,
             Ball.Flying ? RenderLayer.Scene : RenderLayer.Viewmodel, ShadowCasting.None);
         facts[^3] = new(FirstId + (ulong)(facts.Length - 3), false, 0, hold, loader, Reload.ShowLoader, RenderLayer.Viewmodel, ShadowCasting.None);
-        facts[^2] = new(ChaosCottage.DoorId, false, 0, Door.Leaf, country.Cottage.FrontDoor, true, RenderLayer.Scene);
+        facts[^2] = new(ChaosCottage.DoorId, false, 0, Door.Leaf, country.Cottage!.FrontDoor, true, RenderLayer.Scene);
         facts[^1] = new(ChaosCottage.DoorId + 1, false, 0, Door.Lever, latch, true, RenderLayer.Scene);
         ReadOnlySpan<AppearanceFact> scene = facts;
         if (fitting)

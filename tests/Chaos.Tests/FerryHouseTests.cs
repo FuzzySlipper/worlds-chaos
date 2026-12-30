@@ -1,5 +1,6 @@
 using System.Numerics;
 using Chaos.Voxels;
+using Chaos.World;
 using Rusty.Engine;
 using Rusty.Engine.Input;
 using RustyWorlds.Between;
@@ -52,7 +53,10 @@ public sealed class FerryHouseTests
             }
             Assert.Empty(town.CaptureHouses());
 
-            // A ball chips the shut door from the room side.
+            // A ball goes out through the shut door. The last impact
+            // can now be well beyond this building.
+            List<BallHit> impacts = [];
+            game.World.Powder.OnHit += impacts.Add;
             var last = plan.Houses.Last(h => h.Hinge.Z < 28);
             player.LookAt(plan.Origin + last.Hinge - new Vector3(country.OriginX, 0, country.OriginZ)
                 + new Vector3(.6f, .95f, -.05f));
@@ -60,7 +64,9 @@ public sealed class FerryHouseTests
             keys.Advance(36);
             keys.Press(KeyboardControl.KeyU);
             keys.Advance(32);
-            Assert.True(game.World.Powder.LastHit?.Removed > 0);
+            Assert.NotEmpty(impacts);
+            Assert.True(impacts[0].Removed > 0 && impacts[0].ExitDistance > 0,
+                $"{string.Join(", ", impacts)} / {game.World.Powder.LastEnd}");
             var hit = Assert.Single(town.CaptureHouses());
             Assert.Equal(last.Id, hit.Id);
             Assert.NotEmpty(hit.LeafRemoved);

@@ -6,7 +6,7 @@ arrivals take a few seconds to draw. `chaos.districts` lists the
 coordinates, floors and approach lengths for the current world.
 `chaos.porte.status` reports the active district.
 
-These are first districts, with a mix of closed scenery and furnished
+These are first districts, with a mix of closed buildings and furnished
 interiors. Seed 7 has 110 buildings, 39 of them playable. Each row
 below pairs a view from the valley with a room reached through its door.
 The names are working names. Winter Porte now has 20 named parahuman
@@ -62,6 +62,34 @@ new districts with dry footing at the road samples. The walking test
 on seed 7 starts outside each door. It checks entry, roof cover and
 that doors stay open across district changes and a save round trip.
 This is not an end-to-end wagon test.
+
+## Shooting through buildings
+
+Use **~ → Range → Face customs door** (`chaos.goto customs-door`) on seed
+7. This moves you to the existing Winter Porte customs house. It leaves
+the door, your equipment and any earlier holes as they are. Use a spare
+save if you want to keep the building intact. With a loaded carbine,
+fire once and inspect `range.blows list`. Aim at surviving wood to open
+the door with **E**. Aiming through the hole reaches whatever is behind it.
+
+| After one carbine shot | The same door swung open |
+| --- | --- |
+| [![The bore under the window](art/districts/door-shot.jpg)](art/districts/door-shot.jpg) | [![Door open into the customs room](art/districts/door-open.jpg)](art/districts/door-open.jpg) |
+
+The same ball can cross a timber door, hit a person or piece of furniture
+and lodge in a wall. Each layer consumes force according to the distance
+travelled inside it. Glass, wood and plaster can give way. Iron and masonry
+take a chip and stop an ordinary shot. A second shot can use an existing
+opening. A hinged door carries its holes as it turns.
+
+Closed buildings have their own collision shells too. Their doors are
+part of the wall and have no latch. A breach does not furnish an interior.
+Matching shops share the original grid, collision surface and appearance
+until a particular plot takes damage. The edited copy belongs to that
+plot. Keep plot names and local origins stable across art changes.
+
+The separate [building previews](building-studies.md) are for inspection.
+Use the actual district to check fire, movement, damage and persistence.
 
 ## Drawing and breaking rooms
 

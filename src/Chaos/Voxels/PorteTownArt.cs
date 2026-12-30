@@ -15,6 +15,7 @@ internal sealed partial class PorteTownArt(ChaosTownSite site, TownSketch sketch
     private readonly Dictionary<string, PorteMeshSource> meshes = [];
     private readonly List<PorteInstance> instances = [];
     private readonly List<PorteHouse> houses = [];
+    private readonly List<PortePart> facades = [];
     private readonly List<PorteMotionSite> motions = [];
     private readonly List<PorteStreetTree> trees = [];
     private readonly List<PorteSolid> solids = [];
@@ -27,7 +28,7 @@ internal sealed partial class PorteTownArt(ChaosTownSite site, TownSketch sketch
             .Select(k => new CottageNeighbour(cottages.Plan(k[5..]), 0)).ToArray();
         Vector3 low = new(-4, -12, site.Set == "winter_porte" ? -35 : -4), high = new(width + 4, 30, depth + 6);
         return new(site, site.Origin, town, palette, [.. meshes.Values], instances, motions, trees, solids,
-            [(site.Origin + low, site.Origin + high)], low, high, town.Houses.Count, town.Shape.Cells.Count) { Houses = houses };
+            [(site.Origin + low, site.Origin + high)], low, high, town.Houses.Count, town.Shape.Cells.Count) { Houses = houses, Facades = facades };
     }
 
     private static Quaternion Rotation(int facing) =>
@@ -48,6 +49,7 @@ internal sealed partial class PorteTownArt(ChaosTownSite site, TownSketch sketch
         ChaosBuildingLibrary library, BuildingStyles styles, IReadOnlyDictionary<string, PorteHouseState> saved,
         ulong houseInstanceBase = 48_600_000UL)
     {
+        Dictionary<string, (PorteVoxelGrid Grid, PorteShell Shell)> templates = [];
         foreach (var h in town.Houses)
         {
             var key = h.House.Name;
@@ -63,16 +65,16 @@ internal sealed partial class PorteTownArt(ChaosTownSite site, TownSketch sketch
             int facing = (TownSketch.Facing(h.Yaw) - front + 4) % 4;
             var turn = Rotation(facing);
             var extent = new Vector3(model.WidthMetres, 0, model.DepthMetres);
-            var half = Vector3.Abs(Vector3.Transform(extent / 2, turn));
             var corner = h.Foot - Vector3.Transform(extent / 2, turn);
             var drawing = sketch.Catalogue.Blocks[h.Plot.Block.Block.Name];
             var lot = drawing.Plots.Single(p => p.Name == h.Plot.Plot.Name);
+            // Preserve the waterfront save addresses. Every plot has an
+            // identity even when many plots use the same painted template.
+            string prefix = site.Set == "winter_porte" ? "quay" : site.Set;
+            string id = $"{prefix}/{h.Plot.Cell.Column}/{h.Plot.Cell.Row}/{h.Plot.Plot.Name}/{key}";
             PorteHouse? house = null;
             if (proof != null && lot.Enterable)
             {
-                // Preserve the original waterfront save addresses.
-                string prefix = site.Set == "winter_porte" ? "quay" : site.Set;
-                string id = $"{prefix}/{h.Plot.Cell.Column}/{h.Plot.Cell.Row}/{h.Plot.Plot.Name}/{key}";
                 house = new PorteHouse(id, cottages.Plan(key[5..]), proof, corner, turn, houseInstanceBase + 2 * (ulong)houses.Count,
                     saved.GetValueOrDefault(id));
                 houses.Add(house);
@@ -87,15 +89,29 @@ internal sealed partial class PorteTownArt(ChaosTownSite site, TownSketch sketch
             }
             else
             {
-                if (!meshes.ContainsKey(key))
+                // Scenery buildings keep their closed leaf in the wall.
+                // Their old full-plot box would also block every new hole.
+                if (!templates.TryGetValue(key, out var template))
                 {
                     var colours = proof?.Paint ?? library.Palettes.GetOrDefault(styles.Sets[sketch.Set].Palette);
                     var material = proof == null ? PortePaletteKind.Terrain : PortePaletteKind.Cottage;
-                    meshes.Add(key, new(key, () => new(model.SizeX, model.SizeY, model.SizeZ, model.CubeSize,
-                        TownPieces.HouseCells(model, colours, proof), material), Priority: key == "home/customs" ? 18 : 10));
+                    var grid = new PorteVoxelGrid(model.SizeX, model.SizeY, model.SizeZ, model.CubeSize,
+                        TownPieces.HouseCells(model, colours, proof), material);
+                    template = (grid, new PorteShell(grid));
+                    templates.Add(key, template);
                 }
-                Place(key, corner, facing);
-                solids.Add(new(h.Foot - half, h.Foot + half + Vector3.UnitY * model.HeightMetres));
+                string address = id + "/facade";
+                int[]? cut = saved.GetValueOrDefault(address)?.Removed;
+                string mesh = cut is { Length: > 0 } ? address : key;
+                var part = new PortePart(address, houseInstanceBase + 50_000UL + (ulong)facades.Count,
+                    template.Grid, corner, turn, cut, sharedMesh: mesh == key ? key : null, sharedShell: template.Shell);
+                facades.Add(part);
+                if (!part.Gone)
+                {
+                    var original = part.Grid;
+                    meshes.TryAdd(mesh, new(mesh, () => original, Priority: 10));
+                    instances.Add(new(mesh, corner, turn, Vector3.One, PartKey: address));
+                }
             }
             if (proof == null) continue;
             var plan = cottages.Plan(key[5..]);

@@ -126,7 +126,7 @@ public sealed class PowderAndFireTests
                 Assert.Equal(0.0, initial.Watts);
 
                 // Verify the Firing Range Supply Barn exists as real 12.5 cm Ring-0 Timber, Thatch, Crate, and Glass voxels.
-                Vector3 barnWorld = game.World.RangeBarnWorld;
+                Vector3 barnWorld = game.Country.RangeBarnWorld;
                 int timber = 0, thatch = 0, crates = 0, glass = 0;
                 const float pitch = ChaosVoxelPitch.Medium;
                 int cx = (int)MathF.Floor(barnWorld.X / pitch);

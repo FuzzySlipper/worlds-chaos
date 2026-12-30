@@ -191,6 +191,11 @@ presentation. Smoke starts at 100%. Set it to 0% to isolate impact
 dust and the flight streak. Keep the shot log open to see material, cells removed and
 the remaining fraction of the original force at a case.
 
+**Face customs door** (`chaos.goto customs-door`) aims at Winter Porte's
+existing waterfront door. [Town walls and doors](valley-districts.md#shooting-through-buildings)
+now use the same through-cover flight as the loading door. Their smaller
+cells and rotated poses are handled in the building's local coordinates.
+
 The wilderness cottage at `chaos.goto cottage` is an art study. Its 6.25 cm
 scene and the separate hinged door mesh are outside the collision session
 used by country shots. A bolt or bullet can fly through the visible house.

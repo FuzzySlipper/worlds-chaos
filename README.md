@@ -48,7 +48,9 @@ Early playable slice on pinned Rusty Worlds (`0.1.88-dev`) and Rusty Engine rele
   [Railway Cut](docs/railway-wardrobe.md) and
   [Winter Porte](docs/porte-wardrobe.md) wardrobes,
   door latch, free hands, spellcasting and weapon previews.
-  Choose **Return to the path** to leave a study.
+  Choose **Return to the path** to leave a handling study. The
+  [temporary buildings](docs/building-studies.md) start off. **Studies →
+  Clear test buildings** removes the active preview and returns to Redgate.
 - **[Spellbook and quick wheel](docs/spellbook.md)** — press **B** to arrange
   spells and pick a hand. Hold **F**, point and release to change spells
   while keeping your weapon equipped. **G** casts, **T** readies or cancels.
@@ -69,6 +71,8 @@ Early playable slice on pinned Rusty Worlds (`0.1.88-dev`) and Rusty Engine rele
   door, **Shoot loose cases** or **Melee at the wharf**. Choose **Restock
   ammo** between trials. The two shooting stations equip a carbine.
   Terrain damage persists. **Repair loading door** restores just that leaf.
+  **Face customs door** takes you to a [live Winter Porte house](docs/valley-districts.md#shooting-through-buildings).
+  Holes in the walls and moving door persist in your save.
   The [art guide](docs/art-direction.md) covers the look of the hands,
   equipment and characters.
 

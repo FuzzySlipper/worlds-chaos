@@ -44,7 +44,8 @@ internal readonly record struct PorteInstance(
     Vector3 PositionFromOrigin,
     Quaternion Turn,
     Vector3 Scale,
-    bool ShowInCoarse = true);
+    bool ShowInCoarse = true,
+    string? PartKey = null);
 
 /// <summary>One animated <see cref="ShiftMotion"/> site relative to <see cref="PorteTownBlueprint.Origin"/> (e.g. customs silk, packet signal, ferry).</summary>
 internal readonly record struct PorteMotionSite(
@@ -93,6 +94,7 @@ internal sealed record PorteTownBlueprint(
     int BlockCount)
 {
     internal IReadOnlyList<PorteHouse> Houses { get; init; } = [];
+    internal IReadOnlyList<PortePart> Facades { get; init; } = [];
 }
 
 internal static class PorteTownFactory

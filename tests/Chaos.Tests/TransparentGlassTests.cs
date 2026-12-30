@@ -90,7 +90,7 @@ public sealed class TransparentGlassTests
         {
             using var game = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
             game.Start();
-            var info = game.Country.Cottage.Readout();
+            var info = game.Country.StartCottage().Readout();
             Assert.True(info.SolidVoxels > 0);
             Assert.True(info.Chunks > 0);
         });

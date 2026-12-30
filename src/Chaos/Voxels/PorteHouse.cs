@@ -61,6 +61,7 @@ internal sealed class PortePart
 {
     private readonly bool hinged;
     private bool copied;
+    private bool sharesShell;
 
     internal string Key { get; }
     internal ulong Instance { get; }
@@ -68,12 +69,13 @@ internal sealed class PortePart
     internal Quaternion Turn { get; set; }
     internal PorteVoxelGrid Grid { get; private set; }
     internal List<int> Removed { get; }
-    internal PorteShell Shell { get; }
+    internal PorteShell Shell { get; private set; }
+    internal string? SharedMesh { get; }
     internal bool Dirty { get; set; }
     internal bool Gone => Shell.Triangles.Length == 0;
 
     internal PortePart(string key, ulong instance, PorteVoxelGrid grid, Vector3 corner,
-        Quaternion turn, int[]? removed, bool hinged = false)
+        Quaternion turn, int[]? removed, bool hinged = false, string? sharedMesh = null, PorteShell? sharedShell = null)
     {
         Key = key;
         Instance = instance;
@@ -82,13 +84,72 @@ internal sealed class PortePart
         Grid = grid;
         this.hinged = hinged;
         Removed = removed == null ? [] : [.. removed];
-        foreach (int addr in Removed)
+        SharedMesh = sharedMesh;
+        if (Removed.Count > 0)
         {
-            int x = addr & 255, y = (addr >> 8) & 255, z = addr >> 16;
-            if (x < grid.SizeX && y < grid.SizeY && (uint)z < grid.SizeZ)
-                grid.Cells[x + grid.SizeX * (y + grid.SizeY * z)] = 0;
+            EnsureCopy();
+            foreach (int addr in Removed)
+            {
+                var (x, y, z) = Decode(addr);
+                if (Contains(x, y, z)) Grid.Cells[Index(x, y, z)] = 0;
+            }
         }
-        Shell = new(grid);
+        sharesShell = sharedShell is not null && Removed.Count == 0;
+        Shell = sharesShell ? sharedShell! : new(Grid);
+    }
+
+    private bool Contains(int x, int y, int z) =>
+        (uint)x < Grid.SizeX && (uint)y < Grid.SizeY && (uint)z < Grid.SizeZ;
+    private int Index(int x, int y, int z) => x + Grid.SizeX * (y + Grid.SizeY * z);
+    private static (int X, int Y, int Z) Decode(int addr) => (addr & 255, (addr >> 8) & 255, addr >> 16);
+
+    private void EnsureCopy()
+    {
+        // The original can still be in use by a neighbouring plot or a
+        // preparation worker making the first distant silhouette.
+        if (copied) return;
+        Grid = Grid with { Cells = [.. Grid.Cells] };
+        copied = true;
+    }
+
+    internal uint SlotAt(int x, int y, int z)
+    {
+        if (!Contains(x, y, z)) return 0;
+        uint raw = Grid.Cells[Index(x, y, z)];
+        return raw == 0 || Grid.Palette == PortePaletteKind.Terrain ? raw : Material(raw);
+    }
+
+    internal void Clear(int x, int y, int z)
+    {
+        if (!Contains(x, y, z) || Grid.Cells[Index(x, y, z)] == 0) return;
+        EnsureCopy();
+        Grid.Cells[Index(x, y, z)] = 0;
+        Removed.Add(x | y << 8 | z << 16);
+    }
+
+    internal int FinishCut(int before)
+    {
+        if (Removed.Count == before) return 0;
+        bool Solid(int x, int y, int z) => Contains(x, y, z) && Grid.Cells[Index(x, y, z)] != 0;
+        var cut = Removed.Skip(before).Select(Decode);
+        foreach (var (x, y, z) in ChaosRockCrater.Unsupported(cut, Solid, (x, y, _) => hinged ? x == 0 : y == 0))
+            Clear(x, y, z);
+        if (sharesShell)
+        {
+            Shell = new(Grid);
+            sharesShell = false;
+        }
+        else
+        {
+            Vector3 first = new(Grid.SizeX, Grid.SizeY, Grid.SizeZ), last = Vector3.Zero;
+            foreach (var (x, y, z) in cut)
+            {
+                first = Vector3.Min(first, new(x, y, z));
+                last = Vector3.Max(last, new(x, y, z));
+            }
+            Shell.Recut(Grid, first, last);
+        }
+        return Removed.Count - before;
     }
 
     internal Transform Pose(Vector3 anchor) => new(anchor + Corner, Turn, Vector3.One);
@@ -96,13 +157,17 @@ internal sealed class PortePart
     // The country weapons already know the strength and chip colours of these materials.
     internal static uint Material(uint slot) => slot switch
     {
-        ChaosRoomSlot.Paving or Limestone or Basalt or Footing or TerraceStone or RedEarth or Oxblood or BlueGreen
+        StoneMoss or ChimneyBrick or ChimneyCap or SlateFlag or ArchBrick or RedStock or PurpleStock or BuffStock
+            or Freestone or RoofSlate or RidgeSlate or Porcelain or OchreTile or RiverBrick or TilePan or TileRoll
+            or ChaosRoomSlot.Paving or Limestone or Basalt or Footing or TerraceStone or RedEarth or Oxblood or BlueGreen
             or BakedClay or Alabaster or Cobalt or Lapis or Peacock or Garnet
             or Clinker or Tile or Bluestone or WharfStone or Salt or StoneQuoin or Flagstone or StoneDark or Stone or Cinder or StoveTile
             or ChaosRoomSlot.Brick or ChaosRoomSlot.Fieldstone or ChaosRoomSlot.Slate => ChaosStructureSlot.StoneMasonry,
-        ClearGlass or SeaGlass or LanternPane or WindowGlow => ChaosStructureSlot.WindowGlass,
-        Gilt or Patina or CastIron or Copper or Bronze or Iron or Locket or Bilge or CopperSeam or BottleTin => ChaosStructureSlot.IronTrim,
-        ShellLime or ChaosRoomSlot.Lime or Butter => ChaosStructureSlot.PlasterWall,
+        ClearGlass or SeaGlass or LanternPane or WindowGlow or UpperGlass or SkyGlass or SmokedGlass or LamplitGlass
+            or HoneyGlass or ChaosRoomSlot.Bottle => ChaosStructureSlot.WindowGlass,
+        WindowLead or Zinc or Seam or Boiler or BrassEdge or Buckle or Stove or ChaosRoomSlot.Pewter or ChaosRoomSlot.Brass
+            or Gilt or Patina or CastIron or Copper or Bronze or Iron or Locket or Bilge or CopperSeam or BottleTin => ChaosStructureSlot.IronTrim,
+        Plaster or PlasterWarm or Limewash or OchreWash or ShellLime or ChaosRoomSlot.Lime or Butter => ChaosStructureSlot.PlasterWall,
         _ => ChaosStructureSlot.TimberBeam
     };
 
@@ -112,7 +177,6 @@ internal sealed class PortePart
         var at = Vector3.Transform(centre - Corner, Quaternion.Conjugate(Turn)) / g.Pitch - new Vector3(.5f);
         float r = radius / g.Pitch;
         float reach = r > 3 ? r * 1.12f : r;
-        Vector3 first = new(g.SizeX, g.SizeY, g.SizeZ), last = Vector3.Zero;
         material = 0;
         int before = Removed.Count;
         float closest = float.MaxValue;
@@ -120,11 +184,9 @@ internal sealed class PortePart
         for (int y = Math.Max(0, (int)(at.Y - reach)); y <= Math.Min(g.SizeY - 1, at.Y + reach); y++)
         for (int x = Math.Max(0, (int)(at.X - reach)); x <= Math.Min(g.SizeX - 1, at.X + reach); x++)
         {
-            int index = x + g.SizeX * (y + g.SizeY * z);
-            uint slot = g.Cells[index];
-            if (slot == 0) continue;
+            uint kind = SlotAt(x, y, z);
+            if (kind == 0) continue;
             float d = Vector3.Distance(at, new(x, y, z)) / r;
-            uint kind = Material(slot);
             // Bricks break in short staggered courses. Wood splinters in longer
             // strips. Keep the core clear enough to walk through.
             if (r > 3 && d > .78f)
@@ -138,31 +200,8 @@ internal sealed class PortePart
             else if (d > 1) continue;
             if (d < closest) (closest, material) = (d, kind);
             if (power * (1.2f - .52f * d) < ChaosVoxelPalette.Strength(kind)) continue;
-            // On a fast arrival the preparation worker can still be
-            // reading the original cells for the first distant silhouette.
-            if (!copied)
-            {
-                Grid = g = g with { Cells = [.. g.Cells] };
-                copied = true;
-            }
             Clear(x, y, z);
         }
-        if (Removed.Count == before) return 0;
-        var cut = Removed.Skip(before).Select(addr => (addr & 255, (addr >> 8) & 255, addr >> 16));
-        foreach (var (x, y, z) in ChaosRockCrater.Unsupported(cut, Solid, (x, y, _) => hinged ? x == 0 : y == 0))
-            Clear(x, y, z);
-        Shell.Recut(Grid, first, last);
-        return Removed.Count - before;
-
-        bool Solid(int x, int y, int z) => (uint)x < g.SizeX && (uint)y < g.SizeY && (uint)z < g.SizeZ
-            && g.Cells[x + g.SizeX * (y + g.SizeY * z)] != 0;
-
-        void Clear(int x, int y, int z)
-        {
-            g.Cells[x + g.SizeX * (y + g.SizeY * z)] = 0;
-            Removed.Add(x | y << 8 | z << 16);
-            first = Vector3.Min(first, new(x, y, z));
-            last = Vector3.Max(last, new(x, y, z));
-        }
+        return FinishCut(before);
     }
 }

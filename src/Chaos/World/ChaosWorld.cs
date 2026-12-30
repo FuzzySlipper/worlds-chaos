@@ -215,9 +215,6 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Triggers = new(this);
         Mage = new(this, saved?.PracticeCuts);
         SpellView = new(engine, boxes, this);
-        (ChaosStructureBox[] barnBoxes, Vector3 barnCenter) = ChaosStructures.BuildRangeSupplyBarn(Land, Range.FiringWorld);
-        Land.Structures.SetRangeBoxes(barnBoxes);
-        RangeBarnWorld = barnCenter;
         Cargo = new LooseCargo(engine, Session, Land, saved?.LooseCases);
         Melee = new MeleeContacts(this);
         Bombs = new ThrownBombs(this);
@@ -574,7 +571,6 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal Blasts Blasts { get; }
     internal ChaosCannons Cannons { get; }
     internal ChaosPowderKegs Kegs { get; }
-    internal Vector3 RangeBarnWorld { get; }
     internal PowderShots Powder { get; }
     internal ChaosStrikeLog Blows { get; }
     internal Strikes Strikes { get; }
@@ -773,6 +769,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Triggers.Clear();
         Casting.Folio.Close();
         Casting.Stow();
+        ground.Country?.StopStudy();
         Mage.Stop();
         ClosePackAndHotbar();
         Pointing.Forget();

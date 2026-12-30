@@ -104,18 +104,18 @@ internal sealed class PowderShots(ChaosWorld world, IVoxelService voxels)
 
         if (valley && country!.OwnsTown(wall) is { } hitTown)
         {
-            int count = hitTown.Strike(wall, power, 0, out uint slot);
-            var tint = ChaosVoxelPalette.ChipColor(slot);
-            Contact(new(wall.Point, normal, way, ShotDamage.Material(slot), tint, force, 0, count));
-            if (count > 0)
+            Breach cut = hitTown.Drill(damage, wall, way, power, reach);
+            var tint = ChaosVoxelPalette.ChipColor(cut.Slot);
+            Contact(new(wall.Point, normal, way, cut.Material, tint, force, cut.ExitDistance, cut.Removed));
+            if (cut.Removed > 0)
             {
-                world.Cargo.Scatter(wall.Point, normal, push, tint, count);
-                world.Blows.RecordBreach(world.Clock.Now, gun.Id, new(slot, ShotDamage.Material(slot), count, 0, 0));
+                world.Cargo.Scatter(wall.Point, normal, push, tint, cut.Removed);
+                world.Blows.RecordBreach(world.Clock.Now, gun.Id, cut);
                 world.LoadedGround.InvalidateCubeWalkGrid(synchronous: false);
                 world.Porte.InvalidateGrid(deferred: true);
                 world.OnAutosaveReason?.Invoke(Saving.ChaosSaves.Impact);
             }
-            return null;
+            return cut.Remaining > 0 ? new GoesOn(cut.ExitDistance, cut.Remaining / gun.Penetration) : null;
         }
 
         // A gate, wagon or indoor solid is not part of the terrain grid.

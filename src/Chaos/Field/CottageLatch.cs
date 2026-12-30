@@ -9,22 +9,25 @@ namespace Chaos.Field;
 /// the click we can withdraw. After it the door has its own momentum.</summary>
 internal sealed class CottageLatch(ChaosVoxelCountry country)
 {
+    // The country renderer also has an inert latch. Only an active
+    // cottage study requests its obstacles, handle or hinge.
+    private ChaosCottage Cottage => country.Cottage!;
     private const float Cell = ChaosCottage.VoxelSize;
     private const float Width = ChaosCottage.DoorWidth * Cell;
     private const float Swing = 1.47f;
     internal const float Click = 1.24f;
     internal const float Released = 1.57f;
     internal const float Regrip = 2.52f;
-    internal int ObstacleCount => country.Cottage.Plan switch
+    internal int ObstacleCount => Cottage.Plan switch
     {
-        { OrchardRoom: true } => 10 + country.Cottage.SiteBounds.Count,
-        { HasVeranda: true, RoomLayout: not null } => 18 + country.Cottage.SiteBounds.Count,
-        { RoomLayout: not null } => 12 + country.Cottage.StreetSteps + country.Cottage.SiteBounds.Count
-            + (country.Cottage.ShopWalk is { } row ? 3 + row.Lamps.Length : 0),
-        { Heights: true } or { Caravan: true } => 19 + country.Cottage.StreetSteps + country.Cottage.SiteBounds.Count,
+        { OrchardRoom: true } => 10 + Cottage.SiteBounds.Count,
+        { HasVeranda: true, RoomLayout: not null } => 18 + Cottage.SiteBounds.Count,
+        { RoomLayout: not null } => 12 + Cottage.StreetSteps + Cottage.SiteBounds.Count
+            + (Cottage.ShopWalk is { } row ? 3 + row.Lamps.Length : 0),
+        { Heights: true } or { Caravan: true } => 19 + Cottage.StreetSteps + Cottage.SiteBounds.Count,
         { HasVeranda: true } => 25,
-        { IsUrban: true } plan => 19 + country.Cottage.StreetSteps + (plan.Form.Urban == "warehouse" ? 1 : 0)
-            + (country.Cottage.ShopWalk is { } walk ? 3 + walk.Lamps.Length : 0),
+        { IsUrban: true } plan => 19 + Cottage.StreetSteps + (plan.Form.Urban == "warehouse" ? 1 : 0)
+            + (Cottage.ShopWalk is { } walk ? 3 + walk.Lamps.Length : 0),
         { Form.Turret: true } => 19,
         _ => 17
     };
@@ -40,8 +43,8 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
     internal float Angle => Swing * Smooth(Click, 2.48f, spring) * (1 - Smooth(ShutAt, End, spring));
     private float Press => Returning ? leverAtRelease * (1 - Smooth(0, .22f, retreat))
         : Smooth(1.00f, Click, Time) * (1 - Smooth(1.40f, 1.80f, Time));
-    internal Transform Leaf => country.Cottage.DoorPose(country.OriginX, country.OriginZ, Angle);
-    private Vector3 Hinge => country.Cottage.HingeWorld - new Vector3(country.OriginX, 0, country.OriginZ);
+    internal Transform Leaf => Cottage.DoorPose(country.OriginX, country.OriginZ, Angle);
+    private Vector3 Hinge => Cottage.HingeWorld - new Vector3(country.OriginX, 0, country.OriginZ);
     internal Vector3 Approach => Hinge + new Vector3(.77f, 0, -.97f);
 
     internal Transform Lever
@@ -146,11 +149,11 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
         boxes[0] = DoorObstacle();
         // Landing and the two steps down to the path.
         boxes[1] = Block(11, new(-11, -32, -23), new(30, 0, 0));
-        int depth = country.Cottage.WalkDepth;
+        int depth = Cottage.WalkDepth;
         boxes[2] = Block(12, new(-4, -32, -26-depth), new(23, -2, -23-depth));
         boxes[3] = Block(13, new(-4, -32, -29-depth), new(23, -4, -26-depth));
         // Floor and the five wall spans either side of the opening.
-        var plan = country.Cottage.Plan;
+        var plan = Cottage.Plan;
         boxes[4] = Block(14, new(-40, -32, 0), new(61 + plan.East, -1, 75 + plan.Rear));
         boxes[5] = Block(15, new(-45, -4, -5), new(0, 37, 0));
         boxes[6] = Block(16, new(ChaosCottage.DoorWidth, -4, -5), new(66 + plan.East, 37, 0));
@@ -163,7 +166,7 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
         Vector3 hinge = new(-11, 3, -37);
         CharacterObstacle Furniture(ulong id, Vector3 low, Vector3 high, Vector3 shift = default) =>
             Block(id, low + shift - hinge, high + shift - hinge);
-        if (country.Cottage.ShopWalk is { } walk)
+        if (Cottage.ShopWalk is { } walk)
         {
             boxes[^3] = Furniture(29, new(walk.Left,-32,-60-depth), new(walk.Right,3,-60));
             // The two runs of neighbouring counters are closed studies.
@@ -179,7 +182,7 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
         if (plan.OrchardRoom)
         {
             int i = 10;
-            foreach (var b in country.Cottage.SiteBounds)
+            foreach (var b in Cottage.SiteBounds)
             {
                 boxes[i] = Furniture((ulong)(200 + i), b.Min, b.Max);
                 i++;
@@ -207,7 +210,7 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
             if (plan.RoomLayout != null)
             {
                 int i = 18;
-                foreach (var b in country.Cottage.SiteBounds)
+                foreach (var b in Cottage.SiteBounds)
                 {
                     boxes[i] = Furniture((ulong)(200 + i), b.Min, b.Max);
                     i++;
@@ -263,14 +266,14 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
                 boxes[11] = Furniture(28, new(9,-30,front), new(width+plan.East,38,-42));
             }
             int next = 12;
-            foreach (var b in country.Cottage.SiteBounds)
+            foreach (var b in Cottage.SiteBounds)
             {
                 boxes[next] = Furniture((ulong)(200 + next), b.Min, b.Max);
                 next++;
             }
-            for (int i=0; i<country.Cottage.StreetSteps; i++)
+            for (int i=0; i<Cottage.StreetSteps; i++)
             {
-                var (top, back) = country.Cottage.StreetTread(i);
+                var (top, back) = Cottage.StreetTread(i);
                 boxes[next++] = Furniture((ulong)(40+i), new(-15,top-12,back-4), new(12,top,back));
             }
             return;
@@ -291,7 +294,7 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
                 boxes[17] = Furniture(27, new(-side, -30, reach), new(-cut, 38, -42));
                 boxes[18] = Furniture(28, new(cut - 3, -30, reach), new(side + plan.East, 38, -42));
                 int k = 0;
-                foreach (var b in country.Cottage.SiteBounds)
+                foreach (var b in Cottage.SiteBounds)
                 {
                     boxes[19 + k] = Furniture((ulong)(200 + k), b.Min, b.Max);
                     k++;
@@ -313,9 +316,9 @@ internal sealed class CottageLatch(ChaosVoxelCountry country)
                 boxes[17] = Furniture(27, new(-19,3,-60), new(-17,19,-42));
                 boxes[18] = Furniture(28, new(15,3,-60), new(17,19,-42));
             }
-            for (int i=0; i<country.Cottage.StreetSteps; i++)
+            for (int i=0; i<Cottage.StreetSteps; i++)
             {
-                var (top, back) = country.Cottage.StreetTread(i);
+                var (top, back) = Cottage.StreetTread(i);
                 boxes[19+i] = Furniture((ulong)(40+i), new(-15,top-12,back-4), new(12,top,back));
             }
             if (plan.Form.Urban == "warehouse")

@@ -144,7 +144,7 @@ public sealed class MapmakerStudyTests
             Draw();
             Assert.Contains("Straits Guard · green", game.StudyDress("ice-road", "18", "ice"));
             Draw();
-            Assert.True(game.Country.Cottage.Harbour?.Frozen);
+            Assert.True(game.Country.Cottage?.Harbour?.Frozen);
             var ice = game.Player.Feet.Y;
             for (int i = 0; i < 75; i++) game.Step(default, 1f / 60);
             Assert.Equal(ice, game.Player.Feet.Y, 2);
@@ -159,7 +159,7 @@ public sealed class MapmakerStudyTests
             Assert.Equal(floor, game.Player.Feet.Y, 2);
             Assert.Contains("Orchard Cross · green", game.StudyCast("18", "first"));
             Draw();
-            Assert.Null(game.Country.Cottage.Harbour);
+            Assert.Null(game.Country.Cottage?.Harbour);
             game.GoTo("cottage");
             Draw();
             Assert.StartsWith("Start with", game.StudyEyes("next"));

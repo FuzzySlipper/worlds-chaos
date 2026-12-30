@@ -344,13 +344,15 @@ internal sealed partial class ChaosValleyTown : IDisposable
         {
             PorteInstance inst = bp.Instances[i];
             if (SuppressStaticGunMeshes && inst.MeshKey == "heights/gun") continue;
-            if (parts.TryGetValue(inst.MeshKey, out var part))
+            if (parts.TryGetValue(inst.PartKey ?? inst.MeshKey, out var part))
             {
                 if (part.Gone) continue;
                 inst = inst with { PositionFromOrigin = part.Corner, Turn = part.Turn };
             }
             UploadedMesh chosen;
-            if (preferFine && fineLooks.TryGetValue(inst.MeshKey, out UploadedMesh fine))
+            if (inst.PartKey is string key && facadeLooks.TryGetValue(key, out var edited))
+                chosen = edited;
+            else if (preferFine && fineLooks.TryGetValue(inst.MeshKey, out UploadedMesh fine))
                 chosen = fine;
             else if (inst.ShowInCoarse && coarseLooks.TryGetValue(inst.MeshKey, out UploadedMesh coarse))
                 chosen = coarse;
@@ -524,6 +526,7 @@ internal sealed partial class ChaosValleyTown : IDisposable
         if (blueprint is not null || readyBlueprint is not { } prepared) return;
         PorteTownBlueprint bp = prepared.Blueprint;
         blueprint = bp;
+        foreach (var facade in bp.Facades) parts.Add(facade.Key, facade);
         foreach (var house in bp.Houses)
         {
             parts.Add(house.Hall.Key, house.Hall);

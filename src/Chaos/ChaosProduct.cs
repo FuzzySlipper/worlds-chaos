@@ -582,7 +582,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return result;
     }
 
-    internal void JumpToSite(ChaosSite site, float yawDegrees = 0f)
+    internal void JumpToSite(ChaosSite site, float yawDegrees = 0f, bool visitingStudy = false)
     {
         if (country is null || world is null) return;
         earlyPresses.Forget();
@@ -594,6 +594,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         packWasOpen = false;
         ClearOrchardStudy();
         LeaveParty();
+        if (!visitingStudy) country.StopStudy();
         porteWalkPath = null;
         porteWalkIndex = -1;
         if (!world.IsOnValley)
@@ -617,14 +618,14 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         {
             BlockWalk = null;
             engine.Graphics.PublishSnapshot([]);
-            country!.ClearForTown(null);
+            if (country!.Study == BuildingStudy.TownBlock) country.StopStudy();
             study.Dispose();
         }
         if (party is null) return;
         player.PortraitFov = null;
         party.Dispose();
         party = null;
-        country!.Cottage.ShowClosedDoor(country.OriginX, country.OriginZ);
+        country!.Cottage?.ShowClosedDoor(country.OriginX, country.OriginZ);
         if (restoreArms && !disposed && country is not null)
             countryArms ??= CreateCountryArms(country);
         lastHud = default;
@@ -635,7 +636,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
     private void VisitParty()
     {
-        JumpToSite(country!.CottageSite, country.CottageYawDegrees);
+        JumpToSite(country!.StartCottage().Site, country.CottageYawDegrees, visitingStudy: true);
         earlyPresses.Forget();
         world!.ClosePackAndHotbar();
         packWasOpen = false;
@@ -763,6 +764,10 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     internal static DeveloperPage StudiesPage() => new("studies", "Studies", page =>
     {
         page.Says("Animation previews use separate equipment. Return to the path to resume country combat.");
+        page.Button("Test buildings · status", "chaos.studies status");
+        page.Button("Clear test buildings · return to Redgate", "chaos.studies off");
+        page.Button("Supply barn and kegs", "chaos.goto kegs");
+        page.Button("Compare building scales", "chaos.compare redgate");
         page.Button("Return to the path", "chaos.goto cottage");
         page.Button("Cottage party", "chaos.goto party");
         page.Button("Door latch", "chaos.goto latch");
@@ -1095,10 +1100,10 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (view == "ice" && town?.District == "winter_porte")
         {
             if (world!.Travel.IsActive) return "Step down from road travel before visiting the crossing.";
-            if (country!.Cottage.Harbour is not { Frozen: true })
+            if (country!.Cottage?.Harbour is not { Frozen: true })
             {
                 string visit = VisitPorte("winter");
-                if (country.Cottage.Harbour is not { Frozen: true }) return visit;
+                if (country.Cottage?.Harbour is not { Frozen: true }) return visit;
             }
             view = "green";
         }
@@ -1184,13 +1189,13 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (world!.Travel.IsActive) return $"Step down from road travel before visiting {place}.";
         // A seasonal harbour preview occupies the same site as the valley
         // town. Use its own customs house and its own ground while it is up.
-        var harbour = port ? country.Cottage.Harbour : null;
-        if (!port && country.Cottage.Harbour != null)
+        var harbour = port ? country.Cottage?.Harbour : null;
+        if (!port && country.Cottage?.Harbour != null)
         {
             // The seasonal harbour replaces the cottage and hides the other
             // towns. Restore the usual clearing before visiting an inland set.
             LeaveParty();
-            country.PreviewCottage(CottageRules.Load(ChaosBuildingLibrary.Default.RootDirectory).Pick(country.Land.Seed));
+            country.StopStudy();
         }
         if (harbour == null && (country.ValleyTown.Site.Set != district || party != null || !world.IsOnValley))
             GoTo(port ? "porte-quay" : district);
@@ -1205,7 +1210,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         var home = harbour == null ? town.Blueprint?.Houses.FirstOrDefault(h => h.Plan.Id == house) : null;
         if (home == null && harbour == null) return $"No matching house in {place}";
         var room = home != null ? town.Site.Origin + home.RoomOrigin :
-            new Vector3((float)country.Cottage.WorldX, (float)country.Cottage.FloorY, (float)country.Cottage.WorldZ);
+            new Vector3((float)country.Cottage!.WorldX, (float)country.Cottage.FloorY, (float)country.Cottage.WorldZ);
         Vector3 Point(int x, int z) => room +
             Vector3.Transform(new Vector3(x, 2, z) * ChaosCottage.VoxelSize, home?.Hall.Turn ?? Quaternion.Identity);
         var ferry = country.Land.WinterPorte;
@@ -1317,7 +1322,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 at.Y = site.RowFloors[(int)((at.Z - site.Origin.Z) / site.Side)];
             }
             orchard[i].Place(choice, at, camera, Point(-40, 8) + Vector3.UnitY * .58f,
-                Point(-24, 36 + (home?.Plan ?? country.Cottage.Plan).Rear) + Vector3.UnitY * 1.5f, walk);
+                Point(-24, 36 + (home?.Plan ?? country.Cottage!.Plan).Rear) + Vector3.UnitY * 1.5f, walk);
         }
         return $"{StudyName()} · {choice} · {orchard[0].FinishName} · feet {feet} · camera {camera} · yaw {yaw}";
 
@@ -1357,7 +1362,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return Inspect();
     }
 
-    [DebugCommand("chaos.goto", Description = "Jumps to a named country site (see chaos.districts, redgate, northbank, millford, stonebridge, ashvale, highwatch, porte, porte-road, porte-quay, range, impacts, powder, penetration, coast, cottage, party, latch, reload, carbine, sword, pickaxe, sledgehammer, bomb, flint-pistol, flint-rifle, fists, spell, hands).")]
+    [DebugCommand("chaos.goto", Description = "Jumps to a named country site (see chaos.districts, redgate, northbank, millford, stonebridge, ashvale, highwatch, porte, porte-road, porte-quay, range, impacts, powder, penetration, customs-door, coast, cottage, party, latch, reload, carbine, sword, pickaxe, sledgehammer, bomb, flint-pistol, flint-rifle, fists, spell, hands).")]
     public string GoTo(string siteName)
     {
         if (world!.Travel.IsActive) return "Step down from road travel before using chaos.goto.";
@@ -1369,6 +1374,25 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             var ahead = road.At(Math.Min(road.Length, atMetres + 16.0));
             float yaw = MathF.Atan2(ahead.Feet.X - spot.Feet.X, -(ahead.Feet.Z - spot.Feet.Z)) * (180f / MathF.PI);
             JumpToSite(country!.Land.PorteSite with { Name = "Winter Porte road", X = spot.Feet.X, Z = spot.Feet.Z, Elevation = spot.Feet.Y }, yaw);
+            PublishUi();
+            return Inspect();
+        }
+        if (siteName.Equals("customs-door", StringComparison.OrdinalIgnoreCase))
+        {
+            // Use the actual district, including its current door and damage.
+            GoTo("porte-quay");
+            var town = country!.ValleyTown;
+            town.FillNow(country.OriginX, country.OriginZ);
+            var house = town.Blueprint?.Houses.FirstOrDefault(h => h.Plan.Id == "customs");
+            if (house == null) return "The customs house is missing from this quay.";
+            Vector3 hinge = town.Site.Origin - new Vector3(country.OriginX, 0, country.OriginZ) + house.Hinge;
+            Vector3 At(float x, float y, float z) => hinge + Vector3.Transform(new Vector3(x, y, z), house.Hall.Turn);
+            player.Place(At(.6f, -3 * ChaosCottage.VoxelSize, -2.35f), 180, onFloor: true);
+            player.LookAt(At(.6f, 1.29f, -.05f));
+            world.SyncCubeGroundAfterJump(country, player.Feet, player.Looks.YawRadians);
+            flyEyes = player.Eyes;
+            player.Publish(0);
+            notice = "Winter Porte customs house · Live fire damages this building";
             PublishUi();
             return Inspect();
         }
@@ -1427,13 +1451,15 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             || siteName.Equals("fire", StringComparison.OrdinalIgnoreCase))
         {
             Vector3 start = world!.Kegs.RangeChainStartWorld;
-            Vector3 barn = world.RangeBarnWorld;
+            LeaveParty();
+            country!.StartSupplyBarn(world.Range.FiringWorld);
+            Vector3 barn = country.RangeBarnWorld;
             double sx = start.X - 5.5;
             double sz = start.Z + 1.8;
             double sy = ChaosVoxelPitch.Snap(country!.Land.StandHeightAt(sx, sz), ChaosVoxelPitch.Medium);
             float yaw = MathF.Atan2(barn.X - (float)sx, -(barn.Z - (float)sz)) * (180f / MathF.PI);
             ChaosSite spot = world.Range.FiringPoint with { Id = "kegs", Name = "Range Keg Chain & Supply Barn", X = sx, Z = sz, Elevation = sy };
-            JumpToSite(spot, yawDegrees: yaw);
+            JumpToSite(spot, yawDegrees: yaw, visitingStudy: true);
             world.Cannons.Step(0f, player.Feet, country.OriginX, country.OriginZ, country);
             world.Kegs.Step(0f, player.Feet, country.OriginX, country.OriginZ, country);
             PublishUi();
@@ -1475,7 +1501,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         }
         if (siteName.Equals("cottage", StringComparison.OrdinalIgnoreCase))
         {
-            JumpToSite(country!.CottageSite, country.CottageYawDegrees);
+            JumpToSite(country!.StartCottage().Site, country.CottageYawDegrees, visitingStudy: true);
             PublishUi();
             return Inspect();
         }
@@ -1526,10 +1552,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         var plan = TownSketch.Make(styles, inv, set, seed, rows, tiers, out string problem, pin == "auto" ? null : pin, turn, quarter);
         if (plan == null) return problem;
         var shore = PorteLanding.Find(country!.Land, false);
-        var where = shore == null ? country.CottageSite : country.CottageSite with { X = shore.X, Z = shore.Z, Elevation = shore.Floor };
         LeaveParty();
-        if (country.Cottage.Harbour != null || shore == null)
-            country.PreviewCottage(homes.Pick(country.Land.Seed));
+        var where = shore == null ? country.StartCottage().Site :
+            new ChaosSite("block", "Town block", ChaosSiteKind.Outpost, 0, shore.X, shore.Z, shore.Floor, 1);
         // Keep the model quay low by straddling the beach. The old
         // rectangular comparisons keep their original viewpoints.
         float offset = shore == null ? 70 : quarter == null ? -6 : -.55f * plan.Rows * plan.Side;
@@ -1539,7 +1564,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         var start = study.Entry;
         JumpToSite(where with { X = start.X, Z = start.Z, Elevation = start.Y }, 180);
         BlockWalk = study;
-        country.ClearForTown(study);
+        country.StartTownBlock(study);
         var feet = country.LocalFromWorld(start.X, start.Y, start.Z);
         player.Place(feet, 180, onFloor: true);
         world!.SyncCubeGroundAfterJump(country, feet, player.Looks.YawRadians);
@@ -1748,7 +1773,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         country!.PreviewCottage(hall, camp);
         VisitStudy(FieldStudy.Latch);
         // Keep the party portrait group down the road, behind this walk.
-        var site = country.CottageSite with { X=country.Cottage.WorldX-.125, Z=country.Cottage.WorldZ-32 };
+        var site = country.CottageSite with { X=country.Cottage!.WorldX-.125, Z=country.Cottage.WorldZ-32 };
         player.Place(country.SpawnFeetAt(site),180,onFloor:true);
         player.LookBy(0, 5);
         flyEyes = player.Eyes;
@@ -1766,7 +1791,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         LeaveParty();
         country!.PreviewCottage(rules.Plan("signal"), town);
         VisitStudy(FieldStudy.Latch);
-        var fort = country.Cottage;
+        var fort = country.Cottage!;
         var start = fort.FortStart - new Vector3(country.OriginX, 0, country.OriginZ);
         player.Place(start, 180, onFloor: true);
         player.LookBy(0, 9);
@@ -1814,10 +1839,23 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return $"home={plan.Id} trade={plan.Household.Trade} {InspectCottage()}";
     }
 
+    [DebugCommand("chaos.studies", Description = "Show the current temporary building or remove it and return to Redgate (status/off).")]
+    public string BuildingStudies(string action)
+    {
+        if (action == "off" && country!.Study != BuildingStudy.Off)
+        {
+            if (world!.Travel.IsActive) return "Step down from travel before leaving a study.";
+            JumpToSite(country.Land.Redgate);
+            PublishUi();
+        }
+        return $"Test buildings: {country!.Study}";
+    }
+
     [DebugCommand("chaos.cottage", Description = "Reports the wilderness cottage world position, chunk count, voxels, and half-cube relief materials.")]
     public string InspectCottage()
     {
-        ChaosCottageReadout c = country!.Cottage.Readout();
+        if (country?.Cottage is not { } study) return "cottage=off";
+        ChaosCottageReadout c = study.Readout();
         return FormattableString.Invariant(
             $"cottage=({c.WorldX:0.0},{c.FloorY:0.00},{c.WorldZ:0.0}) approach=({country.CottageSite.X:0.0},{country.CottageSite.Z:0.0}) yaw={country.CottageYawDegrees:0} chunks={c.Chunks} voxels={c.SolidVoxels} reliefs={c.ReliefMaterials} buildMs={c.BuildMs:0.0}");
     }
@@ -2638,7 +2676,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     [DebugCommand("chaos.building", Description = "Places an authored building on the showcase plot east of Redgate: chaos.building <id> [palette] [variant].")]
     public string PlaceBuilding(string id = "townhouse_0625", string palette = "", string variant = "")
     {
-        ChaosShowcasePlacement result = country!.BuildingShowcase.PlaceSingle(
+        LeaveParty();
+        ChaosShowcasePlacement result = country!.StartShowcase().PlaceSingle(
             id.Trim(),
             string.IsNullOrWhiteSpace(palette) ? null : palette.Trim(),
             string.IsNullOrWhiteSpace(variant) ? null : variant.Trim(),
@@ -2652,7 +2691,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     [DebugCommand("chaos.compare", Description = "Places townhouse_125 (12.5 cm) and townhouse_0625 (6.25 cm) side by side for cube-size comparison.")]
     public string CompareBuildingCubeSizes(string palette = "redgate")
     {
-        ChaosShowcasePlacement result = country!.BuildingShowcase.PlaceCubeSizeComparison(
+        LeaveParty();
+        ChaosShowcasePlacement result = country!.StartShowcase().PlaceCubeSizeComparison(
             string.IsNullOrWhiteSpace(palette) ? null : palette.Trim(),
             country.OriginX,
             country.OriginZ,
@@ -2665,7 +2705,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     public string PlaceBuildingStreet(string scale = "0625", string paletteA = "poor_quarter", string paletteB = "rich_quarter", int count = 10)
     {
         bool useFine = scale.Trim() is "0625" or "6.25" or "fine";
-        ChaosShowcasePlacement result = country!.BuildingShowcase.PlaceStreet(
+        LeaveParty();
+        ChaosShowcasePlacement result = country!.StartShowcase().PlaceStreet(
             useFine,
             string.IsNullOrWhiteSpace(paletteA) ? null : paletteA.Trim(),
             string.IsNullOrWhiteSpace(paletteB) ? null : paletteB.Trim(),
@@ -2680,7 +2721,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     [DebugCommand("chaos.building.clear", Description = "Clears any showcase buildings placed east of Redgate.")]
     public string ClearBuildingShowcase()
     {
-        country!.BuildingShowcase.Clear((wx, wz) => country.RebuildRingsAround(wx, wz));
+        if (country!.Study == BuildingStudy.Showcase) country.StopStudy();
         notice = "Cleared building showcase plot.";
         hudDirty = true;
         PublishUi();
@@ -2885,7 +2926,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             if (MathF.Abs(world.PlayerPitchDegrees) > 0.001f) player.LookBy(0, world.PlayerPitchDegrees);
             flyEyes = player.Eyes;
             country.AttachCamera(player.Camera, initialValleyWorld.X, initialValleyWorld.Z);
-            country.Cottage.ShowClosedDoor(country.OriginX, country.OriginZ);
+            country.Cottage?.ShowClosedDoor(country.OriginX, country.OriginZ);
             world.EnterCubeGroundForTravel(country);
             notice = $"Resumed travel along the grain road ({world.Travel.Phase.ToString().ToLowerInvariant()}).";
         }
@@ -2911,7 +2952,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             if (savedView.InParty)
                 party = new CottageParty(engine, country);
             else
-                country.Cottage.ShowClosedDoor(country.OriginX, country.OriginZ);
+                country.Cottage?.ShowClosedDoor(country.OriginX, country.OriginZ);
             ChaosCountryReadout r = country.Readout(flyEyes);
             notice = $"Resumed near {r.NearestSiteName} ({r.WorldX:0} m, {r.WorldZ:0} m) — {r.RecordedEdits} crater cubes.";
             world.EnterCubeGround(country, flyEyes, player.Looks.YawRadians);
@@ -2942,7 +2983,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             if (savedView is { InParty: true })
                 party = new CottageParty(engine, country);
             else
-                country.Cottage.ShowClosedDoor(country.OriginX, country.OriginZ);
+                country.Cottage?.ShowClosedDoor(country.OriginX, country.OriginZ);
             if (savedWorld is not null)
             {
                 ChaosCountryReadout r = country.Readout(player.Feet);
@@ -3188,7 +3229,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                     armFacts = world.Cannons.WithFacts(armFacts, flying ? flyEyes : player.Feet, country.OriginX, country.OriginZ);
                     armFacts = world.Kegs.WithFacts(armFacts, flying ? flyEyes : player.Feet, country.OriginX, country.OriginZ);
                 }
-                world.Publish(world.IsOnValley ? country!.Cottage.ClosedDoorFact(country.OriginX, country.OriginZ) : null, armFacts, flying ? flyEyes : player.Eyes, countryArms?.ChannelPoint);
+                world.Publish(world.IsOnValley ? country!.Cottage?.ClosedDoorFact(country.OriginX, country.OriginZ) : null, armFacts, flying ? flyEyes : player.Eyes, countryArms?.ChannelPoint);
             }
             if (world!.IsOnValley)
                 foreach (var sitter in orchard) sitter.Animate(sampleTime);
@@ -4053,7 +4094,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         party?.Effects.Shift(delta);
         party?.Ball.Shift(delta);
         countryArms?.ShiftOrigin(delta);
-        if (party is null) country!.Cottage.ShowClosedDoor(country.OriginX, country.OriginZ);
+        if (party is null) country!.Cottage?.ShowClosedDoor(country.OriginX, country.OriginZ);
         else party.Place();
         flyEyes += delta;
     }

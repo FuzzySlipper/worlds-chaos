@@ -1451,7 +1451,7 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
             game.GoTo("latch");
             UpdateStudy(game, ref tick, KeyboardControl.None);
             var country = game.Country;
-            var house = country.Cottage;
+            var house = country.Cottage!;
             Vector3 floor = country.LocalFromWorld(house.WorldX, house.FloorY + .125, house.WorldZ);
             float Walk(float x)
             {
@@ -1473,15 +1473,15 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
         {
             using var game = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
             game.Start();
-            var reference = game.Country.Cottage;
+            var reference = game.Country.StartCottage();
             var hinge = reference.HingeWorld;
             Assert.Contains("station", game.CompareQuayHouse("list"));
             Assert.Same(reference, game.Country.Cottage);
             Assert.Contains("houses=3", game.CompareQuayHouse("station"));
-            Assert.Equal(hinge, game.Country.Cottage.HingeWorld);
-            Assert.True(game.Country.Cottage.Plan.IsUrban);
+            Assert.Equal(hinge, game.Country.Cottage!.HingeWorld);
+            Assert.True(game.Country.Cottage!.Plan.IsUrban);
             game.GoTo("latch");
-            var station = game.Country.Cottage;
+            var station = game.Country.Cottage!;
             Assert.Equal("station", station.Plan.RoomLayout);
             Assert.Contains(station.SiteBounds, box => box.Min.X == -46 && box.Min.Z == 21 && box.Max.Y == 17);
             Assert.Equal(12 + station.SiteBounds.Count + station.StreetSteps, game.Latch!.ObstacleCount);
@@ -1489,7 +1489,7 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
             Assert.Null(game.Latch);
             Assert.Contains("comparison=mapmaker/gallery", game.CompareVeranda("gallery"));
             Assert.Contains("home=mapmaker", game.PreviewHome("seeded"));
-            Assert.Equal(hinge, game.Country.Cottage.HingeWorld);
+            Assert.Equal(hinge, game.Country.Cottage!.HingeWorld);
         });
     }
 
@@ -1502,7 +1502,7 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
             using var game = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
             game.Start();
             var country = game.Country;
-            var original = country.Cottage.HingeWorld;
+            var original = country.StartCottage().HingeWorld;
             var valleyHarbour = country.Atmosphere.Harbour;
             Assert.NotNull(valleyHarbour);
             Assert.False(valleyHarbour.Frozen);
@@ -1510,7 +1510,7 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
             foreach (string season in (string[])["summer", "winter"])
             {
                 Assert.Contains("entrance=customs", game.VisitPorte(season));
-                var quay = country.Cottage;
+                var quay = country.Cottage!;
                 Assert.NotNull(quay.Harbour);
                 Assert.Equal(season == "winter", quay.Harbour.Frozen);
                 Assert.Equal(quay.Harbour, country.Atmosphere.Harbour);
@@ -1527,9 +1527,9 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
                 Assert.True(end.Y - start.Y > 1.6f);
             }
             Assert.Contains("home=mapmaker", game.PreviewHome("seeded"));
-            Assert.Equal(original, country.Cottage.HingeWorld);
-            Assert.Empty(country.Cottage.SiteBounds);
-            Assert.Null(country.Cottage.Harbour);
+            Assert.Equal(original, country.Cottage!.HingeWorld);
+            Assert.Empty(country.Cottage!.SiteBounds);
+            Assert.Null(country.Cottage!.Harbour);
             Assert.Equal(valleyHarbour, country.Atmosphere.Harbour);
         });
     }
@@ -1544,7 +1544,7 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
             game.Start();
             Assert.Contains("entrance=council", game.VisitCaravan());
             var country = game.Country;
-            var camp = country.Cottage;
+            var camp = country.Cottage!;
             Assert.True(camp.IsCamp);
             Assert.True(camp.ExcludesTree(camp.WorldX + 24, camp.WorldZ - 30));
             var door = game.Latch!;
@@ -1556,9 +1556,9 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
             Assert.True(end.Z - first.Z > 28 && Vector3.Distance(end, door.Approach) < .5f,
                 $"Stopped at {end} from {first}, target {door.Approach}");
             Assert.Contains("home=mapmaker", game.PreviewHome("seeded"));
-            Assert.False(country.Cottage.HasWideClearing);
-            Assert.False(country.Cottage.ExcludesTree(camp.WorldX + 24, camp.WorldZ - 30));
-            Assert.Empty(country.Cottage.SiteBounds);
+            Assert.False(country.Cottage!.HasWideClearing);
+            Assert.False(country.Cottage!.ExcludesTree(camp.WorldX + 24, camp.WorldZ - 30));
+            Assert.Empty(country.Cottage!.SiteBounds);
         });
     }
 
@@ -1572,7 +1572,7 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
             game.Start();
             Assert.Contains("stairs=2", game.VisitFort());
             var country = game.Country;
-            var fort = country.Cottage;
+            var fort = country.Cottage!;
             var door = game.Latch!;
             Assert.True(fort.IsFort);
             Assert.InRange(fort.HingeWorld.Y - fort.FloorY, .18, .19);
@@ -1586,7 +1586,7 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
                 $"Stopped at {end} from {first}, target {door.Approach}");
             Assert.True(end.Y - first.Y > 6);
             Assert.Contains("home=mapmaker", game.PreviewHome("seeded"));
-            Assert.Empty(country.Cottage.SiteBounds);
+            Assert.Empty(country.Cottage!.SiteBounds);
         });
     }
 
@@ -1599,7 +1599,7 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
             using var game = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
             game.Start();
             Assert.Contains("houses=4", game.CompareQuayHouse("reedbank"));
-            var shop = game.Country.Cottage;
+            var shop = game.Country.Cottage!;
             var walk = Assert.IsType<Chaos.Voxels.ChaosCottage.CanalWalk>(shop.ShopWalk);
             Assert.True(walk.Left < -200 && walk.Right > 160);
             Assert.Equal(2, walk.Lamps.Length);
@@ -1611,8 +1611,8 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
             latch.Place(boxes);
             Assert.DoesNotContain(default(CharacterObstacle), boxes);
             Assert.Contains("houses=3", game.CompareQuayHouse("post"));
-            Assert.Null(game.Country.Cottage.ShopWalk);
-            Assert.Equal((-3, -66), game.Country.Cottage.StreetTread(0));
+            Assert.Null(game.Country.Cottage!.ShopWalk);
+            Assert.Equal((-3, -66), game.Country.Cottage!.StreetTread(0));
         });
     }
 
@@ -1625,7 +1625,7 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
             using var game = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
             game.Start();
             Assert.Contains("houses=3", game.CompareQuayHouse("night_shift"));
-            var cottage = game.Country.Cottage;
+            var cottage = game.Country.Cottage!;
             Assert.Equal("lift", cottage.Plan.Id);
             double x = cottage.ClearingX - 13, z = cottage.WorldZ - 12;
             Assert.True(cottage.ExcludesTree(x, z));
@@ -1633,8 +1633,8 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
             game.GoTo("latch");
             Assert.Equal(12 + cottage.SiteBounds.Count + cottage.StreetSteps, game.Latch!.ObstacleCount);
             Assert.Contains("home=mapmaker", game.PreviewHome("seeded"));
-            Assert.True(game.Country.Cottage.WithShift([], 1.25, 0, 0).IsEmpty);
-            Assert.False(game.Country.Cottage.ExcludesTree(x, z));
+            Assert.True(game.Country.Cottage!.WithShift([], 1.25, 0, 0).IsEmpty);
+            Assert.False(game.Country.Cottage!.ExcludesTree(x, z));
         });
     }
 
@@ -1646,7 +1646,7 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
         {
             using var game = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
             game.Start();
-            var cottage = game.Country.Cottage;
+            var cottage = game.Country.StartCottage();
             Assert.Equal("mapmaker", cottage.Plan.Id);
             Assert.Contains("fieldoffice", game.PreviewHome("list"));
             Assert.Same(cottage, game.Country.Cottage);
@@ -1657,11 +1657,11 @@ public sealed class CottagePartyTests(CottagePartyTests.ReadOnlyCottageFixture r
             Assert.Contains("home=fieldoffice", game.PreviewHome("fieldoffice"));
             Assert.Null(game.Latch);
             game.GoTo("latch");
-            var office = game.Country.Cottage;
+            var office = game.Country.Cottage!;
             Assert.False(office.Plan.Form.Turret);
             Assert.Equal("fieldoffice", office.Plan.RoomLayout);
             Assert.Equal(10 + office.SiteBounds.Count, game.Latch!.ObstacleCount);
-            Assert.Equal(entrance, game.Country.Cottage.HingeWorld);
+            Assert.Equal(entrance, game.Country.Cottage!.HingeWorld);
             Assert.Contains("home=mapmaker", game.PreviewHome("seeded"));
             game.GoTo("latch");
             Assert.Equal(withTower, game.Latch!.ObstacleCount);

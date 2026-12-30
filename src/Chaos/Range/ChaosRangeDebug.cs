@@ -122,12 +122,12 @@ internal sealed class ChaosStrikeLog
         {
             case EndedOn.NoGround:
                 Add(clockNow, weapon, true, ChaosStrikeOutcome.BeyondReadyGround,
-                    string.Create(CultureInfo.InvariantCulture, $"beyond ready ground at {end.Shot.Gone:0.1} m (not a clean miss)"));
+                    string.Create(CultureInfo.InvariantCulture, $"beyond ready ground at {end.Shot.Gone:0.0} m (not a clean miss)"));
                 break;
             case EndedOn.Wall when end.Wall?.Kind != SpatialHitKind.Voxel || !activeHit:
                 string solid = end.Wall is { Kind: SpatialHitKind.Entity } ? "wall or gate" : "terrain or wall";
                 Add(clockNow, weapon, true, ChaosStrikeOutcome.Wall,
-                    string.Create(CultureInfo.InvariantCulture, $"stopped by {solid} at {end.Shot.Gone:0.1} m"));
+                    string.Create(CultureInfo.InvariantCulture, $"stopped by {solid} at {end.Shot.Gone:0.0} m"));
                 break;
             case EndedOn.Reach when !activeHit:
                 Add(clockNow, weapon, true, ChaosStrikeOutcome.OutOfReach,
@@ -202,6 +202,7 @@ internal sealed partial class ChaosRangeDebugModule(
         page.Button("Jump to firing range", "range.goto", "Moves to the 32 m east & diagonal firing point.");
         page.Button("Shoot loose cases", "chaos.goto powder", "Equip the carbine and reset the Northbank wharf cases.");
         page.Button("Shoot through oak", "chaos.goto penetration", "Stand at the Northbank loading door with a carbine.");
+        page.Button("Face customs door", "chaos.goto customs-door", "Stand outside the real Winter Porte customs house. Shots leave permanent holes.");
         page.Button("Repair loading door", "range.repair", "Restore only missing door voxels at Northbank.");
         page.Button("Melee at the wharf", "chaos.goto impacts", "Equip the sabre and reset the cases for another cut.");
         page.Button("Blast at crosshair", "chaos.blast", "Carves a persistent crater in the terrain.");

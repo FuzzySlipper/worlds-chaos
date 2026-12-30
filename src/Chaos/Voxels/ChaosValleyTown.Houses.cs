@@ -9,6 +9,7 @@ internal sealed partial class ChaosValleyTown
     internal const int RoofLossCubeThreshold = 120;
 
     private readonly Dictionary<string, PortePart> parts = [];
+    private readonly Dictionary<string, UploadedMesh> facadeLooks = [];
     private readonly HashSet<ulong> resident = [];
     private readonly List<ulong> solidsResident = [];
     private readonly HashSet<string> reportedDamaged = new(StringComparer.Ordinal);
@@ -156,6 +157,27 @@ internal sealed partial class ChaosValleyTown
         return Damage(centre, radius > 0 ? radius : .085f, power, hit.Instance, out slot);
     }
 
+    internal Breach Drill(ShotDamage damage, in SpatialHit hit, Vector3 way, float power, float reach)
+    {
+        if (blueprint is null || !Owns(hit)) return default;
+        foreach (var house in blueprint.Houses)
+        {
+            PortePart part = hit.Instance == house.Door.Instance ? house.Door : house.Hall;
+            if (part.Instance == hit.Instance) return DrillPart(part, house, damage, hit, way, power, reach);
+        }
+        foreach (var part in blueprint.Facades)
+            if (part.Instance == hit.Instance) return DrillPart(part, null, damage, hit, way, power, reach);
+        return default;
+    }
+
+    private Breach DrillPart(PortePart part, PorteHouse? house, ShotDamage damage, in SpatialHit hit,
+        Vector3 way, float power, float reach)
+    {
+        var cut = damage.Drill(session, part, Anchor, hit, way, power, reach);
+        if (cut.Removed > 0) Commit(part, house);
+        return cut;
+    }
+
     internal int Damage(Vector3 local, float radius, float power, ulong target, out uint slot)
     {
         slot = 0;
@@ -164,33 +186,40 @@ internal sealed partial class ChaosValleyTown
         int removed = 0;
         foreach (var house in blueprint.Houses)
         {
-            int before = removed;
-            Carve(house.Hall);
-            Carve(house.Door);
-            if (removed != before)
-            {
-                houseStates[house.Id] = house.Capture();
-                NotifyHouseDamageIfCrossed(house);
-            }
+            Carve(house.Hall, house);
+            Carve(house.Door, house);
         }
+        foreach (var part in blueprint.Facades) Carve(part, null);
         slot = first;
         return removed;
 
-        void Carve(PortePart part)
+        void Carve(PortePart part, PorteHouse? house)
         {
             if (part.Gone || (target != 0 && part.Instance != target)) return;
             int count = part.Carve(local - Anchor, radius, power, out uint surface);
             if (first == 0) first = surface;
             if (count == 0) return;
             removed += count;
-            ulong[] ids = [part.Instance];
-            engine.Spatial.ApplyCollisionResidency(new(session, default, default, default, default, ids, ids));
-            resident.Remove(part.Instance);
-            if (!part.Gone)
-            {
-                Install(part);
-                part.Dirty = true;
-            }
+            Commit(part, house);
+        }
+    }
+
+    private void Commit(PortePart part, PorteHouse? house)
+    {
+        ulong[] ids = [part.Instance];
+        engine.Spatial.ApplyCollisionResidency(new(session, default, default, default, default, ids, ids));
+        resident.Remove(part.Instance);
+        if (!part.Gone)
+        {
+            Install(part);
+            part.Dirty = true;
+        }
+        if (house is null)
+            houseStates[part.Key] = new(part.Key, false, [.. part.Removed], []);
+        else
+        {
+            houseStates[house.Id] = house.Capture();
+            NotifyHouseDamageIfCrossed(house);
         }
     }
 
@@ -208,7 +237,7 @@ internal sealed partial class ChaosValleyTown
     {
         foreach (var part in parts.Values)
         {
-            if (!part.Dirty || part.Gone || !fineLooks.ContainsKey(part.Key)) continue;
+            if (!part.Dirty || part.Gone || !fineLooks.ContainsKey(part.SharedMesh ?? part.Key)) continue;
             bool pending = false;
             foreach (var item in pendingFine)
                 if (item.Key == part.Key) pending = true;
@@ -224,6 +253,13 @@ internal sealed partial class ChaosValleyTown
 
     private void AcceptFine(PendingMesh item)
     {
+        if (parts.TryGetValue(item.Key, out var part) && part.SharedMesh != null)
+        {
+            // Leave the shared fine and distant meshes for the other plots.
+            if (facadeLooks.Remove(item.Key, out var previous)) Release(previous);
+            facadeLooks[item.Key] = item.Mesh;
+            return;
+        }
         if (fineLooks.TryGetValue(item.Key, out var old))
         {
             // Never show the unbroken silhouette again on the way out.
