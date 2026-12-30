@@ -300,6 +300,14 @@ internal sealed class ChaosVoxelRing : IDisposable
         double wy = land.HeightAt(worldX, worldZ);
         lastCentre = (worldX, worldZ);
         streamer.SetCentres([new VoxelStreamCentre(worldX, wy, worldZ, reachMetres)]);
+        // Fill in concentric chunk-width bands so VoxelStreamer reuses its sample buffers and shrinks
+        // its staging batch between bands rather than holding every chunk in the ring alive at once
+        // (essential within 32-bit browser WASM memory and reduces desktop startup peak too).
+        for (double r = chunkMetres; r < reachMetres; r += chunkMetres)
+        {
+            streamer.MakeNow(worldX, worldZ, r);
+            evictedChunks += streamer.Went.Count;
+        }
         streamer.FillNow();
         evictedChunks += streamer.Went.Count;
         engine.VoxelScenePresentation.RefreshScene(presentation);
@@ -311,7 +319,14 @@ internal sealed class ChaosVoxelRing : IDisposable
         double wy = land.HeightAt(worldX, worldZ);
         lastCentre = (worldX, worldZ);
         streamer.SetCentres([new VoxelStreamCentre(worldX, wy, worldZ, reachMetres)]);
-        bool reached = streamer.MakeNow(worldX, worldZ, radiusMetres);
+        bool reached = true;
+        double bandLimit = Math.Min(radiusMetres, reachMetres);
+        for (double r = chunkMetres; r < bandLimit; r += chunkMetres)
+        {
+            reached &= streamer.MakeNow(worldX, worldZ, r);
+            evictedChunks += streamer.Went.Count;
+        }
+        reached &= streamer.MakeNow(worldX, worldZ, radiusMetres);
         evictedChunks += streamer.Went.Count;
         engine.VoxelScenePresentation.RefreshScene(presentation);
         return reached;

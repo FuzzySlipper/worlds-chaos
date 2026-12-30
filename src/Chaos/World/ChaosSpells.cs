@@ -37,10 +37,7 @@ internal sealed record SpellBook(MageTuning Mage, Dictionary<string, Spell> Spel
     internal static SpellBook Read()
     {
         using Stream stream = typeof(SpellBook).Assembly.GetManifestResourceStream("spells.json")!;
-        return JsonSerializer.Deserialize<SpellBook>(stream, new JsonSerializerOptions
-        {
-            Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter<Hands>() }
-        })!;
+        return JsonSerializer.Deserialize(stream, ChaosTuningJson.Default.SpellBook)!;
     }
 }
 

@@ -96,13 +96,6 @@ internal sealed class ChaosSoldierBlowTable
 {
     internal const string ContentPath = "tuning/soldier-blows.json";
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        WriteIndented = true,
-        PropertyNameCaseInsensitive = true,
-        Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter<Hands>() },
-    };
-
     private static readonly SoldierBlowSpec[] Defaults =
     [
         new(
@@ -305,11 +298,11 @@ internal sealed class ChaosSoldierBlowTable
             $"{updated.Id}: {field}={value:0.###} (dmg={updated.Damage:0.##}, hit={updated.HitTime:0.##}s, rec={updated.Recovery:0.##}s, comesTo={updated.ComesTo:0.##}m, costs={updated.Costs:0.#})");
     }
 
-    internal string ToJson() => JsonSerializer.Serialize(All, JsonOptions);
+    internal string ToJson() => JsonSerializer.Serialize(All, ChaosTuningJson.Default.IReadOnlyListSoldierBlowSpec);
 
     internal void LoadJson(string json)
     {
-        SoldierBlowSpec[]? loaded = JsonSerializer.Deserialize<SoldierBlowSpec[]>(json, JsonOptions);
+        SoldierBlowSpec[]? loaded = JsonSerializer.Deserialize(json, ChaosTuningJson.Default.SoldierBlowSpecArray);
         if (loaded is null) return;
         foreach (SoldierBlowSpec item in loaded)
         {
@@ -321,6 +314,8 @@ internal sealed class ChaosSoldierBlowTable
 
     internal string WriteToFile(string? path = null)
     {
+        if (OperatingSystem.IsBrowser())
+            throw new NotSupportedException("Writing tuning files to disk is not available in a browser.");
         string target = path ?? ResolveRepoTuningPath(ContentPath);
         string? dir = Path.GetDirectoryName(target);
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
@@ -345,10 +340,20 @@ internal sealed class ChaosSoldierBlowTable
 
     internal static string ResolveRepoTuningPath(string relativeContentPath)
     {
-        string cwd = Path.Combine(Environment.CurrentDirectory, "content", relativeContentPath);
-        if (Directory.Exists(Path.Combine(Environment.CurrentDirectory, "content")))
-            return cwd;
-        return Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "content", relativeContentPath));
+        string cwd = Environment.CurrentDirectory;
+        if (!string.IsNullOrEmpty(cwd) && Directory.Exists(Path.Combine(cwd, "content")))
+            return Path.Combine(cwd, "content", relativeContentPath);
+        string anchor = !string.IsNullOrEmpty(AppContext.BaseDirectory) ? AppContext.BaseDirectory : cwd;
+        if (!string.IsNullOrEmpty(anchor))
+        {
+            for (DirectoryInfo? dir = new(anchor); dir is not null; dir = dir.Parent)
+            {
+                if (Directory.Exists(Path.Combine(dir.FullName, "content")))
+                    return Path.Combine(dir.FullName, "content", relativeContentPath);
+            }
+            return Path.GetFullPath(Path.Combine(anchor, "..", "..", "..", "..", "..", "content", relativeContentPath));
+        }
+        throw new DirectoryNotFoundException($"Could not locate a writable content/{relativeContentPath} path.");
     }
 }
 
@@ -376,12 +381,6 @@ internal sealed record SoldierMoveTiming(
 internal sealed class ChaosSoldierMoveTable
 {
     internal const string ContentPath = "tuning/soldier-moves.json";
-
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        WriteIndented = true,
-        PropertyNameCaseInsensitive = true,
-    };
 
     private static readonly SoldierMoveTiming[] Defaults =
     [
@@ -423,7 +422,7 @@ internal sealed class ChaosSoldierMoveTable
 
     internal void LoadJson(string json)
     {
-        SoldierMoveTiming[]? loaded = JsonSerializer.Deserialize<SoldierMoveTiming[]>(json, JsonOptions);
+        SoldierMoveTiming[]? loaded = JsonSerializer.Deserialize(json, ChaosTuningJson.Default.SoldierMoveTimingArray);
         if (loaded is null) return;
         foreach (SoldierMoveTiming item in loaded)
         {

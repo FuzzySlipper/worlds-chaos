@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using Rusty.Engine;
 
 namespace Chaos.Field;
@@ -35,31 +36,34 @@ internal sealed record OrchardCast(uint Seed, OrchardJob[] People, Dictionary<st
 {
     internal Dictionary<string, OrchardFrame> Frames { get; private init; } = [];
 
-    private static T Read<T>(IEngineContext engine, string file)
+    private static T Read<T>(IEngineContext engine, string file, JsonTypeInfo<T> typeInfo)
     {
         using var source = engine.Content.OpenReference(new($"atelier/village/{file}.json"));
         uint length = (uint)engine.Content.ReadReferenceInfo(source).Span[0].ByteLength;
-        return JsonSerializer.Deserialize<T>(
-            engine.Content.ReadBytes(new(source, 0, length)).Span, JsonSerializerOptions.Web)!;
+        return JsonSerializer.Deserialize(
+            engine.Content.ReadBytes(new(source, 0, length)).Span, typeInfo)!;
     }
 
     internal static OrchardCast Load(IEngineContext engine) =>
-        Read<OrchardCast>(engine, "roster") with { Frames = Read<Dictionary<string, OrchardFrame>>(engine, "bodies") };
+        Read(engine, "roster", ChaosWebJson.Default.OrchardCast) with
+        {
+            Frames = Read(engine, "bodies", ChaosWebJson.Default.DictionaryStringOrchardFrame)
+        };
 
     // The operator's pre-fitted uniform and headwear use the same adult bind
     // frame as the living. These choices never enter the town's random draw.
-    private sealed record Operator(string Name, string Trade, string Cut, string Colour, string Face,
+    internal sealed record Operator(string Name, string Trade, string Cut, string Colour, string Face,
         string Build, string? Hat);
 
-    private sealed record Soldier(string Name, string Trade, string Rank, string Cut, string Face);
+    internal sealed record Soldier(string Name, string Trade, string Rank, string Cut, string Face);
 
     internal OrchardLook[] Reserve(IEngineContext engine, string issue) =>
-        Read<Soldier[]>(engine, "operator/reserve").Select(p => new OrchardLook(p.Name, p.Trade, p.Face,
+        Read(engine, "operator/reserve", ChaosWebJson.Default.SoldierArray).Select(p => new OrchardLook(p.Name, p.Trade, p.Face,
             "none", "none", p.Cut, issue, "none", (int)MathF.Round(100 * Frames["m"].StatureM), false,
             "m-regular", "none", Frames["m"].StatureM, "none", Skeletal: true, Rank: p.Rank)).ToArray();
 
     internal OrchardLook[] SecondShift(IEngineContext engine) =>
-        Read<Operator[]>(engine, "operator/shift").Select(p => new OrchardLook(p.Name, p.Trade, p.Face,
+        Read(engine, "operator/shift", ChaosWebJson.Default.OperatorArray).Select(p => new OrchardLook(p.Name, p.Trade, p.Face,
             "none", "none", p.Cut, p.Colour, "none", (int)MathF.Round(100 * Frames["m"].StatureM), false, p.Build, "none", Frames["m"].StatureM,
             p.Hat ?? "none", Skeletal: true)).ToArray();
 

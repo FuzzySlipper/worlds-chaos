@@ -12,8 +12,8 @@ internal sealed record ResidentWardrobe(Dictionary<string, string[]> Eyes, Dicti
     {
         using var source = engine.Content.OpenReference(new("atelier/wardrobe.json"));
         uint length = (uint)engine.Content.ReadReferenceInfo(source).Span[0].ByteLength;
-        return JsonSerializer.Deserialize<ResidentWardrobe>(
-            engine.Content.ReadBytes(new(source, 0, length)).Span, JsonSerializerOptions.Web)!;
+        return JsonSerializer.Deserialize(
+            engine.Content.ReadBytes(new(source, 0, length)).Span, ChaosWebJson.Default.ResidentWardrobe)!;
     }
 
     // The same kind of keyed draw as CottageRules.Pick. Reordering the

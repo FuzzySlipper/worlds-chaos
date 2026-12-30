@@ -117,6 +117,9 @@ internal sealed class ChaosBuildingPaletteSet
         return new ChaosBuildingPaletteSet(defaultId, map);
     }
 
+    internal static ChaosBuildingPaletteSet Load(Rusty.Engine.IEngineContext engine, string contentPath = ChaosBuildingLibrary.PalettesContentPath) =>
+        LoadJson(ChaosBuildingLibrary.ReadContentText(engine, contentPath), contentPath);
+
     internal static ChaosBuildingPaletteSet LoadFile(string path) =>
         LoadJson(File.ReadAllText(path), Path.GetFileName(path));
 }

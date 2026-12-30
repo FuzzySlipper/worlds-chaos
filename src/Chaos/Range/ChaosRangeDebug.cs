@@ -417,8 +417,15 @@ internal sealed partial class ChaosRangeDebugModule(
     [DebugCommand("range.blow.write", Description = "Writes soldier blow data to content/tuning/soldier-blows.json.")]
     public DebugCommandResult WriteSoldierBlows()
     {
-        string written = getWorld().SoldierBlows.WriteToFile();
-        return DebugCommandResult.Success($"Wrote soldier blow data to {written}.");
+        try
+        {
+            string written = getWorld().SoldierBlows.WriteToFile();
+            return DebugCommandResult.Success($"Wrote soldier blow data to {written}.");
+        }
+        catch (NotSupportedException ex)
+        {
+            return DebugCommandResult.Failure(DebugCommandStatus.InvalidArguments, ex.Message);
+        }
     }
 
     [DebugCommand("range.wrong", Description = "Logs a 'that was wrong' snapshot of the current duel exchange.")]
@@ -471,8 +478,15 @@ internal sealed partial class ChaosRangeDebugModule(
     [DebugCommand("range.write", Description = "Writes the current weapon data table to content/tuning/weapons.json.")]
     public DebugCommandResult WriteWeapons()
     {
-        string written = getWorld().Weapons.WriteToFile();
-        return DebugCommandResult.Success($"Wrote weapon data to {written}.");
+        try
+        {
+            string written = getWorld().Weapons.WriteToFile();
+            return DebugCommandResult.Success($"Wrote weapon data to {written}.");
+        }
+        catch (NotSupportedException ex)
+        {
+            return DebugCommandResult.Failure(DebugCommandStatus.InvalidArguments, ex.Message);
+        }
     }
 
     [DebugCommand("range.defaults", Description = "Restores built-in default weapon numbers.")]

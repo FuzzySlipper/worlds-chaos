@@ -1295,7 +1295,7 @@ internal sealed class ChaosCannons : IDisposable
     {
         if (visualsInitialized) return;
         visualsInitialized = true;
-        CottageRules rules = CottageRules.Load(ChaosBuildingLibrary.Default.RootDirectory);
+        CottageRules rules = ChaosBuildingLibrary.Default.LoadCottages();
         CottageNeighbour[] all = [.. rules.Homes.Keys.Select(k => new CottageNeighbour(rules.Plan(k), 0))];
         palette = new ChaosCottagePalette(engine, 0, 0, 0, rules.Plan(rules.Reference), new CottageComparison(0, 0, all), townFittings: true);
         wheelLook = UploadStatic(CannonMesh.WheelTemplate.Grid);

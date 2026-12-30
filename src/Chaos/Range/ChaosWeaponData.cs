@@ -148,13 +148,6 @@ internal sealed class ChaosWeaponTable
     internal const string ContentPath = "tuning/weapons.json";
     internal const double MaxReach = 120;
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        WriteIndented = true,
-        PropertyNameCaseInsensitive = true,
-        Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter<Hands>() },
-    };
-
     private static readonly WeaponSpec[] Defaults =
     [
         // Percussion carbine (CarbineShot.Strike = 0.095 s)
@@ -297,11 +290,11 @@ internal sealed class ChaosWeaponTable
             $"{updated.Id}: {field}={value:0.###} (dmg={updated.Damage:0.##}, reach={updated.Reach:0.##}m, speed={updated.Speed:0.#}m/s, windUp={updated.WindUp:0.###}s, reload={updated.ReloadSeconds:0.##}s)");
     }
 
-    internal string ToJson() => JsonSerializer.Serialize(All, JsonOptions);
+    internal string ToJson() => JsonSerializer.Serialize(All, ChaosTuningJson.Default.IReadOnlyListWeaponSpec);
 
     internal void LoadJson(string json)
     {
-        WeaponSpec[]? loaded = JsonSerializer.Deserialize<WeaponSpec[]>(json, JsonOptions);
+        WeaponSpec[]? loaded = JsonSerializer.Deserialize(json, ChaosTuningJson.Default.WeaponSpecArray);
         if (loaded is null) return;
         foreach (WeaponSpec item in loaded)
         {
@@ -313,6 +306,8 @@ internal sealed class ChaosWeaponTable
 
     internal string WriteToFile(string? path = null)
     {
+        if (OperatingSystem.IsBrowser())
+            throw new NotSupportedException("Writing tuning files to disk is not available in a browser.");
         string target = path ?? ResolveRepoTuningPath();
         string? dir = Path.GetDirectoryName(target);
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
@@ -337,9 +332,19 @@ internal sealed class ChaosWeaponTable
 
     private static string ResolveRepoTuningPath()
     {
-        string cwd = Path.Combine(Environment.CurrentDirectory, "content", "tuning", "weapons.json");
-        if (Directory.Exists(Path.Combine(Environment.CurrentDirectory, "content")))
-            return cwd;
-        return Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "content", "tuning", "weapons.json"));
+        string cwd = Environment.CurrentDirectory;
+        if (!string.IsNullOrEmpty(cwd) && Directory.Exists(Path.Combine(cwd, "content")))
+            return Path.Combine(cwd, "content", "tuning", "weapons.json");
+        string anchor = !string.IsNullOrEmpty(AppContext.BaseDirectory) ? AppContext.BaseDirectory : cwd;
+        if (!string.IsNullOrEmpty(anchor))
+        {
+            for (DirectoryInfo? dir = new(anchor); dir is not null; dir = dir.Parent)
+            {
+                if (Directory.Exists(Path.Combine(dir.FullName, "content")))
+                    return Path.Combine(dir.FullName, "content", "tuning", "weapons.json");
+            }
+            return Path.GetFullPath(Path.Combine(anchor, "..", "..", "..", "..", "..", "content", "tuning", "weapons.json"));
+        }
+        throw new DirectoryNotFoundException("Could not locate a writable content/tuning/weapons.json path.");
     }
 }

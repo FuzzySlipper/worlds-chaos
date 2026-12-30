@@ -71,6 +71,7 @@ internal sealed partial class ChaosFire
 
     internal void Expose(ChaosValleyTown town, PortePart part, Vector3 centre, float reach)
     {
+        if (fire is not { } active || disposed) return;
         var grid = part.Grid;
         var at = Vector3.Transform(centre - town.Anchor - part.Corner, Quaternion.Conjugate(part.Turn)) / grid.Pitch;
         float r = reach / grid.Pitch;
@@ -104,7 +105,7 @@ internal sealed partial class ChaosFire
             var size = new VoxelBodyCell((uint)sx, (uint)sy, (uint)sz);
             var body = engine.VoxelBodies.Create(new VoxelBodyCreateRequest(size, grid.Pitch, pose.Translation, cells)
                 { Transform = pose });
-            engine.Fire.SetBodies(fire, body);
+            engine.Fire.SetBodies(active, body);
             var fuel = new Fuel(town, key, body, pose);
             fuels.Add(body, fuel);
         }
@@ -153,12 +154,13 @@ internal sealed partial class ChaosFire
     // Follow the same local addresses when a door swings or the origin moves.
     private void SyncBuildings(bool finished)
     {
+        if (fire is not { } active) return;
         foreach (var (id, fuel) in fuels)
         {
             var b = fuel.Block;
             if (finished || !fuel.Town.IsResident(b.Part))
             {
-                engine.Fire.SetBodies(new(fire, default, new[] { id }));
+                engine.Fire.SetBodies(new(active, default, new[] { id }));
                 fuel.Body.Dispose();
                 fuels.Remove(id);
                 blocks.Remove(b);

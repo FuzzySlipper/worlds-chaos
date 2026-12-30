@@ -56,6 +56,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private readonly ChaosSaves saves;
     private readonly Timings timings;
     private readonly bool countryIncludeTrees;
+    private readonly Func<FireCreateRequest, Fire>? createFireOverride;
 
     private ChaosWorld? world;
     private ChaosVoxelCountry? country;
@@ -99,6 +100,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     {
         engine = context.Engine;
         jobs = context.Jobs;
+        ChaosBuildingLibrary.TryPrimeFromContent(engine);
         countryIncludeTrees = true;
         timings = new Timings(TimingWhere);
         input = new FpsInput(engine, PlayerBody.Reads(tuning, []), PlayerCasting.Actions);
@@ -131,6 +133,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         ChaosGrainTuning? grainTuning = null)
     {
         this.engine = engine;
+        ChaosBuildingLibrary.TryPrimeFromContent(engine);
         countryIncludeTrees = false;
         timings = new Timings(TimingWhere);
         defaultLoadsIn = loadsIn;
@@ -156,11 +159,14 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         IChaosSaveStore? saveStore,
         ChaosSaveTuning? saveTuning,
         int loadsIn,
-        bool resumeLatest)
+        bool resumeLatest,
+        Func<FireCreateRequest, Fire>? createFire = null)
     {
         this.engine = engine;
         this.jobs = jobs;
+        ChaosBuildingLibrary.TryPrimeFromContent(engine);
         countryIncludeTrees = includeTrees;
+        createFireOverride = createFire;
         timings = new Timings(TimingWhere);
         defaultLoadsIn = loadsIn;
         input = new FpsInput(engine, PlayerBody.Reads(tuning, []), PlayerCasting.Actions);
@@ -187,8 +193,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         ChaosViewSave? savedView = null,
         IChaosSaveStore? saveStore = null,
         ChaosSaveTuning? saveTuning = null,
-        int loadsIn = 1) =>
-        new(engine, jobs, seed, includeTrees, savedView, savedWorld: null, saveStore, saveTuning, loadsIn, resumeLatest: false);
+        int loadsIn = 1,
+        Func<FireCreateRequest, Fire>? createFire = null) =>
+        new(engine, jobs, seed, includeTrees, savedView, savedWorld: null, saveStore, saveTuning, loadsIn, resumeLatest: false, createFire: createFire);
 
     /// <summary>Creates a fresh <see cref="ChaosProduct"/> that resumes the newest save from <paramref name="saveStore"/> (for headless leave-and-return tests).</summary>
     internal static ChaosProduct ResumeFromStore(
@@ -197,8 +204,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         PreparationJobs? jobs = null,
         ChaosSaveTuning? saveTuning = null,
         bool includeTrees = false,
-        int loadsIn = 1) =>
-        new(engine, jobs, ChaosVoxelCountry.DefaultSeed, includeTrees, savedView: null, savedWorld: null, saveStore, saveTuning, loadsIn: loadsIn, resumeLatest: true);
+        int loadsIn = 1,
+        Func<FireCreateRequest, Fire>? createFire = null) =>
+        new(engine, jobs, ChaosVoxelCountry.DefaultSeed, includeTrees, savedView: null, savedWorld: null, saveStore, saveTuning, loadsIn: loadsIn, resumeLatest: true, createFire: createFire);
 
     internal ChaosWorld World => world ?? throw new InvalidOperationException("World not initialized.");
     internal ChaosVoxelCountry Country => country ?? throw new InvalidOperationException("World not initialized.");
@@ -750,6 +758,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         page.Button("Coast", "chaos.goto coast");
         page.Button("Cottage path", "chaos.goto cottage");
         page.Under("Atmosphere");
+        if (!land.FireSystem.Available)
+            page.Says("Fire does not spread here (Engine fire service unavailable in this host).");
         page.Choice("Weather", land.Weather, new[] { "Fine", "Mist", "Rain", "Storm" }
             .Select(name => (name, PageLines.Command("chaos.weather", name))));
         page.Switch("Maximum graphics", land.MaxGraphics, "chaos.graphics max", "chaos.graphics classic");
@@ -944,7 +954,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             + FormattableString.Invariant(
             $"near={r.Near.EngineChunks}ch/{r.Near.SolidVoxels}v mid={r.Mid.EngineChunks}ch/{r.Mid.SolidVoxels}v far={r.Far.EngineChunks}ch/{r.Far.SolidVoxels}v ")
             + FormattableString.Invariant(
-            $"edits={r.RecordedEdits} grass={r.GrassMode} trees={r.TreeMode}:{r.TreesCommitted}({r.TreesTilesCommitted}t) weather={r.Weather} gfx={(r.MaxGraphics ? "max" : "classic")} post={r.PostEnabled} flying={flying} streamMs={r.LastStreamMs:0.0} fillMs={r.InitialFillMs:0.0}");
+            $"edits={r.RecordedEdits} grass={r.GrassMode} trees={r.TreeMode}:{r.TreesCommitted}({r.TreesTilesCommitted}t) weather={r.Weather} gfx={(r.MaxGraphics ? "max" : "classic")} post={r.PostEnabled} flying={flying} grounded={player.Grounded} groundReady={!world.WaitsForCubeGround} streamMs={r.LastStreamMs:0.0} fillMs={r.InitialFillMs:0.0}");
     }
 
     [DebugCommand("chaos.weather", Description = "Sets land weather at once: fine, mist, rain, or storm (aliases: golden, noon, misty, clear).")]
@@ -1703,7 +1713,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     [DebugCommand("chaos.pair", Description = "Place a veranda study beside the reference cottage in the clearing.")]
     public string CompareVeranda(string id)
     {
-        var rules = CottageRules.Load(ChaosBuildingLibrary.Default.RootDirectory);
+        var rules = ChaosBuildingLibrary.Default.LoadCottages();
         if (!rules.Homes.ContainsKey(id) || !rules.Plan(id).HasVeranda)
             return "Studies: " + string.Join(", ", rules.Homes.Keys.Where(key => rules.Plan(key).HasVeranda));
         LeaveParty();
@@ -1726,9 +1736,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private string OpenBlocks(int seed, string set, int rows, bool tiers, string pin, int turn, string? quarter)
     {
         var lib = ChaosBuildingLibrary.Default;
-        string dir = lib.RootDirectory;
-        var homes = CottageRules.Load(dir);
-        var styles = BuildingStyles.Read(Path.Combine(dir, BuildingStyles.FileName));
+        var homes = lib.LoadCottages();
+        var styles = lib.LoadStyles();
         var inv = StyleInventory.Collect(lib, homes);
         var errors = styles.Check(inv, lib.Palettes);
         if (errors.Count > 0) return $"{errors[0].Where} · {errors[0].Message}";
@@ -1921,7 +1930,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     public string VisitPorte(string season = "summer")
     {
         if (season is not ("summer" or "winter")) return "Use chaos.porte summer or chaos.porte winter.";
-        var rules = CottageRules.Load(ChaosBuildingLibrary.Default.RootDirectory);
+        var rules = ChaosBuildingLibrary.Default.LoadCottages();
         var port = PorteLanding.Find(country!.Land, season == "winter");
         if (port == null) return "No north-facing harbour found in this valley.";
         if (port.Row(rules) is not { } row) return "Restore the four Winter Porte homes in Cottage rules.";
@@ -1949,7 +1958,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     [DebugCommand("chaos.camp", Description = "Walk in from the wagons to the meeting hall of the Long Caravan.")]
     public string VisitCaravan()
     {
-        var rules = CottageRules.Load(ChaosBuildingLibrary.Default.RootDirectory);
+        var rules = ChaosBuildingLibrary.Default.LoadCottages();
         if (ChaosCottage.CaravanCourt(rules, out var hall) is not { } camp || hall == null)
             return "Restore the four Long Caravan homes in Cottage rules to visit Wind Road.";
         LeaveParty();
@@ -1968,7 +1977,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     [DebugCommand("chaos.fort", Description = "Enter the Painted Heights at the foot of the gate stairs. Optional town seed.")]
     public string VisitFort(int seed = 7)
     {
-        var rules = CottageRules.Load(ChaosBuildingLibrary.Default.RootDirectory);
+        var rules = ChaosBuildingLibrary.Default.LoadCottages();
         var town = HeightsPlan.Make(rules, seed, out string note);
         if (town is null) return note;
         LeaveParty();
@@ -1987,7 +1996,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     [DebugCommand("chaos.row", Description = "Compare an urban house with the cottage and gallery, or visit a saved street such as high_market or reedbank.")]
     public string CompareQuayHouse(string id)
     {
-        var rules = CottageRules.Load(ChaosBuildingLibrary.Default.RootDirectory);
+        var lib = ChaosBuildingLibrary.Default;
+        var rules = lib.LoadCottages();
         CottagePlan? study;
         CottageComparison? comparison;
         if (rules.Homes.ContainsKey(id) && rules.Plan(id).IsUrban)
@@ -1998,7 +2008,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         }
         else
         {
-            var styles = BuildingStyles.Read(Path.Combine(ChaosBuildingLibrary.Default.RootDirectory, BuildingStyles.FileName));
+            var styles = lib.LoadStyles();
             comparison = CottageComparison.Frontage(styles, rules, id, out study);
             if (comparison == null || study == null)
                 return "Use an urban block ID or one of " + string.Join(", ", rules.Homes.Keys.Where(k => rules.Plan(k).IsUrban));
@@ -2012,7 +2022,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     [DebugCommand("chaos.home", Description = "Try a furnished cottage at the clearing. Use list, seeded or a home id.")]
     public string PreviewHome(string id)
     {
-        var rules = CottageRules.Load(ChaosBuildingLibrary.Default.RootDirectory);
+        var rules = ChaosBuildingLibrary.Default.LoadCottages();
         if (id != "seeded" && !rules.Homes.ContainsKey(id))
             return $"Homes: {string.Join(", ", rules.Homes.Keys)} or seeded";
         CottagePlan plan = id == "seeded" ? rules.Pick(country!.Land.Seed) : rules.Plan(id);
@@ -2223,6 +2233,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     public string LightFireAhead()
     {
         if (world is null || country is null || !world.IsOnValley) return "Requires valley ground.";
+        if (!country.FireSystem.Available) return country.FireSystem.Describe();
         Vector3 at = AimLocalPoint(fallbackDistance: 3.0f);
         country.FireSystem.Ignite(at, radiusMetres: 1.6f, joules: 2_200_000f, emberSeconds: 4.0f);
         notice = "Ignited spreading voxel fire.";
@@ -2235,6 +2246,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     public string SplashOilAhead()
     {
         if (world is null || country is null || !world.IsOnValley) return "Requires valley ground.";
+        if (!country.FireSystem.Available) return country.FireSystem.Describe();
         Vector3 at = AimLocalPoint(fallbackDistance: 3.0f);
         country.FireSystem.SplashOil(at, radiusMetres: 2.0f);
         notice = "Splashed flammable oil.";
@@ -2247,6 +2259,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     public string WetFireAhead()
     {
         if (world is null || country is null || !world.IsOnValley) return "Requires valley ground.";
+        if (!country.FireSystem.Available) return country.FireSystem.Describe();
         Vector3 at = AimLocalPoint(fallbackDistance: 3.0f);
         country.FireSystem.SplashWater(at, radiusMetres: 3.2f, waterMm: 10f);
         notice = "Doused flames with water.";
@@ -3092,7 +3105,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             onVoxelsEdited: world.NotifyVoxelsEdited,
             sharedSession: world.Session,
             savedPorteHouses: savedWorld?.PorteHouses,
-            onPorteHouseDamaged: world.NotifyPorteHouseDamaged);
+            onPorteHouseDamaged: world.NotifyPorteHouseDamaged,
+            createFire: createFireOverride);
 
         world.SetBridgeCubeListeners(
             edits => country?.ApplyExternalEdits(edits),

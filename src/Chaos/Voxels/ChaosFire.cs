@@ -27,13 +27,13 @@ internal sealed partial class ChaosFire : IDisposable
     private readonly IEngineContext engine;
     private readonly ChaosVoxelCountry country;
     private readonly SpatialSession session;
-    private readonly Fire fire;
+    private readonly Fire? fire;
     private readonly ulong seed;
     private readonly List<(int X, int Y, int Z, ushort Slot)> pendingEdits = [];
     private readonly List<VoxelEdit> pendingVoxelEdits = [];
     private readonly Dictionary<ulong, float> timedTorches = [];
 
-    private FirePresentation presentation;
+    private FirePresentation? presentation;
     private Vector3 lastWind = new(float.NaN, 0f, 0f);
     private float lastRain = -1f;
     private float weatherSyncCooldown;
@@ -42,19 +42,31 @@ internal sealed partial class ChaosFire : IDisposable
     private bool wasActive;
     private bool disposed;
 
-    internal ChaosFire(IEngineContext engine, SpatialSession session, ulong seed, ChaosVoxelCountry country)
+    internal ChaosFire(IEngineContext engine, SpatialSession session, ulong seed, ChaosVoxelCountry country,
+        Func<FireCreateRequest, Fire>? createFire = null)
     {
         this.engine = engine;
         this.country = country;
         this.session = session;
         this.seed = seed;
 
-        fire = engine.Fire.Create(new FireCreateRequest(session, seed == 0 ? 1UL : seed, false));
-        RegisterMatters();
-        presentation = CreatePresentation();
+        try
+        {
+            FireCreateRequest request = new(session, seed == 0 ? 1UL : seed, false);
+            fire = createFire is not null ? createFire(request) : engine.Fire.Create(request);
+            RegisterMatters();
+            presentation = CreatePresentation();
+        }
+        catch (EngineCallException failure)
+        {
+            UnavailableReason = failure.Message;
+            Console.WriteLine($"chaos: fire does not spread here ({failure.Message})");
+        }
     }
 
-    internal Fire Handle => fire;
+    internal bool Available => !disposed && fire is not null;
+    internal string? UnavailableReason { get; }
+    internal Fire Handle => fire ?? throw new InvalidOperationException($"Engine fire is unavailable here ({UnavailableReason}).");
     internal int Ignitions { get; private set; }
     internal int TotalCharred { get; private set; }
     internal int TotalBurnt { get; private set; }
@@ -62,14 +74,14 @@ internal sealed partial class ChaosFire : IDisposable
     internal Vector3 ActiveWind => windOverride ?? (float.IsNaN(lastWind.X) ? Vector3.Zero : lastWind);
     internal float ActiveRainMmPerHour => rainOverride ?? MathF.Max(0f, lastRain);
 
-    internal FireReadout Readout() => disposed ? default : engine.Fire.Read(fire);
+    internal FireReadout Readout() => fire is { } active && !disposed ? engine.Fire.Read(active) : default;
 
-    internal bool IsAtRest => disposed || (timedTorches.Count == 0 && engine.Fire.Read(fire).AtRest);
+    internal bool IsAtRest => disposed || fire is not { } active || (timedTorches.Count == 0 && engine.Fire.Read(active).AtRest);
 
-    internal bool HasHeat => !disposed && wasActive;
-    internal ReadOnlySpan<FireSpot> Burning => engine.Fire.ReadBurning(fire).Span;
+    internal bool HasHeat => Available && wasActive;
+    internal ReadOnlySpan<FireSpot> Burning => fire is { } active && !disposed ? engine.Fire.ReadBurning(active).Span : [];
 
-    internal uint ActiveBurningCount => disposed ? 0u : engine.Fire.Read(fire).Burning;
+    internal uint ActiveBurningCount => fire is { } active && !disposed ? engine.Fire.Read(active).Burning : 0u;
 
     private void RegisterMatters()
     {
@@ -110,7 +122,7 @@ internal sealed partial class ChaosFire : IDisposable
             Smoke = 6.5f,
         };
 
-        engine.Fire.SetMatters(fire,
+        engine.Fire.SetMatters(fire!,
             HeavyTimber(ChaosStructureSlot.TimberBeam),
             HeavyTimber(ChaosStructureSlot.TimberDark),
             HeavyTimber(ChaosStructureSlot.DoorOak),
@@ -147,7 +159,7 @@ internal sealed partial class ChaosFire : IDisposable
             FireMatters.Oil(ChaosStructureSlot.OilPool));
     }
 
-    private FirePresentation CreatePresentation() => new(engine, fire, new FireLook
+    private FirePresentation CreatePresentation() => new(engine, fire!, new FireLook
     {
         Open = true,
         Session = session,
@@ -166,7 +178,7 @@ internal sealed partial class ChaosFire : IDisposable
     /// <summary>Syncs live weather wind (m/s) and rain (mm/h) into the Engine fire simulation.</summary>
     internal void SyncWeather(Vector2 wind2, float rainMmPerHour, float elapsedSeconds, bool force = false)
     {
-        if (disposed) return;
+        if (disposed || fire is not { } active) return;
         weatherSyncCooldown -= elapsedSeconds;
         if (!force && weatherSyncCooldown > 0f) return;
         weatherSyncCooldown = WeatherSyncMinIntervalSeconds;
@@ -182,7 +194,7 @@ internal sealed partial class ChaosFire : IDisposable
 
         lastWind = targetWind;
         lastRain = targetRain;
-        engine.Fire.SetWeather(fire, targetWind, targetRain);
+        engine.Fire.SetWeather(active, targetWind, targetRain);
     }
 
     internal void SetWeatherOverride(Vector3? wind, float? rainMmPerHour)
@@ -198,10 +210,10 @@ internal sealed partial class ChaosFire : IDisposable
     /// </summary>
     internal void Ignite(Vector3 localCenter, float radiusMetres = 1.5f, float joules = 1_800_000f, float emberSeconds = 2.8f)
     {
-        if (disposed) return;
+        if (disposed || fire is not { } active) return;
         float r = Math.Clamp(radiusMetres, 0.25f, 6.0f);
         NearbyBuildings(localCenter, r + .5f);
-        engine.Fire.Flare(fire, localCenter, new Vector3(r, MathF.Max(0.75f, r * 0.85f), r), MathF.Max(50_000f, joules));
+        engine.Fire.Flare(active, localCenter, new Vector3(r, MathF.Max(0.75f, r * 0.85f), r), MathF.Max(50_000f, joules));
         Ignitions++;
         if (emberSeconds > 0f)
         {
@@ -209,7 +221,7 @@ internal sealed partial class ChaosFire : IDisposable
                 (int)MathF.Round(localCenter.X * 2f),
                 (int)MathF.Round(localCenter.Y * 2f),
                 (int)MathF.Round(localCenter.Z * 2f))) + 1UL;
-            engine.Fire.SetTorch(fire, torchId, localCenter, watts: 28_000f);
+            engine.Fire.SetTorch(active, torchId, localCenter, watts: 28_000f);
             timedTorches[torchId] = MathF.Max(timedTorches.GetValueOrDefault(torchId), emberSeconds);
         }
         wasActive = true;
@@ -218,24 +230,24 @@ internal sealed partial class ChaosFire : IDisposable
     /// <summary>Lays a flammable spilt-oil cover on solid surfaces inside the box around <paramref name="localCenter"/>.</summary>
     internal void SplashOil(Vector3 localCenter, float radiusMetres = 1.8f, float amount = 1.0f)
     {
-        if (disposed) return;
+        if (disposed || fire is not { } active) return;
         float r = Math.Clamp(radiusMetres, 0.25f, 6.0f);
         NearbyBuildings(localCenter, r + 1.25f);
-        engine.Fire.Cover(fire, localCenter, new Vector3(r, 1.25f, r), ChaosStructureSlot.OilPool, Math.Clamp(amount, 0.2f, 2.0f));
+        engine.Fire.Cover(active, localCenter, new Vector3(r, 1.25f, r), ChaosStructureSlot.OilPool, Math.Clamp(amount, 0.2f, 2.0f));
         wasActive = true;
     }
 
     /// <summary>Douses flames and wets surfaces around <paramref name="localCenter"/>, raising steam.</summary>
     internal void SplashWater(Vector3 localCenter, float radiusMetres = 2.6f, float waterMm = 8.0f)
     {
-        if (disposed) return;
+        if (disposed || fire is not { } active) return;
         float r = Math.Clamp(radiusMetres, 0.35f, 8.0f);
         NearbyBuildings(localCenter, r + .5f);
-        engine.Fire.Wet(fire, localCenter, new Vector3(r, MathF.Max(1.5f, r), r), MathF.Max(0.5f, waterMm));
+        engine.Fire.Wet(active, localCenter, new Vector3(r, MathF.Max(1.5f, r), r), MathF.Max(0.5f, waterMm));
         // Also snuff any lingering ember torches inside the drenched zone.
         foreach (ulong id in timedTorches.Keys.ToArray())
         {
-            engine.Fire.RemoveTorch(fire, id);
+            engine.Fire.RemoveTorch(active, id);
             timedTorches.Remove(id);
         }
         wasActive = true;
@@ -243,21 +255,21 @@ internal sealed partial class ChaosFire : IDisposable
 
     /// <summary>Samples fire warmth, flame flux, and glare at one session-local point.</summary>
     internal FireSample Sample(Vector3 localPoint) =>
-        disposed ? default : engine.Fire.Sample(fire, localPoint);
+        fire is { } active && !disposed ? engine.Fire.Sample(active, localPoint) : default;
 
     /// <summary>Recreates the local particle/lamp presentation after a 64 m WorldOrigin rebase so lamps never linger at stale coordinates.</summary>
     internal void OnOriginMoved()
     {
-        if (disposed) return;
+        if (disposed || fire is not { } active) return;
         SyncBuildings(finished: false);
         // Clear short-lived session-local ember torches on origin shift; real burning voxels persist in global VoxelCoord!
         if (timedTorches.Count > 0)
         {
             foreach (ulong id in timedTorches.Keys)
-                engine.Fire.RemoveTorch(fire, id);
+                engine.Fire.RemoveTorch(active, id);
             timedTorches.Clear();
         }
-        presentation.Dispose();
+        presentation?.Dispose();
         presentation = CreatePresentation();
     }
 
@@ -267,7 +279,7 @@ internal sealed partial class ChaosFire : IDisposable
     /// </summary>
     internal bool Step(float seconds)
     {
-        if (disposed) return false;
+        if (disposed || fire is not { } active) return false;
 
         if (timedTorches.Count > 0 && seconds > 0f)
         {
@@ -276,7 +288,7 @@ internal sealed partial class ChaosFire : IDisposable
                 float left = timedTorches[id] - seconds;
                 if (left <= 0f)
                 {
-                    engine.Fire.RemoveTorch(fire, id);
+                    engine.Fire.RemoveTorch(active, id);
                     timedTorches.Remove(id);
                 }
                 else
@@ -286,11 +298,11 @@ internal sealed partial class ChaosFire : IDisposable
             }
         }
 
-        FireReadout readout = engine.Fire.Read(fire);
+        FireReadout readout = engine.Fire.Read(active);
         bool activeNow = !readout.AtRest || readout.Burning > 0 || timedTorches.Count > 0;
         if (!activeNow && !wasActive) return false;
 
-        ReadOnlyMemory<FireChange> changes = engine.Fire.ReadChanges(fire);
+        ReadOnlyMemory<FireChange> changes = engine.Fire.ReadChanges(active);
         bool opened = BurnBuildings(changes.Span);
         SyncBuildings(finished: !activeNow);
         if (readout.Burning > 0) FollowFlames(seconds);
@@ -325,7 +337,7 @@ internal sealed partial class ChaosFire : IDisposable
                 country.ApplyFireEdits(CollectionsMarshal.AsSpan(pendingEdits), pendingVoxelEdits.ToArray());
         }
 
-        presentation.Update(MathF.Max(0f, seconds));
+        presentation?.Update(MathF.Max(0f, seconds));
         wasActive = activeNow;
         return opened;
     }
@@ -333,7 +345,8 @@ internal sealed partial class ChaosFire : IDisposable
     internal string Describe()
     {
         if (disposed) return "fire: disposed";
-        FireReadout r = engine.Fire.Read(fire);
+        if (fire is not { } active) return $"fire: does not spread here ({UnavailableReason})";
+        FireReadout r = engine.Fire.Read(active);
         Vector3 w = ActiveWind;
         return FormattableString.Invariant(
             $"fire: burning={r.Burning} watts={r.Watts:0} ignitions={Ignitions} caught={r.Caught} burnt={r.Burnt} charred={TotalCharred} gone={TotalBurnt} houseBlocks={HouseBodies.Count} glass={TotalGlassBroken} atRest={r.AtRest} wind=({w.X:F1},{w.Z:F1})m/s rain={ActiveRainMmPerHour:F1}mm/h load={r.Load:P1}");
@@ -344,13 +357,20 @@ internal sealed partial class ChaosFire : IDisposable
         if (disposed) return;
         SyncBuildings(finished: true);
         disposed = true;
-        foreach (ulong id in timedTorches.Keys)
+        if (fire is { } active)
         {
-            try { engine.Fire.RemoveTorch(fire, id); }
-            catch { }
+            foreach (ulong id in timedTorches.Keys)
+            {
+                try { engine.Fire.RemoveTorch(active, id); }
+                catch { }
+            }
+            timedTorches.Clear();
+            presentation?.Dispose();
+            active.Dispose();
         }
-        timedTorches.Clear();
-        presentation.Dispose();
-        fire.Dispose();
+        else
+        {
+            timedTorches.Clear();
+        }
     }
 }

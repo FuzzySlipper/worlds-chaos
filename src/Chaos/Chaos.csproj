@@ -51,4 +51,29 @@
     </GetFileHash>
     <Copy SourceFiles="$(RustyEngineProductUiTypes)" DestinationFiles="$(_EngineUiTypesCopy)" Condition="'$(_EngineUiTypesHash)' != '$(_EngineUiTypesCopyHash)'" />
   </Target>
+  <Target Name="GenerateBuildingContentManifest" BeforeTargets="CoreCompile">
+    <ItemGroup>
+      <_BuildingContentFile Include="$(Root)/content/buildings/**/*.json" />
+      <_BuildingManifestEntry Include="@(_BuildingContentFile -> 'buildings/%(RecursiveDir)%(Filename)%(Extension)')" />
+    </ItemGroup>
+    <PropertyGroup>
+      <_BuildingManifestPath>$(IntermediateOutputPath)BuildingContentManifest.g.cs</_BuildingManifestPath>
+    </PropertyGroup>
+    <ItemGroup>
+      <_BuildingManifestLines Include="// Auto-generated from content/buildings at build time." />
+      <_BuildingManifestLines Include="namespace Chaos.Buildings%3B" />
+      <_BuildingManifestLines Include="internal static class BuildingContentManifest" />
+      <_BuildingManifestLines Include="{" />
+      <_BuildingManifestLines Include="    internal static readonly string[] Entries = Sort([" />
+      <_BuildingManifestLines Include="@(_BuildingManifestEntry -> Replace('\', '/') -> '        &quot;%(Identity)&quot;,')" />
+      <_BuildingManifestLines Include="    ])%3B" />
+      <_BuildingManifestLines Include="    private static string[] Sort(string[] entries) { System.Array.Sort(entries, System.StringComparer.Ordinal)%3B return entries%3B }" />
+      <_BuildingManifestLines Include="}" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(_BuildingManifestPath)" Lines="@(_BuildingManifestLines)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <Compile Include="$(_BuildingManifestPath)" Condition="!@(Compile->AnyHaveMetadataValue('FullPath', '$([System.IO.Path]::GetFullPath($(_BuildingManifestPath)))'))" />
+      <FileWrites Include="$(_BuildingManifestPath)" />
+    </ItemGroup>
+  </Target>
 </Project>

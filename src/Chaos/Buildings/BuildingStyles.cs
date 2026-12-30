@@ -15,12 +15,20 @@ internal sealed record BuildingStyles(float BlockSide, Dictionary<string, Buildi
     Dictionary<string, FrontageBlock> Blocks)
 {
     internal const string FileName = "rules/style-sets.json";
+    internal const string ContentPath = ChaosBuildingLibrary.ContentPrefix + FileName;
     // The old frontages have their own 36 m pitch. They are useful studies
     // in their own right, independent of the square blocks in a town.
     public TownCatalogue? Town { get; init; }
-    internal static BuildingStyles Read(string path) =>
-        JsonSerializer.Deserialize<BuildingStyles>(File.ReadAllText(path), JsonSerializerOptions.Web)
+
+    internal static BuildingStyles ParseJson(string json) =>
+        JsonSerializer.Deserialize(json, ChaosWebJson.Default.BuildingStyles)
             ?? new(0, [], []);
+
+    internal static BuildingStyles Read(Rusty.Engine.IEngineContext engine, string contentPath = ContentPath) =>
+        ParseJson(ChaosBuildingLibrary.ReadContentText(engine, contentPath));
+
+    internal static BuildingStyles Read(string path) =>
+        ParseJson(File.ReadAllText(path));
 
     // A straight east-west street through the middle. Named plots face south.
     // Each one's width includes the eaves. Spread spare space between the houses.

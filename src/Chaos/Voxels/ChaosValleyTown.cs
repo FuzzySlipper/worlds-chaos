@@ -560,8 +560,8 @@ internal sealed partial class ChaosValleyTown : IDisposable
             if (token.IsCancellationRequested) return;
 
             ChaosBuildingLibrary lib = ChaosBuildingLibrary.Default;
-            CottageRules cottages = CottageRules.Load(lib.RootDirectory);
-            BuildingStyles styles = BuildingStyles.Read(Path.Combine(lib.RootDirectory, BuildingStyles.FileName));
+            CottageRules cottages = lib.LoadCottages();
+            BuildingStyles styles = lib.LoadStyles();
             if (token.IsCancellationRequested) return;
 
             PorteTownBlueprint bp = PorteTownFactory.Build(site, land.WinterPorte, seed, lib, cottages, styles, savedSnapshot, houseInstanceBase);

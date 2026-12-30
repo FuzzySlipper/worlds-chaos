@@ -57,12 +57,9 @@ internal sealed record ChaosSavedGame(
 {
     internal const int CurrentVersion = 11;
 
-    internal static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        IncludeFields = true,
-    };
+    internal static readonly JsonSerializerOptions JsonOptions = ChaosSaveJson.Default.Options;
 
-    internal byte[] ToBytes() => JsonSerializer.SerializeToUtf8Bytes(this, JsonOptions);
+    internal byte[] ToBytes() => JsonSerializer.SerializeToUtf8Bytes(this, ChaosSaveJson.Default.ChaosSavedGame);
 
     /// <summary>Deserializes a save blob, returning null if corrupted or from another save format version.</summary>
     internal static ChaosSavedGame? FromBytes(byte[]? bytes) =>
@@ -85,7 +82,7 @@ internal sealed record ChaosSavedGame(
                 olderVersion = true;
                 return false;
             }
-            game = JsonSerializer.Deserialize<ChaosSavedGame>(bytes, JsonOptions);
+            game = JsonSerializer.Deserialize(bytes, ChaosSaveJson.Default.ChaosSavedGame);
             return game is { Version: CurrentVersion };
         }
         catch (JsonException)

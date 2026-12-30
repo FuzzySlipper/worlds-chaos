@@ -163,7 +163,8 @@ internal sealed partial class ChaosVoxelCountry : IDisposable
         Action? onVoxelsEdited = null,
         SpatialSession? sharedSession = null,
         PorteHouseState[]? savedPorteHouses = null,
-        Action<string, bool, bool>? onPorteHouseDamaged = null)
+        Action<string, bool, bool>? onPorteHouseDamaged = null,
+        Func<FireCreateRequest, Fire>? createFire = null)
     {
         this.engine = engine;
         this.land = land;
@@ -188,7 +189,7 @@ internal sealed partial class ChaosVoxelCountry : IDisposable
         {
             Harbour = PorteLanding.Find(land, frozen: false),
         };
-        fire = new ChaosFire(engine, near.Session, land.Seed, this);
+        fire = new ChaosFire(engine, near.Session, land.Seed, this, createFire);
         districts = [ChaosTownSite.Harbour(land.WinterPorte), .. land.TownSites];
         for (int i = 0; i < districts.Length; i++)
             districtIndices[districts[i].Set] = i;

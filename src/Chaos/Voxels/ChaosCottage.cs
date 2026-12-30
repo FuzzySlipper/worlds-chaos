@@ -69,7 +69,7 @@ internal sealed partial class ChaosCottage : IDisposable
     {
         this.engine = engine;
         this.land = land;
-        Plan = plan ?? CottageRules.Load(ChaosBuildingLibrary.Default.RootDirectory).Pick(land.Seed);
+        Plan = plan ?? ChaosBuildingLibrary.Default.LoadCottages().Pick(land.Seed);
 
         long started = Stopwatch.GetTimestamp();
         (double cx, double cy, double cz) = comparison?.Harbour is { } port

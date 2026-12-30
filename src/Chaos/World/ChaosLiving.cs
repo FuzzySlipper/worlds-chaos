@@ -266,6 +266,6 @@ internal sealed record LivingTuning(
     internal static LivingTuning Read()
     {
         using Stream data = typeof(LivingTuning).Assembly.GetManifestResourceStream("living.json")!;
-        return JsonSerializer.Deserialize<LivingTuning>(data)!;
+        return JsonSerializer.Deserialize(data, ChaosTuningJson.Default.LivingTuning)!;
     }
 }

@@ -147,8 +147,8 @@ internal sealed class ChaosPorteTownSource : ITownSource
     private static (BuildingStyles Styles, StyleInventory Inventory) LoadFerryCatalogue()
     {
         ChaosBuildingLibrary lib = ChaosBuildingLibrary.Default;
-        CottageRules cottages = CottageRules.Load(lib.RootDirectory);
-        BuildingStyles styles = BuildingStyles.Read(Path.Combine(lib.RootDirectory, BuildingStyles.FileName));
+        CottageRules cottages = lib.LoadCottages();
+        BuildingStyles styles = lib.LoadStyles();
         StyleInventory inv = new();
 
         HashSet<string> keys = [];

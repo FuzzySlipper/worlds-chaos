@@ -201,12 +201,18 @@ internal sealed record CottageRules(string Reference, Dictionary<string, Cottage
     Dictionary<string, CottageForm> Homes)
 {
     internal const string FileName = "rules/cottages.json";
+    internal const string ContentPath = ChaosBuildingLibrary.ContentPrefix + FileName;
 
     internal static CottageRules Load(string directory) => Read(Path.Combine(directory, FileName));
 
-    internal static CottageRules Read(string file)
+    internal static CottageRules Read(Rusty.Engine.IEngineContext engine, string contentPath = ContentPath) =>
+        ParseJson(ChaosBuildingLibrary.ReadContentText(engine, contentPath));
+
+    internal static CottageRules Read(string file) => ParseJson(File.ReadAllText(file));
+
+    internal static CottageRules ParseJson(string json)
     {
-        var rules = JsonSerializer.Deserialize<CottageRules>(File.ReadAllText(file), JsonSerializerOptions.Web);
+        var rules = JsonSerializer.Deserialize(json, ChaosWebJson.Default.CottageRules);
         // A broken reference must not silently replace the household when a saved site reloads.
         if (rules?.Homes is null || rules.Households is null || string.IsNullOrEmpty(rules.Reference)
             || !rules.Homes.ContainsKey(rules.Reference))

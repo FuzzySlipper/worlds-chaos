@@ -110,7 +110,6 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     private static readonly Shape SignShape = new(new Extent(-SignSize / 2, SignSize / 2)) { Facing = -Vector3.UnitZ };
     private static readonly Shape BagShape = new(new Extent(new(-BagSize.X / 2, 0, -BagSize.Z / 2), new(BagSize.X / 2, BagSize.Y, BagSize.Z / 2)));
     private static readonly Color Oak = new(.36f, .24f, .14f, 1), SignTimber = new(.52f, .40f, .22f, 1), ChestTrim = new(.76f, .60f, .26f, 1), SatchelLeather = new(.46f, .30f, .16f, 1);
-    private static readonly JsonSerializerOptions JsonOptions = new() { IncludeFields = true };
 
     private readonly IEngineContext engine;
     private readonly BoxWorld boxes;
@@ -2070,10 +2069,10 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         return null;
     }
 
-    internal string SaveJson() => JsonSerializer.Serialize(Save(), JsonOptions);
+    internal string SaveJson() => JsonSerializer.Serialize(Save(), ChaosSaveJson.Default.ChaosSave);
 
     internal static ChaosSave LoadJson(string json) =>
-        JsonSerializer.Deserialize<ChaosSave>(json, JsonOptions) ?? throw new InvalidOperationException("Invalid Chaos save JSON.");
+        JsonSerializer.Deserialize(json, ChaosSaveJson.Default.ChaosSave) ?? throw new InvalidOperationException("Invalid Chaos save JSON.");
 
     private void RegisterValleyDoorsAndSignposts()
     {
