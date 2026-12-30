@@ -1,0 +1,6 @@
+[
+ {"name":"fitter","trade":"Pipe fitter","cut":"fitter","colour":"grease","face":"elm","build":"m-regular","hat":"fitters-cap"},
+ {"name":"stoker","trade":"Boiler tender","cut":"fireman","colour":"smokehouse","face":"oak","build":"m-trim","hat":"rolled"},
+ {"name":"inspector","trade":"Stroke inspector","cut":"tally","colour":"slatework","face":"alder","build":"m-regular"},
+ {"name":"sapper","trade":"Conduit sapper","cut":"sapper","colour":"mains","face":"ash","build":"m-regular","hat":"sapper-helm"}
+]

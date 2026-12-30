@@ -12,7 +12,9 @@ internal sealed class OrchardSitter : IDisposable
     internal ulong Id { get; }
     private readonly Color hairTint, whiskerTint;
     private readonly float idleOffset;
+    private readonly int bay;
     internal string Name { get; }
+    internal bool Skeletal => outfit?.Skeletal == true;
     private readonly AnimationClipLayer[] layers = new AnimationClipLayer[2];
     private Vector3 crossing;
     private double? walkStart;
@@ -51,14 +53,15 @@ internal sealed class OrchardSitter : IDisposable
             _ => (90_080UL, 0f)
         }, new Color(fit.Hair[0], fit.Hair[1], fit.Hair[2], 1)) { }
 
-    internal OrchardSitter(IEngineContext engine, OrchardLibrary library, OrchardCast cast, OrchardLook outfit, int seat)
+    internal OrchardSitter(IEngineContext engine, OrchardLibrary library, OrchardCast cast, OrchardLook outfit, int seat, int bay = -1)
         : this(engine, library, outfit.Name, outfit.Eyes, (91_000UL + MaxParts * (ulong)seat, 1.31f * seat),
-            Dye(cast.Inks[outfit.Ink]), outfit, cast) { }
+            outfit.Skeletal ? default : Dye(cast.Inks[outfit.Ink]), outfit, cast, bay) { }
 
     private OrchardSitter(IEngineContext engine, OrchardLibrary library, string name, string eyes,
-        (ulong Id, float Offset) placement, Color tint, OrchardLook? clothes = null, OrchardCast? cast = null)
+        (ulong Id, float Offset) placement, Color tint, OrchardLook? clothes = null, OrchardCast? cast = null, int bay = -1)
     {
         this.engine = engine;
+        this.bay = bay;
         this.library = library;
         Name = name;
         RecipeEyes = EyePaint = eyes;
@@ -67,23 +70,28 @@ internal sealed class OrchardSitter : IDisposable
         outfit = clothes;
         try
         {
-            string skin = clothes == null ? name : "village/" + clothes.Face;
+            const string operatorPath = "village/operator/";
+            string skin = Skeletal ? operatorPath + "bone" : clothes == null ? name : "village/" + clothes.Face;
             var model = library.Model(skin);
             Appearance Wear(RenderResource mesh) => Keep(engine.Animation.CreateAnimatedMeshAppearance(new(mesh)));
             if (clothes != null && cast != null)
             {
                 scale = clothes.Scale;
-                string cut = "village/" + clothes.Cut;
+                string cut = (Skeletal ? operatorPath : "village/") + clothes.Cut;
                 var pattern = cast.Cuts[clothes.Cut];
                 fabric = library.Texture("village/" + (pattern.Pattern ?? clothes.Cut));
                 if (pattern.Pattern != null) trims = library.Texture("village/" + pattern.Trims);
                 frontPanel = pattern.Uniform || pattern.Panel;
                 var garment = library.Model(cut);
-                buildWeights = Shape(garment, clothes.Build);
-                var hair = library.Model(skin + "-" + clothes.Hair);
                 var hat = clothes.Hat == "none" ? null : cast.Hats[clothes.Hat];
-                hairWeights = Shape(hair, clothes.Build, hat?.Fit == "block" ? "hat-seat" : null);
-                parts = [Wear(model), Wear(hair), Wear(garment)];
+                if (Skeletal) parts = [Wear(model), Wear(garment)];
+                else
+                {
+                    buildWeights = Shape(garment, clothes.Build);
+                    var hair = library.Model(skin + "-" + clothes.Hair);
+                    hairWeights = Shape(hair, clothes.Build, hat?.Fit == "block" ? "hat-seat" : null);
+                    parts = [Wear(model), Wear(hair), Wear(garment)];
+                }
                 if (clothes.Beard != "none")
                 {
                     var beard = library.Model("village/groom/" + clothes.Beard);
@@ -94,14 +102,16 @@ internal sealed class OrchardSitter : IDisposable
                 if (hat != null)
                 {
                     string path = "village/hats/" + clothes.Hat;
-                    var modelHat = library.Model(path);
+                    var modelHat = library.Model(Skeletal ? operatorPath + clothes.Hat : path);
                     hatCloth = library.Texture(path);
                     brimShade = hat.Shade;
                     serviceCap = hat.Uniform;
                     // The bonnet's gathered back clears this specific bun or plait.
-                    hatWeights = Shape(modelHat, hat.Fit == "sewn" ? clothes.Face + "-" + clothes.Hair : clothes.Face);
+                    if (!Skeletal)
+                        hatWeights = Shape(modelHat, hat.Fit == "sewn" ? clothes.Face + "-" + clothes.Hair : clothes.Face);
                     parts = [.. parts, Wear(modelHat)];
                 }
+                if (bay >= 0) parts = [.. parts, Wear(library.Model(operatorPath + "crank"))];
                 var ink = cast.Colours[clothes.Colour];
                 var baseSkin = cast.Faces[cast.Cuts[clothes.Cut].Base].Skin;
                 dyes = [Dye(ink[0]), Dye(ink[1]), Dye(ink[2]), Dye(cast.Faces[clothes.Face].Skin, baseSkin),
@@ -112,8 +122,11 @@ internal sealed class OrchardSitter : IDisposable
             blinkLeft = Array.FindIndex(shapes, s => s.Name == "blink_L");
             blinkRight = Array.FindIndex(shapes, s => s.Name == "blink_R");
             weights = new float[shapes.Length];
+            if (Skeletal)
+                for (int i = 0; i < shapes.Length; i++)
+                    if (shapes[i].Name == outfit!.Face) weights[i] = 1;
             atlas = library.Texture(skin);
-            dry = library.Texture(skin + "-dry", TextureWrap.Repeat);
+            dry = Skeletal ? atlas : library.Texture(skin + "-dry", TextureWrap.Repeat);
             partyShader = library.Shader("painted");
             roomShader = library.Shader("mapmaker");
         }
@@ -177,35 +190,32 @@ internal sealed class OrchardSitter : IDisposable
         {
             // The original studies have a single fitted mesh. The generated
             // cast keeps its face, hairstyle and cut independently reusable.
-            var locks = Paint(finish, Surface.Locks);
-            var scalp = Paint(finish, Surface.Scalp);
             if (outfit == null)
             {
-                materials = [[new(0, Paint(finish, Surface.Cloth)), new(1, locks),
-                    new(2, scalp), new(3, Paint(finish, Surface.Skin)), default]];
+                materials = [[new(0, Paint(finish, Surface.Cloth)), new(1, Paint(finish, Surface.Locks)),
+                    new(2, Paint(finish, Surface.Scalp)), new(3, Paint(finish, Surface.Skin)), default]];
             }
             else
             {
-                materials =
-                [
-                    [new(0, Paint(finish, Surface.Skin)), default],
-                    [new(0, locks), new(1, scalp)],
-                    [
-                        new(0, Paint(finish, Surface.Cloth, fabric)),
-                        new(1, Paint(finish, Surface.Cloth, fabric, dyes[0])),
-                        new(2, Paint(finish, Surface.Cloth, fabric, dyes[1])),
-                        new(3, Paint(finish, Surface.Cloth, fabric, dyes[2])),
-                        new(4, Paint(finish, Surface.Skin, fabric, dyes[3]))
-                    ]
-                ];
+                // Bind in garment order. The second shift has open cuffs and
+                // an empty collar in place of the human skin primitive.
+                var coat = new List<MeshMaterialBinding>(8);
+                void Add(Material material) => coat.Add(new((uint)coat.Count, material));
+                Add(Paint(finish, Surface.Cloth, fabric));
+                Add(Paint(finish, Surface.Cloth, fabric, dyes[0]));
+                Add(Paint(finish, Surface.Cloth, fabric, dyes[1]));
+                Add(Paint(finish, Surface.Cloth, fabric, dyes[2]));
+                if (!Skeletal) Add(Paint(finish, Surface.Skin, fabric, dyes[3]));
                 if (trims != null)
                 {
-                    // Buckles, watch chains and buff leather retain their own
-                    // colours. Facings and the buttoned front take the issue dyes.
-                    materials[2] = [.. materials[2], new(5, Paint(finish, Surface.Cloth, trims)),
-                        new(6, Paint(finish, Surface.Cloth, trims, dyes[4]))];
-                    if (frontPanel) materials[2] = [.. materials[2], new(7, Paint(finish, Surface.Cloth, trims, dyes[0]))];
+                    Add(Paint(finish, Surface.Cloth, trims));
+                    Add(Paint(finish, Surface.Cloth, trims, dyes[4]));
+                    if (frontPanel) Add(Paint(finish, Surface.Cloth, trims, dyes[0]));
                 }
+                materials = Skeletal
+                    ? [[new(0, Paint(finish, Surface.Cloth))], coat.ToArray()]
+                    : [[new(0, Paint(finish, Surface.Skin)), default],
+                        [new(0, Paint(finish, Surface.Locks)), new(1, Paint(finish, Surface.Scalp))], coat.ToArray()];
                 if (outfit.Beard != "none")
                     materials = [.. materials, [new(0, Paint(finish, Surface.Locks, tint: whiskerTint))]];
                 if (serviceCap)
@@ -213,13 +223,18 @@ internal sealed class OrchardSitter : IDisposable
                         new(1, Paint(finish, Surface.Cloth, hatCloth, dyes[4])), new(2, Paint(finish, Surface.Cloth, hatCloth))]];
                 else if (hatCloth != null)
                     materials = [.. materials, [new(0, Paint(finish, Surface.Cloth, hatCloth))]];
+                if (bay >= 0)
+                    materials = [.. materials, [new(0, Paint(finish, Surface.Cloth, trims))]];
             }
             treatments.Add(key, materials);
         }
-        EyePaint = eye ?? EyePaint;
-        if (!eyeMaterials.TryGetValue((key, EyePaint), out var iris))
-            eyeMaterials[(key, EyePaint)] = iris = Paint(finish, Surface.Cloth, library.Texture("eyes/" + EyePaint));
-        materials[0][^1] = new(outfit == null ? 4u : 1u, iris);
+        if (!Skeletal)
+        {
+            EyePaint = eye ?? EyePaint;
+            if (!eyeMaterials.TryGetValue((key, EyePaint), out var iris))
+                eyeMaterials[(key, EyePaint)] = iris = Paint(finish, Surface.Cloth, library.Texture("eyes/" + EyePaint));
+            materials[0][^1] = new(outfit == null ? 4u : 1u, iris);
+        }
         for (int i = 0; i < parts.Length; i++)
             engine.Animation.UpdateAnimatedMeshMaterials(new(parts[i], materials[i]));
         FinishName = finish;
@@ -274,10 +289,22 @@ internal sealed class OrchardSitter : IDisposable
             instances = new AnimationInstance[parts.Length];
             for (int i = 0; i < parts.Length; i++)
                 instances[i] = Keep(engine.Animation.CreateInstance(new(parts[i], Id + (ulong)i)));
+            if (Skeletal) engine.Animation.SetMorphWeights(new(instances[0], weights));
             if (hairWeights.Length != 0) engine.Animation.SetMorphWeights(new(instances[1], hairWeights));
             if (buildWeights.Length != 0) engine.Animation.SetMorphWeights(new(instances[2], buildWeights));
             if (beardWeights.Length != 0) engine.Animation.SetMorphWeights(new(instances[3], beardWeights));
             if (hatWeights.Length != 0) engine.Animation.SetMorphWeights(new(instances[^1], hatWeights));
+        }
+        if (bay >= 0)
+        {
+            float at = WindingTime(bay, seconds);
+            layers[0] = new(2, at, false, 1, false, 0, 0, 0);
+            for (int i = 0; i < instances.Length - 1; i++)
+                engine.Animation.SetLayers(new(instances[i], layers.AsMemory(0, 1), default));
+            // The removable key has only the working clip.
+            layers[0] = new(0, at, false, 1, false, 0, 0, 0);
+            engine.Animation.SetLayers(new(instances[^1], layers.AsMemory(0, 1), default));
+            return;
         }
         // Keep the villagers from breathing and blinking in unison.
         seconds += idleOffset;
@@ -290,6 +317,14 @@ internal sealed class OrchardSitter : IDisposable
         if (shut == weights[blinkLeft]) return;
         weights[blinkLeft] = weights[blinkRight] = shut;
         engine.Animation.SetMorphWeights(new(instances[0], weights));
+    }
+
+    // The operator faces local north. The sign reverses across the
+    // spindle and the outer left wheel runs backwards (ShiftMotion.Drainage).
+    internal static float WindingTime(int bay, double seconds)
+    {
+        double phase = bay == 0 ? seconds % 4 : -(seconds % 4);
+        return (float)((phase + (bay == 1 ? 4 : 6)) % 4);
     }
 
     private T Keep<T>(T item) where T : IDisposable

@@ -45,8 +45,9 @@ Early playable slice on pinned Rusty Worlds (`0.1.88-dev`) and Rusty Engine rele
   breath, focus and conditions alongside a nearby NPC. Townspeople can die
   permanently, including from the trial circles. **Studies** opens the [cottage party](docs/cottage-party.md),
   portraits, the [Orchard Cross](docs/orchard-wardrobe.md),
-  [Railway Cut](docs/railway-wardrobe.md) and
-  [Winter Porte](docs/porte-wardrobe.md) wardrobes,
+  [Railway Cut](docs/railway-wardrobe.md), [Winter Porte](docs/porte-wardrobe.md),
+  [Court of Hours](docs/hours-wardrobe.md) and [Green Register](docs/register-wardrobe.md)
+  wardrobes, [the second shift](docs/second-shift.md),
   door latch, free hands, spellcasting and weapon previews.
   Choose **Return to the path** to leave a handling study. The
   [temporary buildings](docs/building-studies.md) start off. **Studies →

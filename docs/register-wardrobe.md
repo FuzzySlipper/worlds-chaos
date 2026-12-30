@@ -93,18 +93,17 @@ a specific view, replace `18` with `saved` after building a saved cast.
 | `chaos.dress mains 18 green` | Temporary issue. Also try `limewash` or `blackout` |
 | `chaos.ivar off` | Clear the fitting |
 
-## A future shift
+## Second shift
 
-The operator positions in the [hall](green-register.md#for-the-inhabitants-pass)
-are still free. Give a future operator the same department check. A
-registered worker can leave the mechanism, be reassigned or be absent.
+See [the skeletal fittings](second-shift.md) on the same adult rig.
+The department checks, spanners and counter travel with them. The
+operator positions in the [hall](green-register.md#for-the-inhabitants-pass)
+remain available to the future population. A registered worker can
+leave the mechanism, be reassigned or be absent.
 
 For preserved tissue the current skin paint and body tools are a good
-first test. For bare bones try one rigid anatomical mesh on the same
-adult joints before committing to another generator. Keep the coat
-deformable. Omit the body skin inside it. The room through the ribs,
-the contact of the fingers on the crank and a clean sleeve opening
-at the wrist are the tests that matter from the street.
+first test. For bare bone, check the contact of the fingers on the
+crank and a clean sleeve opening at the wrist. Keep the coat deformable.
 
 The two adult fittings use 125 base joints. There are individual finger
 joints and no independent jaw joint. In a local check of Oskar and
@@ -116,8 +115,8 @@ skull or a loaded turn on a handle.
 
 [Parabot's assembler](https://github.com/FuzzySlipper/asset-studio/blob/f072528ee/packages/parabot/src/assembler.ts)
 already binds rigid segments. Its biped targets Mixamo-22. Using the
-existing fitted rig first keeps the trials for hand contact and
-issued clothes on one set of joints. No undead meshes ship in this set.
+existing fitted rig keeps the trials for hand contact and issued
+clothes on one set of joints.
 
 ## Rebuild
 

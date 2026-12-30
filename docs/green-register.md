@@ -27,6 +27,8 @@ second. The outside and inside takes start at different points in the cycle.
 See the [living staff and Works Reserve](register-wardrobe.md) in the
 aisle. The inspector's counter, the pressure telltales and the glass
 on a fitter's cap share the green of the contacts on the machinery.
+Use `chaos.shift all floor` to see the [second shift](second-shift.md)
+turn the winding keys. Use `chaos.ivar off` to clear the aisle.
 
 ## For the inhabitants pass
 

@@ -787,6 +787,15 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         page.Button("Fists", "chaos.goto fists");
         page.Button("Casting", "chaos.goto spell");
         page.Button("Use and throw", "chaos.goto hands");
+        page.Under("Second shift");
+        page.Button("Pipe fitter · In the aisle", "chaos.shift fitter portrait");
+        page.Button("Before and after", "chaos.shift pair green");
+        page.Button("Boiler tender · At the gate", "chaos.shift stoker path");
+        page.Button("Inspector · Bareheaded", "chaos.shift inspector portrait");
+        page.Button("Conduit sapper · Across the yard", "chaos.shift sapper walk");
+        page.Button("Second shift · All four", "chaos.shift all green");
+        page.Button("Second shift · Along the aisle", "chaos.shift all floor");
+        page.Button("Second shift · Through the glass", "chaos.shift all glass");
         page.Under("Green Register staff");
         page.Button("Engine hall · All twelve", "chaos.dress necromancers saved green");
         page.Button("Register, drives and relay", "chaos.dress necromancers saved first");
@@ -1066,12 +1075,14 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     public string StudyEyes(string choice)
     {
         if (wardrobe == null || orchard.Count == 0) return "Start with chaos.orchard marta portrait";
+        if (orchard.All(s => s.Skeletal)) return "The second shift has no eyes to paint.";
         var swatches = wardrobe.Eyes.Keys.Order(StringComparer.Ordinal).ToArray();
         bool cast = ulong.TryParse(choice, out ulong seed);
         if (!cast && choice is not ("next" or "recipe") && !wardrobe.Eyes.ContainsKey(choice))
             return $"Choose next, recipe, a seed or {string.Join(", ", swatches)}";
         foreach (var sitter in orchard)
         {
+            if (sitter.Skeletal) continue;
             string paint = choice switch
             {
                 "recipe" => sitter.RecipeEyes,
@@ -1085,6 +1096,28 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
     [DebugCommand("chaos.cast", Description = "Wardrobe. Seed or saved, then green, first, second, third or a name (lida, lida-home, lida-walk, lida-path).")]
     public string StudyCast(string seed, string view) => StudyDress("rural", seed, view);
+
+    [DebugCommand("chaos.shift", Description = "Second shift. Try fitter portrait, stoker home, sapper walk, inspector path, pair green or all green/floor/glass.")]
+    public string StudyShift(string job, string view)
+    {
+        var roster = OrchardCast.Load(engine);
+        var town = roster.Sets["necromancers"] with { Label = "Second shift" };
+        var crew = roster.SecondShift(engine);
+        if (job == "pair" && view == "green")
+        {
+            var living = roster.Dress(18, wardrobe ?? ResidentWardrobe.Load(engine), town);
+            crew = [living.Single(p => p.Name == "nels"), crew.Single(p => p.Name == "fitter")];
+        }
+        else if (job != "all")
+        {
+            var person = crew.FirstOrDefault(p => p.Name == job);
+            if (person == null || view is not ("portrait" or "home" or "walk" or "path"))
+                return "Use fitter, stoker, inspector or sapper with portrait, home, walk or path.";
+            crew = [person];
+        }
+        else if (view is not ("green" or "floor" or "glass")) return "Use all green, all floor or all glass.";
+        return VisitOrchard(crew[0].Name, view, roster, crew, town);
+    }
 
     [DebugCommand("chaos.dress", Description = "Wardrobe set or livery, cast seed or saved, then a cast view. Try chaos.dress winter_porte 18 first or chaos.dress ice-road 18 ice.")]
     public string StudyDress(string set, string seed, string view)
@@ -1224,6 +1257,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         Vector3 Ice(float x, float z) => Quay(x, z) + Vector3.UnitY * (PorteLanding.Ice * ChaosCottage.VoxelSize);
         var (feet, camera) = choice switch
         {
+            "floor" when works => (Point(30, -23), Point(43, -27)),
+            "glass" when works => (Point(110, -20), Point(145, -21)),
             // Stay on the service side of the porcelain line, clear of
             // the crank handles and the two operator places at each bay.
             "home" when works => (Point(33, -11), Point(-3, -6)),
@@ -1269,6 +1304,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         float yaw = MathF.Atan2(feet.X - camera.X, camera.Z - feet.Z) * 180 / MathF.PI;
         float pitch = choice switch
         {
+            "glass" => -17, "floor" => -13,
             "green" when cast?.Length > 4 => works ? 1 : -6,
             // The viewer still stands on the floor. Aim at the fitted eyes
             // so the shortest and tallest portraits share a framing.
@@ -1283,8 +1319,10 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             if (party == null) VisitParty();
             PlaceAtLanding(camera.X, camera.Y, camera.Z, yaw, pitch);
         }
-        else SetView(camera.X, camera.Z, 1.67f, yaw, pitch);
+        // Look over the crossbar at the east window.
+        else SetView(camera.X, camera.Z, choice == "glass" ? 2.14f : 1.67f, yaw, pitch);
         if (cast != null || orchard.Count != (group ? 3 : 1) || (!group && orchard[0].Name != resident)) ClearOrchardStudy();
+        int Bay(int i) => works && choice is "glass" or "floor" ? (i == 0 ? 1 : i == 1 ? 0 : i) : -1;
         if (orchard.Count == 0)
         {
             wardrobe ??= ResidentWardrobe.Load(engine);
@@ -1293,7 +1331,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             if (cast != null && roster != null)
             {
                 for (int i = 0; i < cast.Length; i++)
-                    orchard.Add(new OrchardSitter(engine, fittingLibrary, roster, cast[i], Array.FindIndex(roster.People, p => p.Id == cast[i].Name)));
+                    orchard.Add(new OrchardSitter(engine, fittingLibrary, roster, cast[i],
+                        cast[i].Skeletal ? roster.People.Length + i : Array.FindIndex(roster.People, p => p.Id == cast[i].Name), Bay(i)));
             }
             else if (group)
             {
@@ -1306,7 +1345,14 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         for (int i = 0; i < orchard.Count; i++)
         {
             Vector3 at = group ? Point(-2 + (i - 1) * 16, i == 1 ? -81 : -84) : feet;
-            if (cast?.Length > 1)
+            Vector3 facing = camera;
+            if (Bay(i) >= 0)
+            {
+                int x = ShiftMotion.BayX(home!.Plan, Bay(i)) - 3;
+                at = Point(x, -20);
+                facing = Point(x, -50);
+            }
+            else if (cast?.Length > 1)
             {
                 var toward = Vector3.Normalize(camera - feet);
                 var across = Vector3.Cross(toward, Vector3.UnitY);
@@ -1325,7 +1371,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 var site = town.Site;
                 at.Y = site.RowFloors[(int)((at.Z - site.Origin.Z) / site.Side)];
             }
-            orchard[i].Place(choice, at, camera, Point(-40, 8) + Vector3.UnitY * .58f,
+            orchard[i].Place(choice, at, facing, Point(-40, 8) + Vector3.UnitY * .58f,
                 Point(-24, 36 + (home?.Plan ?? country.Cottage!.Plan).Rear) + Vector3.UnitY * 1.5f, walk);
         }
         return $"{StudyName()} · {choice} · {orchard[0].FinishName} · feet {feet} · camera {camera} · yaw {yaw}";

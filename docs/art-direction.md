@@ -131,6 +131,12 @@ a leather front, the ward needs washable linen and a night shift at the
 lift needs an oilskin. A small enamel check belongs to the department.
 The living leave the machinery aisle free for the next shift.
 
+On the [second shift](second-shift.md) leave the work clothes ordinary.
+The raised goggles, boot soles and little numbered plate belong to both
+shifts. Use bone geometry at the collar and cuffs. Keep the brush steps
+visible at the brow and knuckles. The unsettling part is how carefully
+the worker follows the handle with empty sockets.
+
 Draw adults from the [approved body presets](orchard-wardrobe.md#body-presets).
 Keep most people within the everyday range. Give men some breadth
 across the shoulders even in a trim fit. On women, let the cut follow

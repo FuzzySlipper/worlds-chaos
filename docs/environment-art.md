@@ -268,6 +268,11 @@ miniature. A band just above a work skirt's hem repeats the line on the
 wall. A green check and a single numeral identify the office. Look for
 the stroke counter on the inspector's harness from inside the glass.
 
+On the [second shift](second-shift.md), watch the fingers on the handle
+and the slight lean at the top of the stroke. From the end window the
+workers should come into view between the posts. Leave the aisle free
+when they go off duty.
+
 [Watch one stroke from each side of the glass](art/green-register/shift.mp4)
 or [visit the works in game](building-editor.md#visit-the-necromancer-works).
 

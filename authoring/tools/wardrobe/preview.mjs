@@ -72,30 +72,35 @@ export function workbench(url) {
       return { kind, scene, mixer, surfaces, clips: animations.map((a) => mixer.clipAction(a)) };
     });
   async function fit(book, look, frames) {
-    const { face, hair, ink, eyes, cut, colour } = look;
+    const { face, hair, ink, eyes, cut, colour, skeletal } = look;
     const hat = book.hats[look.hat];
     const pattern = book.cuts[cut].pattern;
-    const [head, locks, coat, paint, dry, fabric, iris, beard, headwear, hatCloth, trims] =
+    const folder = skeletal ? 'operator/' : '';
+    const body = skeletal ? 'operator/bone' : face;
+    const [head, locks, coat, paint, dry, fabric, iris, beard, headwear, hatCloth, trims, crank] =
       await Promise.all([
-        piece(face, 'face'),
-        piece(face + '-' + hair, 'hair'),
-        piece(cut, 'cut'),
-        texture('village/' + face),
-        texture('village/' + face + '-dry'),
+        piece(body, 'face'),
+        !skeletal && piece(face + '-' + hair, 'hair'),
+        piece(folder + cut, 'cut'),
+        texture('village/' + body),
+        !skeletal && texture('village/' + face + '-dry'),
         texture('village/' + (pattern ?? cut)),
-        texture('eyes/' + eyes),
-        look.beard === 'none' ? null : piece('groom/' + look.beard, 'beard'),
-        hat && piece('hats/' + look.hat, 'hat'),
+        !skeletal && texture('eyes/' + eyes),
+        !skeletal && look.beard !== 'none' && piece('groom/' + look.beard, 'beard'),
+        hat && piece((skeletal ? folder : 'hats/') + look.hat, 'hat'),
         hat && texture('village/hats/' + look.hat),
         pattern && texture('village/' + (book.cuts[cut].trims ?? 'trims')),
+        skeletal && piece('operator/crank', 'tool'),
       ]);
-    const pieces = [head, locks, coat, beard, headwear].filter(Boolean);
-    const scale = look.height / (100 * frames[book.faces[face].frame].statureM);
+    const pieces = [head, locks, coat, beard, headwear, crank].filter(Boolean);
+    const scale = skeletal ? 1 : look.height / (100 * frames[book.faces[face].frame].statureM);
     const [outer, shirt, legs, facing = legs] = book.colours[colour];
     const base = new Color(book.faces[book.cuts[cut].base].skin),
       skin = new Color(book.faces[face].skin);
     skin.setRGB(skin.r / base.r, skin.g / base.g, skin.b / base.b);
     const paintSlots = {
+      bone: paint,
+      crank: trims,
       figure: paint,
       eyes: iris,
       hair: dry,
@@ -108,7 +113,7 @@ export function workbench(url) {
       facing: trims,
       panel: trims,
     };
-    const whiskers = new Color(book.inks[ink]).lerp(new Color(book.faces[face].skin), 0.07);
+    const whiskers = beard && new Color(book.inks[ink]).lerp(new Color(book.faces[face].skin), 0.07);
     const tint = {
       hair: book.inks[ink],
       scalp: book.inks[ink],
@@ -134,7 +139,13 @@ export function workbench(url) {
       // highest point of a stride. The comparison includes a bare head.
       let level = 0.98,
         half = 1.05;
-      if (portrait) {
+      if (mode === 'wind') {
+        level = 1.24;
+        half = 0.706;
+      } else if (portrait && skeletal) {
+        half = 0.249;
+        level = 1.58;
+      } else if (portrait) {
         const barber = mode === 'barber';
         const brim = mode === 'hat' || !!hat;
         const eyes = book.faces[face].frame === 'f' ? 1.45 : 1.59;
@@ -157,9 +168,14 @@ export function workbench(url) {
       dummy.scale.setScalar(scale);
       dummy.rotation.y = angle;
       for (const item of pieces) {
+        if (item === crank && mode !== 'wind') continue;
         dummy.add(item.scene);
         for (const [mesh, slot] of item.surfaces) {
-          if (item.kind !== 'face' && mesh.morphTargetDictionary) {
+          if (skeletal && item === head && mesh.morphTargetDictionary) {
+            mesh.morphTargetInfluences.fill(0);
+            const shape = mesh.morphTargetDictionary[face];
+            if (shape != null) mesh.morphTargetInfluences[shape] = 1;
+          } else if (item.kind !== 'face' && mesh.morphTargetDictionary) {
             const key =
               item.kind === 'hat'
                 ? hat.fit === 'sewn'
@@ -179,7 +195,7 @@ export function workbench(url) {
           material.map = paintSlots[slot] ?? fabric;
           material.color.set(tint[slot] ?? 0xffffff);
         }
-        const next = mode === 'walk' ? 1 : 0;
+        const next = mode === 'walk' ? 1 : mode === 'wind' && item !== crank ? 2 : 0;
         if (next !== item.current) {
           item.mixer.stopAllAction();
           item.clips[next].play();

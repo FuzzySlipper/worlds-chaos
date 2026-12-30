@@ -124,6 +124,20 @@ public sealed class MapmakerStudyTests
             Draw();
             Assert.Contains("Works Reserve · green", game.StudyDress("mains", "18", "green"));
             Draw();
+            Assert.Contains("fitter · portrait", game.StudyShift("fitter", "portrait"));
+            Assert.Contains("no eyes", game.StudyEyes("next"));
+            Draw();
+            Assert.Contains("Second shift · green", game.StudyShift("pair", "green"));
+            Draw();
+            Assert.Contains("Second shift · floor", game.StudyShift("all", "floor"));
+            Draw();
+            step += 81;
+            Draw();
+            Assert.Contains("Second shift · glass", game.StudyShift("all", "glass"));
+            Draw();
+            Assert.Contains("sapper · walk", game.StudyShift("sapper", "walk"));
+            Draw();
+            Assert.Empty(game.Country.ValleyTown.CaptureHouses());
             Assert.Contains("Railway Cut · green", game.StudyDress("utilitarian", "18", "green"));
             Draw();
             Assert.Contains("lida · home", game.StudyDress("utilitarian", "18", "lida-home"));
@@ -165,6 +179,22 @@ public sealed class MapmakerStudyTests
             Assert.StartsWith("Start with", game.StudyEyes("next"));
             Assert.StartsWith("Start with", game.StudyMapmaker("room"));
         });
+    }
+
+    [Fact]
+    public void Keys_on_the_four_drives_follow_their_own_crank_in_world_time()
+    {
+        foreach (double seconds in new[] { 0, .13, .75, 1.5, 3.995, 4.02, 56537.2 })
+        {
+            double t = seconds % 4 * Math.Tau / 4;
+            double[] drive = [-t, t + Math.PI, t, t];
+            for (int i = 0; i < drive.Length; i++)
+            {
+                double local = OrchardSitter.WindingTime(i, seconds) * Math.Tau / 4;
+                Assert.Equal(Math.Cos(drive[i]), -Math.Cos(local), 5);
+                Assert.Equal(Math.Sin(drive[i]), Math.Sin(local), 5);
+            }
+        }
     }
 
     [Fact]
