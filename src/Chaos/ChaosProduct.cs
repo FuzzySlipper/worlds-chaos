@@ -551,6 +551,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
     private void VisitStudy(FieldStudy study)
     {
+        if (orchard.Count > 0) ClearOrchardStudy();
         if (party is null) VisitParty();
         flying = false;
         party!.AtStudy(player, study);
@@ -679,6 +680,16 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         page.Button("Fists", "chaos.goto fists");
         page.Button("Casting", "chaos.goto spell");
         page.Button("Use and throw", "chaos.goto hands");
+        page.Under("Winter Porte residents");
+        page.Button("Customs quay · All twelve", "chaos.dress winter_porte saved green");
+        page.Button("Harbour office and packet", "chaos.dress winter_porte saved first");
+        page.Button("Baths and silk market", "chaos.dress winter_porte saved second");
+        page.Button("Coffee house and shipping", "chaos.dress winter_porte saved third");
+        page.Button("Straits Guard · Deep water", "chaos.dress deep-water saved green");
+        page.Button("Straits Guard · Ice road", "chaos.dress ice-road saved green");
+        page.Button("Straits Guard · Imperial wine", "chaos.dress imperial-wine saved green");
+        page.Button("Straits Guard · Frozen crossing", "chaos.dress ice-road saved ice");
+        page.Button("Leave the harbour study", "chaos.home seeded");
         page.Under("Railway Cut residents");
         page.Button("Station yard · All twelve", "chaos.dress utilitarian saved green");
         page.Button("Station and engineering", "chaos.dress utilitarian saved first");
@@ -948,21 +959,31 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     [DebugCommand("chaos.cast", Description = "Wardrobe. Seed or saved, then green, first, second, third or a name (lida, lida-home, lida-walk, lida-path).")]
     public string StudyCast(string seed, string view) => StudyDress("rural", seed, view);
 
-    [DebugCommand("chaos.dress", Description = "Wardrobe set or livery, cast seed or saved, then a cast view. Try chaos.dress utilitarian 18 first or chaos.dress midnight 18 green.")]
+    [DebugCommand("chaos.dress", Description = "Wardrobe set or livery, cast seed or saved, then a cast view. Try chaos.dress winter_porte 18 first or chaos.dress ice-road 18 ice.")]
     public string StudyDress(string set, string seed, string view)
     {
         var roster = OrchardCast.Load(engine);
         var town = roster.Sets.GetValueOrDefault(set);
         if (town == null && set != "rural")
         {
-            var unit = roster.Sets["garrison"];
-            if (unit.Liveries?.Contains(set) != true)
-                return "Choose rural, utilitarian, garrison or " + string.Join(", ", unit.Liveries ?? []);
+            var unit = roster.Sets.Values.FirstOrDefault(s => s.Liveries?.Contains(set) == true);
+            if (unit == null)
+                return "Choose rural or " + string.Join(", ", roster.Sets.Keys.Concat(roster.Sets.Values.SelectMany(s => s.Liveries ?? [])));
             town = unit with { Livery = set };
         }
         uint number = roster.Seed;
         if (seed != "saved" && !uint.TryParse(seed, out number)) return "Choose saved or a cast seed";
         var cast = roster.Dress(number, wardrobe ?? ResidentWardrobe.Load(engine), town);
+        if (view == "ice" && town?.District == "winter_porte")
+        {
+            if (world!.Travel.IsActive) return "Step down from road travel before visiting the crossing.";
+            if (country!.Cottage.Harbour is not { Frozen: true })
+            {
+                string visit = VisitPorte("winter");
+                if (country.Cottage.Harbour is not { Frozen: true }) return visit;
+            }
+            view = "green";
+        }
         int start = view switch { "first" => 0, "second" => 4, "third" => 8, _ => -1 };
         string choice = "green";
         if (start >= cast.Length) return "Use green to see the whole group";
@@ -1032,27 +1053,56 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         bool mapmaker = resident == "ivar" && choice is "cottage" or "survey";
         if (cast == null && !(group || single || mapmaker))
             return "Choose marta, pavel or ivar and home, portrait, path or walk. Use all green for the group.";
-        bool railway = dress != null;
-        string district = railway ? "utilitarian" : "rural";
-        string place = railway ? "Railway Cut" : "Orchard Cross";
-        if (country == null || !country.Land.TownSites.Any(s => s.Set == district)) return $"No {place} on this seed";
+        string district = dress?.District ?? "rural";
+        bool railway = district == "utilitarian", port = district == "winter_porte";
+        string place = port ? "Winter Porte" : railway ? "Railway Cut" : "Orchard Cross";
+        // The ferry quarter has its own coastal site, separate from the inland list.
+        if (country == null || (!port && !country.Land.TownSites.Any(s => s.Set == district))) return $"No {place} on this seed";
         if (world!.Travel.IsActive) return $"Step down from road travel before visiting {place}.";
-        if (country.ValleyTown.Site.Set != district || party != null || !world.IsOnValley) GoTo(district);
+        // A seasonal harbour preview occupies the same site as the valley
+        // town. Use its own customs house and its own ground while it is up.
+        var harbour = port ? country.Cottage.Harbour : null;
+        if (!port && country.Cottage.Harbour != null)
+        {
+            // The seasonal harbour replaces the cottage and hides the other
+            // towns. Restore the usual clearing before visiting an inland set.
+            LeaveParty();
+            country.PreviewCottage(CottageRules.Load(ChaosBuildingLibrary.Default.RootDirectory).Pick(country.Land.Seed));
+        }
+        if (harbour == null && (country.ValleyTown.Site.Set != district || party != null || !world.IsOnValley))
+            GoTo(port ? "porte-quay" : district);
         var town = country.ValleyTown;
-        town.FillNow(country.OriginX, country.OriginZ);
-        var plan = town.Blueprint!;
+        if (harbour == null) town.FillNow(country.OriginX, country.OriginZ);
         bool outside = choice is "walk" or "path" or "green";
-        string house = railway ? "station" : outside ? "mapmaker" : resident switch
+        string house = port ? "customs" : railway ? "station" : outside ? "mapmaker" : resident switch
         {
             "marta" => "stillroom", "pavel" => "kiln",
             _ => choice == "survey" ? "fieldoffice" : "mapmaker"
         };
-        var home = plan.Houses.FirstOrDefault(h => h.Plan.Id == house);
-        if (home == null) return $"No matching house in {place}";
-        Vector3 Point(int x, int z) => plan.Origin + home.RoomOrigin +
-            Vector3.Transform(new Vector3(x, 2, z) * ChaosCottage.VoxelSize, home.Hall.Turn);
+        var home = harbour == null ? town.Blueprint?.Houses.FirstOrDefault(h => h.Plan.Id == house) : null;
+        if (home == null && harbour == null) return $"No matching house in {place}";
+        var room = home != null ? town.Site.Origin + home.RoomOrigin :
+            new Vector3((float)country.Cottage.WorldX, (float)country.Cottage.FloorY, (float)country.Cottage.WorldZ);
+        Vector3 Point(int x, int z) => room +
+            Vector3.Transform(new Vector3(x, 2, z) * ChaosCottage.VoxelSize, home?.Hall.Turn ?? Quaternion.Identity);
+        var ferry = country.Land.WinterPorte;
+        Vector3 Quay(float x, float z) => new((float)ferry.AnchorX + x, (float)ferry.QuayFloor, (float)ferry.AnchorZ + z);
+        bool frozen = harbour is { Frozen: true } && choice == "green";
+        // Keep the line beyond both the flags and the freight sledge's turn.
+        Vector3 Ice(float x, float z) => Quay(x, z) + Vector3.UnitY * (PorteLanding.Ice * ChaosCottage.VoxelSize);
         var (feet, camera) = choice switch
         {
+            // The full cast needs more distance than the space between two wayposts.
+            "green" when frozen && cast?.Length > 4 => (Ice(-9, -35.5f), Ice(-10.6f, -41.93f)),
+            "green" when frozen => (Ice(-.125f, -35.5f), Ice(-.125f, -38.1875f)),
+            // Keep the observer on the level apron before the boarding stairs.
+            "green" when port && cast?.Length > 4 => (Quay(0, -4.75f), Quay(0, -9.1875f)),
+            "green" when harbour != null => (Quay(0, -5.75f), Quay(0, -8.4375f)),
+            "green" when port => (Quay(-7, -5.75f), Quay(-7, -8.4375f)),
+            "walk" when port => (Quay(-7, -5.75f), Quay(-7, -8.5f)),
+            "path" when port => (Quay(-7, -5.75f), Quay(-6.375f, -8.0625f)),
+            "home" when port => (Point(-14, 4), Point(-10, -25)),
+            "portrait" when port => (Point(-9, 0), Point(-4, -13)),
             // Face down the platform with the works behind the line.
             // Looking squarely west puts the evening glare across the eyes.
             "green" when railway && cast?.Length > 4 => (Point(25, -130), Point(-50, -205)),
@@ -1081,7 +1131,13 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             "survey" => -8, "walk" or "green" => -14, "path" => -19,
             _ => resident == "ivar" ? -10 : -18
         };
-        SetView(camera.X, camera.Z, 1.67f, yaw, pitch);
+        if (harbour != null)
+        {
+            // CottageParty owns the seasonal pier, ice and floor obstacles.
+            if (party == null) VisitParty();
+            PlaceAtLanding(camera.X, camera.Y, camera.Z, yaw, pitch);
+        }
+        else SetView(camera.X, camera.Z, 1.67f, yaw, pitch);
         if (cast != null || orchard.Count != (group ? 3 : 1) || (!group && orchard[0].Name != resident)) ClearOrchardStudy();
         if (orchard.Count == 0)
         {
@@ -1113,10 +1169,10 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             Vector3 walk = default;
             if (choice == "walk")
             {
-                at = Point(-38, -82);
-                walk = Point(34, -82) - at;
+                at = port ? Quay(-9.25f, -5.75f) : Point(-38, -82);
+                walk = (port ? Quay(-4.75f, -5.75f) : Point(34, -82)) - at;
             }
-            if (outside)
+            if (outside && harbour == null)
             {
                 // The walking surface is the top of the town paving. RoomFrom
                 // alone finds the voxel ground a course below it.
@@ -1124,7 +1180,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 at.Y = site.RowFloors[(int)((at.Z - site.Origin.Z) / site.Side)];
             }
             orchard[i].Place(choice, at, camera, Point(-40, 8) + Vector3.UnitY * .58f,
-                Point(-24, 36 + home.Plan.Rear) + Vector3.UnitY * 1.5f, walk);
+                Point(-24, 36 + (home?.Plan ?? country.Cottage.Plan).Rear) + Vector3.UnitY * 1.5f, walk);
         }
         return $"{StudyName()} · {choice} · {orchard[0].FinishName} · feet {feet} · camera {camera} · yaw {yaw}";
 
@@ -1529,15 +1585,20 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         VisitStudy(FieldStudy.Latch);
         // The party stands on dry land behind the wharf. Centre the
         // streamed water, terrain and walking grid on the outer landing.
-        country.JumpToWorld(port.X - .125, port.Z - 37, ShiftLocalViewer);
-        var start = country.LocalFromWorld(port.X - .125, port.Floor + PorteLanding.Ice * ChaosCottage.VoxelSize, port.Z - 37);
-        player.Place(start, 180, onFloor: true);
+        PlaceAtLanding(port.X - .125, port.Floor + PorteLanding.Ice * ChaosCottage.VoxelSize, port.Z - 37, 180, 6);
+        return $"porte={season} entrance=customs {InspectCottage()}";
+    }
+
+    private void PlaceAtLanding(double x, double y, double z, float yaw, float pitch)
+    {
+        country!.JumpToWorld(x, z, ShiftLocalViewer);
+        flying = false;
+        player.Place(country.LocalFromWorld(x, y, z), yaw, onFloor: true);
         world!.SyncCubeGroundAfterJump(country, player.Feet, player.Looks.YawRadians);
-        player.LookBy(0, 6);
+        player.LookBy(0, pitch);
         flyEyes = player.Eyes;
         player.Publish(0);
         PublishUi();
-        return $"porte={season} entrance=customs {InspectCottage()}";
     }
 
     [DebugCommand("chaos.camp", Description = "Walk in from the wagons to the meeting hall of the Long Caravan.")]
@@ -2875,7 +2936,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             if (BlockWalk is { } town) town.Present(sampleTime);
             else if (party is not null)
             {
-                party.Present(keys, player, flying ? flyEyes : player.Eyes, sampleTime, (float)facts.HostElapsedSeconds);
+                party.Present(keys, player, flying ? flyEyes : player.Eyes, sampleTime, (float)facts.HostElapsedSeconds,
+                    WithResidents([], viewer, sampleTime));
             }
             else
             {
@@ -2889,29 +2951,31 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 if (world.IsOnValley)
                 {
                     armFacts = country!.WithScenery(armFacts, sampleTime);
-                    if (orchard.Count != 0)
-                    {
-                        // Copy the scene once for the cast, including any separate whiskers.
-                        int count = armFacts.Length;
-                        int capacity = count + OrchardSitter.MaxParts * orchard.Count;
-                        if (orchardFacts.Length < capacity) orchardFacts = new AppearanceFact[capacity];
-                        armFacts.CopyTo(orchardFacts);
-                        foreach (var sitter in orchard)
-                            count += sitter.Write(orchardFacts.AsSpan(count), country, viewer, sampleTime);
-                        armFacts = orchardFacts.AsSpan(0, count);
-                    }
+                    armFacts = WithResidents(armFacts, viewer, sampleTime);
                     armFacts = world.Cannons.WithFacts(armFacts, flying ? flyEyes : player.Feet, country.OriginX, country.OriginZ);
                     armFacts = world.Kegs.WithFacts(armFacts, flying ? flyEyes : player.Feet, country.OriginX, country.OriginZ);
                 }
                 world.Publish(world.IsOnValley ? country!.Cottage.ClosedDoorFact(country.OriginX, country.OriginZ) : null, armFacts, flying ? flyEyes : player.Eyes, countryArms?.ChannelPoint);
-                if (world.IsOnValley)
-                    foreach (var sitter in orchard) sitter.Animate(sampleTime);
             }
+            if (world.IsOnValley)
+                foreach (var sitter in orchard) sitter.Animate(sampleTime);
             if (flying)
                 player.PublishAt(flyEyes, sampleTime);
             else
                 player.Publish(sampleTime);
         }
+    }
+
+    private ReadOnlySpan<AppearanceFact> WithResidents(ReadOnlySpan<AppearanceFact> scene, Vector3 viewer, double seconds)
+    {
+        if (orchard.Count == 0) return scene;
+        int count = scene.Length;
+        int capacity = count + OrchardSitter.MaxParts * orchard.Count;
+        if (orchardFacts.Length < capacity) orchardFacts = new AppearanceFact[capacity];
+        scene.CopyTo(orchardFacts);
+        foreach (var sitter in orchard)
+            count += sitter.Write(orchardFacts.AsSpan(count), country!, viewer, seconds);
+        return orchardFacts.AsSpan(0, count);
     }
 
     private void StepWorld(FpsInputFrame frame, float seconds)

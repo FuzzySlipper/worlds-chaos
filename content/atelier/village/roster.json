@@ -16,7 +16,7 @@
   ],
   "sets": {
     "utilitarian": {
-      "label": "Railway Cut",
+      "label": "Railway Cut", "district": "utilitarian",
       "edits": {},
       "roles": {
         "lida":  { "trade": "Station mistress", "cuts": ["habit","pelisse"], "colours": ["slate","petrol"], "hats": ["boater","riding"] },
@@ -34,7 +34,7 @@
       }
     },
     "garrison": {
-      "label": "Railway garrison",
+      "label": "Railway garrison", "district": "utilitarian",
       "edits": {},
       "livery": "midnight",
       "liveries": ["midnight","madder","fir"],
@@ -43,6 +43,36 @@
         "nels":  { "trade": "Line infantry", "cuts": ["line"], "hats": ["shako"] },
         "silas": { "trade": "Mounted rifles", "cuts": ["rifles"], "hats": ["forage"] },
         "mara":  { "trade": "Signal corps", "cuts": ["signals"], "hats": ["signals-cap"] }
+      }
+    },
+    "winter_porte": {
+      "label": "Winter Porte", "district": "winter_porte",
+      "edits": {},
+      "roles": {
+        "lida": {"trade":"Customs registrar","cuts":["ledger","saloon"],"colours":["lapis"],"hats":["silk-cap","marten"]},
+        "oskar": {"trade":"Harbour master","cuts":["council","merchantman"],"colours":["blacksea"],"hats":["sable","fez"]},
+        "nels": {"trade":"Packet stoker","cuts":["firebox","lighter"],"colours":["chestnut","haze"],"hats":["pilot","karakul"]},
+        "anja": {"trade":"Lamplighter","cuts":["wick"],"colours":["cinnabar","haze"],"hats":["marten","river-wrap"]},
+        "ida": {"trade":"Bathhouse keeper","cuts":["linen","saloon"],"colours":["jade","pewter"],"hats":["baths-wrap","river-wrap"]},
+        "silas": {"trade":"Imperial courier","cuts":["dispatch","lighter"],"colours":["selvedge","blacksea"],"hats":["highland","fez"]},
+        "mara": {"trade":"Silk mercer","cuts":["silkhouse","ledger"],"colours":["samite","jade"],"hats":["marten","silk-cap"]},
+        "finn": {"trade":"Ice pilot","cuts":["ice","lighter"],"colours":["haze","lapis"],"hats":["pilot","karakul"]},
+        "bela": {"trade":"Shipowner","cuts":["merchantman","dispatch"],"colours":["aubergine","lapis"],"hats":["sable","fez"]},
+        "petra": {"trade":"Coffee house keeper","cuts":["samovar","ledger"],"colours":["saffron","cinnabar"],"hats":["baths-wrap","river-wrap"]},
+        "linus": {"trade":"Lighterman","cuts":["lighter","firebox"],"colours":["jade","haze"],"hats":["fez","pilot"]},
+        "rosa": {"trade":"Yalı hostess","cuts":["saloon","ledger"],"colours":["pewter"],"hats":["pearl-cap","silk-cap"]}
+      }
+    },
+    "quay_guard": {
+      "label": "Straits Guard", "district": "winter_porte",
+      "edits": {},
+      "livery": "deep-water",
+      "liveries": ["deep-water", "ice-road", "imperial-wine"],
+      "roles": {
+        "oskar": {"trade":"Fleet commander","cuts":["admiral"],"hats":["admiralty"]},
+        "nels": {"trade":"Quay sentry","cuts":["sentinel"],"hats":["watch-fez"]},
+        "silas": {"trade":"Ice patrol","cuts":["outrider"],"hats":["ice-cap"]},
+        "mara": {"trade":"Lantern officer","cuts":["lantern"],"hats":["lantern-cap"]}
       }
     }
   },
@@ -84,7 +114,23 @@
     "line":      { "frame":"m", "label":"Line infantry", "base":"birch", "pattern":"reefer", "uniform":true },
     "rifles":    { "frame":"m", "label":"Mounted rifles", "base":"birch", "pattern":"warden", "uniform":true },
     "staff":     { "frame":"m", "label":"Staff greatcoat", "base":"birch", "pattern":"greatcoat", "uniform":true },
-    "signals":   { "frame":"f", "label":"Signal corps", "base":"sorrel", "pattern":"habit", "uniform":true }
+    "signals":   { "frame":"f", "label":"Signal corps", "base":"sorrel", "pattern":"habit", "uniform":true },
+    "council": {"frame":"m","label":"Council coat","base":"birch","pattern":"duster","trims":"strait"},
+    "firebox": {"frame":"m","label":"Boiler vest","base":"birch","pattern":"shearling","trims":"strait"},
+    "dispatch": {"frame":"m","label":"Dispatch coat","base":"birch","pattern":"postrider","trims":"strait"},
+    "ice": {"frame":"m","label":"Channel cloak","base":"birch","pattern":"wayfarer","trims":"strait"},
+    "merchantman": {"frame":"m","label":"Merchant’s caftan","base":"birch","pattern":"greatcoat","trims":"strait"},
+    "lighter": {"frame":"m","label":"Lighterman’s coat","base":"birch","pattern":"capote","trims":"strait"},
+    "ledger": {"frame":"f","label":"Ledger coat","base":"sorrel","pattern":"habit","trims":"strait"},
+    "wick": {"frame":"f","label":"Lamp cape","base":"sorrel","pattern":"capelet","trims":"strait"},
+    "linen": {"frame":"f","label":"Bathhouse wrap","base":"sorrel","pattern":"hearth","trims":"strait"},
+    "silkhouse": {"frame":"f","label":"Silk robe","base":"sorrel","pattern":"pelisse","trims":"strait"},
+    "samovar": {"frame":"f","label":"Coffee dress","base":"rue","pattern":"day","trims":"strait"},
+    "saloon": {"frame":"f","label":"Reception mantle","base":"sorrel","pattern":"mantle","trims":"strait"},
+    "admiral": {"frame":"m","label":"Fleet coat","base":"birch","pattern":"duster","trims":"strait","uniform":true},
+    "sentinel": {"frame":"m","label":"Quay watch","base":"birch","pattern":"capote","trims":"strait","uniform":true},
+    "outrider": {"frame":"m","label":"Ice patrol","base":"birch","pattern":"postrider","trims":"strait","uniform":true},
+    "lantern": {"frame":"f","label":"Lantern officer","base":"sorrel","pattern":"pelisse","trims":"strait","uniform":true}
   },
   "inks": {
     "soot":"#383035", "bark":"#54372b", "auburn":"#80412c", "copper":"#a6532a",
@@ -109,7 +155,21 @@
     "brass":["#654439","#f2d9bd","#3c4050","#335860"],
     "midnight":["#283f64","#233552","#58637b","#bd4036"],
     "madder":["#a73234","#79272a","#33374a","#293954"],
-    "fir":["#255247","#173f35","#3b3b40","#d19b45"]
+    "fir":["#255247","#173f35","#3b3b40","#d19b45"],
+    "lapis": ["#2f485d","#b9ae89","#313245","#a54939"],
+    "blacksea": ["#29343b","#6c2b39","#333139","#9c3b36"],
+    "cinnabar": ["#933a31","#c79760","#47313a","#e4ba71"],
+    "haze": ["#566374","#adc0b4","#3a414b","#8a3730"],
+    "pewter": ["#474654","#933d3d","#292b38","#bf8753"],
+    "aubergine": ["#512838","#b37152","#372632","#ca8b45"],
+    "chestnut": ["#6d4934","#667774","#3b3438","#b43f31"],
+    "jade": ["#245551","#c9a062","#2c3941","#ac503c"],
+    "selvedge": ["#7e383f","#c2a97c","#3b485b","#417169"],
+    "saffron": ["#aa6336","#7d3336","#3c3043","#d2a250"],
+    "samite": ["#4b3249","#b65c46","#713a41","#d1a057"],
+    "deep-water": ["#193e40","#3d4044","#302d39","#a03432"],
+    "ice-road": ["#c6c3b0","#544947","#414457","#6c3144"],
+    "imperial-wine": ["#702033","#554034","#342d3e","#ce9445"]
   },
   "bodyWeights": {
     "m-trim": 11, "m-regular": 25, "m-broad": 16, "m-soft": 17,
@@ -138,7 +198,21 @@
     "officer": { "frame":"m", "label":"Staff cap", "fit":"block", "shade":0.22, "uniform":true },
     "shako":   { "frame":"m", "label":"Line shako", "fit":"block", "shade":0.25, "uniform":true },
     "forage":  { "frame":"m", "label":"Rifle cap", "fit":"block", "shade":0.20, "uniform":true },
-    "signals-cap":{ "frame":"f", "label":"Signal cap", "fit":"block", "shade":0.22, "uniform":true }
+    "signals-cap":{ "frame":"f", "label":"Signal cap", "fit":"block", "shade":0.22, "uniform":true },
+    "fez": {"frame":"m","label":"Tasselled fez","fit":"block","shade":0.105},
+    "karakul": {"frame":"m","label":"Black lambskin","fit":"block","shade":0.105},
+    "pilot": {"frame":"m","label":"Pilot’s wool cap","fit":"block","shade":0.19},
+    "highland": {"frame":"m","label":"High felt cap","fit":"block","shade":0.105},
+    "sable": {"frame":"m","label":"Sable brim","fit":"block","shade":0.105},
+    "river-wrap": {"frame":"f","label":"Madder headcloth","fit":"block","shade":0.105},
+    "baths-wrap": {"frame":"f","label":"Linen headcloth","fit":"block","shade":0.105},
+    "silk-cap": {"frame":"f","label":"Silk and coins","fit":"block","shade":0.105},
+    "pearl-cap": {"frame":"f","label":"Pearl comb","fit":"block","shade":0.105},
+    "marten": {"frame":"f","label":"Marten hat","fit":"block","shade":0.105},
+    "watch-fez": {"frame":"m","label":"Watch fez","fit":"block","shade":0.105,"uniform":true},
+    "ice-cap": {"frame":"m","label":"Patrol kalpak","fit":"block","shade":0.105,"uniform":true},
+    "admiralty": {"frame":"m","label":"Admiralty cap","fit":"block","shade":0.19,"uniform":true},
+    "lantern-cap": {"frame":"f","label":"Lantern cap","fit":"block","shade":0.105,"uniform":true}
   },
   "edits": {}
 }

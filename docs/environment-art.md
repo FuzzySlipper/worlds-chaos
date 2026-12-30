@@ -543,6 +543,12 @@ buildings keep a few sheets of bright metal. The small lights in
 the [gallery](art/winter-porte/gallery.webp) and the line of glass
 under a deep eave should be warmer than the sky.
 
+Carry that balance into [the clothes on the quay](porte-wardrobe.md).
+Repeat the seal on a clasp and the deep red standards in a single sash.
+Check a long coat against the snow and again in the half light of the
+customs office. From the landing, a pilot's cloak and a fur collar
+should be easier to pick out than the weave at a cuff.
+
 | At the landing | Outside | Inside |
 | --- | --- | --- |
 | Timber baths. Cut a pale fringe under the double gable. The high loft and the stacked wood should explain the use of heat. | [![Lattice screens and two steep gables](art/winter-porte/baths.webp)](art/winter-porte/baths.webp) | [![Folded linen and a basin beside the tiled stove](art/winter-porte/baths-room.webp)](art/winter-porte/baths-room.webp) |

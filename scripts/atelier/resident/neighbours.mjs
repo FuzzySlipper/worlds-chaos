@@ -292,6 +292,13 @@ export const townCuts = {
   habit: ['sorrel', 'fitted-jackets/women/habit'],
   pelisse: ['sorrel', 'fitted-weather/women/pelisse'],
   mantle: ['sorrel', 'fitted-weather/women/mantle'],
+  hearth: ['sorrel', 'fitted-weather/women/hearth'],
+  capote: ['birch', 'fitted-weather/men/capote'],
+  postrider: ['birch', 'fitted-weather/men/postrider'],
+  shearling: ['birch', 'fitted-weather/men/shearling'],
+  duster: ['birch', 'fitted-weather/men/duster'],
+  wayfarer: ['birch', 'fitted-weather/men/wayfarer'],
+  capelet: ['sorrel', 'fitted-weather/women/stroll'],
 };
 
 export function fitting(id, alternate = false) {

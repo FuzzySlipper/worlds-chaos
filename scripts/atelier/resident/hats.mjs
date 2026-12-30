@@ -1,7 +1,9 @@
 // Hat cloth, ribbon, binding and hardware. Each island has a small,
 // point-sampled dye ramp. Keep the contrast in the edges and trimmings.
 import sharp from 'sharp';
+import { porteHats, porteHat, porteMark } from './porte-hats.mjs';
 const palette = {
+  ...porteHats,
   slouch: ['80604a', '4c3327', '3d3029', 'c89b57'],
   flat: ['515b61', '3a4148', '40352d', 'a59073'],
   kepi: ['394957', '6d302b', '352c2a', 'ce9d53'],
@@ -46,6 +48,7 @@ export async function paintHat(id, path) {
         const wash =
           sin(x * 0.19 + y * 0.071) + 0.85 * cos(y * 0.24 - x * 0.17) + 0.58 * sin(0.057 * x - 0.17 * y);
         let tone = 5 * Math.round(wash * 0.85);
+        if (porteHats[id]) tone += porteMark(id, slot, x, y);
         if (slot === 0) {
           if (id === 'silk') tone += Math.round(1.45 * sin(4 * angle + 0.55) + 0.5 * wash) * 7;
           if (id === 'flat') tone += Math.round(1.35 * cos(8 * angle + 0.04 * y)) * 6;
@@ -429,6 +432,7 @@ function serviceCap(tools, id, skull) {
 
 function panels(tools, id, skull, locks) {
   const { buildHat, bonnet, cap } = tools;
+  if (porteHats[id]) return porteHat(tools, id, skull);
   if (services.includes(id)) return serviceCap(tools, id, skull);
   if (id === 'flat') return workCap(tools, skull);
   if (id === 'kepi')

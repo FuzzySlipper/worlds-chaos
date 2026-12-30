@@ -87,7 +87,7 @@ export function workbench(url) {
         look.beard === 'none' ? null : piece('groom/' + look.beard, 'beard'),
         hat && piece('hats/' + look.hat, 'hat'),
         hat && texture('village/hats/' + look.hat),
-        pattern && texture('village/trims'),
+        pattern && texture('village/' + (book.cuts[cut].trims ?? 'trims')),
       ]);
     const pieces = [head, locks, coat, beard, headwear].filter(Boolean);
     const scale = look.height / (100 * frames[book.faces[face].frame].statureM);

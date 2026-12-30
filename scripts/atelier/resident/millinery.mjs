@@ -6,6 +6,7 @@ import { BufferAttribute, BufferGeometry } from 'three';
 import { io, attribute } from '../glb.mjs';
 import { workbench } from './workbench.mjs';
 import { makeHat, paintHat } from './hats.mjs';
+import { porteHats } from './porte-hats.mjs';
 
 const [studio, game] = process.argv.slice(2, 4).map((s) => resolve(s));
 const tools = await workbench(studio, game);
@@ -68,6 +69,7 @@ for (const frame of ['m', 'f']) {
   for (const [key, entry] of Object.entries(roster.hats)) {
     if (entry.frame !== frame) continue;
     if (process.argv.includes('--service') && !entry.uniform) continue;
+    if (process.argv.includes('--porte') && !porteHats[key]) continue;
     const fits = entry.fit === 'sewn' ? heads.flatMap((h) => h.styles) : heads;
     const zones = entry.uniform ? ['crown', 'band', 'millinery'] : ['millinery'];
     const pieces = zones.map((name, i) => {

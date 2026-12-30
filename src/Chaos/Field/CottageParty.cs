@@ -16,6 +16,8 @@ internal sealed class CottageParty : IDisposable
     private readonly ChaosVoxelCountry country;
     private readonly Stack<IDisposable> owned = [];
     private readonly AppearanceFact[] facts;
+    private AppearanceFact[] withResidents = [];
+    private bool fitting;
     private readonly CharacterObstacle[] obstacles;
     private FieldKit kit = new();
     private readonly Appearance[] equipment;
@@ -327,8 +329,17 @@ internal sealed class CottageParty : IDisposable
         if (portrait < 0) player.PortraitFov = null;
     }
 
-    internal void Present(PhysicalInputState keys, PlayerBody player, Vector3 eyes, double seconds, float delta)
+    internal void Present(PhysicalInputState keys, PlayerBody player, Vector3 eyes, double seconds, float delta,
+        ReadOnlySpan<AppearanceFact> residents = default)
     {
+        // Keep the valley's cloth and face sampling when the same outfit
+        // moves onto the ice. Restore the field kit's grade on leaving.
+        bool showFitting = !residents.IsEmpty;
+        if (fitting != showFitting)
+        {
+            fitting = showFitting;
+            country.Atmosphere.SetFieldStudy(!fitting);
+        }
         bool aiming = keys.Held(PointerButton.Secondary) || keys.Held(KeyboardControl.KeyQ);
         FramePortrait(keys, player, eyes, aiming);
         if (keys.Pressed(KeyboardControl.KeyX)) kit.Cycle(1);
@@ -477,6 +488,7 @@ internal sealed class CottageParty : IDisposable
             int slot = cast.Length + i;
             bool fists = i == (int)FieldItem.Fists;
             if (fists && offHand && portrait < 0) visible = true;
+            if (fitting) visible = false;
             facts[slot] = new(FirstId + (ulong)slot, false, 0, fists ? gloves : hold, equipment[i], visible, RenderLayer.Viewmodel, ShadowCasting.None);
         }
         if (Action.Releasing)
@@ -492,7 +504,16 @@ internal sealed class CottageParty : IDisposable
         facts[^3] = new(FirstId + (ulong)(facts.Length - 3), false, 0, hold, loader, Reload.ShowLoader, RenderLayer.Viewmodel, ShadowCasting.None);
         facts[^2] = new(ChaosCottage.DoorId, false, 0, Door.Leaf, country.Cottage.FrontDoor, true, RenderLayer.Scene);
         facts[^1] = new(ChaosCottage.DoorId + 1, false, 0, Door.Lever, latch, true, RenderLayer.Scene);
-        engine.Graphics.PublishSnapshot(country.WithScenery(facts, seconds));
+        ReadOnlySpan<AppearanceFact> scene = facts;
+        if (fitting)
+        {
+            int total = facts.Length + residents.Length;
+            if (withResidents.Length < total) withResidents = new AppearanceFact[total];
+            facts.CopyTo(withResidents, 0);
+            residents.CopyTo(withResidents.AsSpan(facts.Length));
+            scene = withResidents.AsSpan(0, total);
+        }
+        engine.Graphics.PublishSnapshot(country.WithScenery(scene, seconds));
         hands ??= engine.Animation.CreateInstance(new(equipment[0], facts[cast.Length].ObjectId));
         if (kit.Showing == FieldItem.Hands)
         {

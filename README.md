@@ -44,7 +44,9 @@ Early playable slice on pinned Rusty Worlds (`0.1.88-dev`) and Rusty Engine rele
   vegetation comparisons. **[Living](docs/living.md)** shows your health,
   breath, focus and conditions alongside a nearby NPC. Townspeople can die
   permanently, including from the trial circles. **Studies** opens the [cottage party](docs/cottage-party.md),
-  portraits, the [Orchard Cross wardrobe](docs/orchard-wardrobe.md),
+  portraits, the [Orchard Cross](docs/orchard-wardrobe.md),
+  [Railway Cut](docs/railway-wardrobe.md) and
+  [Winter Porte](docs/porte-wardrobe.md) wardrobes,
   door latch, free hands, spellcasting and weapon previews.
   Choose **Return to the path** to leave a study.
 - **[Spellbook and quick wheel](docs/spellbook.md)** — press **B** to arrange

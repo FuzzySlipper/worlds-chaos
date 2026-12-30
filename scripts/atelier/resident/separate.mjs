@@ -22,6 +22,7 @@ const tailor = join(game, 'authoring/assets/parahuman-work/metahuman-tailoring')
 const out = 'content/atelier/village';
 mkdirSync(out, { recursive: true });
 const slots = ['details', 'outer', 'shirt', 'legs', 'skin'];
+const plain = process.argv.includes('--plain');
 const key = (p, i) => p.subarray(i * 3, i * 3 + 3).join(',');
 const faceTile = (body, tri) => tri.reduce((sum, i) => sum + body.TEXCOORD_0[2 * i], 0) / 3 < 0.505;
 
@@ -53,12 +54,15 @@ const exportPiece = async (doc, name, female) => {
     resample({ tolerance: 0.000001, cleanup: false }),
     prune({ keepAttributes: true, keepLeaves: true }),
   );
-  const path = townCuts[name] ? join('local/resident/village', name, 'plain.glb') : join(out, name + '.glb');
+  const path =
+    townCuts[name] || plain ? join('local/resident/village', name, 'plain.glb') : join(out, name + '.glb');
+  if (plain) mkdirSync(join('local/resident/village', name), { recursive: true });
   await io.write(path, doc);
 };
 function saveAtlas(doc, name) {
   const material = doc.getRoot().listMaterials()[0];
-  write(join(out, name + '.png'), material.getBaseColorTexture().getImage());
+  // A second fitting of a village pattern shares the original paint.
+  if (!plain) write(join(out, name + '.png'), material.getBaseColorTexture().getImage());
   material.setBaseColorTexture(null);
 }
 
@@ -114,7 +118,7 @@ for (const id of process.argv.slice(4).filter((v) => !v.startsWith('--'))) {
     return src;
   }
 
-  if (!townCuts[id] && !process.argv.includes('--cut')) {
+  if (!townCuts[id] && !plain && !process.argv.includes('--cut')) {
     const head = split(true);
     const face = await io.readBinary(await reduce(head, 14800, ['Character']));
     saveAtlas(face, id);
@@ -176,15 +180,18 @@ for (const id of process.argv.slice(4).filter((v) => !v.startsWith('--'))) {
     // that side seam back against the ribs before fitting wider arms.
     const p = body.POSITION;
     for (const i of new Set(batches[1])) {
-      const x = -p[3 * i], y = p[3 * i + 1], z = p[3 * i + 2];
-      const side = Math.max(0, 1 - ((y - 1.185) / .135) ** 2 - ((z - .032) / .128) ** 2);
-      if (x > .174) p[3 * i] += (x - .174) * side * side;
+      const x = -p[3 * i],
+        y = p[3 * i + 1],
+        z = p[3 * i + 2];
+      const side = Math.max(0, 1 - ((y - 1.185) / 0.135) ** 2 - ((z - 0.032) / 0.128) ** 2);
+      if (x > 0.174) p[3 * i] += (x - 0.174) * side * side;
     }
   }
   if (skirt?.hemClearance) fitHem(body, panel, skirt);
   updateBounds(packed, body);
   const doc = await io.readBinary(packed.save());
-  saveAtlas(doc, cut);
+  const pattern = townCuts[id] ? id : cut;
+  saveAtlas(doc, pattern);
   const mesh = doc.getRoot().listMeshes()[0],
     prim = mesh.listPrimitives()[0];
   for (const [i, name] of slots.entries()) {
@@ -192,7 +199,7 @@ for (const id of process.argv.slice(4).filter((v) => !v.startsWith('--'))) {
     mesh.addPrimitive(compactPrimitive(part.setMaterial(prim.getMaterial().clone().setName(name))));
   }
   mesh.removePrimitive(prim);
-  await exportPiece(doc, cut, female);
+  await exportPiece(doc, pattern, female);
   console.log(
     id,
     cut,

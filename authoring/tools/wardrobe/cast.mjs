@@ -110,7 +110,11 @@ export async function castEditor(root, ctx, eyes) {
   });
   for (const [id, name] of [
     ['rural', 'Orchard Cross'],
-    ...Object.entries(book.sets).map(([id, t]) => [id, t.label]),
+    ...Object.entries(book.sets)
+      .sort(
+        ([, a], [, b]) => a.district.localeCompare(b.district) || Number(!!a.livery) - Number(!!b.livery),
+      )
+      .map(([id, t]) => [id, t.label]),
   ]) {
     const button = document.createElement('button');
     button.textContent = name;
@@ -272,7 +276,12 @@ export async function castEditor(root, ctx, eyes) {
     const current = ++version;
     const town = book.sets[set];
     const cast = dress(book, book.seed, eyes, frames, town);
-    $('#caption').textContent = town ? 'European utilitarian' : 'Rural Europe';
+    $('#caption').textContent =
+      town?.district === 'winter_porte'
+        ? 'Northern empire'
+        : town
+          ? 'European utilitarian'
+          : 'Rural Europe';
     for (const b of $('#towns').children) {
       b.setAttribute('aria-pressed', b.dataset.town === set);
       if (b.dataset.town === set) $('#location').textContent = b.textContent;

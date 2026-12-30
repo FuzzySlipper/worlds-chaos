@@ -6,6 +6,8 @@ The same twelve adults keep their faces, hair, builds, heights and
 whiskers. Their work, clothes and hats change. This is a fitting
 study in the [station yard and waiting room](railway-interiors.md).
 The cast has no simulation duties or saved positions.
+For the same twelve in a different climate and the same four service
+wearers on the ice, switch to [Winter Porte](porte-wardrobe.md).
 
 [Compare the first four outfits in both towns](art/railway-wardrobe/change.webp)
 or [see the twelve together at street distance](art/railway-wardrobe/exchange.webp).

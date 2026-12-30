@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import sharp from 'sharp';
 import { BufferGeometry, Float32BufferAttribute, SphereGeometry } from 'three';
 import { io, primitive, rgb } from '../glb.mjs';
+import { porteDyes, embroider, finishPorte } from './porte-tailor.mjs';
 
 const folder = 'content/atelier/village';
 const { cuts } = JSON.parse(readFileSync(folder + '/roster.json'));
@@ -24,13 +25,13 @@ const colours = {
   linen: '#f1e5cb',
   jet: '#27525a',
 };
-const paints = Object.keys(colours);
-async function swatches() {
+async function swatches(name, pigments) {
+  const paints = Object.keys(pigments);
   const w = 64,
     h = 64,
     pixels = Buffer.alloc(w * h * paints.length * 3);
   for (const [n, id] of paints.entries()) {
-    const base = rgb(colours[id]).map((c) => c * 255);
+    const base = rgb(pigments[id]).map((c) => c * 255);
     for (let y = 0; y < h; y++)
       for (let x = 0; x < w; x++) {
         const wave =
@@ -40,14 +41,14 @@ async function swatches() {
           5 * Math.round(wave) + (metal ? (y < 18 ? 23 : y > 40 ? -35 : 0) : y < 3 ? 11 : y > 59 ? -21 : 0);
         if (id === 'panel') q += Math.round(1.2 * cos(0.41 * x + 0.07 * y)) * 4;
         pixels.set(
-          base.map((c) => max(0, min(255, c + q))),
+          (name === 'strait' ? embroider(id, x, y, base) : base).map((c) => max(0, min(255, c + q))),
           ((n * h + y) * w + x) * 3,
         );
       }
   }
   await sharp(pixels, { raw: { width: w, height: h * paints.length, channels: 3 } })
     .png()
-    .toFile(folder + '/trims.png');
+    .toFile(folder + '/' + name + '.png');
 }
 
 const sheet = () => ({
@@ -62,7 +63,7 @@ const sheet = () => ({
 
 // The turned cuffs are separate connected pieces of the sleeve. Transfer
 // the actual pieces to the facing dye with their original bone weights.
-function cuffs(part, out) {
+function cuffs(part, out, paints) {
   const points = part.getAttribute('POSITION'),
     tri = part.getIndices().getArray();
   const parent = Array.from({ length: points.getCount() }, (_, i) => i);
@@ -134,7 +135,7 @@ function lining(part, out, neck) {
   }
   part.getIndices().setArray(new tri.constructor(kept));
 }
-function tailor(doc, key, spec) {
+function tailor(doc, key, spec, paints) {
   const mesh = doc.getRoot().listMeshes()[0],
     parts = mesh.listPrimitives();
   const cloth = { notions: sheet(), facing: sheet() };
@@ -496,19 +497,47 @@ function tailor(doc, key, spec) {
       }
   }
   if (spec.uniform) {
-    cuffs(parts[1], cloth.facing);
+    cuffs(parts[1], cloth.facing, paints);
     lining(parts[0], cloth.panel, throat / 1000);
-    service();
-  } else civilian();
+  }
+  if (spec.trims === 'strait') {
+    finishPorte(key, {
+      female,
+      uniform: spec.uniform,
+      parts,
+      notions: cloth.notions,
+      paints,
+      throat,
+      chest,
+      surface,
+      shoulderHeight,
+      patch,
+      oval,
+      tape,
+      button,
+    });
+  } else if (spec.uniform) service();
+  else civilian();
   for (const [name, values] of Object.entries(cloth)) {
     const mat = doc.createMaterial(name).setDoubleSided(true).setRoughnessFactor(0.82);
     primitive(doc, mesh, mat, values);
   }
 }
-await swatches();
+const charts = { trims: colours, strait: { ...colours, ...porteDyes } };
+const painted = new Set();
 for (const [key, spec] of Object.entries(cuts)) {
-  if (!spec.pattern || (process.argv.length > 2 && !process.argv.slice(2).includes(spec.pattern))) continue;
+  if (
+    !spec.pattern ||
+    (process.argv.length > 2 &&
+      !process.argv.slice(2).some((k) => k === key || k === spec.pattern || k === spec.trims))
+  )
+    continue;
+  const chart = spec.trims ?? 'trims';
+  if (!painted.has(chart)) {
+    await swatches(chart, charts[chart]);
+    painted.add(chart);
+  }
   const doc = await io.read('local/resident/village/' + spec.pattern + '/plain.glb');
-  tailor(doc, key, spec);
+  tailor(doc, key, spec, Object.keys(charts[chart]));
   await io.write(folder + '/' + key + '.glb', doc);
 }

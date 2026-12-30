@@ -77,8 +77,10 @@ test('a change of dress keeps the wearers and issues one livery at a time', () =
     edits: { lida: { cut: 'spencer', hat: 'none' }, oskar: { face: 'oak', ink: 'bark' } },
   };
   const town = { ...book.sets.utilitarian, edits: { lida: { cut: 'habit', hat: 'boater' } } };
-  const unit = { ...book.sets.garrison, edits: {} };
-  for (const set of [town, unit])
+  const units = Object.values(book.sets).filter((s) => s.liveries);
+  const allDyes = units.flatMap((s) => s.liveries);
+  assert.equal(new Set(allDyes).size, allDyes.length);
+  for (const set of Object.values(book.sets))
     for (const [name, role] of Object.entries(set.roles)) {
       const { frame } = book.people.find((p) => p.id === name);
       for (const id of role.cuts) assert.equal(book.cuts[id].frame, frame);
@@ -94,13 +96,18 @@ test('a change of dress keeps the wearers and issues one livery at a time', () =
       [rural[0].cut, rural[0].hat, urban[0].cut, urban[0].hat],
       ['spencer', 'none', 'habit', 'boater'],
     );
-    const baseline = dress(book, seed, eyes, frames, unit);
-    assert.deepEqual(baseline.map(identity), rural.filter((p) => unit.roles[p.name]).map(identity));
-    for (const colour of unit.liveries)
-      assert.deepEqual(
-        dress(book, seed, eyes, frames, { ...unit, livery: colour }),
-        baseline.map((p) => ({ ...p, colour })),
-      );
+    const port = dress(book, seed, eyes, frames, { ...book.sets.winter_porte, edits: {} });
+    assert.deepEqual(port.map(identity), rural.map(identity));
+    assert.ok(port.every((p) => book.cuts[p.cut].trims === 'strait'));
+    for (const unit of units) {
+      const baseline = dress(book, seed, eyes, frames, unit);
+      assert.deepEqual(baseline.map(identity), rural.filter((p) => unit.roles[p.name]).map(identity));
+      for (const colour of unit.liveries)
+        assert.deepEqual(
+          dress(book, seed, eyes, frames, { ...unit, livery: colour }),
+          baseline.map((p) => ({ ...p, colour })),
+        );
+    }
   }
 });
 
@@ -135,7 +142,8 @@ test('all fitted pieces have the expected paint slots, bind frame and walk', () 
     const model = glb(name);
     const slots = ['details', 'outer', 'shirt', 'legs', 'skin'];
     if (cut.pattern) {
-      assert.equal(townCuts[cut.pattern][0], cut.base);
+      assert.equal(townCuts[cut.pattern]?.[0] ?? roster.cuts[cut.pattern].base, cut.base);
+      assert.ok(readFileSync(file('village/' + (cut.trims ?? 'trims') + '.png')).length);
       slots.push('notions', 'facing');
       if (cut.uniform) slots.push('panel');
       assert.ok(readFileSync(file('village/' + cut.pattern + '.png')).length);

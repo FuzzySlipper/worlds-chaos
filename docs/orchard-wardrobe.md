@@ -5,7 +5,8 @@ and select **Village cast**. The twelve names and occupations stay in
 place while the cast seed changes their appearance. Seed 18 shows every
 village cut and all twelve village hats. Seed 31 is a second reading
 of the same jobs. Switch to [Railway Cut and its garrison](railway-wardrobe.md)
-in the header to see the same wearers dressed for town.
+or [Winter Porte and the Straits Guard](porte-wardrobe.md) in the header
+to see the same wearers dressed for town.
 
 [![Twelve residents on the green](art/orchard-wardrobe/green.webp)](art/orchard-wardrobe/green.webp)
 

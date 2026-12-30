@@ -25,6 +25,8 @@ for (const key in face.recipe) face.recipe[key] = 0;
 Object.assign(face.recipe, recipe.recipe);
 save('identity.character.json', face);
 const fit = read(join(tailor, recipe.outfit + '.outfit.json'));
+// The ice pilot carries no pack beneath his cloak.
+if (id === 'wayfarer') fit.cape.load = 0;
 Object.assign(fit.params, recipe.params);
 fit.paint = recipe.paint;
 save('atelier.outfit.json', fit);
@@ -53,8 +55,12 @@ const build = extract('face-variety', 'build.mjs')
   );
 writeFileSync(join(w, 'build.mjs'), build);
 const painter = fileURLToPath(new URL('paint.mjs', import.meta.url));
-let work = extract('fitted-everyday', 'work.ts')
+// A cape is cut as a sector. The weather workbench settles the layers
+// underneath, then fastens the cape at the shoulders in bind space.
+const cape = townCuts[id] && fit.cape;
+let work = extract(cape ? 'fitted-weather' : 'fitted-everyday', 'work.ts')
   .toString()
+  .replace('"./cape.js"', JSON.stringify(join(game, 'authoring/tools/people/cape.mjs')))
   .replace("w+'/'+key+'-clips.glb'", `w+'/${clips}'`)
   .replace(
     'import {baker}',
@@ -85,21 +91,22 @@ if (village) {
      const drape=stored.source===source?stored:await settleNedoDrape(figure,run,out.solve);`,
   );
   // A second hairstyle fitted to this same skull needs no new cloth solve or body paint.
-  if (!townCuts[id]) work = work
-    .replace(
-      ' const {bundle,meshes,params}=fit,root=new Group();',
-      ` if (out.alternate) return;
+  if (!townCuts[id])
+    work = work
+      .replace(
+        ' const {bundle,meshes,params}=fit,root=new Group();',
+        ` if (out.alternate) return;
       const {bundle,meshes,params}=fit,root=new Group();`,
-    )
-    .replace(
-      'process.exit(0);',
-      `
+      )
+      .replace(
+        'process.exit(0);',
+        `
       Object.assign(design.params,${JSON.stringify(fitting(id, true).params)});
       design.alternate=true;
       const other=await castle.bake(pair,'mpfb-123',{clips},undefined,design);
       write(dir+'/alternate.glb',other);
       process.exit(0);`,
-    );
+      );
 }
 writeFileSync(join(w, 'work.ts'), work);
 const env = {

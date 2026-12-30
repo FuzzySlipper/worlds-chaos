@@ -76,7 +76,7 @@ internal sealed class OrchardSitter : IDisposable
                 string cut = "village/" + clothes.Cut;
                 var pattern = cast.Cuts[clothes.Cut];
                 fabric = library.Texture("village/" + (pattern.Pattern ?? clothes.Cut));
-                if (pattern.Pattern != null) trims = library.Texture("village/trims");
+                if (pattern.Pattern != null) trims = library.Texture("village/" + pattern.Trims);
                 uniform = pattern.Uniform;
                 var garment = library.Model(cut);
                 buildWeights = Shape(garment, clothes.Build);
