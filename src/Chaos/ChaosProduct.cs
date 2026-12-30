@@ -20,6 +20,7 @@ using RustyWorlds.Hotbars;
 using RustyWorlds.Places;
 using RustyWorlds.Playing;
 using RustyWorlds.Presentation;
+using RustyWorlds.Pressing;
 using RustyWorlds.Roads;
 using RustyWorlds.Saving;
 using RustyWorlds.Time;
@@ -47,6 +48,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private readonly PreparationJobs? jobs;
     private readonly PlayerTuning tuning = new();
     private readonly FpsInput input;
+    private readonly Presses earlyPresses;
     private readonly UiStream stream;
     private readonly UiProjectionPublisher page;
     private readonly UiValueBuilder values = new();
@@ -99,6 +101,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         countryIncludeTrees = true;
         timings = new Timings(TimingWhere);
         input = new FpsInput(engine, PlayerBody.Reads(tuning, []), PlayerCasting.Actions);
+        earlyPresses = new Presses(AskGroundDeed, WouldRefuseGroundDeed);
         stream = engine.Ui.OpenStream(new UiStreamRequest("chaos", "chaos.page.v1"));
         page = new UiProjectionPublisher(engine.Ui, stream);
         IChaosSaveStore store = (IChaosSaveStore?)EngineSaveStore.Open(engine) ?? new InMemorySaveStore();
@@ -134,6 +137,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         defaultBramSchedule = bramSchedule;
         defaultGrainTuning = grainTuning;
         input = new FpsInput(engine, PlayerBody.Reads(tuning, []), PlayerCasting.Actions);
+        earlyPresses = new Presses(AskGroundDeed, WouldRefuseGroundDeed);
         stream = engine.Ui.OpenStream(new UiStreamRequest("chaos", "chaos.page.v1"));
         page = new UiProjectionPublisher(engine.Ui, stream);
         saves = new ChaosSaves(saveStore ?? new InMemorySaveStore(), saveTuning ?? new ChaosSaveTuning(), TakeSnapshot, ConfigureBadMoments);
@@ -159,6 +163,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         timings = new Timings(TimingWhere);
         defaultLoadsIn = loadsIn;
         input = new FpsInput(engine, PlayerBody.Reads(tuning, []), PlayerCasting.Actions);
+        earlyPresses = new Presses(AskGroundDeed, WouldRefuseGroundDeed);
         stream = engine.Ui.OpenStream(new UiStreamRequest("chaos", "chaos.page.v1"));
         page = new UiProjectionPublisher(engine.Ui, stream);
         saves = new ChaosSaves(saveStore ?? new InMemorySaveStore(), saveTuning ?? new ChaosSaveTuning(), TakeSnapshot, ConfigureBadMoments);
@@ -198,6 +203,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     internal ChaosVoxelCountry Country => country ?? throw new InvalidOperationException("World not initialized.");
     internal Clock Clock => World.Clock;
     internal PlayerBody Player => player;
+    internal Presses Presses => earlyPresses;
     internal int Days => World.Days;
     internal double Played => played;
     internal ChaosSaves Saves => saves;
@@ -233,7 +239,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         PublishUi();
     }
 
-    public void Pause() { running = false; world?.Casting.Folio.Close(); world?.Casting.Cancel(); player.ReleaseInput(); }
+    public void Pause() { running = false; earlyPresses.Forget(); world?.Casting.Folio.Close(); world?.Casting.Cancel(); player.ReleaseInput(); }
     public void Resume() { running = true; player.ReleaseInput(); }
 
     public void Restart()
@@ -348,6 +354,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
             if (world is { Travel.IsActive: true })
             {
+                earlyPresses.Forget();
                 input.Consume(update.Input, 0);
                 PhysicalInputState travelKeys = input.Physical;
                 if (travelKeys.Pressed(KeyboardControl.F5))
@@ -430,6 +437,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             float elapsed = (float)facts.HostElapsedSeconds;
             FpsInputFrame frame = input.Consume(update.Input, openBefore ? 0 : elapsed);
             PhysicalInputState keys = input.Physical;
+            if (party is null && BlockWalk is null && world is { WaitsForCubeGround: true })
+                world.RefreshCubeGround(flying ? flyEyes : player.Feet, flying ? null : player.Looks.YawRadians);
             if (HandleSpellScreens(update.Input, facts, openBefore)) return ProductUpdateResult.None;
             if (openBefore) frame = default;
             else
@@ -484,6 +493,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 else if (!flying && world.Play.HeldBy is null && (keys.Pressed(KeyboardControl.KeyI) || keys.Pressed(KeyboardControl.Tab)))
                 {
                     world.TogglePack();
+                    earlyPresses.Forget();
                     player.ReleaseInput();
                     packWasOpen = world.IsPackOrHotbarOpen;
                     hudDirty = true;
@@ -574,6 +584,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     internal void JumpToSite(ChaosSite site, float yawDegrees = 0f)
     {
         if (country is null || world is null) return;
+        earlyPresses.Forget();
         CloseReliefMap();
         world.Casting.Folio.Close();
         world.Casting.Cancel();
@@ -599,6 +610,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
     private void LeaveParty(bool restoreArms = true)
     {
+        earlyPresses.Forget();
         if (BlockWalk is { } study)
         {
             BlockWalk = null;
@@ -622,6 +634,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private void VisitParty()
     {
         JumpToSite(country!.CottageSite, country.CottageYawDegrees);
+        earlyPresses.Forget();
         world!.ClosePackAndHotbar();
         packWasOpen = false;
         world!.Armory.Handling.ClearBuffer();
@@ -647,6 +660,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (country is null || world is null || !world.IsOnValley || flying == enabled) return;
         if (enabled)
         {
+            earlyPresses.Forget();
             world.Armory.Handling.ClearBuffer();
             flying = true;
             flyEyes = player.Eyes;
@@ -2735,6 +2749,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         ChaosGrainTuning? grainTuning = null)
     {
         DisposeWorldView();
+        earlyPresses.Forget();
         flying = false;
         hudDirty = true;
         lastHud = default;
@@ -2959,6 +2974,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             if (controls.Pressed(SpellFolio.BookKey)) folio.Show(SpellScreen.Book);
             else if (controls.Pressed(SpellFolio.WheelKey)) folio.Show(SpellScreen.Wheel);
             else return false;
+            earlyPresses.Forget();
         }
         else
         {
@@ -2997,7 +3013,16 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (party is not null && (keys.Pressed(KeyboardControl.KeyH) || keys.Pressed(KeyboardControl.KeyX) || keys.Pressed(KeyboardControl.KeyZ)))
             hudDirty = true;
 
-        bool held = world!.Play.HeldBy is not null;
+        Vector3 viewer = flying ? flyEyes : player.Feet;
+        if (party is null && BlockWalk is null && world!.WaitsForCubeGround)
+            world.RefreshCubeGround(viewer, flying ? null : player.Looks.YawRadians);
+
+        if (world!.Play.HeldBy is null)
+            earlyPresses.Stepped(0);
+        else if (world.Play.HeldBy != ChaosWorld.NotReadyYet)
+            earlyPresses.Forget();
+
+        bool held = world.Play.HeldBy is not null;
         bool packOpen = party is null && world.IsPackOrHotbarOpen;
         if (!wheel && !held && !flying && !packOpen)
         {
@@ -3037,6 +3062,10 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 else if (!input.Controls.Happened.IsEmpty) hudDirty = true;
             }
         }
+        else if (!wheel && world.WaitsForCubeGround && !flying && !packOpen && party is null && BlockWalk is null)
+        {
+            BufferWhileWaitingForGround(frame, keys);
+        }
 
         if (held || flying || packOpen || party is not null || BlockWalk is not null ||
             world.Cannons.MannedCannon is not null || world.Crossings.HoldsWorld)
@@ -3044,17 +3073,28 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         using (TimedSteps.Time())
         {
             for (uint i = 0; i < facts.AdmittedStepCount; i++) Step(frame, (float)facts.FixedDeltaSeconds);
-            if (facts.AdmittedStepCount == 0) world.StepCrossings();
+            if (facts.AdmittedStepCount == 0)
+            {
+                if (party is null && BlockWalk is null && world.WaitsForCubeGround)
+                    world.RefreshCubeGround(viewer, flying ? null : player.Looks.YawRadians);
+                world.StepCrossings();
+            }
         }
-        double rate = world.Play.Rate;
-        if (rate != facts.GameplayRate) engine.GameplayTime.SetRate(rate);
 
-        Vector3 viewer = flying ? flyEyes : player.Feet;
-        if (world.IsOnValley && !world.Travel.IsActive && !world.Travel.HoldsLoading)
+        viewer = flying ? flyEyes : player.Feet;
+        if (world.IsOnValley && !world.Travel.IsActive && world.Crossings.UnderWay is not { HoldsWorld: true })
         {
             using (TimedStreaming.Time())
                 country!.Step(viewer, ShiftLocalViewer, (float)(facts.AdmittedStepCount * facts.FixedDeltaSeconds), underRoof: world.IsUnderRoof);
+            if (party is null && BlockWalk is null && world.WaitsForCubeGround)
+                world.RefreshCubeGround(viewer, flying ? null : player.Looks.YawRadians);
         }
+        if (world.Play.HeldBy is null)
+            earlyPresses.Stepped(0);
+        else if (world.Play.HeldBy != ChaosWorld.NotReadyYet)
+            earlyPresses.Forget();
+        double rate = world.Play.Rate;
+        if (rate != facts.GameplayRate) engine.GameplayTime.SetRate(rate);
 
         double sampleTime = AdvanceSampleTime(facts);
         PublishWorldScene(sampleTime, (float)facts.HostElapsedSeconds, keys);
@@ -3254,6 +3294,122 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             world.Armory.Handling.ClearBuffer();
             StartAttack(press);
         }
+        earlyPresses.Stepped(seconds);
+    }
+
+    private Refusal? WouldRefuseGroundDeed(Asked asked)
+    {
+        if (world is null || party is not null || BlockWalk is not null || flying || world.IsPackOrHotbarOpen)
+            return new(RefusalKind.AgainstTheRules, "Not right now.");
+        if (world.Play.HeldBy is string by)
+            return by == ChaosWorld.NotReadyYet
+                ? new(RefusalKind.NotReady, by)
+                : new(RefusalKind.QuestionWaiting, $"The world is held by {by}.");
+        if (world.Travel.IsActive || world.Crossings.HoldsWorld)
+            return new(RefusalKind.QuestionWaiting, "Travelling.");
+        return null;
+    }
+
+    private Refusal? AskGroundDeed(Asked asked)
+    {
+        if (WouldRefuseGroundDeed(asked) is Refusal no) return no;
+        switch (asked.Do)
+        {
+            case "use":
+                world!.Look(player.Gaze);
+                world.Casting.Cancel();
+                world.UsePointed();
+                if (world.IsPackOrHotbarOpen)
+                {
+                    player.ReleaseInput();
+                    packWasOpen = true;
+                }
+                hudDirty = true;
+                return null;
+            case "attack":
+                if (world!.Casting.Selected)
+                    world.Casting.BeginBuffered(ready: false, input.Controls, player.Forward);
+                else if (!world.Armory.Handling.BufferDuringDraw(WeaponPress.Primary))
+                    StartAttack(WeaponPress.Primary);
+                hudDirty = true;
+                return null;
+            case "melee":
+                if (!world!.Casting.Selected && !world.Armory.Handling.BufferDuringDraw(WeaponPress.Melee))
+                    StartAttack(WeaponPress.Melee);
+                hudDirty = true;
+                return null;
+            case "cast":
+                world!.Casting.BeginBuffered(ready: false, input.Controls, player.Forward);
+                hudDirty = true;
+                return null;
+            case "ready-cast":
+                world!.Casting.BeginBuffered(ready: true, input.Controls, player.Forward);
+                hudDirty = true;
+                return null;
+            case "reload":
+                if (world!.Casting.Occupied)
+                    notice = "Finish casting before reloading.";
+                else if (world.Armory.IsReloading)
+                {
+                    world.Armory.CancelReload();
+                    notice = "";
+                }
+                else
+                    notice = world.Armory.BeginReload(world.Weapons) ?? "";
+                countryArms?.SyncFromArmory(world.Armory);
+                hudDirty = true;
+                return null;
+            case "jump":
+                if (!world!.Casting.Busy)
+                {
+                    if (world.Cannons.MannedCannon is not null)
+                    {
+                        world.Cannons.LeaveManned();
+                        hudDirty = true;
+                    }
+                    else
+                    {
+                        player.Jump();
+                    }
+                }
+                return null;
+            case "cannon-fire":
+                if (world!.Cannons.MannedCannon is { } manned)
+                {
+                    world.Cannons.LightFuse(manned, world.Player);
+                    hudDirty = true;
+                }
+                return null;
+            default:
+                return null;
+        }
+    }
+
+    private void BufferWhileWaitingForGround(FpsInputFrame frame, PhysicalInputState keys)
+    {
+        if (frame.JumpPressed)
+            earlyPresses.Press(new Asked("jump"));
+        if (frame.UsePressed)
+            earlyPresses.Press(new Asked("use"));
+        if (world!.Cannons.MannedCannon is not null)
+        {
+            if (keys.Pressed(PointerButton.Primary) || keys.Pressed(KeyboardControl.KeyU))
+                earlyPresses.Press(new Asked("cannon-fire"));
+            return;
+        }
+        if (world.Casting.PressedReady(input.Controls))
+            earlyPresses.Press(new Asked("ready-cast"));
+        else if (world.Casting.PressedCast(input.Controls))
+            earlyPresses.Press(new Asked("cast"));
+        if (!world.Casting.Selected)
+        {
+            if (keys.Pressed(PointerButton.Primary) || keys.Pressed(KeyboardControl.KeyU) || keys.Pressed(ControllerButton.Button7))
+                earlyPresses.Press(new Asked("attack"));
+            else if (keys.Pressed(PointerButton.Middle) || keys.Pressed(KeyboardControl.Enter))
+                earlyPresses.Press(new Asked("melee"));
+            else if (keys.Pressed(KeyboardControl.KeyR))
+                earlyPresses.Press(new Asked("reload"));
+        }
     }
 
     private void StartAttack(WeaponPress press)
@@ -3271,6 +3427,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             return false;
         if (world.IsReliefMapOpen) return true;
 
+        earlyPresses.Forget();
         world.Casting.Folio.Close();
         world.Casting.Cancel();
         world.ClosePackAndHotbar();

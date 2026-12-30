@@ -431,6 +431,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
         // Do not pass SceneOrigin into Crossings so origin only ever stands on 64 m multiples (prepared explicitly on arrival/load).
         Crossings = new Crossings(Player, Atlas, Roster, edges, this) { OriginWithin = OriginWithin };
+        Play.Holds(NotReadyYet, () => WaitsForCubeGround);
         Play.Holds("the way there", () => Travel?.HoldsLoading ?? Crossings.HoldsWorld);
         Play.Holds("travelling", () => Travel?.HoldsPlay == true);
 
@@ -523,12 +524,16 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             : $"Arrived in {CurrentPlaceName}.";
     }
 
+    internal const string NotReadyYet = "not ready yet";
+
     internal ChaosLand Land { get; }
     internal ChaosValleyLayout Layout { get; }
     internal ChaosGround LoadedGround => ground;
     internal bool IsCubeGroundActive => ground.IsCubeGroundActive;
     internal bool CubeGroundReady => ground.CubeGroundReady;
     internal bool IsOnValley => Atlas.Together(PlayerSpot.Place, ChaosMap.Valley);
+    internal bool WaitsForCubeGround =>
+        IsOnValley && Travel?.IsActive != true && Crossings.UnderWay is not { HoldsWorld: true } && !CubeGroundReady;
     internal bool IsUnderRoof => Atlas.Ask(ChaosMap.Roof, PlayerSpot);
     internal SpatialSession Session => boxes.Session;
     internal BoxWorld Boxes => boxes;
@@ -688,6 +693,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal string? SignpostTravelRefusal()
     {
         if (Travel.IsActive) return "already travelling";
+        if (WaitsForCubeGround) return NotReadyYet;
         if (Crossings.HoldsWorld) return "already crossing";
         if (Ledger.FateOf(Player) != Fate.Alive) return "cannot travel right now";
         if (Clock.Passage is not null) return "busy";
@@ -1092,6 +1098,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     {
         get
         {
+            if (WaitsForCubeGround) return "";
             if (Travel.IsActive || Crossings.HoldsWorld) return "Travelling...";
             if (IsOnValley)
             {
@@ -1267,20 +1274,41 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         LastNotice = $"Arrived in {CurrentPlaceName}.";
     }
 
+    /// <summary>Updates live cube ground readiness and wakes any player/things waiting on the newly ready ground.</summary>
+    internal bool RefreshCubeGround(Vector3 playerSceneFeet, float? playerYawRadians = null, bool allowDeferredGrid = true)
+    {
+        if (!IsOnValley || Travel.IsActive || Crossings.UnderWay is { HoldsWorld: true })
+            return !IsOnValley && ground.Here is { Stretch.Ready: true };
+        bool wasReady = CubeGroundReady;
+        (long curOx, long curOz) = CurrentOrigin;
+        bool nearRange = Range.IsNearRange(playerSceneFeet.X + curOx, playerSceneFeet.Z + curOz);
+        bool ready = ground.UpdateCubeGround(playerSceneFeet, allowDeferredGrid, requireRangeColliders: nearRange);
+        if (ready && !wasReady)
+        {
+            // If a jump onto unstreamed ground put the player asleep in Roster, wake them at zero elapsed clock time
+            // once the cubes settle so Play.HeldBy clears cleanly on this frame.
+            if (Ledger.FateOf(Player) == Fate.Alive && Roster.PresenceOf(Player) == Presence.Asleep)
+                Roster.Step(Clock.Now);
+            if (playerYawRadians is float yaw && Roster.PresenceOf(Player) == Presence.Awake)
+                Roster.Walk(Player, playerSceneFeet, yaw);
+            Things.ComeAll();
+        }
+        return ready;
+    }
+
     /// <summary>Advances live simulation (people, gate, wagon, clock, uses, following WalkGrid) directly on the 12.5 cm cube ground or active Apart interior.</summary>
     internal bool StepCubeGround(float seconds, Vector3 playerSceneFeet, float playerYawRadians, bool flying, bool allowDeferredGrid = true)
     {
         bool onValley = IsOnValley;
-        (long curOx, long curOz) = CurrentOrigin;
-        bool nearRange = onValley && Range.IsNearRange(playerSceneFeet.X + curOx, playerSceneFeet.Z + curOz);
         // Update cube readiness only while on Valley; inside an Apart interior (Watchhouse), readiness comes from ground.Here.
         bool ready = onValley
-            ? ground.UpdateCubeGround(playerSceneFeet, allowDeferredGrid, requireRangeColliders: nearRange)
+            ? RefreshCubeGround(playerSceneFeet, flying ? null : playerYawRadians, allowDeferredGrid)
             : ground.Here is { Stretch.Ready: true };
         bool wasHeld = Play.HeldBy is not null;
         StepCrossings();
         if (wasHeld || Play.HeldBy is not null) return false;
         if (!ready && !flying) return false;
+        (long curOx, long curOz) = CurrentOrigin;
 
         step++;
         if (Roster.PresenceOf(Player) == Presence.Awake)
@@ -1614,7 +1642,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal void Look(in Gaze gaze)
     {
         lastPlayerGaze = gaze;
-        if (Travel.IsActive || Crossings.HoldsWorld)
+        if (Travel.IsActive || Crossings.HoldsWorld || WaitsForCubeGround)
         {
             Pointing.Forget();
             return;
@@ -1625,6 +1653,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     /// <summary>Uses the first offered action on whatever the player is pointing at.</summary>
     internal Refusal? UsePointed()
     {
+        if (WaitsForCubeGround) return new(RefusalKind.NotReady, NotReadyYet);
         if (Travel.IsActive || Crossings.HoldsWorld) return null;
         if (IsOnValley)
         {
@@ -1656,6 +1685,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     /// <summary>Uses a specific thing or person by ID (for tests and scripted actions).</summary>
     internal Refusal? UseThing(string id)
     {
+        if (WaitsForCubeGround) return new(RefusalKind.NotReady, NotReadyYet);
         Refusal? refusal = Uses.Begin(Player, id);
         if (refusal is not null) LastNotice = refusal.Why;
         return refusal;

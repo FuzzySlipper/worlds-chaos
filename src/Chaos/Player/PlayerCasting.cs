@@ -182,6 +182,34 @@ internal sealed class PlayerCasting
         return Selected;
     }
 
+    internal bool PressedCast(PlayerControls controls) => controls.Pressed(Selected ? Cast : Weave);
+    internal bool PressedReady(PlayerControls controls) => controls.Pressed(Selected ? Ready : Prepare);
+
+    internal void BeginBuffered(bool ready, PlayerControls controls, Vector3 aim)
+    {
+        if (world.Ledger.FateOf(world.Player) != Fate.Alive) return;
+        if (ready)
+        {
+            if (Busy || pending is not null || world.Spells[Name].Every > 0) Cancel();
+            else Queue(Press.Ready);
+        }
+        else
+        {
+            if (Casting is Attack held && (Current.Ready is not null || (Readying && Busy)))
+            {
+                world.Strikes.LetsGo(world.Player, aim, deed: held.Deed);
+                return;
+            }
+            if (!Busy)
+            {
+                Queue(Press.Cast);
+                if (world.Spells[Name].Every > 0 && !controls.Held(Selected ? Cast : Weave))
+                    endOnRelease = true;
+            }
+        }
+        TryPending(aim);
+    }
+
     private void Queue(Press press)
     {
         if (RequiresStow) return;
