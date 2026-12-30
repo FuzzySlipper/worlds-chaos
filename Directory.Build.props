@@ -3,9 +3,9 @@
     <!-- The game's pins. The first two move together: a Worlds release works with
          the one Engine version it was built for. The hashes are on the release page, with the lines ready to paste. -->
     <RustyEnginePackageVersion>0.1.0-dev.dd895a0a4483</RustyEnginePackageVersion>
-    <WorldsVersion>0.1.107-dev</WorldsVersion>
-    <WorldsSha256>88c15a38bc776d02ceb2857642d4de6f551f80c4e4d1711ca11ab32ac3ef3681</WorldsSha256>
-    <WorldsLandSha256>a64d086ce76132f6f6f5f4a0c370363d2ec3a95d5eb3d7fb9b1a775b978d1103</WorldsLandSha256>
+    <WorldsVersion>0.1.109-dev</WorldsVersion>
+    <WorldsSha256>2f2b5f70c7f68faa157e20056a33f5a7800e93a1d70dc046c71edcfb430bf904</WorldsSha256>
+    <WorldsLandSha256>1168a727dd83d0895dcec79cdba2e5f2cd508a4feab17a2be2c9b36dd4265cfe</WorldsLandSha256>
 
     <!-- The product `rusty dev` and `rusty build` run when no project is named. -->
     <RustyEngineProject>src/Chaos/Chaos.csproj</RustyEngineProject>
