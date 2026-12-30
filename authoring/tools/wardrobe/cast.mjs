@@ -282,6 +282,7 @@ export async function castEditor(root, ctx, eyes) {
       winter_porte: 'Northern empire',
       utilitarian: 'European utilitarian',
       celestial: 'School of magic',
+      necromancers: 'Municipal necromancy',
     }[town?.district ?? 'rural'];
     for (const b of $('#towns').children) {
       b.setAttribute('aria-pressed', b.dataset.town === set);

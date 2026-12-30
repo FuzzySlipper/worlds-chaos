@@ -1,52 +1,8 @@
-// The dial's hand is a child of the existing chest joint. The game
-// and Wardrobe both read its motion from the garment's standing pose.
-import { Matrix4, Quaternion, Vector3 } from 'three';
-import { attribute } from '../glb.mjs';
+import { ratchet } from './ratchet.mjs';
 const turn = 2 * Math.PI;
 export function dial(doc, { oval, patch, notions }, x, y, z) {
   const start = notions.positions.length / 3;
-  const skin = doc.getRoot().listSkins()[0];
-  const parent = skin.listJoints().find((n) => n.getName() === 'spine_04');
-  const pivot = new Matrix4().makeTranslation(x / 1000, y / 1000, z / 1000);
-  const local = new Matrix4().fromArray(parent.getWorldMatrix()).invert().multiply(pivot);
-  const driver = doc.createNode('Hour hand').setMatrix(local.toArray());
-  parent.addChild(driver);
-  const old = skin.getInverseBindMatrices();
-  const bind = new Float32Array(old.getArray().length + 16);
-  bind.set(old.getArray());
-  bind.set(pivot.invert().elements, old.getArray().length);
-  old.setArray(bind);
-  skin.addJoint(driver);
-  const axis = new Vector3(0, 0, 1);
-  const rest = new Quaternion().fromArray(driver.getRotation());
-  for (const clip of doc.getRoot().listAnimations()) {
-    // One tooth every half second. Keep the timing independent of stride.
-    if (clip.getName() !== 'Standing-Idle') continue;
-    const seconds = [],
-      angles = [];
-    for (let n = 0; n <= 16; n++) {
-      const q = rest.clone().multiply(new Quaternion().setFromAxisAngle(axis, (-turn * n) / 16));
-      seconds.push(n * 0.5);
-      angles.push(...q.toArray());
-      if (n !== 16) {
-        seconds.push(n * 0.5 + 0.38);
-        angles.push(...q.toArray());
-      }
-    }
-    const sampler = doc
-      .createAnimationSampler()
-      .setInterpolation('LINEAR')
-      .setInput(attribute(doc, 'SCALAR', new Float32Array(seconds)))
-      .setOutput(attribute(doc, 'VEC4', new Float32Array(angles)));
-    clip
-      .addSampler(sampler)
-      .addChannel(
-        doc.createAnimationChannel().setTargetNode(driver).setTargetPath('rotation').setSampler(sampler),
-      );
-  }
-  const rigid = (node) => ({ j: [skin.listJoints().indexOf(node), 0, 0, 0], w: [1, 0, 0, 0] });
-  const fixed = rigid(parent),
-    move = rigid(driver);
+  const { fixed, move } = ratchet(doc, 'Hour hand', 16, x, y, z);
   function ring(p, r, width, lift, bind = fixed) {
     patch(
       p,

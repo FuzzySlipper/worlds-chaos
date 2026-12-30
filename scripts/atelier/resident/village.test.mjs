@@ -106,6 +106,13 @@ test('a change of dress keeps the wearers and issues one livery at a time', () =
     assert.deepEqual(court.map(identity), rural.map(identity));
     assert.ok(court.every((p) => book.cuts[p.cut].trims === 'hours'));
     if (seed === 18) assert.equal(new Set(court.map((p) => p.cut)).size, 12);
+    const staff = dress(book, seed, eyes, frames, { ...book.sets.necromancers, edits: {} });
+    assert.deepEqual(staff.map(identity), rural.map(identity));
+    assert.ok(staff.every((p) => book.cuts[p.cut].trims === 'register'));
+    if (seed === 18) {
+      assert.equal(new Set(staff.map((p) => p.cut)).size, 12);
+      assert.equal(new Set(staff.map((p) => p.hat)).size, 12);
+    }
     for (const unit of units) {
       const baseline = dress(book, seed, eyes, frames, unit);
       assert.deepEqual(baseline.map(identity), rural.filter((p) => unit.roles[p.name]).map(identity));
@@ -133,12 +140,16 @@ test('the published Court braids keep nine rows of stitches after shading', asyn
   }
 });
 
-test('the two brass dial hands move around a fixed pin through every build', async () => {
-  for (const id of ['sphere', 'meridian']) {
+test('the Court hands and the stroke wheel turn around a fixed pin through every build', async () => {
+  for (const [id, name, teeth] of [
+    ['sphere', 'Hour hand', 16],
+    ['meridian', 'Hour hand', 16],
+    ['tally', 'Stroke wheel', 10],
+  ]) {
     const doc = await io.read(file('village/' + id + '.glb').pathname);
     const root = doc.getRoot();
     const skin = root.listSkins()[0];
-    const hand = skin.listJoints().findIndex((j) => j.getName() === 'Hour hand');
+    const hand = skin.listJoints().findIndex((j) => j.getName() === name);
     assert.ok(hand > 0);
     const parts = root.listMeshes()[0].listPrimitives();
     const part = parts.find((p) => p.getExtras().rigidDial);
@@ -156,13 +167,13 @@ test('the two brass dial hands move around a fixed pin through every build', asy
     const { scene, animations } = await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer, '');
     const mixer = new AnimationMixer(scene);
     mixer.clipAction(animations[0]).play();
-    const driver = scene.getObjectByName('Hour_hand');
+    const driver = scene.getObjectByName(name.replace(' ', '_'));
     const rest = new Quaternion().copy(driver.quaternion);
-    for (let i = 0; i <= 16; i++) {
-      mixer.setTime(i * 0.5);
+    for (let i = 0; i <= teeth; i++) {
+      mixer.setTime((i * 8) / teeth);
       const expected = rest
         .clone()
-        .multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), (-i * Math.PI) / 8));
+        .multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), (-i * 2 * Math.PI) / teeth));
       assert.ok(expected.angleTo(driver.quaternion) < 0.002);
     }
   }

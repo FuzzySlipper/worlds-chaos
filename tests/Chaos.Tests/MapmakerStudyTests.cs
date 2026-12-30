@@ -115,6 +115,15 @@ public sealed class MapmakerStudyTests
             Draw();
             Assert.Contains("Meridian Guard · green", game.StudyDress("vesper", "18", "green"));
             Draw();
+            Assert.Contains("Green Register · green", game.StudyDress("necromancers", "18", "green"));
+            Assert.Equal("necromancers", game.Country.ValleyTown.Site.Set);
+            Draw();
+            Assert.Contains("oskar · portrait", game.StudyDress("necromancers", "18", "oskar"));
+            Draw();
+            step += 48;
+            Draw();
+            Assert.Contains("Works Reserve · green", game.StudyDress("mains", "18", "green"));
+            Draw();
             Assert.Contains("Railway Cut · green", game.StudyDress("utilitarian", "18", "green"));
             Draw();
             Assert.Contains("lida · home", game.StudyDress("utilitarian", "18", "lida-home"));

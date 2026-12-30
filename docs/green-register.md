@@ -24,6 +24,10 @@ second. The outside and inside takes start at different points in the cycle.
 | **Bonded lift** · The winding wheel and brake face the aisle. The cargo rises as the counterweight falls. Leave the store behind the glazed divider. | [![Glazed lift](art/green-register/lift.jpg)](art/green-register/lift.jpg) | [![Winder](art/green-register/winder.jpg)](art/green-register/winder.jpg) | [![Bonded stock](art/green-register/store.jpg)](art/green-register/store.jpg) |
 | **Telegraph exchange** · Four distributor wheels turn behind the keys. The clerks see the operating floor from the relay desk. | [![Exchange](art/green-register/exchange.jpg)](art/green-register/exchange.jpg) | [![Distributors](art/green-register/keys.jpg)](art/green-register/keys.jpg) | [![Switchboard](art/green-register/relay.jpg)](art/green-register/relay.jpg) |
 
+See the [living staff and Works Reserve](register-wardrobe.md) in the
+aisle. The inspector's counter, the pressure telltales and the glass
+on a fitter's cap share the green of the contacts on the machinery.
+
 ## For the inhabitants pass
 
 The [building metadata](../src/Chaos/Voxels/ChaosCottageProof.cs) marks

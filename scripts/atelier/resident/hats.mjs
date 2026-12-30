@@ -3,7 +3,9 @@
 import sharp from 'sharp';
 import { porteHats, porteHat, porteMark } from './porte-hats.mjs';
 import { hoursHats, hoursHat, headband } from './hours-hats.mjs';
+import { worksHats, worksHat } from './works-hats.mjs';
 const palette = {
+  ...worksHats,
   ...hoursHats,
   ...porteHats,
   slouch: ['80604a', '4c3327', '3d3029', 'c89b57'],
@@ -71,7 +73,7 @@ export async function paintHat(id, path) {
           if (y === 1 || y === rows - 2) tone += 18;
           if (id === 'boater' && y > 14 && y < 21) tone += 42;
         } else if (slot === 3) tone += y < 3 ? 30 : y > 8 ? -28 : 2;
-        if (slot === 4) {
+        if (slot === 4 && id === 'riding') {
           // A pair of barred quills, with a dull gold shaft and a dark tip.
           const quill = abs(x - 64) / 64;
           const bar = Math.floor(y + quill * 3) % 7;
@@ -435,6 +437,7 @@ function serviceCap(tools, id, skull) {
 
 function panels(tools, id, skull, locks) {
   const { buildHat, bonnet, cap } = tools;
+  if (worksHats[id]) return worksHat(tools, id, skull);
   if (hoursHats[id]) return hoursHat(tools, id, skull);
   if (porteHats[id]) return porteHat(tools, id, skull);
   if (services.includes(id)) return serviceCap(tools, id, skull);

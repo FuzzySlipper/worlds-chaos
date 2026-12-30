@@ -7,6 +7,7 @@ import { io, primitive, rgb } from '../glb.mjs';
 import { porteDyes, embroider, finishPorte } from './porte-tailor.mjs';
 import { hoursDyes, courtWeave } from './hours-weave.mjs';
 import { finishHours } from './hours-tailor.mjs';
+import { finishWorks, worksDyes } from './works-tailor.mjs';
 
 const folder = 'content/atelier/village';
 const { cuts } = JSON.parse(readFileSync(folder + '/roster.json'));
@@ -507,12 +508,12 @@ function tailor(doc, key, spec, paints) {
         button(x, y - 6, face(x, y - 6) + 13, 8);
       }
   }
-  if (spec.uniform) {
+  if (spec.uniform || spec.trims === 'register') {
     cuffs(parts[1], cloth.facing, paints);
     lining(parts[0], cloth.panel, throat / 1000);
   }
-  if (spec.trims === 'hours' || spec.trims === 'strait') {
-    const finish = spec.trims === 'hours' ? finishHours : finishPorte;
+  const finish = { hours: finishHours, strait: finishPorte, register: finishWorks }[spec.trims];
+  if (finish) {
     finish(key, {
       doc,
       anchor,
@@ -542,6 +543,7 @@ const charts = {
   trims: colours,
   strait: { ...colours, ...porteDyes },
   hours: { ...colours, ...hoursDyes },
+  register: { ...colours, ...worksDyes },
 };
 const painted = new Set();
 for (const [key, spec] of Object.entries(cuts)) {

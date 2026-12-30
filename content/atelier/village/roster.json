@@ -101,6 +101,33 @@
         "silas": {"trade":"Sky lancer","cuts":["lancer"],"hats":["pennon"]},
         "mara": {"trade":"Keeper of the flame","cuts":["flame"],"hats":["brazier"]}
       }
+    },
+    "necromancers": {
+      "label": "Green Register", "district": "necromancers", "edits": {},
+      "roles": {
+        "lida": {"trade":"Chief registrar","cuts":["register"],"colours":["bottle","desks"],"hats":["clerks-cap","index"]},
+        "oskar": {"trade":"Stroke inspector","cuts":["tally"],"colours":["slatework","bottle"],"hats":["lift-cap","inspector"]},
+        "nels": {"trade":"Pipe fitter","cuts":["fitter","fireman"],"colours":["grease","smokehouse"],"hats":["fitters-cap","rolled"]},
+        "anja": {"trade":"Relay clerk","cuts":["docket"],"colours":["desks","slatework"],"hats":["index","clerks-cap"]},
+        "ida": {"trade":"Washhouse matron","cuts":["laundry","assay"],"colours":["washed","reagents"],"hats":["laundry-cap","lab-cap"]},
+        "silas": {"trade":"Lift checker","cuts":["winch","rain"],"colours":["riveriron"],"hats":["lift-cap","inspector"]},
+        "mara": {"trade":"Physician of record","cuts":["attendant"],"colours":["porcelain"],"hats":["laundry-cap","ward"]},
+        "finn": {"trade":"Boiler tender","cuts":["fireman"],"colours":["smokehouse"],"hats":["fitters-cap","rolled"]},
+        "bela": {"trade":"Commissioner of works","cuts":["commissioner"],"colours":["civic","bottle"],"hats":["prefect","inspector"]},
+        "petra": {"trade":"Water analyst","cuts":["assay","laundry"],"colours":["reagents"],"hats":["ward","lab-cap"]},
+        "linus": {"trade":"Night relief","cuts":["rain"],"colours":["oilcloth","civic"],"hats":["sou-wester","rolled"]},
+        "rosa": {"trade":"Burial records clerk","cuts":["archive-black","register"],"colours":["memorial"],"hats":["records","index"]}
+      }
+    },
+    "works_reserve": {
+      "label": "Works Reserve", "district": "necromancers", "edits": {},
+      "livery": "mains", "liveries": ["mains","limewash","blackout"],
+      "roles": {
+        "oskar": {"trade":"District command","cuts":["warden-major"],"hats":["station-cap"]},
+        "nels": {"trade":"Conduit sapper","cuts":["sapper"],"hats":["sapper-helm"]},
+        "silas": {"trade":"Works rifleman","cuts":["conscript"],"hats":["reserve-cap"]},
+        "mara": {"trade":"Field service","cuts":["orderly"],"hats":["field-cap"]}
+      }
     }
   },
   "faces": {
@@ -173,7 +200,23 @@
     "equinox": {"frame":"m","label":"Gilt mantle","base":"birch","pattern":"duster","trims":"hours","uniform":true},
     "threshold": {"frame":"m","label":"Guard coat","base":"birch","pattern":"capote","trims":"hours","uniform":true},
     "lancer": {"frame":"m","label":"Lancer’s coat","base":"birch","pattern":"postrider","trims":"hours","uniform":true},
-    "flame": {"frame":"f","label":"Flame keeper’s robe","base":"sorrel","pattern":"habit","trims":"hours","uniform":true}
+    "flame": {"frame":"f","label":"Flame keeper’s robe","base":"sorrel","pattern":"habit","trims":"hours","uniform":true},
+    "register": {"frame":"f","label":"Register coat","base":"sorrel","pattern":"habit","trims":"register","panel":true},
+    "tally": {"frame":"m","label":"Inspector’s counter coat","base":"birch","pattern":"reefer","trims":"register","panel":true},
+    "fitter": {"frame":"m","label":"Split hide apron","base":"birch","pattern":"shearling","trims":"register","panel":true},
+    "docket": {"frame":"f","label":"Key desk dress","base":"sorrel","pattern":"hearth","trims":"register","panel":true},
+    "laundry": {"frame":"f","label":"Washing smock","base":"rue","pattern":"day","trims":"register","panel":true},
+    "winch": {"frame":"m","label":"Gate jacket","base":"birch","pattern":"postrider","trims":"register","panel":true},
+    "attendant": {"frame":"f","label":"White wrap coat","base":"sorrel","pattern":"pelisse","trims":"register","panel":true},
+    "fireman": {"frame":"m","label":"Boiler apron","base":"birch","pattern":"warden","trims":"register","panel":true},
+    "commissioner": {"frame":"m","label":"District overcoat","base":"birch","pattern":"greatcoat","trims":"register","panel":true},
+    "assay": {"frame":"f","label":"Reagent bib","base":"rue","pattern":"day","trims":"register","panel":true},
+    "rain": {"frame":"m","label":"Storm cape","base":"birch","pattern":"wayfarer","trims":"register","panel":true},
+    "archive-black": {"frame":"f","label":"Records mantle","base":"sorrel","pattern":"capelet","trims":"register","panel":true},
+    "warden-major": {"frame":"m","label":"Command coat","base":"birch","pattern":"greatcoat","trims":"register","uniform":true},
+    "sapper": {"frame":"m","label":"Sapper’s breast guard","base":"birch","pattern":"capote","trims":"register","uniform":true},
+    "conscript": {"frame":"m","label":"Rifle coat","base":"birch","pattern":"warden","trims":"register","uniform":true},
+    "orderly": {"frame":"f","label":"Field dressing coat","base":"sorrel","pattern":"habit","trims":"register","uniform":true}
   },
   "inks": {
     "soot":"#383035", "bark":"#54372b", "auburn":"#80412c", "copper":"#a6532a",
@@ -227,7 +270,22 @@
     "poetry": ["#e3c590","#8b475e","#702d45","#256877"],
     "solar": ["#244676","#2a6064","#322e4a","#35b3ab"],
     "alabaster": ["#e4d4ad","#98513b","#373856","#a4343a"],
-    "vesper": ["#442657","#543960","#2a304c","#cd8449"]
+    "vesper": ["#442657","#543960","#2a304c","#cd8449"],
+    "bottle": ["#244842","#c8c5ae","#252f36","#58847a"],
+    "slatework": ["#515c64","#c2c5b4","#343b42","#344749"],
+    "grease": ["#654733","#676f64","#3e3a38","#394844"],
+    "desks": ["#536962","#a9b8a6","#263c40","#364545"],
+    "washed": ["#c7c9b2","#c6c9b7","#53645e","#387466"],
+    "riveriron": ["#36545a","#7b877c","#283542","#b7b79f"],
+    "porcelain": ["#e0debf","#dad9c3","#485952","#276055"],
+    "smokehouse": ["#3a4245","#777068","#373333","#80644c"],
+    "civic": ["#283638","#b2bca9","#222a31","#4b8270"],
+    "reagents": ["#76a398","#d6d2b9","#475652","#d2d0b0"],
+    "oilcloth": ["#444942","#757660","#333539","#bcaf90"],
+    "memorial": ["#333543","#969791","#252632","#395851"],
+    "mains": ["#284b44","#60675d","#24343b","#82a799"],
+    "limewash": ["#cac9b4","#b8bea9","#465957","#375452"],
+    "blackout": ["#2c3141","#515e60","#262632","#b4754a"]
   },
   "bodyWeights": {
     "m-trim": 11, "m-regular": 25, "m-broad": 16, "m-soft": 17,
@@ -286,7 +344,23 @@
     "eclipse": {"frame":"m","label":"Plumed circlet","fit":"block","shade":0.18,"uniform":true},
     "brass-helm": {"frame":"m","label":"Fluted helm","fit":"block","shade":0.18,"uniform":true},
     "pennon": {"frame":"m","label":"Crested helm","fit":"block","shade":0.18,"uniform":true},
-    "brazier": {"frame":"f","label":"Dawn crown","fit":"block","shade":0.18,"uniform":true}
+    "brazier": {"frame":"f","label":"Dawn crown","fit":"block","shade":0.18,"uniform":true},
+    "index": {"frame":"f","label":"Registry pillbox","fit":"block","shade":0.12},
+    "inspector": {"frame":"m","label":"Enamel plate cap","fit":"block","shade":0.22},
+    "fitters-cap": {"frame":"m","label":"Brazing glasses","fit":"block","shade":0.12},
+    "clerks-cap": {"frame":"f","label":"Counting shade","fit":"block","shade":0.22},
+    "laundry-cap": {"frame":"f","label":"Linen headcloth","fit":"block","shade":0.12},
+    "lift-cap": {"frame":"m","label":"Gate cap","fit":"block","shade":0.22},
+    "ward": {"frame":"f","label":"Ward cap","fit":"block","shade":0.12},
+    "rolled": {"frame":"m","label":"Watch roll","fit":"block","shade":0.12},
+    "prefect": {"frame":"m","label":"District cap","fit":"block","shade":0.22},
+    "lab-cap": {"frame":"f","label":"Assay hood","fit":"block","shade":0.12},
+    "sou-wester": {"frame":"m","label":"Rain hat","fit":"block","shade":0.22},
+    "records": {"frame":"f","label":"Records veil","fit":"block","shade":0.12},
+    "station-cap": {"frame":"m","label":"Command cap","fit":"block","shade":0.22,"uniform":true},
+    "sapper-helm": {"frame":"m","label":"Iron casque","fit":"block","shade":0.22,"uniform":true},
+    "reserve-cap": {"frame":"m","label":"Reserve kepi","fit":"block","shade":0.22,"uniform":true},
+    "field-cap": {"frame":"f","label":"Field service cap","fit":"block","shade":0.12,"uniform":true}
   },
   "edits": {}
 }

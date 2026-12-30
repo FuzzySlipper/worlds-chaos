@@ -263,6 +263,11 @@ current. The movement of heavy iron should be easier to spot than the
 light. Check the [street in rain](art/green-register/rain.jpg) and the
 [three smaller works side by side](art/green-register/row.jpg).
 
+The [living staff](register-wardrobe.md) wear the same materials in
+miniature. A band just above a work skirt's hem repeats the line on the
+wall. A green check and a single numeral identify the office. Look for
+the stroke counter on the inspector's harness from inside the glass.
+
 [Watch one stroke from each side of the glass](art/green-register/shift.mp4)
 or [visit the works in game](building-editor.md#visit-the-necromancer-works).
 

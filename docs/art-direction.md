@@ -125,6 +125,12 @@ setting. Keep the same brush size as the village. Let a few broad
 stitches carry the colour of the tiles across a shoulder. Leave room
 around a scholar's instrument so the eye can follow its motion.
 
+For the [Green Register](register-wardrobe.md), start with a common
+issue. Change what a job wears out or gets dirty. A pipe fitter needs
+a leather front, the ward needs washable linen and a night shift at the
+lift needs an oilskin. A small enamel check belongs to the department.
+The living leave the machinery aisle free for the next shift.
+
 Draw adults from the [approved body presets](orchard-wardrobe.md#body-presets).
 Keep most people within the everyday range. Give men some breadth
 across the shoulders even in a trim fit. On women, let the cut follow

@@ -778,6 +778,16 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         page.Button("Fists", "chaos.goto fists");
         page.Button("Casting", "chaos.goto spell");
         page.Button("Use and throw", "chaos.goto hands");
+        page.Under("Green Register staff");
+        page.Button("Engine hall · All twelve", "chaos.dress necromancers saved green");
+        page.Button("Register, drives and relay", "chaos.dress necromancers saved first");
+        page.Button("Washhouse, lift and ward", "chaos.dress necromancers saved second");
+        page.Button("Commission and night relief", "chaos.dress necromancers saved third");
+        page.Button("Stroke inspector", "chaos.dress necromancers saved oskar");
+        page.Button("Physician on the floor", "chaos.dress necromancers saved mara-home");
+        page.Button("Works Reserve · Mains", "chaos.dress mains saved green");
+        page.Button("Works Reserve · Limewash", "chaos.dress limewash saved green");
+        page.Button("Works Reserve · Blackout", "chaos.dress blackout saved green");
         page.Under("Court of Hours residents");
         page.Button("Observatory court · All twelve", "chaos.dress celestial saved green");
         page.Button("Folio, sky and brass", "chaos.dress celestial saved first");
@@ -1163,7 +1173,12 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             return "Choose marta, pavel or ivar and home, portrait, path or walk. Use all green for the group.";
         string district = dress?.District ?? "rural";
         bool railway = district == "utilitarian", port = district == "winter_porte", court = district == "celestial";
-        string place = court ? "Court of Hours" : port ? "Winter Porte" : railway ? "Railway Cut" : "Orchard Cross";
+        bool works = district == "necromancers";
+        string place = district switch
+        {
+            "necromancers" => "Green Register", "celestial" => "Court of Hours",
+            "winter_porte" => "Winter Porte", "utilitarian" => "Railway Cut", _ => "Orchard Cross"
+        };
         // The ferry quarter has its own coastal site, separate from the inland list.
         if (country == null || (!port && !country.Land.TownSites.Any(s => s.Set == district))) return $"No {place} on this seed";
         if (world!.Travel.IsActive) return $"Step down from road travel before visiting {place}.";
@@ -1182,7 +1197,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         var town = country.ValleyTown;
         if (harbour == null) town.FillNow(country.OriginX, country.OriginZ);
         bool outside = choice is "walk" or "path" or "green";
-        string house = court ? "astrolabe" : port ? "customs" : railway ? "station" : outside ? "mapmaker" : resident switch
+        string house = works ? "pumphall" : court ? "astrolabe" : port ? "customs" : railway ? "station" : outside ? "mapmaker" : resident switch
         {
             "marta" => "stillroom", "pavel" => "kiln",
             _ => choice == "survey" ? "fieldoffice" : "mapmaker"
@@ -1200,6 +1215,14 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         Vector3 Ice(float x, float z) => Quay(x, z) + Vector3.UnitY * (PorteLanding.Ice * ChaosCottage.VoxelSize);
         var (feet, camera) = choice switch
         {
+            // Stay on the service side of the porcelain line, clear of
+            // the crank handles and the two operator places at each bay.
+            "home" when works => (Point(33, -11), Point(-3, -6)),
+            "portrait" when works => (Point(33, -11), Point(19, -8)),
+            "green" when works && cast?.Length > 4 => (Point(37, -88), Point(37, -170)),
+            "green" when works => (Point(37, -104), Point(37, -147)),
+            "walk" when works => (Point(37, -99), Point(37, -143)),
+            "path" when works => (Point(37, -100), Point(47, -137)),
             // Stand in the aisle between the chart table and the divan.
             // Outside, keep the whole line in front of the first pair of lamps.
             "home" when court => (Point(-6, 6), Point(5, -27)),
@@ -1237,7 +1260,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         float yaw = MathF.Atan2(feet.X - camera.X, camera.Z - feet.Z) * 180 / MathF.PI;
         float pitch = choice switch
         {
-            "green" when cast?.Length > 4 => -6,
+            "green" when cast?.Length > 4 => works ? 1 : -6,
             // The viewer still stands on the floor. Aim at the fitted eyes
             // so the shortest and tallest portraits share a framing.
             "portrait" when cast != null => -6 + .66f * (cast[0].Height - 171),
@@ -1283,8 +1306,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             Vector3 walk = default;
             if (choice == "walk")
             {
-                at = port ? Quay(-9.25f, -5.75f) : Point(-38, -82);
-                walk = (port ? Quay(-4.75f, -5.75f) : Point(34, -82)) - at;
+                at = port ? Quay(-9.25f, -5.75f) : works ? Point(1, -99) : Point(-38, -82);
+                walk = (port ? Quay(-4.75f, -5.75f) : works ? Point(73, -99) : Point(34, -82)) - at;
             }
             if (outside && harbour == null)
             {
