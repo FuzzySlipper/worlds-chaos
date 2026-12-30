@@ -15,6 +15,7 @@ using RustyWorlds.Between;
 using RustyWorlds.Handling;
 using RustyWorlds.Noticing;
 using RustyWorlds.Places;
+using RustyWorlds.Playing;
 using RustyWorlds.Roads;
 using RustyWorlds.Walking;
 
@@ -636,6 +637,127 @@ public sealed class ConvoyRobberyLoopTests
             {
                 host.Call(_ => wall.Dispose());
             }
+        }
+        finally
+        {
+            host.Call(_ => game.Dispose());
+        }
+    }
+
+    [Fact]
+    public void Roadside_meeting_step_down_drawn_ground_single_reach_prompt_and_escort_call()
+    {
+        using EngineTestHost host = EngineTestHost.Create();
+        ChaosProduct game = host.Call(engine => new ChaosProduct(engine, loadsIn: 2));
+        try
+        {
+            ulong tick = 1;
+            host.Call(_ =>
+            {
+                game.Start();
+                ChaosWorld w = game.World;
+                GrainRoadPreview toNb = w.TravelRules.PlanGrainRoadTrip(targetQuery: "northbank");
+                Assert.Null(w.StartOrRerouteMapTravel(toNb));
+                w.Travel.Advance(2500);
+                Assert.NotNull(w.Meetings.Offer);
+                Assert.Null(w.Meetings.Meet());
+            });
+            TestCrossings.WaitForCrossing(host, game);
+
+            // 1 & 3. Step-down landed beside the road 4-6 m ahead of the wagon, on dry ground, facing the wagon,
+            //        AND near visual ground meshes are ALREADY drawn on the very first frame live play resumes!
+            host.Call(_ =>
+            {
+                ChaosWorld w = game.World;
+                Assert.False(w.Travel.IsActive);
+                Assert.True(w.Convoy.Way is { InPlay: true } way);
+                Assert.True(w.Things.TryGet(ChaosMap.GrainWagonId, out Usable wagon));
+
+                Vector3 playerWorld = w.PlayerValleyWorldFeet();
+                Assert.False(w.Land.ColumnAt(playerWorld.X, playerWorld.Z).IsUnderWater, "Meeting step-down must land on dry ground.");
+                Assert.True(game.Country.NearRing.DrawnGroundReadyAround(playerWorld.X, playerWorld.Z, ChaosGround.ArrivalCarryRadius),
+                    "Near ground meshes must be visibly ready before the map/road strip lets go.");
+
+                Vector3 wagonWorld = w.Convoy.WagonWorldFeet(w.Clock.Now)!.Value;
+                Vector3 driverWorld = w.Atlas.In(ChaosMap.Valley, w.Roster.Where(w.Convoy.Carter)!.Value).Feet;
+                Vector3 roadFwd = Vector3.Normalize((driverWorld - wagonWorld) with { Y = 0 });
+                Vector3 delta = (playerWorld - wagonWorld) with { Y = 0 };
+                float aheadOfWagon = Vector3.Dot(delta, roadFwd);
+                float lateralOffset = MathF.Abs(Vector3.Dot(delta, new Vector3(-roadFwd.Z, 0f, roadFwd.X)));
+
+                Assert.InRange(aheadOfWagon, 3.5f, 6.5f);
+                Assert.True(lateralOffset >= 1.4f, $"Expected roadside clearance beside lane, got {lateralOffset:0.00} m.");
+
+                Vector3 lookDir = Facing.Forward(game.Player.Looks.YawRadians);
+                Vector3 toWagon = Vector3.Normalize((wagonWorld - playerWorld) with { Y = 0 });
+                Assert.True(Vector3.Dot(lookDir, toWagon) > 0.80f,
+                    $"Expected player facing the approaching wagon (dot={Vector3.Dot(lookDir, toWagon):0.00}).");
+
+                // 2. Without touching Player.Place (standing right where we stepped down), let the convoy roll past!
+                //    Tomas must NOT halt for the player; the wagon rolls smoothly alongside within 2.4 m arm's reach,
+                //    and on every single frame the prompt agrees 100% with Uses.WouldRefuse!
+                bool sawMoveCloser = false;
+                bool stoleFirstSackViaPrompt = false;
+                string firstSackNotice = "";
+                string secondSackNotice = "";
+                for (int frame = 0; frame < 360; frame++)
+                {
+                    // Keep gaze aimed at the passing wagon as it rolls by, using real look updates (no Player.Place!).
+                    Assert.True(w.Things.TryGet(ChaosMap.GrainWagonId, out Usable liveWagon));
+                    Vector3 aim = Vector3.Normalize((liveWagon.Placed.At + Vector3.UnitY * 0.8f) - game.Player.Eyes);
+                    float wantYawDeg = Facing.Yaw(aim) * (180f / MathF.PI);
+                    float deltaYaw = wantYawDeg - game.Player.YawDegrees;
+                    while (deltaYaw > 180f) deltaYaw -= 360f;
+                    while (deltaYaw < -180f) deltaYaw += 360f;
+                    float wantPitchDeg = MathF.Asin(Math.Clamp(aim.Y, -0.95f, 0.95f)) * (180f / MathF.PI);
+                    game.Player.LookBy(deltaYaw, wantPitchDeg - game.Player.PitchDegrees);
+
+                    StepFrames(game, ref tick, 1);
+
+                    // Driver must keep rolling past without halting on the player.
+                    Assert.Null(w.Convoy.EffectiveHeldBy);
+
+                    if (w.Pointing.At?.Id == ChaosMap.GrainWagonId)
+                    {
+                        Refusal? wouldRefuse = w.Uses.WouldRefuse(w.Player, w.Pointing.Named(0));
+                        string prompt = w.Prompt;
+                        // Published HUD prompt must update immediately on the very same 1/60 s frame (never waiting 250 ms!).
+                        Assert.Equal(prompt, game.PublishedPrompt);
+                        if (prompt.StartsWith("[E] Take 1 grain sack", StringComparison.Ordinal))
+                        {
+                            Assert.Null(wouldRefuse);
+                            if (!stoleFirstSackViaPrompt)
+                            {
+                                // 4. Press E on the first sack: must succeed and immediately raise one clear call from the escort!
+                                PressKey(game, ref tick, KeyboardControl.KeyE);
+                                Assert.Equal(1ul, w.PlayerGrain);
+                                firstSackNotice = w.LastNotice;
+                                Assert.Equal(firstSackNotice, game.PublishedNotice);
+                                stoleFirstSackViaPrompt = true;
+
+                                // Second sack right away: succeeds without repeating the escort's call!
+                                PressKey(game, ref tick, KeyboardControl.KeyE);
+                                Assert.Equal(2ul, w.PlayerGrain);
+                                secondSackNotice = w.LastNotice;
+                                Assert.Equal(secondSackNotice, game.PublishedNotice);
+                            }
+                        }
+                        else if (prompt.Contains("(move closer)", StringComparison.Ordinal))
+                        {
+                            sawMoveCloser = true;
+                            Assert.NotNull(wouldRefuse);
+                            Assert.Equal(RefusalKind.TooFar, wouldRefuse!.Kind);
+                        }
+                    }
+                }
+
+                Assert.True(sawMoveCloser, "Expected to see '(move closer)' while the approaching or departing wagon was outside 2.4 m reach.");
+                Assert.True(stoleFirstSackViaPrompt, "Expected the passing wagon to come within 2.4 m reach from the roadside step-down spot.");
+                Assert.Contains("Guild Escort:", firstSackNotice);
+                Assert.DoesNotContain("Guild Escort:", secondSackNotice);
+                Assert.Contains("12 left", secondSackNotice);
+                Assert.Empty(w.Warned);
+            });
         }
         finally
         {

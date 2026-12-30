@@ -455,7 +455,9 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             Accepts = (who, at) => !ground.InABox(at)
                 && (who != Player || Meetings?.IsLanding != true
                     || (Atlas.Together(at.Place, ChaosMap.Valley)
-                        && Meetings!.IsOnApproachSide(Atlas.In(ChaosMap.Valley, at), minClearance: 1.5f)
+                        && Atlas.In(ChaosMap.Valley, at) is Spot valleyAt
+                        && !Land.ColumnAt(valleyAt.Feet.X, valleyAt.Feet.Z).IsUnderWater
+                        && Meetings!.IsOnApproachSide(valleyAt, minClearance: 1.5f)
                         && Convoy.ClearOfComingWagon(at, ChaosPeople.PersonSize.Radius, Clock!.Now))),
         };
 
@@ -1220,7 +1222,13 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             if (Pointing.At is null || Pointing.Offered.Count == 0) return "";
             Use first = Pointing.Offered[0];
             if (first.WhyNot is string why) return $"{first.Words} ({why})";
-            return Pointing.InHand == InHand.Yes ? $"[E] {first.Words}" : $"{first.Words} (move closer)";
+            return Pointing.InHand switch
+            {
+                InHand.Yes => $"[E] {first.Words}",
+                InHand.InTheWay => $"{first.Words} (blocked)",
+                InHand.WrongSide => $"{first.Words} (from the other side)",
+                _ => $"{first.Words} (move closer)",
+            };
         }
     }
 
@@ -2445,8 +2453,9 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             if (used.How == UsedHow.Done && used.Thing == ChaosMap.GrainWagonId)
             {
                 Reports.PlayerObservedWagon(Convoy.OnWagon, Clock.Now);
-                if (used.Verb.Name == Contents.Take.Verb.Name)
-                    NoticingRules.OnWagonRobbed(Clock.Now);
+                if (used.Verb.Name == Contents.Take.Verb.Name
+                    && NoticingRules.OnWagonRobbed(Clock.Now) is string escortCall)
+                    LastNotice = escortCall;
             }
             if (SyncArmoryWithPack())
                 LastNotice = "Stowed your weapon — bare hands.";
@@ -2866,6 +2875,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
     private sealed class CubeValleyMaking(ChaosWorld world, Spot to, bool isArrival, int minUpdates) : IGetsReady
     {
+        private const double VisualArrivalTimeoutSeconds = 12.0;
         private const double ArrivalTimeoutSeconds = 18.0;
         private readonly Vector3 valleyFeet = world.Atlas.In(ChaosMap.Valley, to).Feet;
         private readonly double carryRadius = isArrival ? ChaosGround.ArrivalCarryRadius : ChaosGround.CubeCarryRadius;
@@ -2876,11 +2886,25 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         {
             if (startedAt == 0) startedAt = System.Diagnostics.Stopwatch.GetTimestamp();
             if (remaining > 0) remaining--;
-            bool ready = world.ground.PrepareCubeArrival(valleyFeet, fillNow: false, carryRadius: carryRadius);
-            if (!ready && remaining == 0 && System.Diagnostics.Stopwatch.GetElapsedTime(startedAt).TotalSeconds >= ArrivalTimeoutSeconds)
+            bool ready = world.ground.PrepareCubeArrival(valleyFeet, fillNow: false, carryRadius: carryRadius, requireDrawn: isArrival);
+            if (!ready && remaining == 0)
             {
-                world.Warn($"Crossing to {to.Place} waited over {ArrivalTimeoutSeconds:0} s for cube colliders ({world.ground.CubeRingsDebugState()}); forcing immediate MakeNow.");
-                ready = world.ground.PrepareCubeArrival(valleyFeet, fillNow: true, carryRadius: carryRadius);
+                double elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(startedAt).TotalSeconds;
+                if (isArrival && elapsed >= VisualArrivalTimeoutSeconds
+                    && world.ground.PrepareCubeArrival(valleyFeet, fillNow: false, carryRadius: carryRadius, requireDrawn: false))
+                {
+                    Console.WriteLine(FormattableString.Invariant(
+                        $"chaos: arrival at {to.Place} waited {elapsed:0.1} s for near ground meshes ({world.ground.CubeRingsDebugState()}); stepping down anyway."));
+                    ready = true;
+                }
+                else if (elapsed >= ArrivalTimeoutSeconds)
+                {
+                    string message = FormattableString.Invariant(
+                        $"Crossing to {to.Place} waited over {ArrivalTimeoutSeconds:0} s for cube colliders ({world.ground.CubeRingsDebugState()}); forcing immediate MakeNow.");
+                    Console.WriteLine($"chaos: {message}");
+                    world.Warn(message);
+                    ready = world.ground.PrepareCubeArrival(valleyFeet, fillNow: true, carryRadius: carryRadius, requireDrawn: false);
+                }
             }
             return ready && remaining == 0 ? Readiness.Ready : Readiness.NotYet;
         }

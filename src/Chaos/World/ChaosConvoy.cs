@@ -68,7 +68,7 @@ internal sealed class ChaosConvoy : IJourneyRules
     private readonly Action<ulong, double, string?>? onUnloaded;
     private readonly Action<double>? onReturnedHome;
     private readonly Action<ulong, double>? onPlayerObservedWagon;
-    private readonly Action<double>? onWagonRobbed;
+    private readonly Func<double, string?>? onWagonRobbed;
     private readonly Func<ActorId, Vector3?>? getPursuitGoal;
     private readonly Func<bool> isPlayerTravelling;
     private readonly Action? onGateOpened;
@@ -110,7 +110,7 @@ internal sealed class ChaosConvoy : IJourneyRules
         Action<ulong, double, string?>? onUnloaded = null,
         Action<double>? onReturnedHome = null,
         Action<ulong, double>? onPlayerObservedWagon = null,
-        Action<double>? onWagonRobbed = null,
+        Func<double, string?>? onWagonRobbed = null,
         Func<ActorId, Vector3?>? getPursuitGoal = null,
         Func<bool>? isPlayerTravelling = null,
         Action? onGateOpened = null,
@@ -515,8 +515,12 @@ internal sealed class ChaosConvoy : IJourneyRules
     }
 
     /// <summary>Transfers up to <paramref name="amount"/> grain sacks from the wagon into the player's pack.</summary>
-    internal ulong TakeFromWagon(ActorId taker, ulong amount)
+    internal ulong TakeFromWagon(ActorId taker, ulong amount) => TakeFromWagon(taker, amount, out _);
+
+    /// <summary>Transfers up to <paramref name="amount"/> grain sacks from the wagon into the player's pack, returning any first-theft escort call.</summary>
+    internal ulong TakeFromWagon(ActorId taker, ulong amount, out string? escortCall)
     {
+        escortCall = null;
         if (amount == 0 || !roster.TryGet(taker, out Actor? actor) || Contents.PackOf(actor) is not HoldsThings pack) return 0;
         ulong available = OnWagon;
         ulong want = Math.Min(amount, available);
@@ -531,12 +535,12 @@ internal sealed class ChaosConvoy : IJourneyRules
         if (moved > 0 && taker == playerId())
         {
             onPlayerObservedWagon?.Invoke(carried, roster.Now);
-            onWagonRobbed?.Invoke(roster.Now);
+            escortCall = onWagonRobbed?.Invoke(roster.Now);
         }
         return moved;
     }
 
-    /// <summary>Whether a player meeting landing spot stands clear of the coming wagon's driver and cart footprints.</summary>
+    /// <summary>Whether a player meeting landing spot stands clear of the coming wagon's driver lane and cart footprints.</summary>
     internal bool ClearOfComingWagon(in Spot candidate, float radius, double moment)
     {
         if (Way is not { InPlay: false } one) return true;
@@ -544,13 +548,15 @@ internal sealed class ChaosConvoy : IJourneyRules
         double along = one.At(moment);
         Spot driver = one.SpotAt(along);
         Vector3 driverFeet = atlas.In(ChaosMap.Valley, driver).Feet;
-        Slab driverSlab = new(driverFeet + Facing.Forward(driver.Yaw) * ((Ahead - Heels) / 2), driver.Yaw, WagonSize.X / 2 + 0.2f, (Ahead + Heels) / 2 + 0.2f);
+        // Keep the player clear of both Tomas's immediate step and the narrow rolling lane ahead of him so he rolls past.
+        const float laneAhead = 4.2f;
+        Slab driverLane = new(driverFeet + Facing.Forward(driver.Yaw) * ((laneAhead - Heels) / 2), driver.Yaw, WagonSize.X / 2 + 0.25f, (laneAhead + Heels) / 2 + 0.2f);
         Spot cart = Behind(one, along, Trace);
         Vector3 cartFeet = atlas.In(ChaosMap.Valley, cart).Feet;
-        Slab cartSlab = new(cartFeet, cart.Yaw, WagonSize.X / 2 + 0.2f, WagonSize.Z / 2 + 0.2f);
+        Slab cartSlab = new(cartFeet, cart.Yaw, WagonSize.X / 2 + 0.25f, WagonSize.Z / 2 + 0.2f);
         Vector3 candFeet = atlas.In(ChaosMap.Valley, candidate).Feet;
         Slab person = Slab.Of(candFeet, radius, 0);
-        return !driverSlab.Meets(person) && !cartSlab.Meets(person);
+        return !driverLane.Meets(person) && !cartSlab.Meets(person);
     }
 
     /// <summary>Returns a clear placement spot for a convoy member coming into play.</summary>
@@ -793,9 +799,11 @@ internal sealed class ChaosConvoy : IJourneyRules
     private void AddWagon(in Spot at) => things.Add(ChaosMap.GrainWagonId, at, WagonShape, wagon => wagon
         .Give(new OneUse(new(TakeVerb, "Take 1 grain sack"), asking =>
         {
-            ulong taken = TakeFromWagon(asking.Who, 1);
+            ulong taken = TakeFromWagon(asking.Who, 1, out string? escortCall);
             if (taken == 0) return OnWagon == 0 ? "The wagon is empty." : "Your pack is full.";
-            notify($"You take 1 sack of grain from the wagon ({OnWagon} left).");
+            notify(escortCall is not null
+                ? $"{escortCall} ({OnWagon} grain left)"
+                : $"You take 1 sack of grain from the wagon ({OnWagon} left).");
             return null;
         })
         {

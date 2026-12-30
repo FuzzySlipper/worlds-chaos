@@ -288,6 +288,41 @@ internal sealed class ChaosVoxelRing : IDisposable
     internal bool CollidersReadyAround(double worldX, double worldZ, double radiusMetres) =>
         streamer.GroundIsIn(worldX, land.HeightAt(worldX, worldZ), worldZ, radiusMetres);
 
+    /// <summary>
+    /// True once every chunk within <paramref name="radiusMetres"/> of global (worldX, worldZ) has both
+    /// colliders ready AND its visual mesh revision caught up to every resident column's accepted source revision.
+    /// </summary>
+    internal bool DrawnGroundReadyAround(double worldX, double worldZ, double radiusMetres)
+    {
+        if (!CollidersReadyAround(worldX, worldZ, radiusMetres)) return false;
+        long cMinX = (long)Math.Floor((worldX - radiusMetres) / chunkMetres);
+        long cMaxX = (long)Math.Floor((worldX + radiusMetres) / chunkMetres);
+        long cMinZ = (long)Math.Floor((worldZ - radiusMetres) / chunkMetres);
+        long cMaxZ = (long)Math.Floor((worldZ + radiusMetres) / chunkMetres);
+        if (reaskedColumns.Count > 0)
+        {
+            foreach ((long rx, long rz) in reaskedColumns)
+                if (rx >= cMinX && rx <= cMaxX && rz >= cMinZ && rz <= cMaxZ)
+                    return false;
+        }
+        ulong meshRevision = ReadMeshRevision();
+        double limitSq = (radiusMetres + chunkMetres * 0.5) * (radiusMetres + chunkMetres * 0.5);
+        int foundSolid = 0;
+        for (long cz = cMinZ; cz <= cMaxZ; cz++)
+            for (long cx = cMinX; cx <= cMaxX; cx++)
+            {
+                double dx = (cx + 0.5) * chunkMetres - worldX;
+                double dz = (cz + 0.5) * chunkMetres - worldZ;
+                if (dx * dx + dz * dz > limitSq) continue;
+                if (!residentColumns.TryGetValue((cx, cz), out (int Chunks, ulong SourceRev) entry) || entry.Chunks <= 0)
+                    continue;
+                foundSolid++;
+                if (meshRevision < entry.SourceRev)
+                    return false;
+            }
+        return foundSolid > 0;
+    }
+
     /// <summary>True once every wanted column within <paramref name="radiusMetres"/> of global (worldX, worldZ) is resident and colliding.</summary>
     internal bool AreaIsIn(double worldX, double worldZ, double radiusMetres) =>
         streamer.AreaIsIn(worldX, worldZ, radiusMetres);

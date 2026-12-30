@@ -523,6 +523,12 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             }
             saves.Look();
             if (saves.Sign != priorSign || pageTouched || (party is null && world!.IsPackOrHotbarOpen)) hudDirty = true;
+            if (!hudDirty && party is null && BlockWalk is null && world is not null && !world.IsPackOrHotbarOpen)
+            {
+                string liveNotice = string.IsNullOrEmpty(world.LastNotice) ? notice : world.LastNotice;
+                if (ComputeWorldPrompt() != lastHud.Prompt || liveNotice != lastHud.Notice)
+                    hudDirty = true;
+            }
             hudElapsed += facts.HostElapsedSeconds;
             if (hudDirty || hudElapsed >= HudIntervalSeconds)
             {
@@ -4558,17 +4564,12 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 $"{world.PlayConvoyLine} · Weather: {r.Weather} · Gfx: {(r.MaxGraphics ? "MAX" : "Classic")} · Grass: {r.GrassMode} · Trees: {r.TreeMode}");
         }
 
-        string reloadStatus = world.Armory.ReloadStatus(world.Weapons);
         string activeNotice = string.IsNullOrEmpty(world.LastNotice) ? notice : world.LastNotice;
-        string prompt = world.IsPackOrHotbarOpen ? "" : (reloadStatus.Length > 0 ? reloadStatus : world.Prompt);
-        if (!world.IsPackOrHotbarOpen && prompt.Length == 0) prompt = world.Armory.ResumeHint;
-
         bool magic = world.Casting.Selected && !world.IsPackOrHotbarOpen && world.Cannons.MannedCannon is null;
+        string prompt = ComputeWorldPrompt();
+
         if (magic || world.Casting.Occupied)
-        {
             activeNotice = world.Casting.Hint(input.Controls);
-            prompt = world.Prompt;
-        }
         bool needsStow = world.Casting.RequiresStow;
         string spellKey = input.Controls.Label(needsStow ? PlayerCasting.Toggle : PlayerCasting.Weave);
         string spellHint = needsStow ? $"{spellKey} draw both hands for Beam"
@@ -4623,5 +4624,18 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             ("spellShortcut", magic || world.Cannons.MannedCannon is not null || flying ? values.Null() :
                 values.Object(("id", values.String(world.Casting.Name)), ("key", values.String(spellKey)))),
             ("hotbar", values.Array(hotbarNodes))));
+    }
+
+    internal string PublishedPrompt => lastHud.Prompt;
+    internal string PublishedNotice => lastHud.Notice;
+
+    private string ComputeWorldPrompt()
+    {
+        if (world is null || world.IsPackOrHotbarOpen) return "";
+        bool magic = world.Casting.Selected && world.Cannons.MannedCannon is null;
+        if (magic || world.Casting.Occupied) return world.Prompt;
+        string reloadStatus = world.Armory.ReloadStatus(world.Weapons);
+        string prompt = reloadStatus.Length > 0 ? reloadStatus : world.Prompt;
+        return prompt.Length > 0 ? prompt : world.Armory.ResumeHint;
     }
 }

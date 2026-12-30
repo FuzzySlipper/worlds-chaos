@@ -162,9 +162,10 @@ internal sealed class ChaosGround(ChaosValleyLayout layout, BoxWorld boxes, Grou
 
     /// <summary>
     /// Prepares the live cube stretch for a Crossing arriving back on Valley (e.g. exiting Watchhouse or using a signpost):
-    /// streams/fills chunks if the destination is outside the current ring and reports ready ONLY once colliders are installed.
+    /// streams/fills chunks if the destination is outside the current ring and reports ready once colliders—and when
+    /// <paramref name="requireDrawn"/> is true, near visual meshes—are installed.
     /// </summary>
-    internal bool PrepareCubeArrival(Vector3 valleyWorldFeet, bool fillNow = true, double? carryRadius = null)
+    internal bool PrepareCubeArrival(Vector3 valleyWorldFeet, bool fillNow = true, double? carryRadius = null, bool requireDrawn = true)
     {
         if (cubeStretch is null || cubeCountry is null) return false;
         double wx = valleyWorldFeet.X, wy = valleyWorldFeet.Y, wz = valleyWorldFeet.Z;
@@ -172,7 +173,7 @@ internal sealed class ChaosGround(ChaosValleyLayout layout, BoxWorld boxes, Grou
         hasCubeStretchCentre = true;
         Spot centre = new(ChaosMap.Valley, cubeStretchCentre);
         cubeStretch.Around(centre, CubeStretchRadius);
-        bool ready = cubeCountry.PrepareArrival(wx, wz, carryRadius ?? ArrivalCarryRadius, fillNow, allowRebase: Here is null);
+        bool ready = cubeCountry.PrepareArrival(wx, wz, carryRadius ?? ArrivalCarryRadius, fillNow, allowRebase: Here is null, requireDrawn: requireDrawn);
         cubeStretch.Ready = ready;
         return ready;
     }

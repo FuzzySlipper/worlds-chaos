@@ -679,9 +679,10 @@ internal sealed partial class ChaosVoxelCountry : IDisposable
     /// <summary>
     /// Prepares 12.5 cm cube ground (and mid/far rings) for a crossing arriving at (<paramref name="worldX"/>, <paramref name="worldZ"/>).
     /// Rebases the shared origin once if needed, streams progressively while <paramref name="fillNow"/> is false
-    /// (or fills synchronously when <paramref name="fillNow"/> is true), and reports ready only once colliders are installed.
+    /// (or fills synchronously when <paramref name="fillNow"/> is true), and reports ready once colliders—and when
+    /// <paramref name="requireDrawn"/> is true, near visual meshes—are in place.
     /// </summary>
-    internal bool PrepareArrival(double worldX, double worldZ, double carryRadius, bool fillNow, bool allowRebase = true)
+    internal bool PrepareArrival(double worldX, double worldZ, double carryRadius, bool fillNow, bool allowRebase = true, bool requireDrawn = true)
     {
         if (disposed) return false;
         if (allowRebase && (Math.Abs(worldX - originX) > RebaseThresholdMetres || Math.Abs(worldZ - originZ) > RebaseThresholdMetres))
@@ -699,7 +700,8 @@ internal sealed partial class ChaosVoxelCountry : IDisposable
                     (hx, hz) => NearCoversMiddle(worldX, worldZ) && mid.AreaIsIn(hx, hz, 150.0));
         }
 
-        if (!near.CollidersReadyAround(worldX, worldZ, carryRadius))
+        bool collidersReady = near.CollidersReadyAround(worldX, worldZ, carryRadius);
+        if (!collidersReady)
         {
             if (fillNow)
             {
@@ -712,10 +714,26 @@ internal sealed partial class ChaosVoxelCountry : IDisposable
                 if (near.Follow(worldX, worldZ))
                     engine.VoxelScenePresentation.RefreshScene(near.Presentation);
             }
+            collidersReady = near.CollidersReadyAround(worldX, worldZ, carryRadius);
+        }
+
+        bool drawnReady = !requireDrawn || (collidersReady && near.DrawnGroundReadyAround(worldX, worldZ, carryRadius));
+        if (collidersReady && !drawnReady)
+        {
+            // Keep driving streaming & presentation refresh until near greedy meshes catch up to committed arrival chunks.
+            _ = near.Follow(worldX, worldZ);
+            engine.VoxelScenePresentation.RefreshScene(near.Presentation);
+            drawnReady = near.DrawnGroundReadyAround(worldX, worldZ, carryRadius);
+        }
+
+        if (collidersReady)
+        {
+            water.Follow(worldX, worldZ);
+            StepTowns(worldX, worldZ);
         }
         trees?.SuppressUnsupportedDrawnTiles();
         trees?.Step(worldX, worldZ);
-        return near.CollidersReadyAround(worldX, worldZ, carryRadius);
+        return collidersReady && drawnReady;
     }
 
     /// <summary>Applies external 12.5 cm cube clears (e.g. from <see cref="ChaosWorld.DestroyBridge"/>) across all loaded rings.</summary>

@@ -30,6 +30,7 @@ internal sealed class ChaosNoticing(ChaosWorld world) : INoticingRules
     internal const string ChasedRefusal = "They're still after you.";
 
     private readonly HashSet<string> hostileWatchers = new(StringComparer.Ordinal);
+    private readonly HashSet<string> shoutedInPursuit = new(StringComparer.Ordinal);
     private List<ChasedNoticeSave>? pendingRestoredNotices;
     private string? restoringWatcher;
     private Vector3? lastPlayerSceneFeet;
@@ -95,6 +96,7 @@ internal sealed class ChaosNoticing(ChaosWorld world) : INoticingRules
         {
             if (string.IsNullOrWhiteSpace(item.Watcher)) continue;
             MarkHostile(item.Watcher);
+            shoutedInPursuit.Add(item.Watcher);
             double at = item.At > 0 ? item.At : world.Clock.Now;
             if (item.How == Awareness.Knows)
             {
@@ -149,10 +151,11 @@ internal sealed class ChaosNoticing(ChaosWorld world) : INoticingRules
     /// <summary>
     /// Alerts surviving live convoy escorts when the player steals from the grain wagon, marking them hostile
     /// and exposing the theft sight/sound to <see cref="Noticing"/> (respecting real line of sight and barriers).
+    /// Returns a single spoken call from the first awake noticing escort on the first sack of a theft, or null.
     /// </summary>
-    internal void OnWagonRobbed(double at)
+    internal string? OnWagonRobbed(double at)
     {
-        if (world.Convoy.Way is not { InPlay: true } way) return;
+        if (world.Convoy.Way is not { InPlay: true } way) return null;
         bool anyHostile = false;
         // Alert escorts (index >= 1) so the driver keeps rolling the wagon on down the road.
         for (int i = 1; i < way.People.Count; i++)
@@ -164,7 +167,7 @@ internal sealed class ChaosNoticing(ChaosWorld world) : INoticingRules
             MarkHostile(origin);
             anyHostile = true;
         }
-        if (!anyHostile) return;
+        if (!anyHostile) return null;
 
         Spot? where = world.Roster.Where(world.Player);
         Account theft = new(TheftMatter, "took grain from the convoy wagon")
@@ -177,6 +180,21 @@ internal sealed class ChaosNoticing(ChaosWorld world) : INoticingRules
         world.Notices.Shows(PlayerSubjectId, theft, plain: 4f, at);
         world.Notices.Sounds(new Sound(PlayerSubjectId, world.PlayerSceneFeet, Carries: 10f, theft), at);
         world.Notices.Step(at);
+
+        for (int i = 1; i < way.People.Count; i++)
+        {
+            ActorId escort = way.People[i];
+            if (world.Ledger.FateOf(escort) != Fate.Alive) continue;
+            if (world.Roster.PresenceOf(escort) != Presence.Awake) continue;
+            string origin = world.Ledger.OriginOf(escort).Name;
+            if (shoutedInPursuit.Contains(origin)) continue;
+            if (world.Notices.HowMuch(origin, PlayerSubjectId) is Awareness.Knows or Awareness.Uneasy)
+            {
+                shoutedInPursuit.Add(origin);
+                return $"{ChaosPeople.DisplayName(origin)}: \"Thief! Drop that grain!\"";
+            }
+        }
+        return null;
     }
 
     /// <summary>
@@ -228,7 +246,9 @@ internal sealed class ChaosNoticing(ChaosWorld world) : INoticingRules
             if (restoringWatcher is not null && !string.Equals(origin, restoringWatcher, StringComparison.Ordinal)) continue;
             Standing s = world.Roster.StandingOf(who);
             Vector3 eyes = s.Feet + Vector3.UnitY * MathF.Max(1.0f, s.Body.Height - 0.25f);
-            bool keen = world.Notices.HowMuch(origin, PlayerSubjectId) != Awareness.Unaware;
+            Awareness aware = world.Notices.HowMuch(origin, PlayerSubjectId);
+            if (aware == Awareness.Unaware) shoutedInPursuit.Remove(origin);
+            bool keen = aware != Awareness.Unaware;
             watchers.Add(new Watcher(origin, new Gaze(eyes, Facing.Forward(s.Yaw))) { Looks = true, Keen = keen });
         }
     }

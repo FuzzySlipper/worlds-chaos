@@ -10,6 +10,7 @@ using RustyWorlds.Actors;
 using RustyWorlds.Places;
 using RustyWorlds.Presentation;
 using RustyWorlds.Roads;
+using RustyWorlds.Walking;
 
 namespace Chaos.World;
 
@@ -381,7 +382,133 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
         string prompt = world.Convoy.Returning
             ? "The empty grain wagon is on the road ahead — meet it or pass?"
             : "The grain wagon is on the road ahead — meet the convoy or pass?";
-        return MeetingDecision.Offer(prompt, to: null, journey: ChaosMap.GrainWagonId);
+        Spot? roadside = ComputeConvoyMeetingSpot(entered, world.Convoy.Way);
+        return MeetingDecision.Offer(prompt, to: roadside, journey: ChaosMap.GrainWagonId);
+    }
+
+    /// <summary>
+    /// Chooses a dry roadside vantage 4–6 m ahead of the wagon (or beside the road on the player's approach side
+    /// when overtaking from behind), laterally clear of Tomas and the wagon's lane so the convoy rolls smoothly past,
+    /// and turned to face the approaching wagon.
+    /// </summary>
+    private Spot? ComputeConvoyMeetingSpot(RangeEvent entered, Journey way)
+    {
+        bool playerFirst = entered.First.Actor == world.Player;
+        Spot playerAt = world.Atlas.In(ChaosMap.Valley, playerFirst ? entered.First.Spot : entered.Second.Spot);
+        Spot otherAt = world.Atlas.In(ChaosMap.Valley, playerFirst ? entered.Second.Spot : entered.First.Spot);
+
+        double driverAlong = way.At(entered.At);
+        double wagonAlong = Math.Max(0.0, driverAlong - ChaosConvoy.Trace);
+        Spot driverSpot = world.Atlas.In(ChaosMap.Valley, way.SpotAt(driverAlong));
+        Spot wagonSpot = world.Atlas.In(ChaosMap.Valley, way.SpotAt(wagonAlong));
+
+        Spot aheadRef = world.Atlas.In(ChaosMap.Valley, way.SpotAt(Math.Min(way.Road.Length, driverAlong + 1.0)));
+        Vector3 travelFwd = (aheadRef.Feet - driverSpot.Feet) with { Y = 0 };
+        travelFwd = travelFwd.LengthSquared() >= 1e-4f
+            ? Vector3.Normalize(travelFwd)
+            : Facing.Forward(driverSpot.Yaw);
+
+        Vector3 fromOther = (playerAt.Feet - otherAt.Feet) with { Y = 0 };
+        Vector3 approachDir = fromOther.LengthSquared() >= 1e-4f
+            ? Vector3.Normalize(fromOther)
+            : -Facing.Forward(playerAt.Yaw);
+        bool approachingAhead = Vector3.Dot(approachDir, travelFwd) >= -0.1f;
+
+        // Head-on (primary robbery path): 4–6 m ahead of the wagon (~2.1–4.1 m ahead of Tomas).
+        // Overtaking from behind: beside the road on the player's trailing approach side so they never warp ahead.
+        ReadOnlySpan<double> alongOffsets = approachingAhead
+            ? [5.0, 4.5, 5.5, 4.0, 6.0]
+            : [-4.5, -4.0, -5.0, -3.5, -5.5];
+        ReadOnlySpan<double> lateralDistances = [2.2, 2.5, 1.9, 2.8, 3.1];
+        ReadOnlySpan<int> sides = [1, -1];
+
+        Spot? best = null;
+        double bestScore = double.PositiveInfinity;
+
+        for (int a = 0; a < alongOffsets.Length; a++)
+        {
+            double offset = alongOffsets[a];
+            double candAlong = Math.Clamp(wagonAlong + offset, 1.0, Math.Max(1.0, way.Road.Length - 1.0));
+            Spot roadSpot = world.Atlas.In(ChaosMap.Valley, way.SpotAt(candAlong));
+            Spot tanPrev = world.Atlas.In(ChaosMap.Valley, way.SpotAt(Math.Max(0.0, candAlong - 0.5)));
+            Spot tanNext = world.Atlas.In(ChaosMap.Valley, way.SpotAt(Math.Min(way.Road.Length, candAlong + 0.5)));
+            Vector3 roadFwd = (tanNext.Feet - tanPrev.Feet) with { Y = 0 };
+            roadFwd = roadFwd.LengthSquared() >= 1e-4f ? Vector3.Normalize(roadFwd) : travelFwd;
+            Vector3 roadRight = new(-roadFwd.Z, 0f, roadFwd.X);
+
+            for (int l = 0; l < lateralDistances.Length; l++)
+            {
+                double lateral = lateralDistances[l];
+                for (int s = 0; s < sides.Length; s++)
+                {
+                    int side = sides[s];
+                    double cx = roadSpot.Feet.X + roadRight.X * side * lateral;
+                    double cz = roadSpot.Feet.Z + roadRight.Z * side * lateral;
+
+                    ChaosColumn col = world.Land.ColumnAt(cx, cz);
+                    if (col.IsUnderWater || (col.WaterKind != ChaosWaterKind.None && col.StandY <= col.WaterY + 0.15))
+                        continue;
+
+                    double dy = Math.Abs(col.StandY - roadSpot.Feet.Y);
+                    if (dy > 1.35) continue;
+
+                    // Require dry, reasonably gentle footing within a body margin around the standing spot.
+                    if (!IsDryGentleShoulder(cx, cz, col.StandY, out double maxSlope))
+                        continue;
+
+                    Vector3 candFeet = new((float)cx, (float)col.StandY, (float)cz);
+                    Vector3 toWagon = (wagonSpot.Feet - candFeet) with { Y = 0 };
+                    float yaw = toWagon.LengthSquared() >= 1e-4f ? Facing.Yaw(toWagon) : Facing.Yaw(-travelFwd);
+                    Spot cand = new(ChaosMap.Valley, candFeet, yaw);
+
+                    if (Vector3.Dot((candFeet - otherAt.Feet) with { Y = 0 }, approachDir) < 1.55f)
+                        continue;
+                    if (world.LoadedGround.InABox(cand))
+                        continue;
+                    if (!world.Convoy.ClearOfComingWagon(cand, ChaosPeople.PersonSize.Radius, entered.At))
+                        continue;
+
+                    // Strongly prefer the dry side of the road when one shoulder runs along water.
+                    double waterPenalty = 0.0;
+                    double outer1X = roadSpot.Feet.X + roadRight.X * side * (lateral + 1.5);
+                    double outer1Z = roadSpot.Feet.Z + roadRight.Z * side * (lateral + 1.5);
+                    if (world.Land.ColumnAt(outer1X, outer1Z).IsUnderWater) waterPenalty += 12.0;
+                    double outer2X = roadSpot.Feet.X + roadRight.X * side * (lateral + 3.5);
+                    double outer2Z = roadSpot.Feet.Z + roadRight.Z * side * (lateral + 3.5);
+                    if (world.Land.ColumnAt(outer2X, outer2Z).IsUnderWater) waterPenalty += 5.0;
+
+                    double idealAlong = approachingAhead ? 5.0 : -4.5;
+                    double score = waterPenalty
+                        + dy * 1.6
+                        + maxSlope * 2.2
+                        + Math.Abs(offset - idealAlong) * 0.30
+                        + Math.Abs(lateral - 2.25) * 0.45;
+                    if (score < bestScore)
+                    {
+                        bestScore = score;
+                        best = cand;
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    private bool IsDryGentleShoulder(double x, double z, double centerY, out double maxSlope)
+    {
+        const double probe = 0.65;
+        maxSlope = 0.0;
+        ReadOnlySpan<(double Dx, double Dz)> offsets = [(probe, 0), (-probe, 0), (0, probe), (0, -probe)];
+        for (int i = 0; i < offsets.Length; i++)
+        {
+            ChaosColumn c = world.Land.ColumnAt(x + offsets[i].Dx, z + offsets[i].Dz);
+            if (c.IsUnderWater || (c.WaterKind != ChaosWaterKind.None && c.StandY <= c.WaterY + 0.1))
+                return false;
+            double slope = Math.Abs(c.StandY - centerY) / probe;
+            if (slope > 0.65) return false;
+            if (slope > maxSlope) maxSlope = slope;
+        }
+        return true;
     }
 
     public void Offered(MeetingOffer offer)
