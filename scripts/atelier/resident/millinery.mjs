@@ -67,32 +67,40 @@ for (const frame of ['m', 'f']) {
   const rig = heads[0].rig;
   for (const [key, entry] of Object.entries(roster.hats)) {
     if (entry.frame !== frame) continue;
+    if (process.argv.includes('--service') && !entry.uniform) continue;
     const fits = entry.fit === 'sewn' ? heads.flatMap((h) => h.styles) : heads;
-    const shapes = fits.map(({ skull, points }) => makeHat(tools, key, skull, points));
-    const base = shapes[0];
-    const shape = new BufferGeometry();
-    const attr = (array, n = 3) => new BufferAttribute(Float32Array.from(array), n);
-    shape.setIndex(base.indices);
-    shape.setAttribute('position', attr(base.positions));
-    shape.setAttribute('normal', attr(base.normals));
-    shape.setAttribute('color', attr(base.colors));
-    shape.setAttribute('uv', attr(base.uvs, 2));
-    bind(shape, joint(rig, 'head'));
-    shape.morphAttributes.position = shapes.map((fit, i) => {
-      // Every fit deforms the same panels. A different seam count would
-      // pull unrelated triangles across the face.
-      if (fit.positions.length !== base.positions.length) throw Error('Inconsistent hat panels for ' + key);
-      const offsets = attr(fit.positions);
-      offsets.name = fits[i].name;
-      for (let j = 0; j < offsets.array.length; j++) offsets.array[j] -= base.positions[j];
-      return offsets;
+    const zones = entry.uniform ? ['crown', 'band', 'millinery'] : ['millinery'];
+    const pieces = zones.map((name, i) => {
+      const shapes = fits.map(({ skull, points }) =>
+        makeHat(tools, key, skull, points, entry.uniform ? i : null),
+      );
+      const base = shapes[0];
+      const shape = new BufferGeometry();
+      const attr = (array, n = 3) => new BufferAttribute(Float32Array.from(array), n);
+      shape.setIndex(base.indices);
+      shape.setAttribute('position', attr(base.positions));
+      shape.setAttribute('normal', attr(base.normals));
+      shape.setAttribute('color', attr(base.colors));
+      shape.setAttribute('uv', attr(base.uvs, 2));
+      bind(shape, joint(rig, 'head'));
+      shape.morphAttributes.position = shapes.map((fit, i) => {
+        // Every fit deforms the same panels. A different seam count would
+        // pull unrelated triangles across the face.
+        if (fit.positions.length !== base.positions.length)
+          throw Error('Inconsistent hat panels for ' + key);
+        const offsets = attr(fit.positions);
+        offsets.name = fits[i].name;
+        for (let j = 0; j < offsets.array.length; j++) offsets.array[j] -= base.positions[j];
+        return offsets;
+      });
+      const material = {
+        name,
+        doubleSided: true,
+        pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: 0.91 },
+      };
+      return { shape, material };
     });
-    const material = {
-      name: 'millinery',
-      doubleSided: true,
-      pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: 0.91 },
-    };
-    save(join(out, key + '.glb'), rig, [{ shape, material }]);
+    save(join(out, key + '.glb'), rig, pieces);
     await paintHat(key, join(out, key + '.png'));
   }
 }

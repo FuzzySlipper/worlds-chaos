@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { compactPrimitive, prune, resample } from '@gltf-transform/functions';
 import { io, attribute } from '../glb.mjs';
 import { light, jpegMaps } from './light.mjs';
-import { fitting, neighbours } from './neighbours.mjs';
+import { fitting, neighbours, townCuts } from './neighbours.mjs';
 import { relax } from './fit.mjs';
 import { fitEyes } from './eyes.mjs';
 import { clearEyes } from './fringe.mjs';
@@ -53,7 +53,8 @@ const exportPiece = async (doc, name, female) => {
     resample({ tolerance: 0.000001, cleanup: false }),
     prune({ keepAttributes: true, keepLeaves: true }),
   );
-  await io.write(join(out, name + '.glb'), doc);
+  const path = townCuts[name] ? join('local/resident/village', name, 'plain.glb') : join(out, name + '.glb');
+  await io.write(path, doc);
 };
 function saveAtlas(doc, name) {
   const material = doc.getRoot().listMaterials()[0];
@@ -66,7 +67,7 @@ for (const id of process.argv.slice(4).filter((v) => !v.startsWith('--'))) {
   const dir = join('local/resident/village', id, id);
   const cut = recipe.outfit.split('/').pop();
   const plan = JSON.parse(read(join(tailor, recipe.outfit, '../frame.json')));
-  const female = neighbours[id].frame === 'f';
+  const female = neighbours[townCuts[id]?.[0] ?? id].frame === 'f';
   const fit = plan.fits.find((f) => f.cut === cut);
   const { apron } = fit;
   // Give the whole skirt weight across both legs. Its partner coat
@@ -113,7 +114,7 @@ for (const id of process.argv.slice(4).filter((v) => !v.startsWith('--'))) {
     return src;
   }
 
-  if (!process.argv.includes('--cut')) {
+  if (!townCuts[id] && !process.argv.includes('--cut')) {
     const head = split(true);
     const face = await io.readBinary(await reduce(head, 14800, ['Character']));
     saveAtlas(face, id);

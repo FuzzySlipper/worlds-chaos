@@ -72,7 +72,7 @@
   "plugins": [
     {
       "id": "wardrobe",
-      "label": "Orchard Cross wardrobe",
+      "label": "Residents’ wardrobe",
       "tabLabel": "Wardrobe",
       "group": "People",
       "uiModule": "authoring/tools/wardrobe/wardrobe.mjs",

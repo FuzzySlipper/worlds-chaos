@@ -1,4 +1,4 @@
-"""Publish the approved Studio builds as named morphs on the twelve dressed cuts.
+"""Publish the approved Studio builds as named morphs on the fitted cuts.
 
 The face, scalp and eyes stay on the original neck seam. As in Wandering,
 sample one smooth displacement field for all overlapping layers of a cut.

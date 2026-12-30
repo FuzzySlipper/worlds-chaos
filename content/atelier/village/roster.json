@@ -14,6 +14,38 @@
     { "id": "linus", "trade": "Cooper", "frame": "m", "cuts": ["smock","flannel","forge"], "colours": ["oat","spruce","walnut"], "hats": ["derby","flat","harvest"] },
     { "id": "rosa", "trade": "Dyer", "frame": "f", "cuts": ["day","stroll"], "colours": ["rust","mulberry","brick"], "hats": ["kerchief","poke","boater"] }
   ],
+  "sets": {
+    "utilitarian": {
+      "label": "Railway Cut",
+      "edits": {},
+      "roles": {
+        "lida":  { "trade": "Station mistress", "cuts": ["habit","pelisse"], "colours": ["slate","petrol"], "hats": ["boater","riding"] },
+        "oskar": { "trade": "Chief engineer", "cuts": ["greatcoat","merchant"], "colours": ["claret","charcoal"], "hats": ["silk","derby"] },
+        "nels":  { "trade": "Weighmaster", "cuts": ["double","reefer"], "colours": ["brass","slate"], "hats": ["flat","derby"] },
+        "anja":  { "trade": "Telegrapher", "cuts": ["spencer","habit"], "colours": ["claret","plum"], "hats": ["boater","poke"] },
+        "ida":   { "trade": "Lodging house keeper", "cuts": ["mantle","naturalist"], "colours": ["petrol","plum"], "hats": ["poke","coif"] },
+        "silas": { "trade": "Conductor", "cuts": ["reefer","warden"], "colours": ["slate","charcoal"], "hats": ["kepi"] },
+        "mara":  { "trade": "Works secretary", "cuts": ["pelisse","habit"], "colours": ["plum","claret"], "hats": ["poke","riding"] },
+        "finn":  { "trade": "Porter", "cuts": ["warden","trade"], "colours": ["petrol","brass"], "hats": ["flat","kepi"] },
+        "bela":  { "trade": "Railway director", "cuts": ["formal","greatcoat"], "colours": ["charcoal","slate"], "hats": ["silk"] },
+        "petra": { "trade": "Booking clerk", "cuts": ["naturalist","spencer"], "colours": ["claret","slate"], "hats": ["boater","poke"] },
+        "linus": { "trade": "Freight broker", "cuts": ["merchant","formal"], "colours": ["brass","charcoal"], "hats": ["derby","silk"] },
+        "rosa":  { "trade": "Draughtswoman", "cuts": ["habit","pelisse"], "colours": ["plum","brass"], "hats": ["boater","riding"] }
+      }
+    },
+    "garrison": {
+      "label": "Railway garrison",
+      "edits": {},
+      "livery": "midnight",
+      "liveries": ["midnight","madder","fir"],
+      "roles": {
+        "oskar": { "trade": "Staff officer", "cuts": ["staff"], "hats": ["officer"] },
+        "nels":  { "trade": "Line infantry", "cuts": ["line"], "hats": ["shako"] },
+        "silas": { "trade": "Mounted rifles", "cuts": ["rifles"], "hats": ["forage"] },
+        "mara":  { "trade": "Signal corps", "cuts": ["signals"], "hats": ["signals-cap"] }
+      }
+    }
+  },
   "faces": {
     "alder":  { "skin":"#bd8969", "frame":"m", "hair":["side-parted","short","thinning","balding"], "inks":["pewter","salt"] },
     "ash":    { "skin":"#824f38", "frame":"m", "hair":["short","side-parted","receding","waves"], "inks":["soot","bark"] },
@@ -40,7 +72,19 @@
     "day":       { "frame":"f", "label":"Day dress", "base":"rue" },
     "naturalist":{ "frame":"f", "label":"Field jacket", "base":"quince" },
     "pinafore":  { "frame":"f", "label":"Pinafore", "base":"rose" },
-    "stroll":    { "frame":"f", "label":"Travelling cape", "base":"lilac" }
+    "stroll":    { "frame":"f", "label":"Travelling cape", "base":"lilac" },
+    "merchant":  { "frame":"m", "label":"Broker's coat", "base":"birch", "pattern":"merchant" },
+    "formal":    { "frame":"m", "label":"Frock coat", "base":"birch", "pattern":"formal" },
+    "greatcoat": { "frame":"m", "label":"Town overcoat", "base":"birch", "pattern":"greatcoat" },
+    "reefer":    { "frame":"m", "label":"Conductor's reefer", "base":"birch", "pattern":"reefer" },
+    "warden":    { "frame":"m", "label":"Yard jacket", "base":"birch", "pattern":"warden" },
+    "habit":     { "frame":"f", "label":"Town habit", "base":"sorrel", "pattern":"habit" },
+    "pelisse":   { "frame":"f", "label":"Walking pelisse", "base":"sorrel", "pattern":"pelisse" },
+    "mantle":    { "frame":"f", "label":"Carriage mantle", "base":"sorrel", "pattern":"mantle" },
+    "line":      { "frame":"m", "label":"Line infantry", "base":"birch", "pattern":"reefer", "uniform":true },
+    "rifles":    { "frame":"m", "label":"Mounted rifles", "base":"birch", "pattern":"warden", "uniform":true },
+    "staff":     { "frame":"m", "label":"Staff greatcoat", "base":"birch", "pattern":"greatcoat", "uniform":true },
+    "signals":   { "frame":"f", "label":"Signal corps", "base":"sorrel", "pattern":"habit", "uniform":true }
   },
   "inks": {
     "soot":"#383035", "bark":"#54372b", "auburn":"#80412c", "copper":"#a6532a",
@@ -56,7 +100,16 @@
     "mulberry":["#772d43","#b44c5d","#433346"],
     "ochre":["#b37931","#e5af65","#5f4839"],
     "ink":["#37465b","#d2c9bd","#46424a"],
-    "oat":["#b3ae8a","#e3c797","#61523f"]
+    "oat":["#b3ae8a","#e3c797","#61523f"],
+    "charcoal":["#373745","#dae0dc","#484253","#8a3841"],
+    "slate":["#30405b","#dfdfd6","#42495a","#ba873d"],
+    "claret":["#723441","#f1decb","#473642","#353042"],
+    "petrol":["#26555b","#f0e2cf","#373d4d","#ad7347"],
+    "plum":["#5b435d","#e6ccb2","#483244","#a86057"],
+    "brass":["#654439","#f2d9bd","#3c4050","#335860"],
+    "midnight":["#283f64","#233552","#58637b","#bd4036"],
+    "madder":["#a73234","#79272a","#33374a","#293954"],
+    "fir":["#255247","#173f35","#3b3b40","#d19b45"]
   },
   "bodyWeights": {
     "m-trim": 11, "m-regular": 25, "m-broad": 16, "m-soft": 17,
@@ -81,7 +134,11 @@
     "coif":    { "frame":"f", "label":"Gathered linen cap", "fit":"sewn", "shade":0.08 },
     "poke":    { "frame":"f", "label":"Poke bonnet", "fit":"sewn", "shade":0.23 },
     "kerchief":{ "frame":"f", "label":"Market kerchief", "fit":"block", "shade":0.085 },
-    "boater":  { "frame":"f", "label":"Ribbon boater", "fit":"block", "shade":0.24 }
+    "boater":  { "frame":"f", "label":"Ribbon boater", "fit":"block", "shade":0.24 },
+    "officer": { "frame":"m", "label":"Staff cap", "fit":"block", "shade":0.22, "uniform":true },
+    "shako":   { "frame":"m", "label":"Line shako", "fit":"block", "shade":0.25, "uniform":true },
+    "forage":  { "frame":"m", "label":"Rifle cap", "fit":"block", "shade":0.20, "uniform":true },
+    "signals-cap":{ "frame":"f", "label":"Signal cap", "fit":"block", "shade":0.22, "uniform":true }
   },
   "edits": {}
 }

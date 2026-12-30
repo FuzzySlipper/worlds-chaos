@@ -1,7 +1,7 @@
 // Use Wandering's fitting workbench and dry hair brush with the supplied
 // Studio checkout. The clothes settle on this character before any paint lands.
 import { studyPaint } from './portrait.mjs';
-import { fitting, neighbours } from './neighbours.mjs';
+import { fitting, neighbours, townCuts } from './neighbours.mjs';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { resolve, join } from 'node:path';
@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const [studio, game] = process.argv.slice(2, 4).map((v) => resolve(v));
 const tailor = join(game, 'authoring/assets/parahuman-work/metahuman-tailoring');
 const id = process.argv[4] ?? 'ivar';
-const village = Object.hasOwn(neighbours, id);
+const village = Object.hasOwn(neighbours, id) || Object.hasOwn(townCuts, id);
 const w = resolve(village ? 'local/resident/village/' + id : 'local/resident/bake');
 const dir = join(w, id);
 mkdirSync(dir, { recursive: true });
@@ -85,7 +85,7 @@ if (village) {
      const drape=stored.source===source?stored:await settleNedoDrape(figure,run,out.solve);`,
   );
   // A second hairstyle fitted to this same skull needs no new cloth solve or body paint.
-  work = work
+  if (!townCuts[id]) work = work
     .replace(
       ' const {bundle,meshes,params}=fit,root=new Group();',
       ` if (out.alternate) return;

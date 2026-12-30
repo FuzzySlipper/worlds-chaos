@@ -21,7 +21,8 @@ internal sealed class OrchardSitter : IDisposable
     private readonly Stack<IDisposable> owned = new();
     private readonly Appearance[] parts;
     private readonly OrchardLook? outfit;
-    private readonly RenderResource? fabric, hatCloth;
+    private readonly RenderResource? fabric, hatCloth, trims;
+    private readonly bool uniform, serviceCap;
     private readonly float brimShade;
     private readonly Color[] dyes = [];
     private readonly float scale = 1;
@@ -73,7 +74,10 @@ internal sealed class OrchardSitter : IDisposable
             {
                 scale = clothes.Scale;
                 string cut = "village/" + clothes.Cut;
-                fabric = library.Texture(cut);
+                var pattern = cast.Cuts[clothes.Cut];
+                fabric = library.Texture("village/" + (pattern.Pattern ?? clothes.Cut));
+                if (pattern.Pattern != null) trims = library.Texture("village/trims");
+                uniform = pattern.Uniform;
                 var garment = library.Model(cut);
                 buildWeights = Shape(garment, clothes.Build);
                 var hair = library.Model(skin + "-" + clothes.Hair);
@@ -93,13 +97,15 @@ internal sealed class OrchardSitter : IDisposable
                     var modelHat = library.Model(path);
                     hatCloth = library.Texture(path);
                     brimShade = hat.Shade;
+                    serviceCap = hat.Uniform;
                     // The bonnet's gathered back clears this specific bun or plait.
                     hatWeights = Shape(modelHat, hat.Fit == "sewn" ? clothes.Face + "-" + clothes.Hair : clothes.Face);
                     parts = [.. parts, Wear(modelHat)];
                 }
                 var ink = cast.Colours[clothes.Colour];
                 var baseSkin = cast.Faces[cast.Cuts[clothes.Cut].Base].Skin;
-                dyes = [Dye(ink[0]), Dye(ink[1]), Dye(ink[2]), Dye(cast.Faces[clothes.Face].Skin, baseSkin)];
+                dyes = [Dye(ink[0]), Dye(ink[1]), Dye(ink[2]), Dye(cast.Faces[clothes.Face].Skin, baseSkin),
+                    Dye(ink.Length > 3 ? ink[3] : ink[2])];
             }
             else parts = [Wear(model)];
             var shapes = engine.Animation.ReadMorphTargets(model).ToArray();
@@ -192,9 +198,20 @@ internal sealed class OrchardSitter : IDisposable
                         new(4, Paint(finish, Surface.Skin, fabric, dyes[3]))
                     ]
                 ];
+                if (trims != null)
+                {
+                    // Buckles, watch chains and buff leather retain their own
+                    // colours. Facings and the buttoned front take the issue dyes.
+                    materials[2] = [.. materials[2], new(5, Paint(finish, Surface.Cloth, trims)),
+                        new(6, Paint(finish, Surface.Cloth, trims, dyes[4]))];
+                    if (uniform) materials[2] = [.. materials[2], new(7, Paint(finish, Surface.Cloth, trims, dyes[0]))];
+                }
                 if (outfit.Beard != "none")
                     materials = [.. materials, [new(0, Paint(finish, Surface.Locks, tint: whiskerTint))]];
-                if (hatCloth != null)
+                if (serviceCap)
+                    materials = [.. materials, [new(0, Paint(finish, Surface.Cloth, hatCloth, dyes[0])),
+                        new(1, Paint(finish, Surface.Cloth, hatCloth, dyes[4])), new(2, Paint(finish, Surface.Cloth, hatCloth))]];
+                else if (hatCloth != null)
                     materials = [.. materials, [new(0, Paint(finish, Surface.Cloth, hatCloth))]];
             }
             treatments.Add(key, materials);

@@ -59,6 +59,12 @@ input { width:84px; margin-left:7px; }
 .grid,.choices { min-width:0; }
 .grid>.caption, .choices>.caption { margin:0 0 14px; min-height:32px; }
 #roll { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:8px; }
+#roll.unit { grid-template-columns:repeat(2,minmax(0,1fr)); }
+#liveries button::before {
+  content:''; display:inline-block; width:32px; height:16px; margin-right:8px;
+  background:linear-gradient(to right,var(--stripes)); vertical-align:-3px;
+  border:1px solid #ffffff52; border-radius:2px;
+}
 #roll button { min-width:0; padding:0; overflow:hidden; background:#263234; position:relative; }
 #roll button[aria-pressed=true],#roll button:hover { border-color:var(--bronze); color:var(--bronze); }
 #roll canvas { width:100%; display:block; background:linear-gradient(#494d45,#77705d); image-rendering:pixelated; }

@@ -1,5 +1,5 @@
 // Compare a single feature while holding the rest of a saved fit steady.
-export function compare(root, ctx, { show, publish }) {
+export function compare(root, ctx, { show, publish, keep }) {
   const $ = (s) => root.querySelector(s);
   const panel = $('#samples');
   const toTitle = (s) => s.replaceAll('-', ' ').replace(/^./, (c) => c.toUpperCase());
@@ -101,8 +101,7 @@ export function compare(root, ctx, { show, publish }) {
       btn.querySelector('span').textContent = name;
       btn.title = 'Keep ' + name + ' for ' + toTitle(look.name);
       btn.onclick = () => {
-        const edit = (book.edits[look.name] ??= {});
-        edit[field] = key;
+        keep(look.name, field, key);
         open(null, focus);
       };
       cards.append(item);

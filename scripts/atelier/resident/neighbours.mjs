@@ -281,14 +281,29 @@ export const neighbours = {
   },
 };
 
+// Additional outfits use an existing neck and hand colour. They never
+// replace the head or hairstyles prepared alongside the original suit.
+export const townCuts = {
+  merchant: ['birch', 'fitted-jackets/men/merchant'],
+  formal: ['birch', 'fitted-everyday/men/formal'],
+  reefer: ['birch', 'fitted-jackets/men/reefer'],
+  warden: ['birch', 'fitted-jackets/men/warden'],
+  greatcoat: ['birch', 'fitted-weather/men/greatcoat'],
+  habit: ['sorrel', 'fitted-jackets/women/habit'],
+  pelisse: ['sorrel', 'fitted-weather/women/pelisse'],
+  mantle: ['sorrel', 'fitted-weather/women/mantle'],
+};
+
 export function fitting(id, alternate = false) {
-  const { frame, first, outfit, skin, age, seed, part, wave, alternateHair, recipe } = neighbours[id];
+  const extra = townCuts[id];
+  const { frame, first, outfit, skin, age, seed, part, wave, alternateHair, recipe } =
+    neighbours[extra?.[0] ?? id];
   const male = frame === 'm';
   const old = age > 1.5;
   const style = alternate ? (alternateHair ?? 'short') : male ? 'side-parted' : 'low-bun';
   return {
     first,
-    outfit,
+    outfit: extra?.[1] ?? outfit,
     recipe,
     foundation: male ? 'drover' : 'botanist',
     pitchMm: 4,

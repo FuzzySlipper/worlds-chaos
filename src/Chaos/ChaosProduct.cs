@@ -679,6 +679,14 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         page.Button("Fists", "chaos.goto fists");
         page.Button("Casting", "chaos.goto spell");
         page.Button("Use and throw", "chaos.goto hands");
+        page.Under("Railway Cut residents");
+        page.Button("Station yard · All twelve", "chaos.dress utilitarian saved green");
+        page.Button("Station and engineering", "chaos.dress utilitarian saved first");
+        page.Button("Lodgings and train crew", "chaos.dress utilitarian saved second");
+        page.Button("Directors and freight", "chaos.dress utilitarian saved third");
+        page.Button("Garrison · Midnight", "chaos.dress midnight saved green");
+        page.Button("Garrison · Madder", "chaos.dress madder saved green");
+        page.Button("Garrison · Fir", "chaos.dress fir saved green");
         page.Under("Orchard Cross residents");
         page.Button("Wardrobe · All twelve", "chaos.cast saved green");
         page.Button("Wardrobe · Post and survey", "chaos.cast saved first");
@@ -938,24 +946,37 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     }
 
     [DebugCommand("chaos.cast", Description = "Wardrobe. Seed or saved, then green, first, second, third or a name (lida, lida-home, lida-walk, lida-path).")]
-    public string StudyCast(string seed, string view)
+    public string StudyCast(string seed, string view) => StudyDress("rural", seed, view);
+
+    [DebugCommand("chaos.dress", Description = "Wardrobe set or livery, cast seed or saved, then a cast view. Try chaos.dress utilitarian 18 first or chaos.dress midnight 18 green.")]
+    public string StudyDress(string set, string seed, string view)
     {
         var roster = OrchardCast.Load(engine);
+        var town = roster.Sets.GetValueOrDefault(set);
+        if (town == null && set != "rural")
+        {
+            var unit = roster.Sets["garrison"];
+            if (unit.Liveries?.Contains(set) != true)
+                return "Choose rural, utilitarian, garrison or " + string.Join(", ", unit.Liveries ?? []);
+            town = unit with { Livery = set };
+        }
         uint number = roster.Seed;
         if (seed != "saved" && !uint.TryParse(seed, out number)) return "Choose saved or a cast seed";
-        var cast = roster.Dress(number, wardrobe ?? ResidentWardrobe.Load(engine));
+        var cast = roster.Dress(number, wardrobe ?? ResidentWardrobe.Load(engine), town);
         int start = view switch { "first" => 0, "second" => 4, "third" => 8, _ => -1 };
         string choice = "green";
+        if (start >= cast.Length) return "Use green to see the whole group";
         if (start >= 0) cast = cast.Skip(start).Take(4).ToArray();
         else if (view != "green")
         {
             string[] request = view.Split('-', 2);
             choice = request.Length == 1 ? "portrait" : request[1];
-            cast = cast.Where(person => person.Name == request[0]).ToArray();
-            if (cast.Length == 0 || choice is not ("home" or "portrait" or "walk" or "path"))
-                return "Choose green, first, second, third or " + string.Join(", ", roster.People.Select(p => p.Id));
+            var person = cast.FirstOrDefault(p => p.Name == request[0]);
+            if (person == null || choice is not ("home" or "portrait" or "walk" or "path"))
+                return "Choose green or " + string.Join(", ", cast.Select(p => p.Name));
+            cast = [person];
         }
-        string result = VisitOrchard(cast[0].Name, choice, roster, cast);
+        string result = VisitOrchard(cast[0].Name, choice, roster, cast, town);
         return $"Cast {number} · {result}\n" + string.Join("\n", cast.Select(person => person.Description));
     }
 
@@ -992,7 +1013,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     [DebugCommand("chaos.orchard", Description = "Orchard Cross fitting. Choose marta, pavel or ivar and home, portrait, path or walk. Use all green for the group.")]
     public string StudyOrchard(string resident, string choice) => VisitOrchard(resident, choice);
 
-    private string VisitOrchard(string resident, string choice, OrchardCast? roster = null, OrchardLook[]? cast = null)
+    private string VisitOrchard(string resident, string choice, OrchardCast? roster = null, OrchardLook[]? cast = null,
+        TownDress? dress = null)
     {
         if (choice == "off")
         {
@@ -1010,26 +1032,35 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         bool mapmaker = resident == "ivar" && choice is "cottage" or "survey";
         if (cast == null && !(group || single || mapmaker))
             return "Choose marta, pavel or ivar and home, portrait, path or walk. Use all green for the group.";
-        if (country == null || !country.Land.TownSites.Any(s => s.Set == "rural")) return "No Orchard Cross on this seed";
-        if (world!.Travel.IsActive) return "Step down from road travel before visiting Orchard Cross.";
-        if (country.ValleyTown.Site.Set != "rural" || party != null || !world.IsOnValley) GoTo("rural");
+        bool railway = dress != null;
+        string district = railway ? "utilitarian" : "rural";
+        string place = railway ? "Railway Cut" : "Orchard Cross";
+        if (country == null || !country.Land.TownSites.Any(s => s.Set == district)) return $"No {place} on this seed";
+        if (world!.Travel.IsActive) return $"Step down from road travel before visiting {place}.";
+        if (country.ValleyTown.Site.Set != district || party != null || !world.IsOnValley) GoTo(district);
         var town = country.ValleyTown;
         town.FillNow(country.OriginX, country.OriginZ);
         var plan = town.Blueprint!;
         bool outside = choice is "walk" or "path" or "green";
-        string house = outside ? "mapmaker" : resident switch
+        string house = railway ? "station" : outside ? "mapmaker" : resident switch
         {
             "marta" => "stillroom", "pavel" => "kiln",
             _ => choice == "survey" ? "fieldoffice" : "mapmaker"
         };
         var home = plan.Houses.FirstOrDefault(h => h.Plan.Id == house);
-        if (home == null) return "No matching house in Orchard Cross";
+        if (home == null) return $"No matching house in {place}";
         Vector3 Point(int x, int z) => plan.Origin + home.RoomOrigin +
             Vector3.Transform(new Vector3(x, 2, z) * ChaosCottage.VoxelSize, home.Hall.Turn);
         var (feet, camera) = choice switch
         {
+            // Face down the platform with the works behind the line.
+            // Looking squarely west puts the evening glare across the eyes.
+            "green" when railway && cast?.Length > 4 => (Point(25, -130), Point(-50, -205)),
+            "green" when railway => (Point(25, -103), Point(-5, -133)),
             "green" when cast?.Length > 4 => (Point(-2, -82), Point(-2, -188)),
             "green" when cast != null => (Point(-2, -82), Point(-2, -125)),
+            "portrait" when railway => (Point(-6, -6), Point(3, -16)),
+            "home" when railway => (Point(-8, -2), Point(7, -28)),
             "portrait" when cast != null => (Point(-21, 9), Point(-12, -1)),
             "survey" => (Point(-20, 46), Point(-1, 5)),
             "path" => (Point(-2, -82), Point(8, -119)),
@@ -1074,7 +1105,11 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         {
             Vector3 at = group ? Point(-2 + (i - 1) * 16, i == 1 ? -81 : -84) : feet;
             if (cast?.Length > 1)
-                at = Point(-2 + (cast.Length - 1 - 2 * i) * 7, -82 + (i % 3 - 1) * 3);
+            {
+                var toward = Vector3.Normalize(camera - feet);
+                var across = Vector3.Cross(toward, Vector3.UnitY);
+                at += ((cast.Length - 1 - 2 * i) * 7 * across - (i % 3 - 1) * 3 * toward) * ChaosCottage.VoxelSize;
+            }
             Vector3 walk = default;
             if (choice == "walk")
             {
@@ -1093,7 +1128,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         }
         return $"{StudyName()} · {choice} · {orchard[0].FinishName} · feet {feet} · camera {camera} · yaw {yaw}";
 
-        string StudyName() => orchard.Count > 1 ? "Orchard Cross" : orchard[0].Name switch
+        string StudyName() => orchard.Count > 1 ? dress?.Label ?? "Orchard Cross" : orchard[0].Name switch
         {
             "marta" => "Marta", "pavel" => "Pavel", "ivar" => "Ivar", _ => orchard[0].Name
         };

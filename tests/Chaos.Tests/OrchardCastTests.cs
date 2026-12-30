@@ -5,6 +5,36 @@ namespace Chaos.Tests;
 public sealed class OrchardCastTests
 {
     [Fact]
+    public void Changing_towns_keeps_the_wearers_and_issuing_colours_keeps_their_uniforms()
+    {
+        using var host = CountryWeaponInput.CreateHost();
+        host.Call(engine =>
+        {
+            var book = ResidentWardrobe.Load(engine);
+            var roster = OrchardCast.Load(engine) with { Edits = new() { ["lida"] = new(Hat: "none") } };
+            var town = roster.Sets["utilitarian"] with { Edits = new() { ["lida"] = new(Cut: "habit", Hat: "boater") } };
+            var unit = roster.Sets["garrison"] with { Edits = [] };
+            for (uint seed = 0; seed < 24; seed++)
+            {
+                var rural = roster.Dress(seed, book);
+                var urban = roster.Dress(seed, book, town);
+                Assert.Equal(("none", "habit", "boater"), (rural[0].Hat, urban[0].Cut, urban[0].Hat));
+                var parade = roster.Dress(seed, book, unit);
+                Assert.Equal("staff line rifles signals", string.Join(' ', parade.Select(p => p.Cut)));
+                foreach (var look in urban.Concat(parade))
+                {
+                    var p = rural.Single(r => r.Name == look.Name);
+                    Assert.Equal(p with { Trade = look.Trade, Cut = look.Cut, Colour = look.Colour, Hat = look.Hat }, look);
+                    Assert.Equal(roster.Faces[p.Face].Frame, roster.Cuts[look.Cut].Frame);
+                }
+                foreach (var colour in unit.Liveries!)
+                    Assert.Equal(parade.Select(p => p with { Colour = colour }),
+                        roster.Dress(seed, book, unit with { Livery = colour }));
+            }
+        });
+    }
+
+    [Fact]
     public void Studio_and_game_keep_the_same_faces_when_the_cast_changes_posture_or_clothes()
     {
         using var host = CountryWeaponInput.CreateHost();

@@ -1,6 +1,11 @@
 // Match OrchardCast.Dress so the Studio preview can change seed without
 // loading the game. Edits are pinned independently of the seed.
-export function dress(catalog, seed, eyes, frames) {
+export function jobs(catalog, town) {
+  if (!town) return catalog.people;
+  return catalog.people.filter((p) => town.roles[p.id]).map((p) => ({ ...p, ...town.roles[p.id] }));
+}
+
+export function dress(catalog, seed, eyes, frames, town) {
   const { people, faces, edits } = catalog;
   function rank(name) {
     let h = seed ^ 2166136261;
@@ -19,14 +24,15 @@ export function dress(catalog, seed, eyes, frames) {
     return keys[0];
   }
   const worn = new Set(Object.values(edits).map((e) => e.face));
-  const used = new Set(Object.values(edits).map((e) => e.cut));
+  const clothing = town?.edits ?? edits;
+  const used = new Set(Object.values(clothing).map((e) => e.cut));
   const byName = new Map();
   for (const job of people.toSorted((a, b) => (a.id < b.id ? -1 : 1))) {
     const pin = edits[job.id] || {};
     function pick(field, list, taken) {
       const score = (key) => rank([job.id, field, key].join('/'));
       return (
-        pin[field] ??
+        (field === 'cut' || field === 'colour' ? clothing[job.id]?.[field] : pin[field]) ??
         list.toSorted(
           (a, b) =>
             (taken && Number(taken.has(a)) - Number(taken.has(b))) ||
@@ -41,7 +47,11 @@ export function dress(catalog, seed, eyes, frames) {
       worn,
     );
     worn.add(face);
-    const cut = pick('cut', job.cuts, used);
+    // Reserve the full cast's faces even when previewing just a section.
+    const role = town?.roles[job.id];
+    if (town && !role) continue;
+    const cut = pick('cut', role?.cuts ?? job.cuts, used);
+    const hats = role?.hats ?? job.hats;
     used.add(cut);
     byName.set(job.id, {
       name: job.id,
@@ -49,9 +59,9 @@ export function dress(catalog, seed, eyes, frames) {
       cut,
       hair: pick('hair', faces[face].hair),
       ink: pick('ink', faces[face].inks),
-      colour: pick('colour', job.colours),
+      colour: town?.livery ?? pick('colour', role?.colours ?? job.colours),
       eyes: pick('eyes', Object.keys(eyes)),
-      hat: pin.hat ?? job.hats[rank(job.id + '/hat') % job.hats.length],
+      hat: clothing[job.id]?.hat ?? hats[rank(job.id + '/hat') % hats.length],
       height: pin.height ?? (job.frame === 'f' ? 155 : 166) + (rank(job.id + '/height') % 19),
       build: weighted(
         job.id + '/body-shape',
@@ -65,5 +75,5 @@ export function dress(catalog, seed, eyes, frames) {
           : 'none',
     });
   }
-  return people.map((job) => byName.get(job.id));
+  return people.flatMap((job) => byName.get(job.id) ?? []);
 }

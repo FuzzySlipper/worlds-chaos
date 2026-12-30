@@ -110,6 +110,15 @@ a long skirt and a work apron carry the same colour steps in motion.
 Check the [twelve village fits](orchard-wardrobe.md) at the same distance.
 A job should suggest a cut. Let different wearers bring their own
 colour, height, hairline and face to it.
+
+Try the [same twelve in Railway Cut](railway-wardrobe.md). Carry the
+town's character in the outline of a coat, the set of a collar and the
+material at the throat. A watch chain can catch the light on a dark waistcoat
+without a pattern across the entire chest. For uniforms, keep the cut and
+equipment readable across the street even if two units wear the same wool.
+Give the whole unit a small palette chosen together. Keep brass, linen
+straps and leather in their own colours.
+
 Draw adults from the [approved body presets](orchard-wardrobe.md#body-presets).
 Keep most people within the everyday range. Give men some breadth
 across the shoulders even in a trim fit. On women, let the cut follow

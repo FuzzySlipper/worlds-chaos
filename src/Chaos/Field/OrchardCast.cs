@@ -6,9 +6,12 @@ namespace Chaos.Field;
 // A face and a cut meet at the same frame's collar. Hair is fitted to
 // the individual skull. The skin on exposed hands follows the face.
 internal sealed record OrchardJob(string Id, string Trade, string Frame, string[] Cuts, string[] Colours, string[] Hats);
+internal sealed record TownDress(string Label, Dictionary<string, TownRole> Roles, Dictionary<string, OrchardEdit> Edits,
+    string? Livery = null, string[]? Liveries = null);
+internal sealed record TownRole(string Trade, string[] Cuts, string[] Hats, string[]? Colours = null);
 internal sealed record OrchardHead(string Frame, string Skin, string[] Hair, string[] Inks);
-internal sealed record OrchardHat(string Frame, string Label, string Fit, float Shade);
-internal sealed record OrchardCut(string Frame, string Label, string Base);
+internal sealed record OrchardHat(string Frame, string Label, string Fit, float Shade, bool Uniform = false);
+internal sealed record OrchardCut(string Frame, string Label, string Base, string? Pattern = null, bool Uniform = false);
 internal sealed record OrchardBuild(string Key, string Name);
 internal sealed record OrchardFrame(float StatureM, OrchardBuild[] Builds);
 internal sealed record OrchardEdit(string? Face = null, string? Hair = null, string? Ink = null,
@@ -25,7 +28,7 @@ internal sealed record OrchardLook(string Name, string Trade, string Face, strin
 internal sealed record OrchardCast(uint Seed, OrchardJob[] People, Dictionary<string, OrchardHead> Faces,
     Dictionary<string, OrchardCut> Cuts, Dictionary<string, string> Inks, Dictionary<string, string[]> Colours,
     Dictionary<string, OrchardEdit> Edits, Dictionary<string, int> BodyWeights, Dictionary<string, int> Grooming,
-    Dictionary<string, OrchardHat> Hats)
+    Dictionary<string, OrchardHat> Hats, Dictionary<string, TownDress> Sets)
 {
     internal Dictionary<string, OrchardFrame> Frames { get; private init; } = [];
 
@@ -43,7 +46,7 @@ internal sealed record OrchardCast(uint Seed, OrchardJob[] People, Dictionary<st
 
     // Same unsigned draw as the Wardrobe preview. Independent named draws
     // let a change of coat leave every face, height and eye colour alone.
-    internal OrchardLook[] Dress(uint seed, ResidentWardrobe book)
+    internal OrchardLook[] Dress(uint seed, ResidentWardrobe book, TownDress? town = null)
     {
         uint Rank(string name)
         {
@@ -70,8 +73,9 @@ internal sealed record OrchardCast(uint Seed, OrchardJob[] People, Dictionary<st
 
         // Reserve pinned identities before drawing without replacement.
         var worn = Edits.Values.Select(e => e.Face).ToHashSet();
-        var used = Edits.Values.Select(e => e.Cut).ToHashSet();
-        var cast = new List<OrchardLook>();
+        var clothes = town?.Edits ?? Edits;
+        var used = clothes.Values.Select(e => e.Cut).ToHashSet();
+        var cast = new Dictionary<string, OrchardLook>();
         foreach (var job in People.OrderBy(p => p.Id, StringComparer.Ordinal))
         {
             var edit = Edits.GetValueOrDefault(job.Id);
@@ -81,18 +85,24 @@ internal sealed record OrchardCast(uint Seed, OrchardJob[] People, Dictionary<st
             var faces = Faces.Keys.Where(f => Faces[f].Frame == job.Frame);
             string face = edit?.Face ?? Pick("face", faces, worn);
             worn.Add(face);
+            // Reserve every head before skipping a job. A four-person
+            // uniform fitting must retain the faces of the full cast.
+            var role = town?.Roles.GetValueOrDefault(job.Id);
+            if (town != null && role == null) continue;
+            var outfit = clothes.GetValueOrDefault(job.Id);
             var head = Faces[face];
-            string cut = edit?.Cut ?? Pick("cut", job.Cuts, used);
+            string cut = outfit?.Cut ?? Pick("cut", role?.Cuts ?? job.Cuts, used);
             used.Add(cut);
+            var hats = role?.Hats ?? job.Hats;
             bool female = job.Frame == "f";
-            cast.Add(new(job.Id, job.Trade, face, edit?.Hair ?? Pick("hair", head.Hair),
-                edit?.Ink ?? Pick("ink", head.Inks), cut, edit?.Colour ?? Pick("colour", job.Colours),
+            cast[job.Id] = new(job.Id, role?.Trade ?? job.Trade, face, edit?.Hair ?? Pick("hair", head.Hair),
+                edit?.Ink ?? Pick("ink", head.Inks), cut, town?.Livery ?? outfit?.Colour ?? Pick("colour", role?.Colours ?? job.Colours),
                 edit?.Eyes ?? Pick("eyes", book.Eyes.Keys),
                 edit?.Height ?? (female ? 155 : 166) + (int)(Rank(job.Id + "/height") % 19), female,
                 Weighted(job.Id + "/body-shape", edit?.Build, builds[job.Frame], BodyWeights),
                 female ? "none" : Weighted(job.Id + "/facial", edit?.Beard, beards, Grooming),
-                Frames[job.Frame].StatureM, edit?.Hat ?? job.Hats[Rank(job.Id + "/hat") % job.Hats.Length]));
+                Frames[job.Frame].StatureM, outfit?.Hat ?? hats[Rank(job.Id + "/hat") % hats.Length]);
         }
-        return People.Select(job => cast.First(look => look.Name == job.Id)).ToArray();
+        return People.Where(job => cast.ContainsKey(job.Id)).Select(job => cast[job.Id]).ToArray();
     }
 }

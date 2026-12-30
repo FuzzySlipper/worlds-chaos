@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { AnimationMixer, Vector3 } from 'three';
 import { dress } from '../../../authoring/tools/wardrobe/dress.mjs';
-import { neighbours, fitting } from './neighbours.mjs';
+import { neighbours, fitting, townCuts } from './neighbours.mjs';
 
 const file = (name) => new URL('../../../content/atelier/' + name, import.meta.url);
 const read = (name) => JSON.parse(readFileSync(file(name)));
@@ -71,6 +71,39 @@ function glb(id) {
   const bytes = readFileSync(file('village/' + id + '.glb'));
   return JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)));
 }
+test('a change of dress keeps the wearers and issues one livery at a time', () => {
+  const book = {
+    ...roster,
+    edits: { lida: { cut: 'spencer', hat: 'none' }, oskar: { face: 'oak', ink: 'bark' } },
+  };
+  const town = { ...book.sets.utilitarian, edits: { lida: { cut: 'habit', hat: 'boater' } } };
+  const unit = { ...book.sets.garrison, edits: {} };
+  for (const set of [town, unit])
+    for (const [name, role] of Object.entries(set.roles)) {
+      const { frame } = book.people.find((p) => p.id === name);
+      for (const id of role.cuts) assert.equal(book.cuts[id].frame, frame);
+      for (const id of role.hats) assert.equal(book.hats[id].frame, frame);
+      for (const id of role.colours ?? set.liveries) assert.equal(book.colours[id].length, 4);
+    }
+  const identity = ({ cut, colour, hat, ...who }) => who;
+  for (let seed = 0; seed < 32; seed++) {
+    const rural = dress(book, seed, eyes, frames);
+    const urban = dress(book, seed, eyes, frames, town);
+    assert.deepEqual(urban.map(identity), rural.map(identity));
+    assert.deepEqual(
+      [rural[0].cut, rural[0].hat, urban[0].cut, urban[0].hat],
+      ['spencer', 'none', 'habit', 'boater'],
+    );
+    const baseline = dress(book, seed, eyes, frames, unit);
+    assert.deepEqual(baseline.map(identity), rural.filter((p) => unit.roles[p.name]).map(identity));
+    for (const colour of unit.liveries)
+      assert.deepEqual(
+        dress(book, seed, eyes, frames, { ...unit, livery: colour }),
+        baseline.map((p) => ({ ...p, colour })),
+      );
+  }
+});
+
 test('all fitted pieces have the expected paint slots, bind frame and walk', () => {
   for (const [id, head] of Object.entries(roster.faces)) {
     const recipe = fitting(id);
@@ -100,9 +133,16 @@ test('all fitted pieces have the expected paint slots, bind frame and walk', () 
   }
   for (const [name, cut] of Object.entries(roster.cuts)) {
     const model = glb(name);
+    const slots = ['details', 'outer', 'shirt', 'legs', 'skin'];
+    if (cut.pattern) {
+      assert.equal(townCuts[cut.pattern][0], cut.base);
+      slots.push('notions', 'facing');
+      if (cut.uniform) slots.push('panel');
+      assert.ok(readFileSync(file('village/' + cut.pattern + '.png')).length);
+    }
     assert.deepEqual(
-      model.materials.map((m) => m.name),
-      ['details', 'outer', 'shirt', 'legs', 'skin'],
+      model.meshes[0].primitives.map((p) => model.materials[p.material].name),
+      slots,
     );
     assert.equal(roster.faces[cut.base].frame, cut.frame);
     const names = frames[cut.frame].builds.map((b) => b.key);
@@ -158,7 +198,10 @@ test('every block and sewn panel has a fit for all eligible heads and a grounded
       for (const target of part.targets) assert.equal(doc.accessors[target.POSITION].count, n);
       for (const a of Object.values(part.attributes)) assert.equal(doc.accessors[a].count, n);
     }
-    assert.equal(doc.materials[0].name, 'millinery');
+    assert.deepEqual(
+      mesh.primitives.map((p) => doc.materials[p.material].name),
+      hat.uniform ? ['crown', 'band', 'millinery'] : ['millinery'],
+    );
     assert.ok(readFileSync(file('village/hats/' + key + '.png')).length);
     const walk = doc.animations[1];
     const track = walk.channels.find(
@@ -185,7 +228,7 @@ test('the barber has a matching jaw for every male head and follows the correcte
   }
 });
 
-test('the twelve cuts keep contact with the ground through a stride', async () => {
+test('every civilian and service cut keeps contact with the ground through a stride', async () => {
   for (const id of Object.keys(roster.cuts)) {
     const bytes = readFileSync(file('village/' + id + '.glb'));
     const { scene, animations } = await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer, '');

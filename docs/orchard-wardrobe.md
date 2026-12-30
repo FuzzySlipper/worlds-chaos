@@ -3,7 +3,9 @@
 [Open Wardrobe in Asset Studio](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Awardrobe)
 and select **Village cast**. The twelve names and occupations stay in
 place while the cast seed changes their appearance. Seed 18 shows every
-cut and all twelve hats. Seed 31 is a second reading of the same jobs.
+village cut and all twelve village hats. Seed 31 is a second reading
+of the same jobs. Switch to [Railway Cut and its garrison](railway-wardrobe.md)
+in the header to see the same wearers dressed for town.
 
 [![Twelve residents on the green](art/orchard-wardrobe/green.webp)](art/orchard-wardrobe/green.webp)
 
@@ -83,12 +85,12 @@ and side-parted hair.
 ## Hats and bonnets
 
 Choose **Hats & bonnets** to see one person bareheaded and wearing each
-of the six pieces fitted to their frame. Try **Three-quarter** for
+piece fitted to their frame, including service caps. Try **Three-quarter** for
 the depth of the brim or **Back** for the gathers over a bun. Click a
 picture to keep the hat. **Next cast** can change the face and hair
 under it. **Bareheaded** stays bare until you release the choice.
 
-Each trade draws from three styles in the roster. Two people can wear
+Each Orchard Cross trade draws from three styles in the roster. Two people can wear
 the same hat. Changing that list leaves faces, clothes, builds and
 whiskers alone. The **Hat** field lets you choose beyond that trade's
 usual three. Use **Save cast** to keep the choice in the roster.
@@ -154,10 +156,10 @@ Keep the [grouped skin](portrait-paint.md), separate 24-pixel eyes,
 4 mm lines and 9 mm cloth marks. A coat or apron should read across
 the lane. Save the small contrasts for a face, cuff, seam or button.
 Two body frames share the walking and idle clips across their matched
-pieces. Each has six heads and six cuts. Women's heads have two fitted
+pieces. Each has six heads and six rural cuts. Women's heads have two fitted
 hair meshes each and men's heads have four.
-The catalogue also supplies eight hair dyes and ten cloth palettes.
-Cloth uses three dye areas for the outer garment, shirt and lower
+The village uses eight hair dyes and ten cloth palettes.
+Village cloth uses three dye areas for the outer garment, shirt and lower
 garment. Leather and metal details keep their own paint. Exposed skin
 takes its colour from the wearer's head.
 
@@ -213,7 +215,9 @@ Python 3, NumPy, SciPy and the Studio CLI. For a preset edit alone,
 run only the body publisher and tests. The barber and milliner read
 the source heads in `local/resident/village`, so keep those when refitting
 one face. For changes confined to hat cuts or paint, rerun the milliner,
-stride and tests.
+stride and tests. If you change the body frames or regenerate every cut,
+also [refit the town patterns](railway-wardrobe.md#refit-the-cuts)
+before publishing the bodies.
 
 ```sh
 for id in alder birch ash elm yew oak plum sorrel rue quince rose lilac; do

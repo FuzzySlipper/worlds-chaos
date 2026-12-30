@@ -104,6 +104,15 @@ public sealed class MapmakerStudyTests
             Assert.Contains("Ivar · cottage", game.StudyMapmaker("cottage"));
             Draw();
             Assert.Empty(game.Country.ValleyTown.CaptureHouses());
+            Assert.Contains("Railway Cut · green", game.StudyDress("utilitarian", "18", "green"));
+            Draw();
+            Assert.Contains("lida · home", game.StudyDress("utilitarian", "18", "lida-home"));
+            Draw();
+            Assert.Contains("Railway garrison · green", game.StudyDress("madder", "18", "green"));
+            Draw();
+            Assert.StartsWith("Use green", game.StudyDress("garrison", "18", "second"));
+            Assert.Contains("nels · walk", game.StudyDress("fir", "18", "nels-walk"));
+            Draw();
             game.GoTo("cottage");
             Draw();
             Assert.StartsWith("Start with", game.StudyEyes("next"));

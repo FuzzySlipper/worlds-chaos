@@ -15,6 +15,10 @@ const palette = {
   kerchief: ['9f4531', '602f31', 'deb16b', 'e5c488'],
   boater: ['dcbb80', '346164', '9d733d', 'c17a44'],
 };
+// Light wool and grosgrain receive the regiment's two dyes. The visor
+// and the fittings keep the same polish in every livery.
+const services = ['shako', 'officer', 'forage', 'signals-cap'];
+for (const cap of services) palette[cap] = ['eee9df', 'f3ebdc', '2e2425', 'cf9b4c'];
 const stripes = [
   [0, 128],
   [128, 40],
@@ -378,8 +382,54 @@ function pokeTies({ Sheet }, skull, fabric) {
   return [ribbons.part('ties'), 1];
 }
 
+function serviceCap(tools, id, skull) {
+  const { cap, capBand, Sheet } = tools;
+  const staff = id === 'officer',
+    line = id === 'shako';
+  const { around, count } = capBand(skull),
+    s = skull.size;
+  const parts = cap(skull, { style: staff ? 'mariner' : 'kepi', brim: line ? 0.067 : 0.052, drop: 0.017 });
+  if (line) {
+    // Keep the band against the head as the crown rises to a leather bound rim.
+    const p = parts[0].positions;
+    for (let i = 0; i < p.length; i += 3) {
+      const lift = ramp(0.075, 0.14, (p[i + 1] - skull.eyeY) / s);
+      p[i + 1] += lift * 0.051 * s;
+      p[i] *= 1 + lift * 0.16;
+    }
+  }
+  const plate = new Sheet(),
+    button = new Sheet();
+  const height = line ? 0.067 : staff ? 0.021 : 0.025;
+  const length = line ? 0.029 : 0.013;
+  const proud = line ? 0.01 : 0.008;
+  // A fluted brass sunburst with a recessed cloth centre.
+  plate.panel(40, 5, uv, (u, v) => {
+    const a = turn * u,
+      r = (1 - v) * length * (line ? 0.76 + 0.24 * cos(4 * a) : 0.94 + 0.06 * cos(12 * a));
+    return [...around(11 * r * sin(a), height + r * cos(a), proud + 0.004 * v), 0.84 + 0.16 * cos(10 * a)];
+  });
+  button.panel(24, 4, uv, (u, v) =>
+    around(
+      0.063 * (1 - v) * sin(turn * u),
+      height + 0.006 * (1 - v) * cos(turn * u),
+      proud + 0.005 + 0.003 * v,
+    ),
+  );
+  if (line || staff) {
+    const braid = line ? 0.024 : 0.011;
+    for (const up of [0, 0.004]) {
+      plate.panel(count, 2, uv, (u, v) =>
+        around((u - 0.5) * 2.82, 0.009 + up + 0.003 * v + braid * (2 * u - 1) ** 2, 0.011),
+      );
+    }
+  }
+  return [...parts.map((p, i) => [p, i]), [plate.part('badge'), 3], [button.part('roundel'), 1]];
+}
+
 function panels(tools, id, skull, locks) {
   const { buildHat, bonnet, cap } = tools;
+  if (services.includes(id)) return serviceCap(tools, id, skull);
   if (id === 'flat') return workCap(tools, skull);
   if (id === 'kepi')
     return [
@@ -411,9 +461,10 @@ function panels(tools, id, skull, locks) {
   return parts;
 }
 
-export function makeHat(tools, id, skull, locks) {
+export function makeHat(tools, id, skull, locks, zone) {
   const result = { positions: [], normals: [], colors: [], uvs: [], indices: [] };
   for (const [part, slot] of panels(tools, id, skull, locks)) {
+    if (zone != null && Math.min(slot, 2) !== zone) continue;
     const base = result.positions.length / 3;
     const [first, rows] = stripes[slot];
     result.positions.push(...part.positions);

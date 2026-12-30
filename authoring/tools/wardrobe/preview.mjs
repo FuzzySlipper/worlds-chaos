@@ -74,21 +74,24 @@ export function workbench(url) {
   async function fit(book, look, frames) {
     const { face, hair, ink, eyes, cut, colour } = look;
     const hat = book.hats[look.hat];
-    const [head, locks, coat, paint, dry, fabric, iris, beard, headwear, hatCloth] = await Promise.all([
-      piece(face, 'face'),
-      piece(face + '-' + hair, 'hair'),
-      piece(cut, 'cut'),
-      texture('village/' + face),
-      texture('village/' + face + '-dry'),
-      texture('village/' + cut),
-      texture('eyes/' + eyes),
-      look.beard === 'none' ? null : piece('groom/' + look.beard, 'beard'),
-      hat && piece('hats/' + look.hat, 'hat'),
-      hat && texture('village/hats/' + look.hat),
-    ]);
+    const pattern = book.cuts[cut].pattern;
+    const [head, locks, coat, paint, dry, fabric, iris, beard, headwear, hatCloth, trims] =
+      await Promise.all([
+        piece(face, 'face'),
+        piece(face + '-' + hair, 'hair'),
+        piece(cut, 'cut'),
+        texture('village/' + face),
+        texture('village/' + face + '-dry'),
+        texture('village/' + (pattern ?? cut)),
+        texture('eyes/' + eyes),
+        look.beard === 'none' ? null : piece('groom/' + look.beard, 'beard'),
+        hat && piece('hats/' + look.hat, 'hat'),
+        hat && texture('village/hats/' + look.hat),
+        pattern && texture('village/trims'),
+      ]);
     const pieces = [head, locks, coat, beard, headwear].filter(Boolean);
     const scale = look.height / (100 * frames[book.faces[face].frame].statureM);
-    const [outer, shirt, legs] = book.colours[colour];
+    const [outer, shirt, legs, facing = legs] = book.colours[colour];
     const base = new Color(book.faces[book.cuts[cut].base].skin),
       skin = new Color(book.faces[face].skin);
     skin.setRGB(skin.r / base.r, skin.g / base.g, skin.b / base.b);
@@ -99,9 +102,26 @@ export function workbench(url) {
       scalp: dry,
       beard: dry,
       millinery: hatCloth,
+      crown: hatCloth,
+      band: hatCloth,
+      notions: trims,
+      facing: trims,
+      panel: trims,
     };
     const whiskers = new Color(book.inks[ink]).lerp(new Color(book.faces[face].skin), 0.07);
-    const tint = { hair: book.inks[ink], scalp: book.inks[ink], beard: whiskers, outer, shirt, legs, skin };
+    const tint = {
+      hair: book.inks[ink],
+      scalp: book.inks[ink],
+      beard: whiskers,
+      outer,
+      shirt,
+      legs,
+      skin,
+      crown: outer,
+      band: facing,
+      facing,
+      panel: outer,
+    };
     // Models are shared. Bind dye and pose at draw time so painting one
     // small card never changes the active figure's next walk frame.
     return (canvas, mode, angle = 0, time = 1) => {

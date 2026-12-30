@@ -1,5 +1,5 @@
 import { compare, publishBodies } from './samples.mjs';
-import { dress } from './dress.mjs';
+import { dress, jobs } from './dress.mjs';
 import { workbench } from './dist/preview.mjs';
 
 const label = (id) => id.replaceAll('-', ' ').replace(/^./, (c) => c.toUpperCase());
@@ -19,6 +19,8 @@ export async function castEditor(root, ctx, eyes) {
   let frames = await loadBodies();
   let saved = await read(),
     book = structuredClone(saved),
+    set = 'rural',
+    people = book.people,
     focus = 0,
     angle = -0.18,
     mode = 'coat';
@@ -28,13 +30,15 @@ export async function castEditor(root, ctx, eyes) {
     closed = false;
   root.innerHTML = `
   <header>
-    <div><small>Wardrobe &nbsp; / &nbsp; Rural Europe</small><h1>Orchard Cross</h1></div>
+    <div><small>Wardrobe &nbsp; / &nbsp; <span id="caption"></span></small><h1 id="location"></h1></div>
+    <div id="towns" class="controls" aria-label="Wardrobe set"></div>
     <div class="controls">
       <label>Cast seed <input type="number" min="0" max="4294967295" step="1" id="seed"></label>
       <button id="next" title="Try the next seed">Next cast</button>
       <button id="revert">Revert</button><button class="primary" id="publish">Save cast</button>
     </div>
   </header>
+  <div id="liveries" class="chooser" hidden></div>
   <div id="compare-line" class="chooser"><button id="compare-bodies">Body presets</button><button id="compare-beards">Barber</button><button id="compare-hats">Hats &amp; bonnets</button><span>Compare fits and edit weights</span></div>
   <div id="samples" hidden></div>
   <div class="studio">
@@ -67,7 +71,19 @@ export async function castEditor(root, ctx, eyes) {
     const clean = JSON.stringify(book) === JSON.stringify(saved);
     $('#revert').disabled = $('#publish').disabled = clean;
   }
+  // The original Orchard Cross pins live next to the shared identity
+  // fields. Keep hats, coats and dyes local to the active wardrobe.
+  function edits(key) {
+    const town = book.sets[set];
+    return town && ['hat', 'cut', 'colour'].includes(key) ? town.edits : book.edits;
+  }
+  function hasPins(id) {
+    return !!edits('cut')[id] || Object.keys(book.edits[id] ?? {}).some((key) => edits(key) === book.edits);
+  }
   const comparison = compare(root, ctx, {
+    keep(name, field, value) {
+      (edits(field)[name] ??= {})[field] = value;
+    },
     show(index) {
       if (index != null) focus = index;
       refresh();
@@ -92,14 +108,31 @@ export async function castEditor(root, ctx, eyes) {
       );
     },
   });
-  const cards = book.people.map((person, i) => {
+  for (const [id, name] of [
+    ['rural', 'Orchard Cross'],
+    ...Object.entries(book.sets).map(([id, t]) => [id, t.label]),
+  ]) {
+    const button = document.createElement('button');
+    button.textContent = name;
+    button.dataset.town = id;
+    button.onclick = () => {
+      const who = people[focus].id;
+      set = id;
+      people = jobs(book, book.sets[id]);
+      focus = Math.max(
+        0,
+        people.findIndex((p) => p.id === who),
+      );
+      refresh();
+    };
+    $('#towns').append(button);
+  }
+  const cards = book.people.map(() => {
     const b = document.createElement('button');
     b.type = 'button';
-    b.title = person.trade;
     b.innerHTML = '<canvas width="172" height="178"></canvas><span></span>';
-    b.querySelector('span').textContent = label(person.id);
     b.onclick = () => {
-      focus = i;
+      focus = cards.indexOf(b);
       refresh();
     };
     $('#roll').append(b);
@@ -145,21 +178,24 @@ export async function castEditor(root, ctx, eyes) {
   };
 
   function options(job, look) {
-    const edit = book.edits[job.id] ?? {};
+    const town = book.sets[set];
     $('#name').textContent = label(job.id);
     $('#trade').textContent = job.trade;
-    $('#release').disabled = !Object.keys(edit).length;
-    $('#command').textContent = 'chaos.cast ' + book.seed + ' ' + job.id;
+    $('#release').disabled = !hasPins(job.id);
+    $('#command').textContent =
+      (town ? 'chaos.dress ' + (town.livery ?? set) + ' ' : 'chaos.cast ') + book.seed + ' ' + job.id;
     $('#command').title = 'The game reads saved choices on build';
     fields.replaceChildren();
     function pin(key, value) {
+      const store = edits(key);
+      const edit = store[job.id] ?? {};
       // A hairstyle is a mesh made for an individual skull.
       if (key === 'hair' && value != null) edit.face = look.face;
       if (key === 'face' && value !== look.face) delete edit.hair;
       if (value == null) delete edit[key];
       else edit[key] = value;
-      if (Object.keys(edit).length) book.edits[job.id] = edit;
-      else delete book.edits[job.id];
+      if (Object.keys(edit).length) store[job.id] = edit;
+      else delete store[job.id];
       refresh();
     }
     function field(key, caption, choices, describe = label) {
@@ -172,7 +208,7 @@ export async function castEditor(root, ctx, eyes) {
       name.htmlFor = select.id = id;
       name.textContent = caption;
       reset.type = 'button';
-      const pinned = edit[key] != null;
+      const pinned = edits(key)[job.id]?.[key] != null;
       reset.title = pinned
         ? 'Let seed choose ' + caption.toLowerCase()
         : key === 'hair'
@@ -216,39 +252,75 @@ export async function castEditor(root, ctx, eyes) {
       Array.from({ length: 19 }, (_, i) => (job.frame === 'f' ? 155 : 166) + i),
       (v) => v + ' cm',
     );
-    field('cut', 'Clothes', sameFrame(book.cuts), (v) => book.cuts[v].label);
-    field('colour', 'Cloth dye', Object.keys(book.colours).sort());
+    field(
+      'cut',
+      'Clothes',
+      sameFrame(book.cuts).filter((k) => !!book.cuts[k].uniform === !!town?.livery),
+      (v) => book.cuts[v].label,
+    );
+    if (!town?.livery) field('colour', 'Cloth dye', Object.keys(book.colours).sort());
     const colours = $('.cloth');
     colours.replaceChildren();
-    for (const hex of book.colours[look.colour]) {
+    for (const [i, hex] of book.colours[look.colour].entries()) {
       const swatch = document.createElement('i');
+      swatch.title = ['Coat', 'Shirt', 'Trousers or skirt', 'Facings or neckwear'][i] + ' · ' + hex;
       swatch.style.background = hex;
       colours.append(swatch);
     }
   }
   async function refresh(message) {
     const current = ++version;
-    const cast = dress(book, book.seed, eyes, frames);
+    const town = book.sets[set];
+    const cast = dress(book, book.seed, eyes, frames, town);
+    $('#caption').textContent = town ? 'European utilitarian' : 'Rural Europe';
+    for (const b of $('#towns').children) {
+      b.setAttribute('aria-pressed', b.dataset.town === set);
+      if (b.dataset.town === set) $('#location').textContent = b.textContent;
+    }
+    const swatches = $('#liveries');
+    swatches.hidden = !town?.livery;
+    if (town?.livery) {
+      swatches.replaceChildren('Regimental colours');
+      for (const dye of town.liveries) {
+        const b = document.createElement('button');
+        const [coat, , legs, band] = book.colours[dye];
+        b.style.setProperty('--stripes', coat + ' 54%,' + band + ' 54% 71%,' + legs + ' 71%');
+        b.dataset.livery = dye;
+        b.textContent = label(dye);
+        b.setAttribute('aria-pressed', town.livery === dye);
+        b.onclick = () => {
+          town.livery = dye;
+          refresh();
+        };
+        swatches.append(b);
+      }
+    }
+    $('#roll').classList.toggle('unit', !!town?.livery);
     const changed = JSON.stringify(book) !== JSON.stringify(saved);
     dirty();
     $('#count').textContent = cast.length + ' fits';
     $('#seed').value = book.seed;
     for (const [i, card] of cards.entries()) {
+      card.hidden = i >= cast.length;
+      if (card.hidden) continue;
+      const person = people[i];
+      card.title = person.trade;
+      card.querySelector('span').textContent = town?.livery ? person.trade : label(person.id);
       card.setAttribute('aria-pressed', i === focus);
-      card.classList.toggle('pinned', !!book.edits[book.people[i].id]);
+      card.classList.toggle('pinned', hasPins(person.id));
     }
-    options(book.people[focus], cast[focus]);
+    options(people[focus], cast[focus]);
     status(
       message ??
         (changed
-          ? 'Unsaved cast. Edited fields stay fixed across seeds. Use ↺ to hand a field back to the seed.'
-          : 'Drag to turn. Use ○ to keep a choice across seeds. Keeping a hairstyle also keeps its face. Check room light in game.'),
+          ? 'Unsaved cast. Use ↺ to hand a field back to the seed.'
+          : 'Drag to turn. Faces, hair and builds follow the wearer across sets. Clothing and hats stay in this set.'),
     );
     draw = null;
     try {
       if (comparison.active) {
         await comparison.draw({
-          book,
+          book: { ...book, people },
           frames,
           cast,
           focus,
@@ -261,12 +333,15 @@ export async function castEditor(root, ctx, eyes) {
       for (const i of new Set([focus, ...cast.keys()])) {
         const look = cast[i],
           card = cards[i],
-          key = JSON.stringify(look);
+          key = set + JSON.stringify(look);
         if (card.dataset.shown === key && i !== focus) continue;
         const render = await viewer.fit(book, look, frames);
         if (current !== version || closed) return;
         if (card.dataset.shown !== key) {
-          render(card.querySelector('canvas'), 'face', -0.06, 0.8);
+          const tile = card.querySelector('canvas');
+          tile.width = town?.livery ? 324 : 172;
+          tile.height = town?.livery ? 422 : 178;
+          render(tile, town?.livery ? 'torso' : 'face', -0.06, 0.8);
           card.dataset.shown = key;
         }
         if (i === focus) {
@@ -295,7 +370,13 @@ export async function castEditor(root, ctx, eyes) {
     refresh();
   };
   $('#release').onclick = () => {
-    delete book.edits[book.people[focus].id];
+    const id = people[focus].id;
+    const person = book.edits[id];
+    delete edits('cut')[id];
+    if (person && book.edits[id]) {
+      for (const k of Object.keys(person)) if (edits(k) === book.edits) delete person[k];
+      if (!Object.keys(person).length) delete book.edits[id];
+    }
     refresh();
   };
   $('#publish').onclick = async () => {
@@ -303,11 +384,16 @@ export async function castEditor(root, ctx, eyes) {
     try {
       const latest = await read();
       if (book.seed !== saved.seed) latest.seed = book.seed;
-      for (const { id } of book.people) {
-        if (JSON.stringify(saved.edits[id]) === JSON.stringify(book.edits[id])) continue;
-        if (book.edits[id]) latest.edits[id] = book.edits[id];
-        else delete latest.edits[id];
+      function merge(before, after, out) {
+        for (const { id } of book.people) {
+          if (JSON.stringify(before.edits[id]) === JSON.stringify(after.edits[id])) continue;
+          if (after.edits[id]) out.edits[id] = after.edits[id];
+          else delete out.edits[id];
+        }
+        if (before.livery !== after.livery) out.livery = after.livery;
       }
+      merge(saved, book, latest);
+      for (const id of Object.keys(book.sets)) merge(saved.sets[id], book.sets[id], latest.sets[id]);
       for (const field of ['bodyWeights', 'grooming'])
         for (const [key, value] of Object.entries(book[field])) {
           if (saved[field][key] !== value) latest[field][key] = value;
