@@ -145,6 +145,8 @@ internal sealed class ChaosStrikeLog
         ChaosStrikeOutcome outcome = blast.RemovedVoxels > 0
             ? ChaosStrikeOutcome.CutVoxels
             : (blast.ActorsHit > 0 ? ChaosStrikeOutcome.HitActor : ChaosStrikeOutcome.HitTarget);
+        // A short lob and a full throw are the same iron bomb in the log.
+        if (weapon == WeaponIds.BombLob) weapon = WeaponIds.BombThrow;
         Add(clockNow, weapon, isShot: false, outcome,
             string.Create(CultureInfo.InvariantCulture, $"{name} blasted {blast.RemovedVoxels} cubes (r={blast.BlastRadius:0.#} m, {blast.ActorsHit} hit, {blast.CratesBroken} crates)"));
     }
