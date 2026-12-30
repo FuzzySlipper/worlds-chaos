@@ -247,6 +247,10 @@ internal sealed class ChaosLand
     internal bool HasVoxelEdits => hasVoxelEdits;
     internal long EditVersion => Volatile.Read(ref editVersion);
 
+    /// <summary>Looks up the hollow voxel bridge index assigned to a wet <see cref="RoadCrossing"/> on any built valley road.</summary>
+    internal bool TryGetBridgeIndex(RoadCrossing crossing, out int bridgeIndex) =>
+        bridgesByCrossing.TryGetValue(crossing, out bridgeIndex);
+
     internal int RecordedEditCount
     {
         get

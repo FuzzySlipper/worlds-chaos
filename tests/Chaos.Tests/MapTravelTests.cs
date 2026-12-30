@@ -279,13 +279,18 @@ public sealed class MapTravelTests(ITestOutputHelper output)
                 Assert.Equal(RoadDirection.Forward, toRedgate.Direction);
                 Assert.Equal(RoadDirection.Backward, toNorthbank.Direction);
 
-                // Previewing an open field or Winter Porte stays on C1 survey and refuses travel cleanly.
+                // Previewing an open field or an off-road outpost (Millford on seed 7) stays on survey and refuses travel cleanly,
+                // while Winter Porte (connected to Northbank on seed 7) now plans a multi-leg road route!
                 GrainRoadPreview fieldPrev = w.TravelRules.PlanGrainRoadTrip(targetQuery: "field");
                 Assert.False(fieldPrev.OnGrainRoad);
                 Assert.False(fieldPrev.CanSetOut);
+                GrainRoadPreview millfordPrev = w.TravelRules.PlanGrainRoadTrip(targetQuery: "millford");
+                Assert.False(millfordPrev.OnGrainRoad);
+                Assert.False(millfordPrev.CanSetOut);
                 GrainRoadPreview portePrev = w.TravelRules.PlanGrainRoadTrip(targetQuery: "porte");
-                Assert.False(portePrev.OnGrainRoad);
-                Assert.False(portePrev.CanSetOut);
+                Assert.True(portePrev.OnGrainRoad);
+                Assert.True(portePrev.CanSetOut);
+                Assert.True(portePrev.Legs is { Count: >= 2 });
 
                 // Move 10 m sideways (> 6 m): refused with "Walk to the grain road first." and zero clock/pose change.
                 double clockBefore = w.Clock.Now;

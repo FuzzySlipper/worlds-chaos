@@ -3,6 +3,7 @@ using System.Numerics;
 using Chaos.Land;
 using Rusty.Engine;
 using RustyWorlds.Actors;
+using RustyWorlds.Land;
 using RustyWorlds.Places;
 using RustyWorlds.Roads;
 using RustyWorlds.Walking;
@@ -20,12 +21,41 @@ internal sealed record Part(ulong Id, string Name, Spot Zero, Vector3 Middle, fl
 /// <summary>One side of a door or road signpost leading between places.</summary>
 internal sealed record DoorSide(string Id, Spot At, string Verb, string Words, bool IsSignpost = false);
 
+/// <summary>One bridge crossing indexed on any built road in <see cref="ChaosValleyLayout.TravelNetwork"/>.</summary>
+internal sealed record ChaosRoadBridge(
+    int Index,
+    string RoadName,
+    double StartAlong,
+    double EndAlong,
+    double X,
+    double Z,
+    double DeckY,
+    double WidthMetres);
+
+/// <summary>Metadata for one built road in <see cref="ChaosValleyLayout.TravelNetwork"/>.</summary>
+internal sealed record ChaosRoadMeta(
+    Road Road,
+    string DisplayName,
+    string StartLabel,
+    string EndLabel,
+    IReadOnlyList<ChaosRoadBridge> Bridges);
+
 /// <summary>
-/// Land-backed valley layout placing quarter-turn-aligned Redgate, Northbank, and the routed grain road
-/// (with dry-bank river bridge gates and Redgate's West Gate) onto the generated <see cref="ChaosLand"/> coordinate system.
+/// Land-backed valley layout placing quarter-turn-aligned Redgate, Northbank, Winter Porte, built districts,
+/// and the multi-road <see cref="TravelNetwork"/> derived strictly from built <see cref="ChaosLand"/> roads
+/// with dry-bank river bridge gates and real dry level junctions.
 /// </summary>
 internal sealed class ChaosValleyLayout
 {
+    internal const double JunctionMaxHorizMetres = 4.0;
+    internal const double JunctionMaxVerticalMetres = 0.75;
+    internal const double JunctionMergeMetres = 6.0;
+    internal const double OutpostJoinMaxMetres = 24.0;
+
+    private readonly Dictionary<string, ChaosRoadMeta> roadMetaByName = new(StringComparer.Ordinal);
+    private readonly Dictionary<int, ChaosRoadBridge> bridgesByIndex = [];
+    private readonly Dictionary<string, string> placeLabels = new(StringComparer.OrdinalIgnoreCase);
+
     internal ChaosValleyLayout(ChaosLand land)
     {
         Land = land;
@@ -57,6 +87,7 @@ internal sealed class ChaosValleyLayout
             new Gate(ChaosMap.WestGateOutsideId, westGateOut),
             new Gate(ChaosMap.WestGateInsideId, westGateIn),
         ];
+        List<ChaosRoadBridge> grainBridges = [];
         foreach (ChaosBridgeCrossing bridge in land.Bridges)
         {
             string gateName = BridgeGateName(bridge.Index);
@@ -68,6 +99,9 @@ internal sealed class ChaosValleyLayout
             backGates.Add(new Gate(gateName, dBack));
             travelGates.Add(new Gate(BridgeNorthGateName(bridge.Index), dOut));
             travelGates.Add(new Gate(BridgeSouthGateName(bridge.Index), dSouth));
+            ChaosRoadBridge rb = new(bridge.Index, ChaosMap.TravelGrainRoadName, bridge.StartAlongRoad, bridge.EndAlongRoad, bridge.X, bridge.Z, bridge.DeckY, bridge.WidthMetres);
+            grainBridges.Add(rb);
+            bridgesByIndex[rb.Index] = rb;
         }
 
         // Add pass-through fork landmarks where the grain road passes nearest intermediate outposts (or mid-valley),
@@ -115,15 +149,86 @@ internal sealed class ChaosValleyLayout
         GrainRoad = land.BuildPrimaryRoad(ChaosMap.GrainRoadName, ChaosMap.Valley, reverse: false, outGates);
         GrainRoadReturn = land.BuildPrimaryRoad(ChaosMap.GrainRoadReturnName, ChaosMap.Valley, reverse: true, backGates);
         TravelGrainRoad = land.BuildPrimaryRoad(ChaosMap.TravelGrainRoadName, ChaosMap.Valley, reverse: false, travelGates);
-        TravelNetwork = new RoadNetwork(
-            [TravelGrainRoad],
-            [],
-            [
-                new RoadPlace("northbank", new OnRoad(TravelGrainRoad, 0)),
-                new RoadPlace("redgate", new OnRoad(TravelGrainRoad, TravelGrainRoad.Length)),
-            ]);
+        roadMetaByName[TravelGrainRoad.Name] = new ChaosRoadMeta(
+            TravelGrainRoad, "Grain road", "Northbank", "Redgate", grainBridges);
+
         PorteOrigin = land.WinterPorte.Origin;
         PorteRoad = land.WinterPorte.BuildIncomingRoad(ChaosMap.PorteRoadName, ChaosMap.Valley);
+
+        List<Road> networkRoads = [TravelGrainRoad];
+        List<RoadPlace> networkPlaces =
+        [
+            new RoadPlace("northbank", new OnRoad(TravelGrainRoad, 0)),
+            new RoadPlace("redgate", new OnRoad(TravelGrainRoad, TravelGrainRoad.Length)),
+        ];
+        placeLabels["northbank"] = "Northbank";
+        placeLabels["redgate"] = "Redgate";
+
+        // Add Winter Porte road if built (with dry-bank bridge gates for every river crossing).
+        if (land.WinterPorte.RoadPoints.Length >= 2)
+        {
+            double porteLen = PorteRoad.Length;
+            List<Gate> porteGates = [];
+            List<ChaosRoadBridge> porteBridges = [];
+            foreach (ChaosBridgeCrossing b in land.WinterPorte.RoadBridges)
+            {
+                double dStart = Math.Clamp(b.StartAlongRoad - 2.0, 0.5, Math.Max(0.5, porteLen - 0.5));
+                double dEnd = Math.Clamp(b.EndAlongRoad + 2.0, 0.5, Math.Max(0.5, porteLen - 0.5));
+                porteGates.Add(new Gate(BridgeNorthGateName(b.Index), dStart));
+                porteGates.Add(new Gate(BridgeSouthGateName(b.Index), dEnd));
+                ChaosRoadBridge rb = new(b.Index, ChaosMap.TravelPorteRoadName, b.StartAlongRoad, b.EndAlongRoad, b.X, b.Z, b.DeckY, b.WidthMetres);
+                porteBridges.Add(rb);
+                bridgesByIndex[rb.Index] = rb;
+            }
+            porteGates.Sort((a, b) => a.Metres.CompareTo(b.Metres));
+            TravelPorteRoad = land.WinterPorte.BuildIncomingRoad(ChaosMap.TravelPorteRoadName, ChaosMap.Valley, reverse: false, porteGates);
+            networkRoads.Add(TravelPorteRoad);
+            roadMetaByName[TravelPorteRoad.Name] = new ChaosRoadMeta(
+                TravelPorteRoad, "Winter Porte road", land.WinterPorte.NearestSiteName, ChaosPorteSite.SiteName, porteBridges);
+
+            Vector3 porteEnd = TravelPorteRoad.Points[^1];
+            double gateDist = double.Hypot(porteEnd.X - land.WinterPorte.GateWorld.X, porteEnd.Z - land.WinterPorte.GateWorld.Z);
+            if (gateDist <= 15.0 && !land.ColumnAt(porteEnd.X, porteEnd.Z).IsUnderWater)
+            {
+                networkPlaces.Add(new RoadPlace(ChaosPorteSite.SiteId, new OnRoad(TravelPorteRoad, TravelPorteRoad.Length)));
+                placeLabels[ChaosPorteSite.SiteId] = ChaosPorteSite.SiteName;
+            }
+        }
+
+        // Add every built district approach road with real dry-bank bridge gates.
+        foreach (ChaosTownSite dist in land.TownSites)
+        {
+            if (dist.Approach is not { Line.Count: >= 2 } approach) continue;
+            string roadName = ChaosMap.DistrictRoadPrefix + dist.Set;
+            Road distRoad = BuildDistrictTravelRoad(land, roadName, approach, out List<ChaosRoadBridge> distBridges);
+            networkRoads.Add(distRoad);
+            foreach (ChaosRoadBridge rb in distBridges)
+                bridgesByIndex[rb.Index] = rb;
+            roadMetaByName[roadName] = new ChaosRoadMeta(
+                distRoad, $"{dist.Name} road", dist.Name, "Valley junction", distBridges);
+            networkPlaces.Add(new RoadPlace(dist.Set, new OnRoad(distRoad, 0)));
+            placeLabels[dist.Set] = dist.Name;
+        }
+
+        // Connect any outpost whose dry site already lies right on a built road (never bridging genuine gaps).
+        HashSet<string> existingPlaceIds = new(networkPlaces.Select(p => p.Name), StringComparer.OrdinalIgnoreCase);
+        foreach (ChaosSite site in land.Sites)
+        {
+            if (site.Kind != ChaosSiteKind.Outpost || existingPlaceIds.Contains(site.Id)) continue;
+            if (TryFindDirectSiteRoadJoin(land, networkRoads, site, out OnRoad outpostJoin))
+            {
+                networkPlaces.Add(new RoadPlace(site.Id, outpostJoin));
+                placeLabels[site.Id] = site.Name;
+                existingPlaceIds.Add(site.Id);
+            }
+        }
+
+        IReadOnlyList<RoadJunction> junctions = DeriveJunctions(
+            networkRoads,
+            isWet: (x, z) => land.ColumnAt(x, z).IsUnderWater,
+            isOnBridgeSpan: IsInsideAnyBridgeSpan);
+
+        TravelNetwork = new RoadNetwork(networkRoads, junctions, networkPlaces);
 
         string kmLabel = string.Format(CultureInfo.InvariantCulture, "{0:0.0} km", GrainRoad.Length / 1000.0);
         WatchhouseDoor = ChaosMap.WatchhouseDoor with
@@ -167,8 +272,12 @@ internal sealed class ChaosValleyLayout
     internal Road GrainRoad { get; }
     internal Road GrainRoadReturn { get; }
     internal Road TravelGrainRoad { get; }
+    internal Road? TravelPorteRoad { get; }
     internal RoadNetwork TravelNetwork { get; }
     internal Road PorteRoad { get; }
+    internal IReadOnlyDictionary<string, ChaosRoadMeta> RoadMetaByName => roadMetaByName;
+    internal IReadOnlyDictionary<string, string> PlaceLabels => placeLabels;
+    internal IReadOnlyCollection<ChaosRoadBridge> AllRoadBridges => bridgesByIndex.Values;
     internal double WestGateOutsideMetres { get; }
     internal double WestGateInsideMetres { get; }
     internal double SignpostTravelSeconds => Math.Round(GrainRoad.Length / SignpostWalkSpeed, 3);
@@ -178,6 +287,332 @@ internal sealed class ChaosValleyLayout
     internal DoorSide NorthbankPost { get; }
     internal DoorSide RedgatePost { get; }
     internal (DoorSide Side, DoorSide Other)[] Links { get; }
+
+    internal ChaosRoadBridge? FindBridge(int bridgeIndex) =>
+        bridgesByIndex.TryGetValue(bridgeIndex, out ChaosRoadBridge? bridge) ? bridge : null;
+
+    internal string RoadDisplayName(string roadName) =>
+        roadMetaByName.TryGetValue(roadName, out ChaosRoadMeta? meta) ? meta.DisplayName : roadName;
+
+    internal string PlaceDisplayName(string placeId) =>
+        placeLabels.TryGetValue(placeId, out string? label) ? label : placeId;
+
+    internal string DescribeBridgeSide(int bridgeIndex, bool isNorthApproach)
+    {
+        if (bridgesByIndex.TryGetValue(bridgeIndex, out ChaosRoadBridge? br)
+            && roadMetaByName.TryGetValue(br.RoadName, out ChaosRoadMeta? meta))
+        {
+            return isNorthApproach ? meta.StartLabel : meta.EndLabel;
+        }
+        return isNorthApproach ? "Northbank" : "Redgate";
+    }
+
+    internal bool IsInsideAnyBridgeSpan(Road road, double along)
+    {
+        if (!roadMetaByName.TryGetValue(road.Name, out ChaosRoadMeta? meta)) return false;
+        for (int i = 0; i < meta.Bridges.Count; i++)
+        {
+            ChaosRoadBridge b = meta.Bridges[i];
+            if (along >= b.StartAlong - 0.5 && along <= b.EndAlong + 0.5)
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Derives real bidirectional <see cref="RoadJunction"/>s purely from geometric dry, same-elevation contacts
+    /// between distinct built roads. Never links across water, bridge river spans, vertical overpasses/underpasses
+    /// (<c>|dy| &gt; maxVertical</c>), or genuine horizontal gaps (<c>dist &gt; maxHoriz</c>).
+    /// </summary>
+    internal static IReadOnlyList<RoadJunction> DeriveJunctions(
+        IReadOnlyList<Road> roads,
+        Func<double, double, bool> isWet,
+        Func<Road, double, bool> isOnBridgeSpan,
+        double maxHoriz = JunctionMaxHorizMetres,
+        double maxVertical = JunctionMaxVerticalMetres,
+        double mergeMetres = JunctionMergeMetres)
+    {
+        Road[] sorted = [.. roads.OrderBy(r => r.Name, StringComparer.Ordinal)];
+        double[][] cumulative = new double[sorted.Length][];
+        for (int r = 0; r < sorted.Length; r++)
+            cumulative[r] = CumulativeDistances(sorted[r].Points);
+
+        List<(int RoadA, double AlongA, int RoadB, double AlongB, double Horiz, Vector3 Mid)> contacts = [];
+        for (int a = 0; a < sorted.Length; a++)
+        {
+            IReadOnlyList<Vector3> ptsA = sorted[a].Points;
+            double[] alongA = cumulative[a];
+            for (int b = a + 1; b < sorted.Length; b++)
+            {
+                IReadOnlyList<Vector3> ptsB = sorted[b].Points;
+                double[] alongB = cumulative[b];
+                List<(double AlongA, double AlongB, double Horiz, Vector3 Mid)> pairRaw = [];
+
+                for (int i = 0; i + 1 < ptsA.Count; i++)
+                {
+                    Vector3 a0 = ptsA[i], a1 = ptsA[i + 1];
+                    float aMinX = MathF.Min(a0.X, a1.X) - (float)maxHoriz;
+                    float aMaxX = MathF.Max(a0.X, a1.X) + (float)maxHoriz;
+                    float aMinZ = MathF.Min(a0.Z, a1.Z) - (float)maxHoriz;
+                    float aMaxZ = MathF.Max(a0.Z, a1.Z) + (float)maxHoriz;
+
+                    for (int j = 0; j + 1 < ptsB.Count; j++)
+                    {
+                        Vector3 b0 = ptsB[j], b1 = ptsB[j + 1];
+                        if (MathF.Max(b0.X, b1.X) < aMinX || MathF.Min(b0.X, b1.X) > aMaxX) continue;
+                        if (MathF.Max(b0.Z, b1.Z) < aMinZ || MathF.Min(b0.Z, b1.Z) > aMaxZ) continue;
+
+                        (double ta, double tb, double dist) = ClosestSegments2D(a0, a1, b0, b1);
+                        if (dist > maxHoriz) continue;
+
+                        Vector3 pa = Vector3.Lerp(a0, a1, (float)ta);
+                        Vector3 pb = Vector3.Lerp(b0, b1, (float)tb);
+                        if (Math.Abs(pa.Y - pb.Y) > maxVertical) continue;
+
+                        double ma = Math.Clamp(alongA[i] + (alongA[i + 1] - alongA[i]) * ta, 0, sorted[a].Length);
+                        double mb = Math.Clamp(alongB[j] + (alongB[j + 1] - alongB[j]) * tb, 0, sorted[b].Length);
+                        if (isOnBridgeSpan(sorted[a], ma) || isOnBridgeSpan(sorted[b], mb)) continue;
+
+                        Vector3 mid = 0.5f * (pa + pb);
+                        if (isWet(pa.X, pa.Z) || isWet(pb.X, pb.Z) || isWet(mid.X, mid.Z)) continue;
+                        if (dist > 0.5 && (isWet(0.75 * pa.X + 0.25 * pb.X, 0.75 * pa.Z + 0.25 * pb.Z)
+                            || isWet(0.25 * pa.X + 0.75 * pb.X, 0.25 * pa.Z + 0.75 * pb.Z)))
+                            continue;
+
+                        pairRaw.Add((ma, mb, dist, mid));
+                    }
+                }
+
+                if (pairRaw.Count == 0) continue;
+                pairRaw.Sort((x, y) =>
+                {
+                    int cmp = x.Horiz.CompareTo(y.Horiz);
+                    if (cmp != 0) return cmp;
+                    cmp = x.AlongA.CompareTo(y.AlongA);
+                    return cmp != 0 ? cmp : x.AlongB.CompareTo(y.AlongB);
+                });
+
+                List<(double AlongA, double AlongB, double Horiz, Vector3 Mid)> pairKept = [];
+                foreach (var cand in pairRaw)
+                {
+                    if (pairKept.Any(k => Math.Abs(k.AlongA - cand.AlongA) < 25.0 && Math.Abs(k.AlongB - cand.AlongB) < 25.0))
+                        continue;
+                    pairKept.Add(cand);
+                    contacts.Add((a, cand.AlongA, b, cand.AlongB, cand.Horiz, cand.Mid));
+                }
+            }
+        }
+
+        if (contacts.Count == 0) return [];
+
+        // Merge contacts that coincide on any shared road (within mergeMetres) into one multi-way RoadJunction
+        // so 3+ way crossroads are a single junction and RoadNetwork never sees duplicate positions on the same road.
+        contacts.Sort((x, y) =>
+        {
+            int cmp = x.Horiz.CompareTo(y.Horiz);
+            if (cmp != 0) return cmp;
+            cmp = x.RoadA.CompareTo(y.RoadA);
+            if (cmp != 0) return cmp;
+            cmp = x.RoadB.CompareTo(y.RoadB);
+            if (cmp != 0) return cmp;
+            cmp = x.AlongA.CompareTo(y.AlongA);
+            return cmp != 0 ? cmp : x.AlongB.CompareTo(y.AlongB);
+        });
+
+        List<Dictionary<int, double>> groups = [];
+        foreach (var c in contacts)
+        {
+            int matchA = FindGroup(groups, c.RoadA, c.AlongA, mergeMetres);
+            int matchB = FindGroup(groups, c.RoadB, c.AlongB, mergeMetres);
+            if (matchA < 0 && matchB < 0)
+            {
+                groups.Add(new Dictionary<int, double> { [c.RoadA] = c.AlongA, [c.RoadB] = c.AlongB });
+            }
+            else if (matchA >= 0 && matchB < 0)
+            {
+                groups[matchA].TryAdd(c.RoadB, c.AlongB);
+            }
+            else if (matchA < 0 && matchB >= 0)
+            {
+                groups[matchB].TryAdd(c.RoadA, c.AlongA);
+            }
+            else if (matchA != matchB)
+            {
+                int keep = Math.Min(matchA, matchB);
+                int drop = Math.Max(matchA, matchB);
+                foreach ((int rIdx, double m) in groups[drop])
+                    groups[keep].TryAdd(rIdx, m);
+                groups.RemoveAt(drop);
+            }
+        }
+
+        List<RoadJunction> result = [];
+        for (int g = 0; g < groups.Count; g++)
+        {
+            Dictionary<int, double> group = groups[g];
+            if (group.Count < 2) continue;
+            List<int> roadIds = [.. group.Keys.OrderBy(k => k)];
+            List<OnRoad> links = [.. roadIds.Select(rIdx => new OnRoad(sorted[rIdx], Math.Clamp(group[rIdx], 0, sorted[rIdx].Length)))];
+            string jName = string.Create(CultureInfo.InvariantCulture,
+                $"junction-{sorted[roadIds[0]].Name}-{sorted[roadIds[1]].Name}-{g + 1}");
+            result.Add(new RoadJunction(jName, links));
+        }
+        return result;
+
+        static int FindGroup(List<Dictionary<int, double>> list, int roadIdx, double along, double tol)
+        {
+            for (int i = 0; i < list.Count; i++)
+                if (list[i].TryGetValue(roadIdx, out double existing) && Math.Abs(existing - along) <= tol)
+                    return i;
+            return -1;
+        }
+    }
+
+    private static Road BuildDistrictTravelRoad(ChaosLand land, string roadName, LevelRoad approach, out List<ChaosRoadBridge> roadBridges)
+    {
+        roadBridges = [];
+        IReadOnlyList<RoadPoint> line = approach.Line;
+        List<Vector3> pts = new(line.Count);
+        List<double> rawAlongs = new(line.Count);
+        for (int i = 0; i < line.Count; i++)
+        {
+            RoadPoint p = line[i];
+            Vector3 v = new((float)p.X, (float)ChaosVoxelPitch.Snap(p.Height, ChaosVoxelPitch.Medium), (float)p.Z);
+            if (pts.Count > 0 && double.Hypot((double)pts[^1].X - v.X, (double)pts[^1].Z - v.Z) < 1e-4) continue;
+            pts.Add(v);
+            rawAlongs.Add(p.Along);
+        }
+        if (pts.Count < 2)
+        {
+            RoadPoint first = line[0], last = line[^1];
+            pts =
+            [
+                new((float)first.X, (float)ChaosVoxelPitch.Snap(first.Height, ChaosVoxelPitch.Medium), (float)first.Z),
+                new((float)last.X, (float)ChaosVoxelPitch.Snap(last.Height, ChaosVoxelPitch.Medium), (float)last.Z),
+            ];
+            rawAlongs = [first.Along, last.Along];
+        }
+
+        double[] polyAlongs = CumulativeDistances(pts);
+        double polyLen = polyAlongs[^1];
+        List<Gate> gates = [];
+        foreach (RoadCrossing crossing in approach.Crossings)
+        {
+            if (crossing.Ford || double.IsNegativeInfinity(crossing.WaterSurface)) continue;
+            if (!land.TryGetBridgeIndex(crossing, out int bIdx)) continue;
+
+            double startAlong = MapAlongToPolyline(rawAlongs, polyAlongs, crossing.From.Along);
+            double endAlong = MapAlongToPolyline(rawAlongs, polyAlongs, crossing.To.Along);
+            if (endAlong < startAlong) (startAlong, endAlong) = (endAlong, startAlong);
+            double dNorth = Math.Clamp(startAlong - 2.0, 0.5, Math.Max(0.5, polyLen - 0.5));
+            double dSouth = Math.Clamp(endAlong + 2.0, 0.5, Math.Max(0.5, polyLen - 0.5));
+            gates.Add(new Gate(BridgeNorthGateName(bIdx), dNorth));
+            gates.Add(new Gate(BridgeSouthGateName(bIdx), dSouth));
+
+            double mx = 0.5 * (crossing.From.X + crossing.To.X);
+            double mz = 0.5 * (crossing.From.Z + crossing.To.Z);
+            double deckY = ChaosVoxelPitch.Snap(Math.Max(crossing.From.Height, crossing.To.Height), ChaosVoxelPitch.Medium);
+            roadBridges.Add(new ChaosRoadBridge(
+                bIdx, roadName, startAlong, endAlong, mx, mz, deckY, Math.Max(0.5, endAlong - startAlong)));
+        }
+        gates.Sort((a, b) => a.Metres.CompareTo(b.Metres));
+        return new Road(roadName, ChaosMap.Valley, pts, gates);
+    }
+
+    private static bool TryFindDirectSiteRoadJoin(ChaosLand land, IReadOnlyList<Road> roads, ChaosSite site, out OnRoad bestJoin)
+    {
+        bestJoin = default;
+        double bestDist = double.PositiveInfinity;
+        Vector3 bestFeet = default;
+        for (int r = 0; r < roads.Count; r++)
+        {
+            Road road = roads[r];
+            double along = ProjectSingleRoad(road, site.X, site.Z, out Vector3 feet, out double dist);
+            if (dist > OutpostJoinMaxMetres || dist >= bestDist) continue;
+            if (Math.Abs(feet.Y - site.Elevation) > 2.5) continue;
+            // Ensure dry ground between site and road point (no joining across water).
+            if (land.ColumnAt(feet.X, feet.Z).IsUnderWater || land.ColumnAt(0.5 * (site.X + feet.X), 0.5 * (site.Z + feet.Z)).IsUnderWater)
+                continue;
+            bestDist = dist;
+            bestFeet = feet;
+            bestJoin = new OnRoad(road, along);
+        }
+        return double.IsFinite(bestDist) && !land.ColumnAt(bestFeet.X, bestFeet.Z).IsUnderWater;
+    }
+
+    private static double MapAlongToPolyline(List<double> rawAlongs, double[] polyAlongs, double targetRawAlong)
+    {
+        if (polyAlongs.Length == 0) return 0;
+        if (targetRawAlong <= rawAlongs[0]) return polyAlongs[0];
+        if (targetRawAlong >= rawAlongs[^1]) return polyAlongs[^1];
+        for (int i = 0; i + 1 < rawAlongs.Count; i++)
+        {
+            double a = rawAlongs[i], b = rawAlongs[i + 1];
+            if (targetRawAlong >= a && targetRawAlong <= b)
+            {
+                double frac = b > a + 1e-9 ? (targetRawAlong - a) / (b - a) : 0;
+                return polyAlongs[i] + (polyAlongs[i + 1] - polyAlongs[i]) * frac;
+            }
+        }
+        return polyAlongs[^1];
+    }
+
+    private static double[] CumulativeDistances(IReadOnlyList<Vector3> pts)
+    {
+        double[] c = new double[pts.Count];
+        for (int i = 1; i < pts.Count; i++)
+            c[i] = c[i - 1] + double.Hypot((double)pts[i].X - pts[i - 1].X, (double)pts[i].Z - pts[i - 1].Z);
+        return c;
+    }
+
+    private static (double Ta, double Tb, double Dist) ClosestSegments2D(Vector3 a0, Vector3 a1, Vector3 b0, Vector3 b1)
+    {
+        double ux = (double)a1.X - a0.X, uz = (double)a1.Z - a0.Z;
+        double vx = (double)b1.X - b0.X, vz = (double)b1.Z - b0.Z;
+        double wx = (double)a0.X - b0.X, wz = (double)a0.Z - b0.Z;
+        double a = ux * ux + uz * uz;
+        double b = ux * vx + uz * vz;
+        double c = vx * vx + vz * vz;
+        double d = ux * wx + uz * wz;
+        double e = vx * wx + vz * wz;
+        double denom = a * c - b * b;
+        double sN, sD = denom;
+        double tN, tD = denom;
+
+        if (denom < 1e-9)
+        {
+            sN = 0; sD = 1;
+            tN = e; tD = c;
+        }
+        else
+        {
+            sN = b * e - c * d;
+            tN = a * e - b * d;
+            if (sN < 0) { sN = 0; tN = e; tD = c; }
+            else if (sN > sD) { sN = sD; tN = e + b; tD = c; }
+        }
+
+        if (tN < 0)
+        {
+            tN = 0;
+            if (-d < 0) sN = 0;
+            else if (-d > a) sN = sD;
+            else { sN = -d; sD = a; }
+        }
+        else if (tN > tD)
+        {
+            tN = tD;
+            if ((-d + b) < 0) sN = 0;
+            else if ((-d + b) > a) sN = sD;
+            else { sN = -d + b; sD = a; }
+        }
+
+        double sc = Math.Abs(sN) < 1e-9 ? 0 : sN / sD;
+        double tc = Math.Abs(tN) < 1e-9 ? 0 : tN / tD;
+        double dx = wx + sc * ux - tc * vx;
+        double dz = wz + sc * uz - tc * vz;
+        return (sc, tc, Math.Sqrt(dx * dx + dz * dz));
+    }
 
     internal Vector3 RotateRedgateLocal(Vector3 local) => ChaosStructures.RotateQuarter(local, RedgateQuarterTurns);
     internal float RotateRedgateYaw(float localYaw) => RotateYaw(localYaw, RedgateQuarterTurns);
@@ -240,19 +675,53 @@ internal sealed class ChaosValleyLayout
     }
 
     internal const string ApproachRoadPrefix = "grain-approach:";
+    internal const string NetworkApproachRoadPrefix = "road-approach:";
 
     /// <summary>
     /// Projects a world (X, Z) point onto <see cref="TravelGrainRoad"/> across the entire polyline.
     /// When <paramref name="skipDestroyedBridges"/> is false, uses strictly static charted geometry (never reading live voxel edits or bridge breaks).
     /// When true, avoids snapping onto destroyed bridge spans or water, falling back to the nearest dry bank approach.
     /// </summary>
-    internal double ProjectGrainRoad(double worldX, double worldZ, out Vector3 roadFeet, out double horizontalDistance, bool skipDestroyedBridges = false)
+    internal double ProjectGrainRoad(double worldX, double worldZ, out Vector3 roadFeet, out double horizontalDistance, bool skipDestroyedBridges = false) =>
+        ProjectRoad(TravelGrainRoad, worldX, worldZ, out roadFeet, out horizontalDistance, skipDestroyedBridges);
+
+    /// <summary>
+    /// Projects a world (X, Z) point onto the nearest built road in <see cref="TravelNetwork"/>.
+    /// When <paramref name="skipDestroyedBridges"/> is false, uses strictly static charted geometry.
+    /// </summary>
+    internal OnRoad? ProjectNetworkRoad(double worldX, double worldZ, out Vector3 roadFeet, out double horizontalDistance, bool skipDestroyedBridges = false)
     {
-        IReadOnlyList<Vector3> pts = TravelGrainRoad.Points;
+        OnRoad? best = null;
+        Vector3 bestFeet = Vector3.Zero;
+        double bestDist = double.PositiveInfinity;
+
+        IReadOnlyList<Road> roads = TravelNetwork.Roads;
+        for (int i = 0; i < roads.Count; i++)
+        {
+            Road road = roads[i];
+            double along = ProjectRoad(road, worldX, worldZ, out Vector3 feet, out double dist, skipDestroyedBridges);
+            if (dist < bestDist)
+            {
+                bestDist = dist;
+                bestFeet = feet;
+                best = new OnRoad(road, along);
+            }
+        }
+        roadFeet = bestFeet;
+        horizontalDistance = bestDist;
+        return best;
+    }
+
+    private double ProjectRoad(Road road, double worldX, double worldZ, out Vector3 roadFeet, out double horizontalDistance, bool skipDestroyedBridges)
+    {
+        IReadOnlyList<Vector3> pts = road.Points;
         double bestAlong = 0;
         double bestDistSq = double.PositiveInfinity;
         Vector3 bestFeet = pts.Count > 0 ? pts[0] : Vector3.Zero;
         double segStart = 0;
+        IReadOnlyList<ChaosRoadBridge>? roadBridges = roadMetaByName.TryGetValue(road.Name, out ChaosRoadMeta? meta)
+            ? meta.Bridges
+            : null;
 
         for (int i = 0; i + 1 < pts.Count; i++)
         {
@@ -266,7 +735,7 @@ internal sealed class ChaosValleyLayout
             double py = a.Y + (b.Y - a.Y) * t;
             double pz = a.Z + dz * t;
 
-            if (!skipDestroyedBridges || !IsDestroyedBridgeOrWaterSpan(along, px, pz))
+            if (!skipDestroyedBridges || !IsDestroyedBridgeOrWaterSpan(roadBridges, along, px, pz))
             {
                 double ex = worldX - px, ez = worldZ - pz;
                 double dSq = ex * ex + ez * ez;
@@ -280,25 +749,24 @@ internal sealed class ChaosValleyLayout
             segStart += segLen;
         }
 
-        if (skipDestroyedBridges)
+        if (skipDestroyedBridges && roadBridges is not null)
         {
-            // Also consider dry bank approaches of any destroyed bridge so standing near a broken abutment snaps to the player's own dry bank.
-            for (int i = 0; i < Land.Bridges.Count; i++)
+            for (int i = 0; i < roadBridges.Count; i++)
             {
-                ChaosBridgeCrossing br = Land.Bridges[i];
+                ChaosRoadBridge br = roadBridges[i];
                 if (!Land.IsBridgeDestroyed(br.Index)) continue;
-                ConsiderDryCandidate(Math.Clamp(br.StartAlongRoad - 2.0, 0, TravelGrainRoad.Length));
-                ConsiderDryCandidate(Math.Clamp(br.EndAlongRoad + 2.0, 0, TravelGrainRoad.Length));
+                ConsiderDryCandidate(Math.Clamp(br.StartAlong - 2.0, 0, road.Length));
+                ConsiderDryCandidate(Math.Clamp(br.EndAlong + 2.0, 0, road.Length));
             }
         }
 
         roadFeet = bestFeet;
         horizontalDistance = double.IsFinite(bestDistSq) ? Math.Sqrt(bestDistSq) : double.PositiveInfinity;
-        return Math.Clamp(bestAlong, 0, TravelGrainRoad.Length);
+        return Math.Clamp(bestAlong, 0, road.Length);
 
         void ConsiderDryCandidate(double candAlong)
         {
-            Spot s = TravelGrainRoad.At(candAlong);
+            Spot s = road.At(candAlong);
             if (Land.ColumnAt(s.Feet.X, s.Feet.Z).IsUnderWater) return;
             double ex = worldX - s.Feet.X, ez = worldZ - s.Feet.Z;
             double dSq = ex * ex + ez * ez;
@@ -311,104 +779,204 @@ internal sealed class ChaosValleyLayout
         }
     }
 
-    private bool IsDestroyedBridgeOrWaterSpan(double along, double wx, double wz)
+    private static double ProjectSingleRoad(Road road, double worldX, double worldZ, out Vector3 roadFeet, out double horizontalDistance)
     {
-        for (int i = 0; i < Land.Bridges.Count; i++)
+        IReadOnlyList<Vector3> pts = road.Points;
+        double bestAlong = 0;
+        double bestDistSq = double.PositiveInfinity;
+        Vector3 bestFeet = pts.Count > 0 ? pts[0] : Vector3.Zero;
+        double segStart = 0;
+        for (int i = 0; i + 1 < pts.Count; i++)
         {
-            ChaosBridgeCrossing br = Land.Bridges[i];
-            if (along >= br.StartAlongRoad && along <= br.EndAlongRoad && Land.IsBridgeDestroyed(br.Index))
-                return true;
+            Vector3 a = pts[i], b = pts[i + 1];
+            double dx = b.X - a.X, dz = b.Z - a.Z;
+            double lenSq = dx * dx + dz * dz;
+            double segLen = Math.Sqrt(lenSq);
+            double t = lenSq > 1e-9 ? Math.Clamp(((worldX - a.X) * dx + (worldZ - a.Z) * dz) / lenSq, 0.0, 1.0) : 0.0;
+            double px = a.X + dx * t, py = a.Y + (b.Y - a.Y) * t, pz = a.Z + dz * t;
+            double ex = worldX - px, ez = worldZ - pz;
+            double dSq = ex * ex + ez * ez;
+            if (dSq < bestDistSq)
+            {
+                bestDistSq = dSq;
+                bestAlong = segStart + segLen * t;
+                bestFeet = new Vector3((float)px, (float)py, (float)pz);
+            }
+            segStart += segLen;
+        }
+        roadFeet = bestFeet;
+        horizontalDistance = double.IsFinite(bestDistSq) ? Math.Sqrt(bestDistSq) : double.PositiveInfinity;
+        return Math.Clamp(bestAlong, 0, road.Length);
+    }
+
+    private bool IsDestroyedBridgeOrWaterSpan(IReadOnlyList<ChaosRoadBridge>? roadBridges, double along, double wx, double wz)
+    {
+        if (roadBridges is not null)
+        {
+            for (int i = 0; i < roadBridges.Count; i++)
+            {
+                ChaosRoadBridge br = roadBridges[i];
+                if (along >= br.StartAlong && along <= br.EndAlong && Land.IsBridgeDestroyed(br.Index))
+                    return true;
+            }
         }
         return Land.ColumnAt(wx, wz).IsUnderWater;
     }
 
     /// <summary>
     /// Preserves the physical approach side when an on-foot player joins between a bank/gate checkpoint and
-    /// its obstacle (bridge abutment or Redgate West Gate leaf). Uses strictly static charted geometry so
+    /// its obstacle (bridge abutment on any road or Redgate West Gate leaf). Uses strictly static charted geometry so
     /// unseen breaks never leak into previews while travel toward an obstacle always passes through its
     /// approaching checkpoint and retreat away from the obstacle remains unobstructed.
     /// </summary>
-    internal double PreserveObstacleApproachSide(double joinAlong, double targetMetres)
+    internal double PreserveObstacleApproachSide(double joinAlong, double targetMetres) =>
+        PreserveObstacleApproachSide(new OnRoad(TravelGrainRoad, joinAlong), targetMetres);
+
+    internal double PreserveObstacleApproachSide(OnRoad join, double targetMetres)
     {
-        double len = TravelGrainRoad.Length;
-        for (int i = 0; i < Land.Bridges.Count; i++)
+        Road road = join.Road;
+        double joinAlong = join.Metres;
+        double len = road.Length;
+        if (roadMetaByName.TryGetValue(road.Name, out ChaosRoadMeta? meta))
         {
-            ChaosBridgeCrossing br = Land.Bridges[i];
-            double dNorth = Math.Clamp(br.StartAlongRoad - 2.0, 1.0, len - 1.0);
-            double dSouth = Math.Clamp(br.EndAlongRoad + 2.0, 1.0, len - 1.0);
-            if (joinAlong > dNorth && joinAlong <= br.StartAlongRoad + 0.5)
-                return targetMetres > joinAlong ? dNorth : joinAlong;
-            if (joinAlong >= br.EndAlongRoad - 0.5 && joinAlong < dSouth)
-                return targetMetres < joinAlong ? dSouth : joinAlong;
+            for (int i = 0; i < meta.Bridges.Count; i++)
+            {
+                ChaosRoadBridge br = meta.Bridges[i];
+                double dNorth = Math.Clamp(br.StartAlong - 2.0, 0.5, Math.Max(0.5, len - 0.5));
+                double dSouth = Math.Clamp(br.EndAlong + 2.0, 0.5, Math.Max(0.5, len - 0.5));
+                if (joinAlong > dNorth && joinAlong <= br.StartAlong + 0.5)
+                    return targetMetres > joinAlong ? dNorth : joinAlong;
+                if (joinAlong >= br.EndAlong - 0.5 && joinAlong < dSouth)
+                    return targetMetres < joinAlong ? dSouth : joinAlong;
+            }
         }
 
-        double wgOut = WestGateOutsideMetres;
-        double wgIn = WestGateInsideMetres;
-        if (wgOut < wgIn && joinAlong > wgOut && joinAlong < wgIn)
+        if (road.Name == ChaosMap.TravelGrainRoadName)
         {
-            double wgLeaf = 0.5 * (wgOut + wgIn);
-            if (joinAlong <= wgLeaf)
-                return targetMetres > joinAlong ? wgOut : joinAlong;
-            return targetMetres < joinAlong ? wgIn : joinAlong;
+            double wgOut = WestGateOutsideMetres;
+            double wgIn = WestGateInsideMetres;
+            if (wgOut < wgIn && joinAlong > wgOut && joinAlong < wgIn)
+            {
+                double wgLeaf = 0.5 * (wgOut + wgIn);
+                if (joinAlong <= wgLeaf)
+                    return targetMetres > joinAlong ? wgOut : joinAlong;
+                return targetMetres < joinAlong ? wgIn : joinAlong;
+            }
         }
         return joinAlong;
     }
 
-    /// <summary>Builds a deterministic 2-point off-road approach leg onto <see cref="TravelGrainRoad"/> so stepping onto the road counts as part of the trip.</summary>
-    internal Road BuildApproachRoad(Vector3 fromValleyFeet, double joinMetres)
+    /// <summary>Builds a deterministic 2-point off-road approach leg onto <paramref name="join"/> so stepping onto any road counts as part of the trip.</summary>
+    internal Road BuildApproachRoad(Vector3 fromValleyFeet, double joinMetres) =>
+        BuildApproachRoad(fromValleyFeet, new OnRoad(TravelGrainRoad, Math.Clamp(joinMetres, 0, TravelGrainRoad.Length)));
+
+    internal Road BuildApproachRoad(Vector3 fromValleyFeet, OnRoad join)
     {
-        double clamped = Math.Clamp(joinMetres, 0, TravelGrainRoad.Length);
-        Spot join = TravelGrainRoad.At(clamped);
-        string name = string.Create(CultureInfo.InvariantCulture,
-            $"{ApproachRoadPrefix}{fromValleyFeet.X:R}|{fromValleyFeet.Y:R}|{fromValleyFeet.Z:R}|{clamped:R}");
-        return new Road(name, ChaosMap.Valley, [fromValleyFeet, join.Feet]);
+        double clamped = Math.Clamp(join.Metres, 0, join.Road.Length);
+        Spot target = join.Road.At(clamped);
+        string name = join.Road.Name == ChaosMap.TravelGrainRoadName
+            ? string.Create(CultureInfo.InvariantCulture,
+                $"{ApproachRoadPrefix}{fromValleyFeet.X:R}|{fromValleyFeet.Y:R}|{fromValleyFeet.Z:R}|{clamped:R}")
+            : string.Create(CultureInfo.InvariantCulture,
+                $"{NetworkApproachRoadPrefix}{fromValleyFeet.X:R}|{fromValleyFeet.Y:R}|{fromValleyFeet.Z:R}|{join.Road.Name}|{clamped:R}");
+        return new Road(name, ChaosMap.Valley, [fromValleyFeet, target.Feet]);
     }
 
     /// <summary>Reconstructs a saved off-road approach leg by name for <see cref="RoadTravel.Restore"/>.</summary>
-    internal bool TryParseApproachRoad(string name, out Road? road, out double joinMetres)
+    internal bool TryParseApproachRoad(string name, out Road? road, out OnRoad join)
     {
         road = null;
-        joinMetres = 0;
-        if (!name.StartsWith(ApproachRoadPrefix, StringComparison.Ordinal)) return false;
-        string[] parts = name[ApproachRoadPrefix.Length..].Split('|');
-        if (parts.Length != 4) return false;
-        if (!float.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out float x)
-            || !float.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float y)
-            || !float.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float z)
-            || !double.TryParse(parts[3], NumberStyles.Float, CultureInfo.InvariantCulture, out double jm)
-            || !float.IsFinite(x) || !float.IsFinite(y) || !float.IsFinite(z)
-            || !double.IsFinite(jm))
-            return false;
-        joinMetres = Math.Clamp(jm, 0, TravelGrainRoad.Length);
-        Spot join = TravelGrainRoad.At(joinMetres);
-        road = new Road(name, ChaosMap.Valley, [new Vector3(x, y, z), join.Feet]);
-        return true;
+        join = default;
+        if (name.StartsWith(ApproachRoadPrefix, StringComparison.Ordinal))
+        {
+            string[] parts = name[ApproachRoadPrefix.Length..].Split('|');
+            if (parts.Length != 4) return false;
+            if (!TryParseCoords(parts[0], parts[1], parts[2], out Vector3 from)
+                || !double.TryParse(parts[3], NumberStyles.Float, CultureInfo.InvariantCulture, out double jm)
+                || !double.IsFinite(jm))
+                return false;
+            double clamped = Math.Clamp(jm, 0, TravelGrainRoad.Length);
+            join = new OnRoad(TravelGrainRoad, clamped);
+            road = new Road(name, ChaosMap.Valley, [from, join.At().Feet]);
+            return true;
+        }
+        if (name.StartsWith(NetworkApproachRoadPrefix, StringComparison.Ordinal))
+        {
+            string[] parts = name[NetworkApproachRoadPrefix.Length..].Split('|');
+            if (parts.Length != 5) return false;
+            if (!TryParseCoords(parts[0], parts[1], parts[2], out Vector3 from)
+                || !TravelNetwork.TryGetRoad(parts[3], out Road? targetRoad) || targetRoad is null
+                || !double.TryParse(parts[4], NumberStyles.Float, CultureInfo.InvariantCulture, out double jm)
+                || !double.IsFinite(jm))
+                return false;
+            double clamped = Math.Clamp(jm, 0, targetRoad.Length);
+            join = new OnRoad(targetRoad, clamped);
+            road = new Road(name, ChaosMap.Valley, [from, join.At().Feet]);
+            return true;
+        }
+        return false;
+
+        static bool TryParseCoords(string sx, string sy, string sz, out Vector3 pt)
+        {
+            pt = Vector3.Zero;
+            if (!float.TryParse(sx, NumberStyles.Float, CultureInfo.InvariantCulture, out float x)
+                || !float.TryParse(sy, NumberStyles.Float, CultureInfo.InvariantCulture, out float y)
+                || !float.TryParse(sz, NumberStyles.Float, CultureInfo.InvariantCulture, out float z)
+                || !float.IsFinite(x) || !float.IsFinite(y) || !float.IsFinite(z))
+                return false;
+            pt = new Vector3(x, y, z);
+            return true;
+        }
     }
 
-    /// <summary>Describes which town, dry river bank, gate side, or road stretch a grain-road metre corresponds to.</summary>
-    internal string DescribeBankAt(double alongMetres, string? heldGateName = null)
+    internal bool TryParseApproachRoad(string name, out Road? road, out double joinMetres)
+    {
+        if (TryParseApproachRoad(name, out road, out OnRoad join))
+        {
+            joinMetres = join.Metres;
+            return true;
+        }
+        joinMetres = 0;
+        return false;
+    }
+
+    /// <summary>Describes which town, dry river bank, gate side, or road stretch a road position corresponds to.</summary>
+    internal string DescribeBankAt(double alongMetres, string? heldGateName = null) =>
+        DescribeBankAt(new OnRoad(TravelGrainRoad, Math.Clamp(alongMetres, 0, TravelGrainRoad.Length)), heldGateName);
+
+    internal string DescribeBankAt(OnRoad position, string? heldGateName = null)
     {
         if (!string.IsNullOrEmpty(heldGateName))
         {
             if (heldGateName == ChaosMap.WestGateOutsideId) return "Outside Redgate West Gate";
             if (heldGateName == ChaosMap.WestGateInsideId) return "Inside Redgate West Gate";
             if (TryParseTravelBridgeGate(heldGateName, out int bIdx, out bool isNorth))
-                return isNorth ? $"Northbank dry bank of Bridge #{bIdx}" : $"Redgate dry bank of Bridge #{bIdx}";
+                return $"{DescribeBridgeSide(bIdx, isNorth)} dry bank of Bridge #{bIdx}";
         }
-        if (alongMetres <= 30.0) return "Northbank";
-        if (alongMetres >= TravelGrainRoad.Length - 22.0) return "Redgate";
-        for (int i = 0; i < Land.Bridges.Count; i++)
+
+        Road road = position.Road;
+        double alongMetres = position.Metres;
+        if (roadMetaByName.TryGetValue(road.Name, out ChaosRoadMeta? meta))
         {
-            ChaosBridgeCrossing br = Land.Bridges[i];
-            if (alongMetres >= br.StartAlongRoad - 18.0 && alongMetres <= br.StartAlongRoad + 0.5)
-                return $"Northbank bank of Bridge #{br.Index}";
-            if (alongMetres >= br.EndAlongRoad - 0.5 && alongMetres <= br.EndAlongRoad + 18.0)
-                return $"Redgate bank of Bridge #{br.Index}";
+            if (alongMetres <= 30.0) return meta.StartLabel;
+            if (alongMetres >= road.Length - 22.0) return meta.EndLabel;
+            for (int i = 0; i < meta.Bridges.Count; i++)
+            {
+                ChaosRoadBridge br = meta.Bridges[i];
+                if (alongMetres >= br.StartAlong - 18.0 && alongMetres <= br.StartAlong + 0.5)
+                    return $"{meta.StartLabel} bank of Bridge #{br.Index}";
+                if (alongMetres >= br.EndAlong - 0.5 && alongMetres <= br.EndAlong + 18.0)
+                    return $"{meta.EndLabel} bank of Bridge #{br.Index}";
+            }
+            if (road.Name == ChaosMap.TravelGrainRoadName)
+            {
+                double westOut = Math.Clamp(Land.WestGateOutboundMetres, 1.0, TravelGrainRoad.Length - 1.0);
+                if (Math.Abs(alongMetres - westOut) <= 12.0)
+                    return alongMetres <= westOut + 0.5 ? "Outside Redgate West Gate" : "Inside Redgate West Gate";
+            }
+            return meta.DisplayName;
         }
-        double westOut = Math.Clamp(Land.WestGateOutboundMetres, 1.0, TravelGrainRoad.Length - 1.0);
-        if (Math.Abs(alongMetres - westOut) <= 12.0)
-            return alongMetres <= westOut + 0.5 ? "Outside Redgate West Gate" : "Inside Redgate West Gate";
-        return "Grain road";
+        return "Valley road";
     }
 
     private static bool FarFromExistingGates(List<Gate> gates, double metres, double minGap)
@@ -451,6 +1019,8 @@ internal static class ChaosMap
     internal const string GrainRoadName = "northbank-to-redgate";
     internal const string GrainRoadReturnName = "redgate-to-northbank";
     internal const string TravelGrainRoadName = "grain-road";
+    internal const string TravelPorteRoadName = "porte-road";
+    internal const string DistrictRoadPrefix = "way-";
     internal const string PorteRoadName = "porte-approach";
 
     /// <summary>Side length of one valley memory square, in metres.</summary>

@@ -59,6 +59,8 @@ internal sealed class ChaosReliefMap : IDisposable
     private const ulong ReticleId = 601_051;
     private const ulong PickedPinId = 601_052;
     private const ulong PickedRingId = 601_053;
+    private const ulong RouteSelectedId = 601_060;
+    private const ulong RouteAltIdBase = 601_061;
     private const ulong KnownMoverIdBase = 601_100;
     private const ulong ReportPinIdBase = 601_200;
 
@@ -66,6 +68,8 @@ internal sealed class ChaosReliefMap : IDisposable
     private const float RiverSkirtDepth = 0.45f;
     private const float PrimaryRoadLift = 0.21f;
     private const float SecondaryRoadLift = 0.175f;
+    private const float RouteSelectedLift = 0.285f;
+    private const float RouteAltLift = 0.255f;
     private const float RoadSkirtDepth = 0.45f;
     private const float BridgeLift = 0.25f;
 
@@ -77,8 +81,14 @@ internal sealed class ChaosReliefMap : IDisposable
     private readonly ChaosReliefField reliefField;
     private readonly ChaosReliefCamera camera;
     private readonly List<IDisposable> owned = [];
+    private readonly List<IDisposable> routeOverlayOwned = [];
     private readonly List<AppearanceFact> staticFacts = [];
+    private readonly List<AppearanceFact> routeOverlayFacts = [];
     private readonly List<AppearanceFact> snapshotBuffer = [];
+
+    private Material routeOverlayMaterial = null!;
+    private ulong routeOverlayHash;
+    private int selectedRouteOption;
 
     private Appearance travellerLook = null!;
     private Appearance reticleLook = null!;
@@ -120,6 +130,113 @@ internal sealed class ChaosReliefMap : IDisposable
     internal string StatusMessage => statusMessage;
     internal Vector3 TravellerWorldFeet => travellerWorldFeet;
     internal float TravellerYawRadians => travellerYawRadians;
+    internal int SelectedRouteOption => selectedRouteOption;
+
+    internal void SelectRouteOption(int index)
+    {
+        selectedRouteOption = Math.Max(0, index);
+        sceneDirty = true;
+    }
+
+    internal void CycleRouteOption(int optionCount, int delta = 1)
+    {
+        if (optionCount <= 1) { selectedRouteOption = 0; return; }
+        selectedRouteOption = ((selectedRouteOption + delta) % optionCount + optionCount) % optionCount;
+        sceneDirty = true;
+    }
+
+    /// <summary>
+    /// Updates the dynamic 3D route preview/active ribbons on the relief map (selected route in gold-crimson,
+    /// alternates in muted steel-blue). Cheap no-op when waypoints are unchanged.
+    /// </summary>
+    internal bool SetRouteOverlay(IReadOnlyList<Vector3>? primary, IReadOnlyList<Vector3[]>? alternates = null)
+    {
+        if (!built || disposed) return false;
+        ulong hash = ComputeRouteHash(primary, alternates);
+        if (hash == routeOverlayHash) return false;
+        routeOverlayHash = hash;
+        ClearRouteOverlayResources();
+
+        if (alternates is not null)
+        {
+            int altIdx = 0;
+            Color altCenter = ChaosReliefField.Srgb(0x6D9EC2);
+            Color altBorder = ChaosReliefField.Srgb(0x284154);
+            for (int i = 0; i < alternates.Count && altIdx < 4; i++)
+            {
+                Vector3[] pts = alternates[i];
+                if (pts.Length < 2) continue;
+                MeshBuilder mb = new();
+                AddRoadRibbon(mb, pts, halfWidthMetres: 6.8, borderExtraMetres: 2.8, RouteAltLift, altCenter, altBorder);
+                if (mb.IndexCount == 0) continue;
+                Appearance look = CreateDynamicRouteAppearance(mb, routeOverlayMaterial);
+                routeOverlayFacts.Add(new AppearanceFact(RouteAltIdBase + (ulong)altIdx++, false, 0, IdentityTransform, look, true, RenderLayer.Scene));
+            }
+        }
+
+        if (primary is { Count: >= 2 })
+        {
+            MeshBuilder mb = new();
+            AddRoadRibbon(mb, primary, halfWidthMetres: 8.8, borderExtraMetres: 3.6, RouteSelectedLift,
+                ChaosReliefField.Srgb(0xF6D372), ChaosReliefField.Srgb(0xB83224));
+            if (mb.IndexCount > 0)
+            {
+                Appearance look = CreateDynamicRouteAppearance(mb, routeOverlayMaterial);
+                routeOverlayFacts.Add(new AppearanceFact(RouteSelectedId, false, 0, IdentityTransform, look, true, RenderLayer.Scene));
+            }
+        }
+
+        sceneDirty = true;
+        return true;
+    }
+
+    private void ClearRouteOverlayResources()
+    {
+        routeOverlayFacts.Clear();
+        for (int i = routeOverlayOwned.Count - 1; i >= 0; i--)
+            routeOverlayOwned[i].Dispose();
+        routeOverlayOwned.Clear();
+    }
+
+    private Appearance CreateDynamicRouteAppearance(MeshBuilder mb, Material mat)
+    {
+        MeshResource mesh = engine.Graphics.CreateMeshResource(new MeshResourceCreateRequest(
+            mb.Positions.ToArray(), mb.Normals.ToArray(), mb.Uvs.ToArray(), mb.Colors.ToArray(), mb.Indices.ToArray(),
+            new MeshGroup[] { new(0, 0, (uint)mb.Indices.Count) },
+            new MeshMaterialBinding[] { new(0, mat) }));
+        routeOverlayOwned.Add(mesh);
+        Appearance look = engine.Graphics.CreateMeshAppearance(mesh);
+        routeOverlayOwned.Add(look);
+        return look;
+    }
+
+    private static ulong ComputeRouteHash(IReadOnlyList<Vector3>? primary, IReadOnlyList<Vector3[]>? alternates)
+    {
+        ulong h = 14695981039346656037UL;
+        MixPoints(ref h, primary);
+        MixInt(ref h, alternates?.Count ?? 0);
+        if (alternates is not null)
+            for (int i = 0; i < alternates.Count; i++)
+                MixPoints(ref h, alternates[i]);
+        return h;
+
+        static void MixPoints(ref ulong acc, IReadOnlyList<Vector3>? pts)
+        {
+            if (pts is null) { MixInt(ref acc, -1); return; }
+            MixInt(ref acc, pts.Count);
+            for (int i = 0; i < pts.Count; i++)
+            {
+                MixInt(ref acc, (int)Math.Round(pts[i].X * 2f));
+                MixInt(ref acc, (int)Math.Round(pts[i].Z * 2f));
+            }
+        }
+
+        static void MixInt(ref ulong acc, int v)
+        {
+            acc ^= (uint)v;
+            acc *= 1099511628211UL;
+        }
+    }
 
     /// <summary>Opens the relief map centred on the player's current valley position without advancing time or streaming ground.</summary>
     internal void Open(Vector3 playerWorldFeet, float playerYawRadians, ReliefMapIntel intel)
@@ -152,6 +269,8 @@ internal sealed class ChaosReliefMap : IDisposable
         isOpen = false;
         camera.ClearInput();
         statusMessage = "";
+        ClearRouteOverlayResources();
+        routeOverlayHash = 0;
     }
 
     /// <summary>Updates player-visible intel while open (used if refreshed without changing physical state).</summary>
@@ -230,6 +349,7 @@ internal sealed class ChaosReliefMap : IDisposable
         pickedPlace = null;
         pickedMapPoint = null;
         pickedScreenNormalized = null;
+        selectedRouteOption = 0;
         statusMessage = "Cleared waypoint.";
         if (isOpen) PublishScene();
     }
@@ -390,6 +510,8 @@ internal sealed class ChaosReliefMap : IDisposable
         sceneDirty = false;
         snapshotBuffer.Clear();
         snapshotBuffer.AddRange(staticFacts);
+        if (routeOverlayFacts.Count > 0)
+            snapshotBuffer.AddRange(routeOverlayFacts);
 
         float dist = camera.Distance;
         // Gentle zoom-responsive scale: unmistakable at country scale, fine enough at street approach.
@@ -474,6 +596,7 @@ internal sealed class ChaosReliefMap : IDisposable
         SurveyedPlace surveyed = mapBook.Survey(worldX, worldZ, elev, explicitPlaceId, CurrentTravellerPlace());
         pickedPlace = surveyed;
         pickedMapPoint = mapPt;
+        selectedRouteOption = 0;
         if (screenNorm is Vector2 s)
             pickedScreenNormalized = s;
         else
@@ -497,6 +620,7 @@ internal sealed class ChaosReliefMap : IDisposable
         Material waterRibbonMat = CreateVertexColorMaterial(roughness: 0.34f, flatShading: false);
         Material structureMat = CreateVertexColorMaterial(roughness: 0.82f, flatShading: true);
         Material brassMat = CreateVertexColorMaterial(roughness: 0.42f, flatShading: true);
+        routeOverlayMaterial = structureMat;
 
         // 1. 8×8 tiled 19th-century relief height mesh (512×512 = 16 m spacing).
         BuildTerrainTiles(terrainMat);
@@ -1098,6 +1222,7 @@ internal sealed class ChaosReliefMap : IDisposable
             engine.Graphics.PublishSnapshot([]);
         }
         camera.Dispose();
+        ClearRouteOverlayResources();
         for (int i = owned.Count - 1; i >= 0; i--)
             owned[i].Dispose();
         owned.Clear();

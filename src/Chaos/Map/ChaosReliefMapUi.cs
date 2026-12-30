@@ -35,7 +35,11 @@ internal sealed class ChaosReliefMapUi
                 list.Add("meet");
                 if (!offer.Forced) list.Add("pass");
             }
-            if (pickedPreview is { OnGrainRoad: true, CanSetOut: true }) list.Add("set-out");
+            if (pickedPreview is { OnGrainRoad: true, CanSetOut: true })
+            {
+                list.Add("set-out");
+                if (pickedPreview.OptionCount > 1) list.Add("route-next");
+            }
             if (world.Meetings.Offer is null)
             {
                 if (world.Travel.Phase is TravelPhase.Moving or TravelPhase.Waiting) list.Add("halt");
@@ -54,7 +58,10 @@ internal sealed class ChaosReliefMapUi
         }
 
         if (pickedPreview is { OnGrainRoad: true, CanSetOut: true })
+        {
             list.Add("set-out");
+            if (pickedPreview.OptionCount > 1) list.Add("route-next");
+        }
 
         GrainRoadPreview toNb = world.TravelRules.PlanGrainRoadTrip(targetQuery: "northbank");
         if (toNb.CanSetOut) list.Add("go-northbank");
@@ -119,6 +126,7 @@ internal sealed class ChaosReliefMapUi
         }
 
         GrainRoadPreview? pickedPreview = PreviewForPicked(world, map);
+        SyncRouteOverlay(world, map, pickedPreview);
         ValidateFocus(world, map, pickedPreview);
 
         uint pickedValue;
@@ -215,7 +223,36 @@ internal sealed class ChaosReliefMapUi
             targetQuery: p.PlaceId,
             targetWorldX: p.WorldX,
             targetWorldZ: p.WorldZ,
-            targetLabel: p.Name);
+            targetLabel: p.Name,
+            selectedOption: map.SelectedRouteOption);
+    }
+
+    internal static void SyncRouteOverlay(ChaosWorld world, ChaosReliefMap map, GrainRoadPreview? pickedPreview)
+    {
+        bool changed;
+        if (pickedPreview is { CanSetOut: true, Options: { Count: > 0 } opts })
+        {
+            int sel = Math.Clamp(pickedPreview.SelectedOptionIndex, 0, opts.Count - 1);
+            Vector3[] primary = opts[sel].Waypoints;
+            List<Vector3[]>? alts = opts.Count > 1 ? [] : null;
+            if (alts is not null)
+            {
+                for (int i = 0; i < opts.Count; i++)
+                    if (i != sel && opts[i].Waypoints.Length >= 2)
+                        alts.Add(opts[i].Waypoints);
+            }
+            changed = map.SetRouteOverlay(primary, alts);
+        }
+        else if (world.Travel.IsActive)
+        {
+            Vector3[] active = ChaosTravelRules.SampleActiveRemainingWaypoints(world.Travel);
+            changed = map.SetRouteOverlay(active.Length >= 2 ? active : null, null);
+        }
+        else
+        {
+            changed = map.SetRouteOverlay(null, null);
+        }
+        if (changed && map.IsOpen) map.PublishScene();
     }
 
     private static uint WritePreview(UiValueBuilder values, GrainRoadPreview? p, bool isReroute)
@@ -226,6 +263,26 @@ internal sealed class ChaosReliefMapUi
                 $"{p.OriginLabel} → {p.DestinationLabel} · {p.StretchMetres:0} m · ~{ChaosTravelRules.FormatDuration(p.ExpectedWorldSeconds)}")
             : "";
         string actionLabel = isReroute ? "Go here [Enter]" : "Set out [Enter]";
+        uint[] optionsArray = [];
+        if (p.Options is { Count: > 0 } opts)
+        {
+            optionsArray = new uint[opts.Count];
+            for (int i = 0; i < opts.Count; i++)
+            {
+                RoadRouteOption o = opts[i];
+                string optStretch = string.Create(CultureInfo.InvariantCulture,
+                    $"{o.DistanceMetres:0} m · ~{ChaosTravelRules.FormatDuration(o.ExpectedWorldSeconds)}");
+                optionsArray[i] = values.Object(
+                    ("index", values.Number(o.Index)),
+                    ("label", values.String(o.Label)),
+                    ("summary", values.String(o.Summary)),
+                    ("distanceMetres", values.Number(Math.Round(o.DistanceMetres, 1))),
+                    ("expectedSeconds", values.Number(Math.Round(o.ExpectedWorldSeconds, 3))),
+                    ("stretchText", values.String(optStretch)),
+                    ("selected", values.Boolean(i == p.SelectedOptionIndex)),
+                    ("hasKnownBlocker", values.Boolean(o.HasKnownBlocker)));
+            }
+        }
         return values.Object(
             ("onGrainRoad", values.Boolean(p.OnGrainRoad)),
             ("canSetOut", values.Boolean(p.CanSetOut)),
@@ -241,6 +298,9 @@ internal sealed class ChaosReliefMapUi
             ("stretchMetres", values.Number(Math.Round(p.StretchMetres, 1))),
             ("expectedSeconds", values.Number(Math.Round(p.ExpectedWorldSeconds, 3))),
             ("stretchText", values.String(stretchText)),
+            ("routeSummary", p.RouteSummary is null ? values.Null() : values.String(p.RouteSummary)),
+            ("selectedOption", values.Number(p.SelectedOptionIndex)),
+            ("options", values.Array(optionsArray)),
             ("actionLabel", values.String(actionLabel)));
     }
 
@@ -271,7 +331,7 @@ internal sealed class ChaosReliefMapUi
         Intent.TryRead(input, ReliefMapJson.Default.ReliefMapRequest, out request);
 }
 
-internal sealed record ReliefMapRequest(string Act, string? Id = null, int Steps = 0, bool Focus = false, double? Playback = null);
+internal sealed record ReliefMapRequest(string Act, string? Id = null, int Steps = 0, bool Focus = false, double? Playback = null, int? OptionIndex = null);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(ReliefMapRequest))]

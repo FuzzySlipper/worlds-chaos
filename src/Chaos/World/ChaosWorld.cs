@@ -800,8 +800,10 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         RoadDirection direction = toNorthbank ? RoadDirection.Backward : RoadDirection.Forward;
         double start = toNorthbank ? Layout.TravelGrainRoad.Length : 0;
         double end = toNorthbank ? 0 : Layout.TravelGrainRoad.Length;
+        string origin = toNorthbank ? "Redgate" : "Northbank";
         string destination = toNorthbank ? "Northbank" : "Redgate";
         RouteLeg leg = new(Layout.TravelGrainRoad, start, end, direction);
+        TravelRules.SetTripOrigin(origin);
         if (Travel.SetOut([leg], paused: paused, playback: playback, destination: destination) is string refused)
         {
             LastNotice = refused;
@@ -811,7 +813,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     }
 
     /// <summary>
-    /// Starts or reroutes a grain-road trip from a <see cref="GrainRoadPreview"/> produced by <see cref="ChaosTravelRules.PlanGrainRoadTrip"/>.
+    /// Starts or reroutes a road-network trip from a <see cref="GrainRoadPreview"/> produced by <see cref="ChaosTravelRules.PlanGrainRoadTrip"/>.
     /// Uses the same refusals as signposts when starting on foot, preserves elapsed time and distance when rerouting,
     /// and never mutates world state when refused.
     /// </summary>
@@ -819,7 +821,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     {
         if (!preview.CanSetOut || preview.Legs is null || preview.Legs.Count == 0)
         {
-            string why = preview.Refusal ?? "Cannot set out along the grain road from here.";
+            string why = preview.Refusal ?? "Cannot set out along a road from here.";
             LastNotice = why;
             return why;
         }
@@ -833,6 +835,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             }
             OnBeforeTimePass?.Invoke(ChaosSaves.Arriving);
             Convoy.Journeys.BackToTheRoad();
+            TravelRules.SetTripOrigin(preview.OriginLabel);
             if (Travel.SetOut(
                 preview.Legs,
                 paused: paused,
@@ -861,8 +864,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
     internal Road ResolveTravelRoad(string name)
     {
-        if (name == ChaosMap.TravelGrainRoadName) return Layout.TravelGrainRoad;
-        if (Layout.TryParseApproachRoad(name, out Road? approach, out _) && approach is not null) return approach;
+        if (Layout.TravelNetwork.TryGetRoad(name, out Road? road) && road is not null) return road;
+        if (Layout.TryParseApproachRoad(name, out Road? approach, out OnRoad _) && approach is not null) return approach;
         throw new InvalidOperationException($"Unknown travel road '{name}'.");
     }
 
@@ -949,7 +952,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         // Only bridges and gates the player has personally stopped at are marked on the map (staying marked until revisited).
         foreach ((int bridgeIndex, double seenAt) in TravelRules.KnownBlockedBridges.OrderBy(kv => kv.Key))
         {
-            ChaosBridgeCrossing? br = Land.Bridges.FirstOrDefault(b => b.Index == bridgeIndex);
+            ChaosRoadBridge? br = Layout.FindBridge(bridgeIndex);
             string when = ChaosKnowingRules.FormatClock(seenAt);
             reports.Add(new ReliefMapReport(
                 Source: "Seen yourself",

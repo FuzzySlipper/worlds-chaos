@@ -13,6 +13,17 @@ export interface ReliefMapLabelFacts {
   readonly picked: boolean;
 }
 
+export interface ReliefMapRouteOptionFacts {
+  readonly index: number;
+  readonly label: string;
+  readonly summary: string;
+  readonly distanceMetres: number;
+  readonly expectedSeconds: number;
+  readonly stretchText: string;
+  readonly selected: boolean;
+  readonly hasKnownBlocker: boolean;
+}
+
 export interface ReliefMapPreviewFacts {
   readonly onGrainRoad: boolean;
   readonly canSetOut: boolean;
@@ -28,6 +39,9 @@ export interface ReliefMapPreviewFacts {
   readonly stretchMetres: number;
   readonly expectedSeconds: number;
   readonly stretchText: string;
+  readonly routeSummary?: string | null;
+  readonly selectedOption?: number;
+  readonly options?: readonly ReliefMapRouteOptionFacts[];
   readonly actionLabel: string;
 }
 
@@ -97,6 +111,8 @@ export interface ReliefMapRequest {
     | 'pick'
     | 'pick-center'
     | 'clear'
+    | 'route-option'
+    | 'route-next'
     | 'set-out'
     | 'go-northbank'
     | 'go-redgate'
@@ -113,6 +129,7 @@ export interface ReliefMapRequest {
   readonly steps?: number;
   readonly focus?: boolean;
   readonly playback?: number;
+  readonly optionIndex?: number;
 }
 
 export interface MountedReliefMap {
@@ -414,6 +431,37 @@ const STYLE = `
     background: rgb(54 30 26 / 0.88);
     color: #ffdcd2;
   }
+  .chaos-relief-map .route-options {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 6px;
+  }
+  .chaos-relief-map .route-options[hidden] { display: none !important; }
+  .chaos-relief-map .route-opt-btn {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 4px 7px;
+    background: rgb(26 32 38 / 0.92);
+    border: 1px solid rgb(138 148 158 / 0.45);
+    border-radius: 3px;
+    color: #d8e2ea;
+    font: 600 11.5px/1.25 system-ui, sans-serif;
+    text-align: left;
+    cursor: pointer;
+  }
+  .chaos-relief-map .route-opt-btn:hover {
+    border-color: #e2be72;
+    background: rgb(42 50 58 / 0.95);
+  }
+  .chaos-relief-map .route-opt-btn.selected {
+    background: rgb(82 62 32 / 0.95);
+    border-color: #f0ca7c;
+    color: #fff3d2;
+  }
   .chaos-relief-map .picked-foot {
     margin-top: 8px;
     display: flex;
@@ -683,6 +731,11 @@ export function mountReliefMap(
   const pickedPreview = doc.createElement('div');
   pickedPreview.className = 'picked-preview';
   pickedPreview.hidden = true;
+  const pickedPreviewText = doc.createElement('div');
+  const routeOptionsWrap = doc.createElement('div');
+  routeOptionsWrap.className = 'route-options';
+  routeOptionsWrap.hidden = true;
+  pickedPreview.append(pickedPreviewText, routeOptionsWrap);
   const pickedFoot = doc.createElement('div');
   pickedFoot.className = 'picked-foot';
   const pickedNote = doc.createElement('span');
@@ -764,6 +817,7 @@ export function mountReliefMap(
   let currentTravel: TravelFacts | null = null;
   let lastLabelsJson = '';
   let lastReportsJson = '';
+  let lastRouteOptsJson = '';
 
   tripPauseBtn.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -909,21 +963,54 @@ export function mountReliefMap(
           if (prev.canSetOut) {
             pickedPreview.className = `picked-preview${prev.hasKnownBlocker ? ' warn' : ''}`;
             const approachNote = prev.approachMetres > 0.1 ? ` (incl. ${prev.approachMetres.toFixed(1)} m onto road)` : '';
-            pickedPreview.textContent = prev.hasKnownBlocker && prev.knownBlockNotice
-              ? `${prev.stretchText}${approachNote} — Note: ${prev.knownBlockNotice}`
-              : `${prev.stretchText}${approachNote}`;
+            const viaNote = prev.routeSummary ? ` · ${prev.routeSummary}` : '';
+            pickedPreviewText.textContent = prev.hasKnownBlocker && prev.knownBlockNotice
+              ? `${prev.stretchText}${viaNote}${approachNote} — Note: ${prev.knownBlockNotice}`
+              : prev.knownBlockNotice
+                ? `${prev.stretchText}${viaNote}${approachNote} (${prev.knownBlockNotice})`
+                : `${prev.stretchText}${viaNote}${approachNote}`;
+            const opts = prev.options ?? [];
+            const showOpts = opts.length > 1;
+            routeOptionsWrap.hidden = !showOpts;
+            const optsSig = showOpts ? JSON.stringify(opts) : '';
+            if (optsSig !== lastRouteOptsJson) {
+              lastRouteOptsJson = optsSig;
+              routeOptionsWrap.replaceChildren();
+              if (showOpts) {
+                for (const opt of opts) {
+                  const btn = doc.createElement('button');
+                  btn.type = 'button';
+                  btn.className = `route-opt-btn${opt.selected ? ' selected' : ''}`;
+                  const left = doc.createElement('span');
+                  left.textContent = opt.label;
+                  const right = doc.createElement('span');
+                  right.textContent = opt.stretchText;
+                  btn.append(left, right);
+                  btn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    btn.blur();
+                    options.ask({ act: 'route-option', optionIndex: opt.index });
+                  });
+                  routeOptionsWrap.append(btn);
+                }
+              }
+            }
             setOutBtn.hidden = false;
             setOutBtn.textContent = tr?.hasMeetingOffer === true ? 'Go here' : prev.actionLabel;
             setOutBtn.disabled = tr?.steppingDown === true;
-            pickedNote.textContent = tr ? 'Reroute on grain road' : 'Grain road ready';
+            pickedNote.textContent = tr ? 'Reroute on road network' : (showOpts ? `${opts.length} road ways available` : 'Road route ready');
           } else {
             pickedPreview.className = 'picked-preview';
-            pickedPreview.textContent = prev.refusal ?? 'Surveyed waypoint · no travel started';
+            pickedPreviewText.textContent = prev.refusal ?? 'Surveyed waypoint · no travel started';
+            routeOptionsWrap.hidden = true;
+            lastRouteOptsJson = '';
             setOutBtn.hidden = true;
-            pickedNote.textContent = prev.onGrainRoad ? 'Cannot set out from here' : 'Off-road (C3)';
+            pickedNote.textContent = prev.onGrainRoad ? 'No road connection / cannot set out' : 'Off-road (coming next)';
           }
         } else {
           pickedPreview.hidden = true;
+          routeOptionsWrap.hidden = true;
+          lastRouteOptsJson = '';
           setOutBtn.hidden = true;
           pickedNote.textContent = 'Surveyed waypoint · no travel started';
         }
@@ -935,7 +1022,8 @@ export function mountReliefMap(
       tripBar.hidden = tr === null;
       if (tr) {
         const hasOffer = tr.hasMeetingOffer === true;
-        tripRouteEl.textContent = `Grain Road · ${tr.route}`;
+        const roadTitle = tr.roadName && tr.roadName.length > 0 ? tr.roadName : 'Grain Road';
+        tripRouteEl.textContent = `${roadTitle} · ${tr.route}`;
         tripBadgeEl.textContent = tr.phaseLabel;
         tripBadgeEl.className = `trip-badge ${tr.steppingDown || hasOffer ? 'loading' : tr.blocked ? 'blocked' : tr.arrived ? 'arrived' : ''}`;
         tripMetaEl.textContent = `${tr.clock} · ${tr.weather} · ${tr.speedText}`;

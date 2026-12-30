@@ -21,7 +21,7 @@ walk=(.VoxelTerrainTests.Walking_granary_to_northbank_with_real_workers .FerryTo
 terrain=(.VoxelTerrainTests. .LandTests. .GroundDetailTests. .InlandWaterTests. .RockTests. .RockLightTests. .FerryTownTests.)
 long=(.CottagePartyTests. .GrainEconomyTests. .PostsSuccessionTests. .WagonRoadTests. .SavingTests. .DuelTests.)
 combat=(.TownFireTests. .TownShotTests. .CannonTests. .FightSaveTests. .IndependentHandsTests. .MageTests. .MeleeTests. .PlayerCastingTests. .PowderAndFireTests. .PowderTests. .RangeTests. .ReloadTests. .SpellFolioTests.)
-travel=(.ConvoyRobberyLoopTests. .SignpostTravelTests. .MapTravelTests.)
+travel=(.ConvoyRobberyLoopTests. .SignpostTravelTests. .MapTravelTests. .RoadNetworkTests.)
 
 only() { local filter; printf -v filter '|FullyQualifiedName~%s' "$@"; echo "${filter:1}"; }
 allBut() { local filter; printf -v filter '&FullyQualifiedName!~%s' "$@"; echo "${filter:1}"; }

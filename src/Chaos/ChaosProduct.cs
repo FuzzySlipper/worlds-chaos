@@ -2602,26 +2602,26 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             $"streamed=(near:{r.Near.AdmittedChunks},mid:{r.Mid.AdmittedChunks},far:{r.Far.AdmittedChunks}) clock={world.Clock.Now:0.###} granary={world.Convoy.InGranary} packGrain={world.PlayerGrain}{travelTail}");
     }
 
-    [DebugCommand("chaos.map.preview", Description = "Read-only preview of a grain-road stretch from the player's current road spot to a target (or current map pick): chaos.map.preview [northbank|redgate|bend|bridge-2|...].")]
-    public string PreviewMapTravel(string target = "")
+    [DebugCommand("chaos.map.preview", Description = "Read-only preview of road routes from the player's current road spot to a target (or current map pick): chaos.map.preview [northbank|redgate|porte|utilitarian|bend|bridge-2|...].")]
+    public string PreviewMapTravel(string target = "", int option = 0)
     {
         if (world is null || country is null) return "World not ready.";
         ChaosReliefMap map = EnsureReliefMap();
-        GrainRoadPreview preview = ResolveMapPreview(map, target);
+        GrainRoadPreview preview = ResolveMapPreview(map, target, option);
         return FormattableString.Invariant(
-            $"onRoad={preview.OnGrainRoad} canSetOut={preview.CanSetOut} knownBlocker={preview.HasKnownBlocker} ")
+            $"onRoad={preview.OnGrainRoad} canSetOut={preview.CanSetOut} options={preview.OptionCount} selected={preview.SelectedOptionIndex} knownBlocker={preview.HasKnownBlocker} ")
             + FormattableString.Invariant(
-            $"route=\"{preview.OriginLabel}->{preview.DestinationLabel}\" dir={preview.Direction} from={preview.FromMetres:0.###} to={preview.ToMetres:0.###} approach={preview.ApproachMetres:0.###} stretch={preview.StretchMetres:0.###} eta={preview.ExpectedWorldSeconds:0.###} ")
+            $"route=\"{preview.OriginLabel}->{preview.DestinationLabel}\" via=\"{preview.RouteSummary ?? ""}\" dir={preview.Direction} from={preview.FromMetres:0.###} to={preview.ToMetres:0.###} approach={preview.ApproachMetres:0.###} stretch={preview.StretchMetres:0.###} eta={preview.ExpectedWorldSeconds:0.###} ")
             + FormattableString.Invariant(
             $"clock={world.Clock.Now:0.###} pace={world.Clock.Pace:0.###} refusal=\"{preview.Refusal ?? ""}\" knownNote=\"{preview.KnownBlockNotice ?? ""}\"");
     }
 
-    [DebugCommand("chaos.map.travel", Description = "Starts or reroutes grain-road travel from the relief map to a named stop or current map pick: chaos.map.travel [target] [paused] [playback].")]
-    public string StartMapTravel(string target = "", bool paused = false, double playback = 1)
+    [DebugCommand("chaos.map.travel", Description = "Starts or reroutes road travel from the relief map to a named stop or current map pick: chaos.map.travel [target] [paused] [playback] [option].")]
+    public string StartMapTravel(string target = "", bool paused = false, double playback = 1, int option = 0)
     {
         if (world is null || country is null) return "World not ready.";
         ChaosReliefMap map = EnsureReliefMap();
-        GrainRoadPreview preview = ResolveMapPreview(map, target);
+        GrainRoadPreview preview = ResolveMapPreview(map, target, option);
         string? refusal = world.StartOrRerouteMapTravel(preview, paused: paused, playback: playback);
         if (refusal is not null)
         {
@@ -3859,13 +3859,13 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         map.SyncTraveller(feet, yawRad, intel);
     }
 
-    private GrainRoadPreview ResolveMapPreview(ChaosReliefMap map, string target)
+    private GrainRoadPreview ResolveMapPreview(ChaosReliefMap map, string target, int option = 0)
     {
         if (!string.IsNullOrWhiteSpace(target))
-            return world!.TravelRules.PlanGrainRoadTrip(targetQuery: target);
+            return world!.TravelRules.PlanGrainRoadTrip(targetQuery: target, selectedOption: option);
         if (ChaosReliefMapUi.PreviewForPicked(world!, map) is { } picked)
-            return picked;
-        return world!.TravelRules.PlanGrainRoadTrip(targetQuery: null);
+            return option != 0 ? picked.WithSelectedOption(option) : picked;
+        return world!.TravelRules.PlanGrainRoadTrip(targetQuery: null, selectedOption: option);
     }
 
     private bool HandleReliefMapCameraAction(ChaosReliefMap map, in ReliefCameraAction action)
@@ -4039,6 +4039,13 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             case "clear":
                 map.ClearPick();
                 return true;
+            case "route-next":
+            {
+                GrainRoadPreview? preview = ChaosReliefMapUi.PreviewForPicked(world, map);
+                if (preview is null || preview.OptionCount <= 1) return false;
+                map.CycleRouteOption(preview.OptionCount, 1);
+                return true;
+            }
             case "set-out":
             {
                 GrainRoadPreview? preview = ChaosReliefMapUi.PreviewForPicked(world, map);
@@ -4230,6 +4237,10 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 case "pick":
                     if (!string.IsNullOrWhiteSpace(req.Id))
                         map.TryPickNamed(req.Id, focusCamera: req.Focus, out _);
+                    break;
+                case "route-option":
+                    if (req.OptionIndex is int optIdx)
+                        map.SelectRouteOption(optIdx);
                     break;
                 default:
                     if (ExecuteReliefMapAction(map, req.Act, out bool wantClose, req.Playback) && wantClose)

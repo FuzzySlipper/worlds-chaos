@@ -3,6 +3,7 @@ export const TRAVEL_CONTRACT = 'chaos.travel.v1';
 
 export interface TravelFacts {
   readonly route: string;
+  readonly roadName?: string;
   readonly origin: string;
   readonly destination: string;
   readonly direction: 'forward' | 'backward';
@@ -44,6 +45,9 @@ export interface TravelFacts {
   readonly canMeet?: boolean;
   readonly canPass?: boolean;
   readonly status: string;
+  readonly isGrainRoadOnly?: boolean;
+  readonly legIndex?: number;
+  readonly legCount?: number;
   readonly controls: string;
 }
 
@@ -458,12 +462,19 @@ export function mountTravel(
       if (!facts) return;
 
       const hasOffer = facts.hasMeetingOffer === true;
-      routeEl.textContent = `Grain Road · ${facts.route}`;
+      const roadTitle = facts.roadName && facts.roadName.length > 0 ? facts.roadName : 'Grain Road';
+      routeEl.textContent = `${roadTitle} · ${facts.route}`;
       badgeEl.textContent = facts.phaseLabel;
       badgeEl.className = `badge ${facts.steppingDown || hasOffer ? 'loading' : facts.blocked ? 'blocked' : facts.arrived ? 'arrived' : ''}`;
       clockEl.textContent = facts.clock;
       weatherEl.textContent = `${facts.weather} · ${facts.speedText}`;
-      rightEnd.textContent = `Redgate (${Math.round(facts.length)} m)`;
+      if (facts.isGrainRoadOnly === false) {
+        leftEnd.textContent = facts.origin;
+        rightEnd.textContent = `${facts.destination} (${Math.round(facts.elapsedDistance + facts.remainingMetres)} m)`;
+      } else {
+        leftEnd.textContent = 'Northbank (0 m)';
+        rightEnd.textContent = `Redgate (${Math.round(facts.length)} m)`;
+      }
 
       const pct = Math.max(0, Math.min(100, facts.fraction * 100));
       const targetPct = Math.max(0, Math.min(100, facts.targetFraction * 100));

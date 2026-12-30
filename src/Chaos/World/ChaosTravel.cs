@@ -3,6 +3,7 @@ using System.Numerics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Chaos.Land;
+using Chaos.Map;
 using Rusty.Engine;
 using Rusty.Engine.Input;
 using RustyWorlds.Actors;
@@ -18,10 +19,24 @@ internal sealed record KnownBridgeBlock(int BridgeIndex, double SeenAt);
 /// <summary>Serializable snapshot of road blocks the player has actually encountered and remembers.</summary>
 internal sealed record KnownRoadBlocksSave(IReadOnlyList<KnownBridgeBlock>? Bridges = null, double? WestGateShutAt = null);
 
+/// <summary>One candidate priced road route option returned by <see cref="RoadNetwork.Routes"/>.</summary>
+internal sealed record RoadRouteOption(
+    int Index,
+    string Label,
+    string Summary,
+    double DistanceMetres,
+    double ExpectedWorldSeconds,
+    bool HasKnownBlocker,
+    string? KnownBlockNotice,
+    IReadOnlyList<RouteLeg> Legs,
+    int? StartPassed,
+    Vector3[] Waypoints);
+
 /// <summary>
-/// Read-only preview of a grain-road stretch from the player's actual road position (or within 6 m clear of solids and water).
-/// Computed through <see cref="RoadNetwork.TryPrice"/> using <see cref="ChaosRoutePolicy"/> so expected time uses the exact
-/// same arithmetic as <see cref="RoadTravel"/> without ever leaking unseen bridge breaks, craters, or hidden gate closures.
+/// Read-only preview of a road-network route from the player's actual road position (or within 6 m clear of solids and water).
+/// Computed through <see cref="RoadNetwork.Routes"/> / <see cref="RoadNetwork.TryPrice"/> using <see cref="ChaosRoutePolicy"/>
+/// so expected time uses the exact same arithmetic as <see cref="RoadTravel"/> without ever leaking unseen bridge breaks,
+/// craters, or hidden gate closures.
 /// </summary>
 internal sealed record GrainRoadPreview(
     bool OnGrainRoad,
@@ -38,7 +53,38 @@ internal sealed record GrainRoadPreview(
     double StretchMetres,
     double ExpectedWorldSeconds,
     IReadOnlyList<RouteLeg>? Legs,
-    int? StartPassed);
+    int? StartPassed,
+    IReadOnlyList<RoadRouteOption>? Options = null,
+    int SelectedOptionIndex = 0,
+    string? RouteSummary = null)
+{
+    internal int OptionCount => Options?.Count ?? (Legs is { Count: > 0 } ? 1 : 0);
+
+    internal GrainRoadPreview WithSelectedOption(int optionIndex)
+    {
+        if (Options is null || Options.Count == 0) return this;
+        int idx = ((optionIndex % Options.Count) + Options.Count) % Options.Count;
+        RoadRouteOption opt = Options[idx];
+        RouteLeg mainLeg = opt.Legs[^1];
+        bool hasApproach = opt.Legs.Count > 1
+            && (opt.Legs[0].Road.Name.StartsWith(ChaosValleyLayout.ApproachRoadPrefix, StringComparison.Ordinal)
+                || opt.Legs[0].Road.Name.StartsWith(ChaosValleyLayout.NetworkApproachRoadPrefix, StringComparison.Ordinal));
+        RoadDirection dir = hasApproach ? opt.Legs[1].Direction : opt.Legs[0].Direction;
+        return this with
+        {
+            SelectedOptionIndex = idx,
+            HasKnownBlocker = opt.HasKnownBlocker,
+            KnownBlockNotice = opt.KnownBlockNotice,
+            Direction = dir,
+            ToMetres = mainLeg.ToMetres,
+            StretchMetres = opt.DistanceMetres,
+            ExpectedWorldSeconds = opt.ExpectedWorldSeconds,
+            Legs = opt.Legs,
+            StartPassed = opt.StartPassed,
+            RouteSummary = opt.Summary,
+        };
+    }
+}
 
 /// <summary>
 /// Single authoritative travel snapshot shared by both the compact signpost road strip (<c>ui/travel.ts</c>)
@@ -46,6 +92,7 @@ internal sealed record GrainRoadPreview(
 /// </summary>
 internal sealed record TravelViewSummary(
     string Route,
+    string RoadName,
     string Origin,
     string Destination,
     RoadDirection Direction,
@@ -86,42 +133,52 @@ internal sealed record TravelViewSummary(
     string? MeetingPrompt,
     bool CanMeet,
     bool CanPass,
-    string StatusText);
+    string StatusText,
+    bool IsGrainRoadOnly = true,
+    int LegIndex = 0,
+    int LegCount = 1);
 
 /// <summary>
-/// Traveller-belief <see cref="IRoutePolicy"/> for grain-road route previews: uses only what the traveller has already
+/// Traveller-belief <see cref="IRoutePolicy"/> for road-network previews: uses only what the traveller has already
 /// discovered (never reading live bridge destruction, unseen road craters, or unseen gate closures).
 /// </summary>
-internal sealed class ChaosRoutePolicy(ChaosWorld world, ChaosTravelRules rules, RoadDirection direction, bool ignoreKnownBlocks = false) : IRoutePolicy
+internal sealed class ChaosRoutePolicy(ChaosWorld world, ChaosTravelRules rules, RoadDirection defaultDirection = RoadDirection.Forward, bool ignoreKnownBlocks = false) : IRoutePolicy
 {
+    private readonly RoadDirection fallbackDirection = defaultDirection;
+    private Road? currentRoad;
+    private RoadDirection currentDirection = defaultDirection;
+
     public bool MayUse(RouteLeg leg, out string? whyNot)
     {
+        currentRoad = leg.Road;
+        currentDirection = leg.Direction;
         whyNot = null;
         return true;
     }
 
     public bool KnownMayPass(Road road, Gate gate, double moment, out string? whyNot)
     {
-        if (ignoreKnownBlocks || road.Name != ChaosMap.TravelGrainRoadName)
+        if (ignoreKnownBlocks)
         {
             whyNot = null;
             return true;
         }
+        RoadDirection dir = ReferenceEquals(currentRoad, road) ? currentDirection : fallbackDirection;
         if (ChaosValleyLayout.TryParseTravelBridgeGate(gate.Name, out int bridgeIndex, out bool isNorthApproach)
             && rules.KnownBlockedBridges.ContainsKey(bridgeIndex))
         {
-            bool approaching = (direction == RoadDirection.Forward && isNorthApproach)
-                || (direction == RoadDirection.Backward && !isNorthApproach);
+            bool approaching = (dir == RoadDirection.Forward && isNorthApproach)
+                || (dir == RoadDirection.Backward && !isNorthApproach);
             if (approaching)
             {
                 whyNot = $"Bridge #{bridgeIndex} was broken when you last saw it.";
                 return false;
             }
         }
-        if (rules.KnownShutWestGateAt is not null)
+        if (road.Name == ChaosMap.TravelGrainRoadName && rules.KnownShutWestGateAt is not null)
         {
-            bool approaching = (gate.Name == ChaosMap.WestGateOutsideId && direction == RoadDirection.Forward)
-                || (gate.Name == ChaosMap.WestGateInsideId && direction == RoadDirection.Backward);
+            bool approaching = (gate.Name == ChaosMap.WestGateOutsideId && dir == RoadDirection.Forward)
+                || (gate.Name == ChaosMap.WestGateInsideId && dir == RoadDirection.Backward);
             if (approaching)
             {
                 whyNot = "Redgate's West Gate was shut when you last saw it.";
@@ -132,14 +189,18 @@ internal sealed class ChaosRoutePolicy(ChaosWorld world, ChaosTravelRules rules,
         return true;
     }
 
-    public TravelCondition ExpectedConditionAt(Road road, RoadDirection direction, double along, double moment) =>
-        new(world.Layout.TravelSpeedAt(world.Clock.Pace));
+    public TravelCondition ExpectedConditionAt(Road road, RoadDirection direction, double along, double moment)
+    {
+        currentRoad = road;
+        currentDirection = direction;
+        return new(world.Layout.TravelSpeedAt(world.Clock.Pace));
+    }
 }
 
 /// <summary>
-/// Chaos's <see cref="ITravelRules"/> for <see cref="RoadTravel"/> along <see cref="ChaosValleyLayout.TravelGrainRoad"/>,
-/// plus dynamic road crater discovery (both ways), last-seen block knowledge, shared route previews, and view summaries.
-/// Never leaks unseen bridge breaks or unseen craters before the traveller approaches them.
+/// Chaos's <see cref="ITravelRules"/> for <see cref="RoadTravel"/> across <see cref="ChaosValleyLayout.TravelNetwork"/>,
+/// plus dynamic road crater discovery (both ways on any road), last-seen block knowledge, multi-option route previews,
+/// and shared view summaries. Never leaks unseen bridge breaks or unseen craters before the traveller approaches them.
 /// </summary>
 internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeRules, IMeetingRules
 {
@@ -151,10 +212,11 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
     private const double CoarseCraterStep = 0.5;
 
     private long craterCacheVersion = -1;
-    private readonly List<(double Start, double End)> craterIntervals = [];
+    private readonly Dictionary<string, List<(double Start, double End)>> craterIntervalsByRoad = new(StringComparer.Ordinal);
     private readonly Dictionary<int, double> knownBlockedBridges = [];
     private double? knownShutWestGateAt;
     private int? passedConvoyId;
+    private string? tripOriginLabel;
 
     /// <summary>How many times the traveller reached the end of the road or planned stop on this world instance.</summary>
     internal int ArrivalsCount { get; private set; }
@@ -175,6 +237,8 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
     internal int? PassedConvoyId => passedConvoyId;
 
     internal void RestorePassedConvoy(int? saved) => passedConvoyId = saved;
+
+    internal void SetTripOrigin(string? originLabel) => tripOriginLabel = string.IsNullOrWhiteSpace(originLabel) ? null : originLabel;
 
     public string MovingDoing => ChaosLiving.Travelling;
     public string WaitingDoing => "waiting-on-road";
@@ -220,9 +284,19 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
     public void LeftScene(RoadCourse course)
     {
         passedConvoyId = null;
-        string destination = world.Travel.Destination ?? DestinationName(course.Direction);
-        LastEvent = $"Set out along the grain road toward {destination}.";
+        string destination = world.Travel.Destination ?? DestinationLabelFor(course.Road, course.Direction);
+        string roadName = world.Layout.RoadDisplayName(course.Road.Name).ToLowerInvariant();
+        LastEvent = course.Road.Name == ChaosMap.TravelGrainRoadName
+            ? $"Set out along the grain road toward {destination}."
+            : $"Set out along the {roadName} toward {destination}.";
         world.OnTravelLeftScene(course, LastEvent);
+    }
+
+    public void ChangedLeg(RouteLeg completed, RouteLeg next, double moment)
+    {
+        string nextName = world.Layout.RoadDisplayName(next.Road.Name);
+        LastEvent = $"Turned onto {nextName}.";
+        world.LastNotice = LastEvent;
     }
 
     public void Blocked(RoadCourse course, Gate gate, double moment)
@@ -239,7 +313,7 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
     public void Arrived(RoadCourse course, double moment)
     {
         ArrivalsCount++;
-        string destination = world.Travel.Destination ?? DestinationName(course.Direction);
+        string destination = world.Travel.Destination ?? DestinationLabelFor(course.Road, course.Direction);
         LastEvent = $"Arrived at {destination}. Stand here to enter, or turn back.";
         world.LastNotice = LastEvent;
     }
@@ -247,6 +321,7 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
     public void SteppedDown(in Spot landed)
     {
         passedConvoyId = null;
+        tripOriginLabel = null;
         SteppedDownCount++;
         world.OnTravelSteppedDown(landed);
         LastEvent = $"Stepped down in {world.CurrentPlaceName}.";
@@ -325,6 +400,7 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
     public void Met(MeetingOffer offer, in Spot landed)
     {
         passedConvoyId = null;
+        tripOriginLabel = null;
         LastEvent = "Stepped down to meet the grain convoy.";
         world.LastNotice = LastEvent;
     }
@@ -356,8 +432,9 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
     }
 
     /// <summary>
-    /// Plans and prices a grain-road trip from the player's actual underfoot position (or current trip position) to an
-    /// endpoint, direction, or picked road coordinate, using <see cref="RoadNetwork.TryPrice"/> and <see cref="ChaosRoutePolicy"/>.
+    /// Plans and prices road routes across <see cref="ChaosValleyLayout.TravelNetwork"/> from the player's actual road
+    /// position (or within 6 m clear of solids and water) to an endpoint, settlement, or picked road coordinate,
+    /// using <see cref="RoadNetwork.Routes"/> and <see cref="ChaosRoutePolicy"/>.
     /// Never moves the player, advances the clock, or leaks unseen bridge breaks or craters.
     /// </summary>
     internal GrainRoadPreview PlanGrainRoadTrip(
@@ -365,20 +442,23 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
         double? targetWorldX = null,
         double? targetWorldZ = null,
         string? targetLabel = null,
-        RoadDirection? directionOverride = null)
+        RoadDirection? directionOverride = null,
+        int selectedOption = 0)
     {
-        Road grainRoad = world.Layout.TravelGrainRoad;
+        RoadNetwork network = world.Layout.TravelNetwork;
 
-        // 1. Resolve target along the static charted grain road (never reads live voxel edits or bridge breaks).
-        if (!TryResolveTargetOnGrainRoad(targetQuery, targetWorldX, targetWorldZ, targetLabel, directionOverride,
-                out double targetMetres, out string destLabel))
+        // 1. Resolve target along any built road in the static charted network (never reads live voxel edits or bridge breaks).
+        if (!TryResolveTargetOnNetwork(targetQuery, targetWorldX, targetWorldZ, targetLabel, directionOverride,
+                out OnRoad targetOnRoad, out string destLabel, out string? targetRefusal))
         {
-            string offLabel = string.IsNullOrWhiteSpace(targetLabel) ? "Off-road destination" : targetLabel!;
+            string offLabel = string.IsNullOrWhiteSpace(targetLabel)
+                ? (string.IsNullOrWhiteSpace(destLabel) ? "Off-road destination" : destLabel)
+                : targetLabel!;
             return new GrainRoadPreview(
                 OnGrainRoad: false,
                 CanSetOut: false,
                 HasKnownBlocker: false,
-                Refusal: "Off-road travel comes later — pick Northbank, Redgate, or a stop along the grain road.",
+                Refusal: targetRefusal ?? "Off-road travel comes later — pick a town, port, district, or stop along a built road.",
                 KnownBlockNotice: null,
                 OriginLabel: world.CurrentPlaceName,
                 DestinationLabel: offLabel,
@@ -392,8 +472,8 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
                 StartPassed: null);
         }
 
-        // 2. Resolve origin (active trip position, <= 6 m clear projection on/beside road including in-town stretches, or signpost fallback).
-        if (!TryResolveOrigin(targetMetres, out double fromMetres, out int? startPassed, out string originLabel,
+        // 2. Resolve origin (active trip position on any road, <= 6 m clear projection on any built road, or signpost fallback).
+        if (!TryResolveOrigin(targetOnRoad, out OnRoad fromOnRoad, out string originLabel,
                 out RouteLeg? approachLeg, out string? originRefusal))
         {
             return new GrainRoadPreview(
@@ -405,8 +485,8 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
                 OriginLabel: originLabel,
                 DestinationLabel: destLabel,
                 Direction: RoadDirection.Forward,
-                FromMetres: fromMetres,
-                ToMetres: targetMetres,
+                FromMetres: fromOnRoad.Road is not null ? fromOnRoad.Metres : 0,
+                ToMetres: targetOnRoad.Metres,
                 ApproachMetres: 0,
                 StretchMetres: 0,
                 ExpectedWorldSeconds: 0,
@@ -425,19 +505,21 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
                 KnownBlockNotice: null,
                 OriginLabel: originLabel,
                 DestinationLabel: destLabel,
-                Direction: targetMetres >= fromMetres ? RoadDirection.Forward : RoadDirection.Backward,
-                FromMetres: fromMetres,
-                ToMetres: targetMetres,
+                Direction: fromOnRoad.Road == targetOnRoad.Road && targetOnRoad.Metres < fromOnRoad.Metres
+                    ? RoadDirection.Backward
+                    : RoadDirection.Forward,
+                FromMetres: fromOnRoad.Metres,
+                ToMetres: targetOnRoad.Metres,
                 ApproachMetres: approachLeg?.Distance ?? 0,
-                StretchMetres: Math.Abs(targetMetres - fromMetres),
+                StretchMetres: 0,
                 ExpectedWorldSeconds: 0,
                 Legs: null,
                 StartPassed: null);
         }
 
         double approachDist = approachLeg?.Distance ?? 0;
-        double roadDelta = targetMetres - fromMetres;
-        if (Math.Abs(roadDelta) < 0.5 && approachLeg is null)
+        bool sameSpot = fromOnRoad.Road == targetOnRoad.Road && Math.Abs(targetOnRoad.Metres - fromOnRoad.Metres) < 0.5;
+        if (sameSpot && approachLeg is null)
         {
             return new GrainRoadPreview(
                 OnGrainRoad: true,
@@ -448,8 +530,8 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
                 OriginLabel: originLabel,
                 DestinationLabel: destLabel,
                 Direction: RoadDirection.Forward,
-                FromMetres: fromMetres,
-                ToMetres: targetMetres,
+                FromMetres: fromOnRoad.Metres,
+                ToMetres: targetOnRoad.Metres,
                 ApproachMetres: 0,
                 StretchMetres: 0,
                 ExpectedWorldSeconds: 0,
@@ -457,123 +539,352 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
                 StartPassed: null);
         }
 
-        RoadDirection direction = Math.Abs(roadDelta) > 1e-6
-            ? (roadDelta > 0 ? RoadDirection.Forward : RoadDirection.Backward)
-            : (directionOverride ?? RoadDirection.Forward);
-        List<RouteLeg> legs = [];
-        if (approachLeg is RouteLeg app)
-            legs.Add(app);
-        if (Math.Abs(roadDelta) >= 0.5 || legs.Count == 0)
-            legs.Add(new RouteLeg(grainRoad, fromMetres, targetMetres, direction));
+        // 3. Search routes through RoadNetwork using traveller knowledge (ChaosRoutePolicy).
+        OnRoad searchFrom = approachLeg is not null ? new OnRoad(fromOnRoad.Road, fromOnRoad.Metres) : fromOnRoad;
+        int? firstStartPassed = approachLeg is not null ? 0 : fromOnRoad.Passed;
+        double startTime = world.Clock.Now;
 
-        // Ensure first leg respects startPassed when already on TravelGrainRoad (preserving gate side when halted at a shut gate/bridge).
-        int? firstStartPassed = approachLeg is not null ? 0 : startPassed;
+        return BuildRoutePreviewFromNetwork(
+            network,
+            searchFrom,
+            targetOnRoad,
+            originLabel,
+            destLabel,
+            approachLeg,
+            firstStartPassed,
+            startTime,
+            directionOverride,
+            selectedOption);
+    }
 
-        // 3. Price using RoadNetwork.TryPrice with traveller knowledge (ChaosRoutePolicy).
-        ChaosRoutePolicy knownPolicy = new(world, this, direction, ignoreKnownBlocks: false);
-        bool knownClear = world.Layout.TravelNetwork.TryPrice(
-            legs, world.Clock.Now, knownPolicy, out RoutePreview? priced, out RouteRefusal? knownRefusal, firstStartPassed);
+    /// <summary>
+    /// Searches <paramref name="network"/> for up to 3 distinct road route options from <paramref name="searchFrom"/>
+    /// to <paramref name="targetOnRoad"/> using belief-only <see cref="ChaosRoutePolicy"/>, falling back to nominal
+    /// routes with a known-blocker warning when every connecting road passes a remembered closure, or returning a
+    /// plain gap refusal when no built road connects the two points.
+    /// </summary>
+    internal GrainRoadPreview BuildRoutePreviewFromNetwork(
+        RoadNetwork network,
+        OnRoad searchFrom,
+        OnRoad targetOnRoad,
+        string originLabel,
+        string destLabel,
+        RouteLeg? approachLeg,
+        int? firstStartPassed,
+        double startTime,
+        RoadDirection? directionOverride = null,
+        int selectedOption = 0)
+    {
+        double approachDist = approachLeg?.Distance ?? 0;
 
-        string? knownBlockNotice = null;
-        if (!knownClear)
+        // Trivial approach-only move onto the target spot itself.
+        if (searchFrom.Road == targetOnRoad.Road && Math.Abs(targetOnRoad.Metres - searchFrom.Metres) < 0.5 && approachLeg is RouteLeg onlyApp)
         {
-            knownBlockNotice = knownRefusal?.Why;
-            // Still price the static distance/time ignoring known blocks so the player sees the stretch and can choose to test whether it was repaired.
-            ChaosRoutePolicy nominalPolicy = new(world, this, direction, ignoreKnownBlocks: true);
-            world.Layout.TravelNetwork.TryPrice(
-                legs, world.Clock.Now, nominalPolicy, out priced, out _, firstStartPassed);
+            List<RouteLeg> singleLegs = [onlyApp];
+            ChaosRoutePolicy appPolicy = new(world, this, RoadDirection.Forward, ignoreKnownBlocks: true);
+            network.TryPrice(singleLegs, startTime, appPolicy, out RoutePreview? appPriced, out _, 0);
+            double dist = appPriced?.Distance ?? onlyApp.Distance;
+            double secs = appPriced?.Duration ?? Math.Round(dist / world.Layout.TravelSpeedAt(world.Clock.Pace), RoadCourse.TimeDigits);
+            RoadRouteOption opt = new(0, "Step onto road", $"Step onto {world.Layout.RoadDisplayName(searchFrom.Road.Name)}",
+                dist, secs, false, null, singleLegs, 0, SampleRouteWaypoints(singleLegs));
+            return new GrainRoadPreview(
+                OnGrainRoad: true, CanSetOut: true, HasKnownBlocker: false, Refusal: null, KnownBlockNotice: null,
+                OriginLabel: originLabel, DestinationLabel: destLabel, Direction: directionOverride ?? RoadDirection.Forward,
+                FromMetres: searchFrom.Metres, ToMetres: targetOnRoad.Metres, ApproachMetres: approachDist,
+                StretchMetres: dist, ExpectedWorldSeconds: secs, Legs: singleLegs, StartPassed: 0,
+                Options: [opt], SelectedOptionIndex: 0, RouteSummary: opt.Summary);
         }
 
-        double totalDist = priced?.Distance ?? (approachDist + Math.Abs(roadDelta));
-        double expectedSec = priced?.Duration ?? Math.Round(totalDist / world.Layout.TravelSpeedAt(world.Clock.Pace), RoadCourse.TimeDigits);
+        ChaosRoutePolicy knownPolicy = new(world, this, directionOverride ?? RoadDirection.Forward, ignoreKnownBlocks: false);
+        RouteChoices knownChoices = network.Routes(searchFrom, targetOnRoad, startTime, knownPolicy, maxRoutes: 3);
+
+        bool allBlockedByKnown = false;
+        string? knownBlockReason = null;
+        IReadOnlyList<RoutePreview> chosenPreviews;
+
+        if (knownChoices.HasRoute)
+        {
+            chosenPreviews = knownChoices.Options;
+            if (knownChoices.Refusals.Count > 0)
+                knownBlockReason = knownChoices.Refusals[0].Why;
+        }
+        else
+        {
+            ChaosRoutePolicy nominalPolicy = new(world, this, directionOverride ?? RoadDirection.Forward, ignoreKnownBlocks: true);
+            RouteChoices nominalChoices = network.Routes(searchFrom, targetOnRoad, startTime, nominalPolicy, maxRoutes: 3);
+            if (!nominalChoices.HasRoute)
+            {
+                return new GrainRoadPreview(
+                    OnGrainRoad: true,
+                    CanSetOut: false,
+                    HasKnownBlocker: false,
+                    Refusal: $"No road connects {originLabel} to {destLabel}.",
+                    KnownBlockNotice: null,
+                    OriginLabel: originLabel,
+                    DestinationLabel: destLabel,
+                    Direction: RoadDirection.Forward,
+                    FromMetres: searchFrom.Metres,
+                    ToMetres: targetOnRoad.Metres,
+                    ApproachMetres: approachDist,
+                    StretchMetres: 0,
+                    ExpectedWorldSeconds: 0,
+                    Legs: null,
+                    StartPassed: null);
+            }
+            allBlockedByKnown = true;
+            knownBlockReason = knownChoices.Refusals.Count > 0
+                ? knownChoices.Refusals[0].Why
+                : knownChoices.WhyNot;
+            chosenPreviews = nominalChoices.Options;
+        }
+
+        ChaosRoutePolicy pricePolicy = new(world, this, directionOverride ?? RoadDirection.Forward, ignoreKnownBlocks: allBlockedByKnown);
+        List<RoadRouteOption> options = new(chosenPreviews.Count);
+        double bestDist = 0;
+
+        for (int i = 0; i < chosenPreviews.Count; i++)
+        {
+            RoutePreview rp = chosenPreviews[i];
+            List<RouteLeg> legs = [];
+            if (approachLeg is RouteLeg app)
+                legs.Add(app);
+            foreach (RouteLeg leg in rp.RouteLegs)
+            {
+                if (leg.Distance < 0.001 && legs.Count > 0) continue;
+                if (legs.Count > 0
+                    && ReferenceEquals(legs[^1].Road, leg.Road)
+                    && legs[^1].Direction == leg.Direction
+                    && Math.Abs(legs[^1].ToMetres - leg.FromMetres) <= 1e-4)
+                {
+                    RouteLeg prev = legs[^1];
+                    legs[^1] = new RouteLeg(prev.Road, prev.FromMetres, leg.ToMetres, prev.Direction, leg.ViaJunction);
+                }
+                else
+                {
+                    legs.Add(leg);
+                }
+            }
+            if (legs.Count == 0) continue;
+
+            // Price the coalesced leg sequence through RoadNetwork.TryPrice so multi-junction single-road
+            // stretches match RoadTravel and signposts identically to the last millisecond.
+            network.TryPrice(legs, startTime, pricePolicy, out RoutePreview? combined, out _, firstStartPassed);
+            double totalDist = combined?.Distance ?? (approachDist + rp.Distance);
+            double expectedSec = combined?.Duration ?? Math.Round(totalDist / world.Layout.TravelSpeedAt(world.Clock.Pace), RoadCourse.TimeDigits);
+
+            if (options.Count == 0) bestDist = totalDist;
+            string routeDesc = DescribeRouteLegs(rp.RouteLegs);
+            string optLabel = chosenPreviews.Count == 1
+                ? routeDesc
+                : i == 0
+                    ? $"Way 1 · {routeDesc}"
+                    : string.Create(CultureInfo.InvariantCulture,
+                        $"Way {i + 1} (+{Math.Max(0, totalDist - bestDist):0} m) · {routeDesc}");
+            string? optNote = allBlockedByKnown
+                ? knownBlockReason
+                : (i == 0 && knownBlockReason is not null ? $"Detouring around known block: {knownBlockReason}" : null);
+
+            options.Add(new RoadRouteOption(
+                Index: options.Count,
+                Label: optLabel,
+                Summary: routeDesc,
+                DistanceMetres: totalDist,
+                ExpectedWorldSeconds: expectedSec,
+                HasKnownBlocker: allBlockedByKnown,
+                KnownBlockNotice: optNote,
+                Legs: legs,
+                StartPassed: firstStartPassed,
+                Waypoints: SampleRouteWaypoints(legs)));
+        }
+
+        if (options.Count == 0)
+        {
+            return new GrainRoadPreview(
+                OnGrainRoad: true,
+                CanSetOut: false,
+                HasKnownBlocker: false,
+                Refusal: $"Already at {destLabel}.",
+                KnownBlockNotice: null,
+                OriginLabel: originLabel,
+                DestinationLabel: destLabel,
+                Direction: RoadDirection.Forward,
+                FromMetres: searchFrom.Metres,
+                ToMetres: targetOnRoad.Metres,
+                ApproachMetres: approachDist,
+                StretchMetres: 0,
+                ExpectedWorldSeconds: 0,
+                Legs: null,
+                StartPassed: null);
+        }
+
+        int sel = ((selectedOption % options.Count) + options.Count) % options.Count;
+        RoadRouteOption picked = options[sel];
+        RouteLeg firstRoadLeg = approachLeg is not null && picked.Legs.Count > 1 ? picked.Legs[1] : picked.Legs[0];
 
         return new GrainRoadPreview(
             OnGrainRoad: true,
             CanSetOut: true,
-            HasKnownBlocker: !knownClear,
+            HasKnownBlocker: picked.HasKnownBlocker,
             Refusal: null,
-            KnownBlockNotice: knownBlockNotice,
+            KnownBlockNotice: picked.KnownBlockNotice,
             OriginLabel: originLabel,
             DestinationLabel: destLabel,
-            Direction: direction,
-            FromMetres: fromMetres,
-            ToMetres: targetMetres,
+            Direction: firstRoadLeg.Direction,
+            FromMetres: searchFrom.Metres,
+            ToMetres: targetOnRoad.Metres,
             ApproachMetres: approachDist,
-            StretchMetres: totalDist,
-            ExpectedWorldSeconds: expectedSec,
-            Legs: legs,
-            StartPassed: firstStartPassed);
+            StretchMetres: picked.DistanceMetres,
+            ExpectedWorldSeconds: picked.ExpectedWorldSeconds,
+            Legs: picked.Legs,
+            StartPassed: picked.StartPassed,
+            Options: options,
+            SelectedOptionIndex: sel,
+            RouteSummary: picked.Summary);
     }
 
-    private bool TryResolveTargetOnGrainRoad(
+    internal static Vector3[] SampleActiveRemainingWaypoints(RoadTravel travel)
+    {
+        if (!travel.IsActive || travel.Course is not RoadCourse course) return [];
+        IReadOnlyList<RouteLeg> rem = travel.RemainingLegs;
+        if (rem.Count == 0) return [];
+        List<RouteLeg> adjusted = new(rem.Count)
+        {
+            new RouteLeg(course.Road, travel.Metres!.Value, course.Destination, course.Direction, rem[0].ViaJunction),
+        };
+        for (int i = 1; i < rem.Count; i++)
+            adjusted.Add(rem[i]);
+        return SampleRouteWaypoints(adjusted);
+    }
+
+    private string DescribeRouteLegs(IReadOnlyList<RouteLeg> legs)
+    {
+        List<string> names = [];
+        for (int i = 0; i < legs.Count; i++)
+        {
+            string name = world.Layout.RoadDisplayName(legs[i].Road.Name);
+            if (names.Count == 0 || !string.Equals(names[^1], name, StringComparison.Ordinal))
+                names.Add(name);
+        }
+        return names.Count switch
+        {
+            0 => "Road",
+            1 => names[0],
+            2 => $"{names[0]} → {names[1]}",
+            _ => $"{names[0]} → … → {names[^1]} ({names.Count} roads)",
+        };
+    }
+
+    private static Vector3[] SampleRouteWaypoints(IReadOnlyList<RouteLeg> legs)
+    {
+        const double sampleStep = 24.0;
+        List<Vector3> pts = [];
+        for (int i = 0; i < legs.Count; i++)
+        {
+            RouteLeg leg = legs[i];
+            double dist = leg.Distance;
+            int steps = Math.Max(1, (int)Math.Ceiling(dist / sampleStep));
+            for (int s = 0; s <= steps; s++)
+            {
+                if (i > 0 && s == 0) continue;
+                double frac = (double)s / steps;
+                double along = leg.FromMetres + (leg.ToMetres - leg.FromMetres) * frac;
+                Vector3 p = leg.Road.At(Math.Clamp(along, 0, leg.Road.Length)).Feet;
+                if (pts.Count == 0 || Vector3.DistanceSquared(pts[^1], p) > 0.25f)
+                    pts.Add(p);
+            }
+        }
+        return [.. pts];
+    }
+
+    private bool TryResolveTargetOnNetwork(
         string? targetQuery,
         double? targetWorldX,
         double? targetWorldZ,
         string? targetLabel,
         RoadDirection? directionOverride,
-        out double targetMetres,
-        out string destLabel)
+        out OnRoad targetOnRoad,
+        out string destLabel,
+        out string? refusal)
     {
+        RoadNetwork network = world.Layout.TravelNetwork;
         Road grainRoad = world.Layout.TravelGrainRoad;
-        targetMetres = 0;
+        targetOnRoad = default;
         destLabel = "";
+        refusal = null;
 
         if (!string.IsNullOrWhiteSpace(targetQuery))
         {
             string norm = targetQuery.Trim().ToLowerInvariant();
             if (norm is "northbank" or "nb" or "backward" or "back")
             {
-                targetMetres = 0;
+                targetOnRoad = network.PlaceNamed("northbank");
                 destLabel = "Northbank";
                 return true;
             }
             if (norm is "redgate" or "rg" or "forward")
             {
-                targetMetres = grainRoad.Length;
+                targetOnRoad = network.PlaceNamed("redgate");
                 destLabel = "Redgate";
                 return true;
+            }
+            if (norm is "winter-porte" or "winter porte" or "winter_porte" or "porte")
+            {
+                if (network.TryGetPlace(ChaosPorteSite.SiteId, out OnRoad portePos))
+                {
+                    targetOnRoad = portePos;
+                    destLabel = ChaosPorteSite.SiteName;
+                    return true;
+                }
+                destLabel = ChaosPorteSite.SiteName;
+                refusal = $"No built road reaches {ChaosPorteSite.SiteName}.";
+                return false;
             }
             if (norm is "bend" or "grain-bend" or "road-bend" or "grain bend"
                 && world.ValleyMapBook.PrimaryGrainBend is { } bend)
             {
-                targetMetres = Math.Clamp(bend.AlongMetres, 0, grainRoad.Length);
+                targetOnRoad = new OnRoad(grainRoad, Math.Clamp(bend.AlongMetres, 0, grainRoad.Length));
                 destLabel = "Grain road bend";
                 return true;
             }
-            if (world.ValleyMapBook.TryResolveNamedPoint(targetQuery, out string id, out string name, out _, out double nwx, out double nwz))
+            if (network.TryGetPlace(norm, out OnRoad directPlace))
             {
-                if (id.Equals("northbank", StringComparison.OrdinalIgnoreCase))
+                targetOnRoad = directPlace;
+                destLabel = world.Layout.PlaceDisplayName(norm);
+                return true;
+            }
+            if (world.ValleyMapBook.TryResolveNamedPoint(targetQuery, out string id, out string name, out string kind, out double nwx, out double nwz))
+            {
+                if (network.TryGetPlace(id, out OnRoad namedPos))
                 {
-                    targetMetres = 0;
-                    destLabel = "Northbank";
-                    return true;
-                }
-                if (id.Equals("redgate", StringComparison.OrdinalIgnoreCase))
-                {
-                    targetMetres = grainRoad.Length;
-                    destLabel = "Redgate";
-                    return true;
-                }
-                double projected = world.Layout.ProjectGrainRoad(nwx, nwz, out _, out double dist, skipDestroyedBridges: false);
-                if (dist <= MaxRoadPickMetres)
-                {
-                    targetMetres = projected;
+                    targetOnRoad = namedPos;
                     destLabel = name;
                     return true;
                 }
+                if (world.Layout.ProjectNetworkRoad(nwx, nwz, out _, out double dist, skipDestroyedBridges: false) is OnRoad proj
+                    && dist <= MaxRoadPickMetres)
+                {
+                    targetOnRoad = proj;
+                    destLabel = name;
+                    return true;
+                }
+                destLabel = name;
+                refusal = kind == ChaosMapBook.KindOutpost
+                    ? $"No built road reaches {name} — off-road travel comes later."
+                    : $"No built road reaches {name} — pick a connected settlement or a stop along a built road.";
                 return false;
             }
         }
 
         if (targetWorldX is double wx && targetWorldZ is double wz)
         {
-            double projected = world.Layout.ProjectGrainRoad(wx, wz, out _, out double dist, skipDestroyedBridges: false);
-            if (dist <= MaxRoadPickMetres)
+            if (world.Layout.ProjectNetworkRoad(wx, wz, out _, out double dist, skipDestroyedBridges: false) is OnRoad proj
+                && dist <= MaxRoadPickMetres)
             {
-                targetMetres = projected;
+                targetOnRoad = proj;
                 destLabel = !string.IsNullOrWhiteSpace(targetLabel)
                     ? targetLabel!
-                    : string.Create(CultureInfo.InvariantCulture, $"Grain road ({projected:0} m)");
+                    : string.Create(CultureInfo.InvariantCulture,
+                        $"{world.Layout.RoadDisplayName(proj.Road.Name)} ({proj.Metres:0} m)");
                 return true;
             }
             return false;
@@ -581,7 +892,9 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
 
         if (directionOverride is RoadDirection dir)
         {
-            targetMetres = dir == RoadDirection.Forward ? grainRoad.Length : 0;
+            targetOnRoad = dir == RoadDirection.Forward
+                ? new OnRoad(grainRoad, grainRoad.Length)
+                : new OnRoad(grainRoad, 0);
             destLabel = DestinationName(dir);
             return true;
         }
@@ -590,16 +903,15 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
     }
 
     private bool TryResolveOrigin(
-        double targetMetres,
-        out double fromMetres,
-        out int? startPassed,
+        OnRoad targetOnRoad,
+        out OnRoad fromOnRoad,
         out string originLabel,
         out RouteLeg? approachLeg,
         out string? refusal)
     {
+        RoadNetwork network = world.Layout.TravelNetwork;
         Road grainRoad = world.Layout.TravelGrainRoad;
-        fromMetres = 0;
-        startPassed = null;
+        fromOnRoad = default;
         originLabel = world.CurrentPlaceName;
         approachLeg = null;
         refusal = null;
@@ -612,23 +924,22 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
                 return false;
             }
             OnRoad current = world.Travel.CurrentPoint!.Value;
-            if (current.Road.Name == ChaosMap.TravelGrainRoadName)
+            if (network.TryGetRoad(current.Road.Name, out _))
             {
-                fromMetres = current.Metres;
-                startPassed = current.Passed;
-                originLabel = world.Layout.DescribeBankAt(fromMetres, world.Travel.Held?.By);
+                fromOnRoad = current;
+                originLabel = world.Layout.DescribeBankAt(current, world.Travel.Held?.By);
                 return true;
             }
-            if (world.Layout.TryParseApproachRoad(current.Road.Name, out _, out double joinMetres))
+            if (world.Layout.TryParseApproachRoad(current.Road.Name, out _, out OnRoad join))
             {
-                fromMetres = joinMetres;
+                fromOnRoad = join;
                 double remainingApproach = current.Road.Length - current.Metres;
                 if (remainingApproach > ApproachLegMinMetres)
                     approachLeg = new RouteLeg(current.Road, current.Metres, current.Road.Length, RoadDirection.Forward);
-                originLabel = world.Layout.DescribeBankAt(joinMetres);
+                originLabel = world.Layout.DescribeBankAt(join);
                 return true;
             }
-            refusal = "Not on the grain road.";
+            refusal = "Not on a built road.";
             return false;
         }
 
@@ -639,34 +950,47 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
         }
 
         Vector3 playerValley = world.PlayerValleyWorldFeet();
-        double rawJoinAlong = world.Layout.ProjectGrainRoad(playerValley.X, playerValley.Z, out Vector3 rawJoinValley, out double rawDist, skipDestroyedBridges: true);
+        OnRoad? rawJoinOpt = world.Layout.ProjectNetworkRoad(playerValley.X, playerValley.Z, out Vector3 rawJoinValley, out double rawDist, skipDestroyedBridges: true);
 
-        if (rawDist > MaxRoadJoinMetres)
+        if (rawJoinOpt is not OnRoad rawJoin || rawDist > MaxRoadJoinMetres)
         {
             // Keep signpost-side departures working when standing at a town signpost that sits outside the 6 m road band (e.g. Redgate's NorthbankPost).
             string place = world.PlayerSpot.Place;
             if (place == ChaosMap.Redgate && IsNearSignpost(playerValley, world.Layout.NorthbankPost.At))
             {
-                fromMetres = grainRoad.Length;
+                fromOnRoad = new OnRoad(grainRoad, grainRoad.Length);
                 originLabel = "Redgate";
                 return true;
             }
             if (place == ChaosMap.Northbank && IsNearSignpost(playerValley, world.Layout.RedgatePost.At))
             {
-                fromMetres = 0;
+                fromOnRoad = new OnRoad(grainRoad, 0);
                 originLabel = "Northbank";
                 return true;
             }
-            fromMetres = rawJoinAlong;
-            originLabel = world.Layout.DescribeBankAt(rawJoinAlong);
-            refusal = "Walk to the grain road first.";
+            if (rawJoinOpt is OnRoad nearest)
+            {
+                fromOnRoad = nearest;
+                originLabel = world.Layout.DescribeBankAt(nearest);
+            }
+            refusal = rawJoinOpt is { Road.Name: ChaosMap.TravelGrainRoadName }
+                ? "Walk to the grain road first."
+                : "Walk to a built road first.";
             return false;
         }
 
-        double effectiveJoin = world.Layout.PreserveObstacleApproachSide(rawJoinAlong, targetMetres);
-        Vector3 effectiveJoinValley = effectiveJoin == rawJoinAlong ? rawJoinValley : grainRoad.At(effectiveJoin).Feet;
+        // Determine initial direction on rawJoin.Road (strictly from static geometry via nominal route) so obstacle approach sides stay preserved across multi-leg trips too.
+        double directionTargetAlong = targetOnRoad.Road == rawJoin.Road
+            ? targetOnRoad.Metres
+            : DetermineInitialAlongTarget(network, rawJoin, targetOnRoad);
+
+        double effectiveMetres = world.Layout.PreserveObstacleApproachSide(rawJoin, directionTargetAlong);
+        OnRoad effectiveJoin = new(rawJoin.Road, effectiveMetres);
+        Vector3 effectiveJoinValley = Math.Abs(effectiveMetres - rawJoin.Metres) < 1e-6
+            ? rawJoinValley
+            : rawJoin.Road.At(effectiveMetres).Feet;
         double approachDist = double.Hypot(playerValley.X - effectiveJoinValley.X, playerValley.Z - effectiveJoinValley.Z);
-        fromMetres = effectiveJoin;
+        fromOnRoad = effectiveJoin;
         originLabel = world.Layout.DescribeBankAt(effectiveJoin);
 
         if (CheckApproachObstruction(playerValley, effectiveJoinValley, approachDist) is string blockedWhy)
@@ -683,6 +1007,19 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
         return true;
     }
 
+    private double DetermineInitialAlongTarget(RoadNetwork network, OnRoad from, OnRoad to)
+    {
+        ChaosRoutePolicy blind = new(world, this, RoadDirection.Forward, ignoreKnownBlocks: true);
+        RoutePreview? preview = network.BestRoute(from, to, world.Clock.Now, blind);
+        if (preview is { Legs.Count: > 0 })
+        {
+            RouteLeg first = preview.Legs[0].Leg;
+            if (first.Road == from.Road)
+                return first.Direction == RoadDirection.Forward ? from.Road.Length : 0;
+        }
+        return from.Metres;
+    }
+
     private bool IsNearSignpost(Vector3 playerValley, in Spot signpostSpot)
     {
         Vector3 postValley = world.Atlas.In(ChaosMap.Valley, signpostSpot).Feet;
@@ -691,7 +1028,7 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
 
     /// <summary>
     /// Verifies that no water, crater, sheer drop, solid wall, rock, building, or shut gate lies between
-    /// the player's standing spot and the grain-road join point.
+    /// the player's standing spot and the road join point.
     /// </summary>
     private string? CheckApproachObstruction(Vector3 playerValley, Vector3 joinValley, double dist)
     {
@@ -704,11 +1041,11 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
             double sz = playerValley.Z + (joinValley.Z - playerValley.Z) * frac;
             ChaosColumn col = world.Land.ColumnAt(sx, sz);
             if (col.IsUnderWater)
-                return "Water stands between you and the grain road — walk to a dry stretch first.";
+                return "Water stands between you and the road — walk to a dry stretch first.";
             if (world.Land.IsRoadCratered(sx, sz, col.SurfaceY))
-                return "A crater stands between you and the grain road — walk to a clear stretch first.";
+                return "A crater stands between you and the road — walk to a clear stretch first.";
             if (i > 0 && Math.Abs(col.SurfaceY - prevY) > 1.6)
-                return "Steep ground stands between you and the grain road — walk onto the road first.";
+                return "Steep ground stands between you and the road — walk onto the road first.";
             prevY = col.SurfaceY;
         }
 
@@ -717,7 +1054,7 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
             Vector3 playerScene = world.PlayerSceneFeet;
             Vector3 joinScene = world.Roster.InScene(ChaosMap.Valley, joinValley);
             if (world.Walk.Walled(ChaosPeople.PersonSize, playerScene, joinScene))
-                return "Something solid stands between you and the grain road — walk around to the road first.";
+                return "Something solid stands between you and the road — walk around to the road first.";
         }
         return null;
     }
@@ -730,7 +1067,7 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
             if (!world.Land.HasVoxelEdits || world.Clock.StoppedBy is not null) return null;
             RoadTravel travel = world.Travel;
             if (!travel.IsActive || travel.Phase != TravelPhase.Moving || travel.Course is not RoadCourse course) return null;
-            if (course.Road.Name != ChaosMap.TravelGrainRoadName) return null;
+            if (!world.Layout.TravelNetwork.TryGetRoad(course.Road.Name, out _)) return null;
             if (!(course.Speed > 0)) return null;
             if (FindNextCraterStop(course, course.At(world.Clock.Now)) is not double stopAt) return null;
 
@@ -748,7 +1085,7 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
         if (!world.Land.HasVoxelEdits) return;
         RoadTravel travel = world.Travel;
         if (!travel.IsActive || travel.Phase != TravelPhase.Moving || travel.Course is not RoadCourse course) return;
-        if (course.Road.Name != ChaosMap.TravelGrainRoadName) return;
+        if (!world.Layout.TravelNetwork.TryGetRoad(course.Road.Name, out _)) return;
 
         double cur = course.At(moment);
         double probe = course.Direction == RoadDirection.Forward
@@ -769,7 +1106,27 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
     internal static string DestinationName(RoadDirection direction) =>
         direction == RoadDirection.Forward ? "Redgate" : "Northbank";
 
-    internal static string DescribeGateBlock(string gateName)
+    internal string DestinationLabelFor(Road road, RoadDirection direction)
+    {
+        if (world.Layout.RoadMetaByName.TryGetValue(road.Name, out ChaosRoadMeta? meta))
+            return direction == RoadDirection.Forward ? meta.EndLabel : meta.StartLabel;
+        return DestinationName(direction);
+    }
+
+    private string TripOriginFallback(IReadOnlyList<RouteLeg> allLegs, OnRoad displayOnRoad)
+    {
+        if (allLegs.Count > 0)
+        {
+            RouteLeg first = allLegs[0];
+            if (world.Layout.TravelNetwork.TryGetRoad(first.Road.Name, out _))
+                return world.Layout.DescribeBankAt(new OnRoad(first.Road, first.FromMetres));
+            if (world.Layout.TryParseApproachRoad(first.Road.Name, out _, out OnRoad join))
+                return world.Layout.DescribeBankAt(join);
+        }
+        return world.Layout.DescribeBankAt(displayOnRoad);
+    }
+
+    internal string DescribeGateBlock(string gateName)
     {
         if (gateName == ChaosMap.WestGateOutsideId)
             return "Stopped outside Redgate's shut West Gate. Wait for it to open, stand here, or turn back.";
@@ -777,7 +1134,7 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
             return "Stopped inside Redgate's shut West Gate. Wait for it to open, stand here, or turn back.";
         if (ChaosValleyLayout.TryParseTravelBridgeGate(gateName, out int bridgeIndex, out bool isNorthApproach))
         {
-            string side = isNorthApproach ? "Northbank" : "Redgate";
+            string side = world.Layout.DescribeBridgeSide(bridgeIndex, isNorthApproach);
             return $"Stopped on the {side} dry approach before broken Bridge #{bridgeIndex}. Wait, stand here, or turn back.";
         }
         return $"Stopped at {gateName}.";
@@ -800,30 +1157,45 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
         RoadTravel travel = world.Travel;
         if (!travel.IsActive || travel.Course is not RoadCourse course) return null;
 
-        Road grainRoad = world.Layout.TravelGrainRoad;
-        double length = grainRoad.Length;
+        IReadOnlyList<RouteLeg> allLegs = travel.Legs;
+        int legCount = Math.Max(1, allLegs.Count);
+        int legIndex = Math.Clamp(travel.LegIndex, 0, legCount - 1);
+
+        bool grainRoadOnly = allLegs.Count > 0 && allLegs.All(l =>
+            l.Road.Name == ChaosMap.TravelGrainRoadName
+            || l.Road.Name.StartsWith(ChaosValleyLayout.ApproachRoadPrefix, StringComparison.Ordinal));
+
+        OnRoad displayOnRoad;
         double roadMetres;
         double targetMetres;
+        double length;
         RoadDirection displayDir;
+        string roadDisplayName;
 
-        if (course.Road.Name == ChaosMap.TravelGrainRoadName)
+        if (world.Layout.TravelNetwork.TryGetRoad(course.Road.Name, out _))
         {
             roadMetres = travel.Metres!.Value;
             targetMetres = course.Destination;
+            length = course.Road.Length;
             displayDir = course.Direction;
+            displayOnRoad = new OnRoad(course.Road, roadMetres);
+            roadDisplayName = world.Layout.RoadDisplayName(course.Road.Name);
         }
-        else if (world.Layout.TryParseApproachRoad(course.Road.Name, out _, out double joinMetres))
+        else if (world.Layout.TryParseApproachRoad(course.Road.Name, out _, out OnRoad join))
         {
-            roadMetres = joinMetres;
+            roadMetres = join.Metres;
+            length = join.Road.Length;
+            displayOnRoad = join;
+            roadDisplayName = world.Layout.RoadDisplayName(join.Road.Name);
             IReadOnlyList<RouteLeg> remLegs = travel.RemainingLegs;
-            if (remLegs.Count > 1 && remLegs[^1].Road.Name == ChaosMap.TravelGrainRoadName)
+            if (remLegs.Count > 1 && remLegs[1].Road == join.Road)
             {
-                targetMetres = remLegs[^1].ToMetres;
-                displayDir = remLegs[^1].Direction;
+                targetMetres = remLegs[1].ToMetres;
+                displayDir = remLegs[1].Direction;
             }
             else
             {
-                targetMetres = joinMetres;
+                targetMetres = join.Metres;
                 displayDir = RoadDirection.Forward;
             }
         }
@@ -831,7 +1203,10 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
         {
             roadMetres = travel.Metres!.Value;
             targetMetres = course.Destination;
+            length = course.Road.Length;
             displayDir = course.Direction;
+            displayOnRoad = new OnRoad(course.Road, roadMetres);
+            roadDisplayName = world.Layout.RoadDisplayName(course.Road.Name);
         }
 
         double remaining = RemainingTripMetres(travel);
@@ -840,12 +1215,27 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
         double elapsedSeconds = travel.Elapsed;
         double elapsedDistance = travel.Distance;
 
-        double fraction = length > 0 ? Math.Clamp(roadMetres / length, 0, 1) : 0;
-        double targetFraction = length > 0 ? Math.Clamp(targetMetres / length, 0, 1) : 0;
+        double fraction;
+        double targetFraction;
+        if (grainRoadOnly)
+        {
+            double gLen = world.Layout.TravelGrainRoad.Length;
+            fraction = gLen > 0 ? Math.Clamp(roadMetres / gLen, 0, 1) : 0;
+            targetFraction = gLen > 0 ? Math.Clamp(targetMetres / gLen, 0, 1) : 0;
+            length = gLen;
+        }
+        else
+        {
+            double totalTrip = elapsedDistance + remaining;
+            fraction = totalTrip > 1e-3 ? Math.Clamp(elapsedDistance / totalTrip, 0, 1) : 1.0;
+            targetFraction = 1.0;
+        }
 
-        string origin = OriginName(displayDir);
-        string dest = travel.Destination ?? DestinationName(displayDir);
-        string bankName = world.Layout.DescribeBankAt(roadMetres, travel.Held?.By);
+        string origin = grainRoadOnly
+            ? OriginName(displayDir)
+            : tripOriginLabel ?? TripOriginFallback(allLegs, displayOnRoad);
+        string dest = travel.Destination ?? DestinationLabelFor(course.Road, displayDir);
+        string bankName = world.Layout.DescribeBankAt(displayOnRoad, travel.Held?.By);
 
         MeetingOffer? offer = world.Meetings.Offer;
         bool hasOffer = offer is not null;
@@ -876,8 +1266,11 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
                                 ? pending.Why
                                 : noticeText;
 
-        string distanceText = string.Create(CultureInfo.InvariantCulture,
-            $"{elapsedDistance:0} m travelled · {remaining:0} m to {dest} (metre {roadMetres:0} / {length:0} m)");
+        string distanceText = grainRoadOnly
+            ? string.Create(CultureInfo.InvariantCulture,
+                $"{elapsedDistance:0} m travelled · {remaining:0} m to {dest} (metre {roadMetres:0} / {length:0} m)")
+            : string.Create(CultureInfo.InvariantCulture,
+                $"{elapsedDistance:0} m travelled · {remaining:0} m to {dest} ({roadDisplayName}, leg {legIndex + 1}/{legCount})");
         string elapsedText = string.Create(CultureInfo.InvariantCulture,
             $"Elapsed {FormatDuration(elapsedSeconds)} · {elapsedDistance:0} m");
         string remainingText = travel.HasArrived
@@ -889,6 +1282,7 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
 
         return new TravelViewSummary(
             Route: $"{origin} → {dest}",
+            RoadName: roadDisplayName,
             Origin: origin,
             Destination: dest,
             Direction: displayDir,
@@ -929,7 +1323,10 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
             MeetingPrompt: offer?.Why,
             CanMeet: hasOffer && !travel.IsSteppingDown,
             CanPass: hasOffer && !offer!.Forced && !travel.IsSteppingDown,
-            StatusText: stopText);
+            StatusText: stopText,
+            IsGrainRoadOnly: grainRoadOnly,
+            LegIndex: legIndex,
+            LegCount: legCount);
     }
 
     internal static double RemainingTripMetres(RoadTravel travel)
@@ -958,16 +1355,21 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
         string heldBy = travel.Held?.By ?? "none";
         string pendingBy = travel.Pending?.By ?? "none";
         string lastLand = travel.LastLanding?.How.ToString() ?? "none";
-        string dest = travel.Destination ?? DestinationName(course.Direction);
-        double roadMetres = course.Road.Name == ChaosMap.TravelGrainRoadName
-            ? metres
-            : world.Layout.TryParseApproachRoad(course.Road.Name, out _, out double jm) ? jm : metres;
-        string bank = world.Layout.DescribeBankAt(roadMetres, travel.Held?.By);
+        string dest = travel.Destination ?? DestinationLabelFor(course.Road, course.Direction);
+        OnRoad onRoad = world.Layout.TravelNetwork.TryGetRoad(course.Road.Name, out _)
+            ? new OnRoad(course.Road, metres)
+            : world.Layout.TryParseApproachRoad(course.Road.Name, out _, out OnRoad join)
+                ? join
+                : new OnRoad(course.Road, metres);
+        string bank = world.Layout.DescribeBankAt(onRoad, travel.Held?.By);
+        string origin = course.Road.Name == ChaosMap.TravelGrainRoadName
+            ? OriginName(course.Direction)
+            : tripOriginLabel ?? TripOriginFallback(travel.Legs, onRoad);
 
         return FormattableString.Invariant(
-            $"active=true phase={travel.Phase} dir={course.Direction} route=\"{OriginName(course.Direction)}->{dest}\" ")
+            $"active=true phase={travel.Phase} road=\"{onRoad.Road.Name}\" leg={travel.LegIndex + 1}/{Math.Max(1, travel.Legs.Count)} dir={course.Direction} route=\"{origin}->{dest}\" ")
             + FormattableString.Invariant(
-            $"metres={roadMetres:0.###}/{world.Layout.TravelGrainRoad.Length:0.###} target={course.Destination:0.###} remaining={remaining:0.###} elapsed={travel.Elapsed:0.###} dist={travel.Distance:0.###} ")
+            $"metres={onRoad.Metres:0.###}/{onRoad.Road.Length:0.###} target={course.Destination:0.###} remaining={remaining:0.###} elapsed={travel.Elapsed:0.###} dist={travel.Distance:0.###} ")
             + FormattableString.Invariant(
             $"clock={world.Clock.Now:0.###} pace={world.Clock.Pace:0.###} playback={travel.Playback:0.###} ")
             + FormattableString.Invariant(
@@ -978,15 +1380,15 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
 
     private double? FindNextCraterStop(in RoadCourse course, double fromAlong)
     {
-        EnsureCraterIntervals(course.Road);
-        if (craterIntervals.Count == 0) return null;
+        List<(double Start, double End)> intervals = EnsureCraterIntervals(course.Road);
+        if (intervals.Count == 0) return null;
 
         double nextStop = course.NextStop;
         if (course.Direction == RoadDirection.Forward)
         {
-            for (int i = 0; i < craterIntervals.Count; i++)
+            for (int i = 0; i < intervals.Count; i++)
             {
-                (double start, double end) = craterIntervals[i];
+                (double start, double end) = intervals[i];
                 if (fromAlong > start && fromAlong < end && IsCraterAt(course.Road, fromAlong))
                     return fromAlong;
                 if (start >= fromAlong - EdgeTolerance && start <= nextStop)
@@ -995,9 +1397,9 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
             return null;
         }
 
-        for (int i = craterIntervals.Count - 1; i >= 0; i--)
+        for (int i = intervals.Count - 1; i >= 0; i--)
         {
-            (double start, double end) = craterIntervals[i];
+            (double start, double end) = intervals[i];
             if (fromAlong > start && fromAlong < end && IsCraterAt(course.Road, fromAlong))
                 return fromAlong;
             if (end <= fromAlong + EdgeTolerance && end >= nextStop)
@@ -1012,13 +1414,20 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
         return world.Land.IsRoadCratered(spot.Feet.X, spot.Feet.Z, spot.Feet.Y);
     }
 
-    private void EnsureCraterIntervals(Road road)
+    private List<(double Start, double End)> EnsureCraterIntervals(Road road)
     {
         long version = world.Land.EditVersion;
-        if (craterCacheVersion == version) return;
-        craterCacheVersion = version;
-        craterIntervals.Clear();
-        if (!world.Land.HasVoxelEdits) return;
+        if (craterCacheVersion != version)
+        {
+            craterCacheVersion = version;
+            craterIntervalsByRoad.Clear();
+        }
+        if (craterIntervalsByRoad.TryGetValue(road.Name, out List<(double Start, double End)>? cached))
+            return cached;
+
+        List<(double Start, double End)> intervals = [];
+        craterIntervalsByRoad[road.Name] = intervals;
+        if (!world.Land.HasVoxelEdits) return intervals;
 
         bool inside = false;
         double startEdge = 0;
@@ -1059,12 +1468,13 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
                     if (IsCraterAt(road, mid)) blocked = mid;
                     else clear = mid;
                 }
-                craterIntervals.Add((startEdge, clear));
+                intervals.Add((startEdge, clear));
                 inside = false;
             }
         }
         if (inside)
-            craterIntervals.Add((startEdge, len));
+            intervals.Add((startEdge, len));
+        return intervals;
     }
 }
 
@@ -1129,6 +1539,7 @@ internal sealed class ChaosTravelUi
     internal static uint WriteSummary(UiValueBuilder values, TravelViewSummary s, string controlsLine) =>
         values.Object(
             ("route", values.String(s.Route)),
+            ("roadName", values.String(s.RoadName)),
             ("origin", values.String(s.Origin)),
             ("destination", values.String(s.Destination)),
             ("direction", values.String(s.Direction == RoadDirection.Forward ? "forward" : "backward")),
@@ -1170,6 +1581,9 @@ internal sealed class ChaosTravelUi
             ("canMeet", values.Boolean(s.CanMeet)),
             ("canPass", values.Boolean(s.CanPass)),
             ("status", values.String(s.StatusText)),
+            ("isGrainRoadOnly", values.Boolean(s.IsGrainRoadOnly)),
+            ("legIndex", values.Number(s.LegIndex)),
+            ("legCount", values.Number(s.LegCount)),
             ("controls", values.String(controlsLine)));
 
     internal uint Write(UiValueBuilder values, ChaosWorld world, string clockText, string weatherName, string noticeText)

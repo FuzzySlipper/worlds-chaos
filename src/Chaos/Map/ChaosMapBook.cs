@@ -622,11 +622,14 @@ internal sealed class ChaosMapBook : IMapRules
                 double span = Math.Max(4.0, c.To.Along - c.From.Along);
                 double deckY = Math.Max(c.From.Height, c.To.Height);
                 float yaw = MathF.Atan2((float)(c.To.X - c.From.X), -(float)(c.To.Z - c.From.Z));
+                land.TryGetBridgeIndex(c, out int bridgeIdx);
                 result.Add(new ChartedBridge(
-                    Id: FormattableString.Invariant($"district-bridge-{dist.Set}-{districtBridgeOrdinal}"),
+                    Id: bridgeIdx > 0
+                        ? ChaosValleyLayout.BridgeGateName(bridgeIdx)
+                        : FormattableString.Invariant($"district-bridge-{dist.Set}-{districtBridgeOrdinal}"),
                     Name: $"{dist.Name} crossing",
                     RoadName: $"the {dist.Name} road",
-                    BridgeIndex: 0,
+                    BridgeIndex: bridgeIdx,
                     WorldX: mx,
                     WorldZ: mz,
                     DeckY: deckY,
