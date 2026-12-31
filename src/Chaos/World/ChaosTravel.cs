@@ -288,10 +288,31 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
     private const double EdgeTolerance = 0.002;
     private const double CoarseCraterStep = 0.5;
 
+    private readonly record struct FieldRouteCacheKey(
+        long FromX10,
+        long FromZ10,
+        long ToX10,
+        long ToZ10,
+        long StartTime10,
+        int Pace1000,
+        int BeliefVersion,
+        string DestLabel);
+
+    private readonly record struct FieldRouteCacheEntry(
+        FieldRouteCacheKey Key,
+        RoadRouteOption? Option,
+        string? Refusal);
+
+    private const int FieldRouteCacheCapacity = 8;
+
     private long craterCacheVersion = -1;
     private readonly Dictionary<string, List<(double Start, double End)>> craterIntervalsByRoad = new(StringComparer.Ordinal);
     private readonly Dictionary<int, double> knownBlockedBridges = [];
     private double? knownShutWestGateAt;
+    private int beliefVersion;
+    private readonly FieldRouteCacheEntry[] fieldRouteCache = new FieldRouteCacheEntry[FieldRouteCacheCapacity];
+    private int fieldRouteCacheCount;
+    private int fieldRouteCacheNext;
     private int? passedConvoyId;
     private string? tripOriginLabel;
     private ChaosFieldRoutePolicy? footFieldPolicy;
@@ -358,7 +379,7 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
         {
             bool approaching = course.Direction == RoadDirection.Forward;
             bool ok = !approaching || !world.Convoy.GateShut;
-            if (approaching && ok) knownShutWestGateAt = null;
+            if (approaching && ok && knownShutWestGateAt is not null) { knownShutWestGateAt = null; beliefVersion++; }
             return ok;
         }
 
@@ -366,21 +387,21 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
         {
             bool approaching = course.Direction == RoadDirection.Backward;
             bool ok = !approaching || !world.Convoy.GateShut;
-            if (approaching && ok) knownShutWestGateAt = null;
+            if (approaching && ok && knownShutWestGateAt is not null) { knownShutWestGateAt = null; beliefVersion++; }
             return ok;
         }
 
         if (FieldRoad.TryParseAreaGate(gate.Name, out ulong areaId) && areaId == ChaosOpenGround.WestGateAreaId)
         {
             bool ok = !world.Convoy.GateShut;
-            if (ok) knownShutWestGateAt = null;
+            if (ok && knownShutWestGateAt is not null) { knownShutWestGateAt = null; beliefVersion++; }
             return ok;
         }
 
         if (ChaosOpenGround.TryParseBridgeCrossing(gate.Name, out int fieldBridgeIndex))
         {
             bool ok = !world.Land.IsBridgeDestroyed(fieldBridgeIndex);
-            if (ok) knownBlockedBridges.Remove(fieldBridgeIndex);
+            if (ok && knownBlockedBridges.Remove(fieldBridgeIndex)) beliefVersion++;
             return ok;
         }
 
@@ -389,7 +410,7 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
             bool approaching = (course.Direction == RoadDirection.Forward && isNorthApproach)
                 || (course.Direction == RoadDirection.Backward && !isNorthApproach);
             bool ok = !approaching || !world.Land.IsBridgeDestroyed(bridgeIndex);
-            if (approaching && ok) knownBlockedBridges.Remove(bridgeIndex);
+            if (approaching && ok && knownBlockedBridges.Remove(bridgeIndex)) beliefVersion++;
             return ok;
         }
 
@@ -428,11 +449,17 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
     {
         if (ChaosValleyLayout.TryParseTravelBridgeGate(gate.Name, out int bridgeIndex, out _)
             || ChaosOpenGround.TryParseBridgeCrossing(gate.Name, out bridgeIndex))
+        {
             knownBlockedBridges[bridgeIndex] = moment;
+            beliefVersion++;
+        }
         else if (gate.Name == ChaosMap.WestGateOutsideId
             || gate.Name == ChaosMap.WestGateInsideId
             || (FieldRoad.TryParseAreaGate(gate.Name, out ulong areaId) && areaId == ChaosOpenGround.WestGateAreaId))
+        {
             knownShutWestGateAt = moment;
+            beliefVersion++;
+        }
 
         LastEvent = DescribeGateBlock(gate.Name);
         world.LastNotice = LastEvent;
@@ -680,6 +707,7 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
     {
         knownBlockedBridges.Clear();
         knownShutWestGateAt = saved?.WestGateShutAt;
+        beliefVersion++;
         if (saved?.Bridges is null) return;
         for (int i = 0; i < saved.Bridges.Count; i++)
             knownBlockedBridges[saved.Bridges[i].BridgeIndex] = saved.Bridges[i].SeenAt;
@@ -964,6 +992,26 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
         out RoadRouteOption? option,
         out string? refusal)
     {
+        FieldRouteCacheKey key = new(
+            (long)Math.Round(fromWorld.X * 10.0),
+            (long)Math.Round(fromWorld.Z * 10.0),
+            (long)Math.Round(toWorld.X * 10.0),
+            (long)Math.Round(toWorld.Z * 10.0),
+            (long)Math.Round(startTime * 10.0),
+            (int)Math.Round(world.Clock.Pace * 1000.0),
+            beliefVersion,
+            destLabel);
+
+        for (int i = 0; i < fieldRouteCacheCount; i++)
+        {
+            if (fieldRouteCache[i].Key.Equals(key))
+            {
+                option = fieldRouteCache[i].Option;
+                refusal = fieldRouteCache[i].Refusal;
+                return;
+            }
+        }
+
         option = null;
         refusal = null;
 
@@ -987,6 +1035,7 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
                 ? $"Detouring around known block: {playerRefusal}"
                 : null;
             option = BuildFieldRouteOption(bestKnown, hasKnownBlocker: false, knownBlockNotice: note);
+            StoreFieldRouteCache(key, option, null);
             return;
         }
 
@@ -998,11 +1047,20 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
             {
                 string? whyKnown = FirstPlayerFieldRefusal(known.Refusals) ?? known.WhyNot;
                 option = BuildFieldRouteOption(bestNom, hasKnownBlocker: true, knownBlockNotice: whyKnown);
+                StoreFieldRouteCache(key, option, null);
                 return;
             }
         }
 
         refusal = FormatFieldRefusal(destLabel, known.WhyNot, known.Refusals);
+        StoreFieldRouteCache(key, null, refusal);
+    }
+
+    private void StoreFieldRouteCache(FieldRouteCacheKey key, RoadRouteOption? option, string? refusal)
+    {
+        fieldRouteCache[fieldRouteCacheNext] = new FieldRouteCacheEntry(key, option, refusal);
+        fieldRouteCacheNext = (fieldRouteCacheNext + 1) % FieldRouteCacheCapacity;
+        if (fieldRouteCacheCount < FieldRouteCacheCapacity) fieldRouteCacheCount++;
     }
 
     private static string? FirstPlayerFieldRefusal(IReadOnlyList<RouteRefusal> refusals)

@@ -24,7 +24,12 @@ internal sealed class ChaosReliefMapUi
     internal void ClearFocus() => FocusedActionId = null;
 
     /// <summary>Builds the ordered list of focusable travel/map action button IDs available in the current state.</summary>
-    internal List<string> AvailableFocusActions(ChaosWorld world, ChaosReliefMap map, GrainRoadPreview? pickedPreview)
+    internal List<string> AvailableFocusActions(
+        ChaosWorld world,
+        ChaosReliefMap map,
+        GrainRoadPreview? pickedPreview,
+        GrainRoadPreview? quickNorthbank = null,
+        GrainRoadPreview? quickRedgate = null)
     {
         List<string> list = [];
         if (world.Travel.IsActive)
@@ -63,14 +68,26 @@ internal sealed class ChaosReliefMapUi
             if (pickedPreview.OptionCount > 1) list.Add("route-next");
         }
 
-        GrainRoadPreview toNb = world.TravelRules.PlanGrainRoadTrip(targetQuery: "northbank");
+        GrainRoadPreview toNb = quickNorthbank ?? PlanQuickEndpoint(world, "northbank");
         if (toNb.CanSetOut) list.Add("go-northbank");
-        GrainRoadPreview toRg = world.TravelRules.PlanGrainRoadTrip(targetQuery: "redgate");
+        GrainRoadPreview toRg = quickRedgate ?? PlanQuickEndpoint(world, "redgate");
         if (toRg.CanSetOut) list.Add("go-redgate");
         list.Add("pick-center");
         if (map.PickedPlace is not null) list.Add("clear");
         list.Add("close");
         return list;
+    }
+
+    private static GrainRoadPreview PlanQuickEndpoint(ChaosWorld world, string targetQuery)
+    {
+        // Try built roads first so opening the relief map on a road never forces synchronous field-grid preparation
+        // just to populate quick-departure buttons; fall back to across-country walking when off-road or road-blocked.
+        GrainRoadPreview roadOnly = world.TravelRules.PlanGrainRoadTrip(targetQuery: targetQuery, allowField: false);
+        if ((roadOnly.CanSetOut && !roadOnly.HasKnownBlocker)
+            || roadOnly.Refusal == ChaosNoticing.ChasedRefusal
+            || (roadOnly.Refusal is not null && roadOnly.Refusal.StartsWith("Already at ", StringComparison.Ordinal)))
+            return roadOnly;
+        return world.TravelRules.PlanGrainRoadTrip(targetQuery: targetQuery, allowField: true);
     }
 
     internal bool MoveFocus(ChaosWorld world, ChaosReliefMap map, GrainRoadPreview? pickedPreview, int delta)
@@ -90,10 +107,15 @@ internal sealed class ChaosReliefMapUi
         return true;
     }
 
-    internal void ValidateFocus(ChaosWorld world, ChaosReliefMap map, GrainRoadPreview? pickedPreview)
+    internal void ValidateFocus(
+        ChaosWorld world,
+        ChaosReliefMap map,
+        GrainRoadPreview? pickedPreview,
+        GrainRoadPreview? quickNorthbank = null,
+        GrainRoadPreview? quickRedgate = null)
     {
         if (FocusedActionId is null) return;
-        List<string> actions = AvailableFocusActions(world, map, pickedPreview);
+        List<string> actions = AvailableFocusActions(world, map, pickedPreview, quickNorthbank, quickRedgate);
         if (!actions.Contains(FocusedActionId))
             FocusedActionId = null;
     }
@@ -125,9 +147,11 @@ internal sealed class ChaosReliefMapUi
                 ("picked", values.Boolean(l.IsPicked)));
         }
 
+        GrainRoadPreview? nbQuick = world.Travel.IsActive ? null : PlanQuickEndpoint(world, "northbank");
+        GrainRoadPreview? rgQuick = world.Travel.IsActive ? null : PlanQuickEndpoint(world, "redgate");
         GrainRoadPreview? pickedPreview = PreviewForPicked(world, map);
         SyncRouteOverlay(world, map, pickedPreview);
-        ValidateFocus(world, map, pickedPreview);
+        ValidateFocus(world, map, pickedPreview, nbQuick, rgQuick);
 
         uint pickedValue;
         if (map.PickedPlace is { } p)
@@ -159,9 +183,6 @@ internal sealed class ChaosReliefMapUi
         uint travelValue = travelSummary is not null
             ? ChaosTravelUi.WriteSummary(values, travelSummary, controlsLine)
             : values.Null();
-
-        GrainRoadPreview nbQuick = world.TravelRules.PlanGrainRoadTrip(targetQuery: "northbank");
-        GrainRoadPreview rgQuick = world.TravelRules.PlanGrainRoadTrip(targetQuery: "redgate");
 
         ReliefMapIntel intel = map.Intel;
         uint[] reports = new uint[intel.DatedReports.Count];
