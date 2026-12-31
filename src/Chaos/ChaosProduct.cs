@@ -299,6 +299,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             string priorSign = saves.Sign;
             saves.Shown(facts.HostElapsedSeconds);
 
+            if (world is not null && ChaosStickFocus.TryReadConsoleFocus(update.Input, out bool consoleActive))
+                SetConsoleFocus(consoleActive);
+
             if (!running)
             {
                 SyncFocus();

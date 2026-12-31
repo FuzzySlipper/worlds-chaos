@@ -1,4 +1,6 @@
 using System.Numerics;
+using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Chaos.Field;
 using Chaos.Map;
@@ -62,6 +64,15 @@ public sealed class PlayerStickFocusTests
 
         internal static ProductInputEvent MouseDelta(float x, float y) =>
             new() { Kind = InputEventKind.PointerDelta, X = x, Y = y };
+
+        internal static ProductInputEvent ConsolePayload(bool active) => new()
+        {
+            Kind = InputEventKind.DirectProductPayload,
+            ValueKind = InputValueKind.ProductPayload,
+            Intent = Encoding.UTF8.GetBytes(ChaosStickFocus.ConsoleIntentName),
+            PayloadContract = Encoding.UTF8.GetBytes(ChaosStickFocus.ConsoleContractName),
+            PayloadData = JsonSerializer.SerializeToUtf8Bytes(new ConsoleFocusRequest(active), ChaosConsoleFocusJson.Default.ConsoleFocusRequest),
+        };
     }
 
     private static void SetEngineOption(IEngineContext engine, string name, string value)
@@ -590,15 +601,19 @@ public sealed class PlayerStickFocusTests
             Play play = new(game);
             play.Frames(3);
 
-            // 1. Console focus suspends world movement, look and triggers; releasing console restores World focus cleanly.
+            // 1. Developer console focus handoff via the UI shell's chaos.console payload (without manual view.console):
+            //    from World play -> Suspended ("the console"), dropping ready spell and suppressing controls, then restores World.
             play.Tap(KeyV, steps: 25);
             play.Tap(KeyQ, steps: 45);
             Assert.Equal(Bolt, world.DoingOf(world.Player).Ready?.Name);
 
-            Assert.True(game.ViewDebug.SetConsole("on").Succeeded);
+            play.Update(1, Step60, Play.ConsolePayload(true), new ProductInputEvent { Kind = InputEventKind.Clear });
             Assert.Equal(ControlFocus.Suspended, game.Stick.Focus);
             Assert.Equal("the console", game.StickFocus.OwnerName);
             Assert.Null(world.DoingOf(world.Player).Ready);
+            JsonNode? suspendedRead = JsonNode.Parse(game.ViewDebug.Read().Message);
+            Assert.Equal("Suspended", suspendedRead!["focus"]!.GetValue<string>());
+            Assert.Equal("the console", suspendedRead["owner"]!.GetValue<string>());
 
             Vector3 feetBeforeConsole = player.Feet;
             float yawBeforeConsole = player.YawDegrees;
@@ -611,7 +626,48 @@ public sealed class PlayerStickFocusTests
             Assert.Equal(yawBeforeConsole, player.YawDegrees, 0.001f);
             Assert.Empty(world.Strikes.Shots.ToArray());
 
-            Assert.True(game.ViewDebug.SetConsole("off").Succeeded);
+            play.Update(1, Step60, Play.ConsolePayload(false));
+            Assert.Equal(ControlFocus.World, game.Stick.Focus);
+            Assert.Null(game.StickFocus.OwnerName);
+
+            // 1b. Opening console over an open screen (Pack and Relief Map) selects Suspended ("the console"),
+            //     shields the underlying screen from input, and restores the exact previous screen on return.
+            play.Tap(KeyI);
+            Assert.True(world.IsPackOrHotbarOpen);
+            Assert.Equal(ControlFocus.Screen, game.Stick.Focus);
+            Assert.Equal("the pack", game.StickFocus.OwnerName);
+
+            play.Update(1, Step60, Play.ConsolePayload(true));
+            Assert.Equal(ControlFocus.Suspended, game.Stick.Focus);
+            Assert.Equal("the console", game.StickFocus.OwnerName);
+            play.Update(1, Step60, Play.Key(KeyI), Play.Key(KeyI, InputEdge.Released));
+            Assert.True(world.IsPackOrHotbarOpen);
+
+            play.Update(1, Step60, Play.ConsolePayload(false));
+            Assert.True(world.IsPackOrHotbarOpen);
+            Assert.Equal(ControlFocus.Screen, game.Stick.Focus);
+            Assert.Equal("the pack", game.StickFocus.OwnerName);
+            play.Tap(KeyI);
+            Assert.Equal(ControlFocus.World, game.Stick.Focus);
+
+            play.Tap(KeyM);
+            Assert.True(game.IsReliefMapOpen);
+            Assert.Equal(ControlFocus.Screen, game.Stick.Focus);
+            Assert.Equal("the map", game.StickFocus.OwnerName);
+            double mapFocusX = game.ReliefMap.Camera.FocusWorldX;
+
+            play.Update(1, Step60, Play.ConsolePayload(true));
+            Assert.Equal(ControlFocus.Suspended, game.Stick.Focus);
+            Assert.Equal("the console", game.StickFocus.OwnerName);
+            play.Update(1, Step60, Play.Axis(ControllerAxis.Axis0, 0.9f), Play.Key(KeyD));
+            Assert.Equal(mapFocusX, game.ReliefMap.Camera.FocusWorldX, 3);
+
+            play.Update(1, Step60, Play.ConsolePayload(false));
+            Assert.True(game.IsReliefMapOpen);
+            Assert.Equal(ControlFocus.Screen, game.Stick.Focus);
+            Assert.Equal("the map", game.StickFocus.OwnerName);
+            play.Tap(KeyM);
+            Assert.False(game.IsReliefMapOpen);
             Assert.Equal(ControlFocus.World, game.Stick.Focus);
             play.Frames(35);
 

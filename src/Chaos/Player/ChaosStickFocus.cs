@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text.Json.Serialization;
 using Chaos.World;
 using Rusty.Engine;
 using Rusty.Engine.Input;
@@ -7,6 +8,7 @@ using RustyWorlds.Actors;
 using RustyWorlds.Handling;
 using RustyWorlds.Moving;
 using RustyWorlds.Playing;
+using RustyWorlds.Presentation;
 using RustyWorlds.Pressing;
 
 namespace Chaos.Player;
@@ -22,6 +24,10 @@ namespace Chaos.Player;
 /// </summary>
 internal sealed class ChaosStickFocus
 {
+    internal const string ConsoleIntentName = "chaos.console";
+    internal const string ConsoleContractName = "chaos.console.v1";
+    private static readonly UiIntent ConsoleIntent = new(ConsoleIntentName, ConsoleContractName);
+
     private const float Degree = MathF.PI / 180f;
     private const float EngineRestEpsilon = 1e-4f;
 
@@ -271,4 +277,32 @@ internal sealed class ChaosStickFocus
         }
         return secondary || leftTrigger || world.Casting.Readying || world.Casting.Current.Ready is not null;
     }
+
+    /// <summary>
+    /// Reads developer-console focus handoff payloads (<c>chaos.console</c> / <c>chaos.console.v1</c>) emitted by
+    /// the UI shell when the developer menu/console takes or returns input.
+    /// </summary>
+    internal static bool TryReadConsoleFocus(ReadOnlySpan<ProductInputEvent> events, out bool active)
+    {
+        bool found = false;
+        active = false;
+        for (int i = 0; i < events.Length; i++)
+        {
+            ref readonly ProductInputEvent ev = ref events[i];
+            if (ev.Kind is not (InputEventKind.DirectProductPayload or InputEventKind.MappedProductPayload))
+                continue;
+            if (ConsoleIntent.TryRead(ev, ChaosConsoleFocusJson.Default.ConsoleFocusRequest, out ConsoleFocusRequest? req))
+            {
+                active = req.Active;
+                found = true;
+            }
+        }
+        return found;
+    }
 }
+
+internal sealed record ConsoleFocusRequest(bool Active);
+
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+[JsonSerializable(typeof(ConsoleFocusRequest))]
+internal sealed partial class ChaosConsoleFocusJson : JsonSerializerContext;

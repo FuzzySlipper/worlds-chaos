@@ -17,6 +17,8 @@ import { engravings, glyph } from './spell-art.js';
 import { mountFolio, SPELL_INTENT, SPELL_CONTRACT, type SpellFacts } from './spell-folio.js';
 
 const DEVELOPER_KEY = 'Backquote';
+const CONSOLE_FOCUS_INTENT = 'chaos.console';
+const CONSOLE_FOCUS_CONTRACT = 'chaos.console.v1';
 
 interface HotbarHudSlot {
   readonly place: number;
@@ -517,6 +519,14 @@ export const mountProductUi: RustyApplicationUiMount = (root, context) => {
 
   const menu = addOptionsMenu(root, { context });
 
+  const setConsoleFocus = (active: boolean): void => {
+    context.intents?.claim(CONSOLE_FOCUS_INTENT, {
+      kind: 'product-payload',
+      contract: CONSOLE_FOCUS_CONTRACT,
+      data: { active },
+    });
+  };
+
   const devMenu: DeveloperMenu = mountDeveloperMenu(root, {
     mountShell: mountDeveloperShell,
     mountConsole: mountLiveDebugPanel,
@@ -526,12 +536,14 @@ export const mountProductUi: RustyApplicationUiMount = (root, context) => {
       { kind: 'scene', title: 'Scene' },
     ],
     focusGame: (clicked: boolean) => {
+      setConsoleFocus(false);
       if (menu.isOpen()) return;
       context.ui.setCursorMode(shown.size > 0 ? 'unlocked' : 'pointer-lock');
       context.ui.setInteractionMode('gameplay');
       if (!clicked && context.ui.active()) context.ui.focusGameplay();
     },
     leaveGame: () => {
+      setConsoleFocus(true);
       context.ui.setInteractionMode('interface');
       context.ui.setCursorMode('unlocked');
     },
@@ -626,6 +638,7 @@ export const mountProductUi: RustyApplicationUiMount = (root, context) => {
 
   return {
     dispose() {
+      setConsoleFocus(false);
       stop?.();
       document.removeEventListener('keydown', onKeyDown, true);
       pack.dispose();
