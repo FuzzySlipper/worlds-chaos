@@ -590,7 +590,9 @@ export function mountReliefMap(
 
   const container = doc.createElement('div');
   container.className = 'chaos-relief-map';
-  container.setAttribute('role', 'dialog');
+  // Keep full-screen map container out of Engine's interactive UI selector (never role="dialog" or
+  // data-rusty-ui-interactive) so mouse wheel, drag, and clicks reach the relief camera directly.
+  container.setAttribute('role', 'region');
   container.setAttribute('aria-label', 'Valley Relief Map');
   container.hidden = true;
   // Prevent HUD button clicks from stealing DOM keyboard focus away from gameplay shortcuts.
@@ -837,6 +839,17 @@ export function mountReliefMap(
     }
   };
   doc.addEventListener('keydown', onKeyDown, true);
+
+  // Suppress the browser context menu while right-dragging to orbit over the relief map.
+  const onContextMenu = (event: MouseEvent): void => {
+    if (!open) return;
+    const target = event.target as Element | null;
+    if (target && typeof target.closest === 'function'
+      && target.closest('input,textarea,[contenteditable="true"],.rusty-live-debug-panel'))
+      return;
+    event.preventDefault();
+  };
+  doc.addEventListener('contextmenu', onContextMenu);
 
   const renderLabels = (labels: readonly ReliefMapLabelFacts[]): void => {
     const sig = JSON.stringify(labels);
@@ -1090,6 +1103,7 @@ export function mountReliefMap(
     },
     dispose(): void {
       doc.removeEventListener('keydown', onKeyDown, true);
+      doc.removeEventListener('contextmenu', onContextMenu);
       if (open) {
         open = false;
         options.opened(false);

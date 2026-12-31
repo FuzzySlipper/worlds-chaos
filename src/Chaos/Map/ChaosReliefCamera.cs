@@ -53,7 +53,8 @@ internal sealed class ChaosReliefCamera : IDisposable
     internal const double FieldOfViewDegrees = 50.0;
     internal const double FallbackAspect = 16.0 / 9.0;
 
-    private const float ZoomPerWheelUnit = 0.00145f;
+    // Browser host clamps each wheel notch to 64 units; exp(±64 * 0.0031) zooms ~20% per notch.
+    private const float ZoomPerWheelUnit = 0.0031f;
     private const float OrbitRadiansPerPointerUnit = 0.006f;
     private const float OrbitRadiansPerViewport = MathF.PI * 1.1f;
     private const float KeyPanSpeedFraction = 0.85f; // Fraction of camera distance per second
@@ -62,6 +63,8 @@ internal sealed class ChaosReliefCamera : IDisposable
     private const float KeyZoomExponentPerSecond = 1.35f;
     private const float DragThresholdNormalized = 0.007f; // ~6-9 px at 1080p: clean clicks stay picks
     private const float StickDeadzone = 0.16f;
+    private const float MaxFrameStepSeconds = 0.5f;
+    private const float MaxTapStepSeconds = 0.12f;
     private const double SampleIntervalSeconds = 1.0 / 60.0;
 
     private readonly IEngineContext engine;
@@ -230,7 +233,7 @@ internal sealed class ChaosReliefCamera : IDisposable
     /// <summary>Processes one frame of keyboard, pointer, and controller input while the relief map is open.</summary>
     internal ReliefCameraAction ProcessInput(ReadOnlySpan<ProductInputEvent> events, float hostSeconds)
     {
-        float dt = Math.Clamp(hostSeconds > 0f ? hostSeconds : (float)SampleIntervalSeconds, 1f / 240f, 0.1f);
+        float dt = Math.Clamp(hostSeconds > 0f ? hostSeconds : (float)SampleIntervalSeconds, 1f / 240f, MaxFrameStepSeconds);
         bool changed = false;
         bool close = false;
         bool back = false;
@@ -249,12 +252,21 @@ internal sealed class ChaosReliefCamera : IDisposable
         Vector2? pickScreen = null;
         double aspect = CurrentAspect();
 
+        // Count a press that both arrived and released within one slow frame's batch.
+        bool tapPanFwd = false, tapPanBack = false, tapPanLeft = false, tapPanRight = false;
+        bool tapOrbitLeft = false, tapOrbitRight = false, tapTiltUp = false, tapTiltDown = false;
+        bool tapZoomIn = false, tapZoomOut = false;
+        bool tapPadZoomIn = false, tapPadZoomOut = false;
+
         foreach (ref readonly ProductInputEvent ev in events)
         {
             switch (ev.Kind)
             {
                 case InputEventKind.Clear:
                     ClearInput();
+                    tapPanFwd = tapPanBack = tapPanLeft = tapPanRight = false;
+                    tapOrbitLeft = tapOrbitRight = tapTiltUp = tapTiltDown = false;
+                    tapZoomIn = tapZoomOut = tapPadZoomIn = tapPadZoomOut = false;
                     break;
 
                 case InputEventKind.Key when ev.Edge != InputEdge.None:
@@ -263,16 +275,16 @@ internal sealed class ChaosReliefCamera : IDisposable
                     bool down = ev.Edge is InputEdge.Pressed or InputEdge.Held;
                     switch (ev.Keyboard)
                     {
-                        case KeyboardControl.KeyW or KeyboardControl.ArrowUp: keyPanFwd = down; break;
-                        case KeyboardControl.KeyS or KeyboardControl.ArrowDown: keyPanBack = down; break;
-                        case KeyboardControl.KeyA or KeyboardControl.ArrowLeft: keyPanLeft = down; break;
-                        case KeyboardControl.KeyD or KeyboardControl.ArrowRight: keyPanRight = down; break;
-                        case KeyboardControl.KeyQ: keyOrbitLeft = down; break;
-                        case KeyboardControl.KeyE: keyOrbitRight = down; break;
-                        case KeyboardControl.KeyR: keyTiltUp = down; break;
-                        case KeyboardControl.KeyF: keyTiltDown = down; break;
-                        case KeyboardControl.KeyZ or KeyboardControl.Minus: keyZoomOut = down; break;
-                        case KeyboardControl.KeyX or KeyboardControl.Equal: keyZoomIn = down; break;
+                        case KeyboardControl.KeyW or KeyboardControl.ArrowUp: keyPanFwd = down; if (pressed) tapPanFwd = true; break;
+                        case KeyboardControl.KeyS or KeyboardControl.ArrowDown: keyPanBack = down; if (pressed) tapPanBack = true; break;
+                        case KeyboardControl.KeyA or KeyboardControl.ArrowLeft: keyPanLeft = down; if (pressed) tapPanLeft = true; break;
+                        case KeyboardControl.KeyD or KeyboardControl.ArrowRight: keyPanRight = down; if (pressed) tapPanRight = true; break;
+                        case KeyboardControl.KeyQ: keyOrbitLeft = down; if (pressed) tapOrbitLeft = true; break;
+                        case KeyboardControl.KeyE: keyOrbitRight = down; if (pressed) tapOrbitRight = true; break;
+                        case KeyboardControl.KeyR: keyTiltUp = down; if (pressed) tapTiltUp = true; break;
+                        case KeyboardControl.KeyF: keyTiltDown = down; if (pressed) tapTiltDown = true; break;
+                        case KeyboardControl.KeyZ or KeyboardControl.Minus: keyZoomOut = down; if (pressed) tapZoomOut = true; break;
+                        case KeyboardControl.KeyX or KeyboardControl.Equal: keyZoomIn = down; if (pressed) tapZoomIn = true; break;
                         case KeyboardControl.KeyC or KeyboardControl.Home when pressed: recenter = true; break;
                         case KeyboardControl.KeyP when pressed: pickCenter = true; break;
                         case KeyboardControl.Space when pressed: spacePressed = true; break;
@@ -307,8 +319,8 @@ internal sealed class ChaosReliefCamera : IDisposable
                     bool down = ev.Edge is InputEdge.Pressed or InputEdge.Held;
                     switch (ev.ControllerButton)
                     {
-                        case ControllerButton.Button4 or ControllerButton.Button6: padZoomOut = down; break;
-                        case ControllerButton.Button5 or ControllerButton.Button7: padZoomIn = down; break;
+                        case ControllerButton.Button4 or ControllerButton.Button6: padZoomOut = down; if (pressed) tapPadZoomOut = true; break;
+                        case ControllerButton.Button5 or ControllerButton.Button7: padZoomIn = down; if (pressed) tapPadZoomIn = true; break;
                         case ControllerButton.Button0 when pressed: padPrimary = true; break;
                         case ControllerButton.Button1 when pressed: back = true; break;
                         case ControllerButton.Button2 when pressed: clearPick = true; break;
@@ -404,45 +416,78 @@ internal sealed class ChaosReliefCamera : IDisposable
                     break;
 
                 case InputEventKind.PointerButton when ev.PointerButton == PointerButton.Secondary:
-                    orbiting = ev.Edge == InputEdge.Pressed;
-                    orbitCursor = orbiting && ev.HasPosition ? new Vector2(ev.X, ev.Y) : null;
+                    if (ev.Edge == InputEdge.Pressed)
+                    {
+                        orbiting = true;
+                        if (ev.HasPosition)
+                        {
+                            lastCursorNormalized = new Vector2(ev.X, ev.Y);
+                            hasCursorPosition = true;
+                        }
+                        orbitCursor = hasCursorPosition ? lastCursorNormalized : null;
+                    }
+                    else if (ev.Edge == InputEdge.Released)
+                    {
+                        orbiting = false;
+                        orbitCursor = null;
+                    }
                     break;
 
                 case InputEventKind.PointerButton when ev.PointerButton == PointerButton.Middle:
-                    middleDragging = ev.Edge == InputEdge.Pressed;
-                    lastMiddleScreen = middleDragging && ev.HasPosition ? new Vector2(ev.X, ev.Y) : null;
+                    if (ev.Edge == InputEdge.Pressed)
+                    {
+                        middleDragging = true;
+                        if (ev.HasPosition)
+                        {
+                            lastCursorNormalized = new Vector2(ev.X, ev.Y);
+                            hasCursorPosition = true;
+                        }
+                        lastMiddleScreen = hasCursorPosition ? lastCursorNormalized : null;
+                    }
+                    else if (ev.Edge == InputEdge.Released)
+                    {
+                        middleDragging = false;
+                        lastMiddleScreen = null;
+                    }
                     break;
             }
         }
 
         // Continuous keyboard + controller pan / orbit / tilt / zoom.
+        // Held keys advance by the full slow-frame dt (up to 0.5 s); a press+release tap inside one
+        // slow frame counts as a real tap without teleporting a full half-second.
+        float tapDt = MathF.Min(dt, MaxTapStepSeconds);
         Vector2 leftStick = ApplyDeadzone(new Vector2(stickPanX, -stickPanY));
         Vector2 rightStick = ApplyDeadzone(new Vector2(stickOrbitX, stickOrbitY));
 
-        float panRight = Math.Clamp((keyPanRight ? 1f : 0f) - (keyPanLeft ? 1f : 0f) + leftStick.X, -1f, 1f);
-        float panFwd = Math.Clamp((keyPanFwd ? 1f : 0f) - (keyPanBack ? 1f : 0f) + leftStick.Y, -1f, 1f);
-        if (panRight != 0f || panFwd != 0f)
+        float panRightStep = AxisStep(keyPanRight, tapPanRight, keyPanLeft, tapPanLeft, leftStick.X, dt, tapDt);
+        float panFwdStep = AxisStep(keyPanFwd, tapPanFwd, keyPanBack, tapPanBack, leftStick.Y, dt, tapDt);
+        if (panRightStep != 0f || panFwdStep != 0f)
         {
-            Vector2 move = GroundRight * panRight + GroundForward * panFwd;
-            if (move.LengthSquared() > 1f) move = Vector2.Normalize(move);
+            Vector2 move = GroundRight * panRightStep + GroundForward * panFwdStep;
+            float moveLen = move.Length();
+            if (moveLen > dt) move *= dt / moveLen;
             double metresPerSec = distance * ChaosReliefField.MapUnitMetres * KeyPanSpeedFraction;
-            focusWorldX = ClampWorld(focusWorldX + move.X * metresPerSec * dt);
-            focusWorldZ = ClampWorld(focusWorldZ + move.Y * metresPerSec * dt);
+            focusWorldX = ClampWorld(focusWorldX + move.X * metresPerSec);
+            focusWorldZ = ClampWorld(focusWorldZ + move.Y * metresPerSec);
             changed = true;
         }
 
-        float yawInput = Math.Clamp((keyOrbitLeft ? 1f : 0f) - (keyOrbitRight ? 1f : 0f) - rightStick.X, -1f, 1f);
-        float pitchInput = Math.Clamp((keyTiltDown ? 1f : 0f) - (keyTiltUp ? 1f : 0f) - rightStick.Y, -1f, 1f);
-        float zoomInput = Math.Clamp((keyZoomOut ? 1f : 0f) - (keyZoomIn ? 1f : 0f) + (padZoomOut ? 1f : 0f) - (padZoomIn ? 1f : 0f), -1f, 1f);
+        float yawStep = AxisStep(keyOrbitLeft, tapOrbitLeft, keyOrbitRight, tapOrbitRight, -rightStick.X, dt, tapDt);
+        float pitchStep = AxisStep(keyTiltDown, tapTiltDown, keyTiltUp, tapTiltUp, -rightStick.Y, dt, tapDt);
+        float zoomStep = AxisStep(
+            keyZoomOut || padZoomOut, tapZoomOut || tapPadZoomOut,
+            keyZoomIn || padZoomIn, tapZoomIn || tapPadZoomIn,
+            0f, dt, tapDt);
 
-        if (yawInput != 0f || pitchInput != 0f)
+        if (yawStep != 0f || pitchStep != 0f)
         {
-            Turn(yawInput * KeyOrbitRadiansPerSecond * dt, pitchInput * KeyPitchRadiansPerSecond * dt);
+            Turn(yawStep * KeyOrbitRadiansPerSecond, pitchStep * KeyPitchRadiansPerSecond);
             changed = true;
         }
-        if (zoomInput != 0f)
+        if (zoomStep != 0f)
         {
-            distance = Math.Clamp(distance * MathF.Exp(zoomInput * KeyZoomExponentPerSecond * dt), MinDistance, MaxDistance);
+            distance = Math.Clamp(distance * MathF.Exp(zoomStep * KeyZoomExponentPerSecond), MinDistance, MaxDistance);
             changed = true;
         }
 
@@ -527,6 +572,13 @@ internal sealed class ChaosReliefCamera : IDisposable
 
     private static double ClampWorld(double coord) =>
         Math.Clamp(coord, -ChaosReliefField.HalfWorld, ChaosReliefField.HalfWorld);
+
+    private static float AxisStep(bool heldPos, bool tapPos, bool heldNeg, bool tapNeg, float stick, float heldDt, float tapDt)
+    {
+        float pos = heldPos ? heldDt : (tapPos ? tapDt : 0f);
+        float neg = heldNeg ? heldDt : (tapNeg ? tapDt : 0f);
+        return Math.Clamp(pos - neg + stick * heldDt, -heldDt, heldDt);
+    }
 
     private static Vector2 ApplyDeadzone(Vector2 stick)
     {

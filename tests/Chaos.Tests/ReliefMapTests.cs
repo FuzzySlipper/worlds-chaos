@@ -20,11 +20,11 @@ public sealed class ReliefMapTests(ITestOutputHelper output)
     private const double ScreenToleranceNormalized = 0.0005;
     private const ulong SecondSeed = 11;
 
-    private static void StepFrames(ChaosProduct game, ref ulong tick, int count, ReadOnlySpan<ProductInputEvent> firstFrameEvents = default)
+    private static void StepFrames(ChaosProduct game, ref ulong tick, int count, ReadOnlySpan<ProductInputEvent> firstFrameEvents = default, double hostElapsedSeconds = 1.0 / 60)
     {
         for (int i = 0; i < count; i++)
         {
-            ProductUpdateFacts facts = new(ProductLifecycleState.Running, 1, 1, 0, tick++, 60, 1, 0, 1.0 / 60);
+            ProductUpdateFacts facts = new(ProductLifecycleState.Running, 1, 1, 0, tick++, 60, 1, 0, hostElapsedSeconds);
             game.Update(new ProductUpdate(facts, i == 0 ? firstFrameEvents : default));
         }
     }
@@ -584,6 +584,106 @@ public sealed class ReliefMapTests(ITestOutputHelper output)
             Assert.NotEqual("where you stand", refreshedPick.DistanceText);
             Assert.InRange(refreshedPick.DistanceFromPlayerMetres, 110.0, 130.0);
             Assert.Equal("south", refreshedPick.WindFromPlayer);
+        });
+    }
+
+    [Fact]
+    public void Single_frame_key_taps_and_slow_frame_holds_move_relief_camera_proportionally()
+    {
+        using EngineTestHost host = EngineTestHost.Create();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            game.Start();
+            ulong tick = 0;
+
+            PressKey(game, ref tick, KeyboardControl.KeyM);
+            Assert.True(game.IsReliefMapOpen);
+            ChaosReliefMap map = game.ReliefMap;
+            map.Camera.Recenter(0, 0, 60f, 0f, -58f);
+
+            // A short press+release tap inside one slow frame must still move pan, orbit, tilt, and zoom.
+            double x0 = map.Camera.FocusWorldX;
+            StepFrames(game, ref tick, 1,
+            [
+                new ProductInputEvent { Kind = InputEventKind.Key, Keyboard = KeyboardControl.KeyD, Edge = InputEdge.Pressed },
+                new ProductInputEvent { Kind = InputEventKind.Key, Keyboard = KeyboardControl.KeyD, Edge = InputEdge.Released },
+            ], hostElapsedSeconds: 0.25);
+            Assert.True(map.Camera.FocusWorldX > x0 + 100.0,
+                $"Expected single-frame KeyD tap on slow frame to pan east, moved {map.Camera.FocusWorldX - x0:F2} m.");
+
+            float yaw0 = map.Camera.YawDegrees;
+            StepFrames(game, ref tick, 1,
+            [
+                new ProductInputEvent { Kind = InputEventKind.Key, Keyboard = KeyboardControl.KeyQ, Edge = InputEdge.Pressed },
+                new ProductInputEvent { Kind = InputEventKind.Key, Keyboard = KeyboardControl.KeyQ, Edge = InputEdge.Released },
+            ], hostElapsedSeconds: 0.25);
+            Assert.True(MathF.Abs(map.Camera.YawDegrees - yaw0) > 8f,
+                $"Expected single-frame KeyQ tap on slow frame to orbit, moved {map.Camera.YawDegrees - yaw0:F2} deg.");
+
+            float pitch0 = map.Camera.PitchDegrees;
+            StepFrames(game, ref tick, 1,
+            [
+                new ProductInputEvent { Kind = InputEventKind.Key, Keyboard = KeyboardControl.KeyF, Edge = InputEdge.Pressed },
+                new ProductInputEvent { Kind = InputEventKind.Key, Keyboard = KeyboardControl.KeyF, Edge = InputEdge.Released },
+            ], hostElapsedSeconds: 0.25);
+            Assert.True(MathF.Abs(map.Camera.PitchDegrees - pitch0) > 5f,
+                $"Expected single-frame KeyF tap on slow frame to tilt, moved {map.Camera.PitchDegrees - pitch0:F2} deg.");
+
+            float dist0 = map.Camera.Distance;
+            StepFrames(game, ref tick, 1,
+            [
+                new ProductInputEvent { Kind = InputEventKind.Key, Keyboard = KeyboardControl.KeyX, Edge = InputEdge.Pressed },
+                new ProductInputEvent { Kind = InputEventKind.Key, Keyboard = KeyboardControl.KeyX, Edge = InputEdge.Released },
+            ], hostElapsedSeconds: 0.25);
+            Assert.True(map.Camera.Distance < dist0 * 0.90f,
+                $"Expected single-frame KeyX tap on slow frame to zoom in, ratio={map.Camera.Distance / dist0:F3}.");
+
+            // Slow-frame held keys scale proportionally up to 0.5 s instead of being clipped at 0.1 s.
+            map.Camera.Recenter(0, 0, 60f, 0f, -58f);
+            StepFrames(game, ref tick, 1, [new ProductInputEvent { Kind = InputEventKind.Key, Keyboard = KeyboardControl.KeyQ, Edge = InputEdge.Pressed }], hostElapsedSeconds: 0.1);
+            float yawAt01 = map.Camera.YawDegrees;
+
+            map.Camera.Recenter(0, 0, 60f, 0f, -58f);
+            StepFrames(game, ref tick, 1, default, hostElapsedSeconds: 0.4);
+            float yawAt04 = map.Camera.YawDegrees;
+
+            map.Camera.Recenter(0, 0, 60f, 0f, -58f);
+            StepFrames(game, ref tick, 1, default, hostElapsedSeconds: 1.0);
+            float yawAt10 = map.Camera.YawDegrees;
+
+            StepFrames(game, ref tick, 1, [new ProductInputEvent { Kind = InputEventKind.Key, Keyboard = KeyboardControl.KeyQ, Edge = InputEdge.Released }]);
+
+            Assert.InRange(yawAt04 / yawAt01, 3.9f, 4.1f);
+            Assert.InRange(yawAt10 / yawAt01, 4.9f, 5.1f);
+        });
+    }
+
+    [Fact]
+    public void Single_wheel_notch_zooms_about_twenty_percent()
+    {
+        using EngineTestHost host = EngineTestHost.Create();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            game.Start();
+            ulong tick = 0;
+
+            PressKey(game, ref tick, KeyboardControl.KeyM);
+            ChaosReliefMap map = game.ReliefMap;
+            map.Camera.Recenter(0, 0, 60f, 0f, -58f);
+
+            // Browser host clamps each wheel notch to ±64 units.
+            StepFrames(game, ref tick, 1, [new ProductInputEvent { Kind = InputEventKind.Wheel, Y = -64f }]);
+            float inRatio = map.Camera.Distance / 60f;
+            Assert.InRange(inRatio, 0.78f, 0.85f);
+
+            StepFrames(game, ref tick, 1, [new ProductInputEvent { Kind = InputEventKind.Wheel, Y = 64f }]);
+            Assert.InRange(map.Camera.Distance, 59.5f, 60.5f);
+
+            StepFrames(game, ref tick, 1, [new ProductInputEvent { Kind = InputEventKind.Wheel, Y = 64f }]);
+            float outRatio = map.Camera.Distance / 60f;
+            Assert.InRange(outRatio, 1.17f, 1.25f);
         });
     }
 }
