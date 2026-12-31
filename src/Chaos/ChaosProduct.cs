@@ -319,7 +319,12 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             stickFocus.BeginUpdate(elapsed);
 
             if (world is not null && country is not null && (world.IsReliefMapOpen || country.AllSettled))
-                world.StepFieldPreparation(maxCells: 64);
+            {
+                bool wasFieldReady = world.IsFieldPreparationReady;
+                bool nowFieldReady = world.StepFieldPreparation(maxCells: 64);
+                if (!wasFieldReady && nowFieldReady && world.IsReliefMapOpen)
+                    hudDirty = true;
+            }
 
             if (stickFocus.ConsoleSuspended)
             {

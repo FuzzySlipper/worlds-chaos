@@ -384,6 +384,182 @@ public sealed class FieldTravelTests(ITestOutputHelper output)
             $"Final feet diverged across mid-field save: uninterrupted={uninterruptedFeet} reloaded={reloadedFeet}");
     }
 
+    [Fact]
+    public void Early_map_pick_defers_unprepared_field_grid_and_refreshes_without_another_click()
+    {
+        using EngineTestHost host = EngineTestHost.Create();
+        ChaosProduct game = host.Call(engine => ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false));
+        try
+        {
+            host.Call(_ =>
+            {
+                game.Start();
+                ChaosWorld w = game.World;
+                ulong tick = 0;
+
+                // Open the map immediately and run just one 64-cell step.
+                Assert.True(game.OpenReliefMap());
+                game.Update(new Rusty.Engine.ProductUpdate(
+                    new Rusty.Engine.ProductUpdateFacts(Rusty.Engine.ProductLifecycleState.Running, 1, 1, 0, tick++, 60, 1, 0, 1.0 / 60),
+                    default));
+                Assert.False(w.FieldNetwork.IsPrepared(w.TravelRules.FootFieldPolicy),
+                    "After a single 64-cell step the coarse field grid must still be only partially prepared.");
+
+                // 1. Early pick on Ashvale (has built roads): road choices stay immediately available without draining FieldNetwork.
+                game.PickReliefMapNamed("ashvale", focus: false);
+                GrainRoadPreview? earlyAshvale = ChaosReliefMapUi.PreviewForPicked(w, game.ReliefMap);
+                Assert.NotNull(earlyAshvale);
+                Assert.True(earlyAshvale!.CanSetOut, "Built road choices must stay immediately usable while open ground prepares.");
+                Assert.False(earlyAshvale.IsFieldRoute);
+                Assert.True(earlyAshvale.IsFieldPreparing);
+                Assert.False(w.FieldNetwork.IsPrepared(w.TravelRules.FootFieldPolicy),
+                    "Interactive PreviewForPicked must not synchronously drain the unprepared field grid.");
+
+                // 2. Early pick on Millford (off-road outpost): deferred without draining, then auto-refreshes without another click.
+                game.PickReliefMapNamed("millford", focus: false);
+                GrainRoadPreview? earlyMillford = ChaosReliefMapUi.PreviewForPicked(w, game.ReliefMap);
+                Assert.NotNull(earlyMillford);
+                Assert.False(earlyMillford!.CanSetOut);
+                Assert.True(earlyMillford.IsFieldPreparing);
+                Assert.Contains("Surveying open country", earlyMillford.Refusal, StringComparison.OrdinalIgnoreCase);
+                Assert.False(w.FieldNetwork.IsPrepared(w.TravelRules.FootFieldPolicy),
+                    "Early Millford pick must leave the field grid partially prepared instead of stalling synchronously.");
+
+                int frames = 0;
+                while (!w.IsFieldPreparationReady && frames < 1000)
+                {
+                    game.Update(new Rusty.Engine.ProductUpdate(
+                        new Rusty.Engine.ProductUpdateFacts(Rusty.Engine.ProductLifecycleState.Running, 1, 1, 0, tick++, 60, 1, 0, 1.0 / 60),
+                        default));
+                    frames++;
+                }
+                Assert.True(w.IsFieldPreparationReady, "Field preparation must finish incrementally over Update frames.");
+                Assert.True(frames > 10, $"Expected incremental preparation over many frames, got {frames}.");
+
+                // Without another pick/click, the retained Millford pick now resolves cleanly across country.
+                Assert.Equal("millford", game.ReliefMap.PickedPlace?.PlaceId);
+                GrainRoadPreview? readyMillford = ChaosReliefMapUi.PreviewForPicked(w, game.ReliefMap);
+                Assert.NotNull(readyMillford);
+                Assert.True(readyMillford!.CanSetOut);
+                Assert.True(readyMillford.IsFieldRoute);
+                Assert.False(readyMillford.IsFieldPreparing);
+
+                // 3. When a shut West Gate becomes known, NominalFootFieldPolicy is also stepped incrementally without stalling.
+                w.Convoy.SetGate(shut: true);
+                Assert.Null(w.StartOrRerouteMapTravel(readyMillford, playback: 16));
+                TestCrossings.AdvancePassingMeetings(w, 600);
+                Assert.Equal(TravelPhase.Blocked, w.Travel.Phase);
+                Assert.NotNull(w.TravelRules.KnownShutWestGateAt);
+                Assert.True(w.TravelRules.NeedsNominalFieldGrid);
+                Assert.False(w.FieldNetwork.IsPrepared(w.TravelRules.NominalFootFieldPolicy));
+
+                GrainRoadPreview? earlyKnownGate = ChaosReliefMapUi.PreviewForPicked(w, game.ReliefMap);
+                Assert.NotNull(earlyKnownGate);
+                Assert.False(w.FieldNetwork.IsPrepared(w.TravelRules.NominalFootFieldPolicy),
+                    "Known-gate interactive preview must not synchronously build the nominal policy grid.");
+
+                int nominalFrames = 0;
+                while (!w.IsFieldPreparationReady && nominalFrames < 1000)
+                {
+                    game.Update(new Rusty.Engine.ProductUpdate(
+                        new Rusty.Engine.ProductUpdateFacts(Rusty.Engine.ProductLifecycleState.Running, 1, 1, 0, tick++, 60, 1, 0, 1.0 / 60),
+                        default));
+                    nominalFrames++;
+                }
+                Assert.True(w.FieldNetwork.IsPrepared(w.TravelRules.NominalFootFieldPolicy));
+                Assert.True(nominalFrames > 10);
+                output.WriteLine($"Early pick deferred cleanly: foot grid {frames} frames, nominal grid {nominalFrames} frames.");
+            });
+        }
+        finally
+        {
+            host.Call(_ => game.Dispose());
+        }
+    }
+
+    [Fact]
+    public void Live_crater_on_field_leg_does_not_leak_into_preview_and_stops_walk_on_safe_side()
+    {
+        using EngineTestHost host = EngineTestHost.Create();
+        ChaosProduct game = host.Call(engine => ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false));
+        try
+        {
+            (double craterAlong, double craterX, double craterZ) = host.Call(_ =>
+            {
+                game.Start();
+                ChaosWorld w = game.World;
+
+                // Plan baseline Millford across-country leg before blasting (pick the main open-country leg outside Redgate).
+                GrainRoadPreview beforeBlast = w.TravelRules.PlanGrainRoadTrip(targetQuery: "millford");
+                Assert.True(beforeBlast.CanSetOut && beforeBlast.IsFieldRoute);
+                RouteLeg fieldLeg = beforeBlast.Legs!.OrderByDescending(l => l.Distance).First();
+                Assert.True(FieldRoad.IsFieldRoad(fieldLeg.Road));
+
+                // Blast a deep 2.5 m crater on the interior of the planned Millford field leg (away from start/end).
+                double targetAlong = fieldLeg.Road.Length * 0.45;
+                Spot craterSpot = fieldLeg.Road.At(targetAlong);
+                double groundY = w.Land.Ground.HeightAt(craterSpot.Feet.X, craterSpot.Feet.Z);
+                Vector3 localCrater = game.Country.LocalFromWorld(craterSpot.Feet.X, groundY, craterSpot.Feet.Z);
+                game.Country.BlastAt(localCrater, radiusMetres: 2.5f, power: 5f, out uint _);
+                Assert.True(w.Land.IsRoadCratered(craterSpot.Feet.X, craterSpot.Feet.Z, groundY),
+                    "Expected blast to carve a live crater >= 0.5 m deep along the field leg.");
+
+                // 1. Preview MUST NOT leak the unseen crater: same route, distance, duration, no known block.
+                GrainRoadPreview afterBlast = w.TravelRules.PlanGrainRoadTrip(targetQuery: "millford");
+                Assert.True(afterBlast.CanSetOut && afterBlast.IsFieldRoute);
+                Assert.False(afterBlast.HasKnownBlocker);
+                Assert.Null(afterBlast.KnownBlockNotice);
+                Assert.Equal(beforeBlast.StretchMetres, afterBlast.StretchMetres, 1);
+                Assert.Equal(beforeBlast.ExpectedWorldSeconds, afterBlast.ExpectedWorldSeconds, 1);
+
+                // 2. Live execution MUST interrupt on the safe approach side before the crater with a clear reason.
+                Assert.Null(w.StartOrRerouteMapTravel(afterBlast, playback: 32));
+                TestCrossings.AdvancePassingMeetings(w, afterBlast.ExpectedWorldSeconds + 60);
+
+                Assert.Equal(TravelPhase.Paused, w.Travel.Phase);
+                Assert.Equal("crater", w.Travel.Pending?.By);
+                Assert.Contains("crater", w.TravelRules.LastEvent, StringComparison.OrdinalIgnoreCase);
+                double stoppedAt = w.Travel.Metres!.Value;
+                Assert.True(stoppedAt < targetAlong,
+                    $"Expected field walk to stop on the approach side before crater ({targetAlong:F1} m), stopped at {stoppedAt:F1} m.");
+                Assert.InRange(stoppedAt, targetAlong - 6.0, targetAlong);
+
+                Vector3 stopFeet = w.PlayerValleyWorldFeet();
+                double stopGroundY = w.Land.Ground.HeightAt(stopFeet.X, stopFeet.Z);
+                Assert.False(w.Land.IsRoadCratered(stopFeet.X, stopFeet.Z, stopGroundY),
+                    "Traveller must stop on intact ground on the safe side of the crater.");
+
+                // 3. Verify replanning away (turning back) works cleanly from the crater stop, then return to crater edge and StepDown.
+                w.Travel.Reverse(resume: true);
+                TestCrossings.AdvancePassingMeetings(w, 25);
+                Assert.Equal(TravelPhase.Moving, w.Travel.Phase);
+                Assert.True(w.Travel.Metres!.Value < stoppedAt - 10.0, "Expected reversing away from field crater to move safely.");
+
+                // Step down onto safe dry non-cratered open ground.
+                Assert.Null(w.Travel.StepDown());
+                return (targetAlong, craterSpot.Feet.X, craterSpot.Feet.Z);
+            });
+            TestCrossings.WaitForCrossing(host, game);
+
+            host.Call(_ =>
+            {
+                ChaosWorld w = game.World;
+                Assert.False(w.Travel.IsActive);
+                Vector3 landed = w.PlayerValleyWorldFeet();
+                double landedGroundY = w.Land.Ground.HeightAt(landed.X, landed.Z);
+                Assert.True(w.Land.ColumnAt(landed.X, landed.Z).CanStandDry);
+                Assert.False(w.Land.IsRoadCratered(landed.X, landed.Z, landedGroundY),
+                    "Step-down after crater interruption must land on non-cratered ground.");
+                Assert.True(double.Hypot(landed.X - craterX, landed.Z - craterZ) > 3.0);
+                output.WriteLine($"Field crater at {craterAlong:F1} m interrupted safely; landed dry at ({landed.X:F1}, {landed.Z:F1}).");
+            });
+        }
+        finally
+        {
+            host.Call(_ => game.Dispose());
+        }
+    }
+
     private static (double X, double Z) FindSeaPoint(ChaosLand land)
     {
         for (double z = -3900; z <= 3900; z += 400)

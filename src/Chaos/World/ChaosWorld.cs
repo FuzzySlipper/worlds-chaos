@@ -486,7 +486,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
                     || !Atlas.Together(at.Place, ChaosMap.Valley)
                     || (Atlas.In(ChaosMap.Valley, at) is Spot stepValleyAt
                         && Land.ColumnAt(stepValleyAt.Feet.X, stepValleyAt.Feet.Z).CanStandDry
-                        && !Land.Structures.HasStaticObstacleAt(stepValleyAt.Feet.X, stepValleyAt.Feet.Y, stepValleyAt.Feet.Z)))
+                        && !Land.Structures.HasStaticObstacleAt(stepValleyAt.Feet.X, stepValleyAt.Feet.Y, stepValleyAt.Feet.Z)
+                        && !Land.IsRoadCratered(stepValleyAt.Feet.X, stepValleyAt.Feet.Z, stepValleyAt.Feet.Y)))
                 && (who != Player || Meetings?.IsLanding != true
                     || (Atlas.Together(at.Place, ChaosMap.Valley)
                         && Atlas.In(ChaosMap.Valley, at) is Spot valleyAt
@@ -692,10 +693,26 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal ChaosOpenGround OpenGround { get; }
     internal FieldNetwork FieldNetwork { get; }
 
-    /// <summary>Advances coarse open-ground preparation incrementally (default 64 cells per frame) without stalling hover previews.</summary>
-    internal bool StepFieldPreparation(int maxCells = 64) =>
+    /// <summary>Whether every coarse open-ground policy grid currently needed for interactive previews is ready.</summary>
+    internal bool IsFieldPreparationReady =>
         FieldNetwork.IsPrepared(TravelRules.FootFieldPolicy)
-        || FieldNetwork.PrepareStep(TravelRules.FootFieldPolicy, Clock.Now, maxCells);
+        && (!TravelRules.NeedsNominalFieldGrid || FieldNetwork.IsPrepared(TravelRules.NominalFootFieldPolicy));
+
+    /// <summary>Advances coarse open-ground preparation incrementally (default 64 cells per frame) without stalling hover previews.</summary>
+    internal bool StepFieldPreparation(int maxCells = 64)
+    {
+        if (!FieldNetwork.IsPrepared(TravelRules.FootFieldPolicy))
+        {
+            FieldNetwork.PrepareStep(TravelRules.FootFieldPolicy, Clock.Now, maxCells);
+            return IsFieldPreparationReady;
+        }
+        if (TravelRules.NeedsNominalFieldGrid && !FieldNetwork.IsPrepared(TravelRules.NominalFootFieldPolicy))
+        {
+            FieldNetwork.PrepareStep(TravelRules.NominalFootFieldPolicy, Clock.Now, maxCells);
+            return IsFieldPreparationReady;
+        }
+        return true;
+    }
     internal RoadTravel Travel { get; }
     internal RoadRanges Ranges { get; }
     internal RoadMeetings Meetings { get; }

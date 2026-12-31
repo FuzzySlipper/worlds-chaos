@@ -59,7 +59,8 @@ internal sealed record GrainRoadPreview(
     IReadOnlyList<RoadRouteOption>? Options = null,
     int SelectedOptionIndex = 0,
     string? RouteSummary = null,
-    bool IsFieldRoute = false)
+    bool IsFieldRoute = false,
+    bool IsFieldPreparing = false)
 {
     internal int OptionCount => Options?.Count ?? (Legs is { Count: > 0 } ? 1 : 0);
 
@@ -306,7 +307,7 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
     private const int FieldRouteCacheCapacity = 8;
 
     private long craterCacheVersion = -1;
-    private readonly Dictionary<string, List<(double Start, double End)>> craterIntervalsByRoad = new(StringComparer.Ordinal);
+    private readonly Dictionary<Road, List<(double Start, double End)>> craterIntervalsByRoad = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<int, double> knownBlockedBridges = [];
     private double? knownShutWestGateAt;
     private int beliefVersion;
@@ -319,7 +320,8 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
     private ChaosFieldRoutePolicy? nominalFootFieldPolicy;
 
     internal ChaosFieldRoutePolicy FootFieldPolicy => footFieldPolicy ??= new(world, this, ignoreKnownBlocks: false);
-    private ChaosFieldRoutePolicy NominalFootFieldPolicy => nominalFootFieldPolicy ??= new(world, this, ignoreKnownBlocks: true);
+    internal ChaosFieldRoutePolicy NominalFootFieldPolicy => nominalFootFieldPolicy ??= new(world, this, ignoreKnownBlocks: true);
+    internal bool NeedsNominalFieldGrid => knownBlockedBridges.Count > 0 || knownShutWestGateAt is not null;
 
     /// <summary>Off-road foot speed is 80% of paved-road pace so built roads remain faster when lengths are close.</summary>
     internal double FootSpeedOnGround(string surfaceKind, double pace)
@@ -727,7 +729,8 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
         string? targetLabel = null,
         RoadDirection? directionOverride = null,
         int selectedOption = 0,
-        bool allowField = true)
+        bool allowField = true,
+        bool allowSyncFieldPrepare = true)
     {
         RoadNetwork network = world.Layout.TravelNetwork;
 
@@ -871,8 +874,9 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
         // 5. Collect direct across-country foot option via Worlds FieldNetwork (roads: null — no custom road+field stitching).
         RoadRouteOption? fieldOption = null;
         string? fieldRefusal = null;
+        bool fieldPreparing = false;
         if (allowField && targetWorldPoint is Vector3 twp)
-            TryPlanDirectFieldOption(originWorldPoint, twp, startTime, destLabel, out fieldOption, out fieldRefusal);
+            TryPlanDirectFieldOption(originWorldPoint, twp, startTime, destLabel, allowSyncFieldPrepare, out fieldOption, out fieldRefusal, out fieldPreparing);
 
         // 6. Compose final option list:
         //    - Unblocked built-road options stay first (keeping C2b grain road & road defaults unchanged).
@@ -928,11 +932,13 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
 
         if (combined.Count == 0)
         {
-            string refusal = fieldRefusal
-                ?? roadPreview?.Refusal
-                ?? originRefusal
-                ?? targetRefusal
-                ?? $"No way reaches {destLabel}.";
+            string refusal = fieldPreparing
+                ? "Surveying open country…"
+                : fieldRefusal
+                    ?? roadPreview?.Refusal
+                    ?? originRefusal
+                    ?? targetRefusal
+                    ?? $"No way reaches {destLabel}.";
             return new GrainRoadPreview(
                 OnGrainRoad: hasRoadTarget,
                 CanSetOut: false,
@@ -948,7 +954,8 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
                 StretchMetres: 0,
                 ExpectedWorldSeconds: 0,
                 Legs: null,
-                StartPassed: null);
+                StartPassed: null,
+                IsFieldPreparing: fieldPreparing);
         }
 
         for (int i = 0; i < combined.Count; i++)
@@ -981,7 +988,8 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
             Options: combined,
             SelectedOptionIndex: sel,
             RouteSummary: picked.Summary,
-            IsFieldRoute: picked.IsFieldRoute);
+            IsFieldRoute: picked.IsFieldRoute,
+            IsFieldPreparing: fieldPreparing);
     }
 
     private void TryPlanDirectFieldOption(
@@ -989,9 +997,22 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
         Vector3 toWorld,
         double startTime,
         string destLabel,
+        bool allowSyncFieldPrepare,
         out RoadRouteOption? option,
-        out string? refusal)
+        out string? refusal,
+        out bool fieldPreparing)
     {
+        option = null;
+        refusal = null;
+        fieldPreparing = false;
+
+        FieldNetwork fieldNet = world.FieldNetwork;
+        if (!allowSyncFieldPrepare && !fieldNet.IsPrepared(FootFieldPolicy))
+        {
+            fieldPreparing = true;
+            return;
+        }
+
         FieldRouteCacheKey key = new(
             (long)Math.Round(fromWorld.X * 10.0),
             (long)Math.Round(fromWorld.Z * 10.0),
@@ -1012,10 +1033,6 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
             }
         }
 
-        option = null;
-        refusal = null;
-
-        FieldNetwork fieldNet = world.FieldNetwork;
         ChaosOpenGround og = world.OpenGround;
         TravelPoint fromTp = TravelPoint.Field(new Spot(ChaosMap.Valley, fromWorld, 0), layer: 0);
         TravelPoint toTp = TravelPoint.Field(new Spot(ChaosMap.Valley, toWorld, 0), layer: 0);
@@ -1040,8 +1057,13 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
         }
 
         // Only query nominal policy when the player actually remembers a bridge/gate block (avoids extra work on clear misses).
-        if (knownBlockedBridges.Count > 0 || knownShutWestGateAt is not null)
+        if (NeedsNominalFieldGrid)
         {
+            if (!allowSyncFieldPrepare && !fieldNet.IsPrepared(NominalFootFieldPolicy))
+            {
+                fieldPreparing = true;
+                return;
+            }
             RouteChoices nominal = Query(NominalFootFieldPolicy);
             if (nominal.HasRoute && nominal.Best is RoutePreview bestNom && bestNom.RouteLegs.Count > 0)
             {
@@ -1968,7 +1990,7 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
         return null;
     }
 
-    /// <summary>Next world clock moment at which a moving road trip reaches a blasted road crater in its direction of travel.</summary>
+    /// <summary>Next world clock moment at which a moving road or across-country trip reaches a blasted crater in its direction of travel.</summary>
     internal double? NextCraterHitAt
     {
         get
@@ -1976,7 +1998,7 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
             if (!world.Land.HasVoxelEdits || world.Clock.StoppedBy is not null) return null;
             RoadTravel travel = world.Travel;
             if (!travel.IsActive || travel.Phase != TravelPhase.Moving || travel.Course is not RoadCourse course) return null;
-            if (!world.Layout.TravelNetwork.TryGetRoad(course.Road.Name, out _)) return null;
+            if (!world.Layout.TravelNetwork.TryGetRoad(course.Road.Name, out _) && !FieldRoad.IsFieldRoad(course.Road)) return null;
             if (!(course.Speed > 0)) return null;
             if (FindNextCraterStop(course, course.At(world.Clock.Now)) is not double stopAt) return null;
 
@@ -1988,13 +2010,13 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
         }
     }
 
-    /// <summary>Interrupts a moving road trip cleanly at the exact crater edge discovered on approach.</summary>
+    /// <summary>Interrupts a moving road or across-country trip cleanly at the exact crater edge discovered on approach.</summary>
     internal void HandleCraterAt(double moment)
     {
         if (!world.Land.HasVoxelEdits) return;
         RoadTravel travel = world.Travel;
         if (!travel.IsActive || travel.Phase != TravelPhase.Moving || travel.Course is not RoadCourse course) return;
-        if (!world.Layout.TravelNetwork.TryGetRoad(course.Road.Name, out _)) return;
+        if (!world.Layout.TravelNetwork.TryGetRoad(course.Road.Name, out _) && !FieldRoad.IsFieldRoad(course.Road)) return;
 
         double cur = course.At(moment);
         double probe = course.Direction == RoadDirection.Forward
@@ -2003,8 +2025,13 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
         if (FindNextCraterStop(course, probe) is not double stopAt) return;
         if (Math.Abs(stopAt - cur) > 0.05) return;
 
-        const string why = "The road ahead is broken by a crater.";
-        LastEvent = "Stopped before a road crater. Stand here, wait, or turn back.";
+        bool isField = FieldRoad.IsFieldRoad(course.Road);
+        string why = isField
+            ? "The ground ahead is broken by a crater."
+            : "The road ahead is broken by a crater.";
+        LastEvent = isField
+            ? "Stopped before a crater ahead. Stand here, wait, or turn back."
+            : "Stopped before a road crater. Stand here, wait, or turn back.";
         world.LastNotice = LastEvent;
         world.Clock.Interrupt("crater", why);
     }
@@ -2334,7 +2361,20 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
     private bool IsCraterAt(Road road, double along)
     {
         Spot spot = road.At(Math.Clamp(along, 0, road.Length));
-        return world.Land.IsRoadCratered(spot.Feet.X, spot.Feet.Z, spot.Feet.Y);
+        return IsCraterAtSpot(road, spot);
+    }
+
+    private bool IsCraterAtSpot(Road road, in Spot spot)
+    {
+        double surfaceY = spot.Feet.Y;
+        if (FieldRoad.IsFieldRoad(road))
+        {
+            double groundY = world.Land.Ground.HeightAt(spot.Feet.X, spot.Feet.Z);
+            // Keep elevated bridge-deck spans at deck Y; otherwise sample the charted ground surface at (x, z).
+            if (surfaceY <= groundY + 0.75)
+                surfaceY = groundY;
+        }
+        return world.Land.IsRoadCratered(spot.Feet.X, spot.Feet.Z, surfaceY);
     }
 
     private List<(double Start, double End)> EnsureCraterIntervals(Road road)
@@ -2345,11 +2385,14 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
             craterCacheVersion = version;
             craterIntervalsByRoad.Clear();
         }
-        if (craterIntervalsByRoad.TryGetValue(road.Name, out List<(double Start, double End)>? cached))
+        if (craterIntervalsByRoad.TryGetValue(road, out List<(double Start, double End)>? cached))
             return cached;
 
+        if (craterIntervalsByRoad.Count >= 64)
+            craterIntervalsByRoad.Clear();
+
         List<(double Start, double End)> intervals = [];
-        craterIntervalsByRoad[road.Name] = intervals;
+        craterIntervalsByRoad[road] = intervals;
         if (!world.Land.HasVoxelEdits) return intervals;
 
         bool inside = false;
@@ -2359,7 +2402,7 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
         {
             Spot s = road.At(d);
             bool hit = world.Land.HasEditsInArea(s.Feet.X - 1.0, s.Feet.X + 1.0, s.Feet.Z - 1.0, s.Feet.Z + 1.0)
-                && world.Land.IsRoadCratered(s.Feet.X, s.Feet.Z, s.Feet.Y);
+                && IsCraterAtSpot(road, s);
 
             if (hit && !inside)
             {

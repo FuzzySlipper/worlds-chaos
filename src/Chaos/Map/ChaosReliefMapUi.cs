@@ -81,13 +81,13 @@ internal sealed class ChaosReliefMapUi
     private static GrainRoadPreview PlanQuickEndpoint(ChaosWorld world, string targetQuery)
     {
         // Try built roads first so opening the relief map on a road never forces synchronous field-grid preparation
-        // just to populate quick-departure buttons; fall back to across-country walking when off-road or road-blocked.
+        // just to populate quick-departure buttons; fall back to across-country walking (non-blocking) when off-road or road-blocked.
         GrainRoadPreview roadOnly = world.TravelRules.PlanGrainRoadTrip(targetQuery: targetQuery, allowField: false);
         if ((roadOnly.CanSetOut && !roadOnly.HasKnownBlocker)
             || roadOnly.Refusal == ChaosNoticing.ChasedRefusal
             || (roadOnly.Refusal is not null && roadOnly.Refusal.StartsWith("Already at ", StringComparison.Ordinal)))
             return roadOnly;
-        return world.TravelRules.PlanGrainRoadTrip(targetQuery: targetQuery, allowField: true);
+        return world.TravelRules.PlanGrainRoadTrip(targetQuery: targetQuery, allowField: true, allowSyncFieldPrepare: false);
     }
 
     internal bool MoveFocus(ChaosWorld world, ChaosReliefMap map, GrainRoadPreview? pickedPreview, int delta)
@@ -245,7 +245,8 @@ internal sealed class ChaosReliefMapUi
             targetWorldX: p.WorldX,
             targetWorldZ: p.WorldZ,
             targetLabel: p.Name,
-            selectedOption: map.SelectedRouteOption);
+            selectedOption: map.SelectedRouteOption,
+            allowSyncFieldPrepare: false);
     }
 
     internal static void SyncRouteOverlay(ChaosWorld world, ChaosReliefMap map, GrainRoadPreview? pickedPreview)
