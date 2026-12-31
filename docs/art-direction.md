@@ -119,6 +119,11 @@ equipment readable across the street even if two units wear the same wool.
 Give the whole unit a small palette chosen together. Keep brass, linen
 straps and leather in their own colours.
 
+For the [Porcelain Folk](porcelain.md), keep the eyes alive under the
+brim. Let a glint travel across the hard face while the neck and hands
+stay matte. The narrow join at the jaw should read at speaking distance.
+Save the fine brush for the underglaze, lip and lash.
+
 In the [Court of Hours](hours-wardrobe.md), show wealth by the amount
 of cloth, the shape of the headdress and where the light catches a
 setting. Keep the same brush size as the village. Let a few broad

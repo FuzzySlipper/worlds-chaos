@@ -82,7 +82,7 @@ export function workbench(url) {
         piece(body, 'face'),
         !skeletal && piece(face + '-' + hair, 'hair'),
         piece(folder + cut, 'cut'),
-        texture('village/' + body),
+        texture('village/' + (look.glaze ? 'porcelain/' + face + '-' + look.glaze : body)),
         !skeletal && texture('village/' + face + '-dry'),
         texture('village/' + (pattern ?? cut)),
         !skeletal && texture('eyes/' + eyes),
@@ -97,8 +97,9 @@ export function workbench(url) {
     const pieces = [head, locks, coat, beard, headwear, crank].filter(Boolean);
     const scale = skeletal ? 1 : look.height / (100 * frames[book.faces[face].frame].statureM);
     const [outer, shirt, legs, facing = legs] = book.colours[colour];
+    const tone = look.glaze ? book.porcelain[look.glaze].skin : book.faces[face].skin;
     const base = new Color(book.faces[book.cuts[cut].base].skin),
-      skin = new Color(book.faces[face].skin);
+      skin = new Color(tone);
     skin.setRGB(skin.r / base.r, skin.g / base.g, skin.b / base.b);
     const paintSlots = {
       bone: paint,
@@ -116,7 +117,7 @@ export function workbench(url) {
       panel: trims,
       legs: book.cuts[cut].boundLegs ? trims : fabric,
     };
-    const whiskers = beard && new Color(book.inks[ink]).lerp(new Color(book.faces[face].skin), 0.07);
+    const whiskers = beard && new Color(book.inks[ink]).lerp(new Color(tone), 0.07);
     const tint = {
       hair: book.inks[ink],
       scalp: book.inks[ink],
@@ -208,6 +209,7 @@ export function workbench(url) {
               mesh.morphTargetInfluences[mesh.morphTargetDictionary.jacket] = 1;
           }
           const material = mesh.material;
+          material.roughness = look.glaze && (slot === 'figure' || slot === 'skin') ? 0.36 : 0.93;
           if (!material.map) material.needsUpdate = true;
           material.map = paintSlots[slot] ?? fabric;
           material.color.set(tint[slot] ?? 0xffffff);

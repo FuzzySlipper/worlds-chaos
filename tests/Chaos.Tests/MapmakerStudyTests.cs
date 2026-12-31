@@ -201,6 +201,22 @@ public sealed class MapmakerStudyTests
             Draw();
             Assert.Contains("lida · home", game.StudyDress("utilitarian", "18", "lida-home"));
             Draw();
+            var station = game.Player.Feet;
+            foreach (var glaze in new[] { "ivory", "celadon", "ink", "honey" })
+            {
+                Assert.Contains(glaze + " porcelain", game.StudyPorcelain("utilitarian", glaze, "18", "lida-home"));
+                Draw();
+                Assert.Equal(station, game.Player.Feet);
+            }
+            Assert.StartsWith("Choose mixed", game.StudyPorcelain("utilitarian", "bogus", "18", "first"));
+            Assert.Contains("porcelain", game.StudyPorcelain("midnight", "mixed", "18", "green"));
+            Draw();
+            Assert.Contains("lida · caller", game.StudyCaller());
+            Draw();
+            step += 226;
+            Draw();
+            Assert.DoesNotContain("porcelain", game.StudyDress("utilitarian", "18", "first"));
+            Draw();
             Assert.Contains("Railway garrison · green", game.StudyDress("madder", "18", "green"));
             Draw();
             Assert.StartsWith("Use green", game.StudyDress("garrison", "18", "second"));

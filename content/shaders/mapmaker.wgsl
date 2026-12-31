@@ -21,7 +21,8 @@ fn shade(s: Surface) -> vec4<f32> {
     let view = normalize(frame.camera.xyz - s.world_position);
     let edge = 1.-max(0.,dot(n,view));
     let day = smoothstep(.25,3.,frame.sun_color.w);
-    let face = settings.x < .5;
+    let ceramic = settings.x > 3.5 && settings.x < 4.5;
+    let face = settings.x < .5 || ceramic;
     var key = .65 + .16*n.y;
     var light = vec3<f32>(key) + vec3<f32>(-.026,-.006,.068);
     if settings.y > .5 {
@@ -41,6 +42,19 @@ fn shade(s: Surface) -> vec4<f32> {
     paint += edge*edge*vec3<f32>(.057,.049,.038);
     if face {
         paint += dye*vec3<f32>(.134,.099,.081);
+    }
+    // The clay at the cuffs keeps the matte finish of the throat.
+    if settings.x > 4.5 { paint *= .87; }
+    // Two stepped reflections in the glaze. Let the bright sky slide
+    // across the brow and a warmer, smaller light catch the turned cheek.
+    if ceramic {
+        let reflection = reflect(-view, n);
+        let pane = dot(reflection, normalize(vec3<f32>(-.46,.68,.57)));
+        let sun = dot(reflection,frame.sun.xyz);
+        let glint = floor(4.*smoothstep(.956,1.,pane)+.35)*.25;
+        let spark = floor(4.*smoothstep(.969,1.,sun)+.35)*.25;
+        paint += max(vec3<f32>(.41,.46,.50)*glint,vec3<f32>(.52,.455,.385)*spark)*(.22+.78*day);
+        paint += vec3<f32>(.10,.12,.17)*floor(5.*edge*edge)/5.;
     }
     // A cool painted half-tone under the brim. Keep the eyes open in
     // the shade and let the real directional shadows move over it.

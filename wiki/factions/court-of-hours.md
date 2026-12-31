@@ -27,6 +27,9 @@ In the street the astronomer and the Lady of the Meridian wear
 [working dials](../../docs/hours-wardrobe.md#the-moving-jewel).
 The mirror polisher keeps both sleeves clear of the bench.
 
+Start with human faces. Let an occasional [trace of a working](../peoples/overview.md#at-the-court)
+betray how long a particular scholar has practised.
+
 The [Persian architectural studies](../../docs/environment-art.md#court-of-hours)
 give the Court its cool rooms and patterned vaults. The Sufi and
 Zoroastrian points of departure appear in the places set aside for

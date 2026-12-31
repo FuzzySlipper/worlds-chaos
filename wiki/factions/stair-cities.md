@@ -12,7 +12,7 @@ related: [factions, long-caravan, still-current, heights-rooms, heights-wardrobe
 
 # The Stair Cities
 
-**Proposed name · Painted Heights ·** `heights` · `chaos.goto heights`
+**Painted Heights ·** `heights` · `chaos.goto heights`
 
 | The batteries above the market | Cloth at the dye court |
 | --- | --- |

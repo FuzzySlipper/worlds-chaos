@@ -5,6 +5,8 @@ types:
     description: A starting page for a subject
   - name: faction
     description: A power, the people who sustain it and a possible way to play for victory
+  - name: people
+    description: A people of the valley, their appearance and customs across borders
   - name: place
     description: A settlement or route that different powers can share
   - name: reference
@@ -34,3 +36,7 @@ topics:
     description: The inhabited valley, its roads and its shared rural culture
     parent: world
     overview: docs/valley-districts.md
+  - name: peoples
+    description: Human communities, nonhuman neighbours and the marks of magic
+    parent: world
+    overview: wiki/peoples/overview.md

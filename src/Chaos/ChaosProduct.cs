@@ -988,6 +988,17 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         page.Button("Straits Guard · Imperial wine", "chaos.dress imperial-wine saved green");
         page.Button("Straits Guard · Frozen crossing", "chaos.dress ice-road saved ice");
         page.Button("Leave the harbour study", "chaos.home seeded");
+        page.Under("Porcelain Folk");
+        page.Button("Lida’s first face · Ticket window", "chaos.caller");
+        page.Button("At the station · Human", "chaos.dress utilitarian 18 lida");
+        page.Button("Station mistress · Ivory", "chaos.porcelain utilitarian ivory 18 lida");
+        page.Button("Station mistress · Celadon", "chaos.porcelain utilitarian celadon 18 lida");
+        page.Button("Station mistress · Ink", "chaos.porcelain utilitarian ink 18 lida");
+        page.Button("Station mistress · Honey", "chaos.porcelain utilitarian honey 18 lida");
+        page.Button("Railway Cut · Four glazes", "chaos.porcelain utilitarian mixed 18 first");
+        page.Button("All twelve · Porcelain", "chaos.porcelain utilitarian mixed 18 green");
+        page.Button("Telegrapher · Walk", "chaos.porcelain utilitarian mixed 18 anja-walk");
+        page.Button("Railway Garrison · Midnight", "chaos.porcelain midnight mixed 18 green");
         page.Under("Railway Cut residents");
         page.Button("Station yard · All twelve", "chaos.dress utilitarian saved green");
         page.Button("Station and engineering", "chaos.dress utilitarian saved first");
@@ -1302,8 +1313,28 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
     [DebugCommand("chaos.dress", Description = "Wardrobe set or livery, cast seed or saved, then a cast view. Try chaos.dress winter_porte 18 first or chaos.dress ice-road 18 ice.")]
     public string StudyDress(string set, string seed, string view)
+        => FitCast(set, seed, view, null);
+
+    [DebugCommand("chaos.caller", Description = "Lida and her first face at the Railway Cut ticket window. Clear with chaos.ivar off.")]
+    public string StudyCaller()
+    {
+        // The earlier plate was taken from Lida on cast 18. Ignore pinned
+        // swaps in this vignette without writing to the saved cast.
+        var roster = OrchardCast.Load(engine) with { Edits = [] };
+        var town = roster.Sets["utilitarian"] with { Edits = [] };
+        var lida = roster.Dress(18, wardrobe ?? ResidentWardrobe.Load(engine), town, "ivory").Single(p => p.Name == "lida");
+        return VisitOrchard(lida.Name, "caller", roster, [lida], town);
+    }
+
+    [DebugCommand("chaos.porcelain", Description = "Wardrobe, glaze, seed and view. Try chaos.porcelain utilitarian mixed 18 first or chaos.porcelain midnight ivory 18 green.")]
+    public string StudyPorcelain(string set, string glaze, string seed, string view)
+        => FitCast(set, seed, view, glaze);
+
+    private string FitCast(string set, string seed, string view, string? glaze)
     {
         var roster = OrchardCast.Load(engine);
+        if (glaze is not (null or "mixed") && !roster.Porcelain.ContainsKey(glaze))
+            return "Choose mixed or " + string.Join(", ", roster.Porcelain.Keys);
         var town = roster.Sets.GetValueOrDefault(set);
         if (town == null && set != "rural")
         {
@@ -1314,7 +1345,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         }
         uint number = roster.Seed;
         if (seed != "saved" && !uint.TryParse(seed, out number)) return "Choose saved or a cast seed";
-        var cast = roster.Dress(number, wardrobe ?? ResidentWardrobe.Load(engine), town);
+        var cast = roster.Dress(number, wardrobe ?? ResidentWardrobe.Load(engine), town, glaze);
         if (view == "ice" && town?.District == "winter_porte")
         {
             if (world!.Travel.IsActive) return "Step down from road travel before visiting the crossing.";
@@ -1531,6 +1562,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             "green" when railway => (Point(25, -103), Point(-5, -133)),
             "green" when cast?.Length > 4 => (Point(-2, -82), Point(-2, -188)),
             "green" when cast != null => (Point(-2, -82), Point(-2, -125)),
+            "caller" => (Point(11, -2), Point(16, -15)),
             "portrait" when railway => (Point(-6, -6), Point(3, -16)),
             "home" when railway => (Point(-8, -2), Point(7, -28)),
             "portrait" when cast != null => (Point(-21, 9), Point(-12, -1)),
@@ -1542,10 +1574,13 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             "portrait" => (Point(-21, 9), Point(-15, 0)),
             _ => (Point(-21, 9), Point(-2, -23))
         };
-        float yaw = MathF.Atan2(feet.X - camera.X, camera.Z - feet.Z) * 180 / MathF.PI;
+        // Look between the two faces at the ticket counter.
+        Vector3 target = choice == "caller" ? Point(16, 2) : feet;
+        float yaw = MathF.Atan2(target.X - camera.X, camera.Z - target.Z) * 180 / MathF.PI;
         float pitch = choice switch
         {
             "march" => -8,
+            "caller" => -16,
             "salute" when cast!.Length == 1 => -10,
             "green" or "salute" when regiment && cast!.Length > 4 => -8,
             "salute" => -13,
@@ -1625,6 +1660,11 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             }
             orchard[i].Place(choice, at, facing, Point(-40, 8) + Vector3.UnitY * .58f,
                 Point(-24, 36 + (home?.Plan ?? country.Cottage!.Plan).Rear) + Vector3.UnitY * 1.5f, walk);
+            if (choice == "caller")
+            {
+                // The counter is 16 courses above the floor, between the bell and the fare card.
+                orchard[i].PlaceCaller(Point(21, 5) + Vector3.UnitY, Point(21, -8) + Vector3.UnitY);
+            }
         }
         return $"{StudyName()} · {choice} · {orchard[0].FinishName} · feet {feet} · camera {camera} · yaw {yaw}";
 
@@ -3679,7 +3719,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     {
         if (orchard.Count == 0) return scene;
         int count = scene.Length;
-        int capacity = count + OrchardSitter.MaxParts * orchard.Count;
+        int capacity = count + OrchardSitter.MaxParts * orchard.Count + 1; // one optional station caller
         if (orchardFacts.Length < capacity) orchardFacts = new AppearanceFact[capacity];
         scene.CopyTo(orchardFacts);
         foreach (var sitter in orchard)
