@@ -246,9 +246,12 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Kegs = new ChaosPowderKegs(engine, this, saved?.PowderKegs);
 
         Things = new Things(store, this, warned.Add) { Floor = Walk, Makes = MakeDroppedBag };
+        Ownership = new Ownership(Things, Ledger, goods.Marks, new ChaosOwnerRules(this));
+        goods.Ownership = Ownership;
         if (saved is not null) Things.Restore(saved.Things);
         Contents = new Contents(Things, Ledger, Roster, goods.Containers, goods)
         {
+            Ownership = Ownership,
             InARow = ChaosGoods.PackColumns,
             AtLeast = 12,
             JoinsWithin = 0.8f,
@@ -307,7 +310,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
         usablePeople = new People(Roster, new BodySize(.3f, .3f), who => Ledger.OriginOf(who).Name);
         doorways = new Doorways(closedWays, Things, usablePeople, Walk.Barriers, ChaosMap.Valley);
-        Uses = new Uses(Ledger, Roster, Walk.Barriers, this, Things, usablePeople) { Play = Play };
+        Uses = new Uses(Ledger, Roster, Walk.Barriers, this, Things, usablePeople) { Ownership = Ownership, Play = Play };
         Pointing = new Pointing(Uses, Player);
         Sight = new Sight(new ChaosSightRules(this), Walk);
         Actions = new Actions(Sight, _ => { }, () => Sight.Look(lastPlayerGaze, Clock?.Now ?? startClock)) { Time = Play };
@@ -351,8 +354,19 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             bramSchedule,
             post => People.HolderOriginName(post),
             (sacks, orderedAt) => Grain!.QueueReplacement(sacks, orderedAt));
+        Uniforms = new Uniforms(Reports.Knowledge, new ChaosUniformRules());
+        Witnesses = new TakingWitnesses(
+            Roster,
+            Walk.Barriers,
+            Uniforms,
+            who => Ledger.Knows(who) ? Ledger.OriginOf(who).Name : null,
+            owner => owner.Group ?? (owner.Person is ActorId p && Ledger.Knows(p) ? Ledger.OriginOf(p).Name : null),
+            () => Clock?.Now ?? startClock,
+            ownership: Ownership,
+            personOf: ResolvePersonByOrigin,
+            canWitness: (watcher, _) => !Ledger.OriginOf(watcher).Name.StartsWith("range-soldier-", StringComparison.Ordinal));
         Convoy = new ChaosConvoy(
-            Layout, Ledger, Roster, Atlas, ground, Walk, Things, Contents, goods, doorways, pace,
+            Layout, Ledger, Roster, Atlas, ground, Walk, Things, Contents, Uses, Ownership, goods, doorways, pace,
             saved?.Gate ?? gateTimes,
             note => LastNotice = note,
             () => Player,
@@ -364,9 +378,17 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
                 Grain.RecordDelivery(convoyId, went, at);
                 Reports.OnUnloaded(convoyId, went, at, driverOrigin);
             },
-            onReturnedHome: at => Grain!.NotifyWagonHome(at),
+            onReturnedHome: (at, returningCrew) =>
+            {
+                if (People.Posts.Holder(ChaosPeople.NorthbankFactorPost) is ActorId factor && Ledger.FateOf(factor) == Fate.Alive)
+                {
+                    foreach (ActorId member in returningCrew)
+                        if (Ledger.FateOf(member) == Fate.Alive)
+                            Witnesses.TellOn(member, factor, Player);
+                }
+                Grain!.NotifyWagonHome(at);
+            },
             onPlayerObservedWagon: (remaining, at) => Reports.PlayerObservedWagon(remaining, at),
-            onWagonRobbed: at => NoticingRules!.OnWagonRobbed(at),
             getPursuitGoal: who => NoticingRules!.PursuitGoalFor(who),
             isPlayerTravelling: () => Travel?.IsActive == true,
             onGateOpened: () =>
@@ -657,6 +679,10 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal Inspector Inspector { get; }
     internal ChaosGoods Goods => goods;
     internal Things Things { get; }
+    internal Ownership Ownership { get; }
+    internal Uniforms Uniforms { get; }
+    internal TakingWitnesses Witnesses { get; }
+    internal float WagonTakeDuration { get; set; }
     internal Contents Contents { get; }
     internal Uses Uses { get; }
     internal Pointing Pointing { get; }
@@ -2452,26 +2478,47 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         if (asking.Of.Id == ChaosMap.GrainWagonId)
         {
             for (int i = 1; i < uses.Count; i++)
-                if (uses[i].Verb.Name == "take-grain") (uses[0], uses[i]) = (uses[i], uses[0]);
+                if (uses[i].Verb.Name == Contents.Take.Verb.Name) (uses[0], uses[i]) = (uses[i], uses[0]);
+            if (WagonTakeDuration > 0f)
+            {
+                for (int i = 0; i < uses.Count; i++)
+                    if (uses[i].Verb.Name == Contents.Take.Verb.Name && uses[i].Minded)
+                        uses[i] = uses[i] with { Takes = WagonTakeDuration };
+            }
         }
     }
+    public void Notice(in Asking asking, in Use use, List<ActorId> by) => Witnesses.FindWitnesses(asking, use, by);
+    public string? StopMinded(in Asking asking, in Use use, ReadOnlySpan<ActorId> noticed) =>
+        TakingWitnesses.StopIfNoticed(DiscoveryPolicy.Witnessed, use, noticed);
     public void Told(in Used used)
     {
         Search.Told(used);
+        if (Roster.Where(used.Who) is Spot where)
+            Witnesses.Record(used, where, Reports.AllocateHappening());
+        if (used.Thing == ChaosMap.GrainWagonId)
+            Convoy.SyncCargoCount();
         if (used.Who == Player)
         {
             if (used.How == UsedHow.Done && used.Thing == ChaosMap.GrainWagonId)
             {
                 Reports.PlayerObservedWagon(Convoy.OnWagon, Clock.Now);
                 if (used.Verb.Name == Contents.Take.Verb.Name
-                    && NoticingRules.OnWagonRobbed(Clock.Now) is string escortCall)
-                    LastNotice = escortCall;
+                    && NoticingRules.ReactToUsed(used, Clock.Now) is string escortCall)
+                    LastNotice = $"{escortCall} ({Convoy.OnWagon} grain left)";
             }
             if (SyncArmoryWithPack())
                 LastNotice = "Stowed your weapon — bare hands.";
         }
     }
     public void Warn(string what) => warned.Add(what);
+
+    private ActorId? ResolvePersonByOrigin(string originName)
+    {
+        foreach (ActorId who in Roster.Awake)
+            if (string.Equals(Ledger.OriginOf(who).Name, originName, StringComparison.Ordinal))
+                return who;
+        return null;
+    }
 
     // IHarmRules
 

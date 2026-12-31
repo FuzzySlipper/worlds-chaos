@@ -38,7 +38,9 @@ internal sealed class ChaosConvoy : IJourneyRules
     private const float Ahead = .7f, Heels = .3f, Brushes = .02f, EscortRun = 3.0f;
     private const double Hair = .001;
 
-    private static readonly Verb TakeVerb = new("take-grain", "Takes one sack of grain from the wagon.");
+    // Shares the standard "take" verb name (with Portions = false) so Ownership.StealWords names it as stealing
+    // and TakingWitnesses records completed takings uniformly alongside Search/HoldsThings takes.
+    private static readonly Verb TakeVerb = new("take", "Takes one sack of grain from the wagon.");
     private static readonly Verb OpenGateVerb = new("open-gate", "Opens Redgate's West Gate.");
     private static readonly Verb ShutGateVerb = new("shut-gate", "Shuts Redgate's West Gate.");
     private static readonly Verb CheckBinVerb = new("check-granary", "Checks how much grain is in the bin.");
@@ -57,6 +59,8 @@ internal sealed class ChaosConvoy : IJourneyRules
     private readonly WalkGround walk;
     private readonly Things things;
     private readonly Contents contents;
+    private readonly Uses uses;
+    private readonly Ownership ownership;
     private readonly ChaosGoods goods;
     private readonly Doorways doorways;
     private readonly Nearby nearby = new();
@@ -66,9 +70,8 @@ internal sealed class ChaosConvoy : IJourneyRules
     private readonly Func<Spot, bool> isGroundReady;
     private readonly Func<IReadOnlyList<ActorId>>? getDispatchCrew;
     private readonly Action<ulong, double, string?>? onUnloaded;
-    private readonly Action<double>? onReturnedHome;
+    private readonly Action<double, IReadOnlyList<ActorId>>? onReturnedHome;
     private readonly Action<ulong, double>? onPlayerObservedWagon;
-    private readonly Func<double, string?>? onWagonRobbed;
     private readonly Func<ActorId, Vector3?>? getPursuitGoal;
     private readonly Func<bool> isPlayerTravelling;
     private readonly Action? onGateOpened;
@@ -99,6 +102,8 @@ internal sealed class ChaosConvoy : IJourneyRules
         WalkGround walk,
         Things things,
         Contents contents,
+        Uses uses,
+        Ownership ownership,
         ChaosGoods goods,
         Doorways doorways,
         double pace,
@@ -108,9 +113,8 @@ internal sealed class ChaosConvoy : IJourneyRules
         Func<Spot, bool> isGroundReady,
         Func<IReadOnlyList<ActorId>>? getDispatchCrew = null,
         Action<ulong, double, string?>? onUnloaded = null,
-        Action<double>? onReturnedHome = null,
+        Action<double, IReadOnlyList<ActorId>>? onReturnedHome = null,
         Action<ulong, double>? onPlayerObservedWagon = null,
-        Func<double, string?>? onWagonRobbed = null,
         Func<ActorId, Vector3?>? getPursuitGoal = null,
         Func<bool>? isPlayerTravelling = null,
         Action? onGateOpened = null,
@@ -118,9 +122,8 @@ internal sealed class ChaosConvoy : IJourneyRules
         Action? onConvoyEnded = null,
         Func<Spot?>? getLandingPlayerSpot = null)
     {
-        (this.layout, this.ledger, this.roster, this.atlas, this.ground, this.walk, this.things, this.contents, this.goods, this.doorways, this.pace, this.gate, this.notify, this.playerId, this.isGroundReady, this.getDispatchCrew, this.onUnloaded, this.onReturnedHome, this.onPlayerObservedWagon) =
-            (layout, ledger, roster, atlas, ground, walk, things, contents, goods, doorways, pace, gate, notify, playerId, isGroundReady, getDispatchCrew, onUnloaded, onReturnedHome, onPlayerObservedWagon);
-        this.onWagonRobbed = onWagonRobbed;
+        (this.layout, this.ledger, this.roster, this.atlas, this.ground, this.walk, this.things, this.contents, this.uses, this.ownership, this.goods, this.doorways, this.pace, this.gate, this.notify, this.playerId, this.isGroundReady, this.getDispatchCrew, this.onUnloaded, this.onReturnedHome, this.onPlayerObservedWagon) =
+            (layout, ledger, roster, atlas, ground, walk, things, contents, uses, ownership, goods, doorways, pace, gate, notify, playerId, isGroundReady, getDispatchCrew, onUnloaded, onReturnedHome, onPlayerObservedWagon);
         this.getPursuitGoal = getPursuitGoal;
         this.isPlayerTravelling = isPlayerTravelling ?? (() => false);
         this.onGateOpened = onGateOpened;
@@ -514,30 +517,86 @@ internal sealed class ChaosConvoy : IJourneyRules
         inGranary = InGranary;
     }
 
-    /// <summary>Transfers up to <paramref name="amount"/> grain sacks from the wagon into the player's pack.</summary>
-    internal ulong TakeFromWagon(ActorId taker, ulong amount) => TakeFromWagon(taker, amount, out _);
+    /// <summary>Synchronizes the cached cargo counter with the live wagon container.</summary>
+    internal void SyncCargoCount() => carried = OnWagon;
 
-    /// <summary>Transfers up to <paramref name="amount"/> grain sacks from the wagon into the player's pack, returning any first-theft escort call.</summary>
-    internal ulong TakeFromWagon(ActorId taker, ulong amount, out string? escortCall)
+    /// <summary>
+    /// Transfers up to <paramref name="amount"/> grain sacks from the wagon into <paramref name="taker"/>'s pack,
+    /// routing through the shared <see cref="Uses"/> + <see cref="Ownership"/> + <see cref="TakingWitnesses"/> path
+    /// whenever the live wagon is within hand reach, and preserving ownership marks and capacity otherwise.
+    /// </summary>
+    internal ulong TakeFromWagon(ActorId taker, ulong amount)
     {
-        escortCall = null;
         if (amount == 0 || !roster.TryGet(taker, out Actor? actor) || Contents.PackOf(actor) is not HoldsThings pack) return 0;
-        ulong available = OnWagon;
-        ulong want = Math.Min(amount, available);
+        ulong before = OnWagon;
+        ulong want = Math.Min(amount, before);
         if (want == 0) return 0;
-        ulong moved = 0;
-        contents.Change(ChaosMap.GrainWagonId, (edit, wagon) =>
+
+        if (things.TryGet(ChaosMap.GrainWagonId, out Usable wagon)
+            && wagon.Actor.TryGet(out HoldsThings? wagonHolds)
+            && uses.Reaches(taker, wagon) == InHand.Yes)
         {
-            moved = edit.Add(pack.Container, ChaosGoods.Grain.Id, want, WhenFull.MoveWhatFits).Added;
-            if (moved > 0) edit.Use(wagon, ChaosGoods.Grain.Id, moved);
-        });
+            foreach (Lot lot in wagonHolds.Lots)
+            {
+                if (lot.Item != ChaosGoods.Grain.Id) continue;
+                ulong ask = Math.Min(want, lot.Count);
+                uses.Begin(taker, ChaosMap.GrainWagonId, contents.Take.Verb.Name, new Portion(lot, ask));
+                break;
+            }
+            carried = OnWagon;
+            return before > carried ? before - carried : 0;
+        }
+
+        ulong moved = TransferGrainMarked(taker, pack, want, hands: null, out _);
         carried = OnWagon;
         if (moved > 0 && taker == playerId())
-        {
             onPlayerObservedWagon?.Invoke(carried, roster.Now);
-            escortCall = onWagonRobbed?.Invoke(roster.Now);
-        }
         return moved;
+    }
+
+    private ulong TransferGrainMarked(ActorId taker, HoldsThings pack, ulong amount, Handover? hands, out string? refusalText)
+    {
+        refusalText = null;
+        if (amount == 0) return 0;
+
+        if (things.TryGet(ChaosMap.GrainWagonId, out Usable wagon) && wagon.Actor.TryGet(out HoldsThings? wagonHolds))
+        {
+            Leave leave = ownership.IsTheirs(taker, ChaosOwnerRules.GuildOwner) ? Leave.InTrust : Leave.No;
+            ulong total = 0;
+            ulong remaining = amount;
+            IReadOnlyList<Lot> lots = [.. wagonHolds.Lots];
+            foreach (Lot lot in lots)
+            {
+                if (remaining == 0) break;
+                if (lot.Item != ChaosGoods.Grain.Id) continue;
+                ulong ask = Math.Min(remaining, lot.Count);
+                Goes goes = new(wagonHolds, pack, new Portion(lot, ask)) { With = leave, AsFarAsItFits = true };
+                Handover? moved = contents.Do(new Deal(goes), out Refused? why);
+                if (moved is not null && moved.Went.Count > 0)
+                {
+                    foreach (Handed h in moved.Went)
+                    {
+                        hands?.Add(h);
+                        total += h.Count;
+                    }
+                    remaining = amount > total ? amount - total : 0;
+                }
+                if (why is { } stopped)
+                {
+                    refusalText ??= stopped.Said;
+                    break;
+                }
+            }
+            return total;
+        }
+
+        ulong fallback = 0;
+        contents.Change(ChaosMap.GrainWagonId, (edit, wagonContainer) =>
+        {
+            fallback = edit.Add(pack.Container, ChaosGoods.Grain.Id, amount, WhenFull.MoveWhatFits).Added;
+            if (fallback > 0) edit.Use(wagonContainer, ChaosGoods.Grain.Id, fallback);
+        });
+        return fallback;
     }
 
     /// <summary>Whether a player meeting landing spot stands clear of the coming wagon's driver lane and cart footprints.</summary>
@@ -728,7 +787,7 @@ internal sealed class ChaosConvoy : IJourneyRules
             wagonAtNorthbank = true;
             if (!journey.InPlay) PutWagon(journey, journey.Road.Length, stands: true);
             carried = OnWagon;
-            onReturnedHome?.Invoke(moment);
+            onReturnedHome?.Invoke(moment, journey.People);
             if (nearPlayer)
                 notify("The empty grain wagon returns to Northbank depot.");
             return;
@@ -799,11 +858,12 @@ internal sealed class ChaosConvoy : IJourneyRules
     private void AddWagon(in Spot at) => things.Add(ChaosMap.GrainWagonId, at, WagonShape, wagon => wagon
         .Give(new OneUse(new(TakeVerb, "Take 1 grain sack"), asking =>
         {
-            ulong taken = TakeFromWagon(asking.Who, 1, out string? escortCall);
-            if (taken == 0) return OnWagon == 0 ? "The wagon is empty." : "Your pack is full.";
-            notify(escortCall is not null
-                ? $"{escortCall} ({OnWagon} grain left)"
-                : $"You take 1 sack of grain from the wagon ({OnWagon} left).");
+            if (!roster.TryGet(asking.Who, out Actor? actor) || Contents.PackOf(actor) is not HoldsThings pack)
+                return "You have nothing to carry it in.";
+            ulong taken = TransferGrainMarked(asking.Who, pack, 1, asking.Hands, out string? refusal);
+            carried = OnWagon;
+            if (taken == 0) return refusal ?? (OnWagon == 0 ? "The wagon is empty." : "Your pack is full.");
+            notify($"You take 1 sack of grain from the wagon ({OnWagon} left).");
             return null;
         })
         {
@@ -813,7 +873,8 @@ internal sealed class ChaosConvoy : IJourneyRules
         {
             Look = ChaosInventory.LookInWagon,
             LookEmpty = ChaosInventory.LookInWagon,
-        }));
+        })
+        .Give(new Belongs(ownership, ChaosOwnerRules.GuildOwner)));
 
     private void PutConvoy(Journey one, double along)
     {

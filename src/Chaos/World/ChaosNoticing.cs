@@ -1,5 +1,6 @@
 using System.Numerics;
 using RustyWorlds.Actors;
+using RustyWorlds.Handling;
 using RustyWorlds.Noticing;
 using RustyWorlds.Playing;
 using RustyWorlds.Walking;
@@ -149,52 +150,67 @@ internal sealed class ChaosNoticing(ChaosWorld world) : INoticingRules
     }
 
     /// <summary>
-    /// Alerts surviving live convoy escorts when the player steals from the grain wagon, marking them hostile
-    /// and exposing the theft sight/sound to <see cref="Noticing"/> (respecting real line of sight and barriers).
-    /// Returns a single spoken call from the first awake noticing escort on the first sack of a theft, or null.
+    /// Refreshes hostile watchers from <see cref="ChaosReports.Knowledge"/> via <see cref="Uniforms"/>:
+    /// only living awake actors whose recorded deeds turn them hostile against the player are marked hostile.
     /// </summary>
-    internal string? OnWagonRobbed(double at)
+    internal void SyncHostilesFromKnowledge(double at)
     {
-        if (world.Convoy.Way is not { InPlay: true } way) return null;
-        bool anyHostile = false;
-        // Alert escorts (index >= 1) so the driver keeps rolling the wagon on down the road.
-        for (int i = 1; i < way.People.Count; i++)
+        foreach (ActorId who in world.Roster.Awake)
         {
-            ActorId escort = way.People[i];
-            if (world.Ledger.FateOf(escort) != Fate.Alive) continue;
-            if (world.Roster.PresenceOf(escort) != Presence.Awake) continue;
-            string origin = world.Ledger.OriginOf(escort).Name;
-            MarkHostile(origin);
-            anyHostile = true;
+            if (who == world.Player || world.Ledger.FateOf(who) != Fate.Alive) continue;
+            string origin = world.Ledger.OriginOf(who).Name;
+            if (IsHostileInKnowledge(origin, at))
+                MarkHostile(origin);
         }
-        if (!anyHostile) return null;
+    }
 
-        Spot? where = world.Roster.Where(world.Player);
-        Account theft = new(TheftMatter, "took grain from the convoy wagon")
-        {
-            By = PlayerSubjectId,
-            At = at,
-            Where = where,
-            Sure = Sure.Certain,
-        };
-        world.Notices.Shows(PlayerSubjectId, theft, plain: 4f, at);
-        world.Notices.Sounds(new Sound(PlayerSubjectId, world.PlayerSceneFeet, Carries: 10f, theft), at);
-        world.Notices.Step(at);
+    /// <summary>
+    /// Reacts to a completed minded taking from the grain wagon by consulting <see cref="ChaosReports.Knowledge"/>
+    /// (populated by <see cref="TakingWitnesses"/>) for who witnessed it. Only living awake convoy escorts
+    /// (index &gt;= 1, so the driver keeps rolling the wagon on down the road) who actually witnessed this taking
+    /// and hold a hostile theft deed in <see cref="Knowledge"/> are set after the player.
+    /// Returns a single spoken call from the first newly pursuing escort on the first witnessed sack, or null.
+    /// </summary>
+    internal string? ReactToUsed(in Used used, double at)
+    {
+        SyncHostilesFromKnowledge(at);
+        if (!used.Minded || used.Noticed.Count == 0) return null;
+        if (world.Convoy.Way is not { InPlay: true } way) return null;
 
+        bool anyWitnessEscort = false;
+        string? shout = null;
         for (int i = 1; i < way.People.Count; i++)
         {
             ActorId escort = way.People[i];
             if (world.Ledger.FateOf(escort) != Fate.Alive) continue;
             if (world.Roster.PresenceOf(escort) != Presence.Awake) continue;
+            if (!NoticedContains(used.Noticed, escort)) continue;
+
             string origin = world.Ledger.OriginOf(escort).Name;
-            if (shoutedInPursuit.Contains(origin)) continue;
-            if (world.Notices.HowMuch(origin, PlayerSubjectId) is Awareness.Knows or Awareness.Uneasy)
+            if (!IsHostileInKnowledge(origin, at)) continue;
+
+            MarkHostile(origin);
+            anyWitnessEscort = true;
+            world.Notices.Touches(origin, PlayerSubjectId, at);
+            if (shout is null && !shoutedInPursuit.Contains(origin))
             {
                 shoutedInPursuit.Add(origin);
-                return $"{ChaosPeople.DisplayName(origin)}: \"Thief! Drop that grain!\"";
+                shout = $"{ChaosPeople.DisplayName(origin)}: \"Thief! Drop that grain!\"";
             }
         }
-        return null;
+        if (anyWitnessEscort)
+            world.Notices.Step(at);
+        return shout;
+    }
+
+    private bool IsHostileInKnowledge(string origin, double at) =>
+        world.Uniforms.TakenFor(origin, PlayerSubjectId, at) is { Kind: TakenKind.Deed, Attitude: Attitude.Hostile };
+
+    private static bool NoticedContains(IReadOnlyList<ActorId> noticed, ActorId who)
+    {
+        for (int i = 0; i < noticed.Count; i++)
+            if (noticed[i] == who) return true;
+        return false;
     }
 
     /// <summary>

@@ -93,8 +93,26 @@ internal sealed class ChaosKnowingRules : IKnowingRules
             (account.By is string signer ? $" · {Name(signer)}'s signed receipt" : ""),
         ChaosReports.Died when account.Who is string who => $"{Name(who)} died",
         ChaosReports.WagonCount => $"{Sacks(account.Much)} on the grain wagon",
+        _ when Uniforms.IsDeed(account) => DescribeDeed(account),
         _ => $"{account.Matter}: {account.What}",
     };
+
+    private string DescribeDeed(Account account)
+    {
+        string doer = account.By is string by ? Name(by) : "someone";
+        int lastColon = account.What.LastIndexOf(':');
+        string deed = lastColon >= 0 && lastColon + 1 < account.What.Length ? account.What[(lastColon + 1)..] : account.What;
+        return deed switch
+        {
+            "stole" => $"{doer} stole from Northbank's grain wagon",
+            "carried off" => $"{doer} carried off Northbank's goods",
+            "reached for" => $"{doer} reached for Northbank's grain wagon",
+            "fumbled at" => $"{doer} fumbled at Northbank's grain wagon",
+            "tried to steal" => $"{doer} tried to steal from Northbank's grain wagon",
+            "returned" => $"{doer} returned Northbank's grain",
+            _ => $"{doer} {deed} ({account.Who ?? account.Matter})",
+        };
+    }
 
     internal static string FormatClock(double seconds)
     {
@@ -211,6 +229,7 @@ internal sealed class ChaosReports
     internal IReadOnlyList<BramOrder> Orders => orders;
     internal BramOrder? FirstOrder => orders.Count > 0 ? orders[0] : null;
     internal BramOrder? LatestOrder => orders.Count > 0 ? orders[^1] : null;
+    internal long AllocateHappening() => nextHappening++;
 
     /// <summary>Destroys Northbank's written depot ledger so any future factor successor cannot read past dispatches from it.</summary>
     internal void DestroyDepotBook() => depotBookIntact = false;
@@ -372,7 +391,8 @@ internal sealed class ChaosReports
         string speakerName = ChaosPeople.DisplayName(speakerOrigin);
         IReadOnlyList<Learned> all = Knowledge.Of(speakerOrigin, now);
         foreach (Learned one in all)
-            if (one.Account.What != Died) Knowledge.Hears("player", speakerOrigin, one.Account, How.Told, now);
+            if (one.Account.What != Died && !Uniforms.IsDeed(one.Account))
+                Knowledge.Hears("player", speakerOrigin, one.Account, How.Told, now);
 
         Learned? delivered = Knowledge.GoesBy(speakerOrigin, DeliveredMatter(activeConvoyId), now).Goes
             ?? LatestOf(all, Delivered);
@@ -458,7 +478,8 @@ internal sealed class ChaosReports
         string speakerName = ChaosPeople.DisplayName(speakerOrigin);
         IReadOnlyList<Learned> all = Knowledge.Of(speakerOrigin, now);
         foreach (Learned one in all)
-            if (one.Account.What != Died) Knowledge.Hears("player", speakerOrigin, one.Account, How.Told, now);
+            if (one.Account.What != Died && !Uniforms.IsDeed(one.Account))
+                Knowledge.Hears("player", speakerOrigin, one.Account, How.Told, now);
 
         Learned? sent = Knowledge.GoesBy(speakerOrigin, SentMatter(activeConvoyId), now).Goes ?? LatestOf(all, Dispatched);
         Learned? received = Knowledge.GoesBy(speakerOrigin, DeliveredMatter(activeConvoyId), now).Goes;
@@ -531,6 +552,17 @@ internal sealed class ChaosReports
                     parts.Add($"Relief convoy #{rep.ReplacementConvoyId} ({ChaosKnowingRules.Sacks(rep.Sacks)} sent {ChaosKnowingRules.FormatClock(rep.DispatchedAt)}) is still awaiting Redgate's signed receipt.");
                 }
             }
+        }
+
+        Learned? witnessedTheft = LatestTheftDeed(all);
+        if (witnessedTheft is not null)
+        {
+            string thief = Knowledge.Rules.Name(witnessedTheft.Account.By ?? "someone");
+            string stolenAt = ChaosKnowingRules.FormatClock(witnessedTheft.Account.At);
+            if (witnessedTheft.From is string witness)
+                parts.Add($"{Knowledge.Rules.Name(witness)} came back and told me at {ChaosKnowingRules.FormatClock(witnessedTheft.Since)} that they saw {thief} steal from the grain wagon at {stolenAt}.");
+            else
+                parts.Add($"I saw {thief} steal from the grain wagon at {stolenAt}.");
         }
 
         return $"{speakerName}: \"{string.Join(" ", parts)}\"";
@@ -767,6 +799,15 @@ internal sealed class ChaosReports
         Learned? best = null;
         foreach (Learned one in all)
             if (one.Account.What == what && (best is null || one.Account.At >= best.Account.At))
+                best = one;
+        return best;
+    }
+
+    private static Learned? LatestTheftDeed(IReadOnlyList<Learned> all)
+    {
+        Learned? best = null;
+        foreach (Learned one in all)
+            if (ChaosUniformRules.IsTheftDeed(one.Account) && (best is null || one.Since >= best.Since))
                 best = one;
         return best;
     }

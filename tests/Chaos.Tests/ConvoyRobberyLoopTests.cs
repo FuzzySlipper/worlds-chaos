@@ -723,7 +723,7 @@ public sealed class ConvoyRobberyLoopTests
                         string prompt = w.Prompt;
                         // Published HUD prompt must update immediately on the very same 1/60 s frame (never waiting 250 ms!).
                         Assert.Equal(prompt, game.PublishedPrompt);
-                        if (prompt.StartsWith("[E] Take 1 grain sack", StringComparison.Ordinal))
+                        if (prompt.StartsWith("[E] Steal 1 grain sack", StringComparison.Ordinal))
                         {
                             Assert.Null(wouldRefuse);
                             if (!stoleFirstSackViaPrompt)
@@ -814,7 +814,7 @@ public sealed class ConvoyRobberyLoopTests
                 StepFrames(game, ref tick, 1);
 
                 Assert.True(w.Casting.Selected);
-                Assert.StartsWith("[E] Take 1 grain sack", game.PublishedPrompt, StringComparison.Ordinal);
+                Assert.StartsWith("[E] Steal 1 grain sack", game.PublishedPrompt, StringComparison.Ordinal);
 
                 // First E with spell hands selected: immediately publishes the escort's one-time shout (not hidden by Casting.Hint!).
                 PressKey(game, ref tick, KeyboardControl.KeyE);

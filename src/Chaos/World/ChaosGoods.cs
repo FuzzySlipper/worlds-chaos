@@ -11,7 +11,7 @@ namespace Chaos.World;
 /// backed directly by Rusty Worlds' <see cref="ItemContainers"/> and the Engine's <see cref="InventoryStore"/>.
 /// Item IDs stay clean lowercase tokens (<c>[a-z0-9._@+-]</c>) so future item pictures map straight to <c>pictures/{id}.png</c>.
 /// </summary>
-internal sealed class ChaosGoods(EntityStore entities, Action<string> warn) : IContentRules
+internal sealed class ChaosGoods : IContentRules
 {
     internal static readonly CapacityMetricId Weight = CapacityMetricId.Parse("weight");
 
@@ -52,7 +52,22 @@ internal sealed class ChaosGoods(EntityStore entities, Action<string> warn) : IC
     private static readonly InventoryStackId[] PlayerSlotIds =
         [.. Enumerable.Range(1, PackSlots).Select(i => InventoryStackId.Parse($"stack.{i}"))];
 
-    internal ItemContainers Containers { get; } = new(new InventoryStore(), Of);
+    internal ItemMarks Marks { get; } = new();
+    internal ItemContainers Containers { get; }
+    internal Ownership? Ownership { get; set; }
+
+    internal ChaosGoods(EntityStore entities, Action<string> warn) : this(entities, warn, new ItemMarks()) { }
+
+    private ChaosGoods(EntityStore entities, Action<string> warn, ItemMarks marks)
+    {
+        this.entities = entities;
+        this.warn = warn;
+        Marks = marks;
+        Containers = new ItemContainers(new InventoryStore(), Of, marks: marks);
+    }
+
+    private readonly EntityStore entities;
+    private readonly Action<string> warn;
 
     internal static ItemDefinition Of(ItemDefinitionId id)
     {
@@ -216,21 +231,52 @@ internal sealed class ChaosGoods(EntityStore entities, Action<string> warn) : IC
     {
         ContainerContents contents = Containers.Read(container);
         return string.Join(';', contents.Stacks
-            .Select(stack => string.Create(CultureInfo.InvariantCulture, $"{stack.Id.Value},{stack.Definition.Value},{stack.Quantity}"))
-            .Concat(contents.UniqueItems.Select(item => $"*,{item.Definition.Id.Value},1")));
+            .Select(stack =>
+            {
+                string mark = Ownership?.Write(Marks.Of(new StackPlace(container.Owner, stack.Id))) ?? "";
+                return mark.Length > 0
+                    ? string.Create(CultureInfo.InvariantCulture, $"{stack.Id.Value},{stack.Definition.Value},{stack.Quantity},{mark}")
+                    : string.Create(CultureInfo.InvariantCulture, $"{stack.Id.Value},{stack.Definition.Value},{stack.Quantity}");
+            })
+            .Concat(contents.UniqueItems.Select(item =>
+            {
+                string mark = Ownership?.Write(Marks.Of(item.Entity)) ?? "";
+                return mark.Length > 0 ? $"*,{item.Definition.Id.Value},1,{mark}" : $"*,{item.Definition.Id.Value},1";
+            })));
     }
 
     public void Read(Container container, string written)
     {
         string[][] rows = [.. written.Split(';', StringSplitOptions.RemoveEmptyEntries).Select(row => row.Split(','))];
-        Containers.Restore(container, new(
-            [.. rows.Where(row => row.Length >= 3 && row[0] != "*")
-                .Select(row => new InventoryStack(
-                    InventoryStackId.Parse(row[0]),
-                    ItemDefinitionId.Parse(row[1]),
-                    ulong.Parse(row[2], CultureInfo.InvariantCulture)))],
-            [.. rows.Where(row => row.Length >= 2 && row[0] == "*")
-                .Select(row => new ItemState(entities.Create(), Of(ItemDefinitionId.Parse(row[1]))))]));
+        List<InventoryStack> stacks = [];
+        List<ItemState> uniques = [];
+        List<(InventoryStackId Stack, string Mark)> stackMarks = [];
+        List<(EntityId Unique, string Mark)> uniqueMarks = [];
+
+        foreach (string[] row in rows)
+        {
+            if (row.Length >= 3 && row[0] != "*")
+            {
+                InventoryStackId sid = InventoryStackId.Parse(row[0]);
+                stacks.Add(new InventoryStack(sid, ItemDefinitionId.Parse(row[1]), ulong.Parse(row[2], CultureInfo.InvariantCulture)));
+                if (row.Length >= 4 && row[3].Length > 0) stackMarks.Add((sid, row[3]));
+            }
+            else if (row.Length >= 2 && row[0] == "*")
+            {
+                EntityId uid = entities.Create();
+                uniques.Add(new ItemState(uid, Of(ItemDefinitionId.Parse(row[1]))));
+                if (row.Length >= 4 && row[3].Length > 0) uniqueMarks.Add((uid, row[3]));
+            }
+        }
+
+        Containers.Restore(container, new(stacks, uniques));
+        if (Ownership is not null)
+        {
+            foreach ((InventoryStackId sid, string mark) in stackMarks)
+                Marks.Set(new StackPlace(container.Owner, sid), Ownership.ReadMark(mark));
+            foreach ((EntityId uid, string mark) in uniqueMarks)
+                Marks.Set(uid, Ownership.ReadMark(mark));
+        }
     }
 
     public void Gone(IReadOnlyList<EntityId> items)

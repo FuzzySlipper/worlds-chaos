@@ -182,7 +182,7 @@ internal sealed class ChaosPackWords(ChaosWorld world) : IPackWords
 {
     public string Title(Search search, bool own) => own ? "Your Pack" : ChaosInventory.TitleOf(search.Showing!);
 
-    public string Call(in SearchLine line) => ChaosGoods.Label(line.Lot.Item);
+    public string Call(in SearchLine line) => world.Ownership.Says(world.Player, ChaosGoods.Label(line.Lot.Item), line.Lot);
 
     public string? Picture(in SearchLine line) => ChaosInventory.PictureOf(line.Lot.Item);
 
