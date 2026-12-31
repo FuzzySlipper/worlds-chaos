@@ -604,12 +604,21 @@ public sealed class SignpostTravelTests
                 Assert.False(w.IsWagonInSight());
                 Assert.Equal(6ul, w.PlayerGrain);
 
-                // At 12 m out, the wagon must NOT leak early through IsWagonInSight while travelling.
+                // At 400 m out (beyond 240 m sightline), the wagon must NOT leak early through IsWagonInSight while travelling.
+                double beyondSightTime = (w.Layout.GrainRoad.Length - 400.0) / (ChaosConvoy.Speed / w.Clock.Pace);
+                double beyondRemaining = Math.Max(1, 12 * 3600 + beyondSightTime - w.Clock.Now);
+                w.Travel.Wait(beyondRemaining);
+                w.Travel.Advance(beyondRemaining);
+                Assert.False(w.IsWagonInSight(), "Travelling HUD must not leak live wagon position beyond sight range.");
+                Assert.Null(w.Meetings.Offer);
+
+                // At 12 m out (inside clear sightline, before physical 6 m contact), RoadSightings sees the wagon
+                // without offering physical contact or stopping travel.
                 double farApproachTime = (w.Layout.GrainRoad.Length - 12.0) / (ChaosConvoy.Speed / w.Clock.Pace);
                 double farRemaining = Math.Max(1, 12 * 3600 + farApproachTime - w.Clock.Now);
                 w.Travel.Wait(farRemaining);
                 w.Travel.Advance(farRemaining);
-                Assert.False(w.IsWagonInSight(), "Travelling HUD must not leak live wagon position before contact.");
+                Assert.True(w.IsWagonInSight(), "Clear sightline at 12 m should spot the approaching wagon via RoadSightings.");
                 Assert.Null(w.Meetings.Offer);
 
                 // Wait until the wagon actually reaches contact range (6 m) at Travel.Where():

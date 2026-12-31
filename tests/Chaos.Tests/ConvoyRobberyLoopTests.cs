@@ -891,7 +891,11 @@ public sealed class ConvoyRobberyLoopTests
                 game.Step(Still, 1f / 60f);
 
                 Assert.True(game.OpenReliefMap());
-                Assert.Empty(game.ReliefMap.Intel.KnownMovers);
+                // Speaking to Maren places a stale dated report pin frozen at Northbank (never live sight).
+                ReliefMapMover marenReport = Assert.Single(game.ReliefMap.Intel.KnownMovers);
+                Assert.Equal("report", marenReport.SightingKind);
+                Assert.False(marenReport.InSightNow);
+                Assert.InRange(double.Hypot(marenReport.WorldX - w.Land.Northbank.X, marenReport.WorldZ - w.Land.Northbank.Z), 0, 80.0);
                 Assert.DoesNotContain("in sight", w.PlayConvoyLine, StringComparison.OrdinalIgnoreCase);
 
                 // Plan and set out along the grain road toward Northbank via the relief map.
