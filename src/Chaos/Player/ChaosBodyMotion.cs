@@ -13,15 +13,17 @@ namespace Chaos.Player;
 /// Feeds accepted <see cref="MoveStep"/> travel, landings, shoves and settled combat/contact outcomes into one
 /// shared gait and per-hand blow response without ever mutating <see cref="Gaze"/>, strike geometry or world state.
 /// <para>
-/// Starts in <see cref="Off"/> (today's baseline): every new channel (eye bob, hand walk sway, eye landing dip,
-/// idle breath, view blow jolt, impact hitstop) starts at 0 while Chaos's existing hand landing dip, shove lag
-/// and solid-vs-loose melee check stay recognisable as Chaos's own figures.
+/// Starts in Off (today's baseline): every new channel (eye bob, hand walk sway, eye landing dip,
+/// idle breath, view blow jolt, impact hitstop) starts at 0 while Chaos's existing hand landing dip,
+/// directional shove lag and solid-vs-loose melee check stay recognisable as Chaos's own figures.
 /// </para>
 /// </summary>
 internal sealed class ChaosBodyMotion
 {
     private const float DegToRad = MathF.PI / 180f;
-    private const float HiddenHurtSuppressDuration = 0.65f;
+    private const float ShoveDamping = 19f;
+    private const float MaxShoveSpeed = 1.4f;
+    private const float MaxShoveOffset = 0.032f;
     private static readonly Vector3 CameraRigPivot = new(0f, -0.15f, -0.36f);
 
     /// <summary>Chaos's own tuning figures passed directly to Worlds' <see cref="BodyMotion"/>.</summary>
@@ -46,7 +48,7 @@ internal sealed class ChaosBodyMotion
     /// <summary>
     /// Chaos's default starting feel ("Off / today"): all new channels at 0 (no eye bob, no hand walk sway,
     /// no eye landing dip, no idle breath, no view blow jolt, no hitstop), keeping Chaos's existing hand landing dip,
-    /// shove lag and melee contact check recognisable.
+    /// directional shove lag and melee contact check recognisable.
     /// </summary>
     internal static MotionAmounts BaselineAmounts { get; } = new()
     {
@@ -84,12 +86,28 @@ internal sealed class ChaosBodyMotion
     };
 
     private readonly BodyMotion motion;
+    // Temporary stand-in until Den #13315 lands in Rusty Worlds: BodyMotion.Trigger in 0.1.123-dev always loads
+    // both hand springs on BlowOutcome.Hurt even with Hand == Hands.None. A view-only helper instance preserves
+    // exact BodyMotion view rock/roll for hidden Hurt cues without loading either hand spring or masking later
+    // visible gait/landing/block feedback. Remove once Worlds #13315 is adopted.
+    private readonly BodyMotion hiddenViewMotion;
+    private bool hiddenViewActive;
     private bool allowViewLanding;
-    private float hiddenHurtSuppress;
+
+    // Temporary stand-in until Den #13315 lands in Rusty Worlds: BodyMotion.Step in 0.1.123-dev ignores
+    // MoveStep.ShovedDisplacement and BlowCue fixes hPos.Z regardless of dir.Z. Keep a small analytical critically
+    // damped 3D shove spring so forward/backward/sideways shoves strictly oppose the accepted displacement,
+    // step-independently. Remove once Worlds #13315 is adopted.
+    private Vector3 shoveOffset;
+    private Vector3 shoveVelocity;
+    private long totalCueCount;
+    private BlowCue? lastCue;
 
     internal ChaosBodyMotion(MotionAmounts? amounts = null, bool allowViewLanding = false)
     {
-        motion = new BodyMotion(ChaosTuning, amounts ?? BaselineAmounts);
+        MotionAmounts initial = amounts ?? BaselineAmounts;
+        motion = new BodyMotion(ChaosTuning, initial);
+        hiddenViewMotion = new BodyMotion(ChaosTuning, new MotionAmounts { ViewBlow = initial.ViewBlow });
         this.allowViewLanding = allowViewLanding;
     }
 
@@ -98,8 +116,22 @@ internal sealed class ChaosBodyMotion
     internal bool AllowViewLanding => allowViewLanding;
     internal float GaitDistance => motion.GaitDistance;
     internal long LandingCount => motion.LandingCount;
-    internal long CueCount => motion.CueCount;
-    internal BlowCue? LastCue => motion.LastCue;
+    internal long CueCount => totalCueCount;
+    internal BlowCue? LastCue => lastCue;
+
+    /// <summary>Human-readable label for the active preset ("Off (today)", "Small", "Strong", "All zero", or "Custom").</summary>
+    internal string PresetLabel
+    {
+        get
+        {
+            MotionAmounts a = motion.Amounts;
+            if (!allowViewLanding && a == BaselineAmounts) return "Off (today)";
+            if (a.IsZero) return "All zero";
+            if (allowViewLanding && a == SmallAmounts) return "Small";
+            if (allowViewLanding && a == StrongAmounts) return "Strong";
+            return "Custom";
+        }
+    }
 
     /// <summary>World-time speed multiplier wired to <c>PlayTime.Changes</c>; exact 1.0 whenever <c>HitstopScale == 0</c>.</summary>
     internal double HitstopRate => motion.HitstopRate;
@@ -108,56 +140,67 @@ internal sealed class ChaosBodyMotion
     /// Purely visual eye offset and roll passed to <see cref="PlayerBody.VisualOffset"/>.
     /// Exact <see cref="ViewOffset.None"/> in Chaos's default baseline (<see cref="BaselineAmounts"/> with eye landing off).
     /// </summary>
-    internal ViewOffset ViewOffset => allowViewLanding || motion.Amounts.EyeBob > 0f || motion.Amounts.ViewBlow > 0f
-        ? motion.ViewOffset
-        : ViewOffset.None;
+    internal ViewOffset ViewOffset
+    {
+        get
+        {
+            ViewOffset main = allowViewLanding || motion.Amounts.EyeBob > 0f || motion.Amounts.ViewBlow > 0f
+                ? motion.ViewOffset
+                : ViewOffset.None;
+            if (!hiddenViewActive) return main;
+            ViewOffset extra = hiddenViewMotion.ViewOffset;
+            if (extra == ViewOffset.None) return main;
+            if (main == ViewOffset.None) return extra;
+            return CombineViewOffsets(in main, in extra);
+        }
+    }
 
     /// <summary>Camera-space pose offset for the right hand (and any supporting hand on a right-hand weapon).</summary>
-    internal HandOffset RightHand => hiddenHurtSuppress > 0f ? HandOffset.None : motion.RightHand;
+    internal HandOffset RightHand => CombineShove(motion.RightHand);
 
     /// <summary>Camera-space pose offset for an independent left hand (off-hand spell or pistol guard).</summary>
-    internal HandOffset LeftHand => hiddenHurtSuppress > 0f ? HandOffset.None : motion.LeftHand;
+    internal HandOffset LeftHand => CombineShove(motion.LeftHand);
 
     /// <summary>Applies Chaos's default baseline ("Off / today": all new channels at 0, existing hand landing/shove/contact kept).</summary>
     internal void SetOff()
     {
         allowViewLanding = false;
-        motion.Amounts = BaselineAmounts;
+        SetInternalAmounts(BaselineAmounts);
     }
 
-    /// <summary>Sets every channel to exact zero (including baseline hand landing and hand contact).</summary>
+    /// <summary>Sets every channel to exact zero (including baseline hand landing, shove lag, and hand contact).</summary>
     internal void SetAllZero()
     {
         allowViewLanding = false;
-        motion.Amounts = MotionAmounts.None;
+        SetInternalAmounts(MotionAmounts.None);
     }
 
     /// <summary>Applies the small trial preset (gentle gait, shared eye+hand landing dip, soft blow jolts, hitstop 0).</summary>
     internal void SetSmall()
     {
         allowViewLanding = true;
-        motion.Amounts = SmallAmounts;
+        SetInternalAmounts(SmallAmounts);
     }
 
     /// <summary>Applies the strong trial preset (stronger gait, landing, blows and brief opt-in impact hitstop).</summary>
     internal void SetStrong()
     {
         allowViewLanding = true;
-        motion.Amounts = StrongAmounts;
+        SetInternalAmounts(StrongAmounts);
     }
 
     /// <summary>Sets explicit channel amounts (enabling shared eye+hand landing dip whenever eye channels or explicit landing are active).</summary>
     internal void SetAmounts(MotionAmounts amounts, bool? enableViewLanding = null)
     {
-        motion.Amounts = amounts;
+        SetInternalAmounts(amounts);
         if (enableViewLanding is bool explicitView) allowViewLanding = explicitView;
         else if (amounts.IsZero) allowViewLanding = false;
         else if (amounts.EyeBob > 0f || amounts.ViewBlow > 0f) allowViewLanding = true;
     }
 
     /// <summary>
-    /// Advances gait, calming blends, landing dip, shove impulse, blow springs and optional hitstop by one resolved world step.
-    /// Triggers any one-step shove BEFORE stepping the springs so shove lag is step-independent and immediate on the shove frame.
+    /// Advances gait, calming blends, landing dip, directional shove spring, blow springs and optional hitstop by one resolved world step.
+    /// Applies any one-step shove BEFORE stepping the analytical shove spring so shove lag is step-independent and immediate on the shove frame.
     /// </summary>
     internal void Step(
         in MoveStep move,
@@ -170,26 +213,35 @@ internal sealed class ChaosBodyMotion
     {
         if (!float.IsFinite(seconds) || seconds <= 0f) return;
 
-        if (move.Shoved > 0f && move.ShovedDisplacement.LengthSquared() > 1e-8f)
-            TriggerShove(move.ShovedDisplacement, forward, handsHidden);
+        if (!handsHidden && move.Shoved > 0f && move.ShovedDisplacement.LengthSquared() > 1e-8f)
+            ApplyShoveImpulse(move.ShovedDisplacement, forward);
 
+        StepShove(seconds);
         motion.Step(in move, walkSpeed, sprintSpeed, seconds, in calm);
 
-        if (hiddenHurtSuppress > 0f)
-            hiddenHurtSuppress = MathF.Max(0f, hiddenHurtSuppress - seconds);
+        if (hiddenViewActive)
+        {
+            MoveStep still = new() { Grounded = true };
+            hiddenViewMotion.Step(in still, walkSpeed, sprintSpeed, seconds, default);
+            if (hiddenViewMotion.ViewOffset == ViewOffset.None)
+                hiddenViewActive = false;
+        }
     }
 
-    /// <summary>Applies one resolved combat, contact or shove cue once; blows struck while hands are hidden never save a jolt for later.</summary>
+    /// <summary>Applies one resolved combat or contact cue once; blows struck while hands are hidden never load either hand spring.</summary>
     internal void Trigger(in BlowCue cue, bool handsHidden = false)
     {
+        totalCueCount++;
+        lastCue = cue;
+
         if (handsHidden)
         {
-            // Keep ViewOffset, HitstopRate and CueCount identical for gameplay parity with hidden hands,
-            // while never storing a hand spring jolt that could appear when hands are shown later.
+            // Keep ViewOffset, HitstopRate and CueCount identical for gameplay parity with hidden hands
+            // without loading either hand spring or masking later visible gait/blocks.
             if (cue.Outcome == BlowOutcome.Hurt)
             {
-                hiddenHurtSuppress = HiddenHurtSuppressDuration;
-                motion.Trigger(in cue);
+                hiddenViewMotion.Trigger(in cue);
+                hiddenViewActive = true;
             }
             else
             {
@@ -198,7 +250,6 @@ internal sealed class ChaosBodyMotion
             return;
         }
 
-        hiddenHurtSuppress = 0f;
         motion.Trigger(in cue);
     }
 
@@ -213,20 +264,13 @@ internal sealed class ChaosBodyMotion
         Trigger(new BlowCue(outcome, hand == Hands.None ? Hands.Right : hand, localDir, weight), handsHidden);
     }
 
-    /// <summary>Triggers inertial hand lag from a resolved non-walking shove displacement (step-independent, zeroed under full aim).</summary>
-    internal void TriggerShove(Vector3 displacement, Vector3 forward, bool handsHidden = false)
-    {
-        float dist = displacement.Length();
-        if (dist <= 1e-5f) return;
-        Vector3 localDir = ToCameraLocal(displacement / dist, forward);
-        float weight = Math.Clamp(dist * 5.0f, 0.25f, 1.5f);
-        Trigger(new BlowCue(BlowOutcome.HitLoose, Hands.Both, localDir, weight), handsHidden);
-    }
-
     /// <summary>Explicit discontinuity cut (teleport, flight toggle, map return, recovery or reload): resets gait phase and clears springs/hitstop.</summary>
     internal void Cut()
     {
-        hiddenHurtSuppress = 0f;
+        shoveOffset = Vector3.Zero;
+        shoveVelocity = Vector3.Zero;
+        hiddenViewActive = false;
+        hiddenViewMotion.Cut();
         motion.Cut();
     }
 
@@ -268,5 +312,65 @@ internal sealed class ChaosBodyMotion
             return new Transform(pivoted, turn * pose.Rotation, pose.Scale);
         }
         return new Transform(pose.Translation + shift, turn * pose.Rotation, pose.Scale);
+    }
+
+    private void SetInternalAmounts(MotionAmounts amounts)
+    {
+        motion.Amounts = amounts;
+        hiddenViewMotion.Amounts = new MotionAmounts { ViewBlow = amounts.ViewBlow };
+        if (amounts.HandBlow <= 0f)
+        {
+            shoveOffset = Vector3.Zero;
+            shoveVelocity = Vector3.Zero;
+        }
+        if (amounts.ViewBlow <= 0f)
+        {
+            hiddenViewActive = false;
+            hiddenViewMotion.Cut();
+        }
+    }
+
+    private void ApplyShoveImpulse(Vector3 displacement, Vector3 forward)
+    {
+        if (motion.Amounts.HandBlow <= 0f) return;
+        Vector3 local = ToCameraLocal(displacement, forward);
+        shoveVelocity -= 2.8f * local;
+        float speedSq = shoveVelocity.LengthSquared();
+        if (speedSq > MaxShoveSpeed * MaxShoveSpeed)
+            shoveVelocity *= MaxShoveSpeed / MathF.Sqrt(speedSq);
+    }
+
+    private void StepShove(float seconds)
+    {
+        if (shoveOffset == Vector3.Zero && shoveVelocity == Vector3.Zero) return;
+        float decay = MathF.Exp(-ShoveDamping * seconds);
+        Vector3 slope = shoveVelocity + ShoveDamping * shoveOffset;
+        shoveOffset = Vector3.Clamp((shoveOffset + seconds * slope) * decay, new(-MaxShoveOffset), new(MaxShoveOffset));
+        shoveVelocity = (shoveVelocity - ShoveDamping * seconds * slope) * decay;
+        if (shoveOffset.LengthSquared() < 1e-12f && shoveVelocity.LengthSquared() < 1e-10f)
+        {
+            shoveOffset = Vector3.Zero;
+            shoveVelocity = Vector3.Zero;
+        }
+    }
+
+    private HandOffset CombineShove(in HandOffset baseOffset)
+    {
+        float handBlow = motion.Amounts.HandBlow;
+        if (handBlow <= 0f || shoveOffset == Vector3.Zero) return baseOffset;
+        float scale = MathF.Min(1.6f, handBlow / BaselineAmounts.HandBlow);
+        return new HandOffset(baseOffset.Position + shoveOffset * scale, baseOffset.Rotation);
+    }
+
+    private static ViewOffset CombineViewOffsets(in ViewOffset a, in ViewOffset b)
+    {
+        Vector3 pos = a.LocalPosition + b.LocalPosition;
+        float maxEye = MathF.Max(ChaosTuning.MaxViewShiftMetres, .05f);
+        float len = pos.Length();
+        if (len > maxEye) pos *= maxEye / len;
+        float pitch = Math.Clamp(a.PitchDegrees + b.PitchDegrees, -ChaosTuning.MaxViewAngleDegrees, ChaosTuning.MaxViewAngleDegrees);
+        float yaw = Math.Clamp(a.YawDegrees + b.YawDegrees, -ChaosTuning.MaxViewAngleDegrees, ChaosTuning.MaxViewAngleDegrees);
+        float roll = Math.Clamp(a.RollDegrees + b.RollDegrees, -ChaosTuning.MaxViewRollDegrees, ChaosTuning.MaxViewRollDegrees);
+        return new ViewOffset(pos, pitch, yaw, roll);
     }
 }

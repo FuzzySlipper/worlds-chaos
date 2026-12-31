@@ -5,9 +5,11 @@ using Chaos.Range;
 using Chaos.Saving;
 using Chaos.World;
 using Rusty.Engine;
+using Rusty.Engine.Debugging;
 using Rusty.Engine.Input;
 using Rusty.Engine.Testing;
 using RustyWorlds.Actors;
+using RustyWorlds.Developing;
 using RustyWorlds.Holding;
 using RustyWorlds.Moving;
 using RustyWorlds.Playing;
@@ -227,7 +229,7 @@ public sealed class BodyMotionTests
     [Fact]
     public void Off_strong_and_hidden_hands_produce_identical_gaze_and_hits_and_hidden_blows_never_replay_later()
     {
-        (Gaze Gaze, Vector3 CaseCentre, Vector3 HitPoint, int GunHits, bool LoadedAfter) RunTrial(bool strong, bool hideHands)
+        (Gaze Gaze, Vector3 CaseCentre, Vector3 HitPoint, int TargetHits, ChaosStrikeOutcome ShotOutcome, string ShotSummary, bool LoadedAfter) RunTrial(bool strong, bool hideHands)
         {
             using EngineTestHost host = EngineTestHost.Create();
             return host.Call(engine =>
@@ -251,18 +253,27 @@ public sealed class BodyMotionTests
                 Advance(game, 35);
                 Vector3 caseCentre = game.World.Cargo.Save()[0].Centre;
 
-                // 2. Fire carbine at the range target — firearms must NOT emit BlowOutcome.Fired (no double recoil).
+                // 2. Aim at the known East range target board and fire carbine — firearms must NOT emit BlowOutcome.Fired,
+                //    and the actual target hit, identity, and outcome must match identically across Off, Strong, and Hidden.
                 game.GoTo("range");
                 game.World.Armory.Select("carbine");
                 Advance(game, 35);
+                RangeTargetState eastTarget = game.World.Range.Targets.First(t => t.Lane == RangeLane.East);
+                Vector3 eastLocal = game.Country.LocalFromWorld(eastTarget.WorldCentre.X, eastTarget.WorldCentre.Y, eastTarget.WorldCentre.Z);
+                game.Player.LookAt(eastLocal);
+                game.World.Blows.Clear();
                 long cuesBeforeShot = game.BodyMotion.CueCount;
                 Gaze shotGaze = game.Player.Gaze;
                 keys.Press(KeyboardControl.KeyU);
                 Advance(game, 25);
                 Assert.Equal(cuesBeforeShot, game.BodyMotion.CueCount);
                 Assert.Equal(shotGaze, game.Player.Gaze);
-                int rangeHits = game.World.Blows.Entries.Count(e => e.Weapon == WeaponIds.Carbine);
-                return (shotGaze, caseCentre, hit.Point, rangeHits, game.World.Armory.CarbineLoaded);
+                Assert.Equal(1, eastTarget.Hits);
+                Assert.Equal(WeaponIds.Carbine, eastTarget.LastWeapon);
+                ChaosStrikeEntry shotEntry = Assert.Single(game.World.Blows.Entries, e => e.Weapon == WeaponIds.Carbine);
+                Assert.Equal(ChaosStrikeOutcome.HitTarget, shotEntry.Outcome);
+                Assert.Contains(eastTarget.Name, shotEntry.Summary, StringComparison.Ordinal);
+                return (shotGaze, caseCentre, hit.Point, eastTarget.Hits, shotEntry.Outcome, shotEntry.Summary, game.World.Armory.CarbineLoaded);
             });
         }
 
@@ -271,23 +282,58 @@ public sealed class BodyMotionTests
         var hidden = RunTrial(strong: true, hideHands: true);
 
         Assert.False(off.LoadedAfter);
-        Assert.Equal(off.Gaze, strong.Gaze);
-        Assert.Equal(off.Gaze, hidden.Gaze);
-        Assert.Equal(off.CaseCentre, strong.CaseCentre);
-        Assert.Equal(off.CaseCentre, hidden.CaseCentre);
-        Assert.Equal(off.HitPoint, strong.HitPoint);
-        Assert.Equal(off.HitPoint, hidden.HitPoint);
-        Assert.Equal(off.GunHits, strong.GunHits);
-        Assert.Equal(off.GunHits, hidden.GunHits);
+        Assert.Equal(1, off.TargetHits);
+        Assert.Equal(ChaosStrikeOutcome.HitTarget, off.ShotOutcome);
+        Assert.Equal(off, strong);
+        Assert.Equal(off, hidden);
 
-        // Verify a blow struck while hands are hidden NEVER shows up on the hands when hands are turned back on!
+        // Verify a blow struck while hands are hidden NEVER loads hand springs — including BlowOutcome.Hurt!
+        // A hidden Hurt must keep ViewOffset rock/roll, leave both hand springs unloaded so a subsequent visible
+        // left-only Blocked cue matches a no-hidden-hit control bit-for-bit on the right hand, and let visible
+        // gait resume immediately with zero masking.
+        ChaosBodyMotion withHiddenHurt = new();
+        ChaosBodyMotion control = new();
+        withHiddenHurt.SetStrong();
+        control.SetStrong();
+        withHiddenHurt.SetAmounts(withHiddenHurt.Amounts with { IdleBreath = 0f });
+        control.SetAmounts(control.Amounts with { IdleBreath = 0f });
+
+        MoveStep still = new() { Grounded = true };
+        MoveStep walk = new() { Grounded = true, Travelled = 4.5f * Tick60, Speed = 4.5f };
+
+        withHiddenHurt.Trigger(new BlowCue(BlowOutcome.Hurt, Hands.None, Vector3.UnitX, Weight: 1.5f), handsHidden: true);
+        withHiddenHurt.Step(in still, 4.5f, 7.2f, Tick60, default, -Vector3.UnitZ, handsHidden: true);
+        control.Step(in still, 4.5f, 7.2f, Tick60, default, -Vector3.UnitZ, handsHidden: false);
+
+        // Hidden Hurt still delivers the view response while loading ZERO hand springs.
+        Assert.NotEqual(ViewOffset.None, withHiddenHurt.ViewOffset);
+        Assert.Equal(HandOffset.None, withHiddenHurt.RightHand);
+        Assert.Equal(HandOffset.None, withHiddenHurt.LeftHand);
+
+        // Now show hands and trigger a visible left-only Blocked cue while walking:
+        // Right hand must match the no-hidden-hit control bit-for-bit, and visible walk gait resumes immediately!
+        BlowCue leftBlock = new(BlowOutcome.Blocked, Hands.Left, Vector3.UnitX, Weight: 1.0f);
+        withHiddenHurt.Trigger(in leftBlock, handsHidden: false);
+        control.Trigger(in leftBlock, handsHidden: false);
+        float walkPeak = 0f;
+        for (int i = 0; i < 12; i++)
+        {
+            withHiddenHurt.Step(in walk, 4.5f, 7.2f, Tick60, default, -Vector3.UnitZ, handsHidden: false);
+            control.Step(in walk, 4.5f, 7.2f, Tick60, default, -Vector3.UnitZ, handsHidden: false);
+            Assert.Equal(control.RightHand, withHiddenHurt.RightHand);
+            Assert.Equal(control.LeftHand, withHiddenHurt.LeftHand);
+            walkPeak = MathF.Max(walkPeak, withHiddenHurt.RightHand.Position.Length());
+        }
+        Assert.True(walkPeak > 0.008f,
+            $"Expected visible walking gait immediately after hidden Hurt without masking, got peak {walkPeak}");
+
+        // Also verify live game melee strike while hands are hidden never replays on unhide.
         using EngineTestHost host = EngineTestHost.Create();
         host.Call(engine =>
         {
             using ChaosProduct game = new(engine);
             game.Start();
             game.BodyMotion.SetStrong();
-            // Keep IdleBreath at 0 here so any non-zero HandOffset would strictly prove a leaked blow jolt.
             game.BodyMotion.SetAmounts(game.BodyMotion.Amounts with { IdleBreath = 0f });
             game.SetGunVisible(false);
             game.GoTo("impacts");
@@ -295,12 +341,11 @@ public sealed class BodyMotionTests
 
             CountryWeaponInput keys = new(game);
             keys.Press(KeyboardControl.KeyU);
-            Advance(game, 20); // right at contact peak!
+            Advance(game, 20);
             Assert.NotNull(game.World.Melee.Last);
             Assert.Equal(BlowOutcome.HitLoose, game.BodyMotion.LastCue?.Outcome);
             Assert.Equal(HandOffset.None, game.BodyMotion.RightHand);
 
-            // Unhide hands immediately (1 frame later) — still zero saved hand jolt from the hidden strike!
             game.SetGunVisible(true);
             game.Step(default, Tick60);
             Assert.Equal(HandOffset.None, game.BodyMotion.RightHand);
@@ -442,5 +487,70 @@ public sealed class BodyMotionTests
         {
             host.Call(_ => resumed.Dispose());
         }
+    }
+
+    [Fact]
+    public void Developer_menu_feel_page_starts_off_and_drives_presets_and_sliders()
+    {
+        using EngineTestHost host = EngineTestHost.Create();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = new(engine);
+            game.Start();
+
+            // 1. Page exists with exact title and starts on Off (today).
+            DeveloperPage page = game.FeelDebug.BuildPage();
+            Assert.Equal("feel", page.Name);
+            Assert.Equal("Hands & view feel", page.Title);
+            Assert.Equal("Off (today)", game.BodyMotion.PresetLabel);
+            Assert.Equal(ChaosBodyMotion.BaselineAmounts, game.BodyMotion.Amounts);
+
+            // 2. Presets switch cleanly via feel.preset.
+            Assert.Equal(DebugCommandStatus.Success, game.FeelDebug.Preset("small").Status);
+            Assert.Equal("Small", game.BodyMotion.PresetLabel);
+            Assert.Equal(ChaosBodyMotion.SmallAmounts, game.BodyMotion.Amounts);
+            Assert.True(game.BodyMotion.AllowViewLanding);
+
+            Assert.Equal(DebugCommandStatus.Success, game.FeelDebug.Preset("strong").Status);
+            Assert.Equal("Strong", game.BodyMotion.PresetLabel);
+            Assert.Equal(ChaosBodyMotion.StrongAmounts, game.BodyMotion.Amounts);
+
+            Assert.Equal(DebugCommandStatus.Success, game.FeelDebug.Preset("zero").Status);
+            Assert.Equal("All zero", game.BodyMotion.PresetLabel);
+            Assert.Equal(MotionAmounts.None, game.BodyMotion.Amounts);
+
+            Assert.Equal(DebugCommandStatus.Success, game.FeelDebug.Preset("off").Status);
+            Assert.Equal("Off (today)", game.BodyMotion.PresetLabel);
+            Assert.Equal(ChaosBodyMotion.BaselineAmounts, game.BodyMotion.Amounts);
+            Assert.False(game.BodyMotion.AllowViewLanding);
+
+            // 3. Individual sliders set every channel independently and reject bad input.
+            Assert.Equal(DebugCommandStatus.Success, game.FeelDebug.SetAmount("eye", "0.4").Status);
+            Assert.Equal(0.4f, game.BodyMotion.Amounts.EyeBob, 3);
+            Assert.Equal("Custom", game.BodyMotion.PresetLabel);
+            Assert.Equal(DebugCommandStatus.Success, game.FeelDebug.SetAmount("hand", "0.6").Status);
+            Assert.Equal(0.6f, game.BodyMotion.Amounts.HandSway, 3);
+            Assert.Equal(DebugCommandStatus.Success, game.FeelDebug.SetAmount("land", "0.7").Status);
+            Assert.Equal(0.7f, game.BodyMotion.Amounts.LandingDip, 3);
+            Assert.True(game.BodyMotion.AllowViewLanding);
+            Assert.Equal(DebugCommandStatus.Success, game.FeelDebug.SetAmount("breath", "0.3").Status);
+            Assert.Equal(0.3f, game.BodyMotion.Amounts.IdleBreath, 3);
+            Assert.Equal(DebugCommandStatus.Success, game.FeelDebug.SetAmount("view-blow", "0.5").Status);
+            Assert.Equal(0.5f, game.BodyMotion.Amounts.ViewBlow, 3);
+            Assert.Equal(DebugCommandStatus.Success, game.FeelDebug.SetAmount("hand-blow", "0.8").Status);
+            Assert.Equal(0.8f, game.BodyMotion.Amounts.HandBlow, 3);
+            Assert.Equal(DebugCommandStatus.Success, game.FeelDebug.SetAmount("hitstop", "0.25").Status);
+            Assert.Equal(0.25f, game.BodyMotion.Amounts.HitstopScale, 3);
+
+            Assert.Equal(DebugCommandStatus.InvalidArguments, game.FeelDebug.SetAmount("eye", "1.5").Status);
+            Assert.Equal(DebugCommandStatus.InvalidArguments, game.FeelDebug.SetAmount("unknown", "0.5").Status);
+            Assert.Equal(DebugCommandStatus.InvalidArguments, game.FeelDebug.Preset("bogus").Status);
+
+            // 4. feel.read returns valid JSON snapshot with current preset and amounts.
+            DebugCommandResult read = game.FeelDebug.Read();
+            Assert.Equal(DebugCommandStatus.Success, read.Status);
+            Assert.Contains("\"preset\":\"Custom\"", read.Message, StringComparison.Ordinal);
+            Assert.Contains("\"hitstopScale\":0.25", read.Message, StringComparison.Ordinal);
+        });
     }
 }

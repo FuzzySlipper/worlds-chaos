@@ -70,6 +70,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private ChaosRangeDebugModule? rangeDebug;
     private ChaosLivingDebug? livingDebug;
     private ChaosViewDebug? viewDebug;
+    private ChaosFeelDebug? feelDebug;
     private CottageParty? party;
     internal TownWalk? BlockWalk { get; private set; }
     private CharacterObstacle[] combinedObstacles = [];
@@ -227,6 +228,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     internal ChaosStickFocus StickFocus => stickFocus;
     internal ChaosBodyMotion BodyMotion => bodyMotion;
     internal ChaosViewDebug ViewDebug => viewDebug ??= new ChaosViewDebug(this);
+    internal ChaosFeelDebug FeelDebug => feelDebug ??= new ChaosFeelDebug(this);
     internal int Days => World.Days;
     internal double Played => played;
     internal ChaosSaves Saves => saves;
@@ -817,6 +819,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         registrar.Register(RangeDebug);
         registrar.Register(LivingDebug);
         registrar.Register(ViewDebug);
+        registrar.Register(FeelDebug);
         registrar.Register(new StuckDebugModule(() => world?.Porte.Crowd));
         registrar.Register(new SlowDebugModule(timings));
         registrar.Register(new MenuDebugModule(() =>
@@ -825,6 +828,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             LivingDebug.Page(),
             WorldPage(),
             ViewDebug.BuildPage(),
+            FeelDebug.BuildPage(),
             TownPage(),
             EveryGamesPages.Stuck(() => world?.Porte.Crowd),
             EveryGamesPages.Slow(timings),

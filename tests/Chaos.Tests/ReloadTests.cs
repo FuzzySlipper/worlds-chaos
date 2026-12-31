@@ -329,14 +329,27 @@ public sealed class ReloadTests
         for (int i = 0; i < 2; i++)
             split.Step(in still, 4.5f, 7.2f, 1f / 60f, default, -Vector3.UnitZ);
 
-        Assert.True(Vector3.Distance(single.RightHand.Position, split.RightHand.Position) < 1e-4f,
+        Assert.True(Vector3.Distance(single.RightHand.Position, split.RightHand.Position) < 1e-5f,
             $"Single {single.RightHand.Position} vs split {split.RightHand.Position}");
         Assert.True(single.RightHand.Position.X < 0 && single.RightHand.Position.Y < 0,
             $"Expected inertial shove lag (-X, -Y), got {single.RightHand.Position}");
         Assert.Equal(ViewOffset.None, single.ViewOffset);
 
+        // Forward (-Z) and backward (+Z) shoves with forward = -UnitZ must strictly oppose the push direction.
+        ChaosBodyMotion pushedBack = new(), pushedForward = new();
+        MoveStep backStep = new() { Grounded = true, Shoved = .2f, ShovedDisplacement = new(0, 0, .2f) };
+        MoveStep fwdStep = new() { Grounded = true, Shoved = .2f, ShovedDisplacement = new(0, 0, -.2f) };
+        pushedBack.Step(in backStep, 4.5f, 7.2f, .05f, default, -Vector3.UnitZ);
+        pushedForward.Step(in fwdStep, 4.5f, 7.2f, .05f, default, -Vector3.UnitZ);
+        Assert.True(pushedBack.RightHand.Position.Z < -.005f,
+            $"Backward shove (+Z) must lag hands forward (-Z), got {pushedBack.RightHand.Position}");
+        Assert.True(pushedForward.RightHand.Position.Z > .005f,
+            $"Forward shove (-Z) must lag hands backward (+Z), got {pushedForward.RightHand.Position}");
+        Assert.Equal(-pushedBack.RightHand.Position.Z, pushedForward.RightHand.Position.Z, 5);
+
         Transform ready = new(new(.1f, -.1f, -.3f), Quaternion.Identity, Vector3.One);
         Assert.Equal(ready, ChaosBodyMotion.ApplyHandOffset(ready, single.RightHand, aim: 1f));
+        Assert.Equal(ready, ChaosBodyMotion.ApplyHandOffset(ready, pushedBack.RightHand, aim: 1f));
 
         single.Step(in still, 4.5f, 7.2f, .6f, default, -Vector3.UnitZ);
         Assert.True(single.RightHand.Position.Length() < .0001f);
