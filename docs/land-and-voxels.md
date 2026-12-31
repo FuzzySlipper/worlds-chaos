@@ -300,7 +300,7 @@ Fresh games in the [foliage study](art-direction.md#foliage-study) start with pa
 
 - **Hardware Ray Tracing** (`Chaos.csproj` manifest + `RendererSettings`): `RayTracedShadows`, `RayTracedDirectLight`, and `RayTracedReflections` (active on ray-query GPUs such as RX 9070 XT).
 - **Volumetrics & Atmosphere**: `VolumetricCloudsQuality.High` (3D raymarched cumulus), `VolumetricFogQuality.High` (crepuscular sunlit forest god-rays), blended `noon.png`/`sunset.png` sky dome, `SetAutoExposure`, `SetBloom`, and 4 live weather presets (**~ → World → Weather** / `chaos.weather fine|mist|rain|storm`) including storm precipitation streaks and gleaming surface wetness (`SetWetness`).
-- **Ocean and inland water.** The coast uses `engine.Ocean` at sea level. [ChaosInlandWater](../src/Chaos/Voxels/ChaosInlandWater.cs) draws lakes and rivers on a continuous surface over the voxel beds. Its 64 m tiles sample `WalkedGround` every 2 m and share edge heights. Lakes stay level and river surfaces follow the channel under bridges. Keeping water out of the overlapping terrain rings prevents visible vertical faces and double reflections. The waterline comes from the seeded land and does not simulate flooding.
+- **Ocean and inland water.** The coast uses `engine.Ocean` at sea level, fed a `513 × 513` (`16 m` spacing) bathymetry, Winter Porte harbour shelter, and sea-share grid via `engine.Ocean.SetCoast` ([ChaosCoast.cs](../src/Chaos/Land/ChaosCoast.cs), `#13322`) so storm swells damp out in shallows and never wash over dry coastal flats while open sea keeps full storm swell. [ChaosInlandWater](../src/Chaos/Voxels/ChaosInlandWater.cs) draws lakes and rivers on a continuous surface over the voxel beds. Its 64 m tiles sample `WalkedGround` every 2 m and share edge heights. Lakes stay level and river surfaces follow the channel under bridges. Keeping water out of the overlapping terrain rings prevents visible vertical faces and double reflections. The waterline comes from the seeded land and does not simulate flooding.
 - **Ripples.** The Engine's `MaterialWater` scrolls two [independently generated normal maps](../authoring/tools/water_normals.py) over a 48 m base repeat. The same local wind, rain and fog as the sky control ripple strength and roughness. To compare `chaos.weather fine`, `mist`, `rain` and `storm` on seed 7, use `chaos.view 2100 621 0 113 -16` for the ridge, `chaos.view 2121 666 0 100 -8` for the bank or `chaos.view 2625 -721 7 121 -20` for the Northbank bridge.
 - **Multi-Bounce Indirect GI**: 3-bounce `IndirectLightRequest` probe volume following the viewer in 16 m strides.
 - **Live Wind**: `CameraView.SetWind` drives the meadow and the canopies. The painted tufts bend at the root and flutter at the tips. The trunks sway more slowly.
@@ -318,6 +318,24 @@ Fresh games in the [foliage study](art-direction.md#foliage-study) start with pa
 | `ocean-waves` + `surface` + `rays` | 0.19 ms | 0.78–1.45 ms | Rolling 3D sea + ray-traced reflections |
 | `precipitation` (Storm) | 0.06 ms | 0.06 ms | 36,000 rain streaks |
 | `image-effect` | 0.02 ms | 0.01–0.02 ms | `atmosphere-grade.wgsl` |
+
+### Measured `SetCoast` Load & Warmed Ocean GPU Cost (`#13322`, 1280×720, AMD RX 9070 XT)
+
+Measured at the identical settled shoreline view (`Seed 7`, `chaos.goto coast`, `pos=(-2776.0, 3.3, -1576.0)`, `weather=Storm`, `gfx=max`, 120 warmed frames, Engine `0.1.0-dev.b81924fe4b1e` / Worlds `0.1.127-dev`):
+
+- **One-time load cost (cached per seed):** `ChaosCoast.Build` (`513 × 513`, `16 m` spacing) **`33.6–37.8 ms`** (Seeds 7/11/23 on `den-k8`) + `engine.Ocean.SetCoast` **`17.2 ms`**; **`0.00 ms/frame`** C# cost.
+- **Per-frame GPU ocean passes (`gpu.passes`, 120-frame medians) & VRAM (`gpu.ocean.bytes`):**
+
+| Pass / Metric | Without `SetCoast` (`9777757`) | With `SetCoast` (`#13322`) | Delta |
+| --- | ---: | ---: | ---: |
+| `ocean-surface` (med / max) | 1.456 / 2.486 ms | **1.340** / 2.056 ms | **-0.116 ms** |
+| `ocean-waves` (med / max) | 0.115 / 0.539 ms | 0.151 / 0.534 ms | +0.035 ms |
+| `ocean-rays` (med / max) | 0.074 / 0.178 ms | 0.080 / 0.376 ms | +0.006 ms |
+| `ocean-mirror` (med / max) | 0.079 / 0.119 ms | 0.077 / 0.317 ms | -0.002 ms |
+| `ocean-under` (med / max) | 0.160 / 0.402 ms | 0.185 / 0.480 ms | +0.025 ms |
+| **Sum of ocean pass medians** | **1.884 ms** | **1.832 ms** | **-0.052 ms** |
+| `world` total (med) | 2.416 ms | 2.351 ms | -0.065 ms |
+| `gpu.ocean.bytes` | 43.2 MiB (`45,315,690 B`) | 47.2 MiB (`49,526,394 B`) | +4.0 MiB |
 
 ## Controls & Debug Commands
 
