@@ -42,6 +42,7 @@ CI=true dotnet build src/Chaos/Chaos.csproj --nologo -t:StageRustyEngineCoreClrP
 if [[ $part == everything || $part == rest ]]; then
   CI=true dotnet build -c Release authoring/tools/buildings/BuildingCheck --nologo
   dotnet authoring/tools/buildings/BuildingCheck/bin/Release/net10.0/BuildingCheck.dll check content/buildings --strict
+  node --test scripts/test-ui-projection.mjs
 fi
 # Keep individual timings in the Actions log even if the job times out.
 if [[ ${GITHUB_ACTIONS:-} == true ]]; then tests+=(--logger "console;verbosity=normal"); fi

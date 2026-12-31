@@ -7,10 +7,12 @@ import { addOptionsMenu } from '@rusty-engine/options-menu';
 import type { RustyApplicationUiMount } from '@rusty-engine/product-ui';
 import { linkHere } from './worlds/words-line.js';
 import { mountDeveloperMenu, type DeveloperMenu } from './worlds/worlds-developer.js';
+import { mountEscape, type EscapeLayer } from './worlds/worlds-escape.js';
 import { HOTBAR_CONTRACT, HOTBAR_INTENT, mountHotbar, type HotbarFacts } from './worlds/worlds-hotbar.js';
 import { worldsNotice, type WorldsNoticeFacts } from './worlds/worlds-notice.js';
 import { mountPack, PACK_CONTRACT, PACK_INTENT, type PackFacts } from './worlds/worlds-pack.js';
 import { makePicture, type ShownPicture } from './worlds/worlds-pictures.js';
+import { createCursorFollower, createIncarnationGate, createKeptRedrawGate } from './projection-state.js';
 import { mountReliefMap, RELIEF_MAP_CONTRACT, RELIEF_MAP_INTENT, type ReliefMapFacts } from './relief-map.js';
 import { mountTravel, TRAVEL_CONTRACT, TRAVEL_INTENT, type TravelFacts } from './travel.js';
 import { engravings, glyph } from './spell-art.js';
@@ -164,10 +166,11 @@ const STYLE = `
   .worlds-pack {
     display: flex;
     flex-direction: column;
-    justify-content: center;
+    justify-content: safe center;
+    overflow: auto;
     align-items: center;
-    gap: 12px;
-    padding: 24px 24px 10.5em;
+    gap: 10px;
+    padding: 18px 24px 11.5em;
     box-sizing: border-box;
     color: #f2eee4;
     font: max(14px, 1.35vh)/1.38 system-ui, sans-serif;
@@ -175,6 +178,14 @@ const STYLE = `
     cursor: default;
   }
   .worlds-pack[hidden], .worlds-pack [hidden] { display: none !important; }
+  .worlds-pack .filters {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+    max-width: min(89em, 95vw);
+  }
+  .worlds-pack .filter.on { border-color: #d8a657; background: #3b4652; color: #f5d996; }
   .worlds-pack .sides {
     display: flex;
     gap: 16px;
@@ -196,15 +207,24 @@ const STYLE = `
     display: flex;
     align-items: baseline;
     gap: 10px;
-    margin-bottom: 10px;
+    margin-bottom: 8px;
   }
+  .worlds-pack .load {
+    height: 5px;
+    margin: -2px 0 8px;
+    background: #181f26;
+    border-radius: 3px;
+    overflow: hidden;
+  }
+  .worlds-pack .full { height: 100%; background: #7d9b6a; }
+  .worlds-pack .load.over .full { background: #c0573c; }
   .worlds-pack .title { flex: 1; margin: 0; font-size: 1.08em; color: #f5d996; }
   .worlds-pack .holds, .worlds-pack .about, .worlds-pack .keys { color: #a9b1b8; font-size: 0.84em; }
   .worlds-pack .places {
     display: grid;
     grid-auto-rows: 1fr;
     gap: 6px;
-    max-height: 48vh;
+    max-height: 44vh;
     overflow: auto;
   }
   .worlds-pack .places[data-nothing]:not([data-nothing=""])::after {
@@ -257,17 +277,21 @@ const STYLE = `
   .worlds-pack .place.takes { border-color: #5d8a5a; }
   .worlds-pack .place.cannot { opacity: 0.45; }
   .worlds-pack .place.carried { opacity: 0.5; border-style: dashed; border-color: #a9a69d; }
+  .worlds-pack .place.faded { opacity: 0.32; }
   .worlds-pack .place.chosen { border-color: #d8a657; opacity: 1; }
+  .worlds-pack .place.faded.chosen { opacity: 0.55; }
   .worlds-pack .foot {
     display: grid;
     grid-template-columns: auto 1fr auto;
-    gap: 8px 12px;
+    gap: 6px 12px;
     align-items: center;
+    padding: 10px 14px;
     width: min(89em, 95vw);
   }
   .worlds-pack .said { grid-column: 1 / -1; min-height: 1.35em; margin: 0; color: #f0be9d; }
   .worlds-pack .keys { grid-column: 1 / -1; min-height: 1.4em; margin: 0; }
   .worlds-pack .amount, .worlds-pack .uses { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .worlds-pack .amount .picture { width: 22px; height: 22px; object-fit: contain; image-rendering: pixelated; }
   .worlds-pack .many { min-width: 2em; text-align: center; }
   .worlds-pack [role=button] {
     padding: 4px 11px;
@@ -375,6 +399,8 @@ const STYLE = `
     gap: 4px 8px;
     align-items: center;
   }
+  .worlds-hotbar .held:not([hidden]) { display: flex; align-items: center; gap: 6px; }
+  .worlds-hotbar .held .picture { width: 22px; height: 22px; object-fit: contain; image-rendering: pixelated; }
   .worlds-hotbar .said { min-height: 1.35em; margin: 0; color: #f0be9d; }
   .worlds-hotbar .keys { grid-column: 1 / -1; margin: 0; color: #a9b1b8; font-size: 0.84em; }
   .worlds-hotbar:not(.open) [role=button], .worlds-hotbar:not(.open) .keys { display: none; }
@@ -469,14 +495,9 @@ export const mountProductUi: RustyApplicationUiMount = (root, context) => {
   root.append(style, panel, controls, reticle, prompt, saveSign, hudHotbar);
 
   const shown = new Set<string>();
-  let free = false;
+  const cursorFollow = createCursorFollower(context.ui);
   const follow = (): void => {
-    const wantsFree = shown.size > 0;
-    if (free === wantsFree) return;
-    free = wantsFree;
-    if (context.ui.interactionMode() !== 'gameplay') return;
-    context.ui.setCursorMode(free ? 'unlocked' : 'pointer-lock');
-    if (context.ui.active()) context.ui.focusGameplay();
+    cursorFollow.sync(shown.size > 0);
   };
   const opened = (name: string) => (isOpen: boolean): void => {
     if (isOpen) shown.add(name);
@@ -517,6 +538,15 @@ export const mountProductUi: RustyApplicationUiMount = (root, context) => {
     opened: opened('spells'),
   });
 
+  // Mounted before the options menu so Escape steps back through open overlays first.
+  const escapeLayers: EscapeLayer[] = [];
+  const escape = mountEscape(root, {
+    layers: escapeLayers,
+    paused: () => menu.isOpen(),
+    ui: context.ui,
+    input: context.input,
+  });
+
   const menu = addOptionsMenu(root, { context });
 
   const setConsoleFocus = (active: boolean): void => {
@@ -545,9 +575,15 @@ export const mountProductUi: RustyApplicationUiMount = (root, context) => {
     leaveGame: () => {
       setConsoleFocus(true);
       context.ui.setInteractionMode('interface');
-      context.ui.setCursorMode('unlocked');
     },
   });
+
+  escapeLayers.push(
+    { back: () => devMenu.hasKeys() && devMenu.close() },
+    { back: () => devMenu.close() },
+    filling,
+    pack,
+  );
 
   const onKeyDown = (event: KeyboardEvent): void => {
     if (event.repeat) return;
@@ -559,18 +595,28 @@ export const mountProductUi: RustyApplicationUiMount = (root, context) => {
   };
   document.addEventListener('keydown', onKeyDown, true);
 
+  const incarnationGate = createIncarnationGate();
+  const packRedraw = createKeptRedrawGate<PackFacts, 'sides'>('sides');
+  const fillingRedraw = createKeptRedrawGate<HotbarFacts, 'lies'>('lies');
   const stop = context.projection?.subscribe((envelope) => {
-    if (envelope === null) {
+    // A same-incarnation control fence (desktop-shell pointer-lock handoff,
+    // pause, or resume) publishes null right before replaying the latest
+    // projection. Ignore that transient null so open overlays keep their
+    // KeptPart cache and cursor mode; reset only when a new runtime instance
+    // or generation starts.
+    if (envelope === null) return;
+    if (envelope.stream !== 'chaos') return;
+    if (incarnationGate.observe(envelope.runtime) === 'reset') {
       pack.show(null);
       filling.show(null);
       reliefMap.show(null);
       travel.show(null);
       folio.show(null);
       hudHotbar.hidden = true;
-      follow();
-      return;
+      lastHotbarJson = '';
+      packRedraw.reset();
+      fillingRedraw.reset();
     }
-    if (envelope.stream !== 'chaos') return;
     const facts = envelope.value as unknown as Facts;
     notice.show(facts.worlds);
     const isParty = facts.mode === 'party';
@@ -579,15 +625,15 @@ export const mountProductUi: RustyApplicationUiMount = (root, context) => {
     const isTravel = facts.mode === 'travel' || facts.travel != null;
     const isOpen = facts.open === true;
 
-    pack.show(facts.pack ?? null);
-    filling.show(facts.filling ?? null);
+    packRedraw.apply(facts.pack ?? null, () => pack.element.hidden, (value) => pack.show(value));
+    fillingRedraw.apply(facts.filling ?? null, () => filling.element.hidden, (value) => filling.show(value));
     reliefMap.show(facts.reliefMap ?? null);
     travel.show(facts.travel ?? null);
     folio.show(facts.spells ?? null);
     follow();
 
-    panel.hidden = isParty || isMap || isTravel || isSpells;
-    reticle.hidden = isParty || isMap || isTravel || isSpells || free || isOpen;
+    panel.hidden = isParty || isMap || isTravel || isSpells || isOpen;
+    reticle.hidden = isParty || isMap || isTravel || isSpells || cursorFollow.isFree() || isOpen;
     prompt.hidden = isOpen || isMap || isTravel || isSpells;
     controls.hidden = isOpen || isMap || isTravel || isSpells;
     time.textContent = facts.time;
@@ -641,6 +687,7 @@ export const mountProductUi: RustyApplicationUiMount = (root, context) => {
       setConsoleFocus(false);
       stop?.();
       document.removeEventListener('keydown', onKeyDown, true);
+      escape.dispose();
       pack.dispose();
       filling.dispose();
       reliefMap.dispose();
