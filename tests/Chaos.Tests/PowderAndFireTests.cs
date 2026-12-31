@@ -4,7 +4,9 @@ using Chaos.Range;
 using Chaos.Voxels;
 using Chaos.World;
 using Rusty.Engine;
+using Rusty.Engine.Input;
 using Rusty.Engine.Testing;
+using RustyWorlds.Walking;
 
 namespace Chaos.Tests;
 
@@ -241,6 +243,59 @@ public sealed class PowderAndFireTests
             ChaosPowderKegs.KegUnit? reloadedPlaced = game.World.Kegs.FindById("placed-keg-1");
             Assert.NotNull(reloadedPlaced);
             Assert.False(reloadedPlaced!.Detonated);
+        });
+    }
+
+    [Fact]
+    public void Player_and_follower_walk_through_fresh_blasted_crater_cleanly()
+    {
+        using EngineTestHost host = CountryWeaponInput.CreateHost();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
+            game.Start();
+            game.GoTo("kegs");
+
+            Vector3 startFeet = game.Player.Feet;
+            Vector3 flatFwd = Vector3.Normalize(game.Player.Forward with { Y = 0f });
+
+            // Blast a wide, ragged 12.5 cm crater right along the player's forward path (triggering the >200-box Voxels collider path).
+            Vector3 craterLocal = startFeet + flatFwd * 2.4f;
+            ChaosBlastResult blast = game.Country.BlastAt(craterLocal, radiusMetres: 1.8f, power: 4.5f, out _);
+            Assert.True(blast.Hit && blast.RemovedVoxels > 80,
+                $"Expected fresh crater blast to carve > 80 voxels, removed {blast.RemovedVoxels}.");
+
+            // Give the terrain collision revision and following WalkGrid a couple of frames to absorb the crater.
+            StepSeconds(game, 0.15f);
+
+            // Walk the player straight into and across the fresh crater via live OnFoot ProposeCharacterStep.
+            FpsInputFrame forward = new(new Vector2(0f, 1f), false, false, false, false, false, false, Vector2.Zero, Vector2.Zero);
+            for (int i = 0; i < 120; i++)
+                game.Step(forward, 1f / 60f);
+
+            Vector3 playerAfter = game.Player.Feet;
+            float playerCrossed = Vector2.Distance(new(startFeet.X, startFeet.Z), new(playerAfter.X, playerAfter.Z));
+            Assert.True(playerCrossed > 2.2f, $"Expected player to walk across the fresh crater, moved only {playerCrossed:F2} m.");
+            Assert.True(game.Player.Grounded, "Expected player to stay grounded after walking through the fresh crater.");
+
+            // Walk a follower from the near rim right through the same fresh crater toward the player via Worlds Wayfinder.
+            Wayfinder? ways = game.World.LoadedGround.CubeWayfinder;
+            Assert.NotNull(ways);
+            ulong[] grids = game.World.LoadedGround.CubeGridIds;
+            Walker follower = new(998UL, startFeet, 0f, ChaosPeople.PersonSize);
+            bool reached = false;
+            for (ulong s = 1; s <= 360; s++)
+            {
+                WalkStep ws = ways!.Step(follower, new WalkRequest(playerAfter, 3.0f / 60f, 1f / 60f, grids, 8192, s));
+                follower = new Walker(998UL, ws.Feet, ws.Yaw, ChaosPeople.PersonSize);
+                if (Vector2.Distance(new(follower.Feet.X, follower.Feet.Z), new(playerAfter.X, playerAfter.Z)) < 1.6f)
+                {
+                    reached = true;
+                    break;
+                }
+            }
+            float followerMoved = Vector2.Distance(new(startFeet.X, startFeet.Z), new(follower.Feet.X, follower.Feet.Z));
+            Assert.True(reached, $"Expected follower to walk cleanly across the fresh crater to the player (moved {followerMoved:F2} m).");
         });
     }
 }
