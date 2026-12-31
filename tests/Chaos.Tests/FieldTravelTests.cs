@@ -113,6 +113,7 @@ public sealed class FieldTravelTests(ITestOutputHelper output)
                 Assert.True(toMillford.CanSetOut, $"Redgate -> Millford across country refused: {toMillford.Refusal}");
                 Assert.True(toMillford.IsFieldRoute);
                 Assert.False(toMillford.OnGrainRoad);
+                Assert.Null(toMillford.KnownBlockNotice);
                 Assert.All(toMillford.Legs!, l => Assert.True(FieldRoad.IsFieldRoad(l.Road)));
                 Assert.Equal(clock0, w.Clock.Now, 3);
 

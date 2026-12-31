@@ -982,8 +982,9 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
         RouteChoices known = Query(FootFieldPolicy);
         if (known.HasRoute && known.Best is RoutePreview bestKnown && bestKnown.RouteLegs.Count > 0)
         {
-            string? note = known.Refusals.Count > 0
-                ? $"Detouring around known block: {known.Refusals[0].Why}"
+            string? playerRefusal = FirstPlayerFieldRefusal(known.Refusals);
+            string? note = playerRefusal is not null
+                ? $"Detouring around known block: {playerRefusal}"
                 : null;
             option = BuildFieldRouteOption(bestKnown, hasKnownBlocker: false, knownBlockNotice: note);
             return;
