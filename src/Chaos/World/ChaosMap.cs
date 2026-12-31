@@ -893,7 +893,8 @@ internal sealed class ChaosValleyLayout
         {
             Road road = roads[i];
             if (IsJunctionLinkRoad(road.Name)) continue;
-            double along = ProjectRoad(road, worldX, worldZ, out Vector3 feet, out double dist, skipDestroyedBridges);
+            double bestDistSqBound = double.IsFinite(bestDist) ? bestDist * bestDist : double.PositiveInfinity;
+            double along = ProjectRoad(road, worldX, worldZ, out Vector3 feet, out double dist, skipDestroyedBridges, bestDistSqBound);
             if (dist < bestDist)
             {
                 bestDist = dist;
@@ -906,11 +907,11 @@ internal sealed class ChaosValleyLayout
         return best;
     }
 
-    private double ProjectRoad(Road road, double worldX, double worldZ, out Vector3 roadFeet, out double horizontalDistance, bool skipDestroyedBridges)
+    private double ProjectRoad(Road road, double worldX, double worldZ, out Vector3 roadFeet, out double horizontalDistance, bool skipDestroyedBridges, double maxDistSq = double.PositiveInfinity)
     {
         IReadOnlyList<Vector3> pts = road.Points;
         double bestAlong = 0;
-        double bestDistSq = double.PositiveInfinity;
+        double bestDistSq = maxDistSq;
         Vector3 bestFeet = pts.Count > 0 ? pts[0] : Vector3.Zero;
         double segStart = 0;
         IReadOnlyList<ChaosRoadBridge>? roadBridges = roadMetaByName.TryGetValue(road.Name, out ChaosRoadMeta? meta)
@@ -924,17 +925,17 @@ internal sealed class ChaosValleyLayout
             double lenSq = dx * dx + dz * dz;
             double segLen = Math.Sqrt(lenSq);
             double t = lenSq > 1e-9 ? Math.Clamp(((worldX - a.X) * dx + (worldZ - a.Z) * dz) / lenSq, 0.0, 1.0) : 0.0;
-            double along = segStart + segLen * t;
             double px = a.X + dx * t;
-            double py = a.Y + (b.Y - a.Y) * t;
             double pz = a.Z + dz * t;
+            double ex = worldX - px, ez = worldZ - pz;
+            double dSq = ex * ex + ez * ez;
 
-            if (!skipDestroyedBridges || !IsDestroyedBridgeOrWaterSpan(roadBridges, along, px, pz))
+            if (dSq < bestDistSq)
             {
-                double ex = worldX - px, ez = worldZ - pz;
-                double dSq = ex * ex + ez * ez;
-                if (dSq < bestDistSq)
+                double along = segStart + segLen * t;
+                if (!skipDestroyedBridges || !IsDestroyedBridgeOrWaterSpan(roadBridges, along, px, pz))
                 {
+                    double py = a.Y + (b.Y - a.Y) * t;
                     bestDistSq = dSq;
                     bestAlong = along;
                     bestFeet = new Vector3((float)px, (float)py, (float)pz);
@@ -955,21 +956,19 @@ internal sealed class ChaosValleyLayout
         }
 
         roadFeet = bestFeet;
-        horizontalDistance = double.IsFinite(bestDistSq) ? Math.Sqrt(bestDistSq) : double.PositiveInfinity;
+        horizontalDistance = bestDistSq < maxDistSq ? Math.Sqrt(bestDistSq) : double.PositiveInfinity;
         return Math.Clamp(bestAlong, 0, road.Length);
 
         void ConsiderDryCandidate(double candAlong)
         {
             Spot s = road.At(candAlong);
-            if (Land.ColumnAt(s.Feet.X, s.Feet.Z).IsUnderWater) return;
             double ex = worldX - s.Feet.X, ez = worldZ - s.Feet.Z;
             double dSq = ex * ex + ez * ez;
-            if (dSq < bestDistSq)
-            {
-                bestDistSq = dSq;
-                bestAlong = candAlong;
-                bestFeet = s.Feet;
-            }
+            if (dSq >= bestDistSq) return;
+            if (Land.ColumnAt(s.Feet.X, s.Feet.Z).IsUnderWater) return;
+            bestDistSq = dSq;
+            bestAlong = candAlong;
+            bestFeet = s.Feet;
         }
     }
 

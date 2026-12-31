@@ -1014,4 +1014,25 @@ public sealed class ReliefMapTests(ITestOutputHelper output)
                 "Selecting route option 1 must immediately switch the active trip onto the alternate route.");
         });
     }
+
+    [Fact]
+    public void Opening_map_mid_action_explains_to_close_the_map_to_let_it_finish()
+    {
+        using EngineTestHost host = EngineTestHost.Create();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            game.Start();
+            ChaosWorld w = game.World;
+
+            // Fire a shot so the player is mid-action / shot in the air, then open the paused relief map.
+            Assert.True(w.BeginPlayerAttack("carbine", game.Player.Forward, game.Player.Eyes));
+            Assert.True(game.OpenReliefMap());
+
+            GrainRoadPreview preview = w.TravelRules.PlanGrainRoadTrip(targetQuery: "northbank");
+            Assert.False(preview.CanSetOut);
+            Assert.NotNull(preview.Refusal);
+            Assert.Contains("close the map", preview.Refusal!, StringComparison.OrdinalIgnoreCase);
+        });
+    }
 }

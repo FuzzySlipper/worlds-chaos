@@ -124,6 +124,7 @@ internal sealed class ReliefMapCameraRig
     private Vector2 lastCursorNormalized = new(0.5f, 0.5f);
     private bool hasCursorPosition;
     private bool hasActiveCanvasPointer;
+    private bool edgePanArmed = true;
     private float edgePanGraceRemaining;
     private Vector2? hoverScreenNormalized;
 
@@ -297,6 +298,7 @@ internal sealed class ReliefMapCameraRig
         primaryDown = primaryDragging = secondaryDown = middleDown = false;
         orbitCursor = null;
         hasActiveCanvasPointer = false;
+        edgePanArmed = false;
         edgePanGraceRemaining = EdgePanGraceSeconds;
         hoverScreenNormalized = null;
     }
@@ -430,6 +432,11 @@ internal sealed class ReliefMapCameraRig
                     lastCursorNormalized = cur;
                     hasCursorPosition = true;
                     hasActiveCanvasPointer = true;
+                    if (!edgePanArmed && cur.X >= EdgeMarginNormalized && cur.X <= 1f - EdgeMarginNormalized
+                        && cur.Y >= EdgeMarginNormalized && cur.Y <= 1f - EdgeMarginNormalized)
+                    {
+                        edgePanArmed = true;
+                    }
 
                     if (Orbiting)
                     {
@@ -548,6 +555,7 @@ internal sealed class ReliefMapCameraRig
 
         float panRightStep = AxisStep(keyPanRight, tapPanRight, keyPanLeft, tapPanLeft, leftStick.X, dt, tapDt);
         float panFwdStep = AxisStep(keyPanFwd, tapPanFwd, keyPanBack, tapPanBack, leftStick.Y, dt, tapDt);
+        bool allowEdgePanThisFrame = edgePanArmed && edgePanGraceRemaining <= 0f;
         if (edgePanGraceRemaining > 0f)
             edgePanGraceRemaining = MathF.Max(0f, edgePanGraceRemaining - dt);
 
@@ -563,7 +571,7 @@ internal sealed class ReliefMapCameraRig
             hasZoomAnchor = false;
             changed = true;
         }
-        else if (edgePanEnabled && hasActiveCanvasPointer && edgePanGraceRemaining <= 0f && !primaryDown && !Orbiting)
+        else if (edgePanEnabled && hasActiveCanvasPointer && allowEdgePanThisFrame && !primaryDown && !Orbiting)
         {
             Vector2 edgeDir = ComputeEdgePan(lastCursorNormalized);
             if (edgeDir.LengthSquared() > 1e-6f)

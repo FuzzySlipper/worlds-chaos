@@ -676,7 +676,10 @@ internal sealed class ChaosReliefMap : IDisposable
         {
             double footSpeed = Math.Max(0.2, world.Layout.TravelSpeedAt(world.Clock.Pace) * 0.75);
             double approxSec = straightDistanceMetres / footSpeed;
-            return (straightDistanceText, "~" + ChaosTravelRules.FormatDuration(approxSec) + " (est.)", true);
+            return (
+                straightDistanceText,
+                FormattableString.Invariant($"~{ChaosTravelRules.FormatDuration(approxSec)} (surveying {world.FieldPreparationPercent} %)"),
+                true);
         }
         return (straightDistanceText, fullPreview.Refusal ?? "Cannot reach on foot", false);
     }

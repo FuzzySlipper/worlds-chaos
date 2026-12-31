@@ -320,8 +320,14 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             if (world is not null && country is not null && (world.IsReliefMapOpen || country.AllSettled))
             {
                 bool wasFieldReady = world.IsFieldPreparationReady;
-                bool nowFieldReady = world.StepFieldPreparation(maxCells: 64);
-                if (!wasFieldReady && nowFieldReady && world.IsReliefMapOpen)
+                int prevFieldPct = world.FieldPreparationPercent;
+                double budgetMs = !world.IsReliefMapOpen
+                    ? 4.0
+                    : (world.Travel.IsActive && world.Travel.Phase is TravelPhase.Moving or TravelPhase.Waiting)
+                        ? 8.0
+                        : 28.0;
+                bool nowFieldReady = world.StepFieldPreparationForBudget(budgetMilliseconds: budgetMs);
+                if (world.IsReliefMapOpen && ((!wasFieldReady && nowFieldReady) || world.FieldPreparationPercent != prevFieldPct))
                     hudDirty = true;
             }
 

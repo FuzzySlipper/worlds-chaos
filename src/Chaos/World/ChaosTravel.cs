@@ -319,6 +319,7 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
     private ChaosFieldRoutePolicy? footFieldPolicy;
     private ChaosFieldRoutePolicy? nominalFootFieldPolicy;
 
+    internal int BeliefVersion => beliefVersion;
     internal ChaosFieldRoutePolicy FootFieldPolicy => footFieldPolicy ??= new(world, this, ignoreKnownBlocks: false);
     internal ChaosFieldRoutePolicy NominalFootFieldPolicy => nominalFootFieldPolicy ??= new(world, this, ignoreKnownBlocks: true);
     internal bool NeedsNominalFieldGrid => knownBlockedBridges.Count > 0 || knownShutWestGateAt is not null;
@@ -933,7 +934,7 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
         if (combined.Count == 0)
         {
             string refusal = fieldPreparing
-                ? "Surveying open country…"
+                ? FormattableString.Invariant($"Surveying open country… {world.FieldPreparationPercent} %")
                 : fieldRefusal
                     ?? roadPreview?.Refusal
                     ?? originRefusal

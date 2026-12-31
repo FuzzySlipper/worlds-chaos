@@ -401,13 +401,19 @@ public sealed class FieldTravelTests(ITestOutputHelper output)
                 ChaosWorld w = game.World;
                 ulong tick = 0;
 
-                // Open the map immediately and run just one 64-cell step.
+                // Open the map immediately and run one time-budgeted frame: partial survey shows % progress without stalling.
+                long desktopStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 Assert.True(game.OpenReliefMap());
+                double openMs = System.Diagnostics.Stopwatch.GetElapsedTime(desktopStart).TotalMilliseconds;
+                long frame1Start = System.Diagnostics.Stopwatch.GetTimestamp();
                 game.Update(new Rusty.Engine.ProductUpdate(
                     new Rusty.Engine.ProductUpdateFacts(Rusty.Engine.ProductLifecycleState.Running, 1, 1, 0, tick++, 60, 1, 0, 1.0 / 60),
                     default));
+                double frame1Ms = System.Diagnostics.Stopwatch.GetElapsedTime(frame1Start).TotalMilliseconds;
                 Assert.False(w.FieldNetwork.IsPrepared(w.TravelRules.FootFieldPolicy),
-                    "After a single 64-cell step the coarse field grid must still be only partially prepared.");
+                    "After a single time-budgeted frame the coarse field grid should still be incrementally preparing.");
+                int pctAfter1 = w.FieldPreparationPercent;
+                Assert.InRange(pctAfter1, 1, 99);
 
                 // 1. Early pick on Ashvale (has built roads): road choices stay immediately available without draining FieldNetwork.
                 game.PickReliefMapNamed("ashvale", focus: false);
@@ -419,26 +425,40 @@ public sealed class FieldTravelTests(ITestOutputHelper output)
                 Assert.False(w.FieldNetwork.IsPrepared(w.TravelRules.FootFieldPolicy),
                     "Interactive PreviewForPicked must not synchronously drain the unprepared field grid.");
 
-                // 2. Early pick on Millford (off-road outpost): deferred without draining, then auto-refreshes without another click.
+                // 2. Early pick on Millford (off-road outpost): deferred with live % progress, then auto-refreshes without another click.
                 game.PickReliefMapNamed("millford", focus: false);
                 GrainRoadPreview? earlyMillford = ChaosReliefMapUi.PreviewForPicked(w, game.ReliefMap);
                 Assert.NotNull(earlyMillford);
                 Assert.False(earlyMillford!.CanSetOut);
                 Assert.True(earlyMillford.IsFieldPreparing);
                 Assert.Contains("Surveying open country", earlyMillford.Refusal, StringComparison.OrdinalIgnoreCase);
+                Assert.Contains("%", earlyMillford.Refusal, StringComparison.Ordinal);
                 Assert.False(w.FieldNetwork.IsPrepared(w.TravelRules.FootFieldPolicy),
                     "Early Millford pick must leave the field grid partially prepared instead of stalling synchronously.");
 
-                int frames = 0;
+                int frames = 1;
+                int lastPct = pctAfter1;
+                double maxFrameMs = frame1Ms;
+                long loopStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 while (!w.IsFieldPreparationReady && frames < 1000)
                 {
+                    long f0 = System.Diagnostics.Stopwatch.GetTimestamp();
                     game.Update(new Rusty.Engine.ProductUpdate(
                         new Rusty.Engine.ProductUpdateFacts(Rusty.Engine.ProductLifecycleState.Running, 1, 1, 0, tick++, 60, 1, 0, 1.0 / 60),
                         default));
+                    double fMs = System.Diagnostics.Stopwatch.GetElapsedTime(f0).TotalMilliseconds;
+                    if (fMs > maxFrameMs) maxFrameMs = fMs;
                     frames++;
+                    Assert.True(w.FieldPreparationPercent >= lastPct,
+                        $"Survey progress must advance monotonically ({lastPct}% -> {w.FieldPreparationPercent}%).");
+                    lastPct = w.FieldPreparationPercent;
                 }
+                double loopMs = System.Diagnostics.Stopwatch.GetElapsedTime(loopStart).TotalMilliseconds;
+                double desktopMs = System.Diagnostics.Stopwatch.GetElapsedTime(desktopStart).TotalMilliseconds;
+                output.WriteLine($"Desktop map-open-at-start field survey: total={desktopMs:F1} ms (open={openMs:F1} ms, frame1={frame1Ms:F1} ms, loop={loopMs:F1} ms, maxFrame={maxFrameMs:F1} ms) over {frames} frames (pct1={pctAfter1}%).");
                 Assert.True(w.IsFieldPreparationReady, "Field preparation must finish incrementally over Update frames.");
-                Assert.True(frames > 10, $"Expected incremental preparation over many frames, got {frames}.");
+                Assert.Equal(100, w.FieldPreparationPercent);
+                Assert.True(frames >= 2, $"Expected incremental preparation across multiple frames, got {frames}.");
 
                 // Without another pick/click, the retained Millford pick now resolves cleanly across country.
                 Assert.Equal("millford", game.ReliefMap.PickedPlace?.PlaceId);

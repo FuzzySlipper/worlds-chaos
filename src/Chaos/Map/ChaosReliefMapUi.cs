@@ -16,12 +16,35 @@ namespace Chaos.Map;
 /// </summary>
 internal sealed class ChaosReliefMapUi
 {
+    private readonly record struct QuickEndpointCacheKey(
+        bool IsOnValley,
+        string Place,
+        long FeetX,
+        long FeetZ,
+        long ClockDeci,
+        int PaceMilli,
+        int BeliefVersion,
+        long LandEditVersion,
+        string? SignpostRefusal,
+        bool FieldReady);
+
+    private QuickEndpointCacheKey? cachedQuickKey;
+    private int cachedQuickSurveyPct = -1;
+    private GrainRoadPreview? cachedNbQuick;
+    private GrainRoadPreview? cachedRgQuick;
+
     internal static UiIntent Intent { get; } = new("chaos.map", "chaos.map.v1");
 
     /// <summary>Currently focused map HUD button id for controller D-pad navigation, or null when focus rests on the map reticle.</summary>
     internal string? FocusedActionId { get; private set; }
 
-    internal void ClearFocus() => FocusedActionId = null;
+    internal void ClearFocus()
+    {
+        FocusedActionId = null;
+        cachedQuickKey = null;
+        cachedNbQuick = null;
+        cachedRgQuick = null;
+    }
 
     /// <summary>Builds the ordered list of focusable travel/map action button IDs available in the current state.</summary>
     internal List<string> AvailableFocusActions(
@@ -75,6 +98,32 @@ internal sealed class ChaosReliefMapUi
         if (map.PickedPlace is not null) list.Add("clear");
         list.Add("close");
         return list;
+    }
+
+    internal (GrainRoadPreview? Northbank, GrainRoadPreview? Redgate) GetCachedQuickEndpoints(ChaosWorld world)
+    {
+        if (world.Travel.IsActive) return (null, null);
+        Vector3 feet = world.PlayerValleyWorldFeet();
+        QuickEndpointCacheKey key = new(
+            world.IsOnValley,
+            world.PlayerSpot.Place,
+            (long)Math.Round(feet.X * 100.0),
+            (long)Math.Round(feet.Z * 100.0),
+            (long)Math.Round(world.Clock.Now * 10.0),
+            (int)Math.Round(world.Clock.Pace * 1000.0),
+            world.TravelRules.BeliefVersion,
+            world.Land.EditVersion,
+            world.SignpostTravelRefusal(),
+            world.IsFieldPreparationReady);
+        bool preparingStale = (cachedNbQuick?.IsFieldPreparing == true || cachedRgQuick?.IsFieldPreparing == true)
+            && cachedQuickSurveyPct != world.FieldPreparationPercent;
+        if (cachedQuickKey is { } existing && existing == key && !preparingStale)
+            return (cachedNbQuick, cachedRgQuick);
+        cachedQuickKey = key;
+        cachedQuickSurveyPct = world.FieldPreparationPercent;
+        cachedNbQuick = PlanQuickEndpoint(world, "northbank");
+        cachedRgQuick = PlanQuickEndpoint(world, "redgate");
+        return (cachedNbQuick, cachedRgQuick);
     }
 
     internal static GrainRoadPreview PlanQuickEndpoint(ChaosWorld world, string targetQuery)
@@ -146,8 +195,7 @@ internal sealed class ChaosReliefMapUi
                 ("picked", values.Boolean(l.IsPicked)));
         }
 
-        GrainRoadPreview? nbQuick = world.Travel.IsActive ? null : PlanQuickEndpoint(world, "northbank");
-        GrainRoadPreview? rgQuick = world.Travel.IsActive ? null : PlanQuickEndpoint(world, "redgate");
+        (GrainRoadPreview? nbQuick, GrainRoadPreview? rgQuick) = GetCachedQuickEndpoints(world);
         GrainRoadPreview? pickedPreview = PreviewForPicked(world, map);
         SyncRouteOverlay(world, map, pickedPreview);
         ValidateFocus(world, map, pickedPreview, nbQuick, rgQuick);
@@ -238,6 +286,7 @@ internal sealed class ChaosReliefMapUi
             ("focusZ", values.Number(Math.Round(cam.FocusWorldZ, 1))),
             ("followingTraveller", values.Boolean(cam.FollowingTraveller)),
             ("edgePanEnabled", values.Boolean(cam.EdgePanEnabled)),
+            ("fieldSurveyPercent", values.Number(world.FieldPreparationPercent)),
             ("travellerX", values.Number(Math.Round(map.TravellerWorldFeet.X, 1))),
             ("travellerZ", values.Number(Math.Round(map.TravellerWorldFeet.Z, 1))),
             ("travellerScreen", travellerScreenValue),

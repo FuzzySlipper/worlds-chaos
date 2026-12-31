@@ -693,25 +693,88 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal ChaosOpenGround OpenGround { get; }
     internal FieldNetwork FieldNetwork { get; }
 
+    private ulong trackedFootPrepRev = ulong.MaxValue;
+    private int footPrepUnits;
+    private ulong trackedNominalPrepRev = ulong.MaxValue;
+    private int nominalPrepUnits;
+
     /// <summary>Whether every coarse open-ground policy grid currently needed for interactive previews is ready.</summary>
     internal bool IsFieldPreparationReady =>
         FieldNetwork.IsPrepared(TravelRules.FootFieldPolicy)
         && (!TravelRules.NeedsNominalFieldGrid || FieldNetwork.IsPrepared(TravelRules.NominalFootFieldPolicy));
 
-    /// <summary>Advances coarse open-ground preparation incrementally (default 64 cells per frame) without stalling hover previews.</summary>
+    /// <summary>Estimated 0–100 completion percentage of coarse open-ground survey preparation.</summary>
+    internal int FieldPreparationPercent
+    {
+        get
+        {
+            if (IsFieldPreparationReady) return 100;
+            int perGrid = ExpectedFieldPrepUnitsPerGrid();
+            bool needNominal = TravelRules.NeedsNominalFieldGrid;
+            int total = needNominal ? perGrid * 2 : perGrid;
+            int done = FieldNetwork.IsPrepared(TravelRules.FootFieldPolicy)
+                ? perGrid
+                : trackedFootPrepRev == TravelRules.FootFieldPolicy.PolicyRevision
+                    ? Math.Min(footPrepUnits, perGrid - 1)
+                    : 0;
+            if (needNominal)
+            {
+                done += FieldNetwork.IsPrepared(TravelRules.NominalFootFieldPolicy)
+                    ? perGrid
+                    : trackedNominalPrepRev == TravelRules.NominalFootFieldPolicy.PolicyRevision
+                        ? Math.Min(nominalPrepUnits, perGrid - 1)
+                        : 0;
+            }
+            if (done <= 0) return 0;
+            return Math.Clamp((int)Math.Floor(done * 100.0 / total), 1, 99);
+        }
+    }
+
+    private int ExpectedFieldPrepUnitsPerGrid()
+    {
+        int w = Math.Max(1, (int)Math.Ceiling((OpenGround.Max.X - OpenGround.Min.X) / OpenGround.CellSize));
+        int h = Math.Max(1, (int)Math.Ceiling((OpenGround.Max.Y - OpenGround.Min.Y) / OpenGround.CellSize));
+        // SamplingCells visits w*h cells; LinkingEdges visits ~65% dry-land nodes.
+        return Math.Max(1, (int)Math.Round(w * h * 1.65));
+    }
+
+    /// <summary>Advances coarse open-ground preparation by one bounded cell batch without stalling previews.</summary>
     internal bool StepFieldPreparation(int maxCells = 64)
     {
         if (!FieldNetwork.IsPrepared(TravelRules.FootFieldPolicy))
         {
-            FieldNetwork.PrepareStep(TravelRules.FootFieldPolicy, Clock.Now, maxCells);
+            ulong rev = TravelRules.FootFieldPolicy.PolicyRevision;
+            if (trackedFootPrepRev != rev) { trackedFootPrepRev = rev; footPrepUnits = 0; }
+            if (!FieldNetwork.PrepareStep(TravelRules.FootFieldPolicy, Clock.Now, maxCells))
+                footPrepUnits += maxCells;
             return IsFieldPreparationReady;
         }
         if (TravelRules.NeedsNominalFieldGrid && !FieldNetwork.IsPrepared(TravelRules.NominalFootFieldPolicy))
         {
-            FieldNetwork.PrepareStep(TravelRules.NominalFootFieldPolicy, Clock.Now, maxCells);
+            ulong rev = TravelRules.NominalFootFieldPolicy.PolicyRevision;
+            if (trackedNominalPrepRev != rev) { trackedNominalPrepRev = rev; nominalPrepUnits = 0; }
+            if (!FieldNetwork.PrepareStep(TravelRules.NominalFootFieldPolicy, Clock.Now, maxCells))
+                nominalPrepUnits += maxCells;
             return IsFieldPreparationReady;
         }
         return true;
+    }
+
+    /// <summary>
+    /// Advances coarse open-ground preparation for up to <paramref name="budgetMilliseconds"/> of wall-clock time
+    /// so slow frame rates do not multiply survey wait time while keeping gameplay frames hitch-free.
+    /// </summary>
+    internal bool StepFieldPreparationForBudget(double budgetMilliseconds = 4.0, int batchCells = 32)
+    {
+        if (IsFieldPreparationReady) return true;
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
+        int batch = Math.Max(16, batchCells);
+        do
+        {
+            if (StepFieldPreparation(batch)) return true;
+        }
+        while (System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds < budgetMilliseconds);
+        return IsFieldPreparationReady;
     }
     internal RoadTravel Travel { get; }
     internal RoadRanges Ranges { get; }
@@ -857,14 +920,15 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     {
         if (RefuseTravelInFight)
         {
-            if (Strikes.Shots.Length > 0) return "A shot is in the air.";
-            if (Bombs.ActiveCount > 0 || Bombs.WindingUp) return "A lit bomb is still in play.";
+            string finishHint = IsReliefMapOpen ? " — close the map to let it finish." : ".";
+            if (Strikes.Shots.Length > 0) return $"A shot is in the air{finishHint}";
+            if (Bombs.ActiveCount > 0 || Bombs.WindingUp) return $"A lit bomb is still in play{finishHint}";
             foreach (ActorId who in Roster.Awake)
             {
                 if (!Roster.TryGet(who, out Actor? actor) || !actor.TryGet(out Doing? doing)) continue;
-                if (who == Player && doing.IsActing) return "You are still in the middle of an action.";
+                if (who == Player && doing.IsActing) return $"You are still in the middle of an action{finishHint}";
                 if (who != Player && (IsThreatHand(doing.Of(Hands.Right)) || IsThreatHand(doing.Of(Hands.Left)) || IsThreatHand(doing.Of(Hands.None))))
-                    return "A blow is under way.";
+                    return IsReliefMapOpen ? "A blow is under way — close the map to face it." : "A blow is under way.";
             }
         }
         return NoticingRules.PursuedBy();

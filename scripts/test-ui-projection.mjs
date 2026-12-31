@@ -271,6 +271,7 @@ test('relief map root does not match Engine interactive UI selector and does not
     focusZ: 0,
     followingTraveller: true,
     edgePanEnabled: true,
+    fieldSurveyPercent: 40,
     travellerX: 0,
     travellerZ: 0,
     travellerScreen: { x: 0.5, y: 0.5 },
@@ -373,6 +374,13 @@ test('relief map root does not match Engine interactive UI selector and does not
   for (const fn of labelBtn.listeners.get('mouseleave') ?? []) fn({});
   assert.deepEqual(requests.at(-1), { act: 'hover-clear' });
 
+  // Survey status shows live % while fieldSurveyPercent < 100 and hides once complete.
+  const [intelCard] = container.queryByClass('intel-card');
+  const surveyEl = intelCard.queryByClass('intel-muted').find((n) => n.textContent.includes('Surveying open country'));
+  assert.ok(surveyEl, 'expected live survey progress node');
+  assert.equal(surveyEl.hidden, false, 'survey progress < 100% must show the survey line');
+  assert.ok(surveyEl.textContent.includes('40 %'), 'expected live 40 % survey text');
+
   // Active single-route click hides intermediate confirmation card; multi-route keeps route choices visible.
   const [pickedCard] = container.queryByClass('picked-card');
   const travelSample = {
@@ -428,6 +436,7 @@ test('relief map root does not match Engine interactive UI selector and does not
     focusZ: 0,
     followingTraveller: true,
     edgePanEnabled: false,
+    fieldSurveyPercent: 100,
     travellerX: 0,
     travellerZ: 0,
     travellerScreen: { x: 0.5, y: 0.5 },
@@ -477,6 +486,7 @@ test('relief map root does not match Engine interactive UI selector and does not
   });
   assert.equal(pickedCard.hidden, true, 'single-route click should not keep an intermediate card up');
   assert.equal(edgeBtn.textContent, 'Edge pan: Off');
+  assert.equal(surveyEl.hidden, true, 'survey line should hide once fieldSurveyPercent reaches 100%');
 
   map.show({
     title: 'Valley Relief Map',
@@ -489,6 +499,7 @@ test('relief map root does not match Engine interactive UI selector and does not
     focusZ: 0,
     followingTraveller: true,
     edgePanEnabled: false,
+    fieldSurveyPercent: 100,
     travellerX: 0,
     travellerZ: 0,
     travellerScreen: { x: 0.5, y: 0.5 },

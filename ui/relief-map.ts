@@ -152,6 +152,7 @@ export interface ReliefMapFacts {
   readonly focusZ: number;
   readonly followingTraveller?: boolean;
   readonly edgePanEnabled?: boolean;
+  readonly fieldSurveyPercent?: number;
   readonly travellerX: number;
   readonly travellerZ: number;
   readonly travellerScreen: { readonly x: number; readonly y: number } | null;
@@ -859,6 +860,9 @@ export function mountReliefMap(
   intelHead.textContent = 'Survey & Dispatches';
   const weatherEl = doc.createElement('p');
   weatherEl.className = 'intel-line';
+  const surveyEl = doc.createElement('p');
+  surveyEl.className = 'intel-muted';
+  surveyEl.hidden = true;
   const statusEl = doc.createElement('p');
   statusEl.className = 'intel-muted';
   const moversWrap = doc.createElement('div');
@@ -868,7 +872,7 @@ export function mountReliefMap(
   const quickNbBtn = mkBtn('To Northbank', 'primary', { act: 'go-northbank' }, 'go-northbank');
   const quickRgBtn = mkBtn('To Redgate', 'primary', { act: 'go-redgate' }, 'go-redgate');
   quickRow.append(quickNbBtn, quickRgBtn);
-  intelCard.append(intelHead, weatherEl, moversWrap, reportsWrap, quickRow, statusEl);
+  intelCard.append(intelHead, weatherEl, surveyEl, moversWrap, reportsWrap, quickRow, statusEl);
   container.append(intelCard);
 
   // Bottom-left picked destination / route-choice / refusal card.
@@ -1081,6 +1085,9 @@ export function mountReliefMap(
       subtitleEl.textContent = `${facts.clock} · ${facts.scale} (~${facts.spanMetres} m across) · Focus (${facts.focusX.toFixed(0)}, ${facts.focusZ.toFixed(0)})`;
       compassSvg.style.transform = `rotate(${(-facts.yawDegrees).toFixed(1)}deg)`;
       weatherEl.textContent = `Local weather: ${facts.weather} · Standing (${facts.travellerX.toFixed(0)}, ${facts.travellerZ.toFixed(0)})`;
+      const surveyPct = facts.fieldSurveyPercent ?? 100;
+      surveyEl.hidden = surveyPct >= 100;
+      if (surveyPct < 100) surveyEl.textContent = `Surveying open country… ${surveyPct} %`;
       statusEl.textContent = facts.status;
       legend.textContent = facts.controls;
 
