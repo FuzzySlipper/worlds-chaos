@@ -152,8 +152,8 @@ public sealed class WagonSightingsTests(ITestOutputHelper output)
             output.WriteLine($"Tracks proof: vantage {vDist:F0} m -> Lost -> up close Trail ({trackMover.Summary}), single-saved traces={savedWorld.RoadTraces.Each.Count}.");
         });
 
-        // Same-timestamp tie-break: hearing a 12:00:00 Northbank departure report then checking Northbank depot
-        // upgrades the map from Dated report -> Wheel tracks when firsthand departure tracks match the report time.
+        // Same-timestamp tie-break + sub-place normalization: hearing a 12:00:00 Northbank departure report then
+        // jumping into Northbank (Place="northbank", inside Valley) upgrades Dated report -> Wheel tracks!
         host.Call(engine =>
         {
             using ChaosProduct game = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
@@ -166,9 +166,8 @@ public sealed class WagonSightingsTests(ITestOutputHelper output)
             w.DeliverWagonReport("bram", nbSpot, w.Clock.Now - 900.0, "14 sacks sent from Northbank for Redgate");
             Assert.Equal("report", Assert.Single(w.BuildReliefMapIntel(w.PlayerValleyWorldFeet(), "Fine").KnownMovers).SightingKind);
 
-            w.Roster.Send(w.Player, RustyWorlds.Actors.Whereabouts.At(nbSpot));
-            w.Roster.Step(w.Clock.Now);
-            w.RefreshPlayerSightings();
+            game.JumpToSite(w.Land.Northbank);
+            Assert.Equal(ChaosMap.Northbank, w.PlayerSpot.Place);
             ReliefMapMover upgraded = Assert.Single(w.BuildReliefMapIntel(w.PlayerValleyWorldFeet(), "Fine").KnownMovers);
             Assert.Equal("trail", upgraded.SightingKind);
         });

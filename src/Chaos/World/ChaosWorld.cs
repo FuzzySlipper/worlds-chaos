@@ -1025,14 +1025,15 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         if (Sightings.SeesNow("player", ChaosMap.GrainWagonId)) return;
         Spot playerSpot = PlayerSpot;
         if (!Atlas.Together(playerSpot.Place, ChaosMap.Valley)) return;
+        Spot valleyPlayerSpot = Atlas.In(ChaosMap.Valley, playerSpot);
 
         // If already marked lost at a spot and the player walks right up to it, still inspect wheel tracks so
         // fresh tracks cleanly supersede Lost -> Tracks.
         if (WagonTrail.TrailLostAt is not null && WagonTrail.TrailLostWorldX is double lx && WagonTrail.TrailLostWorldZ is double lz)
         {
-            Vector3 pFeet = Atlas.In(ChaosMap.Valley, playerSpot).Feet;
+            Vector3 pFeet = valleyPlayerSpot.Feet;
             if (double.Hypot(pFeet.X - lx, pFeet.Z - lz) <= ChaosSightings.TraceInspectRangeMetres)
-                Sightings.CheckTraces("player", playerSpot, ChaosSightings.TraceInspectRangeMetres, RoadTraces, now);
+                Sightings.CheckTraces("player", valleyPlayerSpot, ChaosSightings.TraceInspectRangeMetres, RoadTraces, now);
         }
 
         SightingRecord? best = Sightings.Best("player", ChaosMap.GrainWagonId, now).Goes;
@@ -1042,7 +1043,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         // Wait at least one sighting look interval after EventAt before calling a spot empty.
         if (now <= best.EventAt + ChaosSightings.WagonCheckEverySeconds) return;
 
-        if (!SightingRules.HasSightline(playerSpot, staleSpot, now, out double dist, out double maxRange, out _))
+        if (!SightingRules.HasSightline(valleyPlayerSpot, staleSpot, now, out double dist, out double maxRange, out _))
             return;
 
         // When a moving wagon just crossed out of sight at the visibility rim (e.g. receding into a Storm or horizon),
@@ -1057,7 +1058,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
         if (dist <= ChaosSightings.TraceInspectRangeMetres)
         {
-            IReadOnlyList<SightingEvent> found = Sightings.CheckTraces("player", playerSpot, ChaosSightings.TraceInspectRangeMetres, RoadTraces, now);
+            IReadOnlyList<SightingEvent> found = Sightings.CheckTraces("player", valleyPlayerSpot, ChaosSightings.TraceInspectRangeMetres, RoadTraces, now);
             if (found.Count > 0 || HasFoundTrailNear(staleSpot, now)) return;
         }
 
@@ -2095,6 +2096,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             if (playerYawRadians is float yaw && Roster.PresenceOf(Player) == Presence.Awake)
                 Roster.Walk(Player, playerSceneFeet, yaw);
             Things.ComeAll();
+            RefreshPlayerSightings();
         }
         return ready;
     }
