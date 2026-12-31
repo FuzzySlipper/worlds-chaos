@@ -467,6 +467,7 @@ public sealed class WeatherTests
             double t20 = t0 + 20 * ChaosWeather.HourSeconds;
             WeatherSave saved = weather.Save(t20);
 
+            Assert.NotNull(saved.Traces);
             Assert.DoesNotContain(saved.Traces.Each, t => t.What == "ancient-track");
             Assert.Equal(11, saved.Traces.Each.Count);
         });

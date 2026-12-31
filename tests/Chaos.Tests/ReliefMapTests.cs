@@ -340,7 +340,11 @@ public sealed class ReliefMapTests(ITestOutputHelper output)
                 Assert.False(string.IsNullOrWhiteSpace(r.ObservedAt));
                 Assert.False(string.IsNullOrWhiteSpace(r.Summary));
             });
-            Assert.Empty(map.Intel.KnownMovers);
+            // After speaking to Bram, the map shows a stale dated report pin frozen at Northbank (never live sight).
+            ReliefMapMover reported = Assert.Single(map.Intel.KnownMovers);
+            Assert.False(reported.InSightNow);
+            Assert.Equal("report", reported.SightingKind);
+            Assert.InRange(double.Hypot(reported.WorldX - world.Land.Northbank.X, reported.WorldZ - world.Land.Northbank.Z), 0, 80.0);
         });
     }
 

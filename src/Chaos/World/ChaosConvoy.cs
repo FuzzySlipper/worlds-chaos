@@ -86,7 +86,7 @@ internal sealed class ChaosConvoy : IJourneyRules
     private bool wagonAtNorthbank;
     private bool bringReturnInPlay;
     private bool endingForBridgeCollapse;
-    private Action<string, double, double, double>? onLandmarkPassed;
+    private Action<string, Spot, double>? onLandmarkPassed;
     private double? arrivedAt;
     private string? lastHeldBy;
     private long craterCacheVersion = -1;
@@ -255,15 +255,18 @@ internal sealed class ChaosConvoy : IJourneyRules
     }
 
     /// <summary>Starts a fresh grain convoy leaving Northbank for Redgate.</summary>
-    internal void StartFresh(ulong load = ChaosGoods.WagonLoad)
+    internal void StartFresh(ulong load = ChaosGoods.WagonLoad, double departedAt = 12 * 3600)
     {
         delivered = false;
         returning = false;
         wagonAtNorthbank = false;
         arrivedAt = null;
-        AddWagon(Behind(layout.GrainRoad.At(0), layout.GrainRoad.At(0), Trace));
+        Spot startSpot = layout.GrainRoad.At(0);
+        AddWagon(Behind(startSpot, startSpot, Trace));
         contents.Change(ChaosMap.GrainWagonId, (edit, its) => carried = edit.Add(its, ChaosGoods.Grain.Id, load, WhenFull.RefuseAll).Added);
         Journeys.SetOut(ChaosMap.GrainWagonId, layout.GrainRoad, Speed / pace, [Carter, Escort]);
+        onLandmarkPassed?.Invoke($"{ChaosMap.GrainWagonId} (outbound) at northbank-depot", startSpot, departedAt);
+        onConvoyEnded?.Invoke();
         if (!isPlayerTravelling())
         {
             Journeys.Step(0, pace);
@@ -279,7 +282,7 @@ internal sealed class ChaosConvoy : IJourneyRules
     /// Dispatches a new convoy (daily scheduled load or replacement wagon) from Northbank only when the
     /// wagon has actually returned home to Northbank depot and a post holder can drive it.
     /// </summary>
-    internal bool DispatchNext(ulong load)
+    internal bool DispatchNext(ulong load, double departedAt = 0)
     {
         if (load == 0 || !IsWagonHome) return false;
 
@@ -291,7 +294,8 @@ internal sealed class ChaosConvoy : IJourneyRules
         wagonAtNorthbank = false;
         lastHeldBy = null;
 
-        Spot depotSpot = Behind(layout.GrainRoad.At(0), layout.GrainRoad.At(0), Trace);
+        Spot startSpot = layout.GrainRoad.At(0);
+        Spot depotSpot = Behind(startSpot, startSpot, Trace);
         things.Move(ChaosMap.GrainWagonId, OnFloorSpot(depotSpot));
         contents.Change(ChaosMap.GrainWagonId, (edit, its) =>
         {
@@ -300,6 +304,8 @@ internal sealed class ChaosConvoy : IJourneyRules
             carried = before + added;
         });
         Journeys.SetOut(ChaosMap.GrainWagonId, layout.GrainRoad, Speed / pace, crew);
+        onLandmarkPassed?.Invoke($"{ChaosMap.GrainWagonId} (outbound) at northbank-depot", startSpot, departedAt);
+        onConvoyEnded?.Invoke();
         if (!isPlayerTravelling())
         {
             Journeys.Step(0, pace);
@@ -353,8 +359,8 @@ internal sealed class ChaosConvoy : IJourneyRules
         }
     }
 
-    /// <summary>Wires the callback that stamps wheel tracks into <see cref="Chaos.Voxels.ChaosWeather.Traces"/> at forks, gates, and bridges.</summary>
-    internal void SetLandmarkTrackListener(Action<string, double, double, double>? listener) =>
+    /// <summary>Wires the callback that stamps directional wheel tracks into <see cref="ChaosWorld.RoadTraces"/> at departures, forks, gates, and bridges.</summary>
+    internal void SetLandmarkTrackListener(Action<string, Spot, double>? listener) =>
         onLandmarkPassed = listener;
 
     /// <summary>Refreshes wagon visibility after an interior part loads.</summary>
@@ -729,7 +735,7 @@ internal sealed class ChaosConvoy : IJourneyRules
         {
             Spot at = journey.Road.At(roadGate.Metres);
             string dir = journey.Road.Name == ChaosMap.GrainRoadReturnName ? "return" : "outbound";
-            onLandmarkPassed($"{journey.Name} ({dir}) at {roadGate.Name}", at.Feet.X, at.Feet.Z, moment);
+            onLandmarkPassed($"{journey.Name} ({dir}) at {roadGate.Name}", at, moment);
         }
         return may;
     }
@@ -820,6 +826,8 @@ internal sealed class ChaosConvoy : IJourneyRules
             lastHeldBy = null;
             bringReturnInPlay = journey.InPlay;
             Journeys.SetOut(ChaosMap.GrainWagonId, layout.GrainRoadReturn, Speed / pace, crew);
+            onLandmarkPassed?.Invoke($"{ChaosMap.GrainWagonId} (return) at redgate-depot", layout.GrainRoadReturn.At(0), moment);
+            onConvoyEnded?.Invoke();
         }
     }
 

@@ -146,6 +146,20 @@ export interface ReliefMapMoverFacts {
   readonly summary: string;
   readonly knowledgeAge?: string;
   readonly inSightNow?: boolean;
+  readonly sightingKind?: string;
+  readonly source?: string;
+  readonly observedAt?: string;
+  readonly learnedAt?: string;
+  readonly uncertaintyMetres?: number;
+  readonly escorting?: boolean;
+}
+
+export interface ReliefMapLostTrailFacts {
+  readonly id: string;
+  readonly name: string;
+  readonly place: string;
+  readonly checkedAt: string;
+  readonly summary: string;
 }
 
 export interface ReliefMapFacts {
@@ -177,6 +191,9 @@ export interface ReliefMapFacts {
   readonly labels: readonly ReliefMapLabelFacts[];
   readonly reports: readonly ReliefMapReportFacts[];
   readonly movers: readonly ReliefMapMoverFacts[];
+  readonly lostTrail?: ReliefMapLostTrailFacts | null;
+  readonly canEscortWagon?: boolean;
+  readonly escortingWagon?: boolean;
   readonly controls: string;
 }
 
@@ -188,6 +205,7 @@ export interface ReliefMapRequest {
     | 'north'
     | 'edge-pan'
     | 'travel-mode'
+    | 'escort-wagon'
     | 'zoom'
     | 'preset'
     | 'pick'
@@ -498,6 +516,41 @@ const STYLE = `
   .chaos-relief-map .picked-preview[hidden],
   .chaos-relief-map .traveller-tag[hidden] {
     display: none !important;
+  }
+  .chaos-relief-map .mover-card {
+    margin: 5px 0 6px; padding: 6px 8px;
+    background: rgba(255, 240, 200, 0.06);
+    border: 1px solid rgba(208, 173, 108, 0.28);
+    border-radius: 4px;
+  }
+  .chaos-relief-map .mover-card.is-live {
+    background: rgba(224, 156, 52, 0.14);
+    border-color: rgba(224, 156, 52, 0.55);
+  }
+  .chaos-relief-map .mover-card.is-lost {
+    background: rgba(168, 118, 92, 0.10);
+    border-color: rgba(168, 118, 92, 0.35);
+  }
+  .chaos-relief-map .mover-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    margin-bottom: 3px;
+  }
+  .chaos-relief-map .mover-badge {
+    font-size: 9px; text-transform: uppercase; letter-spacing: 0.08em;
+    padding: 1px 5px; border-radius: 3px;
+    background: rgba(208, 173, 108, 0.18); color: #f0d7a2;
+  }
+  .chaos-relief-map .mover-card.is-live .mover-badge {
+    background: rgba(224, 156, 52, 0.32); color: #ffe5aa;
+  }
+  .chaos-relief-map .mover-card.is-lost .mover-badge {
+    background: rgba(186, 98, 82, 0.28); color: #f1beb3;
+  }
+  .chaos-relief-map .mover-actions {
+    display: flex; gap: 5px; margin-top: 5px; flex-wrap: wrap;
+  }
+  .chaos-relief-map .mover-actions button {
+    font-size: 11px; padding: 3px 7px;
   }
   .chaos-relief-map .report-item {
     margin: 5px 0 0;
@@ -1167,15 +1220,77 @@ export function mountReliefMap(
         if (qRg?.canSetOut) quickRgBtn.textContent = `To Redgate (${Math.round(qRg.stretchMetres)} m)`;
       }
 
-      const reportsSig = JSON.stringify({ reports: facts.reports, movers: facts.movers });
+      const reportsSig = JSON.stringify({
+        reports: facts.reports,
+        movers: facts.movers,
+        lostTrail: facts.lostTrail ?? null,
+        escortingWagon: facts.escortingWagon ?? false,
+      });
       if (reportsSig !== lastReportsJson) {
         lastReportsJson = reportsSig;
         moversWrap.replaceChildren();
+        if (facts.lostTrail) {
+          const card = doc.createElement('div');
+          card.className = 'mover-card is-lost';
+          const head = doc.createElement('div');
+          head.className = 'mover-head';
+          const nameEl = doc.createElement('strong');
+          nameEl.textContent = facts.lostTrail.name;
+          const badge = doc.createElement('span');
+          badge.className = 'mover-badge';
+          badge.textContent = 'Lost trail';
+          head.append(nameEl, badge);
+          const body = doc.createElement('p');
+          body.className = 'intel-muted';
+          body.textContent = facts.lostTrail.summary;
+          card.append(head, body);
+          moversWrap.append(card);
+        }
         for (const m of facts.movers) {
-          const item = doc.createElement('p');
-          item.className = 'intel-line';
-          item.textContent = m.inSightNow === false ? `Last known: ${m.summary}` : `In sight: ${m.summary}`;
-          moversWrap.append(item);
+          const stateKey = m.sightingKind ?? (m.inSightNow === false ? 'last_seen' : 'live');
+          const badgeText = stateKey === 'live'
+            ? (m.escorting ? 'Seen now · Escorting' : 'Seen now')
+            : stateKey === 'report'
+              ? 'Dated report'
+              : stateKey === 'trail'
+                ? 'Wheel tracks'
+                : 'Last seen';
+          const card = doc.createElement('div');
+          card.className = `mover-card${stateKey === 'live' ? ' is-live' : ''}`;
+          const head = doc.createElement('div');
+          head.className = 'mover-head';
+          const nameEl = doc.createElement('strong');
+          nameEl.textContent = m.name;
+          const badge = doc.createElement('span');
+          badge.className = 'mover-badge';
+          badge.textContent = badgeText;
+          head.append(nameEl, badge);
+          const meta = doc.createElement('span');
+          meta.className = 'report-meta';
+          meta.textContent = m.source
+            ? `${m.source} · ${m.knowledgeAge ?? ''}`
+            : (m.knowledgeAge ?? '');
+          const body = doc.createElement('p');
+          body.className = 'intel-line';
+          body.textContent = m.summary;
+          const actions = doc.createElement('div');
+          actions.className = 'mover-actions';
+          const goBtn = mkBtn(
+            stateKey === 'live' ? 'Go to spot' : stateKey === 'trail' ? 'Go to tracks' : 'Check spot',
+            '',
+            { act: 'pick', id: m.id, focus: true },
+          );
+          actions.append(goBtn);
+          if (stateKey === 'live' || m.escorting) {
+            const escortBtn = mkBtn(
+              m.escorting ? 'Stop escort' : 'Follow / Escort',
+              m.escorting ? 'active' : 'primary',
+              { act: 'escort-wagon' },
+            );
+            actions.append(escortBtn);
+          }
+          card.append(head, meta, body, actions);
+          moversWrap.append(card);
         }
         reportsWrap.replaceChildren();
         if (facts.reports.length === 0) {

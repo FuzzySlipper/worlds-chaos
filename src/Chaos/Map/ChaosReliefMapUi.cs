@@ -262,17 +262,34 @@ internal sealed class ChaosReliefMapUi
         }
 
         uint[] movers = new uint[intel.KnownMovers.Count];
+        bool canEscortWagon = false;
         for (int i = 0; i < intel.KnownMovers.Count; i++)
         {
             ReliefMapMover m = intel.KnownMovers[i];
+            if (m.Id == ChaosMap.GrainWagonId && m.InSightNow) canEscortWagon = true;
             movers[i] = values.Object(
                 ("id", values.String(m.Id)),
                 ("name", values.String(m.Name)),
                 ("kind", values.String(m.Kind)),
                 ("summary", values.String(m.Summary)),
                 ("knowledgeAge", values.String(m.KnowledgeAge)),
-                ("inSightNow", values.Boolean(m.InSightNow)));
+                ("inSightNow", values.Boolean(m.InSightNow)),
+                ("sightingKind", values.String(m.SightingKind)),
+                ("source", values.String(m.Source)),
+                ("observedAt", values.String(m.ObservedAt)),
+                ("learnedAt", values.String(m.LearnedAt)),
+                ("uncertaintyMetres", values.Number(Math.Round(m.UncertaintyMetres, 1))),
+                ("escorting", values.Boolean(m.Escorting)));
         }
+
+        uint lostTrailValue = intel.LostTrail is { } lost
+            ? values.Object(
+                ("id", values.String(lost.Id)),
+                ("name", values.String(lost.Name)),
+                ("place", values.String(lost.Place)),
+                ("checkedAt", values.String(lost.CheckedAt)),
+                ("summary", values.String(lost.Summary)))
+            : values.Null();
 
         Vector2? travScreen = map.GetTravellerScreenNormalized();
         uint travellerScreenValue = travScreen is Vector2 ts
@@ -308,14 +325,20 @@ internal sealed class ChaosReliefMapUi
             ("labels", values.Array(labelArray)),
             ("reports", values.Array(reports)),
             ("movers", values.Array(movers)),
+            ("lostTrail", lostTrailValue),
+            ("canEscortWagon", values.Boolean(canEscortWagon)),
+            ("escortingWagon", values.Boolean(world.WagonTrail.EscortingWagon)),
             ("controls", values.String(controlsLine)));
     }
 
     internal static GrainRoadPreview? PreviewForPicked(ChaosWorld world, ChaosReliefMap map)
     {
         if (map.PickedPlace is not { } p) return null;
+        string? query = string.Equals(p.PlaceId, ChaosMap.GrainWagonId, StringComparison.OrdinalIgnoreCase)
+            ? null
+            : p.PlaceId;
         GrainRoadPreview preview = world.TravelRules.PlanGrainRoadTrip(
-            targetQuery: p.PlaceId,
+            targetQuery: query,
             targetWorldX: p.WorldX,
             targetWorldZ: p.WorldZ,
             targetLabel: p.Name,

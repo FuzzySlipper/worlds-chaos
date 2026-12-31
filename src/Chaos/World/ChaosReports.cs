@@ -93,6 +93,7 @@ internal sealed class ChaosKnowingRules : IKnowingRules
             (account.By is string signer ? $" · {Name(signer)}'s signed receipt" : ""),
         ChaosReports.Died when account.Who is string who => $"{Name(who)} died",
         ChaosReports.WagonCount => $"{Sacks(account.Much)} on the grain wagon",
+        _ when account.Matter == ChaosMap.GrainWagonId => account.What,
         _ when Uniforms.IsDeed(account) => DescribeDeed(account),
         _ => $"{account.Matter}: {account.What}",
     };
@@ -220,6 +221,8 @@ internal sealed class ChaosReports
     }
 
     internal Knowledge Knowledge { get; } = new(new ChaosKnowingRules());
+    internal Spot? NorthbankDepotSpot { get; set; }
+    internal Action<string, Account, How, double>? OnWagonReportLearned { get; set; }
     internal PendingReceipt? PendingReceipt => EarliestPendingReceipt();
     internal IReadOnlyList<PendingReceipt> PendingReceipts => pendingReceipts;
     internal IReadOnlyList<ReplacementDispatchNote> ReplacementDispatches => replacementDispatches;
@@ -407,6 +410,23 @@ internal sealed class ChaosReports
 
         if (delivered is null)
         {
+            if (grain is not null && NorthbankDepotSpot is Spot nbSpot)
+            {
+                // Share Northbank's scheduled departure word as a dated report frozen at Northbank (says nothing about current load or spot).
+                double dispatchedAt = LatestDispatchTime(now) ?? grain.Tuning.DispatchTimeOfDaySeconds;
+                if (now >= dispatchedAt)
+                {
+                    Account report = new(ChaosMap.GrainWagonId,
+                        $"{ChaosKnowingRules.Sacks(grain.Tuning.ScheduledWagonLoad)} sent from Northbank for Redgate")
+                    {
+                        At = dispatchedAt,
+                        Where = nbSpot,
+                        Within = 35f,
+                        Sure = Sure.Fairly,
+                    };
+                    OnWagonReportLearned?.Invoke(speakerOrigin, report, How.Told, now);
+                }
+            }
             string scheduleNote = grain is not null
                 ? $" The daily grain wagon leaves Northbank at {ChaosKnowingRules.FormatClock(grain.Tuning.DispatchTimeOfDaySeconds)} with {ChaosKnowingRules.Sacks(grain.Tuning.ScheduledWagonLoad)}."
                 : "";
@@ -483,6 +503,21 @@ internal sealed class ChaosReports
 
         Learned? sent = Knowledge.GoesBy(speakerOrigin, SentMatter(activeConvoyId), now).Goes ?? LatestOf(all, Dispatched);
         Learned? received = Knowledge.GoesBy(speakerOrigin, DeliveredMatter(activeConvoyId), now).Goes;
+
+        if (sent is not null && NorthbankDepotSpot is Spot nbSpot)
+        {
+            // Forward the dated Northbank departure dispatch into RoadSightings so the map shows the frozen reported spot & age
+            // (saying only what was dispatched, never the wagon's live position or current sacks).
+            Account report = new(ChaosMap.GrainWagonId,
+                $"{ChaosKnowingRules.Sacks(sent.Account.Much)} left Northbank for Redgate")
+            {
+                At = sent.Account.At,
+                Where = nbSpot,
+                Within = 30f,
+                Sure = Sure.Certain,
+            };
+            OnWagonReportLearned?.Invoke(speakerOrigin, report, How.Told, now);
+        }
 
         List<string> parts = [];
         if (sent is not null)
@@ -792,6 +827,13 @@ internal sealed class ChaosReports
             Why: $"{ChaosKnowingRules.Sacks(sentSacks)} left at {sentAt}, and {from} (observed {obsAt}, read {readAt}) reports {ChaosKnowingRules.Sacks(receivedSacks)} unloaded — a shortfall of {ChaosKnowingRules.Sacks(shortfall)} with no culprit named; ordering {ChaosKnowingRules.Sacks(shortfall)} replacement{followNote}.",
             IsFollowUp: isFollowUp,
             ConvoyId: convoyId);
+    }
+
+    private double? LatestDispatchTime(double now)
+    {
+        Learned? ledgerSent = Knowledge.GoesBy(DepotBookHolder, SentMatter(activeConvoyId), now).Goes
+            ?? LatestOf(Knowledge.Of(DepotBookHolder, now), Dispatched);
+        return ledgerSent?.Account.At;
     }
 
     private static Learned? LatestOf(IReadOnlyList<Learned> all, string what)

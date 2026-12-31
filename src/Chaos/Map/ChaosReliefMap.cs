@@ -97,6 +97,7 @@ internal sealed class ChaosReliefMap : IDisposable
     private Appearance pickedPinLook = null!;
     private Appearance pickedRingLook = null!;
     private Appearance knownMoverLook = null!;
+    private Appearance staleMoverLook = null!;
     private Appearance reportPinLook = null!;
 
     private bool built;
@@ -333,7 +334,23 @@ internal sealed class ChaosReliefMap : IDisposable
             || MathF.Abs(travellerWorldFeet.Y - playerWorldFeet.Y) > 1e-2f
             || MathF.Abs(travellerYawRadians - playerYawRadians) > 1e-3f;
         bool reportsChanged = currentIntel.DatedReports.Count != intel.DatedReports.Count
-            || currentIntel.KnownMovers.Count != intel.KnownMovers.Count;
+            || currentIntel.KnownMovers.Count != intel.KnownMovers.Count
+            || currentIntel.LostTrail != intel.LostTrail;
+        if (!reportsChanged && currentIntel.KnownMovers.Count > 0)
+        {
+            for (int i = 0; i < intel.KnownMovers.Count; i++)
+            {
+                ReliefMapMover a = currentIntel.KnownMovers[i];
+                ReliefMapMover b = intel.KnownMovers[i];
+                if (a.Id != b.Id || a.SightingKind != b.SightingKind || a.InSightNow != b.InSightNow
+                    || Math.Abs(a.WorldX - b.WorldX) > 0.25 || Math.Abs(a.WorldZ - b.WorldZ) > 0.25
+                    || MathF.Abs(a.YawRadians - b.YawRadians) > 0.02f)
+                {
+                    reportsChanged = true;
+                    break;
+                }
+            }
+        }
         travellerWorldFeet = playerWorldFeet;
         travellerYawRadians = playerYawRadians;
         currentIntel = intel;
@@ -738,6 +755,26 @@ internal sealed class ChaosReliefMap : IDisposable
     internal SurveyedPlace? PickScreen(Vector2 screenNormalized, double? aspectOverride = null)
     {
         double aspect = aspectOverride ?? camera.CurrentAspect();
+
+        // Check player-known mover pins first (strictly at the mover's known/frozen SightingRecord coordinates).
+        ReliefMapMover? bestMover = null;
+        float bestMoverScreen = 0.032f;
+        for (int i = 0; i < currentIntel.KnownMovers.Count; i++)
+        {
+            ReliefMapMover m = currentIntel.KnownMovers[i];
+            Vector3 mPos = reliefField.WorldToMap(m.WorldX, m.WorldZ, liftMapUnits: 0.20f);
+            CameraProjectionResult proj = camera.Project(mPos, aspect);
+            if (!proj.InClip) continue;
+            float d = Vector2.Distance(proj.NormalizedPoint, screenNormalized);
+            if (d < bestMoverScreen)
+            {
+                bestMoverScreen = d;
+                bestMover = m;
+            }
+        }
+        if (bestMover is { } pickedMover)
+            return PickWorld(pickedMover.WorldX, pickedMover.WorldZ, explicitPlaceId: pickedMover.Id, aspectOverride);
+
         CameraRay ray = camera.Ray(screenNormalized, aspect);
         if (!reliefField.TryPickRay(ray, out ReliefSurfaceHit hit))
         {
@@ -760,10 +797,35 @@ internal sealed class ChaosReliefMap : IDisposable
         return SetPicked(wx, wz, mapPt, screen, explicitPlaceId, aspect);
     }
 
-    /// <summary>Picks a charted landmark, bridge, bend, or open field by name (reproducible typed pick).</summary>
+    /// <summary>Picks a charted landmark, bridge, bend, known mover pin, or open field by name (reproducible typed pick).</summary>
     internal bool TryPickNamed(string query, bool focusCamera, out SurveyedPlace? picked, double? aspectOverride = null)
     {
         picked = null;
+        string trimmed = query.Trim();
+        // Allow picking a known mover strictly from currentIntel.KnownMovers — never leaks unseen positions.
+        for (int i = 0; i < currentIntel.KnownMovers.Count; i++)
+        {
+            ReliefMapMover m = currentIntel.KnownMovers[i];
+            bool match = string.Equals(m.Id, trimmed, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(m.Name, trimmed, StringComparison.OrdinalIgnoreCase)
+                || (m.Id == ChaosMap.GrainWagonId && string.Equals(trimmed, "wagon", StringComparison.OrdinalIgnoreCase));
+            if (match)
+            {
+                if (focusCamera)
+                    camera.Recenter(m.WorldX, m.WorldZ);
+                picked = PickWorld(m.WorldX, m.WorldZ, explicitPlaceId: m.Id, aspectOverride);
+                return true;
+            }
+        }
+        if (string.Equals(trimmed, ChaosMap.GrainWagonId, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(trimmed, "wagon", StringComparison.OrdinalIgnoreCase))
+        {
+            statusMessage = currentIntel.LostTrail is { } lost
+                ? lost.Summary
+                : "No known sighting, report, or tracks for the grain wagon.";
+            statusIsDeparture = false;
+            return false;
+        }
         if (!mapBook.TryResolveNamedPoint(query, out string id, out _, out _, out double wx, out double wz))
         {
             statusMessage = $"Unknown map place '{query}'.";
@@ -928,16 +990,17 @@ internal sealed class ChaosReliefMap : IDisposable
                 pickedRingLook, true, RenderLayer.Scene));
         }
 
-        // 4. Optional player-known visible movers (strictly from ReliefMapIntel).
+        // 4. Optional player-known visible/last-seen/reported/tracked movers (strictly from ReliefMapIntel / SightingRecord).
         for (int i = 0; i < currentIntel.KnownMovers.Count && i < 32; i++)
         {
             ReliefMapMover mover = currentIntel.KnownMovers[i];
             Vector3 mPos = reliefField.WorldToMap(mover.WorldX, mover.WorldZ, liftMapUnits: 0.10f);
             Quaternion mRot = Quaternion.CreateFromAxisAngle(Vector3.UnitY, -mover.YawRadians);
+            Appearance look = mover.InSightNow ? knownMoverLook : staleMoverLook;
             snapshotBuffer.Add(new AppearanceFact(
                 KnownMoverIdBase + (ulong)i, false, 0,
-                new Transform(mPos, mRot, Vector3.One * (markerScale * 0.95f)),
-                knownMoverLook, true, RenderLayer.Scene));
+                new Transform(mPos, mRot, Vector3.One * (markerScale * (mover.InSightNow ? 1.00f : 0.88f))),
+                look, true, RenderLayer.Scene));
         }
 
         // 5. Optional geolocated dated reports (strictly from player knowledge).
@@ -979,6 +1042,32 @@ internal sealed class ChaosReliefMap : IDisposable
     {
         double elev = reliefField.SampleElevationMetres(worldX, worldZ);
         SurveyedPlace surveyed = mapBook.Survey(worldX, worldZ, elev, explicitPlaceId, CurrentTravellerPlace());
+        if (explicitPlaceId is not null)
+        {
+            for (int i = 0; i < currentIntel.KnownMovers.Count; i++)
+            {
+                ReliefMapMover m = currentIntel.KnownMovers[i];
+                if (string.Equals(m.Id, explicitPlaceId, StringComparison.OrdinalIgnoreCase))
+                {
+                    string kindLabel = m.SightingKind switch
+                    {
+                        "live" => "seen now",
+                        "last_seen" => "last seen",
+                        "report" => "report",
+                        "trail" => "tracks",
+                        _ => m.Kind,
+                    };
+                    surveyed = surveyed with
+                    {
+                        PlaceId = m.Id,
+                        Name = m.Name,
+                        Kind = kindLabel,
+                        Detail = $"{m.Source} · {m.KnowledgeAge} — {m.Summary}",
+                    };
+                    break;
+                }
+            }
+        }
         pickedPlace = surveyed;
         pickedMapPoint = mapPt;
         pickIsActiveDestination = false;
@@ -1033,7 +1122,8 @@ internal sealed class ChaosReliefMap : IDisposable
         reticleLook = BuildCrosshairRing(brassMat, ChaosReliefField.Srgb(0xE2C17A), innerR: 0.48f, outerR: 0.64f, height: 0.06f);
         pickedPinLook = BuildSurveyorPin(brassMat, ChaosReliefField.Srgb(0xC9382B), ChaosReliefField.Srgb(0xE5C57B));
         pickedRingLook = BuildCrosshairRing(brassMat, ChaosReliefField.Srgb(0xD8503C), innerR: 0.72f, outerR: 0.92f, height: 0.08f);
-        knownMoverLook = BuildTravellerPawn(brassMat, primaryColor: ChaosReliefField.Srgb(0xD9963A));
+        knownMoverLook = BuildTravellerPawn(brassMat, primaryColor: ChaosReliefField.Srgb(0xE09C34));
+        staleMoverLook = BuildTravellerPawn(brassMat, primaryColor: ChaosReliefField.Srgb(0x8C7E66));
         reportPinLook = BuildSurveyorPin(brassMat, ChaosReliefField.Srgb(0xD9C28B), ChaosReliefField.Srgb(0x5A4632));
     }
 

@@ -2832,6 +2832,82 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return map.DescribeState();
     }
 
+    [DebugCommand("chaos.map.truth", Description = "Developer-only truth view comparing player sighting knowledge against real wagon position, LOS, and surviving wheel tracks.")]
+    public string DescribeReliefMapTruth()
+    {
+        if (world is null) return "World not ready.";
+        return world.SightingRules.DescribeTruthDebug(world.Clock.Now);
+    }
+
+    [DebugCommand("chaos.map.report", Description = "Delivers a dated secondhand wagon report into player Knowledge: chaos.map.report [northbank|bridge-1|bridge-2|bridge-3|mid] [ageMinutes] [source].")]
+    public string DeliverReliefMapWagonReport(string place = "northbank", double ageMinutes = 15, string source = "bram")
+    {
+        if (world is null) return "World not ready.";
+        double along = place.Trim().ToLowerInvariant() switch
+        {
+            "northbank" or "depot" => 0.0,
+            "mid" or "middle" => world.Layout.GrainRoad.Length * 0.5,
+            "bridge-1" => world.Layout.FindBridge(1)?.StartAlong ?? 0.0,
+            "bridge-2" => world.Layout.FindBridge(2)?.StartAlong ?? world.Layout.GrainRoad.Length * 0.5,
+            "bridge-3" => world.Layout.FindBridge(3)?.StartAlong ?? world.Layout.GrainRoad.Length - 100.0,
+            _ => 0.0,
+        };
+        Spot spot = world.Layout.GrainRoad.At(Math.Clamp(along, 0.0, world.Layout.GrainRoad.Length));
+        double now = world.Clock.Now;
+        double observedAt = Math.Max(0.0, now - Math.Max(0.0, ageMinutes) * 60.0);
+        string summary = string.Equals(place.Trim(), "northbank", StringComparison.OrdinalIgnoreCase)
+            ? $"{ChaosKnowingRules.Sacks(world.Grain.Tuning.ScheduledWagonLoad)} sent from Northbank for Redgate"
+            : $"Grain wagon spotted passing {place.Trim()} headed south toward Redgate";
+        world.DeliverWagonReport(source, spot, observedAt, summary, RustyWorlds.Noticing.How.Told, RustyWorlds.Noticing.Sure.Fairly, withinMetres: 35f, learnedAt: now);
+        SyncOpenReliefMap();
+        hudDirty = true;
+        PublishUi();
+        return $"Delivered dated report from {source} (observed {ChaosKnowingRules.FormatClock(observedAt)}, heard {ChaosKnowingRules.FormatClock(now)}): {summary}";
+    }
+
+    [DebugCommand("chaos.map.escort", Description = "Starts, stops, or toggles following a live-sighted grain wagon: chaos.map.escort [on|off|toggle].")]
+    public string ControlReliefMapEscort(string mode = "toggle")
+    {
+        if (world is null) return "World not ready.";
+        string norm = mode.Trim().ToLowerInvariant();
+        if (norm is "off" or "stop" || (norm == "toggle" && world.WagonTrail.EscortingWagon))
+        {
+            world.StopEscortingWagon();
+            SyncOpenReliefMap();
+            hudDirty = true;
+            PublishUi();
+            return "escorting=False";
+        }
+        string? err = world.StartEscortingWagon();
+        SyncOpenReliefMap();
+        hudDirty = true;
+        PublishUi();
+        return err is null ? "escorting=True" : $"Refused: {err}";
+    }
+
+    [DebugCommand("chaos.map.settings", Description = "Inspects or sets Patch's map sightings settings: chaos.map.settings [markers|stop-danger-only|fast-escort] [on|off].")]
+    public string ControlReliefMapSettings(string setting = "", string value = "")
+    {
+        if (world is null) return "World not ready.";
+        string key = setting.Trim().ToLowerInvariant();
+        if (!string.IsNullOrEmpty(key))
+        {
+            bool on = value.Trim().ToLowerInvariant() is "on" or "true" or "1" or "yes";
+            world.MapSettings = key switch
+            {
+                "markers" => world.MapSettings with { ShowLastKnownPartyMarkers = on },
+                "stop-danger-only" => world.MapSettings with { AutoStopOnlyForDangerOrObstacle = on },
+                "fast-escort" => world.MapSettings with { FastTimeWhileEscorting = on },
+                _ => world.MapSettings,
+            };
+            SyncOpenReliefMap();
+            hudDirty = true;
+            PublishUi();
+        }
+        ChaosMapTravelSettings s = world.MapSettings;
+        return $"markers={s.ShowLastKnownPartyMarkers} stopDangerOnly={s.AutoStopOnlyForDangerOrObstacle} fastEscort={s.FastTimeWhileEscorting}";
+    }
+
     [DebugCommand("chaos.map.mode", Description = "Gets or sets relief-map travel mode (foot | wagon | toggle).")]
     public string SetReliefMapTravelMode(string mode = "")
     {
@@ -3236,9 +3312,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         world.Cannons.OnGrapeStreak = (from, to) => countryArms?.Ball?.PelletStreak(from, to);
         world.SetOriginMovedListener(null);
         world.SetBridgeCubeListeners(null, null);
-        world.SetWheelTrackListener(null);
         world.SetPorteHouseCapture(null);
         world.BindPlayer(null, null);
+        world.RestoreLegacyWeatherTracesIfEmpty(savedView?.Weather?.Traces);
 
         Spot initialSpot = world.PlayerSpot;
         float initialYawDegrees = initialSpot.Yaw * 180f / MathF.PI;
@@ -3265,12 +3341,12 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             sharedSession: world.Session,
             savedPorteHouses: savedWorld?.PorteHouses,
             onPorteHouseDamaged: world.NotifyPorteHouseDamaged,
-            createFire: createFireOverride);
+            createFire: createFireOverride,
+            sharedTraces: world.RoadTraces);
 
         world.SetBridgeCubeListeners(
             edits => country?.ApplyExternalEdits(edits),
             coords => country?.ClearExternalEdits(coords));
-        world.SetWheelTrackListener((what, wx, wz, at) => country?.WeatherSystem.LeaveWheelTrack(what, wx, wz, at));
         world.SetPorteHouseCapture(() => country?.CaptureAllHouses());
 
         player = new PlayerBody(engine, country.CollisionSession, tuning with { RecoveryRules = world.CreateRecoveryRules() }, input, ChaosVoxelCountry.DrawDistanceMetres);
@@ -4406,10 +4482,36 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 map.ClearDepartureStatus();
                 SyncOpenReliefMap();
                 return true;
+            case "escort-wagon":
+            {
+                if (world.WagonTrail.EscortingWagon)
+                {
+                    world.StopEscortingWagon();
+                    map.SetStatus("Stopped following the grain wagon.");
+                }
+                else
+                {
+                    string? escortErr = world.StartEscortingWagon();
+                    if (escortErr is not null) map.SetStatus(escortErr);
+                    else
+                    {
+                        map.SetStatus("Following the grain wagon while it stays in sight.");
+                        Vector3 feet = CurrentPlayerValleyWorldFeet();
+                        map.Camera.ReattachFollow(feet.X, feet.Z);
+                        SyncOpenReliefMap();
+                    }
+                }
+                return true;
+            }
             case "speed":
                 if (!world.Travel.IsActive || world.Travel.IsSteppingDown) return false;
                 if (playbackOverride is double pb && double.IsFinite(pb) && pb >= 0)
-                    world.Travel.Playback = Math.Clamp(pb, 0, 240);
+                {
+                    double clamped = Math.Clamp(pb, 0, 240);
+                    if (world.WagonTrail.EscortingWagon && !world.MapSettings.FastTimeWhileEscorting)
+                        clamped = Math.Min(clamped, 1.0);
+                    world.Travel.Playback = clamped;
+                }
                 return true;
             case "meet":
             {

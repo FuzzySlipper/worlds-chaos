@@ -676,6 +676,76 @@ test('relief map root does not match Engine interactive UI selector and does not
   assert.equal(requests.length, reqCountBeforeLabelClick + 1);
   assert.deepEqual(requests.at(-1), { act: 'pick', id: 'northbank', focus: false });
 
+  // #13144 Landing 1: mover cards distinguish Dated report, Wheel tracks, Seen now (+ Follow / Escort), and Lost trail.
+  const showWagonState = (movers, lostTrail = null) => {
+    map.show({
+      title: 'The Valley · Seed 7',
+      clock: '12:15',
+      scale: 'Country',
+      spanMetres: 8192,
+      yawDegrees: 0,
+      pitchDegrees: -70,
+      focusX: 0,
+      focusZ: 0,
+      followingTraveller: false,
+      edgePanEnabled: true,
+      travellerX: 0,
+      travellerZ: 0,
+      travellerScreen: { x: 0.5, y: 0.5 },
+      weather: 'Fine',
+      status: '',
+      picked: null,
+      hover: null,
+      travel: null,
+      labels: [],
+      reports: [],
+      movers,
+      lostTrail,
+      controls: '',
+    });
+  };
+  showWagonState([{
+    id: 'grain-wagon',
+    name: 'Grain wagon',
+    kind: 'convoy',
+    sightingKind: 'report',
+    source: 'Factor Bram',
+    summary: '14 sacks left Northbank for Redgate · observed 12:00:00, heard 12:15:00',
+    knowledgeAge: 'Reported by Factor Bram · 15m old',
+    inSightNow: false,
+  }]);
+  assert.ok(container.queryByClass('mover-badge').some((b) => b.textContent === 'Dated report'));
+  const checkSpotBtn = container.queryByClass('mover-actions')[0].children.find((b) => b.textContent === 'Check spot');
+  assert.ok(checkSpotBtn, 'expected Check spot button on dated report card');
+  for (const fn of checkSpotBtn.listeners.get('click') ?? []) fn({ stopPropagation() {} });
+  assert.deepEqual(requests.at(-1), { act: 'pick', id: 'grain-wagon', focus: true });
+
+  showWagonState([{
+    id: 'grain-wagon',
+    name: 'Grain wagon',
+    kind: 'convoy',
+    sightingKind: 'live',
+    source: 'Seen yourself',
+    summary: 'Grain wagon moving south toward Redgate',
+    knowledgeAge: 'In sight now',
+    inSightNow: true,
+    escorting: false,
+  }]);
+  assert.ok(container.queryByClass('mover-badge').some((b) => b.textContent === 'Seen now'));
+  const escortBtn = container.queryByClass('mover-actions')[0].children.find((b) => b.textContent === 'Follow / Escort');
+  assert.ok(escortBtn, 'expected Follow / Escort button when wagon is Seen now');
+  for (const fn of escortBtn.listeners.get('click') ?? []) fn({ stopPropagation() {} });
+  assert.deepEqual(requests.at(-1), { act: 'escort-wagon' });
+
+  showWagonState([], {
+    id: 'grain-wagon',
+    name: 'Grain wagon',
+    place: 'Northbank',
+    checkedAt: '12:24:00',
+    summary: 'Trail lost at Northbank (checked 12:24:00) — wagon gone, no fresh tracks.',
+  });
+  assert.ok(container.queryByClass('mover-badge').some((b) => b.textContent === 'Lost trail'));
+
   // Context menu over the map canvas is suppressed while open so right-drag orbit stays clean.
   let ctxPrevented = false;
   doc.dispatch('contextmenu', { target: null, preventDefault: () => { ctxPrevented = true; } });

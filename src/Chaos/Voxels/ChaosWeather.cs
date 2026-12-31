@@ -12,7 +12,7 @@ namespace Chaos.Voxels;
 internal readonly record struct TrackReading(Trace Trace, float Remaining, double? RainSinceMm);
 
 /// <summary>Serializable weather state: only what was pushed/called and any ground traces (natural fronts follow from seed + clock).</summary>
-internal sealed record WeatherSave(PushedState Pushed, TracesState Traces);
+internal sealed record WeatherSave(PushedState Pushed, TracesState? Traces = null);
 
 /// <summary>
 /// Land-driven weather for Chaos and Opportunity built on <see cref="FrontsByLand{TGround}"/>,
@@ -85,9 +85,10 @@ internal sealed class ChaosWeather
 
     private readonly IWeatherService weatherService;
     private readonly PushedFronts fronts;
+    private readonly bool ownsTraces;
     private Dictionary<long, double?>? inspectedRainMm;
 
-    internal ChaosWeather(IEngineContext engine, ChaosLand land, ulong seed, WeatherSave? saved = null)
+    internal ChaosWeather(IEngineContext engine, ChaosLand land, ulong seed, WeatherSave? saved = null, Traces? sharedTraces = null)
     {
         weatherService = engine.Weather;
         ConfigureLand(weatherService, land);
@@ -101,8 +102,17 @@ internal sealed class ChaosWeather
         Skies = new Skies(weatherService, fronts, HourSeconds, RuleStepSeconds) { Measured = MeasureStepSeconds };
         Lightning = new Lightning(fronts, seed ^ 0x51A7_1E55UL, HourSeconds);
         Thunder = new Thunder(Lightning, skips: 10) { Heard = ChaosAtmosphere.ThunderHeardMetres };
-        Traces = new Traces(TrackStillThere);
-        if (saved?.Traces is { } traces) Traces.Restore(traces);
+        if (sharedTraces is not null)
+        {
+            Traces = sharedTraces;
+            ownsTraces = false;
+        }
+        else
+        {
+            Traces = new Traces(EvaluateTrackSurvival);
+            ownsTraces = true;
+            if (saved?.Traces is { } traces) Traces.Restore(traces);
+        }
     }
 
     internal Skies Skies { get; }
@@ -180,9 +190,9 @@ internal sealed class ChaosWeather
         return $"Pushing {target.Value.Front.Kind.Name} ({target.Value.Front.Id}) away from the valley.";
     }
 
-    /// <summary>Leaves a wheel track at global (worldX, worldZ) stamped with the exact clock moment.</summary>
-    internal Trace LeaveWheelTrack(string label, double worldX, double worldZ, double at) =>
-        Traces.Leaves(label, at, new Spot(Chaos.World.ChaosMap.Valley, new((float)worldX, 0, (float)worldZ)));
+    /// <summary>Leaves a wheel track at global (worldX, worldZ) stamped with the exact clock moment and travel heading.</summary>
+    internal Trace LeaveWheelTrack(string label, double worldX, double worldZ, double at, float yaw = 0f) =>
+        Traces.Leaves(label, at, new Spot(Chaos.World.ChaosMap.Valley, new((float)worldX, 0, (float)worldZ), yaw));
 
     /// <summary>Evaluates all surviving wheel tracks at <paramref name="at"/>, returning those still visible above threshold.</summary>
     internal IReadOnlyList<TrackReading> InspectTracks(double at)
@@ -229,10 +239,11 @@ internal sealed class ChaosWeather
     {
         // Prune dry-expired traces by age without asking Skies.Fell (Worlds #13123).
         Traces.Forget(now - TrackDryLifetimeSeconds);
-        return new WeatherSave(fronts.Read(), Traces.Read());
+        // When sharing ChaosWorld.RoadTraces, ChaosSave owns the single persisted TracesState.
+        return new WeatherSave(fronts.Read(), ownsTraces ? Traces.Read() : null);
     }
 
-    private float TrackStillThere(Trace trace, double at)
+    internal float EvaluateTrackSurvival(Trace trace, double at)
     {
         double age = Math.Max(0, at - trace.At);
         if (age >= TrackDryLifetimeSeconds) return 0f;

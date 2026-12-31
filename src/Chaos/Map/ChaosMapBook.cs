@@ -8,7 +8,7 @@ using RustyWorlds.Playing;
 
 namespace Chaos.Map;
 
-/// <summary>A mover explicitly known/visible to the player (never populated from unseen simulation state).</summary>
+/// <summary>A mover explicitly known/visible to the player from <see cref="RustyWorlds.Roads.SightingRecord"/> (never unseen simulation state).</summary>
 internal readonly record struct ReliefMapMover(
     string Id,
     string Name,
@@ -19,7 +19,23 @@ internal readonly record struct ReliefMapMover(
     string Summary,
     double ObservedAtClock = 0,
     string KnowledgeAge = "In sight now",
-    bool InSightNow = true);
+    bool InSightNow = true,
+    string SightingKind = "live",
+    string Source = "Seen yourself",
+    string ObservedAt = "",
+    string LearnedAt = "",
+    float UncertaintyMetres = 0f,
+    bool Escorting = false);
+
+/// <summary>Explicitly recorded lost trail when the player saw a reported or last-seen spot empty with no surviving tracks.</summary>
+internal readonly record struct ReliefMapLostTrail(
+    string Id,
+    string Name,
+    string Place,
+    string CheckedAt,
+    string Summary,
+    double WorldX,
+    double WorldZ);
 
 /// <summary>A player-visible weather note (local weather at the player's feet or explicitly reported weather).</summary>
 internal readonly record struct ReliefMapWeatherNote(
@@ -63,7 +79,8 @@ internal sealed record ReliefMapIntel(
     string LocalWeather,
     IReadOnlyList<ReliefMapMover> KnownMovers,
     IReadOnlyList<ReliefMapWeatherNote> WeatherNotes,
-    IReadOnlyList<ReliefMapReport> DatedReports);
+    IReadOnlyList<ReliefMapReport> DatedReports,
+    ReliefMapLostTrail? LostTrail = null);
 
 /// <summary>One charted river crossing (bridge) derived strictly from static <see cref="ChaosLand"/> geography.</summary>
 internal sealed record ChartedBridge(

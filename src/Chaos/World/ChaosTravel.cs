@@ -815,6 +815,10 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
     {
         if (!world.Atlas.Together(first.Place, second.Place) || !world.Atlas.Together(first.Place, ChaosMap.Valley))
             return false;
+        // Sighting and trace watches defer weather/terrain line-of-sight and track checks to ChaosSightings.
+        if (!string.Equals(watch.Kind, "contact", StringComparison.Ordinal))
+            return true;
+
         Vector3 a = world.Atlas.In(ChaosMap.Valley, first).Feet;
         Vector3 b = world.Atlas.In(ChaosMap.Valley, second).Feet;
         if (MathF.Abs(a.Y - b.Y) > 2.5f) return false;
@@ -837,9 +841,21 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
         return true;
     }
 
-    public void Entered(RangeEvent entered) => world.Meetings.ContactEntered(entered);
+    public void Entered(RangeEvent entered)
+    {
+        if (string.Equals(entered.Kind, "contact", StringComparison.Ordinal))
+            world.Meetings.ContactEntered(entered);
+        else
+            world.Sightings.RangeEntered(entered);
+    }
 
-    public void Exited(RangeEvent exited) => world.Meetings.ContactExited(exited);
+    public void Exited(RangeEvent exited)
+    {
+        if (string.Equals(exited.Kind, "contact", StringComparison.Ordinal))
+            world.Meetings.ContactExited(exited);
+        else
+            world.Sightings.RangeExited(exited);
+    }
 
     // IMeetingRules
 

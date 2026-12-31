@@ -5,7 +5,9 @@ using Chaos.Land;
 using Chaos.Saving;
 using Chaos.World;
 using Rusty.Engine;
+using RustyWorlds.Noticing;
 using RustyWorlds.Time;
+using RustyWorlds.Weather;
 
 namespace Chaos.Voxels;
 
@@ -165,7 +167,8 @@ internal sealed partial class ChaosVoxelCountry : IDisposable
         SpatialSession? sharedSession = null,
         PorteHouseState[]? savedPorteHouses = null,
         Action<string, bool, bool>? onPorteHouseDamaged = null,
-        Func<FireCreateRequest, Fire>? createFire = null)
+        Func<FireCreateRequest, Fire>? createFire = null,
+        Traces? sharedTraces = null)
     {
         this.engine = engine;
         this.land = land;
@@ -185,7 +188,7 @@ internal sealed partial class ChaosVoxelCountry : IDisposable
         far = new ChaosVoxelRing(engine, jobs, land, palette, FarSpec);
         water = new ChaosInlandWater(engine, land);
         grass = new ChaosGrassSystem(engine, near.Presentation, mid.Presentation);
-        weather = new ChaosWeather(engine, land, land.Seed, savedView?.Weather);
+        weather = new ChaosWeather(engine, land, land.Seed, savedView?.Weather, sharedTraces);
         atmosphere = new ChaosAtmosphere(engine, near.Session, land)
         {
             Harbour = PorteLanding.Find(land, frozen: false),
