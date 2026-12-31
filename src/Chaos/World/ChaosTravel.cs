@@ -408,28 +408,38 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
 
     internal int BeliefVersion => beliefVersion;
     internal ChaosTravelMode TravelMode => travelMode;
+    internal ChaosTravelMode NextToggleMode => travelMode == ChaosTravelMode.Foot ? ChaosTravelMode.Wagon : ChaosTravelMode.Foot;
     internal string TravelModeLabel => travelMode == ChaosTravelMode.Wagon ? "By wagon" : "On foot";
-    internal bool CanSwitchTravelMode => !world.Travel.IsActive || world.Travel.Course is not RoadCourse c || !FieldRoad.IsFieldRoad(c.Road);
+    internal bool CanSwitchTravelMode => TravelModeSwitchRefusal(NextToggleMode) is null;
+
+    internal string? TravelModeSwitchRefusal(ChaosTravelMode mode)
+    {
+        if (travelMode == mode) return null;
+        if (mode == ChaosTravelMode.Wagon && world.Travel.IsActive)
+        {
+            if (world.Travel.Course is RoadCourse c && FieldRoad.IsFieldRoad(c.Road))
+                return "Bring your journey onto a built road before switching to a wagon.";
+            IReadOnlyList<RouteLeg> rem = world.Travel.RemainingLegs;
+            for (int i = 0; i < rem.Count; i++)
+            {
+                if (FieldRoad.IsFieldRoad(rem[i].Road))
+                    return "Choose an all-road route before switching to a wagon.";
+            }
+        }
+        return null;
+    }
 
     internal bool SetTravelMode(ChaosTravelMode mode, out string? refusal)
     {
-        if (travelMode == mode)
-        {
-            refusal = null;
-            return true;
-        }
-        if (mode == ChaosTravelMode.Wagon && world.Travel.IsActive && world.Travel.Course is RoadCourse c && FieldRoad.IsFieldRoad(c.Road))
-        {
-            refusal = "Bring your journey onto a built road before switching to a wagon.";
+        refusal = TravelModeSwitchRefusal(mode);
+        if (refusal is not null)
             return false;
-        }
         travelMode = mode;
-        refusal = null;
         return true;
     }
 
     internal bool ToggleTravelMode(out string? refusal) =>
-        SetTravelMode(travelMode == ChaosTravelMode.Foot ? ChaosTravelMode.Wagon : ChaosTravelMode.Foot, out refusal);
+        SetTravelMode(NextToggleMode, out refusal);
 
     internal void RestoreTravelMode(ChaosTravelMode mode) =>
         travelMode = mode is ChaosTravelMode.Foot or ChaosTravelMode.Wagon ? mode : ChaosTravelMode.Foot;

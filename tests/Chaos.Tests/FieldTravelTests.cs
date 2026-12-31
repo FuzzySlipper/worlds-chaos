@@ -849,6 +849,116 @@ public sealed class FieldTravelTests(ITestOutputHelper output)
         });
     }
 
+    [Fact]
+    public void Switching_to_wagon_refuses_mixed_trip_with_upcoming_field_legs_and_allows_all_road_itineraries()
+    {
+        using EngineTestHost host = EngineTestHost.Create();
+
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
+            game.Start();
+            ChaosWorld w = game.World;
+            Vector3 feet = w.PlayerValleyWorldFeet();
+            game.Country.WeatherSystem.Have(Chaos.Voxels.ChaosWeather.Fine, feet.X, feet.Z, w.Clock.Now, lastsHours: 24, radiusMetres: 24_000);
+
+            // Find a mixed Road & fields route that contains a built road leg followed later by an open-country leg
+            // (after any short initial approach leg from Redgate's spawn onto the road).
+            string? mixedTargetId = null;
+            GrainRoadPreview? mixedPlan = null;
+            foreach (ChaosSite site in w.Land.Sites)
+            {
+                if (site.Id == "redgate") continue;
+                GrainRoadPreview p = w.TravelRules.PlanGrainRoadTrip(targetQuery: site.Id, allowField: true, allowSyncFieldPrepare: true);
+                if (!p.CanSetOut || p.Options is not { Count: >= 2 } opts) continue;
+                int mixedIdx = -1;
+                int roadIdx = -1;
+                for (int i = 0; i < opts.Count; i++)
+                {
+                    IReadOnlyList<RouteLeg> legs = opts[i].Legs;
+                    if (mixedIdx < 0 && legs.Count >= 2)
+                    {
+                        for (int k = 0; k < legs.Count - 1; k++)
+                        {
+                            if (!FieldRoad.IsFieldRoad(legs[k].Road)
+                                && legs.Skip(k + 1).Any(l => FieldRoad.IsFieldRoad(l.Road)))
+                            {
+                                mixedIdx = i;
+                                break;
+                            }
+                        }
+                    }
+                    if (roadIdx < 0 && !opts[i].IsFieldRoute && legs.All(l => !FieldRoad.IsFieldRoad(l.Road)))
+                        roadIdx = i;
+                }
+                if (mixedIdx >= 0 && roadIdx >= 0)
+                {
+                    mixedTargetId = site.Id;
+                    mixedPlan = p.WithSelectedOption(mixedIdx);
+                    break;
+                }
+            }
+
+            Assert.NotNull(mixedTargetId);
+            Assert.NotNull(mixedPlan);
+            Assert.Null(w.StartOrRerouteMapTravel(mixedPlan!, paused: false, playback: 60));
+
+            // Advance past any leading field join leg onto the built-road leg of the mixed itinerary.
+            for (int step = 0; step < 600 && w.Travel.IsActive && FieldRoad.IsFieldRoad(w.Travel.Course!.Value.Road); step++)
+            {
+                if (w.Meetings.Offer is not null)
+                {
+                    w.Meetings.Pass();
+                    if (w.Travel.Phase == TravelPhase.Paused) w.Travel.Resume();
+                }
+                w.Travel.Step(0.5);
+            }
+            w.Travel.Halt();
+
+            // Now standing on a built road leg of the mixed itinerary, with an open-country leg ahead in RemainingLegs.
+            Assert.True(w.Travel.IsActive);
+            Assert.False(FieldRoad.IsFieldRoad(w.Travel.Course!.Value.Road));
+            Assert.Contains(w.Travel.RemainingLegs, l => FieldRoad.IsFieldRoad(l.Road));
+
+            // Both the UI button eligibility check and setter must refuse switching to Wagon while any field leg remains.
+            Assert.False(w.TravelRules.CanSwitchTravelMode);
+            Assert.False(w.TravelRules.SetTravelMode(ChaosTravelMode.Wagon, out string? setRefusal));
+            Assert.Contains("all-road", setRefusal ?? "", StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(ChaosTravelMode.Foot, w.TravelRules.TravelMode);
+
+            Assert.False(w.TravelRules.ToggleTravelMode(out string? toggleRefusal));
+            Assert.Equal(setRefusal, toggleRefusal);
+            Assert.Equal(ChaosTravelMode.Foot, w.TravelRules.TravelMode);
+
+            string cmdOut = game.SetReliefMapTravelMode("wagon");
+            Assert.Contains("all-road", cmdOut, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(ChaosTravelMode.Foot, w.TravelRules.TravelMode);
+
+            // Replan from this built road spot onto an all-road itinerary: switching to Wagon and back to Foot must now be allowed.
+            GrainRoadPreview allRoadFromHere = w.TravelRules.PlanGrainRoadTrip(targetQuery: mixedTargetId, allowField: false);
+            Assert.True(allRoadFromHere.CanSetOut);
+            Assert.Null(w.StartOrRerouteMapTravel(allRoadFromHere, paused: true, playback: 16));
+            Assert.DoesNotContain(w.Travel.RemainingLegs, l => FieldRoad.IsFieldRoad(l.Road));
+            Assert.True(w.TravelRules.CanSwitchTravelMode);
+
+            Assert.True(w.TravelRules.SetTravelMode(ChaosTravelMode.Wagon, out string? wagonErr));
+            Assert.Null(wagonErr);
+            Assert.Equal(ChaosTravelMode.Wagon, w.TravelRules.TravelMode);
+
+            // While in Wagon mode, dispatching a stale mixed/field preview must also be refused.
+            string? staleFieldDispatch = w.StartOrRerouteMapTravel(mixedPlan!, paused: true, playback: 16);
+            Assert.NotNull(staleFieldDispatch);
+            Assert.Contains("wagon", staleFieldDispatch, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(w.Travel.RemainingLegs, l => FieldRoad.IsFieldRoad(l.Road));
+
+            // Switching back to On foot remains available on all-road itineraries.
+            Assert.True(w.TravelRules.CanSwitchTravelMode);
+            Assert.True(w.TravelRules.ToggleTravelMode(out string? footErr));
+            Assert.Null(footErr);
+            Assert.Equal(ChaosTravelMode.Foot, w.TravelRules.TravelMode);
+        });
+    }
+
     private static Vector3 FindDryFieldAwayFromRoads(ChaosLand land, ChaosValleyLayout layout, Vector3 near)
     {
         for (double dist = 120; dist <= 600; dist += 60)

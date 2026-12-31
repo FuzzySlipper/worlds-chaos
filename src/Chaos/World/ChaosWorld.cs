@@ -997,6 +997,19 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             return why;
         }
 
+        if (TravelRules.TravelMode == ChaosTravelMode.Wagon)
+        {
+            for (int i = 0; i < preview.Legs.Count; i++)
+            {
+                if (FieldRoad.IsFieldRoad(preview.Legs[i].Road))
+                {
+                    const string wagonOffRoad = "A wagon must keep to built roads and cannot cross open country — switch to On foot to leave the road.";
+                    LastNotice = wagonOffRoad;
+                    return wagonOffRoad;
+                }
+            }
+        }
+
         if (!Travel.IsActive)
         {
             if (SignpostTravelRefusal() is string why)
