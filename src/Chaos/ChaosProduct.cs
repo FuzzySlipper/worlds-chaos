@@ -2832,6 +2832,37 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return map.DescribeState();
     }
 
+    [DebugCommand("chaos.map.mode", Description = "Gets or sets relief-map travel mode (foot | wagon | toggle).")]
+    public string SetReliefMapTravelMode(string mode = "")
+    {
+        if (world is null || country is null) return "World not ready.";
+        ChaosReliefMap map = EnsureReliefMap();
+        string norm = mode.Trim().ToLowerInvariant();
+        if (string.IsNullOrEmpty(norm))
+            return $"mode={world.TravelRules.TravelMode.ToString().ToLowerInvariant()} ({world.TravelRules.TravelModeLabel})";
+        bool ok;
+        string? refusal;
+        switch (norm)
+        {
+            case "foot" or "walk": ok = world.TravelRules.SetTravelMode(ChaosTravelMode.Foot, out refusal); break;
+            case "wagon" or "cart": ok = world.TravelRules.SetTravelMode(ChaosTravelMode.Wagon, out refusal); break;
+            case "toggle": ok = world.TravelRules.ToggleTravelMode(out refusal); break;
+            default: return $"Unknown travel mode '{mode}'. Use: foot, wagon, toggle.";
+        }
+        if (!ok)
+        {
+            map.SetStatus(refusal ?? "Cannot switch travel mode right now.");
+            hudDirty = true;
+            PublishUi();
+            return refusal ?? "Cannot switch travel mode right now.";
+        }
+        map.ClearHover();
+        map.SetStatus($"Travel mode: {world.TravelRules.TravelModeLabel}.");
+        hudDirty = true;
+        PublishUi();
+        return $"mode={world.TravelRules.TravelMode.ToString().ToLowerInvariant()} ({world.TravelRules.TravelModeLabel})";
+    }
+
     [DebugCommand("chaos.map.pick", Description = "Reproducibly picks a named place on the relief map (redgate, northbank, porte, grain-crossing, bridge-1, bridge-2, bend, open-field, district or outpost) without setting out.")]
     public string PickReliefMapNamed(string target, bool focus = false)
     {
@@ -4300,6 +4331,17 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 return true;
             case "edge-pan":
                 map.ToggleEdgePan();
+                return true;
+            case "travel-mode":
+                if (world.TravelRules.ToggleTravelMode(out string? modeRefusal))
+                {
+                    map.ClearHover();
+                    map.SetStatus($"Travel mode: {world.TravelRules.TravelModeLabel}.");
+                }
+                else if (modeRefusal is not null)
+                {
+                    map.SetStatus(modeRefusal);
+                }
                 return true;
             case "pick-center":
                 map.PickWorld(map.Camera.FocusWorldX, map.Camera.FocusWorldZ);

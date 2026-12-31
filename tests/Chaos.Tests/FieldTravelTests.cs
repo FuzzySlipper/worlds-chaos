@@ -619,6 +619,256 @@ public sealed class FieldTravelTests(ITestOutputHelper output)
         }
     }
 
+    [Fact]
+    public void Foot_vs_wagon_and_weather_change_flip_the_best_route_and_wagon_cannot_use_field_detour()
+    {
+        using EngineTestHost host = EngineTestHost.Create();
+
+        // 1. Foot vs Wagon on built road + off-road refusal + weather flip (Fine dry fields vs Storm/Rain mud) on Seed 7!
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
+            game.Start();
+            ChaosWorld w = game.World;
+            Vector3 feet = w.PlayerValleyWorldFeet();
+
+            // Set Fine weather over the valley so dry open-country footing runs at 0.90x road pace.
+            game.Country.WeatherSystem.Have(Chaos.Voxels.ChaosWeather.Fine, feet.X, feet.Z, w.Clock.Now, lastsHours: 24, radiusMetres: 24_000);
+
+            // Prepare coarse field grid once.
+            GrainRoadPreview fineNbFoot = w.TravelRules.PlanGrainRoadTrip(targetQuery: "northbank", allowField: false);
+            Assert.True(fineNbFoot.CanSetOut);
+            Assert.Equal(ChaosTravelMode.Foot, fineNbFoot.TravelMode);
+            Assert.Contains("Effort", fineNbFoot.CostSummary ?? "", StringComparison.Ordinal);
+
+            // Switch to By wagon: graded road is ~31% faster than walking on foot and uses less personal effort (+ wagon wear).
+            Assert.True(w.TravelRules.SetTravelMode(ChaosTravelMode.Wagon, out string? modeErr));
+            Assert.Null(modeErr);
+            GrainRoadPreview fineNbWagon = w.TravelRules.PlanGrainRoadTrip(targetQuery: "northbank", allowField: false);
+            Assert.True(fineNbWagon.CanSetOut);
+            Assert.Equal(ChaosTravelMode.Wagon, fineNbWagon.TravelMode);
+            Assert.True(fineNbWagon.ExpectedWorldSeconds < fineNbFoot.ExpectedWorldSeconds * 0.75,
+                $"Expected wagon to beat foot on dry graded road (wagon={fineNbWagon.ExpectedWorldSeconds:F1}s, foot={fineNbFoot.ExpectedWorldSeconds:F1}s).");
+            Assert.Contains("Wagon wear", fineNbWagon.CostSummary ?? "", StringComparison.Ordinal);
+
+            // Wagon MUST refuse off-road outpost Millford cleanly; On foot reaches it across country!
+            GrainRoadPreview wagonMillford = w.TravelRules.PlanGrainRoadTrip(targetQuery: "millford");
+            Assert.False(wagonMillford.CanSetOut);
+            Assert.Contains("wagon", wagonMillford.Refusal ?? "", StringComparison.OrdinalIgnoreCase);
+
+            Assert.True(w.TravelRules.SetTravelMode(ChaosTravelMode.Foot, out _));
+            GrainRoadPreview footMillford = w.TravelRules.PlanGrainRoadTrip(targetQuery: "millford");
+            Assert.True(footMillford.CanSetOut && footMillford.IsFieldRoute);
+
+            // Weather flip on the exact same destination (Redgate -> a multi-option charted town where dry field beats road):
+            string? flipTarget = null;
+            GrainRoadPreview? finePlan = null;
+            foreach (ChaosSite site in w.Land.Sites)
+            {
+                if (site.Id == "redgate") continue;
+                GrainRoadPreview p = w.TravelRules.PlanGrainRoadTrip(targetQuery: site.Id, allowField: true, allowSyncFieldPrepare: true);
+                if (!p.CanSetOut || p.Options is not { Count: >= 2 } opts) continue;
+                int roadIdx = opts.ToList().FindIndex(o => !o.IsFieldRoute && !o.HasKnownBlocker);
+                int fieldIdx = opts.ToList().FindIndex(o => o.IsFieldRoute && !o.HasKnownBlocker);
+                if (roadIdx >= 0 && fieldIdx >= 0 && opts[fieldIdx].ExpectedWorldSeconds < opts[roadIdx].ExpectedWorldSeconds)
+                {
+                    flipTarget = site.Id;
+                    finePlan = p;
+                    break;
+                }
+            }
+            Assert.NotNull(flipTarget);
+            RoadRouteOption fineRoadOpt = finePlan!.Options!.First(o => !o.IsFieldRoute);
+            RoadRouteOption fineFieldOpt = finePlan.Options!.First(o => o.IsFieldRoute);
+            Assert.True(fineFieldOpt.ExpectedWorldSeconds < fineRoadOpt.ExpectedWorldSeconds,
+                $"Expected dry open country to beat road to {flipTarget} in Fine weather.");
+            Assert.True(finePlan.Options![finePlan.FastestEligibleOptionIndex()].IsFieldRoute,
+                $"Expected FastestEligibleOptionIndex() to pick across-country cut in Fine weather for {flipTarget}.");
+            Assert.True(
+                (fineFieldOpt.WeatherNote ?? "").Contains("dry", StringComparison.OrdinalIgnoreCase)
+                || (fineFieldOpt.WeatherNote ?? "").Contains("firm", StringComparison.OrdinalIgnoreCase),
+                $"Expected dry/firm weather note in Fine/Mist, got '{fineFieldOpt.WeatherNote}'.");
+
+            // Now bring Storm weather over the valley: open fields turn to sodden mud while the graded road holds firm,
+            // flipping the fastest choice from Across Country -> Built Road on the exact same trip!
+            game.Country.WeatherSystem.Have(Chaos.Voxels.ChaosWeather.Storm, feet.X, feet.Z, w.Clock.Now, lastsHours: 24, radiusMetres: 24_000);
+            GrainRoadPreview stormPlan = w.TravelRules.PlanGrainRoadTrip(targetQuery: flipTarget, allowField: true, allowSyncFieldPrepare: false);
+            Assert.True(stormPlan.CanSetOut && stormPlan.Options is { Count: >= 2 });
+            RoadRouteOption stormRoadOpt = stormPlan.Options!.First(o => !o.IsFieldRoute);
+            RoadRouteOption stormFieldOpt = stormPlan.Options!.First(o => o.IsFieldRoute);
+            Assert.True(stormRoadOpt.ExpectedWorldSeconds < stormFieldOpt.ExpectedWorldSeconds,
+                $"Expected graded road ({stormRoadOpt.ExpectedWorldSeconds:F0}s) to beat storm-mud fields ({stormFieldOpt.ExpectedWorldSeconds:F0}s) to {flipTarget}.");
+            Assert.False(stormPlan.Options![stormPlan.FastestEligibleOptionIndex()].IsFieldRoute,
+                $"Expected FastestEligibleOptionIndex() to flip to the built road in Storm weather for {flipTarget}.");
+            Assert.Contains("mud", stormFieldOpt.WeatherNote ?? "", StringComparison.OrdinalIgnoreCase);
+
+            double fineFieldEffort = fineFieldOpt.Costs!.First(c => c.Kind == "effort").Amount;
+            double stormFieldEffort = stormFieldOpt.Costs!.First(c => c.Kind == "effort").Amount;
+            Assert.True(stormFieldEffort > fineFieldEffort * 1.5,
+                $"Expected storm mud effort ({stormFieldEffort:F2}) to far exceed dry field effort ({fineFieldEffort:F2}).");
+
+            // Execute the wagon road trip in Fine weather and verify live RoadTravel.Elapsed & IncurredCosts match preview!
+            game.Country.WeatherSystem.Have(Chaos.Voxels.ChaosWeather.Fine, feet.X, feet.Z, w.Clock.Now, lastsHours: 24, radiusMetres: 24_000);
+            Assert.True(w.TravelRules.SetTravelMode(ChaosTravelMode.Wagon, out _));
+            GrainRoadPreview wagonRunPlan = w.TravelRules.PlanGrainRoadTrip(targetQuery: "northbank", allowField: false);
+            Assert.Null(w.StartOrRerouteMapTravel(wagonRunPlan, playback: 60));
+            TestCrossings.AdvancePassingMeetings(w, wagonRunPlan.ExpectedWorldSeconds + 120);
+            Assert.Equal(TravelPhase.Arrived, w.Travel.Phase);
+            Assert.Equal(wagonRunPlan.ExpectedWorldSeconds, w.Travel.Elapsed, 1);
+            double expectedWear = wagonRunPlan.Costs!.First(c => c.Kind == "wear").Amount;
+            Assert.Equal(expectedWear, w.Travel.CostOf("wear"), 2);
+            output.WriteLine($"Mode & weather proof on '{flipTarget}': Fine field {fineFieldOpt.ExpectedWorldSeconds:F0}s < road {fineRoadOpt.ExpectedWorldSeconds:F0}s; Storm road {stormRoadOpt.ExpectedWorldSeconds:F0}s < field {stormFieldOpt.ExpectedWorldSeconds:F0}s; Wagon Northbank {wagonRunPlan.ExpectedWorldSeconds:F0}s (wear={expectedWear:F2}) vs Foot {fineNbFoot.ExpectedWorldSeconds:F0}s.");
+        });
+
+        // 2. Broken Bridge #2 detour proof: unknown break does not leak; after discovery, Wagon is blocked while Foot
+        //    takes the clear mixed road+field detour; mid-detour save/reload matches uninterrupted elapsed, cost & feet!
+        (double fullElapsed, double fullEffort, double fullDist, Vector3 fullFeet) = host.Call(engine =>
+        {
+            using ChaosProduct a = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
+            a.Start();
+            ChaosWorld w = a.World;
+            double intactEta = w.TravelRules.PlanGrainRoadTrip(targetQuery: "northbank", allowField: false).ExpectedWorldSeconds;
+
+            w.DestroyBridge(2);
+            GrainRoadPreview blind = w.TravelRules.PlanGrainRoadTrip(targetQuery: "northbank", allowField: false);
+            Assert.False(blind.HasKnownBlocker);
+            Assert.Equal(intactEta, blind.ExpectedWorldSeconds, 2);
+
+            Assert.Null(w.StartOrRerouteMapTravel(blind, playback: 32));
+            TestCrossings.AdvancePassingMeetings(w, intactEta + 60);
+            Assert.Equal(TravelPhase.Blocked, w.Travel.Phase);
+            Assert.Contains(2, w.TravelRules.KnownBlockedBridges.Keys);
+
+            // Wagon cannot bypass broken Bridge #2!
+            Assert.True(w.TravelRules.SetTravelMode(ChaosTravelMode.Wagon, out _));
+            GrainRoadPreview wagonBlocked = w.TravelRules.PlanGrainRoadTrip(targetQuery: "northbank");
+            Assert.True(wagonBlocked.HasKnownBlocker || !wagonBlocked.CanSetOut,
+                "Wagon must not use the off-road foot detour around broken Bridge #2.");
+
+            // On foot: finds clear mixed road+field detour avoiding Bridge #2!
+            Assert.True(w.TravelRules.SetTravelMode(ChaosTravelMode.Foot, out _));
+            GrainRoadPreview footDetour = w.TravelRules.PlanGrainRoadTrip(targetQuery: "northbank");
+            Assert.True(footDetour.CanSetOut && !footDetour.HasKnownBlocker && footDetour.IsFieldRoute,
+                $"Expected clear foot detour around Bridge #2, got canSetOut={footDetour.CanSetOut}, blocked={footDetour.HasKnownBlocker}, refusal={footDetour.Refusal}.");
+            Assert.Null(w.StartOrRerouteMapTravel(footDetour, playback: 60));
+            TestCrossings.AdvancePassingMeetings(w, footDetour.ExpectedWorldSeconds + 300);
+            Assert.Equal(TravelPhase.Arrived, w.Travel.Phase);
+            return (w.Travel.Elapsed, w.Travel.CostOf("effort"), w.Travel.Distance, w.PlayerValleyWorldFeet());
+        });
+
+        (double reloadElapsed, double reloadEffort, double reloadDist, Vector3 reloadFeet) = host.Call(engine =>
+        {
+            using InMemorySaveStore store = new();
+            double detourExpected;
+            using (ChaosProduct b1 = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false, saveStore: store))
+            {
+                b1.Start();
+                ChaosWorld w1 = b1.World;
+                double intactEta = w1.TravelRules.PlanGrainRoadTrip(targetQuery: "northbank", allowField: false).ExpectedWorldSeconds;
+                w1.DestroyBridge(2);
+                GrainRoadPreview blind = w1.TravelRules.PlanGrainRoadTrip(targetQuery: "northbank", allowField: false);
+                Assert.Null(w1.StartOrRerouteMapTravel(blind, playback: 32));
+                TestCrossings.AdvancePassingMeetings(w1, intactEta + 60);
+                Assert.Equal(TravelPhase.Blocked, w1.Travel.Phase);
+
+                GrainRoadPreview footDetour = w1.TravelRules.PlanGrainRoadTrip(targetQuery: "northbank");
+                Assert.True(footDetour.CanSetOut && !footDetour.HasKnownBlocker && footDetour.IsFieldRoute);
+                detourExpected = footDetour.ExpectedWorldSeconds;
+                Assert.Null(w1.StartOrRerouteMapTravel(footDetour, playback: 60));
+                TestCrossings.AdvancePassingMeetings(w1, detourExpected * 0.5);
+                Assert.Equal(TravelPhase.Moving, w1.Travel.Phase);
+                b1.Shutdown();
+            }
+
+            using ChaosProduct b2 = ChaosProduct.ResumeFromStore(engine, store, includeTrees: false);
+            b2.Start();
+            ChaosWorld w2 = b2.World;
+            Assert.Null(b2.Saves.Lost);
+            Assert.True(w2.Travel.IsActive);
+            TestCrossings.AdvancePassingMeetings(w2, detourExpected + 300);
+            Assert.Equal(TravelPhase.Arrived, w2.Travel.Phase);
+            return (w2.Travel.Elapsed, w2.Travel.CostOf("effort"), w2.Travel.Distance, w2.PlayerValleyWorldFeet());
+        });
+
+        Assert.Equal(fullElapsed, reloadElapsed, 1);
+        Assert.Equal(fullEffort, reloadEffort, 2);
+        Assert.Equal(fullDist, reloadDist, 1);
+        Assert.True(Vector3.Distance(fullFeet, reloadFeet) < 0.1f,
+            $"Detour final feet diverged across mid-detour save: full={fullFeet} reload={reloadFeet}");
+    }
+
+    [Theory]
+    [InlineData(7UL)]
+    [InlineData(11UL)]
+    [InlineData(23UL)]
+    public void Seeds_7_11_and_23_cover_junctions_wagon_vs_foot_offroad_refusal_and_unreachable_sea(ulong seed)
+    {
+        using EngineTestHost host = EngineTestHost.Create();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, seed: seed, includeTrees: false);
+            game.Start();
+            ChaosWorld w = game.World;
+            Assert.NotEmpty(w.Layout.TravelNetwork.Junctions);
+
+            // Road destination (Northbank): both Foot and Wagon can plan a built-road trip; Wagon is faster in Fine weather.
+            Vector3 feet = w.PlayerValleyWorldFeet();
+            game.Country.WeatherSystem.Have(Chaos.Voxels.ChaosWeather.Fine, feet.X, feet.Z, w.Clock.Now, lastsHours: 12, radiusMetres: 24_000);
+
+            GrainRoadPreview footNb = w.TravelRules.PlanGrainRoadTrip(targetQuery: "northbank", allowField: false);
+            Assert.True(footNb.CanSetOut);
+
+            Assert.True(w.TravelRules.SetTravelMode(ChaosTravelMode.Wagon, out _));
+            GrainRoadPreview wagonNb = w.TravelRules.PlanGrainRoadTrip(targetQuery: "northbank", allowField: false);
+            Assert.True(wagonNb.CanSetOut);
+            Assert.True(wagonNb.ExpectedWorldSeconds < footNb.ExpectedWorldSeconds * 0.75);
+
+            // Unreachable open sea refuses cleanly in both Wagon and Foot modes with a clear reason.
+            (double seaX, double seaZ) = FindSeaPoint(w.Land);
+            GrainRoadPreview wagonSea = w.TravelRules.PlanGrainRoadTrip(targetWorldX: seaX, targetWorldZ: seaZ, targetLabel: "Open sea");
+            Assert.False(wagonSea.CanSetOut);
+            Assert.False(string.IsNullOrWhiteSpace(wagonSea.Refusal));
+
+            Assert.True(w.TravelRules.SetTravelMode(ChaosTravelMode.Foot, out _));
+            GrainRoadPreview footSea = w.TravelRules.PlanGrainRoadTrip(targetWorldX: seaX, targetWorldZ: seaZ, targetLabel: "Open sea");
+            Assert.False(footSea.CanSetOut);
+            Assert.Contains("sea", footSea.Refusal ?? "", StringComparison.OrdinalIgnoreCase);
+
+            // Pick a dry open-country point > 200 m from Redgate: Wagon refuses (roads-only), Foot can reach or gives terrain reason.
+            Vector3 dryField = FindDryFieldAwayFromRoads(w.Land, w.Layout, feet);
+            Assert.True(w.TravelRules.SetTravelMode(ChaosTravelMode.Wagon, out _));
+            GrainRoadPreview wagonField = w.TravelRules.PlanGrainRoadTrip(targetWorldX: dryField.X, targetWorldZ: dryField.Z, targetLabel: "Open meadow");
+            Assert.False(wagonField.CanSetOut);
+            Assert.Contains("wagon", wagonField.Refusal ?? "", StringComparison.OrdinalIgnoreCase);
+
+            Assert.True(w.TravelRules.SetTravelMode(ChaosTravelMode.Foot, out _));
+            GrainRoadPreview footField = w.TravelRules.PlanGrainRoadTrip(targetWorldX: dryField.X, targetWorldZ: dryField.Z, targetLabel: "Open meadow");
+            Assert.True(footField.CanSetOut && footField.IsFieldRoute,
+                $"Seed {seed}: expected foot route to dry open meadow ({dryField.X:0},{dryField.Z:0}), got refusal={footField.Refusal}");
+            output.WriteLine($"Seed {seed}: junctions={w.Layout.TravelNetwork.Junctions.Count}, footNb={footNb.ExpectedWorldSeconds:F0}s, wagonNb={wagonNb.ExpectedWorldSeconds:F0}s, footField={footField.StretchMetres:F0}m.");
+        });
+    }
+
+    private static Vector3 FindDryFieldAwayFromRoads(ChaosLand land, ChaosValleyLayout layout, Vector3 near)
+    {
+        for (double dist = 120; dist <= 600; dist += 60)
+        {
+            for (int a = 0; a < 16; a++)
+            {
+                double ang = a * (Math.PI * 2.0 / 16.0);
+                double x = near.X + Math.Cos(ang) * dist;
+                double z = near.Z + Math.Sin(ang) * dist;
+                ChaosColumn col = land.ColumnAt(x, z);
+                if (!col.CanStandDry || col.Slope > 0.25) continue;
+                if (land.Structures.HasStaticObstacleAt(x, col.StandY, z)) continue;
+                if (layout.ProjectNetworkRoad(x, z, out _, out double roadDist, skipDestroyedBridges: false) is not null && roadDist < 40.0)
+                    continue;
+                return new Vector3((float)x, (float)col.StandY, (float)z);
+            }
+        }
+        throw new InvalidOperationException("Could not find a dry open-country meadow near start.");
+    }
+
     private static (double X, double Z) FindSeaPoint(ChaosLand land)
     {
         for (double z = -3900; z <= 3900; z += 400)

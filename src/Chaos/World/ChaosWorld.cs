@@ -94,7 +94,8 @@ internal sealed record ChaosSave(
     int? PassedConvoyId = null,
     IReadOnlyList<ChasedNoticeSave>? ChasedNotices = null,
     IReadOnlyList<string>? HostileWatchers = null,
-    IReadOnlyList<FieldRoadState>? FieldRoads = null);
+    IReadOnlyList<FieldRoadState>? FieldRoads = null,
+    ChaosTravelMode TravelMode = ChaosTravelMode.Foot);
 
 /// <summary>
 /// Owns the Chaos world simulation: single world clock, places, loaded ground pieces, residents,
@@ -203,7 +204,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         }
         Layout = new ChaosValleyLayout(Land);
         OpenGround = new ChaosOpenGround(Land, Layout);
-        FieldNetwork = new FieldNetwork(engine.Spatial, OpenGround, roads: null);
+        FieldNetwork = new FieldNetwork(engine.Spatial, OpenGround, roads: Layout.TravelNetwork);
 
         boxes = new BoxWorld(engine, [], createDefaultLights: false);
         shutDoors = new ShutDoors(closedWays);
@@ -567,6 +568,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         {
             TravelRules.RestoreKnownBlocks(saved.KnownRoadBlocks);
             TravelRules.RestorePassedConvoy(saved.PassedConvoyId);
+            TravelRules.RestoreTravelMode(saved.TravelMode);
             bool hasSavedTravel = saved.Travel is not null;
             Convoy.Restore(saved.Journeys, saved.ConvoyDelivered, saved.ConvoyArrivedAt, saved.ConvoyReturning, saved.WagonAtNorthbank, skipLiveActivation: hasSavedTravel);
             if (hasSavedTravel)
@@ -678,10 +680,18 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
     private bool IsRainingAtPorte()
     {
-        if (ground.Country is not { } country) return false;
-        string kind = country.WeatherSystem.KindNameAt(Land.WinterPorte.AnchorX, Land.WinterPorte.AnchorZ, Clock?.Now ?? 12 * 3600);
+        string kind = WeatherKindAt(Land.WinterPorte.AnchorX, Land.WinterPorte.AnchorZ, Clock?.Now ?? 12 * 3600);
         return kind is "Rain" or "Storm";
     }
+
+    /// <summary>Deterministic weather kind ("Fine", "Mist", "Rain", "Storm") at global valley position (x, z) and clock moment.</summary>
+    internal string WeatherKindAt(double worldX, double worldZ, double moment) =>
+        ground.Country is { } country
+            ? country.WeatherSystem.KindNameAt(worldX, worldZ, moment)
+            : "Fine";
+
+    /// <summary>Monotonic revision bumped whenever pushed/called weather fronts change.</summary>
+    internal int WeatherRevision => ground.Country?.WeatherSystem.Revision ?? 0;
 
     internal void NotifyPorteHouseDamaged(string houseId, bool roofLost, bool gone) =>
         Porte.NotifyHouseDamaged(houseId, roofLost, gone);
@@ -2274,7 +2284,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         IReadOnlyList<RangePairState> savedRanges = Ranges.Read();
         IReadOnlyList<ChasedNoticeSave>? savedChased = NoticingRules.SaveActive();
         IReadOnlyList<FieldRoadState> savedFieldRoads = FieldRoadState.Capture(Travel, Layout.TravelNetwork);
-        return new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.HasVoxelEdits ? Land.ExportChunkEdits() : null, Armory.Save(), Cargo.Save(), RockHasShape: true, Hotbar: Hotbar.Save(), LitBombs: Bombs.Save(), PorteHouses: porteHouses, PorteLife: Porte.Save(), Cannons: Cannons.Save(), PowderKegs: Kegs.Save(), Zones: Zones.Save(), PracticeCuts: Mage.SaveCuts(), Travel: Travel.Read(), Spells: Casting.Save(), Fight: SaveFight(), KnownRoadBlocks: TravelRules.SaveKnownBlocks(), OnFoot: PlayerOnFoot, Recovery: savedRecovery, Ranges: savedRanges.Count > 0 ? savedRanges : null, Meeting: Meetings.Read(), PassedConvoyId: Travel.IsActive ? TravelRules.PassedConvoyId : null, ChasedNotices: savedChased, HostileWatchers: NoticingRules.SaveHostiles(), FieldRoads: savedFieldRoads.Count > 0 ? savedFieldRoads : null);
+        return new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.HasVoxelEdits ? Land.ExportChunkEdits() : null, Armory.Save(), Cargo.Save(), RockHasShape: true, Hotbar: Hotbar.Save(), LitBombs: Bombs.Save(), PorteHouses: porteHouses, PorteLife: Porte.Save(), Cannons: Cannons.Save(), PowderKegs: Kegs.Save(), Zones: Zones.Save(), PracticeCuts: Mage.SaveCuts(), Travel: Travel.Read(), Spells: Casting.Save(), Fight: SaveFight(), KnownRoadBlocks: TravelRules.SaveKnownBlocks(), OnFoot: PlayerOnFoot, Recovery: savedRecovery, Ranges: savedRanges.Count > 0 ? savedRanges : null, Meeting: Meetings.Read(), PassedConvoyId: Travel.IsActive ? TravelRules.PassedConvoyId : null, ChasedNotices: savedChased, HostileWatchers: NoticingRules.SaveHostiles(), FieldRoads: savedFieldRoads.Count > 0 ? savedFieldRoads : null, TravelMode: TravelRules.TravelMode);
     }
 
     private FightSave? SaveFight()

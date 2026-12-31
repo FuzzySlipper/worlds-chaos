@@ -48,6 +48,8 @@ export interface TravelFacts {
   readonly isGrainRoadOnly?: boolean;
   readonly legIndex?: number;
   readonly legCount?: number;
+  readonly modeLabel?: string;
+  readonly costText?: string;
   readonly controls: string;
 }
 
@@ -71,6 +73,8 @@ export interface ReliefMapRouteOptionFacts {
   readonly selected: boolean;
   readonly hasKnownBlocker: boolean;
   readonly isFieldRoute?: boolean;
+  readonly weatherNote?: string | null;
+  readonly costSummary?: string | null;
 }
 
 export interface ReliefMapPreviewFacts {
@@ -90,6 +94,9 @@ export interface ReliefMapPreviewFacts {
   readonly expectedSeconds: number;
   readonly stretchText: string;
   readonly routeSummary?: string | null;
+  readonly weatherNote?: string | null;
+  readonly costSummary?: string | null;
+  readonly travelMode?: 'foot' | 'wagon';
   readonly selectedOption?: number;
   readonly options?: readonly ReliefMapRouteOptionFacts[];
   readonly actionLabel: string;
@@ -152,6 +159,9 @@ export interface ReliefMapFacts {
   readonly focusZ: number;
   readonly followingTraveller?: boolean;
   readonly edgePanEnabled?: boolean;
+  readonly travelMode?: 'foot' | 'wagon';
+  readonly travelModeLabel?: string;
+  readonly canToggleTravelMode?: boolean;
   readonly fieldSurveyPercent?: number;
   readonly travellerX: number;
   readonly travellerZ: number;
@@ -177,6 +187,7 @@ export interface ReliefMapRequest {
     | 'recenter'
     | 'north'
     | 'edge-pan'
+    | 'travel-mode'
     | 'zoom'
     | 'preset'
     | 'pick'
@@ -835,6 +846,7 @@ export function mountReliefMap(
   toolbar.className = 'toolbar';
   toolbar.setAttribute('data-rusty-ui-interactive', '');
   const recenterBtn = mkBtn('Recenter [C]', '', { act: 'recenter' });
+  const travelModeBtn = mkBtn('Mode: On foot', 'active', { act: 'travel-mode' });
   const edgePanBtn = mkBtn('Edge pan: On', 'active', { act: 'edge-pan' });
   const pickCenterBtn = mkBtn('Survey [P]', '', { act: 'pick-center' }, 'pick-center');
   const closeBtn = mkBtn('Fold Map [M]', 'close', { act: 'close' }, 'close');
@@ -842,6 +854,7 @@ export function mountReliefMap(
     mkBtn('Country', '', { act: 'preset', id: 'country' }),
     mkBtn('Approach', '', { act: 'preset', id: 'approach' }),
     recenterBtn,
+    travelModeBtn,
     edgePanBtn,
     pickCenterBtn,
     mkBtn('−', '', { act: 'zoom', steps: -1 }),
@@ -1112,6 +1125,10 @@ export function mountReliefMap(
       const edgeOn = facts.edgePanEnabled !== false;
       edgePanBtn.textContent = edgeOn ? 'Edge pan: On' : 'Edge pan: Off';
       edgePanBtn.classList.toggle('active', edgeOn);
+      const isWagon = facts.travelMode === 'wagon';
+      travelModeBtn.textContent = `Mode: ${facts.travelModeLabel ?? (isWagon ? 'By wagon' : 'On foot')}`;
+      travelModeBtn.classList.toggle('active', isWagon);
+      travelModeBtn.disabled = facts.canToggleTravelMode === false;
       recenterBtn.classList.toggle('active', facts.followingTraveller === true);
 
       pickCenterBtn.disabled = tr?.steppingDown === true;
@@ -1207,11 +1224,13 @@ export function mountReliefMap(
               pickedPreview.className = `picked-preview${prev.hasKnownBlocker ? ' warn' : ''}`;
               const approachNote = prev.approachMetres > 0.1 ? ` (incl. ${prev.approachMetres.toFixed(1)} m onto road)` : '';
               const viaNote = prev.routeSummary ? ` · ${prev.routeSummary}` : '';
+              const condBits = [prev.weatherNote, prev.costSummary].filter((s): s is string => Boolean(s && s.length > 0)).join(' · ');
+              const condNote = condBits ? ` · ${condBits}` : '';
               pickedPreviewText.textContent = prev.hasKnownBlocker && prev.knownBlockNotice
-                ? `${prev.stretchText}${viaNote}${approachNote} — Note: ${prev.knownBlockNotice}`
+                ? `${prev.stretchText}${viaNote}${approachNote}${condNote} — Note: ${prev.knownBlockNotice}`
                 : prev.knownBlockNotice
-                  ? `${prev.stretchText}${viaNote}${approachNote} (${prev.knownBlockNotice})`
-                  : `${prev.stretchText}${viaNote}${approachNote}`;
+                  ? `${prev.stretchText}${viaNote}${approachNote}${condNote} (${prev.knownBlockNotice})`
+                  : `${prev.stretchText}${viaNote}${approachNote}${condNote}`;
               const showOpts = opts.length > 1;
               routeOptionsWrap.hidden = !showOpts;
               if (!showOpts) {
@@ -1245,7 +1264,8 @@ export function mountReliefMap(
                   }
                   slot.optionIndex = opt.index;
                   slot.btn.className = `route-opt-btn${opt.selected ? ' selected' : ''}`;
-                  slot.left.textContent = opt.label;
+                  const optDetail = [opt.weatherNote, opt.costSummary].filter((s): s is string => Boolean(s && s.length > 0)).join(' · ');
+                  slot.left.textContent = optDetail ? `${opt.label} · ${optDetail}` : opt.label;
                   slot.right.textContent = opt.stretchText;
                 }
               }
@@ -1294,8 +1314,8 @@ export function mountReliefMap(
         tripRouteEl.textContent = `${roadTitle} · ${tr.route}`;
         tripBadgeEl.textContent = tr.phaseLabel;
         tripBadgeEl.className = `trip-badge ${tr.steppingDown || hasOffer ? 'loading' : tr.blocked ? 'blocked' : tr.arrived ? 'arrived' : ''}`;
-        tripMetaEl.textContent = `${tr.clock} · ${tr.weather} · ${tr.speedText}`;
-        tripElapsedEl.textContent = `${tr.elapsedText} (${tr.bank})`;
+        tripMetaEl.textContent = [tr.modeLabel, tr.clock, tr.weather, tr.speedText].filter(Boolean).join(' · ');
+        tripElapsedEl.textContent = `${tr.elapsedText} (${tr.bank})${tr.costText ? ` · ${tr.costText}` : ''}`;
         tripRemainingEl.textContent = tr.remainingText;
         tripConvoyEl.textContent = tr.convoy;
         tripStatusEl.textContent = tr.status || (tr.roadName ? `${tr.roadName} (${tr.bank}).` : `On the way (${tr.bank}).`);

@@ -524,9 +524,23 @@ public sealed class MapTravelTests(ITestOutputHelper output)
                 Assert.Contains("Redgate dry bank of Bridge #2", inspect);
                 Assert.Contains(game.ReliefMap.Intel.DatedReports, r => r.Summary.Contains("Bridge #2 found broken", StringComparison.Ordinal));
 
-                GrainRoadPreview awareNorth = w.TravelRules.PlanGrainRoadTrip(targetQuery: "northbank");
-                Assert.True(awareNorth.HasKnownBlocker);
-                Assert.Contains("Bridge #2", awareNorth.KnownBlockNotice);
+                // Road-only preview (and wagon mode) knows Bridge #2 is broken; on foot, mixed road+field may offer
+                // a clear detour around Bridge #2 while still citing Bridge #2 in the notice!
+                GrainRoadPreview awareNorthRoad = w.TravelRules.PlanGrainRoadTrip(targetQuery: "northbank", allowField: false);
+                Assert.True(awareNorthRoad.HasKnownBlocker);
+                Assert.Contains("Bridge #2", awareNorthRoad.KnownBlockNotice);
+
+                GrainRoadPreview awareNorthFoot = w.TravelRules.PlanGrainRoadTrip(targetQuery: "northbank");
+                Assert.True(awareNorthFoot.CanSetOut);
+                Assert.Contains("Bridge #2", awareNorthFoot.KnownBlockNotice ?? "");
+                if (!awareNorthFoot.HasKnownBlocker)
+                {
+                    ChaosRoadBridge br2Info = Assert.Single(w.Layout.AllRoadBridges, b => b.Index == 2);
+                    Assert.True(awareNorthFoot.IsFieldRoute, "A clear foot detour around broken Bridge #2 must leave the broken grain road.");
+                    Assert.DoesNotContain(awareNorthFoot.Legs!, l => l.Road.Name == ChaosMap.TravelGrainRoadName
+                        && Math.Min(l.FromMetres, l.ToMetres) < br2Info.EndAlong
+                        && Math.Max(l.FromMetres, l.ToMetres) > br2Info.StartAlong);
+                }
 
                 // Retreating to Redgate (the signpost behind us) has NO known blocker!
                 GrainRoadPreview retreatRedgate = w.TravelRules.PlanGrainRoadTrip(targetQuery: "redgate");
@@ -556,7 +570,7 @@ public sealed class MapTravelTests(ITestOutputHelper output)
             {
                 ChaosWorld w = game.World;
                 Assert.True(w.TravelRules.KnownBlockedBridges.ContainsKey(2));
-                GrainRoadPreview stillRemembers = w.TravelRules.PlanGrainRoadTrip(targetQuery: "northbank");
+                GrainRoadPreview stillRemembers = w.TravelRules.PlanGrainRoadTrip(targetQuery: "northbank", allowField: false);
                 Assert.True(stillRemembers.HasKnownBlocker);
 
                 // Player chooses to test Northbank anyway: physical reality crosses repaired Bridge #2 and clears the stale mark!
@@ -969,7 +983,7 @@ public sealed class MapTravelTests(ITestOutputHelper output)
             host.Call(_ =>
             {
                 ChaosWorld w = game.World;
-                GrainRoadPreview intoBrokenBack = w.TravelRules.PlanGrainRoadTrip(targetQuery: "northbank");
+                GrainRoadPreview intoBrokenBack = w.TravelRules.PlanGrainRoadTrip(targetQuery: "northbank", allowField: false);
                 Assert.True(intoBrokenBack.CanSetOut);
                 Assert.Null(w.StartOrRerouteMapTravel(intoBrokenBack));
                 w.Travel.Advance(60);

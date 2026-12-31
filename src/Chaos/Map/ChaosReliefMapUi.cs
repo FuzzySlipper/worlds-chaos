@@ -26,7 +26,9 @@ internal sealed class ChaosReliefMapUi
         int BeliefVersion,
         long LandEditVersion,
         string? SignpostRefusal,
-        bool FieldReady);
+        bool FieldReady,
+        ChaosTravelMode TravelMode,
+        int WeatherRevision);
 
     private QuickEndpointCacheKey? cachedQuickKey;
     private int cachedQuickSurveyPct = -1;
@@ -114,7 +116,9 @@ internal sealed class ChaosReliefMapUi
             world.TravelRules.BeliefVersion,
             world.Land.EditVersion,
             world.SignpostTravelRefusal(),
-            world.IsFieldPreparationReady);
+            world.IsFieldPreparationReady,
+            world.TravelRules.TravelMode,
+            world.WeatherRevision);
         bool preparingStale = (cachedNbQuick?.IsFieldPreparing == true || cachedRgQuick?.IsFieldPreparing == true)
             && cachedQuickSurveyPct != world.FieldPreparationPercent;
         if (cachedQuickKey is { } existing && existing == key && !preparingStale)
@@ -286,6 +290,9 @@ internal sealed class ChaosReliefMapUi
             ("focusZ", values.Number(Math.Round(cam.FocusWorldZ, 1))),
             ("followingTraveller", values.Boolean(cam.FollowingTraveller)),
             ("edgePanEnabled", values.Boolean(cam.EdgePanEnabled)),
+            ("travelMode", values.String(world.TravelRules.TravelMode == ChaosTravelMode.Wagon ? "wagon" : "foot")),
+            ("travelModeLabel", values.String(world.TravelRules.TravelModeLabel)),
+            ("canToggleTravelMode", values.Boolean(world.TravelRules.CanSwitchTravelMode)),
             ("fieldSurveyPercent", values.Number(world.FieldPreparationPercent)),
             ("travellerX", values.Number(Math.Round(map.TravellerWorldFeet.X, 1))),
             ("travellerZ", values.Number(Math.Round(map.TravellerWorldFeet.Z, 1))),
@@ -377,7 +384,9 @@ internal sealed class ChaosReliefMapUi
                     ("stretchText", values.String(optStretch)),
                     ("selected", values.Boolean(i == p.SelectedOptionIndex)),
                     ("hasKnownBlocker", values.Boolean(o.HasKnownBlocker)),
-                    ("isFieldRoute", values.Boolean(o.IsFieldRoute)));
+                    ("isFieldRoute", values.Boolean(o.IsFieldRoute)),
+                    ("weatherNote", o.WeatherNote is null ? values.Null() : values.String(o.WeatherNote)),
+                    ("costSummary", string.IsNullOrEmpty(o.CostSummary) ? values.Null() : values.String(o.CostSummary)));
             }
         }
         return values.Object(
@@ -397,6 +406,9 @@ internal sealed class ChaosReliefMapUi
             ("expectedSeconds", values.Number(Math.Round(p.ExpectedWorldSeconds, 3))),
             ("stretchText", values.String(stretchText)),
             ("routeSummary", p.RouteSummary is null ? values.Null() : values.String(p.RouteSummary)),
+            ("weatherNote", p.WeatherNote is null ? values.Null() : values.String(p.WeatherNote)),
+            ("costSummary", string.IsNullOrEmpty(p.CostSummary) ? values.Null() : values.String(p.CostSummary)),
+            ("travelMode", values.String(p.TravelMode == ChaosTravelMode.Wagon ? "wagon" : "foot")),
             ("selectedOption", values.Number(p.SelectedOptionIndex)),
             ("options", values.Array(optionsArray)),
             ("actionLabel", values.String(actionLabel)));

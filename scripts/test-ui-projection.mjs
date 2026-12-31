@@ -366,6 +366,11 @@ test('relief map root does not match Engine interactive UI selector and does not
   for (const fn of edgeBtn.listeners.get('click') ?? []) fn({ stopPropagation() {} });
   assert.deepEqual(requests.at(-1), { act: 'edge-pan' });
 
+  const modeBtn = allButtons.find((b) => b.textContent.startsWith('Mode:'));
+  assert.ok(modeBtn, 'expected switchable Foot/Wagon travel mode toolbar toggle');
+  for (const fn of modeBtn.listeners.get('click') ?? []) fn({ stopPropagation() {} });
+  assert.deepEqual(requests.at(-1), { act: 'travel-mode' });
+
   // Hovering a projected label sends hover-place and leaving sends hover-clear.
   const [labelBtn] = container.queryByClass('map-label');
   assert.ok(labelBtn);

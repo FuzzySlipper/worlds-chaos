@@ -14,6 +14,13 @@ using RustyWorlds.Walking;
 
 namespace Chaos.World;
 
+/// <summary>Player travel mode on the valley map: on foot (roads and open country) or by wagon (faster on graded roads, roads-only).</summary>
+internal enum ChaosTravelMode : byte
+{
+    Foot = 0,
+    Wagon = 1,
+}
+
 /// <summary>One road bridge previously seen broken by the player (never populated before stopping there).</summary>
 internal sealed record KnownBridgeBlock(int BridgeIndex, double SeenAt);
 
@@ -32,7 +39,10 @@ internal sealed record RoadRouteOption(
     IReadOnlyList<RouteLeg> Legs,
     int? StartPassed,
     Vector3[] Waypoints,
-    bool IsFieldRoute = false);
+    bool IsFieldRoute = false,
+    string? WeatherNote = null,
+    string? CostSummary = null,
+    IReadOnlyList<TravelCost>? Costs = null);
 
 /// <summary>
 /// Read-only preview of road-network and/or across-country foot routes from the player's actual position.
@@ -60,7 +70,11 @@ internal sealed record GrainRoadPreview(
     int SelectedOptionIndex = 0,
     string? RouteSummary = null,
     bool IsFieldRoute = false,
-    bool IsFieldPreparing = false)
+    bool IsFieldPreparing = false,
+    ChaosTravelMode TravelMode = ChaosTravelMode.Foot,
+    string? WeatherNote = null,
+    string? CostSummary = null,
+    IReadOnlyList<TravelCost>? Costs = null)
 {
     internal int OptionCount => Options?.Count ?? (Legs is { Count: > 0 } ? 1 : 0);
 
@@ -118,6 +132,9 @@ internal sealed record GrainRoadPreview(
             Legs = opt.Legs,
             StartPassed = opt.StartPassed,
             RouteSummary = opt.Summary,
+            WeatherNote = opt.WeatherNote,
+            CostSummary = opt.CostSummary,
+            Costs = opt.Costs,
         };
     }
 }
@@ -172,85 +189,98 @@ internal sealed record TravelViewSummary(
     string StatusText,
     bool IsGrainRoadOnly = true,
     int LegIndex = 0,
-    int LegCount = 1);
+    int LegCount = 1,
+    string ModeLabel = "On foot",
+    string CostText = "");
 
 /// <summary>
 /// Traveller-belief <see cref="IRoutePolicy"/> for road-network previews: uses only what the traveller has already
 /// discovered (never reading live bridge destruction, unseen road craters, or unseen gate closures).
 /// </summary>
-internal sealed class ChaosRoutePolicy(ChaosWorld world, ChaosTravelRules rules, RoadDirection defaultDirection = RoadDirection.Forward, bool ignoreKnownBlocks = false) : IRoutePolicy
+internal sealed class ChaosRoutePolicy(
+    ChaosWorld world,
+    ChaosTravelRules rules,
+    RoadDirection defaultDirection = RoadDirection.Forward,
+    bool ignoreKnownBlocks = false,
+    ChaosTravelMode? modeOverride = null) : IRoutePolicy
 {
+    private readonly ChaosWorld world = world;
     private readonly RoadDirection fallbackDirection = defaultDirection;
     private Road? currentRoad;
     private RoadDirection currentDirection = defaultDirection;
+    private ChaosTravelMode ActiveMode => modeOverride ?? rules.TravelMode;
 
     public bool MayUse(RouteLeg leg, out string? whyNot)
     {
         currentRoad = leg.Road;
         currentDirection = leg.Direction;
-        whyNot = null;
-        return true;
+        return rules.KnownMayUseBuiltRoadLeg(leg, ignoreKnownBlocks, out whyNot);
     }
 
     public bool KnownMayPass(Road road, Gate gate, double moment, out string? whyNot)
     {
-        if (ignoreKnownBlocks)
-        {
-            whyNot = null;
-            return true;
-        }
         RoadDirection dir = ReferenceEquals(currentRoad, road) ? currentDirection : fallbackDirection;
-        if (ChaosValleyLayout.TryParseTravelBridgeGate(gate.Name, out int bridgeIndex, out bool isNorthApproach)
-            && rules.KnownBlockedBridges.ContainsKey(bridgeIndex))
-        {
-            bool approaching = (dir == RoadDirection.Forward && isNorthApproach)
-                || (dir == RoadDirection.Backward && !isNorthApproach);
-            if (approaching)
-            {
-                whyNot = $"Bridge #{bridgeIndex} was broken when you last saw it.";
-                return false;
-            }
-        }
-        if (road.Name == ChaosMap.TravelGrainRoadName && rules.KnownShutWestGateAt is not null)
-        {
-            bool approaching = (gate.Name == ChaosMap.WestGateOutsideId && dir == RoadDirection.Forward)
-                || (gate.Name == ChaosMap.WestGateInsideId && dir == RoadDirection.Backward);
-            if (approaching)
-            {
-                whyNot = "Redgate's West Gate was shut when you last saw it.";
-                return false;
-            }
-        }
-        whyNot = null;
-        return true;
+        return rules.KnownMayPassBuiltRoadGate(road, gate, dir, ignoreKnownBlocks, out whyNot);
     }
 
     public TravelCondition ExpectedConditionAt(Road road, RoadDirection direction, double along, double moment)
     {
         currentRoad = road;
         currentDirection = direction;
-        return new(world.Layout.TravelSpeedAt(world.Clock.Pace));
+        return rules.RoadConditionAt(road, direction, along, moment, ActiveMode);
     }
 }
 
 /// <summary>
-/// Traveller-belief <see cref="IFieldRoutePolicy"/> for across-country foot previews over <see cref="ChaosOpenGround"/>:
-/// uses only what the traveller has already seen (remembered broken bridges and known shut West Gate), never reading
-/// live bridge destruction, unseen craters, or unseen gate closures.
+/// Traveller-belief <see cref="IFieldRoutePolicy"/> for across-country &amp; mixed road+field previews over
+/// <see cref="ChaosOpenGround"/>: uses only what the traveller has already seen (remembered broken bridges and
+/// known shut West Gate), never reading live bridge destruction, unseen craters, or unseen gate closures.
 /// </summary>
-internal sealed class ChaosFieldRoutePolicy(ChaosWorld world, ChaosTravelRules rules, bool ignoreKnownBlocks = false) : IFieldRoutePolicy
+internal sealed class ChaosFieldRoutePolicy(
+    ChaosWorld world,
+    ChaosTravelRules rules,
+    bool ignoreKnownBlocks = false,
+    bool allowRoads = true,
+    ChaosTravelMode mode = ChaosTravelMode.Foot) : IFieldRoutePolicy
 {
-    public string ModeKey => ignoreKnownBlocks ? "foot-nominal" : "foot";
+    private Road? currentRoad;
+    private RoadDirection currentDirection = RoadDirection.Forward;
+
+    public string ModeKey => mode == ChaosTravelMode.Wagon
+        ? "wagon"
+        : (ignoreKnownBlocks ? "foot-nominal" : "foot");
     public ulong PolicyRevision => !ignoreKnownBlocks && rules.KnownShutWestGateAt is not null ? 1UL : 0UL;
-    public bool MayUseField(out string? whyNot) { whyNot = null; return true; }
-    public double MaxSlopeRadians => 0.62;
-    public double MaxStepUp => 0.6;
-    public double MaxDrop => 0.6;
-    public double BodyWidth => 0.6;
+
+    public bool MayUseField(out string? whyNot)
+    {
+        if (mode == ChaosTravelMode.Wagon)
+        {
+            whyNot = ChaosTravelRules.WagonOffRoadRefusal;
+            return false;
+        }
+        whyNot = null;
+        return true;
+    }
+
+    public double MaxSlopeRadians => mode == ChaosTravelMode.Wagon ? 0.25 : 0.62;
+    public double MaxStepUp => mode == ChaosTravelMode.Wagon ? 0.25 : 0.6;
+    public double MaxDrop => mode == ChaosTravelMode.Wagon ? 0.25 : 0.6;
+    public double BodyWidth => mode == ChaosTravelMode.Wagon ? 1.6 : 0.6;
     public double MaxJoinElevationDiff => 1.2;
 
     public bool MayUse(RouteLeg leg, out string? whyNot)
     {
+        currentRoad = leg.Road;
+        currentDirection = leg.Direction;
+        if (!FieldRoad.IsFieldRoad(leg.Road))
+        {
+            if (!allowRoads)
+            {
+                whyNot = "direct across-country walk requested";
+                return false;
+            }
+            return rules.KnownMayUseBuiltRoadLeg(leg, ignoreKnownBlocks, out whyNot);
+        }
         whyNot = null;
         return true;
     }
@@ -275,12 +305,17 @@ internal sealed class ChaosFieldRoutePolicy(ChaosWorld world, ChaosTravelRules r
             whyNot = "Redgate's West Gate was shut when you last saw it.";
             return false;
         }
-        whyNot = null;
-        return true;
+        RoadDirection dir = ReferenceEquals(currentRoad, road) ? currentDirection : RoadDirection.Forward;
+        return rules.KnownMayPassBuiltRoadGate(road, gate, dir, ignoreKnownBlocks: false, out whyNot);
     }
 
     public bool KnownMayCross(FieldCrossing crossing, double moment, out string? whyNot)
     {
+        if (mode == ChaosTravelMode.Wagon)
+        {
+            whyNot = ChaosTravelRules.WagonOffRoadRefusal;
+            return false;
+        }
         if (!ignoreKnownBlocks
             && ChaosOpenGround.TryParseBridgeCrossing(crossing.Name, out int bridgeIndex)
             && rules.KnownBlockedBridges.ContainsKey(bridgeIndex))
@@ -295,14 +330,18 @@ internal sealed class ChaosFieldRoutePolicy(ChaosWorld world, ChaosTravelRules r
     public bool KnowsArea(FieldArea area) =>
         !ignoreKnownBlocks && area.Id == ChaosOpenGround.WestGateAreaId && rules.KnownShutWestGateAt is not null;
 
-    public TravelCondition ExpectedConditionAt(Road road, RoadDirection direction, double along, double moment) =>
-        FieldRoad.IsFieldRoad(road)
+    public TravelCondition ExpectedConditionAt(Road road, RoadDirection direction, double along, double moment)
+    {
+        currentRoad = road;
+        currentDirection = direction;
+        return FieldRoad.IsFieldRoad(road)
             ? FieldRoad.ConditionAt(world.OpenGround, road, direction, along, moment, MaxJoinElevationDiff,
                 (pt, a, m, nextM) => ExpectedFieldConditionAt(pt, a, m, nextM))
-            : new(world.Layout.TravelSpeedAt(world.Clock.Pace));
+            : rules.RoadConditionAt(road, direction, along, moment, mode);
+    }
 
     public TravelCondition ExpectedFieldConditionAt(in GroundPoint point, double along, double moment, double? nextBoundaryMetres) =>
-        new(rules.FootSpeedOnGround(point.Kind, world.Clock.Pace), untilMetres: nextBoundaryMetres);
+        rules.FieldConditionAt(point, along, moment, nextBoundaryMetres, mode);
 }
 
 /// <summary>
@@ -314,10 +353,21 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
 {
     internal const double MaxRoadJoinMetres = 6.0;
     internal const double MaxRoadPickMetres = 26.0;
+    internal const string WagonOffRoadRefusal = "A wagon must keep to built roads and cannot cross open country — switch to On foot to leave the road.";
     private const double ApproachLegMinMetres = 0.1;
     private const double Hair = 0.001;
     private const double EdgeTolerance = 0.002;
     private const double CoarseCraterStep = 0.5;
+    private const double WeatherSampleStepSeconds = 300.0;
+    private const double WeatherSampleStepMetres = 256.0;
+
+    private static readonly TravelCostRate[] FootRoadRates = [new("effort", perMetre: 1.0 / 1000.0)];
+    private static readonly TravelCostRate[] FootDryFieldRates = [new("effort", perMetre: 1.45 / 1000.0)];
+    private static readonly TravelCostRate[] FootRainFieldRates = [new("effort", perMetre: 2.60 / 1000.0)];
+    private static readonly TravelCostRate[] FootStormFieldRates = [new("effort", perMetre: 3.40 / 1000.0)];
+    private static readonly TravelCostRate[] WagonDryRoadRates = [new("effort", perMetre: 0.35 / 1000.0), new("wear", perMetre: 1.0 / 1000.0)];
+    private static readonly TravelCostRate[] WagonRainRoadRates = [new("effort", perMetre: 0.35 / 1000.0), new("wear", perMetre: 1.4 / 1000.0)];
+    private static readonly TravelCostRate[] WagonStormRoadRates = [new("effort", perMetre: 0.45 / 1000.0), new("wear", perMetre: 2.1 / 1000.0)];
 
     private readonly record struct FieldRouteCacheKey(
         long FromX10,
@@ -327,6 +377,9 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
         long StartTime10,
         int Pace1000,
         int BeliefVersion,
+        int WeatherRevision,
+        ChaosTravelMode Mode,
+        bool PreferDirectField,
         string DestLabel);
 
     private readonly record struct FieldRouteCacheEntry(
@@ -334,31 +387,254 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
         RoadRouteOption? Option,
         string? Refusal);
 
-    private const int FieldRouteCacheCapacity = 8;
+    private const int FieldRouteCacheCapacity = 16;
 
     private long craterCacheVersion = -1;
     private readonly Dictionary<Road, List<(double Start, double End)>> craterIntervalsByRoad = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<int, double> knownBlockedBridges = [];
     private double? knownShutWestGateAt;
     private int beliefVersion;
+    private ChaosTravelMode travelMode = ChaosTravelMode.Foot;
     private readonly FieldRouteCacheEntry[] fieldRouteCache = new FieldRouteCacheEntry[FieldRouteCacheCapacity];
     private int fieldRouteCacheCount;
     private int fieldRouteCacheNext;
     private int? passedConvoyId;
     private string? tripOriginLabel;
     private ChaosFieldRoutePolicy? footFieldPolicy;
+    private ChaosFieldRoutePolicy? footDirectFieldPolicy;
     private ChaosFieldRoutePolicy? nominalFootFieldPolicy;
+    private ChaosFieldRoutePolicy? nominalFootDirectFieldPolicy;
+    private ChaosFieldRoutePolicy? wagonFieldPolicy;
 
     internal int BeliefVersion => beliefVersion;
-    internal ChaosFieldRoutePolicy FootFieldPolicy => footFieldPolicy ??= new(world, this, ignoreKnownBlocks: false);
-    internal ChaosFieldRoutePolicy NominalFootFieldPolicy => nominalFootFieldPolicy ??= new(world, this, ignoreKnownBlocks: true);
+    internal ChaosTravelMode TravelMode => travelMode;
+    internal string TravelModeLabel => travelMode == ChaosTravelMode.Wagon ? "By wagon" : "On foot";
+    internal bool CanSwitchTravelMode => !world.Travel.IsActive || world.Travel.Course is not RoadCourse c || !FieldRoad.IsFieldRoad(c.Road);
+
+    internal bool SetTravelMode(ChaosTravelMode mode, out string? refusal)
+    {
+        if (travelMode == mode)
+        {
+            refusal = null;
+            return true;
+        }
+        if (mode == ChaosTravelMode.Wagon && world.Travel.IsActive && world.Travel.Course is RoadCourse c && FieldRoad.IsFieldRoad(c.Road))
+        {
+            refusal = "Bring your journey onto a built road before switching to a wagon.";
+            return false;
+        }
+        travelMode = mode;
+        refusal = null;
+        return true;
+    }
+
+    internal bool ToggleTravelMode(out string? refusal) =>
+        SetTravelMode(travelMode == ChaosTravelMode.Foot ? ChaosTravelMode.Wagon : ChaosTravelMode.Foot, out refusal);
+
+    internal void RestoreTravelMode(ChaosTravelMode mode) =>
+        travelMode = mode is ChaosTravelMode.Foot or ChaosTravelMode.Wagon ? mode : ChaosTravelMode.Foot;
+
+    internal ChaosFieldRoutePolicy FootFieldPolicy => footFieldPolicy ??= new(world, this, ignoreKnownBlocks: false, allowRoads: true, mode: ChaosTravelMode.Foot);
+    internal ChaosFieldRoutePolicy FootDirectFieldPolicy => footDirectFieldPolicy ??= new(world, this, ignoreKnownBlocks: false, allowRoads: false, mode: ChaosTravelMode.Foot);
+    internal ChaosFieldRoutePolicy NominalFootFieldPolicy => nominalFootFieldPolicy ??= new(world, this, ignoreKnownBlocks: true, allowRoads: true, mode: ChaosTravelMode.Foot);
+    internal ChaosFieldRoutePolicy NominalFootDirectFieldPolicy => nominalFootDirectFieldPolicy ??= new(world, this, ignoreKnownBlocks: true, allowRoads: false, mode: ChaosTravelMode.Foot);
+    internal ChaosFieldRoutePolicy WagonFieldPolicy => wagonFieldPolicy ??= new(world, this, ignoreKnownBlocks: false, allowRoads: true, mode: ChaosTravelMode.Wagon);
     internal bool NeedsNominalFieldGrid => knownBlockedBridges.Count > 0 || knownShutWestGateAt is not null;
 
-    /// <summary>Off-road foot speed is 80% of paved-road pace so built roads remain faster when lengths are close.</summary>
-    internal double FootSpeedOnGround(string surfaceKind, double pace)
+    internal bool KnownMayUseBuiltRoadLeg(RouteLeg leg, bool ignoreKnownBlocks, out string? whyNot)
+    {
+        if (ignoreKnownBlocks)
+        {
+            whyNot = null;
+            return true;
+        }
+        double lo = Math.Min(leg.FromMetres, leg.ToMetres);
+        double hi = Math.Max(leg.FromMetres, leg.ToMetres);
+        if (knownBlockedBridges.Count > 0
+            && world.Layout.RoadMetaByName.TryGetValue(leg.Road.Name, out ChaosRoadMeta? meta))
+        {
+            for (int i = 0; i < meta.Bridges.Count; i++)
+            {
+                ChaosRoadBridge br = meta.Bridges[i];
+                if (knownBlockedBridges.ContainsKey(br.Index) && hi > br.StartAlong && lo < br.EndAlong)
+                {
+                    whyNot = $"Bridge #{br.Index} was broken when you last saw it.";
+                    return false;
+                }
+            }
+        }
+        if (leg.Road.Name == ChaosMap.TravelGrainRoadName && knownShutWestGateAt is not null)
+        {
+            double gateMid = 0.5 * (world.Layout.WestGateOutsideMetres + world.Layout.WestGateInsideMetres);
+            if (lo < gateMid && hi > gateMid)
+            {
+                whyNot = "Redgate's West Gate was shut when you last saw it.";
+                return false;
+            }
+        }
+        whyNot = null;
+        return true;
+    }
+
+    internal bool KnownMayPassBuiltRoadGate(Road road, Gate gate, RoadDirection dir, bool ignoreKnownBlocks, out string? whyNot)
+    {
+        if (ignoreKnownBlocks)
+        {
+            whyNot = null;
+            return true;
+        }
+        if (ChaosValleyLayout.TryParseTravelBridgeGate(gate.Name, out int bridgeIndex, out bool isNorthApproach)
+            && knownBlockedBridges.ContainsKey(bridgeIndex))
+        {
+            bool approaching = (dir == RoadDirection.Forward && isNorthApproach)
+                || (dir == RoadDirection.Backward && !isNorthApproach);
+            if (approaching)
+            {
+                whyNot = $"Bridge #{bridgeIndex} was broken when you last saw it.";
+                return false;
+            }
+        }
+        if (road.Name == ChaosMap.TravelGrainRoadName && knownShutWestGateAt is not null)
+        {
+            bool approaching = (gate.Name == ChaosMap.WestGateOutsideId && dir == RoadDirection.Forward)
+                || (gate.Name == ChaosMap.WestGateInsideId && dir == RoadDirection.Backward);
+            if (approaching)
+            {
+                whyNot = "Redgate's West Gate was shut when you last saw it.";
+                return false;
+            }
+        }
+        whyNot = null;
+        return true;
+    }
+
+    private static double NextWeatherMoment(double moment) =>
+        Math.Floor(moment / WeatherSampleStepSeconds + 1.0) * WeatherSampleStepSeconds;
+
+    /// <summary>Graded built-road speed and costs for <paramref name="mode"/>, accounting for real weather at <paramref name="moment"/>.</summary>
+    internal TravelCondition RoadConditionAt(Road road, RoadDirection direction, double along, double moment, ChaosTravelMode mode)
+    {
+        double baseRoad = world.Layout.TravelSpeedAt(world.Clock.Pace);
+        if (mode == ChaosTravelMode.Foot)
+            return new(baseRoad, rates: FootRoadRates);
+
+        Spot spot = road.At(Math.Clamp(along, 0, road.Length));
+        string weather = world.WeatherKindAt(spot.Feet.X, spot.Feet.Z, moment);
+        (double factor, TravelCostRate[] rates) = weather switch
+        {
+            "Storm" => (0.95, WagonStormRoadRates),
+            "Rain" => (1.20, WagonRainRoadRates),
+            _ => (1.45, WagonDryRoadRates),
+        };
+        double? untilMetres = direction == RoadDirection.Forward
+            ? (along + WeatherSampleStepMetres < road.Length - 1e-3 ? along + WeatherSampleStepMetres : null)
+            : (along - WeatherSampleStepMetres > 1e-3 ? along - WeatherSampleStepMetres : null);
+        return new(baseRoad * factor, rates: rates, until: NextWeatherMoment(moment), untilMetres: untilMetres, note: weather);
+    }
+
+    /// <summary>Open-ground speed and costs for <paramref name="mode"/>: dry fields move briskly on foot while rain/storm mud favours graded roads.</summary>
+    internal TravelCondition FieldConditionAt(in GroundPoint point, double along, double moment, double? nextBoundaryMetres, ChaosTravelMode mode)
+    {
+        double baseRoad = world.Layout.TravelSpeedAt(world.Clock.Pace);
+        if (point.Kind is "road" or "bridge" or "settlement")
+        {
+            if (mode == ChaosTravelMode.Foot)
+                return new(baseRoad, rates: FootRoadRates, untilMetres: nextBoundaryMetres);
+            string wRoad = world.WeatherKindAt(point.Feet.X, point.Feet.Z, moment);
+            (double wf, TravelCostRate[] wr) = wRoad switch
+            {
+                "Storm" => (0.95, WagonStormRoadRates),
+                "Rain" => (1.20, WagonRainRoadRates),
+                _ => (1.45, WagonDryRoadRates),
+            };
+            return new(baseRoad * wf, rates: wr, until: NextWeatherMoment(moment), untilMetres: nextBoundaryMetres, note: wRoad);
+        }
+
+        string weather = world.WeatherKindAt(point.Feet.X, point.Feet.Z, moment);
+        (double factor, TravelCostRate[] rates) = weather switch
+        {
+            "Storm" => (0.36, FootStormFieldRates),
+            "Rain" => (0.48, FootRainFieldRates),
+            _ => (0.90, FootDryFieldRates),
+        };
+        return new(baseRoad * factor, rates: rates, until: NextWeatherMoment(moment), untilMetres: nextBoundaryMetres, note: weather);
+    }
+
+    /// <summary>Effective foot speed on the given ground kind under current weather at the player's spot.</summary>
+    internal double FootSpeedOnGround(string surfaceKind, double pace, string? weatherKind = null)
     {
         double roadSpeed = world.Layout.TravelSpeedAt(pace);
-        return surfaceKind is "road" or "bridge" or "settlement" ? roadSpeed : roadSpeed * 0.80;
+        if (surfaceKind is "road" or "bridge" or "settlement") return roadSpeed;
+        return weatherKind switch
+        {
+            "Storm" => roadSpeed * 0.36,
+            "Rain" => roadSpeed * 0.48,
+            _ => roadSpeed * 0.90,
+        };
+    }
+
+    internal string DescribeRouteWeather(IReadOnlyList<RouteLeg> legs, double startTime, bool hasFieldLeg, ChaosTravelMode mode)
+    {
+        string worst = "Fine";
+        int worstRank = 0;
+        for (int i = 0; i < legs.Count; i++)
+        {
+            RouteLeg leg = legs[i];
+            Spot mid = leg.Road.At(0.5 * (leg.FromMetres + leg.ToMetres));
+            string kind = world.WeatherKindAt(mid.Feet.X, mid.Feet.Z, startTime);
+            int rank = kind switch { "Storm" => 3, "Rain" => 2, "Mist" => 1, _ => 0 };
+            if (rank > worstRank)
+            {
+                worstRank = rank;
+                worst = kind;
+            }
+        }
+        if (hasFieldLeg)
+        {
+            return worst switch
+            {
+                "Storm" => "Storm · sodden mud",
+                "Rain" => "Rain · muddy fields",
+                "Mist" => "Mist · firm ground",
+                _ => "Fine · dry fields",
+            };
+        }
+        if (mode == ChaosTravelMode.Wagon)
+        {
+            return worst switch
+            {
+                "Storm" => "Storm · heavy wagon haul",
+                "Rain" => "Rain · wet road",
+                "Mist" => "Mist · brisk wagon road",
+                _ => "Fine · fast wagon road",
+            };
+        }
+        return worst switch
+        {
+            "Storm" => "Storm · firm graded road",
+            "Rain" => "Rain · firm graded road",
+            "Mist" => "Mist · graded road",
+            _ => "Fine · graded road",
+        };
+    }
+
+    internal static string FormatCosts(IReadOnlyList<TravelCost>? costs)
+    {
+        if (costs is null || costs.Count == 0) return "";
+        List<string> parts = new(costs.Count);
+        for (int i = 0; i < costs.Count; i++)
+        {
+            TravelCost c = costs[i];
+            if (c.Amount < 0.05) continue;
+            string label = c.Kind switch
+            {
+                "effort" => "Effort",
+                "wear" => "Wagon wear",
+                _ => c.Kind,
+            };
+            parts.Add(string.Create(CultureInfo.InvariantCulture, $"{label} {c.Amount:0.0}"));
+        }
+        return string.Join(" · ", parts);
     }
 
     /// <summary>How many times the traveller reached the end of the road or planned stop on this world instance.</summary>
@@ -401,9 +677,9 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
                 along,
                 moment,
                 FootFieldPolicy.MaxJoinElevationDiff,
-                (pt, a, m, nextM) => FootFieldPolicy.ExpectedFieldConditionAt(pt, a, m, nextM));
+                (pt, a, m, nextM) => FieldConditionAt(pt, a, m, nextM, ChaosTravelMode.Foot));
         }
-        return new(world.Layout.TravelSpeedAt(world.Clock.Pace));
+        return RoadConditionAt(road, direction, along, moment, travelMode);
     }
 
     public bool MayPass(RoadCourse course, Gate gate, double moment)
@@ -902,16 +1178,17 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
                 StartPassed: null);
         }
 
-        // 5. Collect direct across-country foot option via Worlds FieldNetwork (roads: null — no custom road+field stitching).
+        // 5. Collect across-country / mixed road+field option via Worlds FieldNetwork (roads: Layout.TravelNetwork).
         RoadRouteOption? fieldOption = null;
         string? fieldRefusal = null;
         bool fieldPreparing = false;
+        bool hasClearRoadOption = roadPreview is { CanSetOut: true, Options.Count: > 0 } && !roadPreview.Options.All(o => o.HasKnownBlocker);
         if (allowField && targetWorldPoint is Vector3 twp)
-            TryPlanDirectFieldOption(originWorldPoint, twp, startTime, destLabel, allowSyncFieldPrepare, out fieldOption, out fieldRefusal, out fieldPreparing);
+            TryPlanDirectFieldOption(originWorldPoint, twp, startTime, destLabel, allowSyncFieldPrepare, preferDirectField: hasClearRoadOption, out fieldOption, out fieldRefusal, out fieldPreparing);
 
         // 6. Compose final option list:
         //    - Unblocked built-road options stay first (keeping C2b grain road & road defaults unchanged).
-        //    - Distinct unblocked "Across country" walk joins beside them as one more choice (or becomes Option 0 when
+        //    - Distinct unblocked "Across country" / "Road & fields" walk joins beside them as one more choice (or becomes Option 0 when
         //      no road connects or when every built road is known-blocked while across country is clear).
         List<RoadRouteOption> combined = [];
         bool hasRoadOptions = roadPreview is { CanSetOut: true, Options.Count: > 0 };
@@ -930,10 +1207,11 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
                     RoadRouteOption r0 = combined[0];
                     combined[0] = r0 with { Label = $"Way 1 · {r0.Summary}" };
                 }
+                string fieldPrefix = fieldOption.Summary;
                 combined.Add(fieldOption with
                 {
                     Index = combined.Count,
-                    Label = $"Across country ({deltaText}) · on foot",
+                    Label = $"{fieldPrefix} ({deltaText}) · on foot",
                 });
             }
         }
@@ -942,7 +1220,7 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
             combined.Add(fieldOption with
             {
                 Index = 0,
-                Label = hasRoadOptions ? "Across country · on foot (clear detour)" : "Across country · on foot",
+                Label = hasRoadOptions ? $"{fieldOption.Summary} · on foot (clear detour)" : $"{fieldOption.Summary} · on foot",
             });
             if (hasRoadOptions)
             {
@@ -954,22 +1232,26 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
         {
             combined.AddRange(roadPreview!.Options!);
             if (fieldOption is not null)
-                combined.Add(fieldOption with { Index = combined.Count, Label = "Across country · on foot" });
+                combined.Add(fieldOption with { Index = combined.Count, Label = $"{fieldOption.Summary} · on foot" });
         }
         else if (fieldOption is not null)
         {
-            combined.Add(fieldOption with { Index = 0, Label = "Across country · on foot" });
+            combined.Add(fieldOption with { Index = 0, Label = $"{fieldOption.Summary} · on foot" });
         }
 
         if (combined.Count == 0)
         {
             string refusal = fieldPreparing
                 ? FormattableString.Invariant($"Surveying open country… {world.FieldPreparationPercent} %")
-                : fieldRefusal
-                    ?? roadPreview?.Refusal
-                    ?? originRefusal
-                    ?? targetRefusal
-                    ?? $"No way reaches {destLabel}.";
+                : travelMode == ChaosTravelMode.Wagon
+                    ? (hasRoadTarget && !hasRoadOrigin
+                        ? "A wagon must start from a built road — walk to a road or switch to On foot."
+                        : fieldRefusal ?? WagonOffRoadRefusal)
+                    : fieldRefusal
+                        ?? roadPreview?.Refusal
+                        ?? originRefusal
+                        ?? targetRefusal
+                        ?? $"No way reaches {destLabel}.";
             return new GrainRoadPreview(
                 OnGrainRoad: hasRoadTarget,
                 CanSetOut: false,
@@ -986,7 +1268,8 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
                 ExpectedWorldSeconds: 0,
                 Legs: null,
                 StartPassed: null,
-                IsFieldPreparing: fieldPreparing);
+                IsFieldPreparing: fieldPreparing,
+                TravelMode: travelMode);
         }
 
         for (int i = 0; i < combined.Count; i++)
@@ -1020,7 +1303,11 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
             SelectedOptionIndex: sel,
             RouteSummary: picked.Summary,
             IsFieldRoute: picked.IsFieldRoute,
-            IsFieldPreparing: fieldPreparing);
+            IsFieldPreparing: fieldPreparing,
+            TravelMode: travelMode,
+            WeatherNote: picked.WeatherNote,
+            CostSummary: picked.CostSummary,
+            Costs: picked.Costs);
     }
 
     private void TryPlanDirectFieldOption(
@@ -1029,6 +1316,7 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
         double startTime,
         string destLabel,
         bool allowSyncFieldPrepare,
+        bool preferDirectField,
         out RoadRouteOption? option,
         out string? refusal,
         out bool fieldPreparing)
@@ -1036,6 +1324,13 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
         option = null;
         refusal = null;
         fieldPreparing = false;
+
+        if (travelMode == ChaosTravelMode.Wagon)
+        {
+            WagonFieldPolicy.MayUseField(out string? wagonWhy);
+            refusal = wagonWhy ?? WagonOffRoadRefusal;
+            return;
+        }
 
         FieldNetwork fieldNet = world.FieldNetwork;
         if (!allowSyncFieldPrepare && !fieldNet.IsPrepared(FootFieldPolicy))
@@ -1052,6 +1347,9 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
             (long)Math.Round(startTime * 10.0),
             (int)Math.Round(world.Clock.Pace * 1000.0),
             beliefVersion,
+            world.WeatherRevision,
+            travelMode,
+            preferDirectField,
             destLabel);
 
         for (int i = 0; i < fieldRouteCacheCount; i++)
@@ -1070,19 +1368,40 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
 
         List<TravelPoint>? waypoints = BuildRedgateGateWaypoints(og, fromWorld, toWorld);
 
-        RouteChoices Query(IFieldRoutePolicy policy) =>
+        RouteChoices Query(IFieldRoutePolicy policy, int maxRoutes) =>
             waypoints is { Count: > 0 }
-                ? fieldNet.RoutesVia(fromTp, waypoints, toTp, startTime, policy, maxRoutes: 1)
-                : fieldNet.Routes(fromTp, toTp, startTime, policy, maxRoutes: 1);
+                ? fieldNet.RoutesVia(fromTp, waypoints, toTp, startTime, policy, maxRoutes: maxRoutes)
+                : fieldNet.Routes(fromTp, toTp, startTime, policy, maxRoutes: maxRoutes);
 
-        RouteChoices known = Query(FootFieldPolicy);
-        if (known.HasRoute && known.Best is RoutePreview bestKnown && bestKnown.RouteLegs.Count > 0)
+        static RoutePreview? PickBestFieldBearing(RouteChoices choices)
+        {
+            if (!choices.HasRoute) return null;
+            for (int i = 0; i < choices.Options.Count; i++)
+            {
+                RoutePreview cand = choices.Options[i];
+                if (cand.RouteLegs.Count > 0 && cand.RouteLegs.Any(l => FieldRoad.IsFieldRoad(l.Road)))
+                    return cand;
+            }
+            return null;
+        }
+
+        RouteChoices known = Query(FootFieldPolicy, maxRoutes: 3);
+        RoutePreview? bestKnown = PickBestFieldBearing(known);
+        if (bestKnown is null && preferDirectField)
+        {
+            // Built roads beat muddy open country in rain/storm; query direct open-country policy (same prepared grid!)
+            // so the across-country alternative still appears alongside the road with its muddy ETA and effort cost.
+            RouteChoices direct = Query(FootDirectFieldPolicy, maxRoutes: 1);
+            bestKnown = PickBestFieldBearing(direct);
+            if (bestKnown is not null) known = direct;
+        }
+        if (bestKnown is not null)
         {
             string? playerRefusal = FirstPlayerFieldRefusal(known.Refusals);
             string? note = playerRefusal is not null
                 ? $"Detouring around known block: {playerRefusal}"
                 : null;
-            option = BuildFieldRouteOption(bestKnown, hasKnownBlocker: false, knownBlockNotice: note);
+            option = BuildFieldRouteOption(bestKnown, startTime, hasKnownBlocker: false, knownBlockNotice: note);
             StoreFieldRouteCache(key, option, null);
             return;
         }
@@ -1095,11 +1414,14 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
                 fieldPreparing = true;
                 return;
             }
-            RouteChoices nominal = Query(NominalFootFieldPolicy);
-            if (nominal.HasRoute && nominal.Best is RoutePreview bestNom && bestNom.RouteLegs.Count > 0)
+            RouteChoices nominal = Query(NominalFootFieldPolicy, maxRoutes: 3);
+            RoutePreview? bestNom = PickBestFieldBearing(nominal);
+            if (bestNom is null && preferDirectField)
+                bestNom = PickBestFieldBearing(Query(NominalFootDirectFieldPolicy, maxRoutes: 1));
+            if (bestNom is not null)
             {
                 string? whyKnown = FirstPlayerFieldRefusal(known.Refusals) ?? known.WhyNot;
-                option = BuildFieldRouteOption(bestNom, hasKnownBlocker: true, knownBlockNotice: whyKnown);
+                option = BuildFieldRouteOption(bestNom, startTime, hasKnownBlocker: true, knownBlockNotice: whyKnown);
                 StoreFieldRouteCache(key, option, null);
                 return;
             }
@@ -1118,14 +1440,21 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
 
     private static string? FirstPlayerFieldRefusal(IReadOnlyList<RouteRefusal> refusals)
     {
+        string? fallback = null;
         for (int i = 0; i < refusals.Count; i++)
         {
             string? why = refusals[i].Why;
             if (string.IsNullOrWhiteSpace(why)) continue;
             if (string.Equals(why, "field leg is directed forward", StringComparison.Ordinal)) continue;
-            return why;
+            if (string.Equals(why, "direct across-country walk requested", StringComparison.Ordinal)) continue;
+            if (why.Contains("Bridge #", StringComparison.Ordinal)
+                || why.Contains("West Gate", StringComparison.OrdinalIgnoreCase)
+                || why.Contains("shut", StringComparison.OrdinalIgnoreCase)
+                || why.Contains("broken", StringComparison.OrdinalIgnoreCase))
+                return why;
+            fallback ??= why;
         }
-        return null;
+        return fallback;
     }
 
     private static List<TravelPoint>? BuildRedgateGateWaypoints(ChaosOpenGround og, Vector3 fromWorld, Vector3 toWorld)
@@ -1146,13 +1475,17 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
         return wps;
     }
 
-    private static RoadRouteOption BuildFieldRouteOption(RoutePreview preview, bool hasKnownBlocker, string? knownBlockNotice)
+    private RoadRouteOption BuildFieldRouteOption(RoutePreview preview, double startTime, bool hasKnownBlocker, string? knownBlockNotice)
     {
         IReadOnlyList<RouteLeg> legs = preview.RouteLegs;
+        bool hasBuiltRoad = legs.Any(l => !FieldRoad.IsFieldRoad(l.Road));
+        string summary = hasBuiltRoad ? "Road & fields" : "Across country";
+        string weatherNote = DescribeRouteWeather(legs, startTime, hasFieldLeg: true, ChaosTravelMode.Foot);
+        string costSummary = FormatCosts(preview.Costs);
         return new RoadRouteOption(
             Index: 0,
-            Label: "Across country · on foot",
-            Summary: "Across country",
+            Label: $"{summary} · on foot",
+            Summary: summary,
             DistanceMetres: preview.Distance,
             ExpectedWorldSeconds: preview.Duration,
             HasKnownBlocker: hasKnownBlocker,
@@ -1160,7 +1493,10 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
             Legs: legs,
             StartPassed: 0,
             Waypoints: SampleRouteWaypoints(legs),
-            IsFieldRoute: true);
+            IsFieldRoute: true,
+            WeatherNote: weatherNote,
+            CostSummary: costSummary,
+            Costs: preview.Costs);
     }
 
     private static bool IsFieldOptionWorthShowingBesideRoad(RoadRouteOption fieldOpt, RoadRouteOption bestRoad)
@@ -1340,15 +1676,19 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
             network.TryPrice(legs, startTime, pricePolicy, out RoutePreview? combined, out _, firstStartPassed);
             double totalDist = combined?.Distance ?? (approachDist + rp.Distance);
             double expectedSec = combined?.Duration ?? Math.Round(totalDist / world.Layout.TravelSpeedAt(world.Clock.Pace), RoadCourse.TimeDigits);
+            IReadOnlyList<TravelCost>? costs = combined?.Costs ?? rp.Costs;
+            string weatherNote = DescribeRouteWeather(legs, startTime, hasFieldLeg: false, travelMode);
+            string costSummary = FormatCosts(costs);
 
             if (options.Count == 0) bestDist = totalDist;
             string routeDesc = distinctDescriptions[i];
+            string modeTag = travelMode == ChaosTravelMode.Wagon ? " · wagon" : "";
             string optLabel = chosenPreviews.Count == 1
-                ? routeDesc
+                ? $"{routeDesc}{modeTag}"
                 : i == 0
-                    ? $"Way 1 · {routeDesc}"
+                    ? $"Way 1 · {routeDesc}{modeTag}"
                     : string.Create(CultureInfo.InvariantCulture,
-                        $"Way {i + 1} (+{Math.Max(0, totalDist - bestDist):0} m) · {routeDesc}");
+                        $"Way {i + 1} (+{Math.Max(0, totalDist - bestDist):0} m) · {routeDesc}{modeTag}");
             string? optNote = allBlockedByKnown
                 ? knownBlockReason
                 : (i == 0 && knownBlockReason is not null ? $"Detouring around known block: {knownBlockReason}" : null);
@@ -1363,7 +1703,10 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
                 KnownBlockNotice: optNote,
                 Legs: legs,
                 StartPassed: firstStartPassed,
-                Waypoints: SampleRouteWaypoints(legs)));
+                Waypoints: SampleRouteWaypoints(legs),
+                WeatherNote: weatherNote,
+                CostSummary: costSummary,
+                Costs: costs));
         }
 
         if (options.Count == 0)
@@ -2196,9 +2539,10 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
 
         double remaining = RemainingTripMetres(travel);
         double speed = FieldRoad.IsFieldRoad(course.Road)
-            ? FootSpeedOnGround("field", world.Clock.Pace)
-            : world.Layout.TravelSpeedAt(world.Clock.Pace);
+            ? FootSpeedOnGround("field", world.Clock.Pace, weatherName)
+            : RoadConditionAt(course.Road, course.Direction, travel.Metres!.Value, world.Clock.Now, travelMode).Speed;
         double expectedRemaining = speed > 0 ? Math.Round(remaining / speed, RoadCourse.TimeDigits) : 0;
+        string liveCostText = FormatCosts(travel.IncurredCosts);
         double elapsedSeconds = travel.Elapsed;
         double elapsedDistance = travel.Distance;
 
@@ -2317,7 +2661,9 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
             StatusText: stopText,
             IsGrainRoadOnly: grainRoadOnly,
             LegIndex: legIndex,
-            LegCount: legCount);
+            LegCount: legCount,
+            ModeLabel: TravelModeLabel,
+            CostText: liveCostText);
     }
 
     internal static double RemainingTripMetres(RoadTravel travel)
@@ -2536,5 +2882,7 @@ internal static class ChaosTravelUi
             ("isGrainRoadOnly", values.Boolean(s.IsGrainRoadOnly)),
             ("legIndex", values.Number(s.LegIndex)),
             ("legCount", values.Number(s.LegCount)),
+            ("modeLabel", values.String(s.ModeLabel)),
+            ("costText", values.String(s.CostText)),
             ("controls", values.String(controlsLine)));
 }

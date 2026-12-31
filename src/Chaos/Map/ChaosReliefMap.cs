@@ -127,7 +127,9 @@ internal sealed class ChaosReliefMap : IDisposable
         long ClockBucket,
         bool TravelActive,
         int MoversCount,
-        int ReportsCount);
+        int ReportsCount,
+        ChaosTravelMode TravelMode,
+        int WeatherRevision);
 
     internal ChaosReliefMap(IEngineContext engine, ChaosLand land, ChaosMapBook mapBook)
     {
@@ -503,7 +505,9 @@ internal sealed class ChaosReliefMap : IDisposable
             (long)(world.Clock.Now / 15.0),
             world.Travel.IsActive,
             currentIntel.KnownMovers.Count,
-            currentIntel.DatedReports.Count);
+            currentIntel.DatedReports.Count,
+            world.TravelRules.TravelMode,
+            world.WeatherRevision);
         if (lastHoverKey == key) return false;
         lastHoverKey = key;
 
