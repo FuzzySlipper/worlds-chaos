@@ -186,7 +186,7 @@ internal sealed partial class ChaosVoxelCountry : IDisposable
         water = new ChaosInlandWater(engine, land);
         grass = new ChaosGrassSystem(engine, near.Presentation, mid.Presentation);
         weather = new ChaosWeather(engine, land, land.Seed, savedView?.Weather);
-        atmosphere = new ChaosAtmosphere(engine, near.Session, land.Seed, land.SeaLevel)
+        atmosphere = new ChaosAtmosphere(engine, near.Session, land)
         {
             Harbour = PorteLanding.Find(land, frozen: false),
         };

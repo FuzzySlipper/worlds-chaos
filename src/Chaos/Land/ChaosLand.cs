@@ -66,7 +66,10 @@ internal sealed class ChaosLand
         ChaosPorteSite WinterPorte,
         ChaosTownSite[] Districts,
         ChaosSecondaryRoad[] SecondaryRoads,
-        ChaosStructures Structures);
+        ChaosStructures Structures)
+    {
+        internal ChaosCoast? CachedCoast;
+    }
 
     private static readonly object SeedCacheLock = new();
     private static readonly Dictionary<ulong, CachedSeedData> SeedCache = [];
@@ -231,6 +234,13 @@ internal sealed class ChaosLand
     internal WalkedGround Ground => walked;
     internal LandGrid Grid => Fields.Grid;
     internal double SeaLevel => Map.Heights.WaterLevel;
+    internal ChaosCoast Coast => seedData.CachedCoast ?? BuildAndCacheCoast();
+
+    private ChaosCoast BuildAndCacheCoast()
+    {
+        ChaosCoast built = ChaosCoast.Build(this);
+        return Interlocked.CompareExchange(ref seedData.CachedCoast, built, null) ?? built;
+    }
 
     internal IReadOnlyList<ChaosSite> Sites => sites;
     internal IReadOnlyList<ChaosSitePad> SitePads => pads;

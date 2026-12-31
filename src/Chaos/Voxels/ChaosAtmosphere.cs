@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Numerics;
+using Chaos.Land;
 using Rusty.Engine;
 using RustyWorlds.Presentation;
 using RustyWorlds.Weather;
@@ -68,6 +70,9 @@ internal sealed class ChaosAtmosphere : IDisposable
     private bool indoors;
     private bool underRoof;
     private bool oceanShown;
+    private bool coastApplied;
+    private double coastBuildMs;
+    private double coastApplyMs;
     private OceanLook currentOceanLook;
     private Vector3? sunDirectionOverride;
     private int activeCloudLights;
@@ -81,7 +86,7 @@ internal sealed class ChaosAtmosphere : IDisposable
     private string currentWeatherName = ChaosWeather.Fine.Name;
     private bool disposed;
 
-    internal ChaosAtmosphere(IEngineContext engine, SpatialSession session, ulong seed, double seaLevel)
+    internal ChaosAtmosphere(IEngineContext engine, SpatialSession session, ChaosLand land)
     {
         this.engine = engine;
         this.session = session;
@@ -95,7 +100,7 @@ internal sealed class ChaosAtmosphere : IDisposable
         sun = Keep(engine.Graphics.CreateLight(BuildSun(ClearSunColor, 4.5f)));
         fill = Keep(engine.Graphics.CreateLight(BuildFill(0f)));
         currentOceanLook = engine.Ocean.PresetLook(OceanWater.Temperate);
-        ocean = TryCreateOcean(engine, session, seed, seaLevel);
+        ocean = TryCreateOcean(engine, session, land);
         oceanShown = ocean is not null;
         thunderClips = LoadThunderClips(engine);
 
@@ -111,6 +116,10 @@ internal sealed class ChaosAtmosphere : IDisposable
     internal bool ProbesEnabled => probesEnabled;
     internal bool HasOcean => ocean is not null;
     internal bool OceanShown => ocean is not null && oceanShown;
+    internal bool CoastApplied => coastApplied;
+    internal double CoastBuildMs => coastBuildMs;
+    internal double CoastApplyMs => coastApplyMs;
+    internal Ocean? OceanHandle => ocean;
     internal bool HasThunderAudio => thunderClips.Length == ThunderClipNames.Length;
     internal bool IsIndoors => indoors;
     internal bool IsUnderRoof => underRoof;
@@ -689,15 +698,29 @@ internal sealed class ChaosAtmosphere : IDisposable
         return new LightRequest(FillLightId, false, 0, LightDescriptor.Hemisphere(skyCol, groundCol, float.Lerp(0.72f, 0.85f, dull)));
     }
 
-    private Ocean? TryCreateOcean(IEngineContext eng, SpatialSession sess, ulong seed, double level)
+    private Ocean? TryCreateOcean(IEngineContext eng, SpatialSession sess, ChaosLand land)
     {
         try
         {
             OceanConditions sea = eng.Ocean.PresetConditions(OceanPreset.OpenSwell);
+            ChaosCoast coast = land.Coast;
+            coastBuildMs = coast.BuildMilliseconds;
             Ocean o = Keep(eng.Ocean.Create(new OceanCreateRequest(
-                seed, 40f, sea, 0.0, sess,
-                new WorldOriginGlobalPosition(0, 0, 0, 0.0, level + 0.06, 0.0),
+                land.Seed, ChaosCoast.SeaDepth, sea, 0.0, sess,
+                new WorldOriginGlobalPosition(0, 0, 0, 0.0, coast.OceanLevel, 0.0),
                 Vector3.Zero)));
+            long setStarted = Stopwatch.GetTimestamp();
+            eng.Ocean.SetCoast(new OceanCoastRequest(
+                o,
+                new Vector2((float)coast.OriginX, (float)coast.OriginZ),
+                ChaosCoast.Spacing,
+                (uint)coast.Side,
+                (uint)coast.Side,
+                coast.Bed,
+                coast.Shelter,
+                coast.Share));
+            coastApplyMs = Stopwatch.GetElapsedTime(setStarted).TotalMilliseconds;
+            coastApplied = true;
             eng.Ocean.Show(o, eng.Ocean.PresetLook(OceanWater.Temperate));
             return o;
         }
