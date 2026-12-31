@@ -723,22 +723,22 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
         }
 
         ChaosRoutePolicy knownPolicy = new(world, this, directionOverride ?? RoadDirection.Forward, ignoreKnownBlocks: false);
-        RouteChoices knownChoices = network.Routes(searchFrom, targetOnRoad, startTime, knownPolicy, maxRoutes: 3);
+        RouteChoices knownChoices = network.Routes(searchFrom, targetOnRoad, startTime, knownPolicy, maxRoutes: 8);
 
         bool allBlockedByKnown = false;
         string? knownBlockReason = null;
-        IReadOnlyList<RoutePreview> chosenPreviews;
+        IReadOnlyList<RoutePreview> rawPreviews;
 
         if (knownChoices.HasRoute)
         {
-            chosenPreviews = knownChoices.Options;
+            rawPreviews = knownChoices.Options;
             if (knownChoices.Refusals.Count > 0)
                 knownBlockReason = knownChoices.Refusals[0].Why;
         }
         else
         {
             ChaosRoutePolicy nominalPolicy = new(world, this, directionOverride ?? RoadDirection.Forward, ignoreKnownBlocks: true);
-            RouteChoices nominalChoices = network.Routes(searchFrom, targetOnRoad, startTime, nominalPolicy, maxRoutes: 3);
+            RouteChoices nominalChoices = network.Routes(searchFrom, targetOnRoad, startTime, nominalPolicy, maxRoutes: 8);
             if (!nominalChoices.HasRoute)
             {
                 return new GrainRoadPreview(
@@ -762,8 +762,13 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
             knownBlockReason = knownChoices.Refusals.Count > 0
                 ? knownChoices.Refusals[0].Why
                 : knownChoices.WhyNot;
-            chosenPreviews = nominalChoices.Options;
+            rawPreviews = nominalChoices.Options;
         }
+
+        IReadOnlyList<RoutePreview> chosenPreviews = FilterDistinctAlternatives(rawPreviews, maxShown: 3);
+        string[] distinctDescriptions = chosenPreviews.Count > 1
+            ? DescribeCompetingRouteOptions(network, chosenPreviews, originLabel, destLabel)
+            : [DescribeRouteLegs(chosenPreviews[0].RouteLegs)];
 
         ChaosRoutePolicy pricePolicy = new(world, this, directionOverride ?? RoadDirection.Forward, ignoreKnownBlocks: allBlockedByKnown);
         List<RoadRouteOption> options = new(chosenPreviews.Count);
@@ -800,7 +805,7 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
             double expectedSec = combined?.Duration ?? Math.Round(totalDist / world.Layout.TravelSpeedAt(world.Clock.Pace), RoadCourse.TimeDigits);
 
             if (options.Count == 0) bestDist = totalDist;
-            string routeDesc = DescribeRouteLegs(rp.RouteLegs);
+            string routeDesc = distinctDescriptions[i];
             string optLabel = chosenPreviews.Count == 1
                 ? routeDesc
                 : i == 0
@@ -881,6 +886,280 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
         for (int i = 1; i < rem.Count; i++)
             adjusted.Add(rem[i]);
         return SampleRouteWaypoints(adjusted);
+    }
+
+    /// <summary>Minimum distinct road distance (m) for an alternate route to be offered.</summary>
+    internal const double MinDistinctRouteMetres = 100.0;
+    /// <summary>Minimum share of an alternate route's length that must run on different roads (one-fifth).</summary>
+    internal const double MinDistinctRouteShare = 0.20;
+    /// <summary>For long cross-valley trips, a distinct corridor of at least this length also qualifies when length or time differs meaningfully.</summary>
+    internal const double MinLongRouteDistinctMetres = 600.0;
+    internal const double MinMeaningfulLengthDiffMetres = 400.0;
+    internal const double MinMeaningfulTimeDiffSeconds = 300.0;
+
+    /// <summary>
+    /// Filters raw <see cref="RoadNetwork.Routes"/> output down to genuinely different ways: each offered alternate
+    /// must travel on different road stretches for at least a fifth of its length, or run along a distinct &gt;= 600 m
+    /// corridor that changes distance by &gt;= 400 m or travel time by &gt;= 5 minutes.
+    /// </summary>
+    internal static IReadOnlyList<RoutePreview> FilterDistinctAlternatives(IReadOnlyList<RoutePreview> raw, int maxShown = 3)
+    {
+        if (raw.Count <= 1) return raw;
+        List<RoutePreview> kept = [raw[0]];
+        for (int i = 1; i < raw.Count && kept.Count < maxShown; i++)
+        {
+            RoutePreview cand = raw[i];
+            bool distinctFromAll = true;
+            for (int k = 0; k < kept.Count; k++)
+            {
+                if (!IsDistinctAlternative(cand, kept[k]))
+                {
+                    distinctFromAll = false;
+                    break;
+                }
+            }
+            if (distinctFromAll) kept.Add(cand);
+        }
+        return kept;
+    }
+
+    internal static bool IsDistinctAlternative(RoutePreview candidate, RoutePreview existing)
+    {
+        double diffMetres = UncoveredRouteMetres(candidate, existing);
+        if (diffMetres < MinDistinctRouteMetres) return false;
+        double share = candidate.Distance > 1e-3 ? diffMetres / candidate.Distance : 0.0;
+        if (share >= MinDistinctRouteShare) return true;
+        double deltaDist = Math.Abs(candidate.Distance - existing.Distance);
+        double deltaSec = Math.Abs(candidate.Duration - existing.Duration);
+        return diffMetres >= MinLongRouteDistinctMetres
+            && (deltaDist >= MinMeaningfulLengthDiffMetres || deltaSec >= MinMeaningfulTimeDiffSeconds);
+    }
+
+    /// <summary>Total metres along <paramref name="candidate"/>'s built roads not covered by <paramref name="reference"/>.</summary>
+    internal static double UncoveredRouteMetres(RoutePreview candidate, RoutePreview reference)
+    {
+        double uncovered = 0.0;
+        List<(double Lo, double Hi)> overlaps = [];
+        for (int i = 0; i < candidate.RouteLegs.Count; i++)
+        {
+            RouteLeg leg = candidate.RouteLegs[i];
+            if (ChaosValleyLayout.IsJunctionLinkRoad(leg.Road.Name)) continue;
+            double lo = Math.Min(leg.FromMetres, leg.ToMetres);
+            double hi = Math.Max(leg.FromMetres, leg.ToMetres);
+            if (hi - lo <= 1e-4) continue;
+
+            overlaps.Clear();
+            for (int j = 0; j < reference.RouteLegs.Count; j++)
+            {
+                RouteLeg other = reference.RouteLegs[j];
+                if (!ReferenceEquals(other.Road, leg.Road)) continue;
+                double oLo = Math.Max(lo, Math.Min(other.FromMetres, other.ToMetres));
+                double oHi = Math.Min(hi, Math.Max(other.FromMetres, other.ToMetres));
+                if (oHi > oLo) overlaps.Add((oLo, oHi));
+            }
+            if (overlaps.Count == 0)
+            {
+                uncovered += hi - lo;
+                continue;
+            }
+            overlaps.Sort((a, b) => a.Lo.CompareTo(b.Lo));
+            double covered = 0.0;
+            double curLo = overlaps[0].Lo, curHi = overlaps[0].Hi;
+            for (int k = 1; k < overlaps.Count; k++)
+            {
+                if (overlaps[k].Lo <= curHi)
+                    curHi = Math.Max(curHi, overlaps[k].Hi);
+                else
+                {
+                    covered += curHi - curLo;
+                    (curLo, curHi) = overlaps[k];
+                }
+            }
+            covered += curHi - curLo;
+            uncovered += Math.Max(0.0, (hi - lo) - covered);
+        }
+        return uncovered;
+    }
+
+    /// <summary>
+    /// Names each competing route by the first differing named stretch or landmark after their shared stretch
+    /// (e.g. "via Grain–Painted Heights byway", "past Northbank", "over Painted Heights") so two ways never read alike.
+    /// </summary>
+    private string[] DescribeCompetingRouteOptions(
+        RoadNetwork network,
+        IReadOnlyList<RoutePreview> routes,
+        string originLabel,
+        string destLabel)
+    {
+        int n = routes.Count;
+        var orderedRoads = new List<(string RoadId, string DisplayName)>[n];
+        var passedPlaces = new List<string>[n];
+
+        for (int i = 0; i < n; i++)
+        {
+            orderedRoads[i] = [];
+            passedPlaces[i] = [];
+            IReadOnlyList<RouteLeg> legs = routes[i].RouteLegs;
+
+            for (int l = 0; l < legs.Count; l++)
+            {
+                RouteLeg leg = legs[l];
+                if (ChaosValleyLayout.IsJunctionLinkRoad(leg.Road.Name)) continue;
+                string disp = world.Layout.RoadDisplayName(leg.Road.Name);
+                if (orderedRoads[i].Count == 0 || !string.Equals(orderedRoads[i][^1].RoadId, leg.Road.Name, StringComparison.Ordinal))
+                    orderedRoads[i].Add((leg.Road.Name, disp));
+            }
+
+            // Collect intermediate settlements/places passed close along any leg (excluding origin & destination).
+            foreach (RoadPlace place in network.Places)
+            {
+                string label = world.Layout.PlaceDisplayName(place.Name);
+                if (string.Equals(label, originLabel, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(label, destLabel, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                Vector3 pFeet = place.Position.At().Feet;
+                bool touches = false;
+                for (int l = 0; l < legs.Count; l++)
+                {
+                    RouteLeg leg = legs[l];
+                    if (ChaosValleyLayout.IsJunctionLinkRoad(leg.Road.Name)) continue;
+                    double lo = Math.Min(leg.FromMetres, leg.ToMetres);
+                    double hi = Math.Max(leg.FromMetres, leg.ToMetres);
+                    if (ReferenceEquals(leg.Road, place.Position.Road)
+                        && place.Position.Metres >= lo - 250.0 && place.Position.Metres <= hi + 250.0)
+                    {
+                        touches = true;
+                        break;
+                    }
+                    Vector3 a = leg.Road.At(lo).Feet;
+                    Vector3 b = leg.Road.At(hi).Feet;
+                    if (double.Hypot(a.X - pFeet.X, a.Z - pFeet.Z) <= 320.0
+                        || double.Hypot(b.X - pFeet.X, b.Z - pFeet.Z) <= 320.0)
+                    {
+                        touches = true;
+                        break;
+                    }
+                }
+                if (touches && !passedPlaces[i].Contains(label, StringComparer.OrdinalIgnoreCase))
+                    passedPlaces[i].Add(label);
+            }
+
+            for (int l = 0; l < legs.Count; l++)
+            {
+                RouteLeg leg = legs[l];
+                if (!leg.Road.Name.StartsWith(ChaosMap.DistrictRoadPrefix, StringComparison.Ordinal)) continue;
+                string setId = leg.Road.Name[ChaosMap.DistrictRoadPrefix.Length..];
+                string label = world.Layout.PlaceDisplayName(setId);
+                if (string.Equals(label, originLabel, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(label, destLabel, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (!passedPlaces[i].Contains(label, StringComparer.OrdinalIgnoreCase))
+                    passedPlaces[i].Add(label);
+            }
+        }
+
+        // Common prefix length of named roads shared by all offered ways.
+        int sharedPrefix = 0;
+        int minRoadCount = orderedRoads.Min(r => r.Count);
+        while (sharedPrefix < minRoadCount
+            && Enumerable.Range(1, n - 1).All(i => string.Equals(orderedRoads[i][sharedPrefix].RoadId, orderedRoads[0][sharedPrefix].RoadId, StringComparison.Ordinal)))
+        {
+            sharedPrefix++;
+        }
+
+        string[] labels = new string[n];
+        HashSet<string> usedLabels = new(StringComparer.OrdinalIgnoreCase);
+
+        for (int i = 0; i < n; i++)
+        {
+            // 1. First differing named road/byway right after the shared prefix (not shared identically at the same fork by all others).
+            string? firstDiffRoad = null;
+            for (int r = sharedPrefix; r < orderedRoads[i].Count; r++)
+            {
+                string rId = orderedRoads[i][r].RoadId;
+                bool uniqueHere = Enumerable.Range(0, n).Any(j => j != i && !orderedRoads[j].Any(x => string.Equals(x.RoadId, rId, StringComparison.Ordinal)));
+                if (uniqueHere)
+                {
+                    firstDiffRoad = orderedRoads[i][r].DisplayName;
+                    break;
+                }
+            }
+            if (firstDiffRoad is not null)
+            {
+                string cand = $"via {firstDiffRoad}";
+                if (usedLabels.Add(cand)) { labels[i] = cand; continue; }
+            }
+
+            // 2. Intermediate place passed by this route and not passed by all other offered routes (e.g. "past Northbank").
+            string? uniquePlace = passedPlaces[i].FirstOrDefault(p =>
+                Enumerable.Range(0, n).All(j => j == i || !passedPlaces[j].Contains(p, StringComparer.OrdinalIgnoreCase)))
+                ?? passedPlaces[i].FirstOrDefault(p =>
+                Enumerable.Range(0, n).Any(j => j != i && !passedPlaces[j].Contains(p, StringComparer.OrdinalIgnoreCase)));
+            if (uniquePlace is not null)
+            {
+                string cand = $"past {uniquePlace}";
+                if (usedLabels.Add(cand)) { labels[i] = cand; continue; }
+            }
+
+            // 3. First differing leg at the fork even if the road itself is rejoined later (e.g. "via Painted Heights road").
+            if (sharedPrefix < orderedRoads[i].Count)
+            {
+                string forkRoad = orderedRoads[i][sharedPrefix].DisplayName;
+                string cand = $"via {forkRoad}";
+                if (usedLabels.Add(cand)) { labels[i] = cand; continue; }
+            }
+
+            // 4. Primary divergent road by uncovered metres (e.g. "along Grain road").
+            string? diffRoad = FindPrimaryDivergentRoadLabel(routes, i);
+            if (diffRoad is not null)
+            {
+                string cand = $"along {diffRoad}";
+                if (usedLabels.Add(cand)) { labels[i] = cand; continue; }
+            }
+
+            string fallback = i == 0 ? "direct" : $"alternate way {i + 1}";
+            if (!usedLabels.Add(fallback))
+                fallback = i == 0 ? "direct way" : $"way {i + 1}";
+            usedLabels.Add(fallback);
+            labels[i] = fallback;
+        }
+        return labels;
+    }
+
+    private string? FindPrimaryDivergentRoadLabel(IReadOnlyList<RoutePreview> routes, int index)
+    {
+        RoutePreview mine = routes[index];
+        Dictionary<string, double> uncoveredByRoad = new(StringComparer.OrdinalIgnoreCase);
+        for (int j = 0; j < routes.Count; j++)
+        {
+            if (j == index) continue;
+            RoutePreview other = routes[j];
+            for (int l = 0; l < mine.RouteLegs.Count; l++)
+            {
+                RouteLeg leg = mine.RouteLegs[l];
+                if (ChaosValleyLayout.IsJunctionLinkRoad(leg.Road.Name)) continue;
+                double lo = Math.Min(leg.FromMetres, leg.ToMetres);
+                double hi = Math.Max(leg.FromMetres, leg.ToMetres);
+                double covered = 0;
+                for (int k = 0; k < other.RouteLegs.Count; k++)
+                {
+                    RouteLeg ol = other.RouteLegs[k];
+                    if (!ReferenceEquals(ol.Road, leg.Road)) continue;
+                    double oLo = Math.Max(lo, Math.Min(ol.FromMetres, ol.ToMetres));
+                    double oHi = Math.Min(hi, Math.Max(ol.FromMetres, ol.ToMetres));
+                    if (oHi > oLo) covered += oHi - oLo;
+                }
+                double diff = Math.Max(0, (hi - lo) - covered);
+                if (diff > 50.0)
+                {
+                    string disp = world.Layout.RoadDisplayName(leg.Road.Name);
+                    uncoveredByRoad[disp] = uncoveredByRoad.GetValueOrDefault(disp) + diff;
+                }
+            }
+        }
+        return uncoveredByRoad.Count > 0
+            ? uncoveredByRoad.OrderByDescending(kv => kv.Value).First().Key
+            : null;
     }
 
     private string DescribeRouteLegs(IReadOnlyList<RouteLeg> legs)
@@ -1393,7 +1672,7 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
                         : travel.Held is { } held
                             ? DescribeGateBlock(held.By)
                             : travel.Pending is { } pending
-                                ? pending.Why
+                                ? (travel.HasArrived ? $"Arrived at {dest} on {roadDisplayName}. Stand here to enter, or turn back." : pending.Why)
                                 : noticeText;
 
         string distanceText = grainRoadOnly

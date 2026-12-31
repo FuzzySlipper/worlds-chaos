@@ -4699,7 +4699,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         {
             ChaosCountryReadout r = country!.Readout(flying ? flyEyes : player.Feet);
             header = FormattableString.Invariant(
-                $"Day {now.Days}, {now:hh\\:mm\\:ss} · {world.CurrentPlaceName} ({r.NearestSiteName} {r.NearestSiteDistance:0} m) · {r.Column.Biome} / {r.Column.RockKind} · elev {r.WorldY:0.1} m · {travel}");
+                $"Day {now.Days}, {now:hh\\:mm\\:ss} · {world.CurrentPlaceName} ({r.NearestSiteName} {r.NearestSiteDistance:0} m) · {r.Column.Biome} / {r.Column.RockKind} · elev {r.WorldY:0.0} m · {travel}");
             placeLine = FormattableString.Invariant(
                 $"{world.CurrentPlaceSummary} · 12.5cm {r.Near.EngineChunks}ch · 50cm {r.Mid.EngineChunks}ch · 2m {r.Far.EngineChunks}ch");
             convoyLine = FormattableString.Invariant(

@@ -1005,7 +1005,9 @@ export function mountReliefMap(
             routeOptionsWrap.hidden = true;
             lastRouteOptsJson = '';
             setOutBtn.hidden = true;
-            pickedNote.textContent = prev.onGrainRoad ? 'No road connection / cannot set out' : 'Off-road (coming next)';
+            pickedNote.textContent = prev.refusal
+              ? ''
+              : (prev.onGrainRoad ? 'No road connection / cannot set out' : 'Off-road (coming next)');
           }
         } else {
           pickedPreview.hidden = true;

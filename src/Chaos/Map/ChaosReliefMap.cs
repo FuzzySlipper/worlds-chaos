@@ -161,14 +161,20 @@ internal sealed class ChaosReliefMap : IDisposable
         if (alternates is not null)
         {
             int altIdx = 0;
-            Color altCenter = ChaosReliefField.Srgb(0x6FB3E0);
-            Color altBorder = ChaosReliefField.Srgb(0x1E3A50);
+            // Warm muted gold-ochre dashed stroke drawn ONLY on stretches that diverge from the selected route,
+            // keeping rivers uniquely solid blue and avoiding clutter on shared road segments.
+            Color altCenter = ChaosReliefField.Srgb(0xE2C27A);
+            Color altBorder = ChaosReliefField.Srgb(0x3A281A);
             for (int i = 0; i < alternates.Count && altIdx < 4; i++)
             {
                 Vector3[] pts = alternates[i];
                 if (pts.Length < 2) continue;
                 MeshBuilder mb = new();
-                AddRoadRibbon(mb, pts, halfWidthMetres: 11.5, borderExtraMetres: 5.5, RouteAltLift, altCenter, altBorder);
+                AddDashedDivergentRoadRibbon(
+                    mb, pts, primary,
+                    halfWidthMetres: 10.0, borderExtraMetres: 5.0, RouteAltLift,
+                    altCenter, altBorder,
+                    divergeThresholdMetres: 28.0, dashMetres: 65.0, gapMetres: 55.0);
                 if (mb.IndexCount == 0) continue;
                 Appearance look = CreateDynamicRouteAppearance(mb, routeOverlayMaterial);
                 routeOverlayFacts.Add(new AppearanceFact(RouteAltIdBase + (ulong)altIdx++, false, 0, IdentityTransform, look, true, RenderLayer.Scene));
@@ -178,8 +184,8 @@ internal sealed class ChaosReliefMap : IDisposable
         if (primary is { Count: >= 2 })
         {
             MeshBuilder mb = new();
-            AddRoadRibbon(mb, primary, halfWidthMetres: 15.0, borderExtraMetres: 7.5, RouteSelectedLift,
-                ChaosReliefField.Srgb(0xF6D372), ChaosReliefField.Srgb(0xB83224));
+            AddRoadRibbon(mb, primary, halfWidthMetres: 15.5, borderExtraMetres: 7.5, RouteSelectedLift,
+                ChaosReliefField.Srgb(0xF8D774), ChaosReliefField.Srgb(0xB82B1E));
             if (mb.IndexCount > 0)
             {
                 Appearance look = CreateDynamicRouteAppearance(mb, routeOverlayMaterial);
@@ -818,55 +824,113 @@ internal sealed class ChaosReliefMap : IDisposable
 
     private void BuildRoads(Material roadMat)
     {
-        // Primary grain road: bold warm amber-ochre causeway with dark sepia cartographic borders.
+        // Primary grain road: strongest road on the map — bold amber-ochre causeway with deep espresso ink borders.
         if (land.PrimaryRoadPoints.Count >= 2)
         {
             MeshBuilder primary = new();
-            AddRoadRibbon(primary, land.PrimaryRoadPoints, halfWidthMetres: 10.5, borderExtraMetres: 4.5, PrimaryRoadLift,
-                ChaosReliefField.Srgb(0xD89146), ChaosReliefField.Srgb(0x4C2E16));
+            AddRoadRibbon(primary, land.PrimaryRoadPoints, halfWidthMetres: 12.5, borderExtraMetres: 6.5, PrimaryRoadLift,
+                ChaosReliefField.Srgb(0xE08C34), ChaosReliefField.Srgb(0x261408));
             if (primary.IndexCount > 0)
                 staticFacts.Add(new AppearanceFact(PrimaryRoadId, false, 0, IdentityTransform, CreateStaticAppearance(primary, roadMat), true, RenderLayer.Scene));
         }
 
-        // Winter Porte incoming ferry road.
+        // Winter Porte incoming ferry road: second-tier dark-cased valley trunk.
         if (land.WinterPorte.RoadPoints.Length >= 2)
         {
             MeshBuilder porte = new();
-            AddRoadRibbon(porte, land.WinterPorte.RoadPoints, halfWidthMetres: 8.0, borderExtraMetres: 3.4, SecondaryRoadLift,
-                ChaosReliefField.Srgb(0xC6985E), ChaosReliefField.Srgb(0x4F3822));
+            AddRoadRibbon(porte, land.WinterPorte.RoadPoints, halfWidthMetres: 9.2, borderExtraMetres: 5.0, SecondaryRoadLift,
+                ChaosReliefField.Srgb(0xC69252), ChaosReliefField.Srgb(0x301E10));
             if (porte.IndexCount > 0)
                 staticFacts.Add(new AppearanceFact(PorteRoadId, false, 0, IdentityTransform, CreateStaticAppearance(porte, roadMat), true, RenderLayer.Scene));
         }
 
-        // Valley district approach roads.
+        // Valley district approach roads: clear dark-sepia ink borders so old roads stay crisp at Country scale.
         MeshBuilder districtRoads = new();
-        Color trackFill = ChaosReliefField.Srgb(0xBA9364);
-        Color trackEdge = ChaosReliefField.Srgb(0x57412B);
+        Color trackFill = ChaosReliefField.Srgb(0xB68956);
+        Color trackEdge = ChaosReliefField.Srgb(0x352314);
         foreach (ChaosTownSite dist in land.TownSites)
         {
             if (dist.Approach is not { Line.Count: >= 2 } approach) continue;
             Vector3[] pts = new Vector3[approach.Line.Count];
             for (int i = 0; i < approach.Line.Count; i++)
                 pts[i] = new Vector3((float)approach.Line[i].X, (float)approach.Line[i].Height, (float)approach.Line[i].Z);
-            AddRoadRibbon(districtRoads, pts, halfWidthMetres: 6.2, borderExtraMetres: 2.5, SecondaryRoadLift - 0.012f, trackFill, trackEdge);
+            AddRoadRibbon(districtRoads, pts, halfWidthMetres: 7.2, borderExtraMetres: 4.5, SecondaryRoadLift - 0.012f, trackFill, trackEdge);
         }
         if (districtRoads.IndexCount > 0)
             staticFacts.Add(new AppearanceFact(DistrictRoadsId, false, 0, IdentityTransform, CreateStaticAppearance(districtRoads, roadMat), true, RenderLayer.Scene));
 
-        // Earned secondary country byways and outpost lanes.
+        // Earned secondary country byways and outpost lanes: finer warm brown than main roads, with crisp dark-umber casing so they are easy to spot from far out.
         MeshBuilder secondaryRoads = new();
-        Color bywayFill = ChaosReliefField.Srgb(0xAE8B62);
-        Color bywayEdge = ChaosReliefField.Srgb(0x523E29);
+        Color bywayFill = ChaosReliefField.Srgb(0xA68158);
+        Color bywayEdge = ChaosReliefField.Srgb(0x3E2B1A);
         foreach (ChaosSecondaryRoad sec in land.SecondaryRoads)
         {
             if (sec.Road.Line.Count < 2) continue;
             Vector3[] pts = new Vector3[sec.Road.Line.Count];
             for (int i = 0; i < sec.Road.Line.Count; i++)
                 pts[i] = new Vector3((float)sec.Road.Line[i].X, (float)sec.Road.Line[i].Height, (float)sec.Road.Line[i].Z);
-            AddRoadRibbon(secondaryRoads, pts, halfWidthMetres: 5.0, borderExtraMetres: 2.0, SecondaryRoadLift - 0.020f, bywayFill, bywayEdge);
+            AddRoadRibbon(secondaryRoads, pts, halfWidthMetres: 5.4, borderExtraMetres: 3.6, SecondaryRoadLift - 0.020f, bywayFill, bywayEdge);
         }
         if (secondaryRoads.IndexCount > 0)
             staticFacts.Add(new AppearanceFact(SecondaryRoadsId, false, 0, IdentityTransform, CreateStaticAppearance(secondaryRoads, roadMat), true, RenderLayer.Scene));
+    }
+
+    private void AddDashedDivergentRoadRibbon(
+        MeshBuilder mb,
+        IReadOnlyList<Vector3> pts,
+        IReadOnlyList<Vector3>? primary,
+        double halfWidthMetres,
+        double borderExtraMetres,
+        float lift,
+        Color centerColor,
+        Color borderColor,
+        double divergeThresholdMetres,
+        double dashMetres,
+        double gapMetres)
+    {
+        List<Vector3> dense = DensifyRoad(pts, maxStepMetres: 7.0);
+        double thresholdSq = divergeThresholdMetres * divergeThresholdMetres;
+        double period = dashMetres + gapMetres;
+        double along = 0.0;
+
+        for (int i = 0; i + 1 < dense.Count; i++)
+        {
+            Vector3 a = dense[i], b = dense[i + 1];
+            double segLen = double.Hypot((double)b.X - a.X, (double)b.Z - a.Z);
+            double midAlong = along + segLen * 0.5;
+            along += segLen;
+
+            if (primary is { Count: >= 2 })
+            {
+                double mx = 0.5 * ((double)a.X + b.X), mz = 0.5 * ((double)a.Z + b.Z);
+                if (DistanceSqToPolyline2D(mx, mz, primary) <= thresholdSq)
+                    continue;
+            }
+            if (midAlong % period >= dashMetres)
+                continue;
+
+            (Vector3 bAL, Vector3 bAR, Vector3 cAL, Vector3 cAR) = RoadSection(dense, i, halfWidthMetres, borderExtraMetres, lift);
+            (Vector3 bBL, Vector3 bBR, Vector3 cBL, Vector3 cBR) = RoadSection(dense, i + 1, halfWidthMetres, borderExtraMetres, lift);
+            mb.AddQuadUp(bAL, bAR, bBR, bBL, borderColor, borderColor);
+            mb.AddSkirt(bAL, bBL, RoadSkirtDepth, borderColor);
+            mb.AddSkirt(bBR, bAR, RoadSkirtDepth, borderColor);
+            mb.AddQuadUp(cAL, cAR, cBR, cBL, centerColor, centerColor);
+        }
+    }
+
+    private static double DistanceSqToPolyline2D(double x, double z, IReadOnlyList<Vector3> pts)
+    {
+        double best = double.PositiveInfinity;
+        for (int i = 0; i + 1 < pts.Count; i++)
+        {
+            double ax = pts[i].X, az = pts[i].Z, bx = pts[i + 1].X, bz = pts[i + 1].Z;
+            double dx = bx - ax, dz = bz - az, lenSq = dx * dx + dz * dz;
+            double t = lenSq > 1e-6 ? Math.Clamp(((x - ax) * dx + (z - az) * dz) / lenSq, 0.0, 1.0) : 0.0;
+            double px = ax + dx * t - x, pz = az + dz * t - z;
+            double dSq = px * px + pz * pz;
+            if (dSq < best) best = dSq;
+        }
+        return best;
     }
 
     private void AddRoadRibbon(MeshBuilder mb, IReadOnlyList<Vector3> pts, double halfWidthMetres, double borderExtraMetres, float lift, Color centerColor, Color borderColor)

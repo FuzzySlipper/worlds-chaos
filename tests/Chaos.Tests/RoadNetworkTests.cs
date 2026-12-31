@@ -554,6 +554,7 @@ public sealed class RoadNetworkTests(ITestOutputHelper output)
     {
         SimplePolicy policy = new(1.4);
         int seedsWithCutOffPlace = 0;
+        int seedsWithMeaningfulTwoWay = 0;
 
         foreach (ulong seed in (ulong[])[7UL, 11UL, 23UL])
         {
@@ -646,16 +647,22 @@ public sealed class RoadNetworkTests(ITestOutputHelper output)
             if (cutOffCount > 0) seedsWithCutOffPlace++;
 
             bool redgateToPorte = net.Routes(net.PlaceNamed("redgate"), "porte", 0, policy, maxRoutes: 2).HasRoute;
-            int twoWayPairs = 0;
+            int rawTwoWayPairs = 0;
+            int meaningfulTwoWayPairs = 0;
             List<string> pNames = [.. net.Places.Select(p => p.Name)];
             for (int i = 0; i < pNames.Count; i++)
                 for (int j = i + 1; j < pNames.Count; j++)
-                    if (net.Routes(net.PlaceNamed(pNames[i]), pNames[j], 0, policy, maxRoutes: 2).Options.Count >= 2)
-                        twoWayPairs++;
-            Assert.True(twoWayPairs > 0, $"Seed {seed}: expected real 2-way road pairs in valley network.");
-            output.WriteLine($"  redgate->porte={redgateToPorte} twoWayPairs={twoWayPairs} cutOffOutposts={cutOffCount}");
+                {
+                    RouteChoices choices = net.Routes(net.PlaceNamed(pNames[i]), pNames[j], 0, policy, maxRoutes: 8);
+                    if (choices.Options.Count >= 2) rawTwoWayPairs++;
+                    if (ChaosTravelRules.FilterDistinctAlternatives(choices.Options, maxShown: 3).Count >= 2)
+                        meaningfulTwoWayPairs++;
+                }
+            if (meaningfulTwoWayPairs > 0) seedsWithMeaningfulTwoWay++;
+            output.WriteLine($"  redgate->porte={redgateToPorte} rawTwoWayPairs={rawTwoWayPairs} meaningfulTwoWayPairs={meaningfulTwoWayPairs} cutOffOutposts={cutOffCount}");
         }
         Assert.True(seedsWithCutOffPlace >= 1, "At least one seed must leave a place genuinely cut off from the road network.");
+        Assert.True(seedsWithMeaningfulTwoWay >= 2, "Expected meaningful distinct 2-way road pairs across at least 2 of seeds 7, 11, 23.");
     }
 
     [Fact]
@@ -671,28 +678,22 @@ public sealed class RoadNetworkTests(ITestOutputHelper output)
                 ChaosWorld w = game.World;
                 Assert.True(game.OpenReliefMap());
 
-                // 1. Real two-way road choice on seeded valley 7 (Redgate -> Painted Heights via Grain-Painted Heights byway vs main road)!
-                GrainRoadPreview? twoWay = null;
-                string chosenPlaceId = "";
-                foreach (RoadPlace place in w.Layout.TravelNetwork.Places)
-                {
-                    if (string.Equals(place.Name, "redgate", StringComparison.OrdinalIgnoreCase)) continue;
-                    GrainRoadPreview cand = w.TravelRules.PlanGrainRoadTrip(targetQuery: place.Name);
-                    if (cand.CanSetOut && cand.OptionCount >= 2)
-                    {
-                        twoWay = cand;
-                        chosenPlaceId = place.Name;
-                        break;
-                    }
-                }
-                Assert.NotNull(twoWay);
-                GrainRoadPreview way1 = twoWay!;
-                GrainRoadPreview way2 = way1.WithSelectedOption(1);
+                // 1. Real two-way road choice on seeded valley 7: Redgate -> Survey Strand must drop the trivial +45 m
+                //    corner-clip and offer genuinely distinct ways named by where they differ!
+                GrainRoadPreview toSurvey = w.TravelRules.PlanGrainRoadTrip(targetQuery: "colonial");
+                Assert.True(toSurvey.CanSetOut, $"Redgate -> Survey Strand refused: {toSurvey.Refusal}");
+                Assert.Equal(2, toSurvey.OptionCount);
+                Assert.NotEqual(toSurvey.Options![0].Summary, toSurvey.Options[1].Summary);
+                Assert.True(toSurvey.Options[1].DistanceMetres - toSurvey.Options[0].DistanceMetres >= 400.0,
+                    $"Expected meaningful distance difference between competing ways, got {toSurvey.Options[1].DistanceMetres - toSurvey.Options[0].DistanceMetres:F0} m.");
+                GrainRoadPreview way2 = toSurvey.WithSelectedOption(1);
                 Assert.Equal(1, way2.SelectedOptionIndex);
                 Assert.NotEqual(
-                    string.Join(",", way1.Legs!.Select(l => l.Road.Name)),
+                    string.Join(",", toSurvey.Legs!.Select(l => l.Road.Name)),
                     string.Join(",", way2.Legs!.Select(l => l.Road.Name)));
-                output.WriteLine($"Seed 7 live 2-way choice Redgate -> {chosenPlaceId}: Way 1 = {way1.StretchMetres:F0}m, Way 2 = {way2.StretchMetres:F0}m");
+                output.WriteLine($"Seed 7 Redgate -> Survey Strand ({toSurvey.OptionCount} ways):");
+                foreach (RoadRouteOption opt in toSurvey.Options)
+                    output.WriteLine($"  - {opt.Label} ({opt.DistanceMetres:F0} m)");
 
                 // 2. Travel along a newly connected outpost lane (Stonebridge) and step down onto live 12.5 cm cube ground!
                 GrainRoadPreview toStonebridge = w.TravelRules.PlanGrainRoadTrip(targetQuery: "stonebridge");
