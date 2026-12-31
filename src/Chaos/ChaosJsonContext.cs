@@ -2,6 +2,8 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Chaos.Buildings;
 using Chaos.Field;
+using Chaos.Residents;
+using Chaos.Residents.Core;
 using Chaos.Range;
 using Chaos.Saving;
 using Chaos.World;
@@ -13,7 +15,9 @@ namespace Chaos;
 /// Source-generated System.Text.Json metadata for browser/WASM and NativeAOT builds where
 /// reflection-based JSON serialization is disabled (<c>JsonSerializerIsReflectionEnabledByDefault = false</c>).
 /// </summary>
-[JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
+[JsonSourceGenerationOptions(
+    JsonSerializerDefaults.Web,
+    Converters = [typeof(JsonStringEnumConverter<AdultAge>), typeof(JsonStringEnumConverter<MeansBand>)])]
 [JsonSerializable(typeof(CottageRules))]
 [JsonSerializable(typeof(BuildingStyles))]
 [JsonSerializable(typeof(ResidentWardrobe))]
@@ -21,6 +25,11 @@ namespace Chaos;
 [JsonSerializable(typeof(Dictionary<string, OrchardFrame>))]
 [JsonSerializable(typeof(OrchardCast.Soldier[]))]
 [JsonSerializable(typeof(OrchardCast.Operator[]))]
+[JsonSerializable(typeof(TradeCatalogueDocument))]
+[JsonSerializable(typeof(NameCatalogueDocument))]
+[JsonSerializable(typeof(PlacePeopleSpec))]
+[JsonSerializable(typeof(DrawnPerson))]
+[JsonSerializable(typeof(DrawnPerson[]))]
 internal sealed partial class ChaosWebJson : JsonSerializerContext;
 
 [JsonSourceGenerationOptions(

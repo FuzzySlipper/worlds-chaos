@@ -77,4 +77,29 @@
       <FileWrites Include="$(_BuildingManifestPath)" />
     </ItemGroup>
   </Target>
+  <Target Name="GeneratePlaceContentManifest" BeforeTargets="CoreCompile">
+    <ItemGroup>
+      <_PlaceContentFile Include="$(Root)/content/places/*.json" Exclude="$(Root)/content/places/trades.json;$(Root)/content/places/names.json" />
+      <_PlaceManifestEntry Include="@(_PlaceContentFile -> 'places/%(Filename)%(Extension)')" />
+    </ItemGroup>
+    <PropertyGroup>
+      <_PlaceManifestPath>$(IntermediateOutputPath)PlaceContentManifest.g.cs</_PlaceManifestPath>
+    </PropertyGroup>
+    <ItemGroup>
+      <_PlaceManifestLines Include="// Auto-generated from content/places at build time." />
+      <_PlaceManifestLines Include="namespace Chaos.Residents%3B" />
+      <_PlaceManifestLines Include="internal static class PlaceContentManifest" />
+      <_PlaceManifestLines Include="{" />
+      <_PlaceManifestLines Include="    internal static readonly string[] Entries = Sort([" />
+      <_PlaceManifestLines Include="@(_PlaceManifestEntry -> Replace('\', '/') -> '        &quot;%(Identity)&quot;,')" />
+      <_PlaceManifestLines Include="    ])%3B" />
+      <_PlaceManifestLines Include="    private static string[] Sort(string[] entries) { System.Array.Sort(entries, System.StringComparer.Ordinal)%3B return entries%3B }" />
+      <_PlaceManifestLines Include="}" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(_PlaceManifestPath)" Lines="@(_PlaceManifestLines)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <Compile Include="$(_PlaceManifestPath)" Condition="!@(Compile->AnyHaveMetadataValue('FullPath', '$([System.IO.Path]::GetFullPath($(_PlaceManifestPath)))'))" />
+      <FileWrites Include="$(_PlaceManifestPath)" />
+    </ItemGroup>
+  </Target>
 </Project>

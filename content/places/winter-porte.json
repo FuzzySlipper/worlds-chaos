@@ -1,0 +1,212 @@
+{
+  "place": "winter-porte",
+  "seed": 18,
+  "people": "winter_porte",
+  "allegiance": "winter_porte",
+  "guard": {
+    "set": "quay_guard",
+    "livery": "deep-water",
+    "allegiance": "winter_porte"
+  },
+  "outsiders": {
+    "share": 0.15,
+    "from": {
+      "utilitarian": 3,
+      "long_caravan": 3,
+      "celestial": 2,
+      "still_current": 2
+    }
+  },
+  "trades": {},
+  "named": [
+    {
+      "id": "porte-sera",
+      "name": "Sera Vance",
+      "trade": "gate_watch",
+      "shift": "day",
+      "frame": "f",
+      "homeKind": "chandler",
+      "workLine": "Holding day watch at the South Gate. Keep wagons clear of the arch.",
+      "restLine": "Off gate shift until dawn; Corin holds the South Gate tonight."
+    },
+    {
+      "id": "porte-corin",
+      "name": "Corin Hal",
+      "trade": "gate_watch",
+      "shift": "night",
+      "frame": "m",
+      "homeKind": "chandler",
+      "workLine": "Night watch at the South Gate. Lanterns stay lit down Lantern Row.",
+      "restLine": "Catching the afternoon air before taking the South Gate watch at dusk."
+    },
+    {
+      "id": "porte-olen",
+      "name": "Harbourmaster Olen",
+      "trade": "harbour_master",
+      "frame": "m",
+      "age": "older",
+      "means": "comfortable",
+      "cut": "council",
+      "homeKind": "customs",
+      "workLine": "Checking manifests by the Customs House. The ferry packet runs on the tide.",
+      "restLine": "Stepping away from the quay ledgers for a breather."
+    },
+    {
+      "id": "porte-miri",
+      "name": "Clerk Miri",
+      "trade": "customs_registrar",
+      "frame": "f",
+      "cut": "ledger",
+      "homeKind": "customs",
+      "workLine": "Tallying bale weights and harbour dues for the Customs House.",
+      "restLine": "Rested my ink fingers — back to the quay books after the break."
+    },
+    {
+      "id": "porte-tov",
+      "name": "Purser Tov",
+      "trade": "purser",
+      "frame": "m",
+      "homeKind": "packet",
+      "workLine": "Selling ferry passage and sorting mail at the Packet Steps.",
+      "restLine": "The packet bell hasn't rung yet; taking a quiet seat in town."
+    },
+    {
+      "id": "porte-bramwell",
+      "name": "Porter Bramwell",
+      "trade": "porter",
+      "frame": "m",
+      "homeKind": "yali",
+      "workLine": "Hauling crates off Bale Wharf before the tide turns.",
+      "restLine": "Shoulders ache from silk bales — glad for a bench."
+    },
+    {
+      "id": "porte-nessa",
+      "name": "Porter Nessa",
+      "trade": "porter",
+      "frame": "f",
+      "homeKind": "townhouse",
+      "workLine": "Weighing freight in Porters' Court and sending carts up the High Steps.",
+      "restLine": "Done hauling for the hour; the breeze off the bay feels good."
+    },
+    {
+      "id": "porte-pip",
+      "name": "Hawker Pip",
+      "trade": "market_hawker",
+      "frame": "m",
+      "homeKind": "townhouse",
+      "workLine": "Fresh bolt cloth and ribbon at the Silk Market stalls!",
+      "restLine": "Packing the stall awning for a quiet spell by the square."
+    },
+    {
+      "id": "porte-ren",
+      "name": "Hawker Ren",
+      "trade": "market_hawker",
+      "frame": "f",
+      "homeKind": "townhouse",
+      "workLine": "Spices, sea-salt, and oil lamps right here in the Silk Market.",
+      "restLine": "Market slows a touch now — good time to sit by the pavilion."
+    },
+    {
+      "id": "porte-daro",
+      "name": "Chandler Daro",
+      "trade": "chandler",
+      "frame": "m",
+      "homeKind": "chandler",
+      "workLine": "Tar, cordage, and tallow at the Ship Chandler's counter.",
+      "restLine": "Shutting the chandlery ledger for a short rest."
+    },
+    {
+      "id": "porte-yael",
+      "name": "Mercer Yael",
+      "trade": "silk_mercer",
+      "frame": "f",
+      "homeKind": "mercer",
+      "workLine": "Fine dyed wool and raw silk at the Mercer's hall.",
+      "restLine": "Stepping out from the bolts of cloth to see the square."
+    },
+    {
+      "id": "porte-sola",
+      "name": "Sola of the Coffee House",
+      "trade": "coffee_keeper",
+      "frame": "f",
+      "homeKind": "coffee",
+      "workLine": "Hot coffee and spiced buns along Lantern Row.",
+      "restLine": "Kettle's banked low; taking a moment on the step."
+    },
+    {
+      "id": "porte-orla",
+      "name": "Bathkeeper Orla",
+      "trade": "bath_keeper",
+      "frame": "f",
+      "homeKind": "baths",
+      "workLine": "Stoking the boilers at the Harbour Baths down on the east wharf.",
+      "restLine": "Letting the steam clear before the evening bathers come."
+    },
+    {
+      "id": "porte-tamsin",
+      "name": "Weaver Tamsin",
+      "trade": "weaver",
+      "frame": "f",
+      "homeKind": "mercer",
+      "workLine": "Dyed trimmings and sailcloth on the Silk Market terrace.",
+      "restLine": "Resting my loom hands in the square."
+    },
+    {
+      "id": "porte-kael",
+      "name": "Ferryman Kael",
+      "trade": "ferryman",
+      "frame": "m",
+      "homeKind": "yali",
+      "workLine": "Watching the moorings and water gauge at Packet Steps.",
+      "restLine": "Sea's calm inside the mole — easy evening on the quay."
+    },
+    {
+      "id": "porte-jora",
+      "name": "Sailmaker Jora",
+      "trade": "sailmaker",
+      "frame": "m",
+      "homeKind": "townhouse",
+      "workLine": "Stitching canvas by Sail Court while the daylight holds.",
+      "restLine": "Put the palm and needle down for the hour."
+    },
+    {
+      "id": "porte-ives",
+      "name": "Cooper Ives",
+      "trade": "cooper",
+      "frame": "m",
+      "homeKind": "townhouse",
+      "workLine": "Hooped casks and herring barrels on the market edge.",
+      "restLine": "Taking a turn through the Silk Market before supper."
+    },
+    {
+      "id": "porte-mava",
+      "name": "Elder Mava",
+      "trade": "townsfolk",
+      "frame": "f",
+      "age": "older",
+      "homeKind": "yali",
+      "workLine": "Watching the High Steps and listening to the harbour gulls.",
+      "restLine": "Best bench in Winter Porte — you can watch both the gate and the sea."
+    },
+    {
+      "id": "porte-fenn",
+      "name": "Fenn the Stroller",
+      "trade": "townsfolk",
+      "frame": "m",
+      "homeKind": "townhouse",
+      "workLine": "Making the rounds from the Silk Market down to the wharf.",
+      "restLine": "No hurry today — Winter Porte runs on the tide, not the whip."
+    },
+    {
+      "id": "porte-lin",
+      "name": "Traveller Lin",
+      "trade": "traveller",
+      "frame": "f",
+      "people": "still_current",
+      "allegiance": "still_current",
+      "homeKind": "packet",
+      "workLine": "Waiting on the next ferry north out of Winter Porte.",
+      "restLine": "Staying at the harbour quarters until my packet sails."
+    }
+  ]
+}

@@ -1,0 +1,212 @@
+using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
+using Chaos.Field;
+using Chaos.Residents.Core;
+using Chaos.Towns;
+using Rusty.Engine;
+using RustyWorlds.Actors;
+using RustyWorlds.Towns;
+
+namespace Chaos.Residents;
+
+internal sealed record TradeCatalogueDocument(
+    Dictionary<string, TradeRecipe> Trades,
+    Dictionary<string, string>? CutMeans = null,
+    Dictionary<string, string>? HatMeans = null);
+
+internal sealed record NameCatalogueDocument(
+    Dictionary<string, NamePoolSpec> Pools);
+
+/// <summary>
+/// Chaos-specific adapter bridging <c>content/atelier/village/roster.json</c>, <c>bodies.json</c>,
+/// <c>content/atelier/wardrobe.json</c>, <c>content/places/trades.json</c>, <c>content/places/names.json</c>,
+/// and <c>content/places/*.json</c> onto the Chaos-free <see cref="WardrobeCatalog"/> core.
+/// </summary>
+internal sealed class ChaosPeopleCatalog
+{
+    private static readonly HashSet<string> OlderInkKeys = new(["salt", "pewter", "iron"], StringComparer.Ordinal);
+    private static readonly HashSet<string> OlderHairKeys = new(["thinning", "balding", "receding"], StringComparer.Ordinal);
+
+    internal static readonly WardrobeAssetLayout AssetLayout = new(
+        FaceModel: face => $"atelier/village/{face}.glb",
+        FaceTexture: face => $"atelier/village/{face}.png",
+        FaceDryTexture: face => $"atelier/village/{face}-dry.png",
+        HairModel: (face, hair) => $"atelier/village/{face}-{hair}.glb",
+        CutModel: cut => $"atelier/village/{cut}.glb",
+        FabricTexture: fabric => $"atelier/village/{fabric}.png",
+        TrimTexture: trims => $"atelier/village/{trims}.png",
+        HatModel: hat => $"atelier/village/hats/{hat}.glb",
+        HatTexture: hat => $"atelier/village/hats/{hat}.png",
+        BeardModel: beard => $"atelier/village/groom/{beard}.glb",
+        EyeTexture: eye => $"atelier/eyes/{eye}.png");
+
+    internal static readonly IReadOnlyDictionary<string, GoodFor> WorkplaceGoods = new Dictionary<string, GoodFor>(StringComparer.Ordinal)
+    {
+        ["watch"] = ChaosTownGood.Watch,
+        ["port_work"] = ChaosTownGood.PortWork,
+        ["trade_work"] = ChaosTownGood.TradeWork,
+        ["market"] = ChaosTownGood.Market,
+        ["shelter"] = ChaosTownGood.Shelter,
+        ["stand"] = ChaosTownGood.Stand,
+    };
+
+    internal WardrobeCatalog Catalog { get; }
+
+    private ChaosPeopleCatalog(WardrobeCatalog catalog) => Catalog = catalog;
+
+    internal static ChaosPeopleCatalog Load(IEngineContext engine)
+    {
+        OrchardCast roster = OrchardCast.Load(engine);
+        ResidentWardrobe wardrobe = ResidentWardrobe.Load(engine);
+        TradeCatalogueDocument tradesDoc = ReadContent(engine, "places/trades.json", ChaosWebJson.Default.TradeCatalogueDocument);
+        NameCatalogueDocument namesDoc = ReadContent(engine, "places/names.json", ChaosWebJson.Default.NameCatalogueDocument);
+        return FromSources(roster, wardrobe, tradesDoc, namesDoc);
+    }
+
+    internal static ChaosPeopleCatalog FromSources(
+        OrchardCast roster,
+        ResidentWardrobe wardrobe,
+        TradeCatalogueDocument tradesDoc,
+        NameCatalogueDocument namesDoc)
+    {
+        Dictionary<string, FrameSpec> frames = new(StringComparer.Ordinal);
+        foreach ((string frameKey, OrchardFrame f) in roster.Frames)
+        {
+            (int minCm, int maxCm) = frameKey == "f" ? (155, 173) : (166, 184);
+            frames[frameKey] = new FrameSpec(
+                f.StatureM,
+                f.Builds.Select(b => new FrameBuildSpec(b.Key, b.Name)).ToArray(),
+                minCm,
+                maxCm);
+        }
+
+        Dictionary<string, FaceSpec> faces = new(StringComparer.Ordinal);
+        foreach ((string faceKey, OrchardHead h) in roster.Faces)
+        {
+            bool older = h.Inks.All(ink => OlderInkKeys.Contains(ink));
+            faces[faceKey] = new FaceSpec(h.Frame, h.Skin, h.Hair, h.Inks, Older: older);
+        }
+
+        Dictionary<string, CutSpec> cuts = new(StringComparer.Ordinal);
+        foreach ((string cutKey, OrchardCut c) in roster.Cuts)
+            cuts[cutKey] = new CutSpec(c.Frame, c.Label, c.Base, c.Pattern, c.Uniform, c.Trims, c.Panel, c.BoundLegs);
+
+        Dictionary<string, HatSpec> hats = new(StringComparer.Ordinal);
+        foreach ((string hatKey, OrchardHat h) in roster.Hats)
+            hats[hatKey] = new HatSpec(h.Frame, h.Label, h.Fit, h.Shade, h.Uniform);
+
+        // Build unified dress sets: the rural base set from roster.People plus every named set in roster.Sets.
+        Dictionary<string, DressSetSpec> sets = new(StringComparer.Ordinal);
+        Dictionary<string, RoleRecipe> ruralRoles = new(StringComparer.Ordinal);
+        foreach (OrchardJob job in roster.People)
+            ruralRoles[job.Id] = new RoleRecipe(job.Trade, job.Cuts, job.Hats, job.Colours);
+        sets["rural"] = new DressSetSpec("rural", "Rural Valley", "rural", ruralRoles);
+
+        foreach ((string setId, TownDress dress) in roster.Sets)
+        {
+            Dictionary<string, RoleRecipe> roles = new(StringComparer.Ordinal);
+            foreach ((string slotId, TownRole role) in dress.Roles)
+                roles[slotId] = new RoleRecipe(role.Trade, role.Cuts, role.Hats, role.Colours);
+            string setKind = setId.EndsWith("_fire", StringComparison.Ordinal)
+                ? "service"
+                : !string.IsNullOrWhiteSpace(dress.Livery)
+                    ? "guard"
+                    : "civilian";
+            sets[setId] = new DressSetSpec(setId, dress.Label, dress.District, roles, dress.Livery, dress.Liveries, setKind);
+        }
+
+        Dictionary<string, TradeRecipe> trades = new(StringComparer.Ordinal);
+        foreach ((string key, TradeRecipe recipe) in tradesDoc.Trades)
+            trades[key] = recipe with { Key = key };
+
+        Dictionary<string, MeansBand> cutMeans = ParseMeansMap(tradesDoc.CutMeans);
+        Dictionary<string, MeansBand> hatMeans = ParseMeansMap(tradesDoc.HatMeans);
+
+        string[] eyes = wardrobe.Eyes.Keys.OrderBy(k => k, StringComparer.Ordinal).ToArray();
+
+        WardrobeCatalog catalog = new(
+            Frames: frames,
+            Faces: faces,
+            Cuts: cuts,
+            Hats: hats,
+            Inks: roster.Inks,
+            Colours: roster.Colours,
+            Eyes: eyes,
+            BodyWeights: roster.BodyWeights,
+            Grooming: roster.Grooming,
+            Sets: sets,
+            Trades: trades,
+            Names: namesDoc.Pools,
+            CutMeans: cutMeans,
+            HatMeans: hatMeans,
+            OlderInks: OlderInkKeys,
+            OlderHairs: OlderHairKeys);
+
+        return new ChaosPeopleCatalog(catalog);
+    }
+
+    internal static PlacePeopleSpec LoadPlace(IEngineContext engine, string placeIdOrPath)
+    {
+        string path = placeIdOrPath.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
+            ? placeIdOrPath
+            : $"places/{placeIdOrPath}.json";
+        return ReadContent(engine, path, ChaosWebJson.Default.PlacePeopleSpec);
+    }
+
+    internal static IReadOnlyList<PlacePeopleSpec> LoadAllPlaces(IEngineContext engine)
+    {
+        List<PlacePeopleSpec> places = new(PlaceContentManifest.Entries.Length);
+        foreach (string entry in PlaceContentManifest.Entries)
+            places.Add(ReadContent(engine, entry, ChaosWebJson.Default.PlacePeopleSpec));
+        return places;
+    }
+
+    /// <summary>
+    /// Converts what <paramref name="person"/> wears into a <see cref="PerceivedSide"/> for
+    /// <see cref="Sides.TakenFor"/> (#13237): witnesses read the wearer's coat/set, not their private allegiance.
+    /// </summary>
+    internal PerceivedSide PerceivedSideOf(DrawnPerson person) =>
+        PerceivedSide.OfSide(PlacePeopleGenerator.PerceivedSideOf(Catalog, person));
+
+    /// <summary>
+    /// Runs the full cross-set and cross-place validation check against real content assets in <paramref name="engine"/>.
+    /// </summary>
+    internal ValidationReport ValidateAll(IEngineContext engine, IReadOnlyList<PlacePeopleSpec>? places = null)
+    {
+        IReadOnlyList<PlacePeopleSpec> targets = places ?? LoadAllPlaces(engine);
+        Dictionary<string, bool> existsCache = new(StringComparer.Ordinal);
+        bool Exists(string path)
+        {
+            if (existsCache.TryGetValue(path, out bool found)) return found;
+            try
+            {
+                using ContentReference r = engine.Content.OpenReference(new(path));
+                found = engine.Content.ReadReferenceInfo(r).Span[0].ByteLength > 0;
+            }
+            catch
+            {
+                found = false;
+            }
+            existsCache[path] = found;
+            return found;
+        }
+        return WardrobeValidator.ValidateAll(Catalog, targets, AssetLayout, Exists);
+    }
+
+    private static T ReadContent<T>(IEngineContext engine, string path, JsonTypeInfo<T> typeInfo)
+    {
+        using ContentReference source = engine.Content.OpenReference(new(path));
+        uint length = (uint)engine.Content.ReadReferenceInfo(source).Span[0].ByteLength;
+        return JsonSerializer.Deserialize(engine.Content.ReadBytes(new(source, 0, length)).Span, typeInfo)
+            ?? throw new InvalidOperationException($"Failed to deserialize content '{path}'.");
+    }
+
+    private static Dictionary<string, MeansBand> ParseMeansMap(Dictionary<string, string>? raw)
+    {
+        Dictionary<string, MeansBand> map = new(StringComparer.Ordinal);
+        if (raw is null) return map;
+        foreach ((string key, string value) in raw)
+            map[key] = PlacePeopleGenerator.ParseMeans(value);
+        return map;
+    }
+}

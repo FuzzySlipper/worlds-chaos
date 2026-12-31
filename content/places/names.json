@@ -1,0 +1,49 @@
+{
+  "pools": {
+    "default": {
+      "maleGiven": ["Alden", "Bram", "Caleb", "Doran", "Emil", "Fenn", "Gideon", "Haldor", "Ives", "Joram", "Kael", "Leif", "Marek", "Nils", "Orin", "Tomas"],
+      "femaleGiven": ["Anya", "Bera", "Clara", "Dalia", "Elin", "Freya", "Greta", "Hanna", "Irma", "Jora", "Klara", "Lina", "Mava", "Nessa", "Orla", "Tamsin"],
+      "surnames": ["Ashford", "Bramwell", "Corwin", "Dall", "Fenwick", "Gale", "Harlow", "Ivers", "Kestrel", "Linden", "Marsh", "Norris", "Oakhaven", "Redfern", "Sutton", "Vance", "Weller", "Yarrow"]
+    },
+    "winter_porte": {
+      "maleGiven": ["Arslan", "Bramwell", "Corin", "Daro", "Emin", "Fenn", "Halim", "Iskender", "Ives", "Kael", "Kerem", "Levent", "Olen", "Selim", "Tarik", "Tov"],
+      "femaleGiven": ["Aylin", "Derya", "Esra", "Leyla", "Mava", "Miri", "Nadia", "Nessa", "Orla", "Sera", "Sola", "Soraya", "Tamsin", "Yael", "Zeynep", "Zora"],
+      "surnames": ["Akar", "Bosphor", "Chalkis", "Demir", "Ege", "Galata", "Hal", "Kara", "Korsan", "Liman", "Maris", "Noyan", "Ozan", "Pasha", "Riva", "Sari", "Tekin", "Vance"]
+    },
+    "utilitarian": {
+      "maleGiven": ["Arthur", "Bela", "Edward", "Ernest", "Frederick", "George", "Henry", "Hugh", "Linus", "Martin", "Oskar", "Silas", "Thomas", "Walter", "William", "Victor"],
+      "femaleGiven": ["Agnes", "Beatrice", "Clara", "Edith", "Eleanor", "Florence", "Harriet", "Ida", "Lida", "Mara", "Martha", "Maud", "Nell", "Petra", "Rosa", "Winifred"],
+      "surnames": ["Aldridge", "Barrow", "Briggs", "Cromwell", "Fletcher", "Gould", "Hargreaves", "Kemp", "Langley", "Mercer", "Nuttall", "Pemberton", "Radcliffe", "Shaw", "Turner", "Whitaker", "Yates"]
+    },
+    "celestial": {
+      "maleGiven": ["Arash", "Bahram", "Cyrus", "Darius", "Farhad", "Hafez", "Jamshid", "Kamran", "Kaveh", "Navid", "Omid", "Parviz", "Rostam", "Saeed", "Sohrab", "Zahir"],
+      "femaleGiven": ["Anahita", "Azadeh", "Bahar", "Darya", "Farah", "Golnar", "Laleh", "Mahsa", "Mina", "Nasrin", "Parisa", "Roshanak", "Shirin", "Simin", "Tara", "Yasmin"],
+      "surnames": ["Aftab", "Bahrani", "Darvish", "Farrokh", "Golshan", "Hekmat", "Jahan", "Khorasani", "Mahdavi", "Nouri", "Qasemi", "Razi", "Shirazi", "Tabrizi", "Vaziri", "Zandi"]
+    },
+    "necromancers": {
+      "maleGiven": ["Anselm", "Bastian", "Caspar", "Dieter", "Ewald", "Friedrich", "Gottlieb", "Heinrich", "Johann", "Konrad", "Lukas", "Matthias", "Otto", "Reinhard", "Ulrich", "Werner"],
+      "femaleGiven": ["Adelheid", "Berta", "Dorothea", "Else", "Frieda", "Gertrud", "Hedwig", "Ilse", "Johanna", "Katrin", "Liesel", "Magda", "Ottilie", "Sabine", "Ursula", "Waltraud"],
+      "surnames": ["Albrecht", "Bauer", "Brenner", "Eichler", "Fischer", "Gruber", "Hartmann", "Keller", "Kramer", "Lindner", "Meissner", "Neumann", "Richter", "Schaefer", "Vogel", "Weber", "Ziegler"]
+    },
+    "heights": {
+      "maleGiven": ["Amaru", "Atahualpa", "Chaski", "Huaman", "Inti", "Kuntur", "Manco", "Mateo", "Ninan", "Pachac", "Qori", "Rumi", "Sami", "Tupac", "Wayra", "Yauri"],
+      "femaleGiven": ["Aymara", "Chaska", "Illari", "Killa", "Kusi", "Llaqta", "Mayra", "Naira", "Paloma", "Qoyllur", "Sisa", "Sumac", "Tamia", "Urpi", "Wayta", "Yana"],
+      "surnames": ["Apaza", "Cahuana", "Choque", "Condori", "Flores", "Huanca", "Mamani", "Nina", "Paredes", "Quispe", "Ramos", "Salazar", "Ticona", "Valdez", "Vargas", "Yupanqui"]
+    },
+    "still_current": {
+      "maleGiven": ["Bo", "Chen", "Feng", "Guo", "Hao", "Jian", "Jun", "Lei", "Liang", "Ming", "Peng", "Qiang", "Rong", "Shen", "Wei", "Zhen"],
+      "femaleGiven": ["Ai", "Bao", "Fen", "Hua", "Jia", "Lan", "Li", "Lin", "Mei", "Ning", "Qing", "Shu", "Wen", "Xia", "Yan", "Yu"],
+      "surnames": ["Bai", "Cao", "Chen", "Deng", "Fang", "Gao", "Han", "He", "Huang", "Li", "Lin", "Liu", "Ma", "Song", "Sun", "Tang", "Wang", "Xu", "Zhang", "Zhou"]
+    },
+    "long_caravan": {
+      "maleGiven": ["Altan", "Batu", "Chuluun", "Dava", "Erdene", "Ganzorig", "Jargal", "Khurel", "Lkhagva", "Munkh", "Naran", "Ochir", "Sukh", "Temur", "Tsend", "Zorig"],
+      "femaleGiven": ["Altai", "Bayarmaa", "Bolor", "Chimeg", "Delger", "Enkh", "Gerel", "Khongor", "Maral", "Narangerel", "Odval", "Oyun", "Saran", "Solongo", "Tsetseg", "Urna"],
+      "surnames": ["Arslan", "Baatar", "Bayan", "Borjigin", "Chonos", "Dalai", "Dorj", "Gobi", "Khangai", "Khori", "Noyon", "Orkhon", "Sain", "Selenge", "Tumen", "Ulaan"]
+    },
+    "rural": {
+      "maleGiven": ["Bela", "Finn", "Giles", "Hollis", "Linus", "Nels", "Oskar", "Owen", "Pip", "Rowan", "Silas", "Toby"],
+      "femaleGiven": ["Anja", "Bess", "Ida", "Lida", "Mara", "Maren", "Meg", "Nora", "Petra", "Ren", "Rosa", "Wren"],
+      "surnames": ["Barley", "Brook", "Clover", "Dale", "Fallow", "Green", "Heath", "Meadows", "Mill", "Orchard", "Reed", "Thorn", "Willow", "Wood"]
+    }
+  }
+}
