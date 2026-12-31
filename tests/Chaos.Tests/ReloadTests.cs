@@ -314,7 +314,7 @@ public sealed class ReloadTests
     public void Shove_lag_is_step_independent_and_does_not_displace_aimed_sights()
     {
         ChaosBodyMotion single = new(), split = new();
-        MoveStep landAndShove = new()
+        MoveStep landAndShoveSingle = new()
         {
             Grounded = true,
             Landed = true,
@@ -322,12 +322,14 @@ public sealed class ReloadTests
             Shoved = .2f,
             ShovedDisplacement = new(.2f, 0, 0),
         };
+        MoveStep landAndShoveSplitFirst = landAndShoveSingle with { Shoved = .2f / 3f, ShovedDisplacement = new(.2f / 3f, 0, 0) };
+        MoveStep shoveSplitRest = new() { Grounded = true, Shoved = .2f / 3f, ShovedDisplacement = new(.2f / 3f, 0, 0) };
         MoveStep still = new() { Grounded = true };
 
-        single.Step(in landAndShove, 4.5f, 7.2f, .05f, default, -Vector3.UnitZ);
-        split.Step(in landAndShove, 4.5f, 7.2f, 1f / 60f, default, -Vector3.UnitZ);
+        single.Step(in landAndShoveSingle, 4.5f, 7.2f, .05f, default, -Vector3.UnitZ);
+        split.Step(in landAndShoveSplitFirst, 4.5f, 7.2f, 1f / 60f, default, -Vector3.UnitZ);
         for (int i = 0; i < 2; i++)
-            split.Step(in still, 4.5f, 7.2f, 1f / 60f, default, -Vector3.UnitZ);
+            split.Step(in shoveSplitRest, 4.5f, 7.2f, 1f / 60f, default, -Vector3.UnitZ);
 
         Assert.True(Vector3.Distance(single.RightHand.Position, split.RightHand.Position) < 1e-5f,
             $"Single {single.RightHand.Position} vs split {split.RightHand.Position}");

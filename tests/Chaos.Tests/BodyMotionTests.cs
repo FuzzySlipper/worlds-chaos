@@ -199,7 +199,7 @@ public sealed class BodyMotionTests
             engine.PlayerOptions.Change(new PlayerOptionChangeRequest("cameraMotion", "0"));
             game.Update(MakeUpdate(1));
             Assert.Equal(0f, game.Player.Input.CameraMotion, 4);
-            bm.Trigger(new BlowCue(BlowOutcome.Hurt, Hands.None, Vector3.UnitX, Weight: 1.5f));
+            bm.Trigger(new BlowCue(BlowOutcome.Hurt, Hands.Both, Vector3.UnitX, Weight: 1.5f));
             Advance(game, 3);
             Assert.NotEqual(ViewOffset.None, bm.ViewOffset);
             Assert.True(bm.RightHand.Position.Length() > 0.005f, $"Expected hands to keep blow offset when cameraMotion=0, got {bm.RightHand.Position}");
@@ -314,7 +314,7 @@ public sealed class BodyMotionTests
         MoveStep still = new() { Grounded = true };
         MoveStep walk = new() { Grounded = true, Travelled = 4.5f * Tick60, Speed = 4.5f };
 
-        withHiddenHurt.Trigger(new BlowCue(BlowOutcome.Hurt, Hands.None, Vector3.UnitX, Weight: 1.5f), handsHidden: true);
+        withHiddenHurt.Trigger(new BlowCue(BlowOutcome.Hurt, Hands.Both, Vector3.UnitX, Weight: 1.5f), handsHidden: true);
         withHiddenHurt.Step(in still, 4.5f, 7.2f, Tick60, default, -Vector3.UnitZ, handsHidden: true);
         control.Step(in still, 4.5f, 7.2f, Tick60, default, -Vector3.UnitZ, handsHidden: false);
 
@@ -322,6 +322,32 @@ public sealed class BodyMotionTests
         Assert.NotEqual(ViewOffset.None, withHiddenHurt.ViewOffset);
         Assert.Equal(HandOffset.None, withHiddenHurt.RightHand);
         Assert.Equal(HandOffset.None, withHiddenHurt.LeftHand);
+
+        // Verify a shove while hands are hidden (shown: Hands.None) also leaves hand springs unloaded while rocking the view,
+        // and a blow from behind (-Z) throws hands forward opposite to a blow from in front (+Z) (#13315).
+        ChaosBodyMotion hiddenShove = new();
+        hiddenShove.SetStrong();
+        hiddenShove.SetAmounts(hiddenShove.Amounts with { IdleBreath = 0f });
+        MoveStep shoveStep = new() { Grounded = true, Shoved = 0.2f, ShovedDisplacement = new(0.2f, 0f, 0f) };
+        hiddenShove.Step(in shoveStep, 4.5f, 7.2f, Tick60, default, -Vector3.UnitZ, handsHidden: true);
+        Assert.NotEqual(ViewOffset.None, hiddenShove.ViewOffset);
+        Assert.Equal(HandOffset.None, hiddenShove.RightHand);
+        Assert.Equal(HandOffset.None, hiddenShove.LeftHand);
+        hiddenShove.Step(in still, 4.5f, 7.2f, Tick60, default, -Vector3.UnitZ, handsHidden: false);
+        Assert.Equal(HandOffset.None, hiddenShove.RightHand);
+        Assert.Equal(HandOffset.None, hiddenShove.LeftHand);
+
+        ChaosBodyMotion frontHurt = new(), backHurt = new();
+        frontHurt.SetStrong();
+        backHurt.SetStrong();
+        frontHurt.SetAmounts(frontHurt.Amounts with { IdleBreath = 0f });
+        backHurt.SetAmounts(backHurt.Amounts with { IdleBreath = 0f });
+        frontHurt.Trigger(new BlowCue(BlowOutcome.Hurt, Hands.Both, Vector3.UnitZ, Weight: 1.2f));
+        backHurt.Trigger(new BlowCue(BlowOutcome.Hurt, Hands.Both, -Vector3.UnitZ, Weight: 1.2f));
+        frontHurt.Step(in still, 4.5f, 7.2f, Tick60, default, -Vector3.UnitZ);
+        backHurt.Step(in still, 4.5f, 7.2f, Tick60, default, -Vector3.UnitZ);
+        Assert.True(frontHurt.RightHand.Position.Z > 0.002f, $"Front blow (+Z) should knock hands back (+Z), got {frontHurt.RightHand.Position}");
+        Assert.True(backHurt.RightHand.Position.Z < -0.002f, $"Back blow (-Z) should throw hands forward (-Z), got {backHurt.RightHand.Position}");
 
         // Now show hands and trigger a visible left-only Blocked cue while walking:
         // Right hand must match the no-hidden-hit control bit-for-bit, and visible walk gait resumes immediately!

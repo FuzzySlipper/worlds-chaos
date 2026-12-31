@@ -2623,7 +2623,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
                 Blows.RecordHitActor(Clock.Now, soldierBlow.Id, isShot: false, "you", lost, Ledger.FateOf(who));
             OnPlayerBlowCue?.Invoke(new BlowCue(
                 BlowOutcome.Hurt,
-                Hands.None,
+                Hands.Both,
                 IncomingLocalDirection(blow.By),
                 Math.Clamp((float)(lost / 1.5), 0.7f, 1.8f)));
         }
@@ -3006,13 +3006,13 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             if (diff.LengthSquared() > 1e-6f)
                 return ChaosBodyMotion.ToCameraLocal(Vector3.Normalize(diff), lastPlayerGaze.Forward);
         }
-        return Vector3.UnitZ;
+        return Vector3.Zero;
     }
 
     private static Vector3 StrokeLocalDirection(string deed)
     {
         Vector3 way = MeleeStroke.For(deed).Way;
-        if (way.LengthSquared() <= 1e-6f) return -Vector3.UnitZ;
+        if (way.LengthSquared() <= 1e-6f) return Vector3.Zero;
         // MeleeStroke.Way uses +Z forward; BlowCue.LocalDirection uses camera space (-Z forward).
         return Vector3.Normalize(new Vector3(way.X, way.Y, -way.Z));
     }
