@@ -4294,7 +4294,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             case "go-northbank" or "go-redgate":
             {
                 string dest = actionId == "go-northbank" ? "northbank" : "redgate";
-                GrainRoadPreview preview = world.TravelRules.PlanGrainRoadTrip(targetQuery: dest);
+                GrainRoadPreview preview = ChaosReliefMapUi.PlanQuickEndpoint(world, dest);
                 string? why = world.StartOrRerouteMapTravel(preview, paused: false);
                 if (why is not null) map.SetStatus(why);
                 else

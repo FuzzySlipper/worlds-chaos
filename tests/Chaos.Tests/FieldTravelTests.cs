@@ -1,8 +1,12 @@
 using System.Numerics;
+using System.Text;
+using System.Text.Json;
 using Chaos.Land;
 using Chaos.Map;
 using Chaos.Saving;
 using Chaos.World;
+using Rusty.Engine;
+using Rusty.Engine.Input;
 using Rusty.Engine.Testing;
 using RustyWorlds.Actors;
 using RustyWorlds.Roads;
@@ -475,6 +479,41 @@ public sealed class FieldTravelTests(ITestOutputHelper output)
         {
             host.Call(_ => game.Dispose());
         }
+
+        // 4. Activating "To Northbank" early (after a single 64-cell step) starts the road trip immediately without draining the foot grid.
+        host.Call(engine =>
+        {
+            using ChaosProduct quickGame = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
+            quickGame.Start();
+            ChaosWorld qw = quickGame.World;
+            ulong qTick = 0;
+
+            Assert.True(quickGame.OpenReliefMap());
+            quickGame.Update(new ProductUpdate(
+                new ProductUpdateFacts(ProductLifecycleState.Running, 1, 1, 0, qTick++, 60, 1, 0, 1.0 / 60),
+                default));
+            Assert.False(qw.FieldNetwork.IsPrepared(qw.TravelRules.FootFieldPolicy));
+
+            ProductInputEvent goNorthbank = new()
+            {
+                Kind = InputEventKind.DirectProductPayload,
+                ValueKind = InputValueKind.ProductPayload,
+                Intent = Encoding.UTF8.GetBytes("chaos.map"),
+                PayloadContract = Encoding.UTF8.GetBytes("chaos.map.v1"),
+                PayloadData = JsonSerializer.SerializeToUtf8Bytes(
+                    new ReliefMapRequest("go-northbank", null, 0, false, null),
+                    ReliefMapJson.Default.ReliefMapRequest),
+            };
+            quickGame.Update(new ProductUpdate(
+                new ProductUpdateFacts(ProductLifecycleState.Running, 1, 1, 0, qTick++, 60, 1, 0, 1.0 / 60),
+                [goNorthbank]));
+
+            Assert.True(qw.Travel.IsActive, "Expected early 'To Northbank' click to start the road trip immediately.");
+            Assert.Equal(TravelPhase.Moving, qw.Travel.Phase);
+            Assert.False(FieldRoad.IsFieldRoad(qw.Travel.Course!.Value.Road));
+            Assert.False(qw.FieldNetwork.IsPrepared(qw.TravelRules.FootFieldPolicy),
+                "Activating 'To Northbank' on a clear road must not synchronously drain the unprepared field grid.");
+        });
     }
 
     [Fact]

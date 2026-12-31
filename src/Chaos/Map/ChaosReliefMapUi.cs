@@ -78,7 +78,7 @@ internal sealed class ChaosReliefMapUi
         return list;
     }
 
-    private static GrainRoadPreview PlanQuickEndpoint(ChaosWorld world, string targetQuery)
+    internal static GrainRoadPreview PlanQuickEndpoint(ChaosWorld world, string targetQuery)
     {
         // Try built roads first so opening the relief map on a road never forces synchronous field-grid preparation
         // just to populate quick-departure buttons; fall back to across-country walking (non-blocking) when off-road or road-blocked.
