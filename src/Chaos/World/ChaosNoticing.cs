@@ -150,30 +150,15 @@ internal sealed class ChaosNoticing(ChaosWorld world) : INoticingRules
     }
 
     /// <summary>
-    /// Refreshes hostile watchers from <see cref="ChaosReports.Knowledge"/> via <see cref="Uniforms"/>:
-    /// only living awake actors whose recorded deeds turn them hostile against the player are marked hostile.
-    /// </summary>
-    internal void SyncHostilesFromKnowledge(double at)
-    {
-        foreach (ActorId who in world.Roster.Awake)
-        {
-            if (who == world.Player || world.Ledger.FateOf(who) != Fate.Alive) continue;
-            string origin = world.Ledger.OriginOf(who).Name;
-            if (IsHostileInKnowledge(origin, at))
-                MarkHostile(origin);
-        }
-    }
-
-    /// <summary>
     /// Reacts to a completed minded taking from the grain wagon by consulting <see cref="ChaosReports.Knowledge"/>
     /// (populated by <see cref="TakingWitnesses"/>) for who witnessed it. Only living awake convoy escorts
-    /// (index &gt;= 1, so the driver keeps rolling the wagon on down the road) who actually witnessed this taking
+    /// (index &gt;= 1, so the driver keeps rolling the wagon on down the road and non-escort witnesses such as
+    /// the carter or townsfolk are never turned into pursuers or travel blockers) who actually witnessed this taking
     /// and hold a hostile theft deed in <see cref="Knowledge"/> are set after the player.
     /// Returns a single spoken call from the first newly pursuing escort on the first witnessed sack, or null.
     /// </summary>
     internal string? ReactToUsed(in Used used, double at)
     {
-        SyncHostilesFromKnowledge(at);
         if (!used.Minded || used.Noticed.Count == 0) return null;
         if (world.Convoy.Way is not { InPlay: true } way) return null;
 

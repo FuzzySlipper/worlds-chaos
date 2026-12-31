@@ -513,6 +513,57 @@ public sealed class TakingWitnessesTests
         }
     }
 
+    [Fact]
+    public void Carter_only_witness_records_deed_and_tells_bram_without_chasing_or_refusing_travel()
+    {
+        using EngineTestHost host = EngineTestHost.Create();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = new(engine);
+            ChaosWorld world = game.World;
+            game.JumpToSite(world.Land.Northbank);
+            game.Step(Still, 1f / 60f);
+            Assert.True(world.Things.TryGet(ChaosMap.GrainWagonId, out Usable wagon));
+
+            PlacePlayerBesideWagon(game, wagon);
+            TurnAwayFrom(world, world.Convoy.Escort, game.Player.Feet);
+            TurnAwayFrom(world, world.People.Bram, game.Player.Feet);
+            FaceToward(world, world.Convoy.Carter, game.Player.Feet, withinMetres: 4.0f);
+
+            // Steal 1 sack while ONLY the carter (driver, index 0) is watching.
+            Assert.Null(world.UseThing(ChaosMap.GrainWagonId));
+            Assert.Equal(1ul, world.PlayerGrain);
+            Assert.DoesNotContain("Guild Escort:", world.LastNotice);
+
+            // Remain in the carter's view while stepping so Notices.Step runs repeatedly.
+            for (int i = 0; i < 60; i++) game.Step(Still, 1f / 60f);
+
+            // The carter keeps his witnessed theft deed, but neither carter nor escort enters the chase or locks travel.
+            Assert.NotEmpty(TheftDeedsOf(world, "carter"));
+            Assert.Empty(TheftDeedsOf(world, "escort-1"));
+            Assert.False(world.NoticingRules.IsHostile("carter"));
+            Assert.False(world.NoticingRules.IsHostile("escort-1"));
+            Assert.Null(world.NoticingRules.PursuedBy());
+            Assert.Null(world.SignpostTravelRefusal());
+
+            // Once the convoy returns home to Northbank, the carter still tells Bram, and travel stays open.
+            double oneWay = world.Convoy.OutboundTravelSeconds;
+            double homeAt = 12 * 3600 + 2 * oneWay + 15;
+            world.Rest(homeAt - world.Clock.Now);
+            Assert.True(world.Convoy.IsWagonHome);
+
+            List<Learned> bramDeeds = TheftDeedsOf(world, "bram");
+            Assert.Single(bramDeeds);
+            Assert.Equal("carter", bramDeeds[0].From);
+            Assert.Equal(How.Told, bramDeeds[0].How);
+            Assert.Contains("Tomas the Carter came back and told me", world.Reports.SpeakAsFactor("bram", world.Clock.Now));
+            Assert.False(world.NoticingRules.IsHostile("bram"));
+            Assert.Null(world.NoticingRules.PursuedBy());
+            Assert.Null(world.SignpostTravelRefusal());
+            Assert.Empty(world.Warned);
+        });
+    }
+
     private static void PlacePlayerBesideWagon(ChaosProduct game, Usable wagon)
     {
         Vector3 ahead = Facing.Forward(wagon.Placed.Turn);
