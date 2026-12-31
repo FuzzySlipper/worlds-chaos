@@ -677,6 +677,9 @@ public sealed class ConvoyRobberyLoopTests
                 Assert.False(w.Land.ColumnAt(playerWorld.X, playerWorld.Z).IsUnderWater, "Meeting step-down must land on dry ground.");
                 Assert.True(game.Country.NearRing.DrawnGroundReadyAround(playerWorld.X, playerWorld.Z, ChaosGround.ArrivalCarryRadius),
                     "Near ground meshes must be visibly ready before the map/road strip lets go.");
+                Assert.True(game.Country.MidRing.ResidentChunks > 0,
+                    "Mid-ring (50 cm) ground must be streamed before the map/road strip lets go.");
+                AssertDrawnGroundRings(game.Country, playerWorld.X, playerWorld.Z, "convoy meeting step-down");
 
                 Vector3 wagonWorld = w.Convoy.WagonWorldFeet(w.Clock.Now)!.Value;
                 Vector3 driverWorld = w.Atlas.In(ChaosMap.Valley, w.Roster.Where(w.Convoy.Carter)!.Value).Feet;
@@ -1269,6 +1272,104 @@ public sealed class ConvoyRobberyLoopTests
             game.Player.Place(local, escapeYaw, onFloor: true);
             w.SyncCubeGroundAfterJump(game.Country, local, escapeYaw * MathF.PI / 180f);
         });
+    }
+
+    [Fact]
+    public void Step_down_by_seed7_grain_crossing_2_draws_mid_ring_ground_at_60m_and_150m()
+    {
+        using EngineTestHost host = EngineTestHost.Create();
+        ChaosProduct game = host.Call(engine => new ChaosProduct(engine, loadsIn: 2));
+        try
+        {
+            host.Call(_ =>
+            {
+                game.Start();
+                ChaosWorld w = game.World;
+                GrainRoadPreview toCrossing = w.TravelRules.PlanGrainRoadTrip(targetQuery: "grain-crossing");
+                Assert.True(toCrossing.CanSetOut, $"Expected route to Seed 7 grain crossing 2: {toCrossing.Refusal}");
+                Assert.Null(w.StartOrRerouteMapTravel(toCrossing));
+                // Stop on the low coastal bank just short of Seed 7's grain crossing 2 bridge, then step down.
+                double bankApproach = Math.Max(0, toCrossing.ExpectedWorldSeconds - 25.0 * w.Clock.Pace);
+                TestCrossings.AdvancePassingMeetings(w, bankApproach);
+                Assert.Null(w.Travel.StepDown());
+            });
+
+            TestCrossings.WaitForCrossing(host, game);
+
+            host.Call(_ =>
+            {
+                ChaosWorld w = game.World;
+                Assert.False(w.Travel.IsActive);
+                Vector3 playerWorld = w.PlayerValleyWorldFeet();
+                Assert.False(w.Land.ColumnAt(playerWorld.X, playerWorld.Z).IsUnderWater,
+                    $"Step-down on the low coastal bank by Seed 7 grain crossing 2 must stand on dry ground (y={playerWorld.Y:F2}, sea={w.Land.SeaLevel:F2}).");
+                Assert.True(game.Country.NearRing.DrawnGroundReadyAround(playerWorld.X, playerWorld.Z, ChaosGround.ArrivalCarryRadius),
+                    "Near ring (24 m) must be visibly meshed on arrival at grain crossing 2.");
+                Assert.True(game.Country.MidRing.ResidentChunks > 0,
+                    "Mid ring (50 cm) must not be empty (0ch) on arrival at the low coastal bank by grain crossing 2.");
+                AssertDrawnGroundRings(game.Country, playerWorld.X, playerWorld.Z, "Seed 7 grain crossing 2 step-down");
+                Assert.Empty(w.Warned);
+            });
+
+            // Let all three rings settle so MidRing opens its 72 m inner hole around the player, then make a
+            // short nearby step-down along the road to verify the active-inner-hole branch also completes cleanly
+            // with drawn Near/Mid ground across 24 m, 60 m, and 150 m.
+            TestCrossings.WaitForAllRingsSettled(host, game, "grain-crossing-2-settle");
+            host.Call(_ =>
+            {
+                ChaosWorld w = game.World;
+                Vector3 here = w.PlayerValleyWorldFeet();
+                Assert.True(game.Country.MidRing.IsInsideActiveInnerHole(here.X, here.Z),
+                    "Expected MidRing's inner hole to open once NearRing settled at grain crossing 2.");
+                GrainRoadPreview toNb = w.TravelRules.PlanGrainRoadTrip(targetQuery: "northbank");
+                Assert.True(toNb.CanSetOut, $"Expected onward route from grain crossing 2: {toNb.Refusal}");
+                Assert.Null(w.StartOrRerouteMapTravel(toNb));
+                TestCrossings.AdvancePassingMeetings(w, 8.0 * w.Clock.Pace);
+                Assert.Null(w.Travel.StepDown());
+            });
+
+            long nearbyStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            TestCrossings.WaitForCrossing(host, game);
+            double nearbySeconds = System.Diagnostics.Stopwatch.GetElapsedTime(nearbyStart).TotalSeconds;
+            Assert.True(nearbySeconds < 10.0,
+                $"Nearby step-down with active MidRing inner hole must finish without hitting the 12 s visual timeout (took {nearbySeconds:F2} s).");
+
+            host.Call(_ =>
+            {
+                ChaosWorld w = game.World;
+                Assert.False(w.Travel.IsActive);
+                Vector3 playerWorld = w.PlayerValleyWorldFeet();
+                Assert.True(game.Country.NearRing.DrawnGroundReadyAround(playerWorld.X, playerWorld.Z, ChaosGround.ArrivalCarryRadius),
+                    "Near ring (24 m) must stay meshed after a short nearby step-down.");
+                AssertDrawnGroundRings(game.Country, playerWorld.X, playerWorld.Z, "Seed 7 nearby step-down after settle");
+                Assert.Empty(w.Warned);
+            });
+        }
+        finally
+        {
+            host.Call(_ => game.Dispose());
+        }
+    }
+
+    private static void AssertDrawnGroundRings(ChaosVoxelCountry country, double worldX, double worldZ, string label)
+    {
+        ulong nearRev = country.NearRing.ReadMeshRevision();
+        ulong midRev = country.MidRing.ReadMeshRevision();
+        foreach (double radius in new[] { 24.0, 60.0, 150.0 })
+        {
+            for (int dir = 0; dir < 8; dir++)
+            {
+                double angle = dir * (Math.PI / 4.0);
+                double px = worldX + Math.Cos(angle) * radius;
+                double pz = worldZ + Math.Sin(angle) * radius;
+                Assert.True(country.HasDrawnGroundAt(px, pz),
+                    $"{label}: expected drawn terrain at r={radius:0} m bearing={dir * 45} deg ({px:F1}, {pz:F1}).");
+                bool nearOrMid = country.NearRing.HasDrawnGroundAt(px, pz, nearRev)
+                    || country.MidRing.HasDrawnGroundAt(px, pz, midRev);
+                Assert.True(nearOrMid,
+                    $"{label}: expected Near or Mid (50 cm) drawn ground (not bare Far/sea) at r={radius:0} m bearing={dir * 45} deg ({px:F1}, {pz:F1}).");
+            }
+        }
     }
 
     private static ChaosProduct ReloadFromStore(EngineTestHost host, ChaosProduct current, InMemorySaveStore store, int loadsIn = 1)

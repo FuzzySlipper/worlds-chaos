@@ -107,6 +107,7 @@ internal sealed class ChaosVoxelRing : IDisposable
     internal int ResidentColumns => ResidentChunks;
     internal bool Settled => streamer.AllIsIn;
     internal int InFlight => streamer.InFlight;
+    internal InnerHole? ActiveHole => activeHole;
 
     private void RecordFlightProgress()
     {
@@ -321,6 +322,58 @@ internal sealed class ChaosVoxelRing : IDisposable
                     return false;
             }
         return foundSolid > 0;
+    }
+
+    /// <summary>
+    /// True once every column of this ring within <paramref name="radiusMetres"/> of global (<paramref name="worldX"/>, <paramref name="worldZ"/>)
+    /// that is outside any active inner hole has finished streaming, holds at least one resident non-air chunk,
+    /// and has its visual mesh revision caught up to that column's accepted source revision.
+    /// </summary>
+    internal bool DrawnAreaReadyAround(double worldX, double worldZ, double radiusMetres)
+    {
+        InnerHole? hole = activeHole;
+        if (hole is null && !streamer.AreaIsIn(worldX, worldZ, radiusMetres))
+            return false;
+
+        long cMinX = (long)Math.Floor((worldX - radiusMetres) / chunkMetres);
+        long cMaxX = (long)Math.Floor((worldX + radiusMetres) / chunkMetres);
+        long cMinZ = (long)Math.Floor((worldZ - radiusMetres) / chunkMetres);
+        long cMaxZ = (long)Math.Floor((worldZ + radiusMetres) / chunkMetres);
+        if (reaskedColumns.Count > 0)
+        {
+            foreach ((long rx, long rz) in reaskedColumns)
+                if (rx >= cMinX && rx <= cMaxX && rz >= cMinZ && rz <= cMaxZ)
+                    return false;
+        }
+        ulong meshRevision = ReadMeshRevision();
+        double rSq = radiusMetres * radiusMetres;
+        int checkedCols = 0;
+        for (long cz = cMinZ; cz <= cMaxZ; cz++)
+            for (long cx = cMinX; cx <= cMaxX; cx++)
+            {
+                double minX = cx * chunkMetres, maxX = minX + chunkMetres;
+                double minZ = cz * chunkMetres, maxZ = minZ + chunkMetres;
+                double offX = worldX - Math.Clamp(worldX, minX, maxX);
+                double offZ = worldZ - Math.Clamp(worldZ, minZ, maxZ);
+                if (offX * offX + offZ * offZ > rSq) continue;
+                if (hole is InnerHole h && IsWhollyInside(cx, cz, h, chunkMetres)) continue;
+
+                checkedCols++;
+                bool straddlesHole = hole is InnerHole h2 && IntersectsHole(cx, cz, h2, chunkMetres);
+                if (residentColumns.TryGetValue((cx, cz), out (int Chunks, ulong SourceRev) entry) && entry.Chunks > 0)
+                {
+                    if (meshRevision < entry.SourceRev)
+                        return false;
+                }
+                else if (!straddlesHole)
+                {
+                    return false;
+                }
+
+                if (hole is not null && !streamer.AreaIsIn(minX + chunkMetres * 0.5, minZ + chunkMetres * 0.5, 0.01))
+                    return false;
+            }
+        return checkedCols > 0;
     }
 
     /// <summary>True once every wanted column within <paramref name="radiusMetres"/> of global (worldX, worldZ) is resident and colliding.</summary>

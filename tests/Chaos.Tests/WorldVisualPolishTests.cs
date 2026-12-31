@@ -281,11 +281,15 @@ public sealed class WorldVisualPolishTests
             int floatingTrees = 0;
             int redgateMidBefore = 0;
             int redgateFarBefore = 0;
+            double redgateX = 0;
+            double redgateZ = 0;
 
             host.Call(_ =>
             {
                 redgateMidBefore = game!.Country.MidRing.ResidentChunks;
                 redgateFarBefore = game.Country.FarRing.ResidentChunks;
+                redgateX = game.World.Land.Redgate.X;
+                redgateZ = game.World.Land.Redgate.Z;
                 Assert.True(redgateMidBefore > 100 && redgateFarBefore > 100);
 
                 game.Country.OnTreeTileCommitted = (tx, tz, records) =>
@@ -312,11 +316,21 @@ public sealed class WorldVisualPolishTests
             TestCrossings.FinishSignpostTravel(host, game!);
 
             // Immediately on landing in Northbank, stale Redgate Mid/Far chunks must have been evicted
-            // (not left resident 3 km away) and zero floating trees may have been committed.
+            // (not left resident 3 km away), Northbank's Mid ring must already be drawn around arrival
+            // (no sea-hole past 24 m), FarRing waits to stream, and zero floating trees may have been committed.
             host.Call(_ =>
             {
                 Assert.Equal(ChaosMap.Northbank, game!.World.PlayerSpot.Place);
-                Assert.Equal(0, game.Country.MidRing.ResidentChunks);
+                Assert.True(game.Country.MidRing.EvictedChunks >= redgateMidBefore,
+                    $"Expected stale Redgate MidRing chunks evicted (before={redgateMidBefore}, evicted={game.Country.MidRing.EvictedChunks}).");
+                Assert.False(game.Country.MidRing.AreaIsIn(redgateX, redgateZ, 1.0),
+                    "Stale Redgate MidRing ground must not remain resident 3 km away after crossing to Northbank.");
+                Assert.True(game.Country.MidRing.ResidentChunks > 0,
+                    "Expected Northbank MidRing ground to stream before arrival lets go.");
+                Vector3 arrivalWorld = game.World.PlayerValleyWorldFeet();
+                foreach (double radius in new[] { 60.0, 150.0 })
+                    Assert.True(game.Country.HasDrawnGroundAt(arrivalWorld.X + radius, arrivalWorld.Z),
+                        $"Expected drawn ground at {radius:0} m east of Northbank arrival.");
                 Assert.Equal(0, game.Country.FarRing.ResidentChunks);
                 Assert.Equal(0, floatingTrees);
             });

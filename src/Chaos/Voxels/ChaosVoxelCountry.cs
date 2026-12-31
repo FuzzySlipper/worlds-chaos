@@ -677,10 +677,10 @@ internal sealed partial class ChaosVoxelCountry : IDisposable
     }
 
     /// <summary>
-    /// Prepares 12.5 cm cube ground (and mid/far rings) for a crossing arriving at (<paramref name="worldX"/>, <paramref name="worldZ"/>).
+    /// Prepares 12.5 cm cube ground (and mid-ring visual ground) for a crossing arriving at (<paramref name="worldX"/>, <paramref name="worldZ"/>).
     /// Rebases the shared origin once if needed, streams progressively while <paramref name="fillNow"/> is false
     /// (or fills synchronously when <paramref name="fillNow"/> is true), and reports ready once colliders—and when
-    /// <paramref name="requireDrawn"/> is true, near visual meshes—are in place.
+    /// <paramref name="requireDrawn"/> is true, near and mid-ring visual meshes—are in place.
     /// </summary>
     internal bool PrepareArrival(double worldX, double worldZ, double carryRadius, bool fillNow, bool allowRebase = true, bool requireDrawn = true)
     {
@@ -694,7 +694,11 @@ internal sealed partial class ChaosVoxelCountry : IDisposable
             bool midEvicted = mid.EvictIfDisjoint(worldX, worldZ);
             bool farEvicted = far.EvictIfDisjoint(worldX, worldZ);
             if (!midEvicted)
-                _ = mid.ClearInnerHoleIfStale(worldX, worldZ, snapMetres: NearChunkMetres, NearCoversMiddle);
+                _ = mid.ClearInnerHoleIfStale(worldX, worldZ, snapMetres: NearChunkMetres,
+                    (hx, hz) => NearCoversMiddle(worldX, worldZ)
+                        && mid.ActiveHole is ChaosVoxelRing.InnerHole cur
+                        && Math.Abs(cur.X - hx) <= NearChunkMetres
+                        && Math.Abs(cur.Z - hz) <= NearChunkMetres);
             if (!farEvicted)
                 _ = far.ClearInnerHoleIfStale(worldX, worldZ, snapMetres: 16.0,
                     (hx, hz) => NearCoversMiddle(worldX, worldZ) && mid.AreaIsIn(hx, hz, 150.0));
@@ -710,20 +714,33 @@ internal sealed partial class ChaosVoxelCountry : IDisposable
             }
             else
             {
-                // Keep EngineWorker threads focused on Ring 0 arrival colliders; Mid and Far catch up smoothly once the crossing lets go.
+                // Keep EngineWorker threads focused on Ring 0 arrival colliders first; once colliders are in,
+                // Ring 0 and Ring 1 (mid) stream visual meshes together while the map still covers the viewport.
                 if (near.Follow(worldX, worldZ))
                     engine.VoxelScenePresentation.RefreshScene(near.Presentation);
             }
             collidersReady = near.CollidersReadyAround(worldX, worldZ, carryRadius);
         }
 
-        bool drawnReady = !requireDrawn || (collidersReady && near.DrawnGroundReadyAround(worldX, worldZ, carryRadius));
-        if (collidersReady && !drawnReady)
+        bool nearDrawnReady = !requireDrawn || (collidersReady && near.DrawnGroundReadyAround(worldX, worldZ, carryRadius));
+        bool midDrawnReady = !requireDrawn || (collidersReady && MidArrivalDrawnReady(worldX, worldZ));
+        if (collidersReady && (!nearDrawnReady || !midDrawnReady))
         {
-            // Keep driving streaming & presentation refresh until near greedy meshes catch up to committed arrival chunks.
-            _ = near.Follow(worldX, worldZ);
-            engine.VoxelScenePresentation.RefreshScene(near.Presentation);
-            drawnReady = near.DrawnGroundReadyAround(worldX, worldZ, carryRadius);
+            // Keep driving streaming & presentation refresh until near (24 m) and mid-ring (152 m) meshes
+            // catch up to committed arrival chunks so low coastal banks never expose the sea past 24 m.
+            if (!nearDrawnReady || mid.ActiveHole is not null)
+            {
+                _ = near.Follow(worldX, worldZ);
+                engine.VoxelScenePresentation.RefreshScene(near.Presentation);
+                if (!nearDrawnReady)
+                    nearDrawnReady = near.DrawnGroundReadyAround(worldX, worldZ, carryRadius);
+            }
+            if (!midDrawnReady)
+            {
+                _ = mid.Follow(worldX, worldZ);
+                engine.VoxelScenePresentation.RefreshScene(mid.Presentation);
+                midDrawnReady = MidArrivalDrawnReady(worldX, worldZ);
+            }
         }
 
         if (collidersReady)
@@ -733,7 +750,15 @@ internal sealed partial class ChaosVoxelCountry : IDisposable
         }
         trees?.SuppressUnsupportedDrawnTiles();
         trees?.Step(worldX, worldZ);
-        return collidersReady && drawnReady;
+        return collidersReady && nearDrawnReady && midDrawnReady;
+    }
+
+    private bool MidArrivalDrawnReady(double worldX, double worldZ)
+    {
+        if (!mid.DrawnAreaReadyAround(worldX, worldZ, ChaosGround.ArrivalMidDrawRadius))
+            return false;
+        return mid.ActiveHole is not ChaosVoxelRing.InnerHole hole
+            || near.DrawnAreaReadyAround(hole.X, hole.Z, hole.Radius);
     }
 
     /// <summary>Applies external 12.5 cm cube clears (e.g. from <see cref="ChaosWorld.DestroyBridge"/>) across all loaded rings.</summary>

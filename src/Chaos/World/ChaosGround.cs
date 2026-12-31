@@ -27,6 +27,9 @@ internal sealed class ChaosGround(ChaosValleyLayout layout, BoxWorld boxes, Grou
     /// <summary>How far around a signpost arrival point colliders must be installed before letting go of a crossing (covers waking townsfolk up to 14 m away plus the 8 m carry cushion).</summary>
     internal const double ArrivalCarryRadius = 24.0;
 
+    /// <summary>How far around an arrival point mid-ring (50 cm) ground must be drawn before letting go of a map/road crossing (reaches past 150 m so FarRing's 148 m inner hole and low coastal banks have no ocean gap).</summary>
+    internal const double ArrivalMidDrawRadius = 152.0;
+
     /// <summary>How far around the firing point colliders must be installed on the 32 m firing range (east &amp; diagonal lanes).</summary>
     internal const double RangeCarryRadius = 34.0;
 

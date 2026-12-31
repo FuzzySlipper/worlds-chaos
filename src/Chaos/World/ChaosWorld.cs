@@ -3056,7 +3056,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
                     && world.ground.PrepareCubeArrival(valleyFeet, fillNow: false, carryRadius: carryRadius, requireDrawn: false))
                 {
                     Console.WriteLine(FormattableString.Invariant(
-                        $"chaos: arrival at {to.Place} waited {elapsed:0.1} s for near ground meshes ({world.ground.CubeRingsDebugState()}); stepping down anyway."));
+                        $"chaos: arrival at {to.Place} waited {elapsed:0.1} s for arrival ground meshes ({world.ground.CubeRingsDebugState()}); stepping down anyway."));
                     ready = true;
                 }
                 else if (elapsed >= ArrivalTimeoutSeconds)
