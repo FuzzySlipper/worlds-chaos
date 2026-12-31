@@ -619,6 +619,58 @@ test('relief map root does not match Engine interactive UI selector and does not
   for (const fn of routeBtnsAfterTick[1].listeners.get('click') ?? []) fn({ stopPropagation() {} });
   assert.deepEqual(requests.at(-1), { act: 'route-option', optionIndex: 1 });
 
+  // Projected place label buttons must stay mounted in place across traveller-follow updates so clicks never drop.
+  const showFollowLabels = (nx, ny) => {
+    map.show({
+      title: 'Valley Relief Map',
+      clock: 'Day 1 08:07',
+      scale: 'Valley sector',
+      spanMetres: 1920,
+      yawDegrees: 0,
+      pitchDegrees: -58,
+      focusX: 0,
+      focusZ: -25,
+      followingTraveller: true,
+      edgePanEnabled: false,
+      fieldSurveyPercent: 100,
+      travellerX: 0,
+      travellerZ: -25,
+      travellerScreen: { x: 0.5, y: 0.5 },
+      weather: 'Clear',
+      status: 'Bound for Northbank.',
+      picked: null,
+      travel: travelSample,
+      labels: [
+        { id: 'northbank', name: 'Northbank', kind: 'town', x: nx, y: ny, priority: true, picked: false },
+        { id: 'redgate', name: 'Redgate', kind: 'town', x: 0.52, y: 0.28, priority: true, picked: false },
+      ],
+      reports: [],
+      movers: [],
+      controls: '',
+    });
+  };
+  showFollowLabels(0.45, 0.55);
+  const nbLabelBefore = container.queryByClass('map-label').find((b) => b.textContent === 'Northbank');
+  assert.ok(nbLabelBefore, 'expected Northbank label mounted');
+  const reqCountBeforeLabelClick = requests.length;
+  // Simulate mouse-down on Northbank followed by a live follow tick moving its projected coordinates slightly,
+  // plus a subsequent identical-position update, then mouse-up/click on the originally pressed button!
+  showFollowLabels(0.4512, 0.5488);
+  assert.equal(
+    container.queryByClass('map-label').find((b) => b.textContent === 'Northbank'),
+    nbLabelBefore,
+    'place label button must stay mounted across small coordinate shifts during traveller follow',
+  );
+  showFollowLabels(0.4512, 0.5488);
+  assert.equal(
+    container.queryByClass('map-label').find((b) => b.textContent === 'Northbank'),
+    nbLabelBefore,
+    'place label button must stay mounted across identical-position projection updates',
+  );
+  for (const fn of nbLabelBefore.listeners.get('click') ?? []) fn({ stopPropagation() {} });
+  assert.equal(requests.length, reqCountBeforeLabelClick + 1);
+  assert.deepEqual(requests.at(-1), { act: 'pick', id: 'northbank', focus: false });
+
   // Context menu over the map canvas is suppressed while open so right-drag orbit stays clean.
   let ctxPrevented = false;
   doc.dispatch('contextmenu', { target: null, preventDefault: () => { ctxPrevented = true; } });

@@ -4067,7 +4067,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return world!.TravelRules.PlanGrainRoadTrip(targetQuery: null, selectedOption: option);
     }
 
-    private void DispatchMapDestination(ChaosReliefMap map, SurveyedPlace? picked)
+    private void DispatchMapDestination(ChaosReliefMap map, SurveyedPlace? picked, bool preserveExplicitSelection = false)
     {
         if (world is null || picked is null) return;
         GrainRoadPreview? preview = ChaosReliefMapUi.PreviewForPicked(world, map);
@@ -4076,6 +4076,14 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             map.MarkPickAsSurveyOnly();
             map.SetStatus(preview?.Refusal ?? "Cannot travel there.");
             return;
+        }
+
+        if (!preserveExplicitSelection)
+        {
+            int fastest = preview.FastestEligibleOptionIndex();
+            if (fastest != preview.SelectedOptionIndex)
+                preview = preview.WithSelectedOption(fastest);
+            map.SelectRouteOption(fastest, isExplicit: false);
         }
 
         bool wasActive = world.Travel.IsActive;
@@ -4303,14 +4311,16 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             {
                 GrainRoadPreview? preview = ChaosReliefMapUi.PreviewForPicked(world, map);
                 if (preview is null || preview.OptionCount <= 1) return false;
+                if (!map.HasExplicitRouteOption)
+                    map.SelectRouteOption(preview.SelectedOptionIndex, isExplicit: false);
                 map.CycleRouteOption(preview.OptionCount, 1);
                 if (world.Travel.IsActive || map.PickIsActiveDestination)
-                    DispatchMapDestination(map, map.PickedPlace);
+                    DispatchMapDestination(map, map.PickedPlace, preserveExplicitSelection: true);
                 return true;
             }
             case "set-out":
             {
-                DispatchMapDestination(map, map.PickedPlace);
+                DispatchMapDestination(map, map.PickedPlace, preserveExplicitSelection: map.HasExplicitRouteOption);
                 return true;
             }
             case "go-northbank" or "go-redgate":
@@ -4442,9 +4452,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 case "route-option":
                     if (req.OptionIndex is int optIdx)
                     {
-                        map.SelectRouteOption(optIdx);
+                        map.SelectRouteOption(optIdx, isExplicit: true);
                         if (map.PickedPlace is not null)
-                            DispatchMapDestination(map, map.PickedPlace);
+                            DispatchMapDestination(map, map.PickedPlace, preserveExplicitSelection: true);
                     }
                     break;
                 case "hover-place":

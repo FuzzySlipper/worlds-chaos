@@ -977,8 +977,8 @@ export function mountReliefMap(
 
   let open = false;
   let currentTravel: TravelFacts | null = null;
-  let lastLabelsJson = '';
   let lastReportsJson = '';
+  const labelSlots = new Map<string, { btn: HTMLButtonElement; label: ReliefMapLabelFacts }>();
   const routeOptionSlots: { btn: HTMLButtonElement; left: HTMLSpanElement; right: HTMLSpanElement; optionIndex: number }[] = [];
 
   tripPauseBtn.addEventListener('click', (e) => {
@@ -1019,17 +1019,14 @@ export function mountReliefMap(
   doc.addEventListener('mouseleave', onMouseLeave);
 
   const renderLabels = (labels: readonly ReliefMapLabelFacts[]): void => {
-    const sig = JSON.stringify(labels);
-    if (sig === lastLabelsJson) return;
-    lastLabelsJson = sig;
-    labelsLayer.replaceChildren();
-
     const sorted = [...labels].sort((a, b) => {
       if (a.picked !== b.picked) return a.picked ? -1 : 1;
       if (a.priority !== b.priority) return a.priority ? -1 : 1;
       return a.name.localeCompare(b.name);
     });
     const placed: { x: number; y: number }[] = [];
+    const visible: { label: ReliefMapLabelFacts; sx: number; sy: number }[] = [];
+    const visibleIds = new Set<string>();
     for (const label of sorted) {
       const sx = label.x * 100;
       const sy = (1 - label.y) * 100;
@@ -1037,25 +1034,46 @@ export function mountReliefMap(
       if (!label.picked && placed.some((p) => Math.abs(p.x - sx) < 7.5 && Math.abs(p.y - sy) < 3.4))
         continue;
       placed.push({ x: sx, y: sy });
+      visible.push({ label, sx, sy });
+      visibleIds.add(label.id);
+    }
 
-      const el = doc.createElement('button');
-      el.type = 'button';
-      el.className = `map-label${label.priority ? ' priority' : ''}${label.kind === 'bridge' ? ' bridge' : ''}${label.picked ? ' picked' : ''}`;
-      el.style.left = `${sx.toFixed(2)}%`;
-      el.style.top = `${sy.toFixed(2)}%`;
-      el.textContent = label.name;
-      el.addEventListener('click', (e) => {
-        e.stopPropagation();
-        el.blur();
-        options.ask({ act: 'pick', id: label.id, focus: false });
-      });
-      el.addEventListener('mouseenter', () => {
-        options.ask({ act: 'hover-place', id: label.id, x: label.x, y: label.y });
-      });
-      el.addEventListener('mouseleave', () => {
-        options.ask({ act: 'hover-clear' });
-      });
-      labelsLayer.append(el);
+    for (const [id, slot] of labelSlots) {
+      if (!visibleIds.has(id)) {
+        slot.btn.remove();
+        labelSlots.delete(id);
+      }
+    }
+
+    for (const { label, sx, sy } of visible) {
+      let slot = labelSlots.get(label.id);
+      if (!slot) {
+        const el = doc.createElement('button');
+        el.type = 'button';
+        const created = { btn: el, label };
+        el.addEventListener('click', (e) => {
+          e.stopPropagation();
+          el.blur();
+          options.ask({ act: 'pick', id: created.label.id, focus: false });
+        });
+        el.addEventListener('mouseenter', () => {
+          options.ask({ act: 'hover-place', id: created.label.id, x: created.label.x, y: created.label.y });
+        });
+        el.addEventListener('mouseleave', () => {
+          options.ask({ act: 'hover-clear' });
+        });
+        labelSlots.set(label.id, created);
+        labelsLayer.append(el);
+        slot = created;
+      }
+      slot.label = label;
+      const cls = `map-label${label.priority ? ' priority' : ''}${label.kind === 'bridge' ? ' bridge' : ''}${label.picked ? ' picked' : ''}`;
+      if (slot.btn.className !== cls) slot.btn.className = cls;
+      const left = `${sx.toFixed(2)}%`;
+      const top = `${sy.toFixed(2)}%`;
+      if (slot.btn.style.left !== left) slot.btn.style.left = left;
+      if (slot.btn.style.top !== top) slot.btn.style.top = top;
+      if (slot.btn.textContent !== label.name) slot.btn.textContent = label.name;
     }
   };
 
@@ -1071,8 +1089,8 @@ export function mountReliefMap(
         if (!open) {
           currentTravel = null;
           hoverTip.hidden = true;
-          lastLabelsJson = '';
           lastReportsJson = '';
+          labelSlots.clear();
           labelsLayer.replaceChildren();
         }
       }

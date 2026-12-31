@@ -976,9 +976,16 @@ public sealed class ReliefMapTests(ITestOutputHelper output)
             Assert.Equal("Northbank", map.HoveredTarget!.Name);
             Assert.StartsWith("~", map.HoveredTarget.TravelTimeText);
 
-            // 2. Clicking a destination with multiple route options (Redgate -> Ashvale on Seed 7) starts on option 0;
-            //    clicking option 1 switches the active trip immediately onto the alternate route!
-            w.TravelRules.PlanGrainRoadTrip(targetQuery: "ashvale", allowField: true, allowSyncFieldPrepare: true);
+            // 2. Clicking a destination with multiple route options (Redgate -> Ashvale on Seed 7) automatically
+            //    dispatches the quickest eligible option (here Across Country beats the longer road detour!) and
+            //    reflects it on the card; clicking the slower road option explicitly overrides it immediately!
+            GrainRoadPreview rawAshvale = w.TravelRules.PlanGrainRoadTrip(targetQuery: "ashvale", allowField: true, allowSyncFieldPrepare: true);
+            Assert.True(rawAshvale.CanSetOut && rawAshvale.Options is { Count: >= 2 },
+                $"Expected multiple route options to Ashvale, got {rawAshvale.OptionCount}.");
+            int fastestIdx = rawAshvale.FastestEligibleOptionIndex();
+            int explicitOtherIdx = fastestIdx == 0 ? 1 : 0;
+            Assert.True(rawAshvale.Options![fastestIdx].ExpectedWorldSeconds <= rawAshvale.Options[explicitOtherIdx].ExpectedWorldSeconds + 1e-6);
+
             ProductInputEvent pickAshvale = new()
             {
                 Kind = InputEventKind.DirectProductPayload,
@@ -990,11 +997,13 @@ public sealed class ReliefMapTests(ITestOutputHelper output)
             StepFrames(game, ref tick, 1, [pickAshvale]);
             Assert.True(w.Travel.IsActive);
             Assert.Equal(TravelPhase.Moving, w.Travel.Phase);
+            Assert.Equal(fastestIdx, map.SelectedRouteOption);
             GrainRoadPreview? ashPrev = ChaosReliefMapUi.PreviewForPicked(w, map);
             Assert.NotNull(ashPrev);
-            Assert.True(ashPrev!.OptionCount >= 2, $"Expected multiple routes to Ashvale, got {ashPrev.OptionCount}.");
+            Assert.Equal(fastestIdx, ashPrev!.SelectedOptionIndex);
             string firstLegRoad = w.Travel.CurrentPoint!.Value.Road.Name;
             double firstStretch = w.TravelRules.ReadSummary("now", "Fine", "")!.RemainingMetres;
+            Assert.InRange(Math.Abs(firstStretch - rawAshvale.Options[fastestIdx].DistanceMetres), 0.0, 10.0);
 
             ProductInputEvent chooseAlt = new()
             {
@@ -1002,16 +1011,103 @@ public sealed class ReliefMapTests(ITestOutputHelper output)
                 ValueKind = InputValueKind.ProductPayload,
                 Intent = Encoding.UTF8.GetBytes("chaos.map"),
                 PayloadContract = Encoding.UTF8.GetBytes("chaos.map.v1"),
-                PayloadData = JsonSerializer.SerializeToUtf8Bytes(new ReliefMapRequest("route-option", OptionIndex: 1), ReliefMapJson.Default.ReliefMapRequest),
+                PayloadData = JsonSerializer.SerializeToUtf8Bytes(new ReliefMapRequest("route-option", OptionIndex: explicitOtherIdx), ReliefMapJson.Default.ReliefMapRequest),
             };
             StepFrames(game, ref tick, 1, [chooseAlt]);
             Assert.True(w.Travel.IsActive);
             Assert.Equal(TravelPhase.Moving, w.Travel.Phase);
-            Assert.Equal(1, map.SelectedRouteOption);
+            Assert.Equal(explicitOtherIdx, map.SelectedRouteOption);
+            GrainRoadPreview? afterExplicit = ChaosReliefMapUi.PreviewForPicked(w, map);
+            Assert.Equal(explicitOtherIdx, afterExplicit!.SelectedOptionIndex);
             double altStretch = w.TravelRules.ReadSummary("now", "Fine", "")!.RemainingMetres;
             Assert.True(
                 w.Travel.CurrentPoint!.Value.Road.Name != firstLegRoad || Math.Abs(altStretch - firstStretch) > 5.0,
-                "Selecting route option 1 must immediately switch the active trip onto the alternate route.");
+                $"Selecting route option {explicitOtherIdx} must immediately switch the active trip onto the alternate route.");
+        });
+    }
+
+    [Fact]
+    public void Fresh_click_and_controller_A_dispatch_fastest_eligible_option_when_second_option_beats_option_zero()
+    {
+        // Unit proof of FastestEligibleOptionIndex: picks strictly faster option 1 over option 0,
+        // and skips a faster known-blocked option when an unblocked option exists.
+        RoadRouteOption slowRoad = new(0, "Way 1 · long road", "Long road", 4200, 3000, false, null, [], 0, []);
+        RoadRouteOption fastField = new(1, "Across country", "Across country", 1800, 1600, false, null, [], 0, [], IsFieldRoute: true);
+        RoadRouteOption blockedShortcut = new(2, "Blocked shortcut", "Blocked", 900, 700, true, "Bridge #1 broken", [], 0, []);
+        GrainRoadPreview synthetic = new(
+            OnGrainRoad: true, CanSetOut: true, HasKnownBlocker: false, Refusal: null, KnownBlockNotice: null,
+            OriginLabel: "Redgate", DestinationLabel: "Outpost", Direction: RoadDirection.Forward,
+            FromMetres: 0, ToMetres: 4200, ApproachMetres: 0, StretchMetres: 4200, ExpectedWorldSeconds: 3000,
+            Legs: [], StartPassed: 0, Options: [slowRoad, fastField, blockedShortcut], SelectedOptionIndex: 0);
+        Assert.Equal(1, synthetic.FastestEligibleOptionIndex());
+
+        // Live Seed 7 proof: find a charted place from Redgate where Option 1 (Across Country) is strictly faster
+        // than Option 0 (road detour), then verify BOTH a fresh click and unfocused controller A dispatch Option 1
+        // and reflect Option 1 on the card, while an explicit route-option 0 still overrides it cleanly!
+        using EngineTestHost host = EngineTestHost.Create();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
+            game.Start();
+            ulong tick = 0;
+            ChaosWorld w = game.World;
+
+            // Prepare field grid synchronously once via planner.
+            w.TravelRules.PlanGrainRoadTrip(targetQuery: "ashvale", allowField: true, allowSyncFieldPrepare: true);
+
+            // Locate a charted place where built road is Option 0 and Across Country (index >= 1) is strictly quicker.
+            string? fasterFieldTarget = null;
+            GrainRoadPreview? targetPlan = null;
+            foreach (ChaosSite site in w.Land.Sites)
+            {
+                if (site.Id is "redgate") continue;
+                GrainRoadPreview cand = w.TravelRules.PlanGrainRoadTrip(targetQuery: site.Id, allowField: true, allowSyncFieldPrepare: false);
+                if (cand.CanSetOut && cand.Options is { Count: >= 2 } opts && cand.FastestEligibleOptionIndex() > 0)
+                {
+                    fasterFieldTarget = site.Id;
+                    targetPlan = cand;
+                    break;
+                }
+            }
+            Assert.NotNull(fasterFieldTarget);
+            int expectedFastest = targetPlan!.FastestEligibleOptionIndex();
+            Assert.True(expectedFastest > 0, "Expected a destination whose second option is strictly faster than option 0.");
+            Assert.True(targetPlan.Options![expectedFastest].ExpectedWorldSeconds < targetPlan.Options[0].ExpectedWorldSeconds);
+
+            Assert.True(game.OpenReliefMap());
+            ChaosReliefMap map = game.ReliefMap;
+
+            // 1. Fresh unfocused controller A over that destination dispatches the fastest option (> 0) and selects it on the card.
+            ChaosSite targetSite = Assert.Single(w.Land.Sites, s => s.Id == fasterFieldTarget);
+            map.Camera.Recenter(targetSite.X, targetSite.Z, ChaosReliefCamera.ApproachDistance, 0f);
+            StepFrames(game, ref tick, 1, [
+                new ProductInputEvent { Kind = InputEventKind.ControllerButton, ControllerButton = ControllerButton.Button0, Edge = InputEdge.Pressed },
+                new ProductInputEvent { Kind = InputEventKind.ControllerButton, ControllerButton = ControllerButton.Button0, Edge = InputEdge.Released },
+            ]);
+            Assert.True(w.Travel.IsActive);
+            Assert.Equal(TravelPhase.Moving, w.Travel.Phase);
+            Assert.Equal(expectedFastest, map.SelectedRouteOption);
+            GrainRoadPreview? cardPreview = ChaosReliefMapUi.PreviewForPicked(w, map);
+            Assert.NotNull(cardPreview);
+            Assert.Equal(expectedFastest, cardPreview!.SelectedOptionIndex);
+            Assert.True(cardPreview.Options![expectedFastest].IsFieldRoute);
+            Assert.True(FieldRoad.IsFieldRoad(w.Travel.CurrentPoint!.Value.Road),
+                $"Expected fresh controller A on '{fasterFieldTarget}' to start on faster option {expectedFastest} (Across country), got road '{w.Travel.CurrentPoint!.Value.Road.Name}'.");
+
+            // 2. Subsequent explicit route-option 0 overrides the automatic fastest choice back onto the built road!
+            ProductInputEvent pickRoadExplicit = new()
+            {
+                Kind = InputEventKind.DirectProductPayload,
+                ValueKind = InputValueKind.ProductPayload,
+                Intent = Encoding.UTF8.GetBytes("chaos.map"),
+                PayloadContract = Encoding.UTF8.GetBytes("chaos.map.v1"),
+                PayloadData = JsonSerializer.SerializeToUtf8Bytes(new ReliefMapRequest("route-option", OptionIndex: 0), ReliefMapJson.Default.ReliefMapRequest),
+            };
+            StepFrames(game, ref tick, 1, [pickRoadExplicit]);
+            Assert.Equal(0, map.SelectedRouteOption);
+            Assert.Equal(0, ChaosReliefMapUi.PreviewForPicked(w, map)!.SelectedOptionIndex);
+            Assert.False(FieldRoad.IsFieldRoad(w.Travel.CurrentPoint!.Value.Road),
+                "Explicit route-option 0 must override the automatic fastest choice onto the built road.");
         });
     }
 

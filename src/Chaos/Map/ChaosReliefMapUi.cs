@@ -307,13 +307,20 @@ internal sealed class ChaosReliefMapUi
     internal static GrainRoadPreview? PreviewForPicked(ChaosWorld world, ChaosReliefMap map)
     {
         if (map.PickedPlace is not { } p) return null;
-        return world.TravelRules.PlanGrainRoadTrip(
+        GrainRoadPreview preview = world.TravelRules.PlanGrainRoadTrip(
             targetQuery: p.PlaceId,
             targetWorldX: p.WorldX,
             targetWorldZ: p.WorldZ,
             targetLabel: p.Name,
             selectedOption: map.SelectedRouteOption,
             allowSyncFieldPrepare: false);
+        if (!map.HasExplicitRouteOption && preview.CanSetOut)
+        {
+            int fastest = preview.FastestEligibleOptionIndex();
+            if (fastest != preview.SelectedOptionIndex)
+                preview = preview.WithSelectedOption(fastest);
+        }
+        return preview;
     }
 
     internal static void SyncRouteOverlay(ChaosWorld world, ChaosReliefMap map, GrainRoadPreview? pickedPreview)

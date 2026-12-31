@@ -90,6 +90,7 @@ internal sealed class ChaosReliefMap : IDisposable
     private Material routeOverlayMaterial = null!;
     private ulong routeOverlayHash;
     private int selectedRouteOption;
+    private bool hasExplicitRouteOption;
 
     private Appearance travellerLook = null!;
     private Appearance reticleLook = null!;
@@ -152,20 +153,23 @@ internal sealed class ChaosReliefMap : IDisposable
     internal Vector3 TravellerWorldFeet => travellerWorldFeet;
     internal float TravellerYawRadians => travellerYawRadians;
     internal int SelectedRouteOption => selectedRouteOption;
+    internal bool HasExplicitRouteOption => hasExplicitRouteOption;
 
     internal void MarkPickAsActiveDestination() => pickIsActiveDestination = true;
     internal void MarkPickAsSurveyOnly() => pickIsActiveDestination = false;
 
-    internal void SelectRouteOption(int index)
+    internal void SelectRouteOption(int index, bool isExplicit = true)
     {
         selectedRouteOption = Math.Max(0, index);
+        hasExplicitRouteOption = isExplicit;
         sceneDirty = true;
     }
 
     internal void CycleRouteOption(int optionCount, int delta = 1)
     {
-        if (optionCount <= 1) { selectedRouteOption = 0; return; }
+        if (optionCount <= 1) { selectedRouteOption = 0; hasExplicitRouteOption = true; return; }
         selectedRouteOption = ((selectedRouteOption + delta) % optionCount + optionCount) % optionCount;
+        hasExplicitRouteOption = true;
         sceneDirty = true;
     }
 
@@ -446,6 +450,7 @@ internal sealed class ChaosReliefMap : IDisposable
         pickedScreenNormalized = null;
         pickIsActiveDestination = false;
         selectedRouteOption = 0;
+        hasExplicitRouteOption = false;
         statusMessage = "Cleared waypoint.";
         statusIsDeparture = false;
         if (isOpen) PublishScene();
@@ -974,6 +979,7 @@ internal sealed class ChaosReliefMap : IDisposable
         pickedMapPoint = mapPt;
         pickIsActiveDestination = false;
         selectedRouteOption = 0;
+        hasExplicitRouteOption = false;
         if (screenNorm is Vector2 s)
             pickedScreenNormalized = s;
         else

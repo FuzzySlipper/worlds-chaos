@@ -64,6 +64,36 @@ internal sealed record GrainRoadPreview(
 {
     internal int OptionCount => Options?.Count ?? (Legs is { Count: > 0 } ? 1 : 0);
 
+    /// <summary>
+    /// Returns the index of the quickest eligible route option (minimum <see cref="RoadRouteOption.ExpectedWorldSeconds"/>
+    /// among options without a known blocker, or overall when every option has a known blocker). Keeps earlier order on ties.
+    /// </summary>
+    internal int FastestEligibleOptionIndex()
+    {
+        if (Options is not { Count: > 1 } opts) return 0;
+        bool anyClear = false;
+        for (int i = 0; i < opts.Count; i++)
+        {
+            if (!opts[i].HasKnownBlocker)
+            {
+                anyClear = true;
+                break;
+            }
+        }
+        int bestIdx = -1;
+        double bestSecs = double.PositiveInfinity;
+        for (int i = 0; i < opts.Count; i++)
+        {
+            if (anyClear && opts[i].HasKnownBlocker) continue;
+            if (opts[i].ExpectedWorldSeconds + 1e-6 < bestSecs)
+            {
+                bestSecs = opts[i].ExpectedWorldSeconds;
+                bestIdx = i;
+            }
+        }
+        return bestIdx >= 0 ? bestIdx : 0;
+    }
+
     internal GrainRoadPreview WithSelectedOption(int optionIndex)
     {
         if (Options is null || Options.Count == 0) return this;
@@ -1871,30 +1901,37 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
                 originLabel = world.Layout.DescribeBankAt(join);
                 return true;
             }
-            refusal = "Not on a built road.";
-            return false;
+            if (!FieldRoad.IsFieldRoad(current.Road))
+            {
+                refusal = "Not on a built road.";
+                return false;
+            }
+            // Active across-country field leg: fall through to check whether the traveller is currently
+            // within clear joining reach of a built road (e.g. just set out from Redgate or passing a road)
+            // so built-road route options stay available to switch to on the card!
         }
-
-        if (!world.IsOnValley)
+        else if (!world.IsOnValley)
         {
             refusal = "Leave the Watchhouse and walk to the grain road first.";
             return false;
         }
 
-        Vector3 playerValley = world.PlayerValleyWorldFeet();
+        Vector3 playerValley = world.Travel.IsActive
+            ? world.Atlas.In(ChaosMap.Valley, world.Travel.Where()).Feet
+            : world.PlayerValleyWorldFeet();
         OnRoad? rawJoinOpt = world.Layout.ProjectNetworkRoad(playerValley.X, playerValley.Z, out Vector3 rawJoinValley, out double rawDist, skipDestroyedBridges: true);
 
         if (rawJoinOpt is not OnRoad rawJoin || rawDist > MaxRoadJoinMetres)
         {
             // Keep signpost-side departures working when standing at a town signpost that sits outside the 6 m road band (e.g. Redgate's NorthbankPost).
             string place = world.PlayerSpot.Place;
-            if (place == ChaosMap.Redgate && IsNearSignpost(playerValley, world.Layout.NorthbankPost.At))
+            if ((place == ChaosMap.Redgate || world.Travel.IsActive) && IsNearSignpost(playerValley, world.Layout.NorthbankPost.At))
             {
                 fromOnRoad = new OnRoad(grainRoad, grainRoad.Length);
                 originLabel = "Redgate";
                 return true;
             }
-            if (place == ChaosMap.Northbank && IsNearSignpost(playerValley, world.Layout.RedgatePost.At))
+            if ((place == ChaosMap.Northbank || world.Travel.IsActive) && IsNearSignpost(playerValley, world.Layout.RedgatePost.At))
             {
                 fromOnRoad = new OnRoad(grainRoad, 0);
                 originLabel = "Northbank";
@@ -1980,6 +2017,9 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
                 return "Steep ground stands between you and the road — walk onto the road first.";
             prevY = col.SurfaceY;
         }
+
+        if (dist > 0.05 && world.Land.Structures.StaticObstacleBlocksSegment(playerValley, joinValley))
+            return "Something solid stands between you and the road — walk around to the road first.";
 
         if (dist > 0.05 && world.Roster.PresenceOf(world.Player) == Presence.Awake)
         {
