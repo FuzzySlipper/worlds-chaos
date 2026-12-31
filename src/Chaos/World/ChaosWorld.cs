@@ -93,7 +93,8 @@ internal sealed record ChaosSave(
     MeetingOffer? Meeting = null,
     int? PassedConvoyId = null,
     IReadOnlyList<ChasedNoticeSave>? ChasedNotices = null,
-    IReadOnlyList<string>? HostileWatchers = null);
+    IReadOnlyList<string>? HostileWatchers = null,
+    IReadOnlyList<FieldRoadState>? FieldRoads = null);
 
 /// <summary>
 /// Owns the Chaos world simulation: single world clock, places, loaded ground pieces, residents,
@@ -201,6 +202,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             if (!saved.RockHasShape) ChaosRockCrater.SettleOld(Land);
         }
         Layout = new ChaosValleyLayout(Land);
+        OpenGround = new ChaosOpenGround(Land, Layout);
+        FieldNetwork = new FieldNetwork(engine.Spatial, OpenGround, roads: null);
 
         boxes = new BoxWorld(engine, [], createDefaultLights: false);
         shutDoors = new ShutDoors(closedWays);
@@ -479,6 +482,11 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         {
             OpenGround = at => Atlas.Ask(ChaosMap.Open, at) ? 0 : null,
             Accepts = (who, at) => !ground.InABox(at)
+                && (who != Player || Travel?.IsSteppingDown != true
+                    || !Atlas.Together(at.Place, ChaosMap.Valley)
+                    || (Atlas.In(ChaosMap.Valley, at) is Spot stepValleyAt
+                        && Land.ColumnAt(stepValleyAt.Feet.X, stepValleyAt.Feet.Z).CanStandDry
+                        && !Land.Structures.HasStaticObstacleAt(stepValleyAt.Feet.X, stepValleyAt.Feet.Y, stepValleyAt.Feet.Z)))
                 && (who != Player || Meetings?.IsLanding != true
                     || (Atlas.Together(at.Place, ChaosMap.Valley)
                         && Atlas.In(ChaosMap.Valley, at) is Spot valleyAt
@@ -574,7 +582,10 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
                 {
                     wakingPlayerForTravel = false;
                 }
-                Travel.Restore(saved.Travel, ResolveTravelRoad);
+                Func<string, Road> restoreLookup = saved.FieldRoads is { Count: > 0 } savedFields
+                    ? BuildRestoredRoadLookup(savedFields)
+                    : ResolveTravelRoad;
+                Travel.Restore(saved.Travel, restoreLookup);
                 ground.SuspendCubeGround();
             }
             if (saved.Ranges is not null) Ranges.Restore(saved.Ranges);
@@ -596,7 +607,9 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         }
 
         LastNotice = Travel.IsActive
-            ? $"Resumed travel along the grain road ({Travel.Phase.ToString().ToLowerInvariant()})."
+            ? (Travel.Course is RoadCourse resumedCourse && FieldRoad.IsFieldRoad(resumedCourse.Road)
+                ? $"Resumed walking across country ({Travel.Phase.ToString().ToLowerInvariant()})."
+                : $"Resumed travel along {Layout.RoadDisplayName(Travel.Course?.Road.Name ?? ChaosMap.TravelGrainRoadName)} ({Travel.Phase.ToString().ToLowerInvariant()}).")
             : $"Arrived in {CurrentPlaceName}.";
     }
 
@@ -676,6 +689,13 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal ChaosNoticing NoticingRules { get; }
     internal Noticing Notices { get; }
     internal ChaosTravelRules TravelRules { get; }
+    internal ChaosOpenGround OpenGround { get; }
+    internal FieldNetwork FieldNetwork { get; }
+
+    /// <summary>Advances coarse open-ground preparation incrementally (default 64 cells per frame) without stalling hover previews.</summary>
+    internal bool StepFieldPreparation(int maxCells = 64) =>
+        FieldNetwork.IsPrepared(TravelRules.FootFieldPolicy)
+        || FieldNetwork.PrepareStep(TravelRules.FootFieldPolicy, Clock.Now, maxCells);
     internal RoadTravel Travel { get; }
     internal RoadRanges Ranges { get; }
     internal RoadMeetings Meetings { get; }
@@ -910,6 +930,18 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         if (Layout.TravelNetwork.TryGetRoad(name, out Road? road) && road is not null) return road;
         if (Layout.TryParseApproachRoad(name, out Road? approach, out OnRoad _) && approach is not null) return approach;
         throw new InvalidOperationException($"Unknown travel road '{name}'.");
+    }
+
+    private Func<string, Road> BuildRestoredRoadLookup(IReadOnlyList<FieldRoadState> savedFieldRoads)
+    {
+        Func<string, Road> fieldLookup = FieldRoadState.Lookup(Layout.TravelNetwork, savedFieldRoads);
+        return name =>
+        {
+            if (Layout.TravelNetwork.TryGetRoad(name, out Road? road) && road is not null) return road;
+            if (name.StartsWith(FieldRoad.Prefix, StringComparison.Ordinal)) return fieldLookup(name);
+            if (Layout.TryParseApproachRoad(name, out Road? approach, out OnRoad _) && approach is not null) return approach;
+            return fieldLookup(name);
+        };
     }
 
     internal void OnTravelLeftScene(RoadCourse course, string noticeText)
@@ -2077,7 +2109,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             : null;
         IReadOnlyList<RangePairState> savedRanges = Ranges.Read();
         IReadOnlyList<ChasedNoticeSave>? savedChased = NoticingRules.SaveActive();
-        return new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.HasVoxelEdits ? Land.ExportChunkEdits() : null, Armory.Save(), Cargo.Save(), RockHasShape: true, Hotbar: Hotbar.Save(), LitBombs: Bombs.Save(), PorteHouses: porteHouses, PorteLife: Porte.Save(), Cannons: Cannons.Save(), PowderKegs: Kegs.Save(), Zones: Zones.Save(), PracticeCuts: Mage.SaveCuts(), Travel: Travel.Read(), Spells: Casting.Save(), Fight: SaveFight(), KnownRoadBlocks: TravelRules.SaveKnownBlocks(), OnFoot: PlayerOnFoot, Recovery: savedRecovery, Ranges: savedRanges.Count > 0 ? savedRanges : null, Meeting: Meetings.Read(), PassedConvoyId: Travel.IsActive ? TravelRules.PassedConvoyId : null, ChasedNotices: savedChased, HostileWatchers: NoticingRules.SaveHostiles());
+        IReadOnlyList<FieldRoadState> savedFieldRoads = FieldRoadState.Capture(Travel, Layout.TravelNetwork);
+        return new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.HasVoxelEdits ? Land.ExportChunkEdits() : null, Armory.Save(), Cargo.Save(), RockHasShape: true, Hotbar: Hotbar.Save(), LitBombs: Bombs.Save(), PorteHouses: porteHouses, PorteLife: Porte.Save(), Cannons: Cannons.Save(), PowderKegs: Kegs.Save(), Zones: Zones.Save(), PracticeCuts: Mage.SaveCuts(), Travel: Travel.Read(), Spells: Casting.Save(), Fight: SaveFight(), KnownRoadBlocks: TravelRules.SaveKnownBlocks(), OnFoot: PlayerOnFoot, Recovery: savedRecovery, Ranges: savedRanges.Count > 0 ? savedRanges : null, Meeting: Meetings.Read(), PassedConvoyId: Travel.IsActive ? TravelRules.PassedConvoyId : null, ChasedNotices: savedChased, HostileWatchers: NoticingRules.SaveHostiles(), FieldRoads: savedFieldRoads.Count > 0 ? savedFieldRoads : null);
     }
 
     private FightSave? SaveFight()
@@ -2994,6 +3027,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
     public void Dispose()
     {
+        FieldNetwork.Dispose();
         Kegs.Dispose();
         Cannons.Dispose();
         Porte.Dispose();

@@ -950,7 +950,7 @@ internal sealed class ChaosLand
             BridgeIndex: bridgeIndex);
     }
 
-    private static double BridgeDeckElevation(RoadCrossing crossing, double x, double z)
+    internal static double BridgeDeckElevation(RoadCrossing crossing, double x, double z)
     {
         double dx = crossing.To.X - crossing.From.X, dz = crossing.To.Z - crossing.From.Z;
         double lenSq = dx * dx + dz * dz;

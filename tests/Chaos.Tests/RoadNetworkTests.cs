@@ -470,7 +470,7 @@ public sealed class RoadNetworkTests(ITestOutputHelper output)
             ChaosWorld w = game.World;
             double clock0 = w.Clock.Now;
 
-            GrainRoadPreview gap = w.TravelRules.PlanGrainRoadTrip(targetQuery: "porte");
+            GrainRoadPreview gap = w.TravelRules.PlanGrainRoadTrip(targetQuery: "porte", allowField: false);
             Assert.False(gap.CanSetOut);
             Assert.Contains("No road connects", gap.Refusal!, StringComparison.OrdinalIgnoreCase);
             Assert.Equal(clock0, w.Clock.Now, 3);
@@ -485,7 +485,7 @@ public sealed class RoadNetworkTests(ITestOutputHelper output)
             Assert.True(mfToPorte.CanSetOut, $"Millford -> Winter Porte on seed 11 refused: {mfToPorte.Refusal}");
             Assert.Contains(mfToPorte.Legs!, l => l.Road.Name == ChaosMap.TravelPorteRoadName);
 
-            GrainRoadPreview mfToRedgate = w.TravelRules.PlanGrainRoadTrip(targetQuery: "redgate");
+            GrainRoadPreview mfToRedgate = w.TravelRules.PlanGrainRoadTrip(targetQuery: "redgate", allowField: false);
             Assert.False(mfToRedgate.CanSetOut);
             Assert.Contains("No road connects", mfToRedgate.Refusal!, StringComparison.OrdinalIgnoreCase);
         });
@@ -679,20 +679,21 @@ public sealed class RoadNetworkTests(ITestOutputHelper output)
                 Assert.True(game.OpenReliefMap());
 
                 // 1. Real two-way road choice on seeded valley 7: Redgate -> Survey Strand must drop the trivial +45 m
-                //    corner-clip and offer genuinely distinct ways named by where they differ!
+                //    corner-clip, keep 2 distinct road ways named by where they differ, and offer Across country beside them!
                 GrainRoadPreview toSurvey = w.TravelRules.PlanGrainRoadTrip(targetQuery: "colonial");
                 Assert.True(toSurvey.CanSetOut, $"Redgate -> Survey Strand refused: {toSurvey.Refusal}");
-                Assert.Equal(2, toSurvey.OptionCount);
-                Assert.NotEqual(toSurvey.Options![0].Summary, toSurvey.Options[1].Summary);
-                Assert.True(toSurvey.Options[1].DistanceMetres - toSurvey.Options[0].DistanceMetres >= 400.0,
-                    $"Expected meaningful distance difference between competing ways, got {toSurvey.Options[1].DistanceMetres - toSurvey.Options[0].DistanceMetres:F0} m.");
+                RoadRouteOption[] roadOpts = [.. toSurvey.Options!.Where(o => !o.IsFieldRoute)];
+                Assert.Equal(2, roadOpts.Length);
+                Assert.NotEqual(roadOpts[0].Summary, roadOpts[1].Summary);
+                Assert.True(roadOpts[1].DistanceMetres - roadOpts[0].DistanceMetres >= 400.0,
+                    $"Expected meaningful distance difference between competing ways, got {roadOpts[1].DistanceMetres - roadOpts[0].DistanceMetres:F0} m.");
                 GrainRoadPreview way2 = toSurvey.WithSelectedOption(1);
                 Assert.Equal(1, way2.SelectedOptionIndex);
                 Assert.NotEqual(
                     string.Join(",", toSurvey.Legs!.Select(l => l.Road.Name)),
                     string.Join(",", way2.Legs!.Select(l => l.Road.Name)));
                 output.WriteLine($"Seed 7 Redgate -> Survey Strand ({toSurvey.OptionCount} ways):");
-                foreach (RoadRouteOption opt in toSurvey.Options)
+                foreach (RoadRouteOption opt in toSurvey.Options!)
                     output.WriteLine($"  - {opt.Label} ({opt.DistanceMetres:F0} m)");
 
                 // 2. Travel along a newly connected outpost lane (Stonebridge) and step down onto live 12.5 cm cube ground!

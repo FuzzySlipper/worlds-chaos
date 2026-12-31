@@ -279,20 +279,23 @@ public sealed class MapTravelTests(ITestOutputHelper output)
                 Assert.Equal(RoadDirection.Forward, toRedgate.Direction);
                 Assert.Equal(RoadDirection.Backward, toNorthbank.Direction);
 
-                // Previewing an open field or an off-road outpost (Millford on seed 7) stays on survey and refuses travel cleanly,
-                // while Winter Porte (connected to Northbank on seed 7) now plans a multi-leg road route!
-                GrainRoadPreview fieldPrev = w.TravelRules.PlanGrainRoadTrip(targetQuery: "field");
-                Assert.False(fieldPrev.OnGrainRoad);
-                Assert.False(fieldPrev.CanSetOut);
-                GrainRoadPreview millfordPrev = w.TravelRules.PlanGrainRoadTrip(targetQuery: "millford");
-                Assert.False(millfordPrev.OnGrainRoad);
-                Assert.False(millfordPrev.CanSetOut);
+                // Road-only previewing of an open field or an off-road outpost (Millford on seed 7) refuses cleanly,
+                // while foot mode (allowField: true) offers an across-country walk, and Winter Porte plans a road route!
+                GrainRoadPreview fieldRoadOnly = w.TravelRules.PlanGrainRoadTrip(targetQuery: "field", allowField: false);
+                Assert.False(fieldRoadOnly.OnGrainRoad);
+                Assert.False(fieldRoadOnly.CanSetOut);
+                GrainRoadPreview millfordRoadOnly = w.TravelRules.PlanGrainRoadTrip(targetQuery: "millford", allowField: false);
+                Assert.False(millfordRoadOnly.OnGrainRoad);
+                Assert.False(millfordRoadOnly.CanSetOut);
+                GrainRoadPreview millfordFoot = w.TravelRules.PlanGrainRoadTrip(targetQuery: "millford");
+                Assert.True(millfordFoot.CanSetOut, $"Millford across country refused: {millfordFoot.Refusal}");
+                Assert.True(millfordFoot.IsFieldRoute);
                 GrainRoadPreview portePrev = w.TravelRules.PlanGrainRoadTrip(targetQuery: "porte");
                 Assert.True(portePrev.OnGrainRoad);
                 Assert.True(portePrev.CanSetOut);
                 Assert.True(portePrev.Legs is { Count: >= 2 });
 
-                // Move 10 m sideways (> 6 m): refused with "Walk to the grain road first." and zero clock/pose change.
+                // Move 10 m sideways (> 6 m): road-only refuses with "Walk to the grain road first." and zero clock/pose change.
                 double clockBefore = w.Clock.Now;
                 Vector3 off10 = roadSpot.Feet + side * 10.0f;
                 off10.Y = (float)w.Land.ColumnAt(off10.X, off10.Z).SurfaceY;
@@ -300,19 +303,19 @@ public sealed class MapTravelTests(ITestOutputHelper output)
                 game.Player.Place(off10Local, yawDegrees: 0, onFloor: true);
                 w.SyncPlayer(off10Local, 0, 0, false);
 
-                GrainRoadPreview tooFar = w.TravelRules.PlanGrainRoadTrip(targetQuery: "redgate");
+                GrainRoadPreview tooFar = w.TravelRules.PlanGrainRoadTrip(targetQuery: "redgate", allowField: false);
                 Assert.False(tooFar.CanSetOut);
                 Assert.Contains("Walk to the grain road", tooFar.Refusal);
                 Assert.Equal(clockBefore, w.Clock.Now, 3);
 
-                // Move 3 m off-road with a solid wall between player and the road: Walk.Walled refuses jumping through a wall!
+                // Move 3 m off-road with a solid wall between player and the road: Walk.Walled refuses jumping through a wall onto the road!
                 game.Player.Place(off3Local, yawDegrees: 0, onFloor: true);
                 w.SyncPlayer(off3Local, 0, 0, false);
                 Vector3 roadLocal = w.Roster.InScene(ChaosMap.Valley, roadSpot.Feet);
                 Vector3 wallMid = 0.5f * (off3Local + roadLocal) + Vector3.UnitY * 1.1f;
                 using (w.Boxes.Add([new Box(wallMid, new Vector3(1.0f, 2.2f, 1.0f), ChaosMap.Stone)]))
                 {
-                    GrainRoadPreview walled = w.TravelRules.PlanGrainRoadTrip(targetQuery: "redgate");
+                    GrainRoadPreview walled = w.TravelRules.PlanGrainRoadTrip(targetQuery: "redgate", allowField: false);
                     Assert.False(walled.CanSetOut);
                     Assert.Contains("solid", walled.Refusal!, StringComparison.OrdinalIgnoreCase);
                 }

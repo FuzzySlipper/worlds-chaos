@@ -22,10 +22,12 @@ export interface ReliefMapRouteOptionFacts {
   readonly stretchText: string;
   readonly selected: boolean;
   readonly hasKnownBlocker: boolean;
+  readonly isFieldRoute?: boolean;
 }
 
 export interface ReliefMapPreviewFacts {
   readonly onGrainRoad: boolean;
+  readonly isFieldRoute?: boolean;
   readonly canSetOut: boolean;
   readonly hasKnownBlocker: boolean;
   readonly refusal: string | null;
@@ -1011,16 +1013,18 @@ export function mountReliefMap(
             setOutBtn.hidden = false;
             setOutBtn.textContent = tr?.hasMeetingOffer === true ? 'Go here' : prev.actionLabel;
             setOutBtn.disabled = tr?.steppingDown === true;
-            pickedNote.textContent = tr ? 'Reroute on road network' : (showOpts ? `${opts.length} road ways available` : 'Road route ready');
+            pickedNote.textContent = tr
+              ? (prev.isFieldRoute ? 'Reroute across country' : 'Reroute on map')
+              : (showOpts
+                  ? `${opts.length} ways available`
+                  : (prev.isFieldRoute ? 'Across-country walk ready' : 'Road route ready'));
           } else {
             pickedPreview.className = 'picked-preview';
             pickedPreviewText.textContent = prev.refusal ?? 'Surveyed waypoint · no travel started';
             routeOptionsWrap.hidden = true;
             lastRouteOptsJson = '';
             setOutBtn.hidden = true;
-            pickedNote.textContent = prev.refusal
-              ? ''
-              : (prev.onGrainRoad ? 'No road connection / cannot set out' : 'Off-road (coming next)');
+            pickedNote.textContent = prev.refusal ? '' : 'Cannot reach on foot';
           }
         } else {
           pickedPreview.hidden = true;
@@ -1045,7 +1049,7 @@ export function mountReliefMap(
         tripElapsedEl.textContent = `${tr.elapsedText} (${tr.bank})`;
         tripRemainingEl.textContent = tr.remainingText;
         tripConvoyEl.textContent = tr.convoy;
-        tripStatusEl.textContent = tr.status || `On the grain road (${tr.bank}).`;
+        tripStatusEl.textContent = tr.status || (tr.roadName ? `${tr.roadName} (${tr.bank}).` : `On the way (${tr.bank}).`);
         tripStatusEl.className = `trip-status${tr.blocked ? ' blocked' : ''}`;
 
         tripMeetBtn.hidden = !hasOffer;

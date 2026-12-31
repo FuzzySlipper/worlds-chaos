@@ -283,6 +283,111 @@ internal sealed class ChaosStructures
         return 0;
     }
 
+    /// <summary>
+    /// Whether any static charted town wall or building blocks a standing person at <c>(wx, footY, wz)</c>.
+    /// Uses immutable <see cref="baseSnapshot"/> (never live dynamic boxes or bridge spans) so previews stay purely static.
+    /// Overhead archway lintels starting above <paramref name="clearanceHeight"/> remain passable.
+    /// </summary>
+    internal bool HasStaticObstacleAt(double wx, double footY, double wz, double bodyRadius = 0.25, double clearanceHeight = 1.8)
+    {
+        BoxSnapshot snap = baseSnapshot;
+        int minCx = Cell(wx - bodyRadius), maxCx = Cell(wx + bodyRadius);
+        int minCz = Cell(wz - bodyRadius), maxCz = Cell(wz + bodyRadius);
+        double bodyMinY = footY + 0.35;
+        double bodyMaxY = footY + clearanceHeight;
+
+        for (int cz = minCz; cz <= maxCz; cz++)
+        for (int cx = minCx; cx <= maxCx; cx++)
+        {
+            if (!snap.Grid.TryGetValue((cx, cz), out int[]? indices)) continue;
+            for (int k = 0; k < indices.Length; k++)
+            {
+                ChaosStructureBox b = snap.Boxes[indices[k]];
+                if (b.Max.Y <= bodyMinY || b.Min.Y >= bodyMaxY) continue;
+                if (wx >= b.Min.X - bodyRadius && wx <= b.Max.X + bodyRadius
+                    && wz >= b.Min.Z - bodyRadius && wz <= b.Max.Z + bodyRadius)
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Exact horizontal segment-vs-AABB check against static charted town walls and buildings (<see cref="baseSnapshot"/>)
+    /// so coarse probes (e.g. 4 m steps) can never step over thin 0.75 m curtain walls or timber backstops.
+    /// </summary>
+    internal bool StaticObstacleBlocksSegment(Vector3 from, Vector3 to, double bodyRadius = 0.25, double clearanceHeight = 1.8)
+    {
+        BoxSnapshot snap = baseSnapshot;
+        double segMinX = Math.Min(from.X, to.X) - bodyRadius;
+        double segMaxX = Math.Max(from.X, to.X) + bodyRadius;
+        double segMinZ = Math.Min(from.Z, to.Z) - bodyRadius;
+        double segMaxZ = Math.Max(from.Z, to.Z) + bodyRadius;
+        int minCx = Cell(segMinX), maxCx = Cell(segMaxX);
+        int minCz = Cell(segMinZ), maxCz = Cell(segMaxZ);
+
+        double bodyMinY = Math.Min(from.Y, to.Y) + 0.35;
+        double bodyMaxY = Math.Max(from.Y, to.Y) + clearanceHeight;
+        double dx = (double)to.X - from.X;
+        double dz = (double)to.Z - from.Z;
+
+        for (int cz = minCz; cz <= maxCz; cz++)
+        for (int cx = minCx; cx <= maxCx; cx++)
+        {
+            if (!snap.Grid.TryGetValue((cx, cz), out int[]? indices)) continue;
+            for (int k = 0; k < indices.Length; k++)
+            {
+                ChaosStructureBox b = snap.Boxes[indices[k]];
+                if (b.Max.Y <= bodyMinY || b.Min.Y >= bodyMaxY) continue;
+                if (SegmentIntersectsBoxXZ(
+                    from.X, from.Z, dx, dz,
+                    b.Min.X - bodyRadius, b.Max.X + bodyRadius,
+                    b.Min.Z - bodyRadius, b.Max.Z + bodyRadius))
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool SegmentIntersectsBoxXZ(
+        double x0, double z0, double dx, double dz,
+        double minX, double maxX, double minZ, double maxZ)
+    {
+        double tMin = 0.0, tMax = 1.0;
+
+        if (Math.Abs(dx) < 1e-9)
+        {
+            if (x0 < minX || x0 > maxX) return false;
+        }
+        else
+        {
+            double inv = 1.0 / dx;
+            double t1 = (minX - x0) * inv;
+            double t2 = (maxX - x0) * inv;
+            if (t1 > t2) (t1, t2) = (t2, t1);
+            tMin = Math.Max(tMin, t1);
+            tMax = Math.Min(tMax, t2);
+            if (tMin > tMax) return false;
+        }
+
+        if (Math.Abs(dz) < 1e-9)
+        {
+            if (z0 < minZ || z0 > maxZ) return false;
+        }
+        else
+        {
+            double inv = 1.0 / dz;
+            double t1 = (minZ - z0) * inv;
+            double t2 = (maxZ - z0) * inv;
+            if (t1 > t2) (t1, t2) = (t2, t1);
+            tMin = Math.Max(tMin, t1);
+            tMax = Math.Min(tMax, t2);
+            if (tMin > tMax) return false;
+        }
+
+        return true;
+    }
+
     /// <summary>Collects all boxes and bridge spans overlapping a chunk's horizontal world bounds, plus their vertical extents.</summary>
     internal bool CollectForColumn(
         double minX, double maxX, double minZ, double maxZ,

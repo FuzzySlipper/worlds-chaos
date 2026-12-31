@@ -318,6 +318,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             float elapsed = (float)facts.HostElapsedSeconds;
             stickFocus.BeginUpdate(elapsed);
 
+            if (world is not null && country is not null && (world.IsReliefMapOpen || country.AllSettled))
+                world.StepFieldPreparation(maxCells: 64);
+
             if (stickFocus.ConsoleSuspended)
             {
                 SyncFocus();
@@ -2717,7 +2720,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         ChaosReliefMap map = EnsureReliefMap();
         GrainRoadPreview preview = ResolveMapPreview(map, target);
         return FormattableString.Invariant(
-            $"onRoad={preview.OnGrainRoad} canSetOut={preview.CanSetOut} options={preview.OptionCount} selected={preview.SelectedOptionIndex} knownBlocker={preview.HasKnownBlocker} ")
+            $"onRoad={preview.OnGrainRoad} field={preview.IsFieldRoute} canSetOut={preview.CanSetOut} options={preview.OptionCount} selected={preview.SelectedOptionIndex} knownBlocker={preview.HasKnownBlocker} ")
             + FormattableString.Invariant(
             $"route=\"{preview.OriginLabel}->{preview.DestinationLabel}\" via=\"{preview.RouteSummary ?? ""}\" dir={preview.Direction} from={preview.FromMetres:0.###} to={preview.ToMetres:0.###} approach={preview.ApproachMetres:0.###} stretch={preview.StretchMetres:0.###} eta={preview.ExpectedWorldSeconds:0.###} ")
             + FormattableString.Invariant(
@@ -4188,7 +4191,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 map.PickWorld(map.Camera.FocusWorldX, map.Camera.FocusWorldZ);
                 dirty = true;
             }
-            else if (pickedPreview is { OnGrainRoad: true, CanSetOut: true })
+            else if (pickedPreview is { CanSetOut: true })
             {
                 if (ExecuteReliefMapAction(map, "set-out", out _))
                     dirty = true;

@@ -319,7 +319,9 @@ internal sealed class ChaosValleyLayout
         bridgesByIndex.TryGetValue(bridgeIndex, out ChaosRoadBridge? bridge) ? bridge : null;
 
     internal string RoadDisplayName(string roadName) =>
-        roadMetaByName.TryGetValue(roadName, out ChaosRoadMeta? meta) ? meta.DisplayName : roadName;
+        roadName.StartsWith(FieldRoad.Prefix, StringComparison.Ordinal)
+            ? "Across country"
+            : roadMetaByName.TryGetValue(roadName, out ChaosRoadMeta? meta) ? meta.DisplayName : roadName;
 
     internal string PlaceDisplayName(string placeId) =>
         placeLabels.TryGetValue(placeId, out string? label) ? label : placeId;
@@ -1144,9 +1146,15 @@ internal sealed class ChaosValleyLayout
             if (heldGateName == ChaosMap.WestGateInsideId) return "Inside Redgate West Gate";
             if (TryParseTravelBridgeGate(heldGateName, out int bIdx, out bool isNorth))
                 return $"{DescribeBridgeSide(bIdx, isNorth)} dry bank of Bridge #{bIdx}";
+            if (ChaosOpenGround.TryParseBridgeCrossing(heldGateName, out int fbIdx))
+                return $"Dry approach to Bridge #{fbIdx}";
+            if (FieldRoad.TryParseAreaGate(heldGateName, out ulong areaId) && areaId == ChaosOpenGround.WestGateAreaId)
+                return "Redgate West Gate";
         }
 
         Road road = position.Road;
+        if (FieldRoad.IsFieldRoad(road))
+            return DescribeOpenGroundAt(position.At().Feet);
         double alongMetres = position.Metres;
         if (roadMetaByName.TryGetValue(road.Name, out ChaosRoadMeta? meta))
         {
@@ -1169,6 +1177,20 @@ internal sealed class ChaosValleyLayout
             return meta.DisplayName;
         }
         return "Valley road";
+    }
+
+    internal string DescribeOpenGroundAt(Vector3 worldFeet)
+    {
+        if (double.Hypot(worldFeet.X - RedgateOrigin.X, worldFeet.Z - RedgateOrigin.Z) <= 32.0) return "Redgate";
+        if (double.Hypot(worldFeet.X - NorthbankOrigin.X, worldFeet.Z - NorthbankOrigin.Z) <= 32.0) return "Northbank";
+        if (double.Hypot(worldFeet.X - Land.WinterPorte.GateWorld.X, worldFeet.Z - Land.WinterPorte.GateWorld.Z) <= 45.0)
+            return ChaosPorteSite.SiteName;
+        foreach (ChaosSite site in Land.Sites)
+        {
+            if (double.Hypot(worldFeet.X - site.X, worldFeet.Z - site.Z) <= 35.0)
+                return site.Name;
+        }
+        return "Open country";
     }
 
     private static bool FarFromExistingGates(List<Gate> gates, double metres, double minGap)

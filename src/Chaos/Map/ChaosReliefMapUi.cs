@@ -35,7 +35,7 @@ internal sealed class ChaosReliefMapUi
                 list.Add("meet");
                 if (!offer.Forced) list.Add("pass");
             }
-            if (pickedPreview is { OnGrainRoad: true, CanSetOut: true })
+            if (pickedPreview is { CanSetOut: true })
             {
                 list.Add("set-out");
                 if (pickedPreview.OptionCount > 1) list.Add("route-next");
@@ -57,7 +57,7 @@ internal sealed class ChaosReliefMapUi
             return list;
         }
 
-        if (pickedPreview is { OnGrainRoad: true, CanSetOut: true })
+        if (pickedPreview is { CanSetOut: true })
         {
             list.Add("set-out");
             if (pickedPreview.OptionCount > 1) list.Add("route-next");
@@ -280,11 +280,13 @@ internal sealed class ChaosReliefMapUi
                     ("expectedSeconds", values.Number(Math.Round(o.ExpectedWorldSeconds, 3))),
                     ("stretchText", values.String(optStretch)),
                     ("selected", values.Boolean(i == p.SelectedOptionIndex)),
-                    ("hasKnownBlocker", values.Boolean(o.HasKnownBlocker)));
+                    ("hasKnownBlocker", values.Boolean(o.HasKnownBlocker)),
+                    ("isFieldRoute", values.Boolean(o.IsFieldRoute)));
             }
         }
         return values.Object(
             ("onGrainRoad", values.Boolean(p.OnGrainRoad)),
+            ("isFieldRoute", values.Boolean(p.IsFieldRoute)),
             ("canSetOut", values.Boolean(p.CanSetOut)),
             ("hasKnownBlocker", values.Boolean(p.HasKnownBlocker)),
             ("refusal", p.Refusal is null ? values.Null() : values.String(p.Refusal)),
@@ -318,13 +320,13 @@ internal sealed class ChaosReliefMapUi
                 return "Space / A pause  ·  P pick stop  ·  M road strip  ·  T wait  ·  U turn back  ·  1-4 speed  ·  L stand here  ·  D-pad focus";
             if (travel.Phase == "waiting")
                 return "Space / A pause  ·  P pick stop  ·  T stop waiting  ·  U turn back  ·  1-4 speed  ·  L stand here  ·  M road strip  ·  D-pad focus";
-            return preview is { OnGrainRoad: true, CanSetOut: true }
+            return preview is { CanSetOut: true }
                 ? "Space / A resume  ·  Enter go to pin  ·  P pick here  ·  T wait  ·  U turn back  ·  L stand here  ·  M / Esc road strip  ·  D-pad focus"
                 : "Space / A resume  ·  P / Enter pick stop  ·  T wait  ·  U turn back  ·  1-4 speed  ·  L stand here  ·  M / Esc road strip  ·  D-pad focus";
         }
-        return preview is { OnGrainRoad: true, CanSetOut: true }
+        return preview is { CanSetOut: true }
             ? "Enter set out  ·  Click / Space / P pick  ·  D-pad buttons  ·  WASD / drag pan  ·  Wheel zoom  ·  C recenter  ·  Esc clear pin  ·  M fold map"
-            : "Click / Space / P / A pick road or town  ·  D-pad buttons  ·  WASD / drag pan  ·  Right-drag / Q-E orbit  ·  Wheel zoom  ·  C recenter  ·  M / Esc fold map";
+            : "Click / Space / P / A pick road, town, or country  ·  D-pad buttons  ·  WASD / drag pan  ·  Right-drag / Q-E orbit  ·  Wheel zoom  ·  C recenter  ·  M / Esc fold map";
     }
 
     internal bool TryReadRequest(in ProductInputEvent input, out ReliefMapRequest? request) =>
