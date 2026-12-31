@@ -13,9 +13,9 @@ namespace Chaos.Player;
 /// Feeds accepted <see cref="MoveStep"/> travel, landings, shoves and settled combat/contact outcomes into one
 /// shared gait and per-hand blow response without ever mutating <see cref="Gaze"/>, strike geometry or world state.
 /// <para>
-/// Starts in Off (today's baseline): every new channel (eye bob, hand walk sway, eye landing dip,
-/// idle breath, view blow jolt, impact hitstop) starts at 0 while Chaos's existing hand landing dip,
-/// directional shove lag and solid-vs-loose melee check stay recognisable as Chaos's own figures.
+/// Starts in Small (Patch's chosen default, #13321): gentle gait bob/sway, shared eye and hand landing dip,
+/// subtle idle breath, soft blow jolts, and zero impact hitstop. The earlier <see cref="BaselineAmounts"/>
+/// ("Off (today)") baseline remains available from the developer menu.
 /// </para>
 /// </summary>
 internal sealed class ChaosBodyMotion
@@ -46,8 +46,8 @@ internal sealed class ChaosBodyMotion
     };
 
     /// <summary>
-    /// Chaos's default starting feel ("Off / today"): all new channels at 0 (no eye bob, no hand walk sway,
-    /// no eye landing dip, no idle breath, no view blow jolt, no hitstop), keeping Chaos's existing hand landing dip,
+    /// Chaos's earlier pre-#13178 baseline ("Off (today)"): all new channels at 0 (no eye bob, no hand walk sway,
+    /// no eye landing dip, no idle breath, no view blow jolt, no hitstop), keeping Chaos's earlier hand landing dip,
     /// directional shove lag and melee contact check recognisable.
     /// </summary>
     internal static MotionAmounts BaselineAmounts { get; } = new()
@@ -61,7 +61,7 @@ internal sealed class ChaosBodyMotion
         HitstopScale = 0f,
     };
 
-    /// <summary>Small trial preset (gentle gait, shared eye/hand landing dip, soft blows, hitstop still 0).</summary>
+    /// <summary>Chaos's default starting feel ("Small": gentle gait, shared eye/hand landing dip, soft blows, hitstop 0).</summary>
     internal static MotionAmounts SmallAmounts { get; } = new()
     {
         EyeBob = .25f,
@@ -103,12 +103,12 @@ internal sealed class ChaosBodyMotion
     private long totalCueCount;
     private BlowCue? lastCue;
 
-    internal ChaosBodyMotion(MotionAmounts? amounts = null, bool allowViewLanding = false)
+    internal ChaosBodyMotion(MotionAmounts? amounts = null, bool? allowViewLanding = null)
     {
-        MotionAmounts initial = amounts ?? BaselineAmounts;
+        MotionAmounts initial = amounts ?? SmallAmounts;
         motion = new BodyMotion(ChaosTuning, initial);
         hiddenViewMotion = new BodyMotion(ChaosTuning, new MotionAmounts { ViewBlow = initial.ViewBlow });
-        this.allowViewLanding = allowViewLanding;
+        this.allowViewLanding = allowViewLanding ?? (initial != BaselineAmounts && !initial.IsZero);
     }
 
     internal BodyMotion Motion => motion;
@@ -138,7 +138,7 @@ internal sealed class ChaosBodyMotion
 
     /// <summary>
     /// Purely visual eye offset and roll passed to <see cref="PlayerBody.VisualOffset"/>.
-    /// Exact <see cref="ViewOffset.None"/> in Chaos's default baseline (<see cref="BaselineAmounts"/> with eye landing off).
+    /// Exact <see cref="ViewOffset.None"/> in the "Off (today)" baseline (<see cref="BaselineAmounts"/> with eye landing off) and "All zero".
     /// </summary>
     internal ViewOffset ViewOffset
     {
@@ -161,7 +161,7 @@ internal sealed class ChaosBodyMotion
     /// <summary>Camera-space pose offset for an independent left hand (off-hand spell or pistol guard).</summary>
     internal HandOffset LeftHand => CombineShove(motion.LeftHand);
 
-    /// <summary>Applies Chaos's default baseline ("Off / today": all new channels at 0, existing hand landing/shove/contact kept).</summary>
+    /// <summary>Applies the earlier "Off (today)" baseline (all new channels at 0, earlier hand landing/shove/contact kept).</summary>
     internal void SetOff()
     {
         allowViewLanding = false;
@@ -175,7 +175,7 @@ internal sealed class ChaosBodyMotion
         SetInternalAmounts(MotionAmounts.None);
     }
 
-    /// <summary>Applies the small trial preset (gentle gait, shared eye+hand landing dip, soft blow jolts, hitstop 0).</summary>
+    /// <summary>Applies Chaos's default Small preset (gentle gait, shared eye+hand landing dip, soft blow jolts, hitstop 0).</summary>
     internal void SetSmall()
     {
         allowViewLanding = true;

@@ -17,12 +17,12 @@ using RustyWorlds.Playing;
 namespace Chaos.Tests;
 
 /// <summary>
-/// Headless real-Engine proofs for #13178 Landing 1:
-/// shared <see cref="BodyMotion"/> replacing <c>HandResponse</c>, Chaos's default baseline keeping all new channels at 0
-/// while preserving recognizable hand landing/shove/contact feel, walking vs sprinting vs wall-stop vs aiming/crouching,
-/// 20 Hz vs 144 Hz parity, hidden hands never storing a jolt for later, identical gaze/hits/contacts across Off/Strong/Hidden,
-/// Engine <c>cameraMotion = 0</c> zeroing view motion independently of hands, no double-moving guns with <c>Fired</c>,
-/// and opt-in hitstop via <c>PlayTime.Changes</c>.
+/// Headless real-Engine proofs for #13178 and #13321:
+/// shared <see cref="BodyMotion"/> replacing <c>HandResponse</c>, Chaos starting in <c>Small</c> by default while keeping
+/// the <c>Off (today)</c> baseline available with zero new channels and recognizable hand landing/shove/contact feel,
+/// walking vs sprinting vs wall-stop vs aiming/crouching, 20 Hz vs 144 Hz parity, hidden hands never storing a jolt
+/// for later, identical gaze/hits/contacts across Off/Small/Strong/Hidden, Engine <c>cameraMotion = 0</c> zeroing view
+/// motion independently of hands, no double-moving guns with <c>Fired</c>, and opt-in hitstop via <c>PlayTime.Changes</c>.
 /// </summary>
 public sealed class BodyMotionTests
 {
@@ -35,7 +35,7 @@ public sealed class BodyMotionTests
     }
 
     [Fact]
-    public void Baseline_keeps_new_channels_at_zero_while_preserving_landing_shove_and_wall_vs_loose_contact()
+    public void Default_starts_small_and_off_preset_keeps_new_channels_at_zero_with_landing_shove_and_wall_vs_loose_contact()
     {
         using EngineTestHost host = EngineTestHost.Create();
         host.Call(engine =>
@@ -43,9 +43,19 @@ public sealed class BodyMotionTests
             using ChaosProduct game = new(engine);
             game.Start();
 
-            // 1. Default baseline starts with all new channels at 0 and PlayTime speed 1.0.
+            // 1. Chaos starts in Small by default (#13321) with PlayTime speed 1.0 and shared eye+hand landing dip enabled.
             ChaosBodyMotion bm = game.BodyMotion;
+            Assert.Equal("Small", bm.PresetLabel);
+            Assert.Equal(ChaosBodyMotion.SmallAmounts, bm.Amounts);
+            Assert.True(bm.AllowViewLanding);
+            Assert.Equal(0f, bm.Amounts.HitstopScale);
+            Assert.Equal(1d, game.World.Play.Speed);
+
+            // 2. Switching to Off (today) zeros every new channel while preserving recognizable hand landing, shove and melee check.
+            bm.SetOff();
+            Assert.Equal("Off (today)", bm.PresetLabel);
             Assert.Equal(ChaosBodyMotion.BaselineAmounts, bm.Amounts);
+            Assert.False(bm.AllowViewLanding);
             Assert.Equal(0f, bm.Amounts.EyeBob);
             Assert.Equal(0f, bm.Amounts.HandSway);
             Assert.Equal(0f, bm.Amounts.IdleBreath);
@@ -53,7 +63,7 @@ public sealed class BodyMotionTests
             Assert.Equal(0f, bm.Amounts.HitstopScale);
             Assert.Equal(1d, game.World.Play.Speed);
 
-            // 2. Walking in default Off produces ZERO eye bob and ZERO hand walk sway, while tracking real deliberate gait.
+            // 3. Walking in Off produces ZERO eye bob and ZERO hand walk sway, while tracking real deliberate gait.
             game.GoTo("range");
             Advance(game, 5);
             for (int i = 0; i < 45; i++)
@@ -229,15 +239,16 @@ public sealed class BodyMotionTests
     [Fact]
     public void Off_strong_and_hidden_hands_produce_identical_gaze_and_hits_and_hidden_blows_never_replay_later()
     {
-        (Gaze Gaze, Vector3 CaseCentre, Vector3 HitPoint, int TargetHits, ChaosStrikeOutcome ShotOutcome, string ShotSummary, bool LoadedAfter) RunTrial(bool strong, bool hideHands)
+        (Gaze Gaze, Vector3 CaseCentre, Vector3 HitPoint, int TargetHits, ChaosStrikeOutcome ShotOutcome, string ShotSummary, bool LoadedAfter) RunTrial(string preset, bool hideHands)
         {
             using EngineTestHost host = EngineTestHost.Create();
             return host.Call(engine =>
             {
                 using ChaosProduct game = new(engine);
                 game.Start();
-                if (strong) game.BodyMotion.SetStrong();
-                else game.BodyMotion.SetOff();
+                if (preset == "strong") game.BodyMotion.SetStrong();
+                else if (preset == "off") game.BodyMotion.SetOff();
+                else game.BodyMotion.SetSmall();
                 // Keep hitstop 0 during parity comparison so step count maps to exact same elapsed seconds;
                 // hitstop is verified independently below.
                 game.BodyMotion.SetAmounts(game.BodyMotion.Amounts with { HitstopScale = 0f });
@@ -277,13 +288,15 @@ public sealed class BodyMotionTests
             });
         }
 
-        var off = RunTrial(strong: false, hideHands: false);
-        var strong = RunTrial(strong: true, hideHands: false);
-        var hidden = RunTrial(strong: true, hideHands: true);
+        var off = RunTrial("off", hideHands: false);
+        var small = RunTrial("small", hideHands: false);
+        var strong = RunTrial("strong", hideHands: false);
+        var hidden = RunTrial("strong", hideHands: true);
 
         Assert.False(off.LoadedAfter);
         Assert.Equal(1, off.TargetHits);
         Assert.Equal(ChaosStrikeOutcome.HitTarget, off.ShotOutcome);
+        Assert.Equal(off, small);
         Assert.Equal(off, strong);
         Assert.Equal(off, hidden);
 
@@ -473,6 +486,9 @@ public sealed class BodyMotionTests
             host.Call(_ =>
             {
                 ChaosBodyMotion bm = resumed.BodyMotion;
+                Assert.Equal("Small", bm.PresetLabel);
+                Assert.Equal(ChaosBodyMotion.SmallAmounts, bm.Amounts);
+                Assert.True(bm.AllowViewLanding);
                 Assert.Equal(0, bm.CueCount);
                 Assert.Equal(ViewOffset.None, bm.ViewOffset);
                 Assert.Equal(HandOffset.None, bm.RightHand);
@@ -490,7 +506,7 @@ public sealed class BodyMotionTests
     }
 
     [Fact]
-    public void Developer_menu_feel_page_starts_off_and_drives_presets_and_sliders()
+    public void Developer_menu_feel_page_starts_small_and_drives_presets_and_sliders()
     {
         using EngineTestHost host = EngineTestHost.Create();
         host.Call(engine =>
@@ -498,31 +514,39 @@ public sealed class BodyMotionTests
             using ChaosProduct game = new(engine);
             game.Start();
 
-            // 1. Page exists with exact title and starts on Off (today).
+            // 1. Page exists with exact title and starts on Small (#13321).
             DeveloperPage page = game.FeelDebug.BuildPage();
             Assert.Equal("feel", page.Name);
             Assert.Equal("Hands & view feel", page.Title);
-            Assert.Equal("Off (today)", game.BodyMotion.PresetLabel);
-            Assert.Equal(ChaosBodyMotion.BaselineAmounts, game.BodyMotion.Amounts);
-
-            // 2. Presets switch cleanly via feel.preset.
-            Assert.Equal(DebugCommandStatus.Success, game.FeelDebug.Preset("small").Status);
             Assert.Equal("Small", game.BodyMotion.PresetLabel);
             Assert.Equal(ChaosBodyMotion.SmallAmounts, game.BodyMotion.Amounts);
             Assert.True(game.BodyMotion.AllowViewLanding);
 
-            Assert.Equal(DebugCommandStatus.Success, game.FeelDebug.Preset("strong").Status);
-            Assert.Equal("Strong", game.BodyMotion.PresetLabel);
-            Assert.Equal(ChaosBodyMotion.StrongAmounts, game.BodyMotion.Amounts);
-
-            Assert.Equal(DebugCommandStatus.Success, game.FeelDebug.Preset("zero").Status);
-            Assert.Equal("All zero", game.BodyMotion.PresetLabel);
-            Assert.Equal(MotionAmounts.None, game.BodyMotion.Amounts);
-
+            // 2. Presets switch cleanly via feel.preset (keeping Off (today), Small, Strong, All zero, and default -> Small).
             Assert.Equal(DebugCommandStatus.Success, game.FeelDebug.Preset("off").Status);
             Assert.Equal("Off (today)", game.BodyMotion.PresetLabel);
             Assert.Equal(ChaosBodyMotion.BaselineAmounts, game.BodyMotion.Amounts);
             Assert.False(game.BodyMotion.AllowViewLanding);
+
+            Assert.Equal(DebugCommandStatus.Success, game.FeelDebug.Preset("strong").Status);
+            Assert.Equal("Strong", game.BodyMotion.PresetLabel);
+            Assert.Equal(ChaosBodyMotion.StrongAmounts, game.BodyMotion.Amounts);
+            Assert.True(game.BodyMotion.AllowViewLanding);
+
+            Assert.Equal(DebugCommandStatus.Success, game.FeelDebug.Preset("zero").Status);
+            Assert.Equal("All zero", game.BodyMotion.PresetLabel);
+            Assert.Equal(MotionAmounts.None, game.BodyMotion.Amounts);
+            Assert.False(game.BodyMotion.AllowViewLanding);
+
+            Assert.Equal(DebugCommandStatus.Success, game.FeelDebug.Preset("default").Status);
+            Assert.Equal("Small", game.BodyMotion.PresetLabel);
+            Assert.Equal(ChaosBodyMotion.SmallAmounts, game.BodyMotion.Amounts);
+            Assert.True(game.BodyMotion.AllowViewLanding);
+
+            Assert.Equal(DebugCommandStatus.Success, game.FeelDebug.Preset("small").Status);
+            Assert.Equal("Small", game.BodyMotion.PresetLabel);
+            Assert.Equal(ChaosBodyMotion.SmallAmounts, game.BodyMotion.Amounts);
+            Assert.True(game.BodyMotion.AllowViewLanding);
 
             // 3. Individual sliders set every channel independently and reject bad input.
             Assert.Equal(DebugCommandStatus.Success, game.FeelDebug.SetAmount("eye", "0.4").Status);

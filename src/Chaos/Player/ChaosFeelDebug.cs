@@ -10,8 +10,8 @@ namespace Chaos.Player;
 
 /// <summary>
 /// Developer menu page ("Hands &amp; view feel") and <c>feel.*</c> commands backing Chaos's shared
-/// <see cref="BodyMotion"/> controls (#13178). Starts Off (today's feel) with no hotkeys so Patch can compare
-/// Off, Small, Strong, All zero, and individual channels on the range and at the Northbank wharf.
+/// <see cref="BodyMotion"/> controls (#13178, default switched to Small in #13321). Starts Small with no hotkeys
+/// while keeping Off (today), Strong, All zero, and individual channel sliders available on the page.
 /// </summary>
 internal sealed class ChaosFeelDebug(ChaosProduct product) : IDebugCommandModule
 {
@@ -23,7 +23,7 @@ internal sealed class ChaosFeelDebug(ChaosProduct product) : IDebugCommandModule
         MotionAmounts a = bm.Amounts;
         string preset = bm.PresetLabel;
 
-        page.Says("Starts Off (today's feel: no eye bob, hand walk sway, breath, view blow jolt, or hitstop; keeps existing hand landing, shove lag, and contact check). Gaze, aim, and hits never change.");
+        page.Says("Starts Small (gentle gait, shared eye/hand landing dip, subtle breath, soft blows, hitstop off; Off (today) restores the earlier baseline). Gaze, aim, and hits never change.");
 
         page.Under("Presets");
         page.Choice("Feel preset", preset,
@@ -107,16 +107,16 @@ internal sealed class ChaosFeelDebug(ChaosProduct product) : IDebugCommandModule
         return DebugCommandResult.Success(json.ToJsonString());
     }
 
-    [DebugCommand("feel.preset", Description = "Applies a Hands & view feel preset: 'off' (today's baseline), 'small', 'strong', or 'zero' (all 0).")]
+    [DebugCommand("feel.preset", Description = "Applies a Hands & view feel preset: 'small' (default), 'off' (earlier baseline), 'strong', or 'zero' (all 0).")]
     public DebugCommandResult Preset(string name)
     {
         ChaosBodyMotion bm = product.BodyMotion;
         switch (name.Trim().ToLowerInvariant())
         {
-            case "off" or "today" or "default":
+            case "off" or "today" or "baseline":
                 bm.SetOff();
                 break;
-            case "small" or "gentle":
+            case "small" or "gentle" or "default":
                 bm.SetSmall();
                 break;
             case "strong" or "full":

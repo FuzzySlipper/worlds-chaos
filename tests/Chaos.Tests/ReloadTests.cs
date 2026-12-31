@@ -333,10 +333,14 @@ public sealed class ReloadTests
             $"Single {single.RightHand.Position} vs split {split.RightHand.Position}");
         Assert.True(single.RightHand.Position.X < 0 && single.RightHand.Position.Y < 0,
             $"Expected inertial shove lag (-X, -Y), got {single.RightHand.Position}");
-        Assert.Equal(ViewOffset.None, single.ViewOffset);
+        // Worlds' HeadBob landing curve starts cleanly at 0 on the touchdown frame (zero snap) and dips on subsequent ticks.
+        Assert.True(split.ViewOffset.LocalPosition.Y < -.001f,
+            $"Expected shared eye landing dip in default Small after landing, got {split.ViewOffset.LocalPosition}");
 
         // Forward (-Z) and backward (+Z) shoves with forward = -UnitZ must strictly oppose the push direction.
         ChaosBodyMotion pushedBack = new(), pushedForward = new();
+        pushedBack.SetAmounts(pushedBack.Amounts with { IdleBreath = 0f });
+        pushedForward.SetAmounts(pushedForward.Amounts with { IdleBreath = 0f });
         MoveStep backStep = new() { Grounded = true, Shoved = .2f, ShovedDisplacement = new(0, 0, .2f) };
         MoveStep fwdStep = new() { Grounded = true, Shoved = .2f, ShovedDisplacement = new(0, 0, -.2f) };
         pushedBack.Step(in backStep, 4.5f, 7.2f, .05f, default, -Vector3.UnitZ);
@@ -351,6 +355,7 @@ public sealed class ReloadTests
         Assert.Equal(ready, ChaosBodyMotion.ApplyHandOffset(ready, single.RightHand, aim: 1f));
         Assert.Equal(ready, ChaosBodyMotion.ApplyHandOffset(ready, pushedBack.RightHand, aim: 1f));
 
+        single.SetAmounts(single.Amounts with { IdleBreath = 0f });
         single.Step(in still, 4.5f, 7.2f, .6f, default, -Vector3.UnitZ);
         Assert.True(single.RightHand.Position.Length() < .0001f);
     }
@@ -473,7 +478,8 @@ public sealed class ReloadTests
             for (int i = 0; i < 120 && !game.Player.Grounded; i++) input.Press(None);
             Assert.True(game.Player.Grounded);
             Assert.InRange(game.BodyMotion.RightHand.Position.Y, -.032f, -.0001f);
-            Assert.Equal(ViewOffset.None, game.BodyMotion.ViewOffset);
+            input.Advance(3);
+            Assert.InRange(game.BodyMotion.ViewOffset.LocalPosition.Y, -.042f, -.0001f);
 
             input.Press(KeyU);
             input.Press(KeyR); // during recoil

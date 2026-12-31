@@ -280,7 +280,8 @@ public sealed class PlayerViewTests(Xunit.Abstractions.ITestOutputHelper output)
             Assert.Equal((byte)0, player.LastSample.Cut);
             Vector3 baselineWaterEye = player.Position + Vector3.UnitY * (player.Size.Height * 0.5f - 0.15f);
             Assert.Equal(baselineWaterEye, player.Eyes);
-            Assert.Equal(player.Eyes, player.LastSample.Descriptor.Pose.Position);
+            CameraPose waterStandingDrawn = player.View.DrawnPose(player.Gaze, game.BodyMotion.ViewOffset, player.Input.CameraMotion, default, worldHeld: false, out _);
+            Assert.Equal(waterStandingDrawn.Position, player.LastSample.Descriptor.Pose.Position);
             Assert.Equal(75d, player.LastSample.Descriptor.Projection.FovYDegrees, 4);
             Assert.Equal(FieldKit.VerticalFieldOfView, player.LastSample.Descriptor.ViewmodelFovYDegrees, 4);
 
@@ -289,7 +290,8 @@ public sealed class PlayerViewTests(Xunit.Abstractions.ITestOutputHelper output)
             Assert.True(player.Crouched);
             Assert.Equal((byte)0, player.LastSample.Cut);
             Assert.Equal(player.Position + Vector3.UnitY * (player.Size.Height * 0.5f - 0.15f), player.Eyes);
-            Assert.Equal(player.Eyes, player.LastSample.Descriptor.Pose.Position);
+            CameraPose waterCrouchedDrawn = player.View.DrawnPose(player.Gaze, game.BodyMotion.ViewOffset, player.Input.CameraMotion, default, worldHeld: false, out _);
+            Assert.Equal(waterCrouchedDrawn.Position, player.LastSample.Descriptor.Pose.Position);
             play.Tap(KeyC, steps: 2);
             Assert.False(player.Crouched);
             Assert.Equal((byte)0, player.LastSample.Cut);
@@ -302,7 +304,9 @@ public sealed class PlayerViewTests(Xunit.Abstractions.ITestOutputHelper output)
                 play.Update(1);
                 Assert.Equal((byte)0, player.LastSample.Cut);
                 Assert.Equal(CameraInterpolation.Position, player.LastSample.Interpolation);
-                Assert.Equal(player.Eyes, player.LastSample.Descriptor.Pose.Position);
+                CameraPose wadeDrawn = player.View.DrawnPose(player.Gaze, game.BodyMotion.ViewOffset, player.Input.CameraMotion, default, worldHeld: false, out _);
+                Assert.Equal(wadeDrawn.Position, player.LastSample.Descriptor.Pose.Position);
+                Assert.True(Vector3.Distance(player.Eyes, player.LastSample.Descriptor.Pose.Position) < 0.03f);
                 Assert.Equal(1.65f, player.Eyes.Y - player.Feet.Y, 0.02f);
                 (double wxNow, double wyNow, double wzNow) = country.WorldFromLocal(player.Feet);
                 ChaosColumn nowCol = country.Land.ColumnAt(wxNow, wzNow);
