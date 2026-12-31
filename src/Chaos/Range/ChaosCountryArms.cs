@@ -126,7 +126,7 @@ internal sealed class ChaosCountryArms : IDisposable
     }
 
     internal BallEffects? Ball => effects?.Ball;
-    internal HandResponse Response { get; } = new();
+    internal float AimShare => HasVisuals ? kit.ThumbRoll : 0f;
     internal bool HasVisuals { get; }
     internal string? LoadWarning { get; }
     internal bool CarbineFiring => carbineShot?.Firing == true;
@@ -376,7 +376,6 @@ internal sealed class ChaosCountryArms : IDisposable
     internal void Step(float seconds, ChaosArmory armory, bool hidden, PlayerCasting? casting = null, Doing? doing = null)
     {
         if (!HasVisuals || disposed) return;
-        Response.Step(seconds);
         carbineShot!.Step(seconds);
         revolverShot!.Step(seconds);
         flintPistol!.Step(seconds);
@@ -433,7 +432,9 @@ internal sealed class ChaosCountryArms : IDisposable
         bool flying,
         float guardHeight = 0f,
         bool hideViewmodel = false,
-        ThrownBombs? bombs = null)
+        ThrownBombs? bombs = null,
+        HandOffset rightMotion = default,
+        HandOffset leftMotion = default)
     {
         ChannelPoint = null;
         if (!HasVisuals || disposed) return [];
@@ -445,7 +446,7 @@ internal sealed class ChaosCountryArms : IDisposable
             bool aiming = keys.Held(PointerButton.Secondary) && !CastingAlongside;
             bool raisePose = (aiming || guardHeight > 0.05f) && kit.Showing is not (FieldItem.Bomb or FieldItem.Spell);
             bool mounted = kit.Showing == FieldItem.FlintRifle ? armory.FlintRifleBayonet : armory.CarbineBayonet;
-            Transform carry = kit.Pose(Busy ? 0 : delta, seconds, player.Walking, raisePose && !Busy, mounted, advanceDraw: false, guardHeight: guardHeight);
+            Transform carry = kit.Pose(Busy ? 0 : delta, seconds, player.Walking, raisePose && !Busy, mounted, advanceDraw: false, guardHeight: guardHeight, includeSway: false);
             Transform hold = carbineShot!.Active ? carbineShot.Hold(carry, kit.ThumbRoll) : carry;
             if (revolverShot!.Active) hold = revolverShot.Hold(carry, kit.ThumbRoll);
             if (ActiveFlint is { Active: true } firing) hold = firing.Hold(carry, kit.ThumbRoll);
@@ -471,10 +472,13 @@ internal sealed class ChaosCountryArms : IDisposable
 
             if (kit.Visible)
             {
-                // Solve contacts in the undisturbed frame. Apply draw and body
-                // response once to all of its meshes and to the effect sockets.
-                Transform root = kit.ApplyDraw(Response.Apply(hold, kit.ThumbRoll));
-                Transform release = kit.ApplyDraw(Response.Apply(carry, kit.ThumbRoll));
+                // Solve contacts in the undisturbed frame. Apply draw and shared BodyMotion
+                // once to all of its meshes and to the effect sockets; sights stay steady at aim == 1.
+                HandOffset primaryMotion = kit.Showing == FieldItem.Spell && Casting?.Hands == CastHands.Left
+                    ? leftMotion
+                    : rightMotion;
+                Transform root = kit.ApplyDraw(ChaosBodyMotion.ApplyHandOffset(hold, in primaryMotion, kit.ThumbRoll));
+                Transform release = kit.ApplyDraw(ChaosBodyMotion.ApplyHandOffset(carry, in primaryMotion, kit.ThumbRoll));
                 int slot = (int)kit.Showing;
                 if (slot >= 0 && slot < equipment.Length)
                 {
@@ -483,9 +487,11 @@ internal sealed class ChaosCountryArms : IDisposable
                     {
                         float drop = LendsStock ? .068f : OffHandCasting ? 0 : .72f;
                         hold = hold with { Translation = hold.Translation - Vector3.UnitY * (drop * castLift) };
-                        root = kit.ApplyDraw(Response.Apply(hold, kit.ThumbRoll));
+                        root = kit.ApplyDraw(ChaosBodyMotion.ApplyHandOffset(hold, in rightMotion, kit.ThumbRoll));
                         float lower = LendsStock ? 0 : .42f * (1 - castLift);
-                        Transform spellRoot = new(new Vector3(0, -lower, 0), Quaternion.Identity, Vector3.One);
+                        Transform spellBase = new(new Vector3(0, -lower, 0), Quaternion.Identity, Vector3.One);
+                        HandOffset spellMotion = OffHandCasting ? leftMotion : rightMotion;
+                        Transform spellRoot = ChaosBodyMotion.ApplyHandOffset(spellBase, in spellMotion, aim: 0f);
                         const int open = (int)FieldItem.Spell;
                         factBuffer[count++] = new(FirstId + open, false, 0, spellRoot, equipment[open], true, RenderLayer.Viewmodel, ShadowCasting.None);
                         PoseMagic(spellRoot, eyes, player);
@@ -493,10 +499,11 @@ internal sealed class ChaosCountryArms : IDisposable
                     if (guardHeight > 0 && !OffHandCasting && kit.Showing is FieldItem.Pistol or FieldItem.FlintPistol)
                     {
                         const int f = (int)FieldItem.Fists;
-                        Transform gloves = new(Vector3.Zero, Quaternion.Identity, Vector3.One);
+                        Transform glovesBase = new(Vector3.Zero, Quaternion.Identity, Vector3.One);
+                        Transform glovesRoot = ChaosBodyMotion.ApplyHandOffset(glovesBase, in leftMotion, aim: 0f);
                         boxing ??= engine.Animation.CreateInstance(new(equipment[f], FirstId + f));
-                        engine.Animation.SetPose(new(boxing, default, fists!.Pose(gloves, guardHeight, offHandOnly: true)));
-                        factBuffer[count++] = new(FirstId + f, false, 0, gloves, equipment[f], true, RenderLayer.Viewmodel, ShadowCasting.None);
+                        engine.Animation.SetPose(new(boxing, default, fists!.Pose(glovesBase, guardHeight, offHandOnly: true)));
+                        factBuffer[count++] = new(FirstId + f, false, 0, glovesRoot, equipment[f], true, RenderLayer.Viewmodel, ShadowCasting.None);
                     }
                     bool showWeapon = !CastingAlongside || OffHandCasting || castLift < .95f;
                     factBuffer[count++] = new(weaponObjectId, false, 0, root, equipment[slot], showWeapon, RenderLayer.Viewmodel, ShadowCasting.None);

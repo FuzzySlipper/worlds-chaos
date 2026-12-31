@@ -1,0 +1,446 @@
+using System.Numerics;
+using Chaos.Land;
+using Chaos.Player;
+using Chaos.Range;
+using Chaos.Saving;
+using Chaos.World;
+using Rusty.Engine;
+using Rusty.Engine.Input;
+using Rusty.Engine.Testing;
+using RustyWorlds.Actors;
+using RustyWorlds.Holding;
+using RustyWorlds.Moving;
+using RustyWorlds.Playing;
+
+namespace Chaos.Tests;
+
+/// <summary>
+/// Headless real-Engine proofs for #13178 Landing 1:
+/// shared <see cref="BodyMotion"/> replacing <c>HandResponse</c>, Chaos's default baseline keeping all new channels at 0
+/// while preserving recognizable hand landing/shove/contact feel, walking vs sprinting vs wall-stop vs aiming/crouching,
+/// 20 Hz vs 144 Hz parity, hidden hands never storing a jolt for later, identical gaze/hits/contacts across Off/Strong/Hidden,
+/// Engine <c>cameraMotion = 0</c> zeroing view motion independently of hands, no double-moving guns with <c>Fired</c>,
+/// and opt-in hitstop via <c>PlayTime.Changes</c>.
+/// </summary>
+public sealed class BodyMotionTests
+{
+    private const float Tick60 = 1f / 60f;
+    private static readonly FpsInputFrame Forward = new() { Movement = new(0f, 1f) };
+
+    private static void Advance(ChaosProduct game, int steps, FpsInputFrame frame = default, float dt = Tick60)
+    {
+        for (int i = 0; i < steps; i++) game.Step(frame, dt);
+    }
+
+    [Fact]
+    public void Baseline_keeps_new_channels_at_zero_while_preserving_landing_shove_and_wall_vs_loose_contact()
+    {
+        using EngineTestHost host = EngineTestHost.Create();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = new(engine);
+            game.Start();
+
+            // 1. Default baseline starts with all new channels at 0 and PlayTime speed 1.0.
+            ChaosBodyMotion bm = game.BodyMotion;
+            Assert.Equal(ChaosBodyMotion.BaselineAmounts, bm.Amounts);
+            Assert.Equal(0f, bm.Amounts.EyeBob);
+            Assert.Equal(0f, bm.Amounts.HandSway);
+            Assert.Equal(0f, bm.Amounts.IdleBreath);
+            Assert.Equal(0f, bm.Amounts.ViewBlow);
+            Assert.Equal(0f, bm.Amounts.HitstopScale);
+            Assert.Equal(1d, game.World.Play.Speed);
+
+            // 2. Walking in default Off produces ZERO eye bob and ZERO hand walk sway, while tracking real deliberate gait.
+            game.GoTo("range");
+            Advance(game, 5);
+            for (int i = 0; i < 45; i++)
+            {
+                game.Step(Forward, Tick60);
+                Assert.Equal(ViewOffset.None, bm.ViewOffset);
+                Assert.Equal(HandOffset.None, bm.RightHand);
+                Assert.Equal(HandOffset.None, bm.LeftHand);
+            }
+            Assert.True(bm.GaitDistance > 2.0f, $"Expected deliberate gait tracking even when Off, got {bm.GaitDistance}");
+
+            // 3. Landing from a jump dips the grip recognizably without dipping the eyes.
+            game.Player.Jump();
+            Advance(game, 4);
+            Assert.False(game.Player.Grounded);
+            for (int i = 0; i < 120 && !game.Player.Grounded; i++) game.Step(default, Tick60);
+            Assert.True(game.Player.Grounded);
+            Assert.InRange(bm.RightHand.Position.Y, -.032f, -.0001f);
+            Assert.Equal(ViewOffset.None, bm.ViewOffset);
+            Advance(game, 40); // settle
+
+            // 4. Hitting a solid stone wall at Redgate checks the hand sharper than a loose Northbank cargo case, with zero eye jolt.
+            game.GoTo("impacts");
+            Advance(game, 35);
+            CountryWeaponInput keys = new(game);
+            keys.Press(KeyboardControl.KeyU);
+            float loosePeak = 0f;
+            for (int i = 0; i < 36; i++)
+            {
+                game.Step(default, Tick60);
+                loosePeak = MathF.Max(loosePeak, bm.RightHand.Position.Length());
+                Assert.Equal(ViewOffset.None, bm.ViewOffset);
+            }
+            Assert.Equal(BlowOutcome.HitLoose, bm.LastCue?.Outcome);
+            Assert.True(loosePeak > 0.002f, $"Expected recognizable loose-case hand check, got {loosePeak}");
+
+            ChaosLand land = game.World.Land;
+            ChaosSite town = land.Redgate;
+            Vector3 offset = ChaosStructures.RotateQuarter(new(-21.7f, 0, 8.06f), land.RedgateQuarterTurns);
+            Vector3 direction = ChaosStructures.RotateQuarter(Vector3.UnitX, land.RedgateQuarterTurns);
+            game.JumpToSite(town with { X = town.X + offset.X, Z = town.Z + offset.Z });
+            game.Player.LookAt(game.Player.Eyes + direction);
+            game.World.Armory.Select("sword");
+            Advance(game, 36);
+            keys.Press(KeyboardControl.KeyU);
+            float solidPeak = 0f;
+            for (int i = 0; i < 36; i++)
+            {
+                game.Step(default, Tick60);
+                solidPeak = MathF.Max(solidPeak, bm.RightHand.Position.Length());
+                Assert.Equal(ViewOffset.None, bm.ViewOffset);
+            }
+            Assert.Equal(BlowOutcome.HitSolid, bm.LastCue?.Outcome);
+            Assert.True(solidPeak > loosePeak * 1.3f,
+                $"Expected solid stone wall check ({solidPeak:F4}) sharper than loose Northbank case ({loosePeak:F4}).");
+            Assert.Equal(1d, game.World.Play.Speed);
+        });
+    }
+
+    [Fact]
+    public void Small_and_strong_add_bob_sway_shared_landing_stop_on_wall_calm_under_aim_and_match_20_vs_144Hz()
+    {
+        using EngineTestHost host = EngineTestHost.Create();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = new(engine);
+            game.Start();
+            ChaosBodyMotion bm = game.BodyMotion;
+
+            // 1. Walk with Small vs Strong on the firing range.
+            float WalkPeak(Action setPreset, bool crouched = false)
+            {
+                game.GoTo("range");
+                setPreset();
+                if (crouched) game.Player.Crouch(true);
+                else game.Player.Crouch(false);
+                Advance(game, 10);
+                bm.Cut();
+                float peak = 0f;
+                for (int i = 0; i < 45; i++)
+                {
+                    game.Step(Forward, Tick60);
+                    peak = MathF.Max(peak, bm.RightHand.Position.Length());
+                }
+                return peak;
+            }
+
+            float smallWalk = WalkPeak(bm.SetSmall);
+            float strongWalk = WalkPeak(bm.SetStrong);
+            float crouchedStrong = WalkPeak(bm.SetStrong, crouched: true);
+            Assert.True(smallWalk > 0.002f, $"Expected gentle hand walk sway in Small, got {smallWalk}");
+            Assert.True(strongWalk > smallWalk * 1.6f, $"Expected Strong ({strongWalk}) > Small ({smallWalk})");
+            Assert.True(crouchedStrong < strongWalk * 0.85f, $"Expected crouched sway ({crouchedStrong}) calmer than upright ({strongWalk})");
+
+            // 2. Pushing straight into a solid Redgate wall adds ZERO gait distance and ZERO bob/sway.
+            game.Player.Crouch(false);
+            ChaosLand land = game.World.Land;
+            ChaosSite town = land.Redgate;
+            Vector3 offset = ChaosStructures.RotateQuarter(new(-21.7f, 0, 8.06f), land.RedgateQuarterTurns);
+            Vector3 direction = ChaosStructures.RotateQuarter(Vector3.UnitX, land.RedgateQuarterTurns);
+            game.JumpToSite(town with { X = town.X + offset.X, Z = town.Z + offset.Z });
+            game.Player.LookAt(game.Player.Eyes + direction);
+            bm.SetStrong();
+            Advance(game, 25, Forward); // push into the stone wall until stopped
+            float gaitAtWall = bm.GaitDistance;
+            Advance(game, 30, Forward);
+            Assert.Equal(gaitAtWall, bm.GaitDistance, 0.03f);
+
+            // 3. Shared landing dip moves BOTH eyes and hands once in Small/Strong.
+            game.GoTo("range");
+            bm.SetStrong();
+            Advance(game, 6);
+            bm.Cut();
+            long landingsBefore = bm.LandingCount;
+            game.Player.Jump();
+            Advance(game, 4);
+            float eyeDip = 0f, handDip = 0f;
+            for (int i = 0; i < 120 && !game.Player.Grounded; i++) game.Step(default, Tick60);
+            for (int i = 0; i < 12; i++)
+            {
+                game.Step(default, Tick60);
+                eyeDip = MathF.Min(eyeDip, bm.ViewOffset.LocalPosition.Y);
+                handDip = MathF.Min(handDip, bm.RightHand.Position.Y);
+            }
+            Assert.Equal(landingsBefore + 1, bm.LandingCount);
+            Assert.True(eyeDip < -0.01f, $"Expected eye landing dip in Strong, got {eyeDip}");
+            Assert.True(handDip < -0.01f, $"Expected hand landing dip in Strong, got {handDip}");
+
+            // 4. Engine cameraMotion = 0 zeroes drawn eye motion while hands keep their independent offset.
+            static ProductUpdate MakeUpdate(ulong tick) => new(
+                new ProductUpdateFacts(ProductLifecycleState.Running, 1, 1, 0, tick, 60, 1, 0, 1.0 / 60.0, true, 1.0, 0, Tick60),
+                []);
+            engine.PlayerOptions.Change(new PlayerOptionChangeRequest("cameraMotion", "0"));
+            game.Update(MakeUpdate(1));
+            Assert.Equal(0f, game.Player.Input.CameraMotion, 4);
+            bm.Trigger(new BlowCue(BlowOutcome.Hurt, Hands.None, Vector3.UnitX, Weight: 1.5f));
+            Advance(game, 3);
+            Assert.NotEqual(ViewOffset.None, bm.ViewOffset);
+            Assert.True(bm.RightHand.Position.Length() > 0.005f, $"Expected hands to keep blow offset when cameraMotion=0, got {bm.RightHand.Position}");
+            CameraPose drawn = game.Player.View.DrawnPose(game.Player.Gaze, bm.ViewOffset, game.Player.Input.CameraMotion, default, worldHeld: false, out double roll);
+            Assert.Equal(game.Player.Gaze.Eyes, drawn.Position);
+            Assert.Equal(game.Player.YawDegrees, drawn.YawDegrees);
+            Assert.Equal(game.Player.PitchDegrees, drawn.PitchDegrees);
+            Assert.Equal(0d, roll);
+            engine.PlayerOptions.Change(new PlayerOptionChangeRequest("cameraMotion", "100"));
+            game.Update(MakeUpdate(2));
+
+            // 5. Cut on flight toggle and jump clears motion cleanly; 20 Hz vs 144 Hz walk parity matches closely.
+            (float Dist, ViewOffset View, HandOffset Right) WalkAtHz(int hz)
+            {
+                ChaosBodyMotion m = new();
+                m.SetStrong();
+                float dt = 1f / hz;
+                float totalMetres = 2.25f;
+                int steps = (int)MathF.Round((totalMetres / 4.5f) * hz);
+                MoveStep s = new() { Grounded = true, Travelled = totalMetres / steps, Speed = 4.5f };
+                for (int i = 0; i < steps; i++)
+                    m.Step(in s, 4.5f, 7.2f, dt, default, -Vector3.UnitZ);
+                return (m.GaitDistance, m.ViewOffset, m.RightHand);
+            }
+            var at20 = WalkAtHz(20);
+            var at144 = WalkAtHz(144);
+            Assert.Equal(at144.Dist, at20.Dist, 0.01f);
+            Assert.Equal(at144.View.LocalPosition.X, at20.View.LocalPosition.X, 0.004f);
+            Assert.Equal(at144.Right.Position.X, at20.Right.Position.X, 0.005f);
+
+            // Aiming holds raised sights completely still even during peak Strong motion + blow.
+            Transform sights = new(new(0f, -0.0272f, -0.355f), Quaternion.Identity, Vector3.One);
+            Assert.Equal(sights, ChaosBodyMotion.ApplyHandOffset(sights, at144.Right, aim: 1f));
+        });
+    }
+
+    [Fact]
+    public void Off_strong_and_hidden_hands_produce_identical_gaze_and_hits_and_hidden_blows_never_replay_later()
+    {
+        (Gaze Gaze, Vector3 CaseCentre, Vector3 HitPoint, int GunHits, bool LoadedAfter) RunTrial(bool strong, bool hideHands)
+        {
+            using EngineTestHost host = EngineTestHost.Create();
+            return host.Call(engine =>
+            {
+                using ChaosProduct game = new(engine);
+                game.Start();
+                if (strong) game.BodyMotion.SetStrong();
+                else game.BodyMotion.SetOff();
+                // Keep hitstop 0 during parity comparison so step count maps to exact same elapsed seconds;
+                // hitstop is verified independently below.
+                game.BodyMotion.SetAmounts(game.BodyMotion.Amounts with { HitstopScale = 0f });
+                if (hideHands) game.SetGunVisible(false);
+
+                // 1. Strike the Northbank cargo case at the wharf.
+                game.GoTo("impacts");
+                Advance(game, 35);
+                CountryWeaponInput keys = new(game);
+                keys.Press(KeyboardControl.KeyU);
+                Advance(game, 25);
+                MeleeContact hit = Assert.IsType<MeleeContact>(game.World.Melee.Last);
+                Advance(game, 35);
+                Vector3 caseCentre = game.World.Cargo.Save()[0].Centre;
+
+                // 2. Fire carbine at the range target — firearms must NOT emit BlowOutcome.Fired (no double recoil).
+                game.GoTo("range");
+                game.World.Armory.Select("carbine");
+                Advance(game, 35);
+                long cuesBeforeShot = game.BodyMotion.CueCount;
+                Gaze shotGaze = game.Player.Gaze;
+                keys.Press(KeyboardControl.KeyU);
+                Advance(game, 25);
+                Assert.Equal(cuesBeforeShot, game.BodyMotion.CueCount);
+                Assert.Equal(shotGaze, game.Player.Gaze);
+                int rangeHits = game.World.Blows.Entries.Count(e => e.Weapon == WeaponIds.Carbine);
+                return (shotGaze, caseCentre, hit.Point, rangeHits, game.World.Armory.CarbineLoaded);
+            });
+        }
+
+        var off = RunTrial(strong: false, hideHands: false);
+        var strong = RunTrial(strong: true, hideHands: false);
+        var hidden = RunTrial(strong: true, hideHands: true);
+
+        Assert.False(off.LoadedAfter);
+        Assert.Equal(off.Gaze, strong.Gaze);
+        Assert.Equal(off.Gaze, hidden.Gaze);
+        Assert.Equal(off.CaseCentre, strong.CaseCentre);
+        Assert.Equal(off.CaseCentre, hidden.CaseCentre);
+        Assert.Equal(off.HitPoint, strong.HitPoint);
+        Assert.Equal(off.HitPoint, hidden.HitPoint);
+        Assert.Equal(off.GunHits, strong.GunHits);
+        Assert.Equal(off.GunHits, hidden.GunHits);
+
+        // Verify a blow struck while hands are hidden NEVER shows up on the hands when hands are turned back on!
+        using EngineTestHost host = EngineTestHost.Create();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = new(engine);
+            game.Start();
+            game.BodyMotion.SetStrong();
+            // Keep IdleBreath at 0 here so any non-zero HandOffset would strictly prove a leaked blow jolt.
+            game.BodyMotion.SetAmounts(game.BodyMotion.Amounts with { IdleBreath = 0f });
+            game.SetGunVisible(false);
+            game.GoTo("impacts");
+            Advance(game, 35);
+
+            CountryWeaponInput keys = new(game);
+            keys.Press(KeyboardControl.KeyU);
+            Advance(game, 20); // right at contact peak!
+            Assert.NotNull(game.World.Melee.Last);
+            Assert.Equal(BlowOutcome.HitLoose, game.BodyMotion.LastCue?.Outcome);
+            Assert.Equal(HandOffset.None, game.BodyMotion.RightHand);
+
+            // Unhide hands immediately (1 frame later) — still zero saved hand jolt from the hidden strike!
+            game.SetGunVisible(true);
+            game.Step(default, Tick60);
+            Assert.Equal(HandOffset.None, game.BodyMotion.RightHand);
+        });
+    }
+
+    [Fact]
+    public void Opt_in_hitstop_slows_PlayTime_briefly_on_solid_hit_and_stays_1x_when_zero()
+    {
+        using EngineTestHost host = EngineTestHost.Create();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = new(engine);
+            game.Start();
+
+            ChaosLand land = game.World.Land;
+            ChaosSite town = land.Redgate;
+            Vector3 offset = ChaosStructures.RotateQuarter(new(-21.7f, 0, 8.06f), land.RedgateQuarterTurns);
+            Vector3 direction = ChaosStructures.RotateQuarter(Vector3.UnitX, land.RedgateQuarterTurns);
+            game.JumpToSite(town with { X = town.X + offset.X, Z = town.Z + offset.Z });
+            game.Player.LookAt(game.Player.Eyes + direction);
+            game.World.Armory.Select("sword");
+            Advance(game, 35);
+
+            // Strong has HitstopScale > 0 -> solid wall hit briefly slows Play.Speed < 1.0 and returns to 1.0.
+            game.BodyMotion.SetStrong();
+            CountryWeaponInput keys = new(game);
+            keys.Press(KeyboardControl.KeyU);
+            bool sawSlow = false;
+            for (int i = 0; i < 40; i++)
+            {
+                game.Step(default, Tick60);
+                if (game.World.Play.Speed < 0.99d) sawSlow = true;
+            }
+            Assert.True(sawSlow, "Expected opt-in Strong hitstop to briefly slow PlayTime.Speed on solid stone hit.");
+            Assert.Equal(1d, game.World.Play.Speed);
+
+            // Off / Small have HitstopScale == 0 -> Play.Speed stays exact 1.0 through the entire swing.
+            game.BodyMotion.SetSmall();
+            keys.Press(KeyboardControl.KeyU);
+            for (int i = 0; i < 40; i++)
+            {
+                game.Step(default, Tick60);
+                Assert.Equal(1d, game.World.Play.Speed);
+            }
+        });
+    }
+
+    [Fact]
+    public void Air_swing_held_world_origin_move_per_hand_isolation_and_save_reload_stay_clean()
+    {
+        using EngineTestHost host = EngineTestHost.Create();
+        using InMemorySaveStore store = new();
+
+        host.Call(engine =>
+        {
+            using ChaosProduct game = new(engine, saveStore: store);
+            game.Start();
+            ChaosBodyMotion bm = game.BodyMotion;
+            bm.SetStrong();
+
+            // 1. Out-of-reach sabre swing in open air emits SwingAir and keeps Play.Speed == 1.0 even in Strong.
+            game.GoTo("range");
+            game.World.Armory.Select("sword");
+            Advance(game, 35);
+            CountryWeaponInput keys = new(game);
+            keys.Press(KeyboardControl.KeyU);
+            for (int i = 0; i < 40; i++)
+            {
+                game.Step(default, Tick60);
+                Assert.Equal(1d, game.World.Play.Speed);
+            }
+            Assert.Equal(BlowOutcome.SwingAir, bm.LastCue?.Outcome);
+
+            // 2. Independent left-hand blow moves ONLY LeftHand; RightHand stays still (when idle breath & sway are 0).
+            bm.SetAmounts(new MotionAmounts { HandBlow = 1f, ViewBlow = 1f });
+            bm.Cut();
+            bm.Trigger(new BlowCue(BlowOutcome.Blocked, Hands.Left, Vector3.UnitX, Weight: 1f));
+            Advance(game, 2);
+            Assert.Equal(HandOffset.None, bm.RightHand);
+            Assert.True(bm.LeftHand.Position.Length() > 0.005f, $"Expected left-hand block jolt, got {bm.LeftHand.Position}");
+
+            // 3. Held world (spellbook open -> Play.HeldBy != null) freezes gait and visual offsets without advancing or replaying.
+            bm.SetStrong();
+            Advance(game, 20, Forward);
+            float frozenGait = bm.GaitDistance;
+            ViewOffset frozenView = bm.ViewOffset;
+            HandOffset frozenRight = bm.RightHand;
+            long frozenCues = bm.CueCount;
+            Assert.True(frozenView != ViewOffset.None && frozenRight != HandOffset.None);
+            game.World.Casting.Folio.Show(SpellScreen.Book);
+            Assert.NotNull(game.World.Play.HeldBy);
+            Advance(game, 10, Forward);
+            Assert.Equal(frozenGait, bm.GaitDistance);
+            Assert.Equal(frozenView, bm.ViewOffset);
+            Assert.Equal(frozenRight, bm.RightHand);
+            Assert.Equal(frozenCues, bm.CueCount);
+            game.World.Casting.Folio.Close();
+
+            // 4. MoveOrigin earns zero gait and causes zero phase jump.
+            float gaitBeforeOrigin = bm.GaitDistance;
+            ViewOffset viewBeforeOrigin = bm.ViewOffset;
+            bm.MoveOrigin();
+            Assert.Equal(gaitBeforeOrigin, bm.GaitDistance);
+            Assert.Equal(viewBeforeOrigin, bm.ViewOffset);
+
+            // 5. Hit solid stone, then save mid-recovery -> reload never replays the blow or hitstop.
+            ChaosLand land = game.World.Land;
+            ChaosSite town = land.Redgate;
+            Vector3 offset = ChaosStructures.RotateQuarter(new(-21.7f, 0, 8.06f), land.RedgateQuarterTurns);
+            Vector3 direction = ChaosStructures.RotateQuarter(Vector3.UnitX, land.RedgateQuarterTurns);
+            game.JumpToSite(town with { X = town.X + offset.X, Z = town.Z + offset.Z });
+            game.Player.LookAt(game.Player.Eyes + direction);
+            game.World.Armory.Select("sword");
+            Advance(game, 35);
+            keys.Press(KeyboardControl.KeyU);
+            Advance(game, 20);
+            Assert.Equal(BlowOutcome.HitSolid, bm.LastCue?.Outcome);
+            game.Shutdown();
+        });
+
+        ChaosProduct resumed = host.Call(engine => ChaosProduct.ResumeFromStore(engine, store));
+        try
+        {
+            host.Call(_ =>
+            {
+                ChaosBodyMotion bm = resumed.BodyMotion;
+                Assert.Equal(0, bm.CueCount);
+                Assert.Equal(ViewOffset.None, bm.ViewOffset);
+                Assert.Equal(HandOffset.None, bm.RightHand);
+                Assert.Equal(1d, resumed.World.Play.Speed);
+                bm.SetStrong();
+                Advance(resumed, 30);
+                Assert.Equal(0, bm.CueCount);
+                Assert.Equal(1d, resumed.World.Play.Speed);
+            });
+        }
+        finally
+        {
+            host.Call(_ => resumed.Dispose());
+        }
+    }
+}

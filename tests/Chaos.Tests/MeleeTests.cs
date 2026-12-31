@@ -66,7 +66,7 @@ public sealed class MeleeTests
                 var moving = world.Cargo.Save()[0];
                 Assert.True(Vector3.Dot(moving.Velocity, right) * side > .3f);
                 Assert.True(moving.Spin.Length() > 1);
-                Assert.True(game.CountryArms!.Response.Offset.LengthSquared() > 0);
+                Assert.True(game.BodyMotion.RightHand.Position.LengthSquared() > 0);
                 Advance(game, 44);
                 Assert.Equal(ChaosStrikeOutcome.HitBody, Assert.Single(world.Blows.Entries).Outcome);
                 Assert.True(Vector3.Dot(world.Cargo.Save()[0].Centre - initial.Centre, right) * side > .12f);
@@ -226,7 +226,7 @@ public sealed class MeleeTests
             Assert.Equal(ChaosStrikeOutcome.Wall, Assert.Single(world.Blows.Entries).Outcome);
             Assert.Equal(0, world.Melee.Last?.Removed);
             Assert.False(land.HasVoxelEdits);
-            Assert.True(game.CountryArms!.Response.Offset.LengthSquared() > 0);
+            Assert.True(game.BodyMotion.RightHand.Position.LengthSquared() > 0);
         });
     }
 }

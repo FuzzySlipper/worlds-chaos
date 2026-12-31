@@ -1,11 +1,13 @@
 using System.Numerics;
 using System.Text.Json;
 using Chaos.Field;
+using Chaos.Player;
 using Chaos.Range;
 using Chaos.Saving;
 using Rusty.Engine;
 using RustyWorlds.Actors;
 using RustyWorlds.Holding;
+using RustyWorlds.Moving;
 using static Rusty.Engine.KeyboardControl;
 
 namespace Chaos.Tests;
@@ -311,17 +313,33 @@ public sealed class ReloadTests
     [Fact]
     public void Shove_lag_is_step_independent_and_does_not_displace_aimed_sights()
     {
-        HandResponse single = new(), split = new();
-        foreach (var hands in new[] { single, split })
-            hands.Impulse(4, new(.2f, 0, 0), -Vector3.UnitZ);
-        single.Step(.05f);
-        for (int i = 0; i < 3; i++) split.Step(1f / 60);
-        Assert.True(Vector3.Distance(single.Offset, split.Offset) < 1e-6f);
-        Assert.True(single.Offset.X < 0 && single.Offset.Y < 0);
+        ChaosBodyMotion single = new(), split = new();
+        MoveStep landAndShove = new()
+        {
+            Grounded = true,
+            Landed = true,
+            LandingSpeed = 4f,
+            Shoved = .2f,
+            ShovedDisplacement = new(.2f, 0, 0),
+        };
+        MoveStep still = new() { Grounded = true };
+
+        single.Step(in landAndShove, 4.5f, 7.2f, .05f, default, -Vector3.UnitZ);
+        split.Step(in landAndShove, 4.5f, 7.2f, 1f / 60f, default, -Vector3.UnitZ);
+        for (int i = 0; i < 2; i++)
+            split.Step(in still, 4.5f, 7.2f, 1f / 60f, default, -Vector3.UnitZ);
+
+        Assert.True(Vector3.Distance(single.RightHand.Position, split.RightHand.Position) < 1e-4f,
+            $"Single {single.RightHand.Position} vs split {split.RightHand.Position}");
+        Assert.True(single.RightHand.Position.X < 0 && single.RightHand.Position.Y < 0,
+            $"Expected inertial shove lag (-X, -Y), got {single.RightHand.Position}");
+        Assert.Equal(ViewOffset.None, single.ViewOffset);
+
         Transform ready = new(new(.1f, -.1f, -.3f), Quaternion.Identity, Vector3.One);
-        Assert.Equal(ready, single.Apply(ready, 1));
-        single.Step(.6f);
-        Assert.True(single.Offset.Length() < .0001f);
+        Assert.Equal(ready, ChaosBodyMotion.ApplyHandOffset(ready, single.RightHand, aim: 1f));
+
+        single.Step(in still, 4.5f, 7.2f, .6f, default, -Vector3.UnitZ);
+        Assert.True(single.RightHand.Position.Length() < .0001f);
     }
 
     [Fact]
@@ -441,7 +459,8 @@ public sealed class ReloadTests
             Assert.False(game.Player.Grounded);
             for (int i = 0; i < 120 && !game.Player.Grounded; i++) input.Press(None);
             Assert.True(game.Player.Grounded);
-            Assert.InRange(hands.Response.Offset.Y, -.032f, -.0001f);
+            Assert.InRange(game.BodyMotion.RightHand.Position.Y, -.032f, -.0001f);
+            Assert.Equal(ViewOffset.None, game.BodyMotion.ViewOffset);
 
             input.Press(KeyU);
             input.Press(KeyR); // during recoil

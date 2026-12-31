@@ -16,6 +16,7 @@ using Rusty.Engine.Input;
 using RustyWorlds.Actors;
 using RustyWorlds.Developing;
 using RustyWorlds.Handling;
+using RustyWorlds.Holding;
 using RustyWorlds.Hotbars;
 using RustyWorlds.Moving;
 using RustyWorlds.Places;
@@ -79,6 +80,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private ChaosReliefMap? reliefMap;
     private readonly ChaosReliefMapUi reliefMapUi = new();
     private readonly ChaosTravelUi travelUi = new();
+    private ChaosBodyMotion bodyMotion = new();
     private PlayerBody player = null!;
     private bool flying;
     private bool hideViewmodel;
@@ -223,6 +225,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     internal Presses Presses => earlyPresses;
     internal StickControl Stick => stickFocus.Stick;
     internal ChaosStickFocus StickFocus => stickFocus;
+    internal ChaosBodyMotion BodyMotion => bodyMotion;
     internal ChaosViewDebug ViewDebug => viewDebug ??= new ChaosViewDebug(this);
     internal int Days => World.Days;
     internal double Played => played;
@@ -375,6 +378,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                                 country.Step(flying ? flyEyes : player.Feet, ShiftLocalViewer, 0f, underRoof: world.IsUnderRoof);
                         }
                         CloseReliefMap();
+                        bodyMotion.Cut();
+                        player.VisualOffset = ViewOffset.None;
                         player.SnapCut();
                         PublishWorldScene(postSample, 0f, mapKeys);
                         double postRate = world.Play.Rate;
@@ -394,6 +399,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 if (!world.IsReliefMapOpen)
                 {
                     double closeSample = AdvanceSampleTime(facts);
+                    bodyMotion.Cut();
+                    player.VisualOffset = ViewOffset.None;
                     player.SnapCut();
                     PublishWorldScene(closeSample, 0f, mapKeys);
                 }
@@ -465,6 +472,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                     }
                     player.DropPendingActions();
                     SyncFocus();
+                    bodyMotion.Cut();
+                    player.VisualOffset = ViewOffset.None;
                     player.SnapCut();
                     ignoreLookFrames = 8;
                     PublishWorldScene(exitSample, 0f, travelKeys);
@@ -700,6 +709,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         Vector3 feet = country.JumpTo(site, ShiftLocalViewer);
         flying = false;
         player.Place(feet, yawDegrees, onFloor: true);
+        bodyMotion.Cut();
+        player.VisualOffset = ViewOffset.None;
         world.Living.ClearPlayerStep();
         flyEyes = player.Eyes;
         world.SyncCubeGroundAfterJump(country, feet, player.Looks.YawRadians);
@@ -761,6 +772,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             earlyPresses.Forget();
             world.Triggers.Clear();
             world.Living.ClearPlayerStep();
+            bodyMotion.Cut();
+            player.VisualOffset = ViewOffset.None;
             flying = true;
             flyEyes = player.Eyes;
             SyncFocus();
@@ -774,6 +787,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             float feetY = MathF.Max((float)groundY, flyEyes.Y - (tuning.Height - tuning.EyeBelowTop));
             feetY = (float)country.NearRing.RoomFrom(wx, feetY, wz, tuning.Radius, tuning.Height);
             player.Place(new Vector3(flyEyes.X, feetY, flyEyes.Z), player.YawDegrees, onFloor: feetY <= groundY + 0.05f);
+            bodyMotion.Cut();
+            player.VisualOffset = ViewOffset.None;
             SyncFocus();
             world.Living.ClearPlayerStep();
             notice = "Flight disabled — walking on 12.5 cm cubes.";
@@ -3158,6 +3173,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     {
         DisposeWorldView();
         earlyPresses.Forget();
+        bodyMotion = new ChaosBodyMotion();
         flying = false;
         hudDirty = true;
         lastHud = default;
@@ -3186,8 +3202,11 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         world.Melee.OnContact = hit =>
         {
             if (hit.Removed > 0) saves.Autosave.Ask(ChaosSaves.Impact);
-            countryArms?.Response.Contact(hit.Impulse, player.Forward, hit.Loose);
+            Hands hand = world.Weapons.TryGet(hit.Deed, out WeaponSpec spec) ? spec.Needs : Hands.Right;
+            bodyMotion.TriggerContact(hit.Impulse, player.Forward, hit.Loose, hand, IsArmsHiddenNow());
         };
+        world.OnPlayerBlowCue = cue => bodyMotion.Trigger(in cue, IsArmsHiddenNow());
+        world.Play.Changes("impact catch", () => bodyMotion.HitstopRate);
         world.Bombs.OnDetonated = blast =>
         {
             countryArms?.Detonate(blast);
@@ -3343,6 +3362,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         {
             flying = false;
             player.Place(feet, yawRadians * 180 / MathF.PI, onFloor: true);
+            bodyMotion.Cut();
+            player.VisualOffset = ViewOffset.None;
             world.Living.ClearPlayerStep();
             flyEyes = player.Eyes;
             SyncFocus();
@@ -3618,10 +3639,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 Vector3 viewEyes = flying ? flyEyes : gaze.Eyes;
                 stickFocus.SyncTuning(world, input);
                 world!.Look(gaze);
-                bool hideArms = hideViewmodel || world.Cannons.MannedCannon is not null
-                    || (world.IsOnValley && orchard.Count != 0 && orchard[0].InRange(country!, viewer));
+                bool hideArms = IsArmsHiddenNow();
                 ReadOnlySpan<AppearanceFact> armFacts = countryArms is not null
-                    ? countryArms.BuildFacts(world.Armory, keys, player, viewEyes, sampleTime, hostSeconds, flying, world.PlayerGuardHeight, hideArms, world.Bombs)
+                    ? countryArms.BuildFacts(world.Armory, keys, player, viewEyes, sampleTime, hostSeconds, flying, world.PlayerGuardHeight, hideArms, world.Bombs, bodyMotion.RightHand, bodyMotion.LeftHand)
                     : [];
                 countryArms?.Ball?.Present();
                 if (world.IsOnValley)
@@ -3635,12 +3655,21 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             }
             if (world!.IsOnValley)
                 foreach (var sitter in orchard) sitter.Animate(sampleTime);
+            player.VisualOffset = flying || party is not null || BlockWalk is not null ? ViewOffset.None : bodyMotion.ViewOffset;
             if (flying)
                 player.PublishAt(flyEyes, sampleTime);
             else
                 player.Publish(sampleTime, worldHeld: world.Play.HeldBy is not null);
         }
     }
+
+    private bool IsArmsHiddenNow() =>
+        hideViewmodel
+        || flying
+        || party is not null
+        || BlockWalk is not null
+        || world?.Cannons.MannedCannon is not null
+        || (world is { IsOnValley: true } && orchard.Count != 0 && country is not null && orchard[0].InRange(country, player.Feet));
 
     private ReadOnlySpan<AppearanceFact> WithResidents(ReadOnlySpan<AppearanceFact> scene, Vector3 viewer, double seconds)
     {
@@ -3696,12 +3725,16 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             world.Living.ClearPlayerStep();
             StepFlyCamera(frame, seconds);
             if (world.StepCubeGround(seconds, flyEyes, player.Looks.YawRadians, flying: true))
+            {
+                MoveStep aside = new() { SteppedAside = true };
+                bodyMotion.Step(in aside, tuning.Speed, tuning.SprintSpeed ?? (tuning.Speed * 1.6f), seconds, default, player.Forward, handsHidden: true);
                 countryArms?.Step(seconds, world.Armory, hidden: true);
+            }
             return;
         }
 
-        float landing = 0;
-        Vector3 displacement = Vector3.Zero;
+        MoveStep bodyStep = new() { Grounded = player.Grounded };
+        bool bodyMoved = false;
         if (world!.Play.HeldBy is null && (world.CubeGroundReady || !world.IsOnValley))
         {
             if (porteWalkIndex >= 0 && porteWalkPath is not null && world.IsOnValley && country is not null)
@@ -3739,7 +3772,6 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                     }
                 }
             }
-            float fall = player.Grounded ? 0 : player.FallSpeed;
             ReadOnlyMemory<CharacterObstacle> activeObstacles = world.Obstacles;
             double playerWorldX = 0, playerWorldZ = 0;
             bool onValley = world.IsOnValley;
@@ -3785,6 +3817,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 world.Living.ClearPlayerStep();
                 if (recovery.Moved)
                 {
+                    bodyMotion.Cut();
+                    player.VisualOffset = ViewOffset.None;
                     world.LastNotice = "Freed from obstacle.";
                     hudDirty = true;
                 }
@@ -3798,19 +3832,41 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             }
             else
             {
-                MoveStep moved = player.LastStep;
-                if (moved.Shoved > 0f) displacement = moved.ShovedDisplacement;
-                if (moved.Grounded && !player.Swims) landing = fall;
-                world.Living.NotePlayerStep(in moved);
+                bodyStep = player.LastStep;
+                bodyMoved = true;
+                world.Living.NotePlayerStep(in bodyStep);
             }
             if (player.Crouched != world.PlayerCrouches) world.ReshapePlayer(player.Size);
             Gaze aimGaze = player.Gaze;
             world.AimPlayerAttack(aimGaze.Forward, aimGaze.Eyes);
         }
+        // Step BodyMotion from this tick's accepted MoveStep BEFORE world combat/contact resolution
+        // (matching Crossroads' HoldingScene order) so settled blows and opt-in hitstop are never
+        // decayed on the very same tick they fire, while held or unready frames stay completely frozen.
+        if (bodyMoved)
+        {
+            Gaze stepGaze = player.Gaze;
+            Doing? preDoing = world.TryDoingOf(world.Player);
+            bool firearmSelected = world.Armory.Selected is "carbine" or "pistol" or "flint-pistol" or "flint-rifle";
+            bool aimingNow = firearmSelected && !world.Casting.Occupied && input.Physical.Held(PointerButton.Secondary);
+            float aimShare = aimingNow ? 1f : (countryArms?.AimShare ?? 0f);
+            ActionCalm calm = ActionCalm.From(
+                world.Armory.Grips,
+                preDoing,
+                aiming: aimShare,
+                usingThing: world.Uses.Busy(world.Player),
+                crouched: player.Crouched);
+            bodyMotion.Step(
+                in bodyStep,
+                tuning.Speed,
+                tuning.SprintSpeed ?? (tuning.Speed * 1.6f),
+                seconds,
+                in calm,
+                stepGaze.Forward,
+                IsArmsHiddenNow());
+        }
         if (!world.StepCubeGround(seconds, player.Feet, player.Looks.YawRadians, flying: false)) return;
         Gaze postGaze = player.Gaze;
-        if (landing > 0 || displacement != Vector3.Zero)
-            countryArms?.Response.Impulse(landing, displacement, postGaze.Forward);
         world.Casting.Step(seconds, postGaze.Forward);
         countryArms?.Step(seconds, world.Armory, hideViewmodel, world.Casting, world.TryDoingOf(world.Player));
         world.Triggers.Step(seconds, postGaze);
@@ -3992,6 +4048,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         engine.CameraView.SetActiveCamera(player.Camera);
         player.DropPendingActions();
         SyncFocus();
+        bodyMotion.Cut();
+        player.VisualOffset = ViewOffset.None;
         player.SnapCut();
         ignoreLookFrames = 8;
         if (!world.Travel.IsActive)
@@ -4572,6 +4630,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private void ShiftLocalViewer(Vector3 delta)
     {
         player.MoveOrigin(delta);
+        bodyMotion.MoveOrigin();
         party?.Effects.Shift(delta);
         party?.Ball.Shift(delta);
         countryArms?.ShiftOrigin(delta);

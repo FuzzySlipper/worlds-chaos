@@ -128,7 +128,7 @@ internal sealed class FieldKit(FieldItem initial = FieldItem.Carbine)
         down = lowered;
     }
 
-    internal Transform Pose(float delta, double seconds, bool walking, bool aiming, bool bayonet = false, bool advanceDraw = true, float? guardHeight = null)
+    internal Transform Pose(float delta, double seconds, bool walking, bool aiming, bool bayonet = false, bool advanceDraw = true, float? guardHeight = null, bool includeSway = true)
     {
         if (aiming && !Slung) Inspecting = false;
         inspect = Approach(inspect, Inspecting, delta / .52f);
@@ -140,8 +140,11 @@ internal sealed class FieldKit(FieldItem initial = FieldItem.Carbine)
             down = Approach(down, Slung || switching, delta / (switching ? .18f : .37f));
             if (down == 1) Showing = Selected;
         }
-        walk = Approach(walk, walking, delta / .18f);
-        stride = (stride + delta * walk * 10) % MathF.Tau;
+        if (includeSway)
+        {
+            walk = Approach(walk, walking, delta / .18f);
+            stride = (stride + delta * walk * 10) % MathF.Tau;
+        }
 
         Poses item = Holds[(int)Showing];
         if (Showing is FieldItem.Carbine or FieldItem.FlintRifle && bayonet)
@@ -178,9 +181,12 @@ internal sealed class FieldKit(FieldItem initial = FieldItem.Carbine)
             angles = Vector3.Lerp(angles, block.Turn, guard);
             pose.Y += .016f * MathF.Sin(guard * MathF.PI);
         }
-        float sway = (1 - raise) * (1 - lower) * (1 - .6f * guard);
-        pose.X += sway * (.006f * walk * MathF.Sin(stride) + .001f * (float)Math.Sin(seconds * 1.8));
-        pose.Y += sway * (.004f * walk * MathF.Cos(2 * stride) + .002f * (float)Math.Sin(seconds * 2.5));
+        if (includeSway)
+        {
+            float sway = (1 - raise) * (1 - lower) * (1 - .6f * guard);
+            pose.X += sway * (.006f * walk * MathF.Sin(stride) + .001f * (float)Math.Sin(seconds * 1.8));
+            pose.Y += sway * (.004f * walk * MathF.Cos(2 * stride) + .002f * (float)Math.Sin(seconds * 2.5));
+        }
         if (advanceDraw)
         {
             pose.Y -= lower * item.Drop;

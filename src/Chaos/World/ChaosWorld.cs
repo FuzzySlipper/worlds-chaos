@@ -17,6 +17,7 @@ using RustyWorlds.Between;
 using RustyWorlds.Containers;
 using RustyWorlds.Developing;
 using RustyWorlds.Handling;
+using RustyWorlds.Holding;
 using RustyWorlds.Hotbars;
 using RustyWorlds.Living;
 using RustyWorlds.Moving;
@@ -145,6 +146,9 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     private readonly ReelValues personReels = new() { Flinches = 0.3f, Staggers = 0.9f };
     private readonly PressureValues duelPressure = new() { Pause = 2f, AtOnce = 2, Knows = 5f, UnknownLast = true, FirstMisses = true };
     private Gaze lastPlayerGaze = new(Vector3.UnitY, -Vector3.UnitZ);
+    private string? lastPlayerMeleeName;
+    private Hands lastPlayerMeleeHands;
+    private bool lastPlayerMeleeContacted;
     private bool playerGuardHeld;
     private Vector3 pendingPlayerPush;
     private readonly List<string> warned = [];
@@ -653,6 +657,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal float PlayerBreath => BreathOf(Player);
     internal double PlayerHealth => HealthOf(Player);
     internal double PlayerMaxHealth => Living.Amount(Player, Health, maximum: true);
+    internal Action<BlowCue>? OnPlayerBlowCue { get; set; }
     internal ChaosPeople People { get; }
     internal ChaosPorteLife Porte { get; }
     internal ChaosReports Reports { get; }
@@ -2180,7 +2185,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             {
                 playerDoing.GuardTakes = PlayerGuardHands;
                 playerDoing.Guard?.Release();
-                if (playerDoing.Of(Hands.Right) is { Is: DoingIs.Warning or DoingIs.Committed or DoingIs.Strike,
+                if (playerDoing.Of(Hands.Right) is { Is: DoingIs.Warning or DoingIs.Committed,
                     Attack: { Speed: 0, Cast: null } atk } && !WeaponIds.IsBomb(atk.Name))
                 {
                     Melee.Begin(atk);
@@ -2549,9 +2554,29 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     public void Hurt(ActorId who, Actor actor, in Blow blow, double lost)
     {
         if (blow.By == Player && Weapons.TryGet(blow.Cause, out WeaponSpec spec))
+        {
             Blows.RecordHitActor(Clock.Now, spec.Id, spec.IsShot, ChaosPeople.DisplayName(Ledger.OriginOf(who).Name), lost, Ledger.FateOf(who));
-        else if (who == Player && SoldierBlows.TryGet(blow.Cause, out SoldierBlowSpec? soldierBlow))
-            Blows.RecordHitActor(Clock.Now, soldierBlow.Id, isShot: false, "you", lost, Ledger.FateOf(who));
+            if (!spec.IsShot && !WeaponIds.IsBomb(spec.Id))
+            {
+                lastPlayerMeleeContacted = true;
+                OnPlayerBlowCue?.Invoke(new BlowCue(
+                    BlowOutcome.HitFlesh,
+                    spec.Needs == Hands.None ? Hands.Right : spec.Needs,
+                    StrokeLocalDirection(spec.Id),
+                    MeleeWeightFor(spec.Id),
+                    Killing: Ledger.FateOf(who) != Fate.Alive));
+            }
+        }
+        else if (who == Player && lost > 0)
+        {
+            if (SoldierBlows.TryGet(blow.Cause, out SoldierBlowSpec? soldierBlow))
+                Blows.RecordHitActor(Clock.Now, soldierBlow.Id, isShot: false, "you", lost, Ledger.FateOf(who));
+            OnPlayerBlowCue?.Invoke(new BlowCue(
+                BlowOutcome.Hurt,
+                Hands.None,
+                IncomingLocalDirection(blow.By),
+                Math.Clamp((float)(lost / 1.5), 0.7f, 1.8f)));
+        }
     }
     public void FateChanged(in FateChange change, Actor actor)
     {
@@ -2689,6 +2714,24 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             hit.Why = parried ? "parried" : "guarded";
             string targetName = hit.Of.Met == Player ? "you" : ChaosPeople.DisplayName(Ledger.OriginOf(hit.Of.Met).Name);
             Blows.RecordGuarded(Clock.Now, hit.Of.With.Name, targetName, parried);
+            if (hit.Of.Met == Player)
+            {
+                Hands guardHand = PlayerGuardHands == Hands.None ? Hands.Right : PlayerGuardHands;
+                OnPlayerBlowCue?.Invoke(new BlowCue(
+                    BlowOutcome.Blocked,
+                    guardHand,
+                    IncomingLocalDirection(hit.Of.By),
+                    parried ? 1.15f : 0.95f));
+            }
+            else if (hit.Of.By == Player && hit.Of.With.Speed == 0f && hit.Of.With.Cast is null && !WeaponIds.IsBomb(hit.Of.With.Name))
+            {
+                lastPlayerMeleeContacted = true;
+                OnPlayerBlowCue?.Invoke(new BlowCue(
+                    BlowOutcome.Parried,
+                    hit.Of.With.Hands == Hands.None ? Hands.Right : hit.Of.With.Hands,
+                    StrokeLocalDirection(hit.Of.With.Name),
+                    1.0f));
+            }
         }
     }
 
@@ -2728,7 +2771,15 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             if (attack.Throws is not null)
                 Bombs.NoteThrowBegan();
             else
+            {
                 Melee.Begin(attack);
+                if (!spec.IsShot)
+                {
+                    lastPlayerMeleeName = attack.Name;
+                    lastPlayerMeleeHands = attack.Hands == Hands.None ? Hands.Right : attack.Hands;
+                    lastPlayerMeleeContacted = false;
+                }
+            }
             if (spec.IsShot) Powder.Begin();
             OnPlayerAttackBegan?.Invoke(attack.Name);
         }
@@ -2818,7 +2869,18 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         {
             string name = Range.Targets.FirstOrDefault(t => t.Key == met.Key)?.Name ?? "target";
             if (who == Player)
+            {
                 Blows.RecordHitTarget(Clock.Now, attack.Name, attack.Speed > 0f, name);
+                if (attack.Speed == 0f)
+                {
+                    lastPlayerMeleeContacted = true;
+                    OnPlayerBlowCue?.Invoke(new BlowCue(
+                        BlowOutcome.HitLoose,
+                        attack.Hands == Hands.None ? Hands.Right : attack.Hands,
+                        StrokeLocalDirection(attack.Name),
+                        MeleeWeightFor(attack.Name)));
+                }
+            }
             LastNotice = $"Hit {name} with {attack.Name}.";
         }
     }
@@ -2875,13 +2937,56 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         }
     }
 
+    private void NotifyMissedMelee(in News news)
+    {
+        if (news.Kind != NewsKind.Missed || lastPlayerMeleeContacted || lastPlayerMeleeName is null) return;
+        lastPlayerMeleeContacted = true;
+        OnPlayerBlowCue?.Invoke(new BlowCue(
+            BlowOutcome.SwingAir,
+            lastPlayerMeleeHands,
+            StrokeLocalDirection(lastPlayerMeleeName),
+            0.75f));
+    }
+
+    private Vector3 IncomingLocalDirection(ActorId? by)
+    {
+        if (by is ActorId attacker && Roster.PresenceOf(attacker) == Presence.Awake && Roster.PresenceOf(Player) == Presence.Awake)
+        {
+            Vector3 diff = Roster.StandingOf(Player).Middle - Roster.StandingOf(attacker).Middle;
+            if (diff.LengthSquared() > 1e-6f)
+                return ChaosBodyMotion.ToCameraLocal(Vector3.Normalize(diff), lastPlayerGaze.Forward);
+        }
+        return Vector3.UnitZ;
+    }
+
+    private static Vector3 StrokeLocalDirection(string deed)
+    {
+        Vector3 way = MeleeStroke.For(deed).Way;
+        if (way.LengthSquared() <= 1e-6f) return -Vector3.UnitZ;
+        // MeleeStroke.Way uses +Z forward; BlowCue.LocalDirection uses camera space (-Z forward).
+        return Vector3.Normalize(new Vector3(way.X, way.Y, -way.Z));
+    }
+
+    private static float MeleeWeightFor(string deed) => deed switch
+    {
+        WeaponIds.Sledgehammer or WeaponIds.SledgehammerSweep => 1.45f,
+        WeaponIds.Pickaxe => 1.15f,
+        WeaponIds.CarbineStock or WeaponIds.FlintRifleStock or WeaponIds.CarbineBayonet or WeaponIds.FlintRifleBayonet => 1.05f,
+        WeaponIds.FistJab or WeaponIds.FistCross => 0.65f,
+        _ => 0.90f,
+    };
+
     private sealed class PlayerStrikeObserver(ChaosWorld world) : IMind
     {
         public Wish Choose(Knowing knowing) => default;
 
         public void Told(in News news)
         {
-            if (!world.Melee.MetSurface(news)) world.Blows.RecordNews(world.Clock.Now, news);
+            if (!world.Melee.MetSurface(news))
+            {
+                world.Blows.RecordNews(world.Clock.Now, news);
+                world.NotifyMissedMelee(in news);
+            }
         }
 
         public Spot? WhereBy(in Spot at, double from, double to) => null;
