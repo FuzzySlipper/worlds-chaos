@@ -108,6 +108,7 @@ internal sealed class ChaosReliefMap : IDisposable
     private Vector2? pickedScreenNormalized;
     private ReliefMapIntel currentIntel = new("Fine", [], [], []);
     private string statusMessage = "";
+    private bool statusIsDeparture;
     private bool disposed;
 
     internal ChaosReliefMap(IEngineContext engine, ChaosLand land, ChaosMapBook mapBook)
@@ -254,6 +255,7 @@ internal sealed class ChaosReliefMap : IDisposable
         travellerYawRadians = playerYawRadians;
         currentIntel = intel;
         statusMessage = "";
+        statusIsDeparture = false;
         isOpen = true;
         camera.ClearInput();
         camera.Recenter(playerWorldFeet.X, playerWorldFeet.Z, setDistance: ChaosReliefCamera.DefaultOpenDistance, setYawDegrees: 0f, setPitchDegrees: ChaosReliefCamera.DefaultPitchDegrees);
@@ -276,6 +278,7 @@ internal sealed class ChaosReliefMap : IDisposable
         isOpen = false;
         camera.ClearInput();
         statusMessage = "";
+        statusIsDeparture = false;
         ClearRouteOverlayResources();
         routeOverlayHash = 0;
     }
@@ -307,7 +310,25 @@ internal sealed class ChaosReliefMap : IDisposable
     internal void SetStatus(string message)
     {
         statusMessage = message ?? "";
+        statusIsDeparture = false;
         sceneDirty = true;
+    }
+
+    /// <summary>Records the active trip departure status so arrival or reversal can clear it without clobbering newer picks.</summary>
+    internal void SetDepartureStatus(string destinationLabel)
+    {
+        statusMessage = $"Bound for {destinationLabel}.";
+        statusIsDeparture = true;
+        sceneDirty = true;
+    }
+
+    /// <summary>Clears the departure status if it is still the active Survey & Dispatches message.</summary>
+    internal bool ClearDepartureStatus()
+    {
+        if (!statusIsDeparture) return false;
+        statusMessage = "";
+        statusIsDeparture = false;
+        return true;
     }
 
     /// <summary>Handles one update of map input while open, returning camera/travel actions and republishing the diorama snapshot.</summary>
@@ -348,6 +369,7 @@ internal sealed class ChaosReliefMap : IDisposable
     {
         camera.Recenter(travellerWorldFeet.X, travellerWorldFeet.Z);
         statusMessage = "Recentered on traveller.";
+        statusIsDeparture = false;
         if (isOpen) PublishScene();
     }
 
@@ -358,6 +380,7 @@ internal sealed class ChaosReliefMap : IDisposable
         pickedScreenNormalized = null;
         selectedRouteOption = 0;
         statusMessage = "Cleared waypoint.";
+        statusIsDeparture = false;
         if (isOpen) PublishScene();
     }
 
@@ -369,6 +392,7 @@ internal sealed class ChaosReliefMap : IDisposable
         if (!reliefField.TryPickRay(ray, out ReliefSurfaceHit hit))
         {
             statusMessage = "Pointer missed the relief map.";
+            statusIsDeparture = false;
             return null;
         }
         return SetPicked(hit.WorldX, hit.WorldZ, hit.MapPoint, screenNormalized, explicitPlaceId: null, aspect);
@@ -393,6 +417,7 @@ internal sealed class ChaosReliefMap : IDisposable
         if (!mapBook.TryResolveNamedPoint(query, out string id, out _, out _, out double wx, out double wz))
         {
             statusMessage = $"Unknown map place '{query}'.";
+            statusIsDeparture = false;
             return false;
         }
         if (focusCamera)
@@ -614,6 +639,7 @@ internal sealed class ChaosReliefMap : IDisposable
         statusMessage = surveyed.DistanceFromPlayerMetres < 1.0
             ? $"Picked {surveyed.Name} (where you stand)."
             : $"Picked {surveyed.Name} — {surveyed.DistanceText} {surveyed.WindFromPlayer}.";
+        statusIsDeparture = false;
         if (isOpen) PublishScene();
         return surveyed;
     }

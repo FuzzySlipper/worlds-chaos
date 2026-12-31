@@ -1096,4 +1096,56 @@ public sealed class MapTravelTests(ITestOutputHelper output)
             host.Call(_ => game.Dispose());
         }
     }
+
+    [Fact]
+    public void Relief_map_clears_stale_departure_status_on_arrival_without_clobbering_newer_picks()
+    {
+        using EngineTestHost host = EngineTestHost.Create();
+        ChaosProduct game = host.Call(engine => ChaosProduct.CreateCountry(engine, includeTrees: false));
+        try
+        {
+            host.Call(_ =>
+            {
+                ChaosWorld w = game.World;
+                game.Start();
+                game.OpenReliefMap();
+                Assert.True(w.IsReliefMapOpen);
+
+                void StepUntilArrived()
+                {
+                    for (int i = 0; i < 1200 && !w.Travel.HasArrived; i++)
+                    {
+                        if (w.Meetings.Pass() && !w.Travel.HasArrived && w.Travel.Phase == TravelPhase.Paused)
+                            w.Travel.Resume();
+                        game.Step(default, 0.25f);
+                    }
+                }
+
+                // 1. Setting out toward Ashvale sets "Bound for Ashvale." on the Survey & Dispatches slate.
+                game.StartMapTravel("ashvale", paused: false, playback: 120);
+                Assert.Equal("Bound for Ashvale.", game.ReliefMap!.StatusMessage);
+
+                // 2. Arriving while "Bound for Ashvale." is still the active status clears it.
+                StepUntilArrived();
+                Assert.True(w.Travel.HasArrived);
+                Assert.Equal("", game.ReliefMap!.StatusMessage);
+
+                // 3. Starting another trip and picking a different place before arrival leaves the pick status intact.
+                game.StartMapTravel("redgate", paused: false, playback: 120);
+                Assert.Equal("Bound for Redgate.", game.ReliefMap!.StatusMessage);
+                Assert.True(game.ReliefMap!.TryPickNamed("northbank", focusCamera: false, out SurveyedPlace? picked));
+                Assert.NotNull(picked);
+                string pickedStatus = game.ReliefMap!.StatusMessage;
+                Assert.StartsWith("Picked Northbank", pickedStatus);
+
+                StepUntilArrived();
+                Assert.True(w.Travel.HasArrived);
+                Assert.Equal(pickedStatus, game.ReliefMap!.StatusMessage);
+            });
+        }
+        finally
+        {
+            host.Call(_ => game.Dispose());
+        }
+    }
 }

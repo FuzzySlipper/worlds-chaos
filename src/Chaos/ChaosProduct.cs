@@ -2732,7 +2732,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         }
         if (world.IsReliefMapOpen)
         {
-            map.SetStatus($"Bound for {preview.DestinationLabel}.");
+            map.SetDepartureStatus(preview.DestinationLabel);
             SyncOpenReliefMap();
         }
         if (running) engine.GameplayTime.SetRate(world.Play.Rate);
@@ -4007,6 +4007,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private void SyncOpenReliefMap()
     {
         if (world is null || country is null || reliefMap is not { IsOpen: true } map) return;
+        if (world.Travel.HasArrived || !world.Travel.IsActive)
+            map.ClearDepartureStatus();
         Vector3 feet = CurrentPlayerValleyWorldFeet();
         float yawRad = world.Travel.IsActive
             ? world.PlayerYawDegrees * MathF.PI / 180f
@@ -4213,7 +4215,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 if (why is not null) map.SetStatus(why);
                 else
                 {
-                    map.SetStatus($"Bound for {preview.DestinationLabel}.");
+                    map.SetDepartureStatus(preview.DestinationLabel);
                     reliefMapUi.ClearFocus();
                     SyncOpenReliefMap();
                 }
@@ -4227,7 +4229,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 if (why is not null) map.SetStatus(why);
                 else
                 {
-                    map.SetStatus($"Bound for {preview.DestinationLabel}.");
+                    map.SetDepartureStatus(preview.DestinationLabel);
                     reliefMapUi.ClearFocus();
                     SyncOpenReliefMap();
                 }
@@ -4251,6 +4253,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 if (!world.Travel.IsActive || world.Travel.IsSteppingDown) return false;
                 bool autoResume = world.Travel.Phase is TravelPhase.Moving or TravelPhase.Blocked or TravelPhase.Arrived;
                 world.Travel.Reverse(resume: autoResume);
+                map.ClearDepartureStatus();
                 SyncOpenReliefMap();
                 return true;
             case "speed":
