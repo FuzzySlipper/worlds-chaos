@@ -302,9 +302,16 @@ public sealed class WagonSightingsTests(ITestOutputHelper output)
 
                     Assert.False(w.Sightings.SeesNow("player", ChaosMap.GrainWagonId));
                     ReliefMapIntel rightAfterLoss = w.BuildReliefMapIntel(w.PlayerValleyWorldFeet(), "Fine");
+                    Assert.Null(rightAfterLoss.LostTrail);
                     ReliefMapMover frozen = Assert.Single(rightAfterLoss.KnownMovers);
                     Assert.Equal("last_seen", frozen.SightingKind);
                     Assert.False(frozen.InSightNow);
+
+                    // Even 10 seconds later right after receding at the rim, LastSeen must NOT falsely flip to Lost trail!
+                    w.Travel.Step(10.0 / Math.Max(1.0, playback));
+                    ReliefMapIntel shortlyAfterLoss = w.BuildReliefMapIntel(w.PlayerValleyWorldFeet(), "Fine");
+                    Assert.Null(shortlyAfterLoss.LostTrail);
+                    Assert.Equal("last_seen", Assert.Single(shortlyAfterLoss.KnownMovers).SightingKind);
 
                     // Let 120 more world seconds pass while out of sight: map marker MUST remain bit-for-bit frozen
                     // while the real wagon moves > 100 m away!

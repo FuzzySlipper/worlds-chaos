@@ -1042,8 +1042,18 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         // Wait at least one sighting look interval after EventAt before calling a spot empty.
         if (now <= best.EventAt + ChaosSightings.WagonCheckEverySeconds) return;
 
-        if (!SightingRules.HasSightline(playerSpot, staleSpot, now, out double dist, out _, out _))
+        if (!SightingRules.HasSightline(playerSpot, staleSpot, now, out double dist, out double maxRange, out _))
             return;
+
+        // When a moving wagon just crossed out of sight at the visibility rim (e.g. receding into a Storm or horizon),
+        // the LastSeen spot from seconds ago sits just inside the rim — keep it as LastSeen rather than falsely
+        // calling the trail lost until the sighting has aged and the player views it clearly inside the rim.
+        if (best.Kind == SightingKind.LastSeen)
+        {
+            double confirmRange = Math.Max(ChaosSightings.TraceInspectRangeMetres, Math.Min(maxRange * 0.75, maxRange - 25.0));
+            if (now - best.EventAt < 15.0 || dist > confirmRange)
+                return;
+        }
 
         if (dist <= ChaosSightings.TraceInspectRangeMetres)
         {
