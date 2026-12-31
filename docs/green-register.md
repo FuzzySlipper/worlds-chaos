@@ -1,4 +1,17 @@
-# The Green Register
+---
+id: register-works
+title: Inside the Green Register
+type: reference
+status: active
+topic: places
+summary: The engine hall, drainage station, winding house and exchange, with positions for their operators.
+related: [green-register, second-shift]
+---
+
+# Inside the Green Register
+
+See [the Green Register](../wiki/factions/green-register.md) for the
+proposed terms of municipal service and what they mean for the dead.
 
 A shift can change without the building changing. The masonry carries
 the machines. The town will supply the people who work them, including

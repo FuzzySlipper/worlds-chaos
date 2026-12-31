@@ -1,0 +1,36 @@
+version: 1
+
+types:
+  - name: overview
+    description: A starting page for a subject
+  - name: faction
+    description: A power, the people who sustain it and a possible way to play for victory
+  - name: place
+    description: A settlement or route that different powers can share
+  - name: reference
+    description: A guide to what exists in the game and how to see it
+
+tags:
+  - name: working
+    description: Includes proposals still open to revision
+  - name: visual-ref
+    description: Illustrated guide to buildings, dress and everyday objects
+  - name: magic
+    description: The use and organisation of magic
+  - name: transport
+    description: Moving people, supplies or news
+  - name: water
+    description: Access to water, navigation and public works
+
+topics:
+  - name: world
+    description: The setting of Chaos and Opportunity
+    overview: wiki/overview.md
+  - name: factions
+    description: Rival powers, government, military dress and possible ambitions
+    parent: world
+    overview: wiki/factions/overview.md
+  - name: places
+    description: The inhabited valley, its roads and its shared rural culture
+    parent: world
+    overview: docs/valley-districts.md

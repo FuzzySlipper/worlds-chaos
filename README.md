@@ -12,6 +12,7 @@ strategic contest of rival seats—powers with different rules, economies,
 victory conditions, and ways to be eliminated—whose moves collide in the same
 physical, destructible landscape.
 
+- [The valley](wiki/overview.md) and [its factions](wiki/factions/overview.md) — the setting wiki, with town and wardrobe studies alongside draft political ideas.
 - [AGENTS.md](AGENTS.md): boundaries, conventions, and how to work in this repository.
 - [docs/README.md](docs/README.md): design notes and pointers as the game takes shape.
 - [Chaos and Opportunity thread](https://board.dragonden.stream/t/den-01MANWC0X4A5G01TW1KA7G58JS):

@@ -1,4 +1,17 @@
+---
+id: valley-districts
+title: Nine districts in the valley
+type: reference
+status: active
+topic: places
+summary: Seed 7 travel, street and room views, site selection and physical damage across all nine districts.
+related: [factions, orchard-cross, grain-road]
+---
+
 # Nine districts in the valley
+
+See [Factions of the valley](../wiki/factions/overview.md) for the working
+relationships between a town, its builders and whoever holds the gate.
 
 On seed 7, **~ → World → Travel** offers a district for each architectural
 set. Use **E** while looking at a door from within 2.5 m. The first

@@ -4,6 +4,11 @@ Design documents, technical notes, and playtest records for **Chaos and
 Opportunity** live here and are surfaced in
 [Asset Studio Hub](https://asset-studio.dragonden.stream/?p=worlds-chaos).
 
+Start with [the setting wiki](../wiki/overview.md) or go straight to
+[Factions of the valley](../wiki/factions/overview.md). Each entry links
+the people, uniforms and buildings to the power that might claim them.
+For the places you can visit now, see [Nine districts](valley-districts.md).
+
 ## Documents
 
 - [art-direction.md](art-direction.md) — illustrated field guide to colour, pixel

@@ -54,7 +54,7 @@
     },
     "docs": {
       "enabled": true,
-      "roots": ["docs"],
+      "roots": ["wiki", "docs", "content/atelier/village/operator"],
       "includeRootMarkdown": true,
       "writable": true
     },

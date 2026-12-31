@@ -109,6 +109,9 @@ from the repository root to rebuild them.
 
 ## Reading a town from the road
 
+The [faction guide](../wiki/factions/overview.md) pairs each skyline with
+its people and a reason they might be on that road.
+
 Try to name the town's allegiance before you can see a flag or read a
 sign. Give the eye a clue at each distance. Start with the gaps between
 roofs and the height of the street against the sky. At the gate, look at
