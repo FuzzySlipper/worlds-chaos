@@ -1,4 +1,6 @@
 using System.Numerics;
+using System.Text;
+using System.Text.Json;
 using Chaos.Land;
 using Chaos.Map;
 using Chaos.Voxels;
@@ -6,6 +8,7 @@ using Chaos.World;
 using Rusty.Engine;
 using Rusty.Engine.Input;
 using Rusty.Engine.Testing;
+using RustyWorlds.Roads;
 using RustyWorlds.Walking;
 using Xunit;
 using Xunit.Abstractions;
@@ -413,9 +416,11 @@ public sealed class ReliefMapTests(ITestOutputHelper output)
             Assert.NotEqual(padStartYaw, map.Camera.YawDegrees);
             Assert.True(map.Camera.Distance < padStartDist);
 
-            // A picks center, X clears, Y recenters, B closes.
+            // A sends to reticle (or refuses cleanly when pointed at impassable water), X clears, Y recenters, B closes when stationary.
+            map.Camera.Recenter(-3900.0, -3900.0);
             StepFrames(game, ref tick, 1, [new ProductInputEvent { Kind = InputEventKind.ControllerButton, ControllerButton = ControllerButton.Button0, Edge = InputEdge.Pressed }]);
             Assert.NotNull(map.PickedPlace);
+            Assert.False(game.World.Travel.IsActive);
             StepFrames(game, ref tick, 1, [new ProductInputEvent { Kind = InputEventKind.ControllerButton, ControllerButton = ControllerButton.Button2, Edge = InputEdge.Pressed }]);
             Assert.Null(map.PickedPlace);
             StepFrames(game, ref tick, 1, [new ProductInputEvent { Kind = InputEventKind.ControllerButton, ControllerButton = ControllerButton.Button3, Edge = InputEdge.Pressed }]);
@@ -423,7 +428,19 @@ public sealed class ReliefMapTests(ITestOutputHelper output)
             StepFrames(game, ref tick, 1, [new ProductInputEvent { Kind = InputEventKind.ControllerButton, ControllerButton = ControllerButton.Button1, Edge = InputEdge.Pressed }]);
             Assert.False(game.IsReliefMapOpen);
 
-            // 3. Pointer: click picks, drag pans without false pick, right-drag orbits, wheel zooms.
+            // 3. Typed commands while stationary: reproducible picks, zoom, round-trip, and close.
+            game.ControlReliefMap("open");
+            string pickRes = game.PickReliefMapNamed("porte", focus: true);
+            Assert.Contains("Winter Porte", pickRes);
+            string zoomRes = game.ZoomReliefMap("approach");
+            Assert.Contains("Street approach", zoomRes);
+            string rtRes = game.RoundTripReliefMapNamed("porte");
+            Assert.Contains("visible=True", rtRes);
+            Assert.Contains("hit=True", rtRes);
+            string closeRes = game.ControlReliefMap("close");
+            Assert.Contains("open=False", closeRes);
+
+            // 4. Pointer: clean click picks & sends immediately, drag pans without false click, right/middle-drag orbit, wheel zooms.
             game.ControlReliefMap("open");
             map.Camera.Recenter(game.Country.Land.Redgate.X, game.Country.Land.Redgate.Z, 40f, 0f, -58f);
             StepFrames(game, ref tick, 1,
@@ -433,6 +450,7 @@ public sealed class ReliefMapTests(ITestOutputHelper output)
             ]);
             Assert.NotNull(map.PickedPlace);
             Assert.Equal("redgate", map.PickedPlace!.PlaceId);
+            Assert.True(game.World.Travel.IsActive);
 
             // Drag pans and leaves the previous pick intact.
             double beforeDragX = map.Camera.FocusWorldX;
@@ -457,17 +475,6 @@ public sealed class ReliefMapTests(ITestOutputHelper output)
             ]);
             Assert.NotEqual(beforeOrbitYaw, map.Camera.YawDegrees);
             Assert.True(map.Camera.Distance < beforeWheelDist);
-
-            // 4. Typed commands: reproducible picks & round-trip.
-            string pickRes = game.PickReliefMapNamed("porte", focus: true);
-            Assert.Contains("Winter Porte", pickRes);
-            string zoomRes = game.ZoomReliefMap("approach");
-            Assert.Contains("Street approach", zoomRes);
-            string rtRes = game.RoundTripReliefMapNamed("porte");
-            Assert.Contains("visible=True", rtRes);
-            Assert.Contains("hit=True", rtRes);
-            string closeRes = game.ControlReliefMap("close");
-            Assert.Contains("open=False", closeRes);
         });
     }
 
@@ -660,7 +667,7 @@ public sealed class ReliefMapTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void Single_wheel_notch_zooms_about_twenty_percent()
+    public void Single_wheel_notch_zooms_smoothly_toward_pointer_with_coupled_pitch_by_about_twenty_percent()
     {
         using EngineTestHost host = EngineTestHost.Create();
         host.Call(engine =>
@@ -671,19 +678,340 @@ public sealed class ReliefMapTests(ITestOutputHelper output)
 
             PressKey(game, ref tick, KeyboardControl.KeyM);
             ChaosReliefMap map = game.ReliefMap;
-            map.Camera.Recenter(0, 0, 60f, 0f, -58f);
+            map.Camera.Recenter(0, 0, 60f, 0f);
+            float startPitch = map.Camera.PitchDegrees;
 
-            // Browser host clamps each wheel notch to ±64 units.
+            // Place pointer off-centre and find the exact world point underneath it before zooming.
+            Vector2 offCentre = new(0.74f, 0.68f);
+            StepFrames(game, ref tick, 1, [new ProductInputEvent { Kind = InputEventKind.PointerPosition, HasPosition = true, X = offCentre.X, Y = offCentre.Y }]);
+            Assert.True(map.Field.TryPickRay(map.Camera.Ray(offCentre), out ReliefSurfaceHit anchorBefore));
+
+            // Browser host clamps each wheel notch to ±64 units: first 60fps frame moves smoothly partway,
+            // and over ~0.35 s settles to ~20% closer while pitching lower and keeping the anchor under the pointer.
             StepFrames(game, ref tick, 1, [new ProductInputEvent { Kind = InputEventKind.Wheel, Y = -64f }]);
+            float frame1Dist = map.Camera.Distance;
+            Assert.True(frame1Dist < 60f && frame1Dist > map.Camera.TargetDistance,
+                $"Expected smooth interpolation on frame 1 (dist={frame1Dist:F2}, target={map.Camera.TargetDistance:F2}).");
+            StepFrames(game, ref tick, 24);
             float inRatio = map.Camera.Distance / 60f;
             Assert.InRange(inRatio, 0.78f, 0.85f);
+            Assert.True(map.Camera.PitchDegrees > startPitch + 0.5f,
+                $"Zooming in should tilt flatter/lower (start={startPitch:F2}, now={map.Camera.PitchDegrees:F2}).");
+            CameraProjectionResult anchorReproj = map.Camera.Project(anchorBefore.MapPoint);
+            Assert.True(anchorReproj.InClip);
+            Assert.True(Vector2.Distance(anchorReproj.NormalizedPoint, offCentre) < 0.015f,
+                $"Off-centre target drifted under pointer during zoom: before={offCentre}, after={anchorReproj.NormalizedPoint}.");
 
+            // Zooming back out pitches steeper again and restores ~60 u distance.
             StepFrames(game, ref tick, 1, [new ProductInputEvent { Kind = InputEventKind.Wheel, Y = 64f }]);
+            StepFrames(game, ref tick, 24);
             Assert.InRange(map.Camera.Distance, 59.5f, 60.5f);
+            Assert.InRange(map.Camera.PitchDegrees, startPitch - 0.5f, startPitch + 0.5f);
 
             StepFrames(game, ref tick, 1, [new ProductInputEvent { Kind = InputEventKind.Wheel, Y = 64f }]);
+            StepFrames(game, ref tick, 24);
             float outRatio = map.Camera.Distance / 60f;
             Assert.InRange(outRatio, 1.17f, 1.25f);
+            Assert.True(map.Camera.PitchDegrees < startPitch - 0.5f,
+                $"Zooming out should look down steeper (start={startPitch:F2}, now={map.Camera.PitchDegrees:F2}).");
+        });
+    }
+
+    [Fact]
+    public void Reusable_camera_rig_handles_pointer_zoom_middle_orbit_north_reset_switchable_edge_pan_and_follow_without_chaos()
+    {
+        // Proves ReliefMapCameraRig operates purely on host-supplied terrain & bounds with zero Chaos dependencies.
+        ReliefMapCameraConfig config = new(
+            MapUnitMetres: 32.0,
+            MinWorldX: -4096.0,
+            MaxWorldX: 4096.0,
+            MinWorldZ: -4096.0,
+            MaxWorldZ: 4096.0,
+            HalfMapSpan: 128f,
+            SampleMapY: (_, _) => 0f);
+        ReliefMapCameraRig rig = new(config, () => 16.0 / 9.0, 0.0, 0.0);
+
+        Assert.True(rig.FollowingTraveller);
+        Assert.True(rig.EdgePanEnabled);
+
+        // 1. Middle-drag orbits yaw & tilts pitch (never pans focus).
+        double x0 = rig.FocusWorldX, z0 = rig.FocusWorldZ;
+        float yaw0 = rig.YawDegrees, pitch0 = rig.PitchDegrees;
+        rig.ProcessInput([
+            new ProductInputEvent { Kind = InputEventKind.PointerButton, PointerButton = PointerButton.Middle, Edge = InputEdge.Pressed, HasPosition = true, X = 0.5f, Y = 0.5f },
+            new ProductInputEvent { Kind = InputEventKind.PointerPosition, HasPosition = true, X = 0.65f, Y = 0.60f },
+            new ProductInputEvent { Kind = InputEventKind.PointerButton, PointerButton = PointerButton.Middle, Edge = InputEdge.Released, HasPosition = true, X = 0.65f, Y = 0.60f },
+        ], 1f / 60f);
+        Assert.Equal(x0, rig.FocusWorldX, 3);
+        Assert.Equal(z0, rig.FocusWorldZ, 3);
+        Assert.True(MathF.Abs(rig.YawDegrees - yaw0) > 15f);
+        Assert.True(MathF.Abs(rig.PitchDegrees - pitch0) > 10f);
+
+        // 2. N key emits NorthResetRequested and ResetNorth snaps compass straight to 0°.
+        ReliefCameraAction northAct = rig.ProcessInput([
+            new ProductInputEvent { Kind = InputEventKind.Key, Keyboard = KeyboardControl.KeyN, Edge = InputEdge.Pressed },
+            new ProductInputEvent { Kind = InputEventKind.Key, Keyboard = KeyboardControl.KeyN, Edge = InputEdge.Released },
+        ], 1f / 60f);
+        Assert.True(northAct.NorthResetRequested);
+        rig.ResetNorth();
+        Assert.Equal(0f, rig.YawDegrees, 2);
+
+        // 3. Pointer at right screen edge pans east when EdgePanEnabled = true, and stays stationary when toggled off.
+        double beforeEdgeX = rig.FocusWorldX;
+        rig.ProcessInput([new ProductInputEvent { Kind = InputEventKind.PointerPosition, HasPosition = true, X = 0.992f, Y = 0.5f }], 0.2f);
+        Assert.True(rig.FocusWorldX > beforeEdgeX + 50.0, $"Expected edge pan east, moved {rig.FocusWorldX - beforeEdgeX:F1} m.");
+        Assert.False(rig.FollowingTraveller);
+
+        rig.EdgePanEnabled = false;
+        double edgeOffX = rig.FocusWorldX;
+        rig.ProcessInput([new ProductInputEvent { Kind = InputEventKind.PointerPosition, HasPosition = true, X = 0.992f, Y = 0.5f }], 0.2f);
+        Assert.Equal(edgeOffX, rig.FocusWorldX, 3);
+
+        // 4. Follow tracks moving traveller after ReattachFollow until manual pan detaches it.
+        rig.ReattachFollow(100.0, -200.0);
+        Assert.True(rig.FollowingTraveller);
+        Assert.True(rig.FollowTraveller(140.0, -230.0));
+        Assert.Equal(140.0, rig.FocusWorldX, 3);
+        Assert.Equal(-230.0, rig.FocusWorldZ, 3);
+
+        // Manual WASD pan detaches follow so further FollowTraveller updates leave focus untouched.
+        rig.ProcessInput([
+            new ProductInputEvent { Kind = InputEventKind.Key, Keyboard = KeyboardControl.KeyD, Edge = InputEdge.Pressed },
+            new ProductInputEvent { Kind = InputEventKind.Key, Keyboard = KeyboardControl.KeyD, Edge = InputEdge.Released },
+        ], 0.2f);
+        Assert.False(rig.FollowingTraveller);
+        double detachedX = rig.FocusWorldX;
+        Assert.False(rig.FollowTraveller(500.0, -500.0));
+        Assert.Equal(detachedX, rig.FocusWorldX, 3);
+    }
+
+    [Fact]
+    public void Mount_and_blade_map_controls_click_to_send_reroute_refuse_follow_hover_and_controller_work_end_to_end()
+    {
+        using EngineTestHost host = EngineTestHost.Create();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            game.Start();
+            ulong tick = 0;
+            ChaosWorld w = game.World;
+
+            PressKey(game, ref tick, KeyboardControl.KeyM);
+            Assert.True(game.IsReliefMapOpen);
+            ChaosReliefMap map = game.ReliefMap;
+
+            // Zoom out to Country view so both Redgate and Northbank are cleanly on screen.
+            map.Camera.Recenter(0, 0, ChaosReliefCamera.CountryDistance, 0f, -72f);
+
+            // 1. Hover over Northbank without clicking shows name, distance, travel time, and knowledge age.
+            Vector3 nbMap = map.Field.WorldToMap(w.Land.Northbank.X, w.Land.Northbank.Z);
+            CameraProjectionResult nbProj = map.Camera.Project(nbMap);
+            Assert.True(nbProj.InClip);
+            StepFrames(game, ref tick, 1, [
+                new ProductInputEvent { Kind = InputEventKind.PointerPosition, HasPosition = true, X = nbProj.NormalizedPoint.X, Y = nbProj.NormalizedPoint.Y },
+            ]);
+            Assert.NotNull(map.HoveredTarget);
+            Assert.Equal("Northbank", map.HoveredTarget!.Name);
+            Assert.False(string.IsNullOrWhiteSpace(map.HoveredTarget.DistanceText));
+            Assert.StartsWith("~", map.HoveredTarget.TravelTimeText);
+            Assert.False(string.IsNullOrWhiteSpace(map.HoveredTarget.KnowledgeAge));
+            Assert.False(w.Travel.IsActive, "Hovering must never start travel.");
+
+            // 2. Left-drag ending over Northbank pans the map and NEVER sends anybody anywhere.
+            Vector2 dragStart = new(Math.Clamp(nbProj.NormalizedPoint.X - 0.14f, 0.1f, 0.9f), nbProj.NormalizedPoint.Y);
+            StepFrames(game, ref tick, 1, [
+                new ProductInputEvent { Kind = InputEventKind.PointerButton, PointerButton = PointerButton.Primary, Edge = InputEdge.Pressed, HasPosition = true, X = dragStart.X, Y = dragStart.Y },
+                new ProductInputEvent { Kind = InputEventKind.PointerPosition, HasPosition = true, X = nbProj.NormalizedPoint.X, Y = nbProj.NormalizedPoint.Y },
+                new ProductInputEvent { Kind = InputEventKind.PointerButton, PointerButton = PointerButton.Primary, Edge = InputEdge.Released, HasPosition = true, X = nbProj.NormalizedPoint.X, Y = nbProj.NormalizedPoint.Y },
+            ]);
+            Assert.False(w.Travel.IsActive, "A click that ends a drag must never start travel.");
+
+            // 3. Clean left-click on Northbank sends you there AT ONCE (no Enter, no intermediate confirmation).
+            map.Camera.Recenter(0, 0, ChaosReliefCamera.CountryDistance, 0f, -72f);
+            nbProj = map.Camera.Project(nbMap);
+            StepFrames(game, ref tick, 1, [
+                new ProductInputEvent { Kind = InputEventKind.PointerButton, PointerButton = PointerButton.Primary, Edge = InputEdge.Pressed, HasPosition = true, X = nbProj.NormalizedPoint.X, Y = nbProj.NormalizedPoint.Y },
+                new ProductInputEvent { Kind = InputEventKind.PointerButton, PointerButton = PointerButton.Primary, Edge = InputEdge.Released, HasPosition = true, X = nbProj.NormalizedPoint.X, Y = nbProj.NormalizedPoint.Y },
+            ]);
+            Assert.True(w.Travel.IsActive);
+            Assert.Equal(TravelPhase.Moving, w.Travel.Phase);
+            Assert.Equal("Northbank", w.Travel.Destination);
+            Assert.True(map.Camera.FollowingTraveller);
+
+            // 4. Camera follows moving traveller until manual pan detaches it; C brings it right back!
+            PressKey(game, ref tick, KeyboardControl.Digit4); // 60× speed
+            Assert.Equal(60, w.Travel.Playback);
+            double focusBeforeMoveX = map.Camera.FocusWorldX;
+            double focusBeforeMoveZ = map.Camera.FocusWorldZ;
+            StepFrames(game, ref tick, 15);
+            Assert.True(double.Hypot(map.Camera.FocusWorldX - focusBeforeMoveX, map.Camera.FocusWorldZ - focusBeforeMoveZ) > 10.0,
+                "Expected camera focus to follow moving traveller automatically.");
+            Assert.InRange(double.Hypot(map.Camera.FocusWorldX - map.TravellerWorldFeet.X, map.Camera.FocusWorldZ - map.TravellerWorldFeet.Z), 0, 2.0);
+
+            HoldKeyFrames(game, ref tick, KeyboardControl.KeyD, 8);
+            Assert.False(map.Camera.FollowingTraveller);
+            double pannedFocusX = map.Camera.FocusWorldX;
+            StepFrames(game, ref tick, 10);
+            Assert.Equal(pannedFocusX, map.Camera.FocusWorldX, 1);
+
+            PressKey(game, ref tick, KeyboardControl.KeyC);
+            Assert.True(map.Camera.FollowingTraveller);
+            Assert.InRange(double.Hypot(map.Camera.FocusWorldX - map.TravellerWorldFeet.X, map.Camera.FocusWorldZ - map.TravellerWorldFeet.Z), 0, 2.0);
+
+            // 5. Middle-drag orbits and N resets compass back to north (0°).
+            StepFrames(game, ref tick, 1, [
+                new ProductInputEvent { Kind = InputEventKind.PointerButton, PointerButton = PointerButton.Middle, Edge = InputEdge.Pressed, HasPosition = true, X = 0.5f, Y = 0.5f },
+                new ProductInputEvent { Kind = InputEventKind.PointerPosition, HasPosition = true, X = 0.64f, Y = 0.55f },
+                new ProductInputEvent { Kind = InputEventKind.PointerButton, PointerButton = PointerButton.Middle, Edge = InputEdge.Released, HasPosition = true, X = 0.64f, Y = 0.55f },
+            ]);
+            Assert.True(MathF.Abs(map.Camera.YawDegrees) > 10f);
+            PressKey(game, ref tick, KeyboardControl.KeyN);
+            Assert.Equal(0f, map.Camera.YawDegrees, 2);
+
+            // 6. Clean left-click on Redgate while travelling redirects immediately!
+            map.Camera.Recenter(0, 0, ChaosReliefCamera.CountryDistance, 0f, -72f);
+            Vector3 rgMap = map.Field.WorldToMap(w.Land.Redgate.X, w.Land.Redgate.Z);
+            CameraProjectionResult rgProj = map.Camera.Project(rgMap);
+            Assert.True(rgProj.InClip);
+            StepFrames(game, ref tick, 1, [
+                new ProductInputEvent { Kind = InputEventKind.PointerButton, PointerButton = PointerButton.Primary, Edge = InputEdge.Pressed, HasPosition = true, X = rgProj.NormalizedPoint.X, Y = rgProj.NormalizedPoint.Y },
+                new ProductInputEvent { Kind = InputEventKind.PointerButton, PointerButton = PointerButton.Primary, Edge = InputEdge.Released, HasPosition = true, X = rgProj.NormalizedPoint.X, Y = rgProj.NormalizedPoint.Y },
+            ]);
+            Assert.Equal("Redgate", w.Travel.Destination);
+            Assert.Equal(TravelPhase.Moving, w.Travel.Phase);
+
+            // 7. Controller unfocused A over Northbank redirects immediately; Y recenters & reattaches follow!
+            map.Camera.Recenter(w.Land.Northbank.X, w.Land.Northbank.Z, 50f, 0f);
+            Assert.False(map.Camera.FollowingTraveller);
+            StepFrames(game, ref tick, 1, [
+                new ProductInputEvent { Kind = InputEventKind.ControllerButton, ControllerButton = ControllerButton.Button0, Edge = InputEdge.Pressed },
+                new ProductInputEvent { Kind = InputEventKind.ControllerButton, ControllerButton = ControllerButton.Button0, Edge = InputEdge.Released },
+            ]);
+            Assert.Equal("Northbank", w.Travel.Destination);
+            StepFrames(game, ref tick, 1, [
+                new ProductInputEvent { Kind = InputEventKind.ControllerButton, ControllerButton = ControllerButton.Button3, Edge = InputEdge.Pressed },
+                new ProductInputEvent { Kind = InputEventKind.ControllerButton, ControllerButton = ControllerButton.Button3, Edge = InputEdge.Released },
+            ]);
+            Assert.True(map.Camera.FollowingTraveller);
+
+            // 8. Space pauses & resumes; clicking impassable sea refuses cleanly with a reason without breaking the active trip.
+            PressKey(game, ref tick, KeyboardControl.Space);
+            Assert.Equal(TravelPhase.Paused, w.Travel.Phase);
+            map.Camera.Recenter(0, 0, ChaosReliefCamera.CountryDistance, 0f, -72f);
+            Vector3 seaMap = map.Field.WorldToMap(-3900, -3900);
+            CameraProjectionResult seaProj = map.Camera.Project(seaMap);
+            Assert.True(seaProj.InClip);
+            StepFrames(game, ref tick, 1, [
+                new ProductInputEvent { Kind = InputEventKind.PointerButton, PointerButton = PointerButton.Primary, Edge = InputEdge.Pressed, HasPosition = true, X = seaProj.NormalizedPoint.X, Y = seaProj.NormalizedPoint.Y },
+                new ProductInputEvent { Kind = InputEventKind.PointerButton, PointerButton = PointerButton.Primary, Edge = InputEdge.Released, HasPosition = true, X = seaProj.NormalizedPoint.X, Y = seaProj.NormalizedPoint.Y },
+            ]);
+            Assert.Equal("Northbank", w.Travel.Destination);
+            Assert.Equal(TravelPhase.Paused, w.Travel.Phase);
+            Assert.False(string.IsNullOrWhiteSpace(map.StatusMessage));
+
+            PressKey(game, ref tick, KeyboardControl.Space);
+            Assert.Equal(TravelPhase.Moving, w.Travel.Phase);
+        });
+    }
+
+    [Fact]
+    public void Route_alternative_selection_switches_active_trip_and_hover_shows_known_party_age_at_last_seen_spot()
+    {
+        using EngineTestHost host = EngineTestHost.Create();
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, includeTrees: false);
+            game.Start();
+            ulong tick = 0;
+            ChaosWorld w = game.World;
+
+            // 1. Walk beside the opening grain wagon in Northbank (live in sight), then jump away and rest 15 min
+            //    so the wagon appears on the map at its last-known spot with an accurate age (never tracking unseen movement!).
+            game.JumpToSite(w.Land.Northbank, yawDegrees: 0f);
+            StepFrames(game, ref tick, 2);
+            Assert.True(game.OpenReliefMap());
+            ChaosReliefMap map = game.ReliefMap;
+            ReliefMapMover inSight = Assert.Single(map.Intel.KnownMovers);
+            Assert.Equal("Grain wagon", inSight.Name);
+            Assert.True(inSight.InSightNow);
+            Assert.Equal("In sight now", inSight.KnowledgeAge);
+            double seenX = inSight.WorldX;
+            double seenZ = inSight.WorldZ;
+
+            game.CloseReliefMap();
+            game.JumpToSite(w.Land.Redgate, yawDegrees: 0f);
+            w.Rest(900.0); // 15 world minutes later
+            Assert.True(game.OpenReliefMap());
+            ReliefMapMover lastKnown = Assert.Single(map.Intel.KnownMovers);
+            Assert.False(lastKnown.InSightNow);
+            Assert.Equal(seenX, lastKnown.WorldX, 1);
+            Assert.Equal(seenZ, lastKnown.WorldZ, 1);
+            Assert.Contains("15 min", lastKnown.KnowledgeAge, StringComparison.Ordinal);
+
+            // Hover over the last-known wagon pin without clicking: shows name, distance, ETA, and knowledge age.
+            map.Camera.Recenter(seenX, seenZ, ChaosReliefCamera.DefaultOpenDistance, 0f);
+            CameraProjectionResult moverProj = map.Camera.Project(map.Field.WorldToMap(seenX, seenZ, liftMapUnits: 0.20f));
+            Assert.True(moverProj.InClip);
+            StepFrames(game, ref tick, 1, [
+                new ProductInputEvent { Kind = InputEventKind.PointerPosition, HasPosition = true, X = moverProj.NormalizedPoint.X, Y = moverProj.NormalizedPoint.Y },
+            ]);
+            Assert.NotNull(map.HoveredTarget);
+            Assert.Equal("Grain wagon", map.HoveredTarget!.Name);
+            Assert.Equal("convoy", map.HoveredTarget.Kind);
+            Assert.Contains("15 min", map.HoveredTarget.KnowledgeAge, StringComparison.Ordinal);
+            Assert.False(w.Travel.IsActive);
+
+            // Hovering a projected .map-label button sends hover-place in the same batch that the browser host
+            // emits InputEventKind.Clear on entering an interactive button; label hover must survive Clear!
+            ProductInputEvent hoverNbLabel = new()
+            {
+                Kind = InputEventKind.DirectProductPayload,
+                ValueKind = InputValueKind.ProductPayload,
+                Intent = Encoding.UTF8.GetBytes("chaos.map"),
+                PayloadContract = Encoding.UTF8.GetBytes("chaos.map.v1"),
+                PayloadData = JsonSerializer.SerializeToUtf8Bytes(new ReliefMapRequest("hover-place", "northbank", X: 0.45f, Y: 0.65f), ReliefMapJson.Default.ReliefMapRequest),
+            };
+            StepFrames(game, ref tick, 1, [hoverNbLabel, new ProductInputEvent { Kind = InputEventKind.Clear }]);
+            Assert.NotNull(map.HoveredTarget);
+            Assert.Equal("Northbank", map.HoveredTarget!.Name);
+            Assert.StartsWith("~", map.HoveredTarget.TravelTimeText);
+
+            // 2. Clicking a destination with multiple route options (Redgate -> Ashvale on Seed 7) starts on option 0;
+            //    clicking option 1 switches the active trip immediately onto the alternate route!
+            w.TravelRules.PlanGrainRoadTrip(targetQuery: "ashvale", allowField: true, allowSyncFieldPrepare: true);
+            ProductInputEvent pickAshvale = new()
+            {
+                Kind = InputEventKind.DirectProductPayload,
+                ValueKind = InputValueKind.ProductPayload,
+                Intent = Encoding.UTF8.GetBytes("chaos.map"),
+                PayloadContract = Encoding.UTF8.GetBytes("chaos.map.v1"),
+                PayloadData = JsonSerializer.SerializeToUtf8Bytes(new ReliefMapRequest("pick", "ashvale"), ReliefMapJson.Default.ReliefMapRequest),
+            };
+            StepFrames(game, ref tick, 1, [pickAshvale]);
+            Assert.True(w.Travel.IsActive);
+            Assert.Equal(TravelPhase.Moving, w.Travel.Phase);
+            GrainRoadPreview? ashPrev = ChaosReliefMapUi.PreviewForPicked(w, map);
+            Assert.NotNull(ashPrev);
+            Assert.True(ashPrev!.OptionCount >= 2, $"Expected multiple routes to Ashvale, got {ashPrev.OptionCount}.");
+            string firstLegRoad = w.Travel.CurrentPoint!.Value.Road.Name;
+            double firstStretch = w.TravelRules.ReadSummary("now", "Fine", "")!.RemainingMetres;
+
+            ProductInputEvent chooseAlt = new()
+            {
+                Kind = InputEventKind.DirectProductPayload,
+                ValueKind = InputValueKind.ProductPayload,
+                Intent = Encoding.UTF8.GetBytes("chaos.map"),
+                PayloadContract = Encoding.UTF8.GetBytes("chaos.map.v1"),
+                PayloadData = JsonSerializer.SerializeToUtf8Bytes(new ReliefMapRequest("route-option", OptionIndex: 1), ReliefMapJson.Default.ReliefMapRequest),
+            };
+            StepFrames(game, ref tick, 1, [chooseAlt]);
+            Assert.True(w.Travel.IsActive);
+            Assert.Equal(TravelPhase.Moving, w.Travel.Phase);
+            Assert.Equal(1, map.SelectedRouteOption);
+            double altStretch = w.TravelRules.ReadSummary("now", "Fine", "")!.RemainingMetres;
+            Assert.True(
+                w.Travel.CurrentPoint!.Value.Road.Name != firstLegRoad || Math.Abs(altStretch - firstStretch) > 5.0,
+                "Selecting route option 1 must immediately switch the active trip onto the alternate route.");
         });
     }
 }

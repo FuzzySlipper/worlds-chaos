@@ -16,7 +16,10 @@ internal readonly record struct ReliefMapMover(
     double WorldX,
     double WorldZ,
     float YawRadians,
-    string Summary);
+    string Summary,
+    double ObservedAtClock = 0,
+    string KnowledgeAge = "In sight now",
+    bool InSightNow = true);
 
 /// <summary>A player-visible weather note (local weather at the player's feet or explicitly reported weather).</summary>
 internal readonly record struct ReliefMapWeatherNote(
@@ -33,7 +36,24 @@ internal readonly record struct ReliefMapReport(
     string LearnedAt,
     string Summary,
     double? WorldX = null,
-    double? WorldZ = null);
+    double? WorldZ = null,
+    double ObservedAtClock = 0,
+    string KnowledgeAge = "",
+    string? RelatedPlaceId = null);
+
+/// <summary>Hover readout produced when pointing at a place, road, or known party without clicking.</summary>
+internal sealed record ReliefMapHover(
+    string Name,
+    string Kind,
+    string DistanceText,
+    string TravelTimeText,
+    string KnowledgeAge,
+    bool CanReach,
+    float ScreenX,
+    float ScreenY,
+    double WorldX,
+    double WorldZ,
+    string? PlaceId = null);
 
 /// <summary>
 /// Read-only snapshot of player-visible information overlaid on the relief map.
@@ -133,6 +153,25 @@ internal sealed class ChaosMapBook : IMapRules
     internal IReadOnlyList<ChartedBridge> Bridges => chartedBridges;
     internal IReadOnlyList<MapPoint> ChartedPoints => chartedPoints;
     internal IReadOnlyList<ChartedBend> GrainBends => grainBends;
+
+    /// <summary>Formats an age in world seconds into human-readable knowledge age text.</summary>
+    internal static string FormatAge(double ageSeconds)
+    {
+        if (!double.IsFinite(ageSeconds) || ageSeconds < 30.0) return "just now";
+        long totalMins = (long)Math.Round(ageSeconds / 60.0);
+        if (totalMins < 60) return FormattableString.Invariant($"{totalMins} min");
+        long hours = totalMins / 60;
+        long mins = totalMins % 60;
+        if (hours < 24)
+            return mins > 0
+                ? FormattableString.Invariant($"{hours} h {mins} m")
+                : FormattableString.Invariant($"{hours} h");
+        long days = hours / 24;
+        long remHours = hours % 24;
+        return remHours > 0
+            ? FormattableString.Invariant($"{days} d {remHours} h")
+            : FormattableString.Invariant($"{days} d");
+    }
 
     /// <summary>The primary grain crossing bridge on the Northbank–Redgate road, if this seed has one.</summary>
     internal ChartedBridge? PrimaryGrainCrossing =>

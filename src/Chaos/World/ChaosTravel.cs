@@ -2444,64 +2444,9 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
     }
 }
 
-/// <summary>Typed UI bridge for the in-transit road progress strip (<c>ui/travel.ts</c>).</summary>
-internal sealed class ChaosTravelUi
+/// <summary>Projects <see cref="TravelViewSummary"/> facts into the unified relief map travel bar.</summary>
+internal static class ChaosTravelUi
 {
-    internal static UiIntent Intent { get; } = new("chaos.travel", "chaos.travel.v1");
-
-    internal bool TryHandle(ChaosWorld world, in ProductInputEvent ev, out bool openMapRequested)
-    {
-        openMapRequested = false;
-        if (!Intent.TryRead(ev, TravelUiJson.Default.TravelUiRequest, out TravelUiRequest? req))
-            return false;
-        if (!world.Travel.IsActive) return true;
-
-        RoadTravel travel = world.Travel;
-        if (travel.IsSteppingDown && req.Act != "cancel-landing") return true;
-
-        switch (req.Act)
-        {
-            case "map":
-                openMapRequested = true;
-                return true;
-            case "halt":
-                if (travel.Phase is TravelPhase.Moving or TravelPhase.Waiting)
-                    travel.Halt("Paused on the road.");
-                return true;
-            case "resume":
-                if (travel.HasArrived) return true;
-                travel.Resume();
-                return true;
-            case "wait":
-                double? duration = req.Seconds is double secs && secs > 0
-                    ? secs * world.Clock.Pace
-                    : null;
-                travel.Wait(duration);
-                return true;
-            case "reverse":
-                bool autoResume = travel.Phase is TravelPhase.Moving or TravelPhase.Blocked or TravelPhase.Arrived;
-                travel.Reverse(resume: autoResume);
-                return true;
-            case "speed":
-                if (req.Playback is double pb && double.IsFinite(pb) && pb >= 0)
-                    travel.Playback = Math.Clamp(pb, 0, 240);
-                return true;
-            case "meet":
-                if (world.Meetings.Offer is not null)
-                    world.Meetings.Meet();
-                return true;
-            case "pass":
-                if (world.Meetings.Pass() && !travel.HasArrived && travel.Phase == TravelPhase.Paused)
-                    travel.Resume();
-                return true;
-            case "step-down":
-                travel.StepDown();
-                return true;
-            default:
-                return true;
-        }
-    }
-
     internal static uint WriteSummary(UiValueBuilder values, TravelViewSummary s, string controlsLine) =>
         values.Object(
             ("route", values.String(s.Route)),
@@ -2551,22 +2496,4 @@ internal sealed class ChaosTravelUi
             ("legIndex", values.Number(s.LegIndex)),
             ("legCount", values.Number(s.LegCount)),
             ("controls", values.String(controlsLine)));
-
-    internal uint Write(UiValueBuilder values, ChaosWorld world, string clockText, string weatherName, string noticeText)
-    {
-        TravelViewSummary? summary = world.TravelRules.ReadSummary(clockText, weatherName, noticeText);
-        if (summary is null) return values.Null();
-        string controls = summary.SteppingDown
-            ? "Loading ground — world time held."
-            : summary.HasMeetingOffer
-                ? "Enter / E meet convoy · Space pass and go on · M relief map · W wait · R turn back · F5/F9 save/load"
-                : "Space pause / resume · M relief map · W wait · R turn back · 1-4 speed · E stand here · F5/F9 save/load";
-        return WriteSummary(values, summary, controls);
-    }
 }
-
-internal sealed record TravelUiRequest(string Act, double? Seconds = null, double? Playback = null);
-
-[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
-[JsonSerializable(typeof(TravelUiRequest))]
-internal sealed partial class TravelUiJson : JsonSerializerContext;

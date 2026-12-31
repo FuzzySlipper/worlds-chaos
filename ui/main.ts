@@ -14,7 +14,6 @@ import { mountPack, PACK_CONTRACT, PACK_INTENT, type PackFacts } from './worlds/
 import { makePicture, type ShownPicture } from './worlds/worlds-pictures.js';
 import { createCursorFollower, createIncarnationGate, createKeptRedrawGate } from './projection-state.js';
 import { mountReliefMap, RELIEF_MAP_CONTRACT, RELIEF_MAP_INTENT, type ReliefMapFacts } from './relief-map.js';
-import { mountTravel, TRAVEL_CONTRACT, TRAVEL_INTENT, type TravelFacts } from './travel.js';
 import { engravings, glyph } from './spell-art.js';
 import { mountFolio, SPELL_INTENT, SPELL_CONTRACT, type SpellFacts } from './spell-folio.js';
 
@@ -49,7 +48,6 @@ interface Facts {
   readonly reliefMap?: ReliefMapFacts | null;
   readonly spells?: SpellFacts | null;
   readonly spellShortcut?: { id: string; key: string } | null;
-  readonly travel?: TravelFacts | null;
   readonly hotbar?: readonly HotbarHudSlot[];
 }
 
@@ -525,13 +523,6 @@ export const mountProductUi: RustyApplicationUiMount = (root, context) => {
     },
     opened: opened('map'),
   });
-  const travel = mountTravel(root, {
-    ask: (data) => {
-      context.intents?.claim(TRAVEL_INTENT, { kind: 'product-payload', contract: TRAVEL_CONTRACT, data: { ...data } });
-      restoreFocus();
-    },
-    opened: opened('travel'),
-  });
 
   const folio = mountFolio(root, {
     ask: data => context.intents?.claim(SPELL_INTENT, { kind: 'product-payload', contract: SPELL_CONTRACT, data: { ...data } }),
@@ -610,7 +601,6 @@ export const mountProductUi: RustyApplicationUiMount = (root, context) => {
       pack.show(null);
       filling.show(null);
       reliefMap.show(null);
-      travel.show(null);
       folio.show(null);
       hudHotbar.hidden = true;
       lastHotbarJson = '';
@@ -622,20 +612,18 @@ export const mountProductUi: RustyApplicationUiMount = (root, context) => {
     const isParty = facts.mode === 'party';
     const isMap = facts.mode === 'map' || facts.reliefMap != null;
     const isSpells = facts.mode === 'spells';
-    const isTravel = facts.mode === 'travel' || facts.travel != null;
     const isOpen = facts.open === true;
 
     packRedraw.apply(facts.pack ?? null, () => pack.element.hidden, (value) => pack.show(value));
     fillingRedraw.apply(facts.filling ?? null, () => filling.element.hidden, (value) => filling.show(value));
     reliefMap.show(facts.reliefMap ?? null);
-    travel.show(facts.travel ?? null);
     folio.show(facts.spells ?? null);
     follow();
 
-    panel.hidden = isParty || isMap || isTravel || isSpells || isOpen;
-    reticle.hidden = isParty || isMap || isTravel || isSpells || cursorFollow.isFree() || isOpen;
-    prompt.hidden = isOpen || isMap || isTravel || isSpells;
-    controls.hidden = isOpen || isMap || isTravel || isSpells;
+    panel.hidden = isParty || isMap || isSpells || isOpen;
+    reticle.hidden = isParty || isMap || isSpells || cursorFollow.isFree() || isOpen;
+    prompt.hidden = isOpen || isMap || isSpells;
+    controls.hidden = isOpen || isMap || isSpells;
     time.textContent = facts.time;
     place.textContent = facts.place;
     convoy.textContent = facts.convoy;
@@ -647,7 +635,7 @@ export const mountProductUi: RustyApplicationUiMount = (root, context) => {
     controls.textContent = facts.controls ?? '';
 
     const slots = facts.hotbar ?? [];
-    hudHotbar.hidden = isParty || isMap || isTravel || isSpells || isOpen || facts.filling != null || slots.length === 0;
+    hudHotbar.hidden = isParty || isMap || isSpells || isOpen || facts.filling != null || slots.length === 0;
     if (!hudHotbar.hidden) {
       const spell = facts.spellShortcut;
       shortcut.hidden = !spell;
@@ -691,7 +679,6 @@ export const mountProductUi: RustyApplicationUiMount = (root, context) => {
       pack.dispose();
       filling.dispose();
       reliefMap.dispose();
-      travel.dispose();
       folio.dispose();
       devMenu.dispose();
       menu.dispose();

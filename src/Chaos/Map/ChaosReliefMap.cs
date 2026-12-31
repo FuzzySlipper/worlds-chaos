@@ -106,10 +106,27 @@ internal sealed class ChaosReliefMap : IDisposable
     private SurveyedPlace? pickedPlace;
     private Vector3? pickedMapPoint;
     private Vector2? pickedScreenNormalized;
+    private bool pickIsActiveDestination;
+    private ReliefMapHover? hoveredTarget;
+    private HoverCacheKey? lastHoverKey;
+    private bool hoverFromLabel;
     private ReliefMapIntel currentIntel = new("Fine", [], [], []);
     private string statusMessage = "";
     private bool statusIsDeparture;
     private bool disposed;
+
+    private readonly record struct HoverCacheKey(
+        int ScreenX,
+        int ScreenY,
+        int FocusX,
+        int FocusZ,
+        int DistanceQ,
+        int YawQ,
+        int PitchQ,
+        long ClockBucket,
+        bool TravelActive,
+        int MoversCount,
+        int ReportsCount);
 
     internal ChaosReliefMap(IEngineContext engine, ChaosLand land, ChaosMapBook mapBook)
     {
@@ -128,11 +145,16 @@ internal sealed class ChaosReliefMap : IDisposable
     internal SurveyedPlace? PickedPlace => pickedPlace;
     internal Vector3? PickedMapPoint => pickedMapPoint;
     internal Vector2? PickedScreenNormalized => pickedScreenNormalized;
+    internal bool PickIsActiveDestination => pickIsActiveDestination;
+    internal ReliefMapHover? HoveredTarget => hoveredTarget;
     internal ReliefMapIntel Intel => currentIntel;
     internal string StatusMessage => statusMessage;
     internal Vector3 TravellerWorldFeet => travellerWorldFeet;
     internal float TravellerYawRadians => travellerYawRadians;
     internal int SelectedRouteOption => selectedRouteOption;
+
+    internal void MarkPickAsActiveDestination() => pickIsActiveDestination = true;
+    internal void MarkPickAsSurveyOnly() => pickIsActiveDestination = false;
 
     internal void SelectRouteOption(int index)
     {
@@ -256,9 +278,12 @@ internal sealed class ChaosReliefMap : IDisposable
         currentIntel = intel;
         statusMessage = "";
         statusIsDeparture = false;
+        hoveredTarget = null;
+        lastHoverKey = null;
+        hoverFromLabel = false;
         isOpen = true;
         camera.ClearInput();
-        camera.Recenter(playerWorldFeet.X, playerWorldFeet.Z, setDistance: ChaosReliefCamera.DefaultOpenDistance, setYawDegrees: 0f, setPitchDegrees: ChaosReliefCamera.DefaultPitchDegrees);
+        camera.ReattachFollow(playerWorldFeet.X, playerWorldFeet.Z, setDistance: ChaosReliefCamera.DefaultOpenDistance, setYawDegrees: 0f);
         camera.Activate();
         // Refresh any retained waypoint's player-relative distance, bearing, and screen projection after walking.
         if (pickedPlace is { } prior)
@@ -277,6 +302,10 @@ internal sealed class ChaosReliefMap : IDisposable
         if (!isOpen) return;
         isOpen = false;
         camera.ClearInput();
+        hoveredTarget = null;
+        lastHoverKey = null;
+        hoverFromLabel = false;
+        pickIsActiveDestination = false;
         statusMessage = "";
         statusIsDeparture = false;
         ClearRouteOverlayResources();
@@ -293,13 +322,20 @@ internal sealed class ChaosReliefMap : IDisposable
     /// <summary>Updates the live traveller pawn pose and player-only intel while open during a road trip without altering static map detail.</summary>
     internal void SyncTraveller(Vector3 playerWorldFeet, float playerYawRadians, ReliefMapIntel intel)
     {
-        bool moved = Vector3.DistanceSquared(travellerWorldFeet, playerWorldFeet) > 1e-4f
+        bool posMoved = double.Hypot(travellerWorldFeet.X - playerWorldFeet.X, travellerWorldFeet.Z - playerWorldFeet.Z) > 1e-2;
+        bool moved = posMoved
+            || MathF.Abs(travellerWorldFeet.Y - playerWorldFeet.Y) > 1e-2f
             || MathF.Abs(travellerYawRadians - playerYawRadians) > 1e-3f;
         bool reportsChanged = currentIntel.DatedReports.Count != intel.DatedReports.Count
             || currentIntel.KnownMovers.Count != intel.KnownMovers.Count;
         travellerWorldFeet = playerWorldFeet;
         travellerYawRadians = playerYawRadians;
         currentIntel = intel;
+        if (posMoved && camera.FollowingTraveller)
+        {
+            if (camera.FollowTraveller(playerWorldFeet.X, playerWorldFeet.Z))
+                sceneDirty = true;
+        }
         if (moved && pickedPlace is { } prior)
             pickedPlace = mapBook.Survey(prior.WorldX, prior.WorldZ, prior.WorldY, prior.PlaceId, CurrentTravellerPlace());
         if (moved || reportsChanged) sceneDirty = true;
@@ -340,6 +376,15 @@ internal sealed class ChaosReliefMap : IDisposable
         action = camera.ProcessInput(events, hostSeconds);
         bool dirty = action.CameraChanged;
 
+        if ((action.HoverForceCleared || (action.HoverCleared && !hoverFromLabel)) && ClearHover())
+            dirty = true;
+
+        if (action.NorthResetRequested)
+        {
+            ResetNorth();
+            dirty = true;
+        }
+
         if (handleStandardPicks)
         {
             if (action.ClearPickRequested && pickedPlace is not null)
@@ -367,21 +412,314 @@ internal sealed class ChaosReliefMap : IDisposable
 
     internal void RecenterOnTraveller()
     {
-        camera.Recenter(travellerWorldFeet.X, travellerWorldFeet.Z);
-        statusMessage = "Recentered on traveller.";
+        camera.ReattachFollow(travellerWorldFeet.X, travellerWorldFeet.Z);
+        statusMessage = "Following traveller.";
         statusIsDeparture = false;
         if (isOpen) PublishScene();
     }
+
+    internal void ResetNorth()
+    {
+        camera.ResetNorth();
+        statusMessage = "Compass reset to north.";
+        statusIsDeparture = false;
+        if (isOpen) PublishScene();
+    }
+
+    internal bool SetEdgePan(bool enabled)
+    {
+        if (camera.EdgePanEnabled == enabled) return false;
+        camera.EdgePanEnabled = enabled;
+        statusMessage = enabled ? "Edge panning enabled." : "Edge panning off.";
+        statusIsDeparture = false;
+        sceneDirty = true;
+        if (isOpen) PublishScene();
+        return true;
+    }
+
+    internal bool ToggleEdgePan() => SetEdgePan(!camera.EdgePanEnabled);
 
     internal void ClearPick()
     {
         pickedPlace = null;
         pickedMapPoint = null;
         pickedScreenNormalized = null;
+        pickIsActiveDestination = false;
         selectedRouteOption = 0;
         statusMessage = "Cleared waypoint.";
         statusIsDeparture = false;
         if (isOpen) PublishScene();
+    }
+
+    internal bool ClearHover()
+    {
+        bool had = hoveredTarget is not null || hoverFromLabel;
+        hoveredTarget = null;
+        lastHoverKey = null;
+        hoverFromLabel = false;
+        return had;
+    }
+
+    /// <summary>Updates the hover tooltip for a named projected label without clicking or moving the camera.</summary>
+    internal bool UpdateHoverNamed(string placeId, float screenX, float screenY, ChaosWorld world)
+    {
+        if (string.IsNullOrWhiteSpace(placeId)) return ClearHover();
+        if (!mapBook.TryResolveNamedPoint(placeId, out string id, out _, out _, out double wx, out double wz))
+            return ClearHover();
+        double elev = reliefField.SampleElevationMetres(wx, wz);
+        SurveyedPlace surveyed = mapBook.Survey(wx, wz, elev, id, CurrentTravellerPlace());
+        ReliefMapHover next = BuildHoverForSurveyed(surveyed, screenX, screenY, world);
+        bool changed = !Equals(hoveredTarget, next);
+        hoveredTarget = next;
+        hoverFromLabel = true;
+        lastHoverKey = null;
+        return changed;
+    }
+
+    /// <summary>Updates the hover tooltip under a normalized bottom-left pointer coordinate without clicking.</summary>
+    internal bool UpdateHoverScreen(Vector2? screenNormalized, ChaosWorld world, double? aspectOverride = null)
+    {
+        if (hoverFromLabel && screenNormalized is null)
+            return false;
+        if (screenNormalized is not Vector2 screen)
+            return ClearHover();
+        if (screen.X < 0f || screen.X > 1f || screen.Y < 0f || screen.Y > 1f)
+            return ClearHover();
+
+        hoverFromLabel = false;
+        HoverCacheKey key = new(
+            (int)MathF.Round(screen.X * 250f),
+            (int)MathF.Round(screen.Y * 250f),
+            (int)Math.Round(camera.FocusWorldX / 8.0),
+            (int)Math.Round(camera.FocusWorldZ / 8.0),
+            (int)MathF.Round(camera.Distance * 4f),
+            (int)MathF.Round(camera.YawDegrees * 2f),
+            (int)MathF.Round(camera.PitchDegrees * 2f),
+            (long)(world.Clock.Now / 15.0),
+            world.Travel.IsActive,
+            currentIntel.KnownMovers.Count,
+            currentIntel.DatedReports.Count);
+        if (lastHoverKey == key) return false;
+        lastHoverKey = key;
+
+        double aspect = aspectOverride ?? camera.CurrentAspect();
+
+        // 1. Known parties / movers (shown at live sight or last-known spot with age).
+        ReliefMapMover? bestMover = null;
+        float bestMoverScreen = 0.032f;
+        for (int i = 0; i < currentIntel.KnownMovers.Count; i++)
+        {
+            ReliefMapMover m = currentIntel.KnownMovers[i];
+            Vector3 mPos = reliefField.WorldToMap(m.WorldX, m.WorldZ, liftMapUnits: 0.20f);
+            CameraProjectionResult proj = camera.Project(mPos, aspect);
+            if (!proj.InClip) continue;
+            float d = Vector2.Distance(proj.NormalizedPoint, screen);
+            if (d < bestMoverScreen)
+            {
+                bestMoverScreen = d;
+                bestMover = m;
+            }
+        }
+        if (bestMover is { } mover)
+        {
+            double moverElev = reliefField.SampleElevationMetres(mover.WorldX, mover.WorldZ);
+            SurveyedPlace moverSpot = mapBook.Survey(mover.WorldX, mover.WorldZ, moverElev, null, CurrentTravellerPlace());
+            (string distText, string timeText, bool canReach) = EstimateHoverTravel(
+                world, null, mover.WorldX, mover.WorldZ, mover.Name, moverSpot.DistanceFromPlayerMetres, moverSpot.DistanceText, isWater: false);
+            ReliefMapHover next = new(
+                mover.Name,
+                mover.Kind,
+                distText,
+                timeText,
+                mover.KnowledgeAge,
+                canReach,
+                screen.X,
+                screen.Y,
+                mover.WorldX,
+                mover.WorldZ,
+                mover.Id);
+            bool changed = !Equals(hoveredTarget, next);
+            hoveredTarget = next;
+            return changed;
+        }
+
+        // 2. Geolocated dated report pins (e.g. broken bridge or shut gate last seen by player).
+        ReliefMapReport? bestReport = null;
+        float bestReportScreen = 0.026f;
+        for (int i = 0; i < currentIntel.DatedReports.Count; i++)
+        {
+            ReliefMapReport rep = currentIntel.DatedReports[i];
+            if (rep.WorldX is not double rx || rep.WorldZ is not double rz) continue;
+            Vector3 rPos = reliefField.WorldToMap(rx, rz, liftMapUnits: 0.20f);
+            CameraProjectionResult proj = camera.Project(rPos, aspect);
+            if (!proj.InClip) continue;
+            float d = Vector2.Distance(proj.NormalizedPoint, screen);
+            if (d < bestReportScreen)
+            {
+                bestReportScreen = d;
+                bestReport = rep;
+            }
+        }
+        if (bestReport is { WorldX: double repX, WorldZ: double repZ } report)
+        {
+            double repElev = reliefField.SampleElevationMetres(repX, repZ);
+            SurveyedPlace repSpot = mapBook.Survey(repX, repZ, repElev, report.RelatedPlaceId, CurrentTravellerPlace());
+            (string distText, string timeText, bool canReach) = EstimateHoverTravel(
+                world, repSpot.PlaceId, repX, repZ, repSpot.Name, repSpot.DistanceFromPlayerMetres, repSpot.DistanceText, isWater: false);
+            string age = string.IsNullOrWhiteSpace(report.KnowledgeAge) ? $"Observed {report.ObservedAt}" : report.KnowledgeAge;
+            ReliefMapHover next = new(
+                repSpot.Name,
+                repSpot.Kind,
+                distText,
+                timeText,
+                age,
+                canReach,
+                screen.X,
+                screen.Y,
+                repX,
+                repZ,
+                repSpot.PlaceId);
+            bool changed = !Equals(hoveredTarget, next);
+            hoveredTarget = next;
+            return changed;
+        }
+
+        // 3. Static charted place, bridge, road, or open country under pointer ray.
+        CameraRay ray = camera.Ray(screen, aspect);
+        if (!reliefField.TryPickRay(ray, out ReliefSurfaceHit hit))
+            return ClearHover();
+
+        SurveyedPlace surveyed = mapBook.Survey(hit.WorldX, hit.WorldZ, hit.WorldY, explicitPlaceId: null, CurrentTravellerPlace());
+        ReliefMapHover built = BuildHoverForSurveyed(surveyed, screen.X, screen.Y, world);
+        bool diff = !Equals(hoveredTarget, built);
+        hoveredTarget = built;
+        return diff;
+    }
+
+    private ReliefMapHover BuildHoverForSurveyed(SurveyedPlace surveyed, float screenX, float screenY, ChaosWorld world)
+    {
+        bool isWater = surveyed.Kind == ChaosMapBook.KindWater;
+        (string distText, string timeText, bool canReach) = EstimateHoverTravel(
+            world,
+            surveyed.PlaceId,
+            surveyed.WorldX,
+            surveyed.WorldZ,
+            surveyed.Name,
+            surveyed.DistanceFromPlayerMetres,
+            surveyed.DistanceText,
+            isWater);
+        string knowledgeAge = ResolveKnowledgeAge(surveyed, world);
+        return new ReliefMapHover(
+            surveyed.Name,
+            surveyed.Kind,
+            distText,
+            timeText,
+            knowledgeAge,
+            canReach,
+            screenX,
+            screenY,
+            surveyed.WorldX,
+            surveyed.WorldZ,
+            surveyed.PlaceId);
+    }
+
+    private static (string DistanceText, string TravelTimeText, bool CanReach) EstimateHoverTravel(
+        ChaosWorld world,
+        string? placeId,
+        double worldX,
+        double worldZ,
+        string label,
+        double straightDistanceMetres,
+        string straightDistanceText,
+        bool isWater)
+    {
+        if (isWater)
+            return (straightDistanceText, "Impassable water", false);
+
+        // Try built-road preview first (sub-millisecond, never allocates field paths).
+        GrainRoadPreview roadPreview = world.TravelRules.PlanGrainRoadTrip(
+            targetQuery: placeId,
+            targetWorldX: worldX,
+            targetWorldZ: worldZ,
+            targetLabel: label,
+            allowField: false);
+        if (roadPreview.CanSetOut && !roadPreview.HasKnownBlocker)
+        {
+            return (
+                Distance.Say(roadPreview.StretchMetres),
+                "~" + ChaosTravelRules.FormatDuration(roadPreview.ExpectedWorldSeconds),
+                true);
+        }
+        if (roadPreview.Refusal == ChaosNoticing.ChasedRefusal
+            || (roadPreview.Refusal is not null && roadPreview.Refusal.StartsWith("Already at ", StringComparison.Ordinal))
+            || (roadPreview.Refusal is not null && roadPreview.Refusal.Contains("Watchhouse", StringComparison.OrdinalIgnoreCase)))
+        {
+            return (straightDistanceText, roadPreview.Refusal, false);
+        }
+
+        // Fall back to non-blocking across-country foot preview (cached 8-slot lookup, never blocks UI).
+        GrainRoadPreview fullPreview = world.TravelRules.PlanGrainRoadTrip(
+            targetQuery: placeId,
+            targetWorldX: worldX,
+            targetWorldZ: worldZ,
+            targetLabel: label,
+            allowField: true,
+            allowSyncFieldPrepare: false);
+        if (fullPreview.CanSetOut)
+        {
+            return (
+                Distance.Say(fullPreview.StretchMetres),
+                "~" + ChaosTravelRules.FormatDuration(fullPreview.ExpectedWorldSeconds),
+                true);
+        }
+        if (fullPreview.IsFieldPreparing)
+        {
+            double footSpeed = Math.Max(0.2, world.Layout.TravelSpeedAt(world.Clock.Pace) * 0.75);
+            double approxSec = straightDistanceMetres / footSpeed;
+            return (straightDistanceText, "~" + ChaosTravelRules.FormatDuration(approxSec) + " (est.)", true);
+        }
+        return (straightDistanceText, fullPreview.Refusal ?? "Cannot reach on foot", false);
+    }
+
+    private string ResolveKnowledgeAge(SurveyedPlace surveyed, ChaosWorld world)
+    {
+        double now = world.Clock.Now;
+
+        // 1. Check player's own last-seen blocked bridge or shut gate records.
+        if (surveyed.PlaceId is string pid)
+        {
+            foreach ((int bridgeIdx, double seenAt) in world.TravelRules.KnownBlockedBridges)
+            {
+                if (string.Equals(pid, ChaosValleyLayout.BridgeGateName(bridgeIdx), StringComparison.OrdinalIgnoreCase))
+                {
+                    double age = Math.Max(0.0, now - seenAt);
+                    return age < 30.0 ? "Seen broken just now" : $"Seen broken {ChaosMapBook.FormatAge(age)} ago";
+                }
+            }
+            if (string.Equals(pid, "redgate", StringComparison.OrdinalIgnoreCase)
+                && world.TravelRules.KnownShutWestGateAt is double gateAt)
+            {
+                double age = Math.Max(0.0, now - gateAt);
+                return age < 30.0 ? "Gate seen shut just now" : $"Gate seen shut {ChaosMapBook.FormatAge(age)} ago";
+            }
+        }
+
+        // 2. Check dated reports in player's own knowledge ledger for this place.
+        for (int i = 0; i < currentIntel.DatedReports.Count; i++)
+        {
+            ReliefMapReport rep = currentIntel.DatedReports[i];
+            if (surveyed.PlaceId is string pid2
+                && rep.RelatedPlaceId is string rel
+                && string.Equals(pid2, rel, StringComparison.OrdinalIgnoreCase))
+            {
+                string age = string.IsNullOrWhiteSpace(rep.KnowledgeAge) ? $"observed {rep.ObservedAt}" : rep.KnowledgeAge;
+                return $"{rep.Source} · {age}";
+            }
+        }
+
+        if (surveyed.DistanceFromPlayerMetres < 15.0)
+            return "Standing here";
+        return "Charted survey";
     }
 
     /// <summary>Picks the relief surface under normalized viewport coordinates (bottom-left origin, 0..1).</summary>
@@ -611,12 +949,15 @@ internal sealed class ChaosReliefMap : IDisposable
         string pick = pickedPlace is { } p
             ? FormattableString.Invariant($"pick=\"{p.Name}\"({p.Kind})@({p.WorldX:F1},{p.WorldY:F1},{p.WorldZ:F1}) dist={p.DistanceText} {p.WindFromPlayer}")
             : "pick=none";
+        string hover = hoveredTarget is { } h
+            ? FormattableString.Invariant($"hover=\"{h.Name}\"({h.Kind},{h.DistanceText},{h.TravelTimeText},{h.KnowledgeAge})")
+            : "hover=none";
         return FormattableString.Invariant(
-            $"open={isOpen} seed={land.Seed} scale=\"{camera.ScaleName}\" span={camera.SpanMetres:F0}m ")
+            $"open={isOpen} seed={land.Seed} scale=\"{camera.ScaleName}\" span={camera.SpanMetres:F0}m follow={camera.FollowingTraveller} edgePan={camera.EdgePanEnabled} ")
             + FormattableString.Invariant(
             $"focus=({camera.FocusWorldX:F1},{camera.FocusWorldZ:F1}) cam=(dist={camera.Distance:F1}u/{camera.DistanceMetres:F0}m,yaw={camera.YawDegrees:F1},pitch={camera.PitchDegrees:F1}) ")
             + FormattableString.Invariant(
-            $"traveller=({travellerWorldFeet.X:F1},{travellerWorldFeet.Y:F1},{travellerWorldFeet.Z:F1},yaw={travellerYawRadians * 180f / MathF.PI:F1}) {pick} reports={currentIntel.DatedReports.Count} movers={currentIntel.KnownMovers.Count}");
+            $"traveller=({travellerWorldFeet.X:F1},{travellerWorldFeet.Y:F1},{travellerWorldFeet.Z:F1},yaw={travellerYawRadians * 180f / MathF.PI:F1}) {pick} {hover} reports={currentIntel.DatedReports.Count} movers={currentIntel.KnownMovers.Count}");
     }
 
     private MapPlace CurrentTravellerPlace() =>
@@ -628,6 +969,7 @@ internal sealed class ChaosReliefMap : IDisposable
         SurveyedPlace surveyed = mapBook.Survey(worldX, worldZ, elev, explicitPlaceId, CurrentTravellerPlace());
         pickedPlace = surveyed;
         pickedMapPoint = mapPt;
+        pickIsActiveDestination = false;
         selectedRouteOption = 0;
         if (screenNorm is Vector2 s)
             pickedScreenNormalized = s;

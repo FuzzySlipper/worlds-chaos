@@ -739,6 +739,23 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal IPackWords PackWords { get; }
     internal ChaosMapBook ValleyMapBook { get; }
     internal bool IsReliefMapOpen { get; set; }
+    private (double WorldX, double WorldZ, float YawRadians, double ObservedAtClock, ulong Sacks, bool Returning)? lastSeenWagon;
+
+    private void RecordLiveWagonSighting(Vector3 playerWorldFeet)
+    {
+        if (IsOnValley && Convoy.Way is { InPlay: true } way)
+        {
+            Spot wagonSpot = way.SpotAt(way.At(Clock.Now));
+            Vector3 wagonWorld = Atlas.In(ChaosMap.Valley, wagonSpot).Feet;
+            if (double.Hypot(wagonWorld.X - playerWorldFeet.X, wagonWorld.Z - playerWorldFeet.Z) <= 65.0)
+                lastSeenWagon = (wagonWorld.X, wagonWorld.Z, wagonSpot.Yaw, Clock.Now, Convoy.OnWagon, Convoy.Returning);
+        }
+        else if (Travel.IsActive && Meetings.Offer is { } offer)
+        {
+            Vector3 wagonWorld = Atlas.In(ChaosMap.Valley, offer.OtherAt).Feet;
+            lastSeenWagon = (wagonWorld.X, wagonWorld.Z, offer.OtherAt.Yaw, Clock.Now, Convoy.OnWagon, Convoy.Returning);
+        }
+    }
     internal bool IsPackOrHotbarOpen => Search.IsOpen || Arranging.IsOpen;
     internal Refusal? LastPackRefusal { get; set; }
     internal Crossings Crossings { get; }
@@ -1029,8 +1046,9 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     /// </summary>
     internal ReliefMapIntel BuildReliefMapIntel(Vector3 playerWorldFeet, string localWeather)
     {
+        double now = Clock.Now;
         List<ReliefMapReport> reports = [];
-        IReadOnlyList<RustyWorlds.Noticing.Learned> known = Reports.Knowledge.Of("player", Clock.Now);
+        IReadOnlyList<RustyWorlds.Noticing.Learned> known = Reports.Knowledge.Of("player", now);
         for (int i = known.Count - 1; i >= 0; i--)
         {
             RustyWorlds.Noticing.Learned one = known[i];
@@ -1038,7 +1056,15 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             string observedAt = ChaosKnowingRules.FormatClock(one.Account.At);
             string learnedAt = ChaosKnowingRules.FormatClock(one.Since);
             string summary = Reports.Knowledge.Rules.Say(one.Account);
-            reports.Add(new ReliefMapReport(source, observedAt, learnedAt, summary));
+            double ageSec = Math.Max(0.0, now - one.Account.At);
+            string ageLabel = ageSec < 30.0 ? "just now" : $"{ChaosMapBook.FormatAge(ageSec)} old";
+            string? relatedPlace = summary.Contains("Redgate", StringComparison.OrdinalIgnoreCase)
+                ? "redgate"
+                : summary.Contains("Northbank", StringComparison.OrdinalIgnoreCase)
+                    ? "northbank"
+                    : null;
+            reports.Add(new ReliefMapReport(source, observedAt, learnedAt, summary,
+                ObservedAtClock: one.Account.At, KnowledgeAge: ageLabel, RelatedPlaceId: relatedPlace));
         }
 
         // Only bridges and gates the player has personally stopped at are marked on the map (staying marked until revisited).
@@ -1046,36 +1072,49 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         {
             ChaosRoadBridge? br = Layout.FindBridge(bridgeIndex);
             string when = ChaosKnowingRules.FormatClock(seenAt);
+            double ageSec = Math.Max(0.0, now - seenAt);
+            string ageLabel = ageSec < 30.0 ? "Seen broken just now" : $"Seen broken {ChaosMapBook.FormatAge(ageSec)} ago";
             reports.Add(new ReliefMapReport(
                 Source: "Seen yourself",
                 ObservedAt: when,
                 LearnedAt: when,
                 Summary: $"Bridge #{bridgeIndex} found broken (last seen)",
                 WorldX: br?.X,
-                WorldZ: br?.Z));
+                WorldZ: br?.Z,
+                ObservedAtClock: seenAt,
+                KnowledgeAge: ageLabel,
+                RelatedPlaceId: ChaosValleyLayout.BridgeGateName(bridgeIndex)));
         }
         if (TravelRules.KnownShutWestGateAt is double gateSeenAt)
         {
             double westOut = Math.Clamp(Land.WestGateOutboundMetres, 1.0, Layout.TravelGrainRoad.Length - 1.0);
             Vector3 wg = Layout.TravelGrainRoad.At(westOut).Feet;
             string when = ChaosKnowingRules.FormatClock(gateSeenAt);
+            double ageSec = Math.Max(0.0, now - gateSeenAt);
+            string ageLabel = ageSec < 30.0 ? "Gate seen shut just now" : $"Gate seen shut {ChaosMapBook.FormatAge(ageSec)} ago";
             reports.Add(new ReliefMapReport(
                 Source: "Seen yourself",
                 ObservedAt: when,
                 LearnedAt: when,
                 Summary: "Redgate West Gate found shut (last seen)",
                 WorldX: wg.X,
-                WorldZ: wg.Z));
+                WorldZ: wg.Z,
+                ObservedAtClock: gateSeenAt,
+                KnowledgeAge: ageLabel,
+                RelatedPlaceId: "redgate"));
         }
 
         List<ReliefMapMover> movers = [];
+        RecordLiveWagonSighting(playerWorldFeet);
+        bool wagonLiveInSight = false;
         if (IsOnValley && Convoy.Way is { InPlay: true } way)
         {
-            Spot wagonSpot = way.SpotAt(way.At(Clock.Now));
+            Spot wagonSpot = way.SpotAt(way.At(now));
             Vector3 wagonWorld = Atlas.In(ChaosMap.Valley, wagonSpot).Feet;
             double dist = double.Hypot(wagonWorld.X - playerWorldFeet.X, wagonWorld.Z - playerWorldFeet.Z);
             if (dist <= 65.0)
             {
+                wagonLiveInSight = true;
                 string summary = Convoy.Returning
                     ? "Empty grain wagon in sight"
                     : FormattableString.Invariant($"Grain wagon in sight ({Convoy.OnWagon} sacks)");
@@ -1086,8 +1125,50 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
                     wagonWorld.X,
                     wagonWorld.Z,
                     wagonSpot.Yaw,
-                    summary));
+                    summary,
+                    ObservedAtClock: now,
+                    KnowledgeAge: "In sight now",
+                    InSightNow: true));
             }
+        }
+        else if (Travel.IsActive && Meetings.Offer is { } offer)
+        {
+            wagonLiveInSight = true;
+            Vector3 wagonWorld = Atlas.In(ChaosMap.Valley, offer.OtherAt).Feet;
+            string summary = Convoy.Returning
+                ? "Empty grain wagon in sight"
+                : FormattableString.Invariant($"Grain wagon in sight ({Convoy.OnWagon} sacks)");
+            movers.Add(new ReliefMapMover(
+                ChaosMap.GrainWagonId,
+                "Grain wagon",
+                "convoy",
+                wagonWorld.X,
+                wagonWorld.Z,
+                offer.OtherAt.Yaw,
+                summary,
+                ObservedAtClock: now,
+                KnowledgeAge: "In sight now",
+                InSightNow: true));
+        }
+
+        if (!wagonLiveInSight && lastSeenWagon is { } seen)
+        {
+            double ageSec = Math.Max(0.0, now - seen.ObservedAtClock);
+            string ageLabel = ageSec < 30.0 ? "Last seen just now" : $"Last seen {ChaosMapBook.FormatAge(ageSec)} ago";
+            string summary = seen.Returning
+                ? $"Empty grain wagon ({ageLabel})"
+                : FormattableString.Invariant($"Grain wagon, {seen.Sacks} sacks ({ageLabel})");
+            movers.Add(new ReliefMapMover(
+                ChaosMap.GrainWagonId,
+                "Grain wagon",
+                "convoy",
+                seen.WorldX,
+                seen.WorldZ,
+                seen.YawRadians,
+                summary,
+                ObservedAtClock: seen.ObservedAtClock,
+                KnowledgeAge: ageLabel,
+                InSightNow: false));
         }
 
         ReliefMapWeatherNote[] weatherNotes =
@@ -2030,6 +2111,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             ReshapePlayer(crouched ? crouchedSize : ChaosPeople.PersonSize);
         if (!Travel.IsActive && !Crossings.HoldsWorld && Roster.PresenceOf(Player) == Presence.Awake)
             Roster.Walk(Player, playerFeet, playerYawRadians);
+        if (IsOnValley && Convoy.Way is { InPlay: true })
+            RecordLiveWagonSighting(PlayerValleyWorldFeet());
     }
 
     /// <summary>Passes <paramref name="worldSeconds"/> on the single world clock in due order.</summary>

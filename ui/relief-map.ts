@@ -1,7 +1,55 @@
-import type { TravelFacts } from './travel.js';
-
 export const RELIEF_MAP_INTENT = 'chaos.map';
 export const RELIEF_MAP_CONTRACT = 'chaos.map.v1';
+
+export interface TravelFacts {
+  readonly route: string;
+  readonly roadName?: string;
+  readonly origin: string;
+  readonly destination: string;
+  readonly direction: 'forward' | 'backward';
+  readonly phase: string;
+  readonly phaseLabel: string;
+  readonly clock: string;
+  readonly clockNow: number;
+  readonly clockPace: number;
+  readonly weather: string;
+  readonly place: string;
+  readonly bank: string;
+  readonly convoy: string;
+  readonly packGrain: number;
+  readonly facingYaw: number;
+  readonly metres: number;
+  readonly targetMetres: number;
+  readonly length: number;
+  readonly fraction: number;
+  readonly targetFraction: number;
+  readonly elapsedSeconds: number;
+  readonly elapsedDistance: number;
+  readonly remainingMetres: number;
+  readonly expectedRemaining: number;
+  readonly distanceText: string;
+  readonly elapsedText: string;
+  readonly remainingText: string;
+  readonly playback: number;
+  readonly speedText: string;
+  readonly canResume: boolean;
+  readonly canHalt: boolean;
+  readonly canWait: boolean;
+  readonly canReverse: boolean;
+  readonly canStepDown: boolean;
+  readonly arrived: boolean;
+  readonly blocked: boolean;
+  readonly steppingDown: boolean;
+  readonly hasMeetingOffer?: boolean;
+  readonly meetingPrompt?: string | null;
+  readonly canMeet?: boolean;
+  readonly canPass?: boolean;
+  readonly status: string;
+  readonly isGrainRoadOnly?: boolean;
+  readonly legIndex?: number;
+  readonly legCount?: number;
+  readonly controls: string;
+}
 
 export interface ReliefMapLabelFacts {
   readonly id: string;
@@ -61,7 +109,19 @@ export interface ReliefMapPickedFacts {
   readonly distance: string;
   readonly wind: string;
   readonly way: string;
+  readonly activeDestination?: boolean;
   readonly preview?: ReliefMapPreviewFacts | null;
+}
+
+export interface ReliefMapHoverFacts {
+  readonly name: string;
+  readonly kind: string;
+  readonly distance: string;
+  readonly travelTime: string;
+  readonly knowledgeAge: string;
+  readonly canReach: boolean;
+  readonly x: number;
+  readonly y: number;
 }
 
 export interface ReliefMapReportFacts {
@@ -69,6 +129,7 @@ export interface ReliefMapReportFacts {
   readonly observedAt: string;
   readonly learnedAt: string;
   readonly summary: string;
+  readonly knowledgeAge?: string;
 }
 
 export interface ReliefMapMoverFacts {
@@ -76,6 +137,8 @@ export interface ReliefMapMoverFacts {
   readonly name: string;
   readonly kind: string;
   readonly summary: string;
+  readonly knowledgeAge?: string;
+  readonly inSightNow?: boolean;
 }
 
 export interface ReliefMapFacts {
@@ -87,12 +150,15 @@ export interface ReliefMapFacts {
   readonly pitchDegrees: number;
   readonly focusX: number;
   readonly focusZ: number;
+  readonly followingTraveller?: boolean;
+  readonly edgePanEnabled?: boolean;
   readonly travellerX: number;
   readonly travellerZ: number;
   readonly travellerScreen: { readonly x: number; readonly y: number } | null;
   readonly weather: string;
   readonly status: string;
   readonly picked: ReliefMapPickedFacts | null;
+  readonly hover?: ReliefMapHoverFacts | null;
   readonly travel?: TravelFacts | null;
   readonly quickNorthbank?: ReliefMapPreviewFacts | null;
   readonly quickRedgate?: ReliefMapPreviewFacts | null;
@@ -108,6 +174,8 @@ export interface ReliefMapRequest {
     | 'close'
     | 'back'
     | 'recenter'
+    | 'north'
+    | 'edge-pan'
     | 'zoom'
     | 'preset'
     | 'pick'
@@ -126,12 +194,16 @@ export interface ReliefMapRequest {
     | 'meet'
     | 'pass'
     | 'step-down'
-    | 'road-strip';
+    | 'hover-place'
+    | 'hover-clear'
+    | 'pointer-leave';
   readonly id?: string;
   readonly steps?: number;
   readonly focus?: boolean;
   readonly playback?: number;
   readonly optionIndex?: number;
+  readonly x?: number;
+  readonly y?: number;
 }
 
 export interface MountedReliefMap {
@@ -186,6 +258,7 @@ const STYLE = `
   .chaos-relief-map .compass-wrap {
     width: 38px;
     height: 38px;
+    padding: 0;
     flex: none;
     display: flex;
     align-items: center;
@@ -193,11 +266,17 @@ const STYLE = `
     border-radius: 50%;
     border: 1px solid rgb(206 168 92 / 0.62);
     background: rgb(14 17 20 / 0.85);
+    cursor: pointer;
+  }
+  .chaos-relief-map .compass-wrap:hover {
+    border-color: #f3d285;
+    background: rgb(36 40 46 / 0.94);
   }
   .chaos-relief-map .compass-svg {
     width: 32px;
     height: 32px;
     transition: transform 0.08s linear;
+    pointer-events: none;
   }
   .chaos-relief-map .title-group h2 {
     margin: 0;
@@ -318,6 +397,53 @@ const STYLE = `
     box-shadow: 0 2px 8px rgb(0 0 0 / 0.55);
     cursor: pointer;
     z-index: 2;
+  }
+
+  .chaos-relief-map .hover-tip {
+    position: fixed;
+    pointer-events: none;
+    z-index: 9;
+    min-width: 170px;
+    max-width: 280px;
+    padding: 7px 10px;
+    border-radius: 4px;
+    background: rgb(18 22 26 / 0.93);
+    border: 1px solid rgb(206 168 92 / 0.78);
+    box-shadow: 0 6px 18px rgb(0 0 0 / 0.55);
+    font-family: system-ui, sans-serif;
+    color: #f2e8d4;
+  }
+  .chaos-relief-map .hover-tip[hidden] { display: none !important; }
+  .chaos-relief-map .hover-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .chaos-relief-map .hover-name {
+    font: 700 13px/1.2 Georgia, serif;
+    color: #fae4b4;
+  }
+  .chaos-relief-map .hover-kind {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #d6c5a3;
+    opacity: 0.9;
+  }
+  .chaos-relief-map .hover-travel {
+    margin: 3px 0 0;
+    font-size: 12px;
+    color: #e4eef4;
+    font-variant-numeric: tabular-nums;
+  }
+  .chaos-relief-map .hover-travel.blocked {
+    color: #ffcabd;
+  }
+  .chaos-relief-map .hover-age {
+    margin: 2px 0 0;
+    font-size: 11px;
+    color: #b7b0a2;
   }
 
   .chaos-relief-map .intel-card {
@@ -593,7 +719,7 @@ export function mountReliefMap(
   const container = doc.createElement('div');
   container.className = 'chaos-relief-map';
   // Keep full-screen map container out of Engine's interactive UI selector (never role="dialog" or
-  // data-rusty-ui-interactive) so mouse wheel, drag, and clicks reach the relief camera directly.
+  // data-rusty-ui-interactive) so mouse wheel, drag, hover, and clicks reach the relief camera directly.
   container.setAttribute('role', 'region');
   container.setAttribute('aria-label', 'Valley Relief Map');
   container.hidden = true;
@@ -616,6 +742,24 @@ export function mountReliefMap(
     options.ask({ act: 'recenter' });
   });
   container.append(labelsLayer, travellerTag);
+
+  // Floating non-interactive hover tooltip (pointer-events: none, never blocks mouse input).
+  const hoverTip = doc.createElement('div');
+  hoverTip.className = 'hover-tip';
+  hoverTip.hidden = true;
+  const hoverHead = doc.createElement('div');
+  hoverHead.className = 'hover-head';
+  const hoverName = doc.createElement('span');
+  hoverName.className = 'hover-name';
+  const hoverKind = doc.createElement('span');
+  hoverKind.className = 'hover-kind';
+  hoverHead.append(hoverName, hoverKind);
+  const hoverTravel = doc.createElement('p');
+  hoverTravel.className = 'hover-travel';
+  const hoverAge = doc.createElement('p');
+  hoverAge.className = 'hover-age';
+  hoverTip.append(hoverHead, hoverTravel, hoverAge);
+  container.append(hoverTip);
 
   const actionButtons = new Map<string, HTMLButtonElement>();
   const registerBtn = (actionId: string, btn: HTMLButtonElement): HTMLButtonElement => {
@@ -643,8 +787,16 @@ export function mountReliefMap(
   plate.className = 'plate';
   plate.setAttribute('data-rusty-ui-interactive', '');
 
-  const compassWrap = doc.createElement('div');
-  compassWrap.className = 'compass-wrap';
+  const compassBtn = doc.createElement('button');
+  compassBtn.type = 'button';
+  compassBtn.className = 'compass-wrap';
+  compassBtn.setAttribute('title', 'Reset north [N]');
+  compassBtn.setAttribute('aria-label', 'Reset north');
+  compassBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    compassBtn.blur();
+    options.ask({ act: 'north' });
+  });
   const compassSvg = doc.createElementNS(SVG_NS, 'svg');
   compassSvg.setAttribute('class', 'compass-svg');
   compassSvg.setAttribute('viewBox', '-16 -16 32 32');
@@ -668,7 +820,7 @@ export function mountReliefMap(
   northText.setAttribute('font-weight', '700');
   northText.textContent = 'N';
   compassSvg.append(ring, southNeedle, northNeedle, northText);
-  compassWrap.append(compassSvg);
+  compassBtn.append(compassSvg);
 
   const titleGroup = doc.createElement('div');
   titleGroup.className = 'title-group';
@@ -676,17 +828,20 @@ export function mountReliefMap(
   const subtitleEl = doc.createElement('p');
   subtitleEl.className = 'subtitle';
   titleGroup.append(titleEl, subtitleEl);
-  plate.append(compassWrap, titleGroup);
+  plate.append(compassBtn, titleGroup);
 
   const toolbar = doc.createElement('div');
   toolbar.className = 'toolbar';
   toolbar.setAttribute('data-rusty-ui-interactive', '');
-  const pickCenterBtn = mkBtn('Pick here [P]', '', { act: 'pick-center' }, 'pick-center');
+  const recenterBtn = mkBtn('Recenter [C]', '', { act: 'recenter' });
+  const edgePanBtn = mkBtn('Edge pan: On', 'active', { act: 'edge-pan' });
+  const pickCenterBtn = mkBtn('Survey [P]', '', { act: 'pick-center' }, 'pick-center');
   const closeBtn = mkBtn('Fold Map [M]', 'close', { act: 'close' }, 'close');
   toolbar.append(
     mkBtn('Country', '', { act: 'preset', id: 'country' }),
     mkBtn('Approach', '', { act: 'preset', id: 'approach' }),
-    mkBtn('Recenter [C]', '', { act: 'recenter' }),
+    recenterBtn,
+    edgePanBtn,
     pickCenterBtn,
     mkBtn('−', '', { act: 'zoom', steps: -1 }),
     mkBtn('+', '', { act: 'zoom', steps: 1 }),
@@ -716,7 +871,7 @@ export function mountReliefMap(
   intelCard.append(intelHead, weatherEl, moversWrap, reportsWrap, quickRow, statusEl);
   container.append(intelCard);
 
-  // Bottom-left picked destination / grain-road preview card.
+  // Bottom-left picked destination / route-choice / refusal card.
   const pickedCard = doc.createElement('div');
   pickedCard.className = 'picked-card';
   pickedCard.setAttribute('data-rusty-ui-interactive', '');
@@ -752,7 +907,7 @@ export function mountReliefMap(
   pickedCard.append(pickedTop, pickedDetail, pickedMetrics, pickedPreview, pickedFoot);
   container.append(pickedCard);
 
-  // Active grain-road trip control bar (visible when travelling on the map).
+  // Active trip control bar (single unified trip interface on the relief map).
   const tripBar = doc.createElement('div');
   tripBar.className = 'trip-bar';
   tripBar.setAttribute('data-rusty-ui-interactive', '');
@@ -794,8 +949,7 @@ export function mountReliefMap(
   const tripWaitBtn = mkBtn('Wait [T]', '', { act: 'wait' }, 'wait');
   const tripReverseBtn = mkBtn('Turn back [U]', '', { act: 'reverse' }, 'reverse');
   const tripStandBtn = mkBtn('Stand here [L]', '', { act: 'step-down' }, 'step-down');
-  const tripStripBtn = mkBtn('Road strip [M]', '', { act: 'road-strip' }, 'road-strip');
-  tripMainGroup.append(tripMeetBtn, tripPassBtn, tripPauseBtn, tripWaitBtn, tripReverseBtn, tripStandBtn, tripStripBtn);
+  tripMainGroup.append(tripMeetBtn, tripPassBtn, tripPauseBtn, tripWaitBtn, tripReverseBtn, tripStandBtn);
 
   const tripSpeedGroup = doc.createElement('div');
   tripSpeedGroup.className = 'trip-group';
@@ -853,6 +1007,13 @@ export function mountReliefMap(
   };
   doc.addEventListener('contextmenu', onContextMenu);
 
+  // Clear edge panning and hover tooltip when the cursor leaves the viewport window.
+  const onMouseLeave = (): void => {
+    if (!open) return;
+    options.ask({ act: 'pointer-leave' });
+  };
+  doc.addEventListener('mouseleave', onMouseLeave);
+
   const renderLabels = (labels: readonly ReliefMapLabelFacts[]): void => {
     const sig = JSON.stringify(labels);
     if (sig === lastLabelsJson) return;
@@ -884,6 +1045,12 @@ export function mountReliefMap(
         el.blur();
         options.ask({ act: 'pick', id: label.id, focus: false });
       });
+      el.addEventListener('mouseenter', () => {
+        options.ask({ act: 'hover-place', id: label.id, x: label.x, y: label.y });
+      });
+      el.addEventListener('mouseleave', () => {
+        options.ask({ act: 'hover-clear' });
+      });
       labelsLayer.append(el);
     }
   };
@@ -899,6 +1066,7 @@ export function mountReliefMap(
         options.opened(open);
         if (!open) {
           currentTravel = null;
+          hoverTip.hidden = true;
           lastLabelsJson = '';
           lastReportsJson = '';
           labelsLayer.replaceChildren();
@@ -916,9 +1084,34 @@ export function mountReliefMap(
       statusEl.textContent = facts.status;
       legend.textContent = facts.controls;
 
+      const edgeOn = facts.edgePanEnabled !== false;
+      edgePanBtn.textContent = edgeOn ? 'Edge pan: On' : 'Edge pan: Off';
+      edgePanBtn.classList.toggle('active', edgeOn);
+      recenterBtn.classList.toggle('active', facts.followingTraveller === true);
+
       pickCenterBtn.disabled = tr?.steppingDown === true;
-      closeBtn.textContent = tr ? 'Road Strip [M]' : 'Fold Map [M]';
+      closeBtn.hidden = tr !== null;
       closeBtn.disabled = tr?.steppingDown === true;
+
+      // Floating hover tooltip without clicking.
+      const hov = facts.hover ?? null;
+      if (hov) {
+        hoverTip.hidden = false;
+        hoverName.textContent = hov.name;
+        hoverKind.textContent = hov.kind;
+        hoverTravel.textContent = `${hov.distance} · ${hov.travelTime}`;
+        hoverTravel.className = `hover-travel${hov.canReach ? '' : ' blocked'}`;
+        hoverAge.textContent = hov.knowledgeAge;
+        const hx = Math.max(2, Math.min(98, hov.x * 100));
+        const hy = Math.max(4, Math.min(96, (1 - hov.y) * 100));
+        hoverTip.style.left = `${hx.toFixed(2)}%`;
+        hoverTip.style.top = `${hy.toFixed(2)}%`;
+        const flipX = hov.x > 0.72 ? 'calc(-100% - 14px)' : '16px';
+        const flipY = hov.y > 0.78 ? '18px' : 'calc(-100% - 12px)';
+        hoverTip.style.transform = `translate(${flipX}, ${flipY})`;
+      } else {
+        hoverTip.hidden = true;
+      }
 
       // Quick grain-road endpoint buttons when on foot on the grain road.
       const qNb = facts.quickNorthbank ?? null;
@@ -939,7 +1132,7 @@ export function mountReliefMap(
         for (const m of facts.movers) {
           const item = doc.createElement('p');
           item.className = 'intel-line';
-          item.textContent = `In sight: ${m.summary}`;
+          item.textContent = m.inSightNow === false ? `Last known: ${m.summary}` : `In sight: ${m.summary}`;
           moversWrap.append(item);
         }
         reportsWrap.replaceChildren();
@@ -954,84 +1147,97 @@ export function mountReliefMap(
             box.className = 'report-item';
             const meta = doc.createElement('span');
             meta.className = 'report-meta';
-            meta.textContent = `${rep.source} · observed ${rep.observedAt}`;
+            meta.textContent = rep.knowledgeAge
+              ? `${rep.source} · ${rep.knowledgeAge} (${rep.observedAt})`
+              : `${rep.source} · observed ${rep.observedAt}`;
             box.append(meta, doc.createTextNode(rep.summary));
             reportsWrap.append(box);
           }
         }
       }
 
-      // Picked card + grain road preview.
+      // Picked card: no intermediate confirmation card when a single-route click immediately launched travel;
+      // stays visible when multiple routes exist to choose between, when a click was refused, or when surveyed manually.
       pickedCard.classList.toggle('above-trip', tr !== null);
       if (facts.picked) {
         const p = facts.picked;
         const prev = p.preview ?? null;
-        pickedCard.hidden = false;
-        pickedName.textContent = p.name;
-        pickedKind.textContent = p.kind;
-        pickedDetail.textContent = p.detail;
-        pickedMetrics.textContent =
-          `${p.distance} (${p.wind}) · Elev ${p.worldY.toFixed(1)} m · World (${p.worldX.toFixed(1)}, ${p.worldZ.toFixed(1)})`;
+        const opts = prev?.options ?? [];
+        const hideSingleRouteActive = tr !== null
+          && p.activeDestination === true
+          && prev?.canSetOut === true
+          && opts.length <= 1;
+        pickedCard.hidden = hideSingleRouteActive;
 
-        if (prev) {
-          pickedPreview.hidden = false;
-          if (prev.canSetOut) {
-            pickedPreview.className = `picked-preview${prev.hasKnownBlocker ? ' warn' : ''}`;
-            const approachNote = prev.approachMetres > 0.1 ? ` (incl. ${prev.approachMetres.toFixed(1)} m onto road)` : '';
-            const viaNote = prev.routeSummary ? ` · ${prev.routeSummary}` : '';
-            pickedPreviewText.textContent = prev.hasKnownBlocker && prev.knownBlockNotice
-              ? `${prev.stretchText}${viaNote}${approachNote} — Note: ${prev.knownBlockNotice}`
-              : prev.knownBlockNotice
-                ? `${prev.stretchText}${viaNote}${approachNote} (${prev.knownBlockNotice})`
-                : `${prev.stretchText}${viaNote}${approachNote}`;
-            const opts = prev.options ?? [];
-            const showOpts = opts.length > 1;
-            routeOptionsWrap.hidden = !showOpts;
-            const optsSig = showOpts ? JSON.stringify(opts) : '';
-            if (optsSig !== lastRouteOptsJson) {
-              lastRouteOptsJson = optsSig;
-              routeOptionsWrap.replaceChildren();
-              if (showOpts) {
-                for (const opt of opts) {
-                  const btn = doc.createElement('button');
-                  btn.type = 'button';
-                  btn.className = `route-opt-btn${opt.selected ? ' selected' : ''}`;
-                  const left = doc.createElement('span');
-                  left.textContent = opt.label;
-                  const right = doc.createElement('span');
-                  right.textContent = opt.stretchText;
-                  btn.append(left, right);
-                  btn.addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    btn.blur();
-                    options.ask({ act: 'route-option', optionIndex: opt.index });
-                  });
-                  routeOptionsWrap.append(btn);
+        if (!hideSingleRouteActive) {
+          pickedName.textContent = p.name;
+          pickedKind.textContent = p.kind;
+          pickedDetail.textContent = p.detail;
+          pickedMetrics.textContent =
+            `${p.distance} (${p.wind}) · Elev ${p.worldY.toFixed(1)} m · World (${p.worldX.toFixed(1)}, ${p.worldZ.toFixed(1)})`;
+
+          if (prev) {
+            pickedPreview.hidden = false;
+            if (prev.canSetOut) {
+              pickedPreview.className = `picked-preview${prev.hasKnownBlocker ? ' warn' : ''}`;
+              const approachNote = prev.approachMetres > 0.1 ? ` (incl. ${prev.approachMetres.toFixed(1)} m onto road)` : '';
+              const viaNote = prev.routeSummary ? ` · ${prev.routeSummary}` : '';
+              pickedPreviewText.textContent = prev.hasKnownBlocker && prev.knownBlockNotice
+                ? `${prev.stretchText}${viaNote}${approachNote} — Note: ${prev.knownBlockNotice}`
+                : prev.knownBlockNotice
+                  ? `${prev.stretchText}${viaNote}${approachNote} (${prev.knownBlockNotice})`
+                  : `${prev.stretchText}${viaNote}${approachNote}`;
+              const showOpts = opts.length > 1;
+              routeOptionsWrap.hidden = !showOpts;
+              const optsSig = showOpts ? JSON.stringify(opts) : '';
+              if (optsSig !== lastRouteOptsJson) {
+                lastRouteOptsJson = optsSig;
+                routeOptionsWrap.replaceChildren();
+                if (showOpts) {
+                  for (const opt of opts) {
+                    const btn = doc.createElement('button');
+                    btn.type = 'button';
+                    btn.className = `route-opt-btn${opt.selected ? ' selected' : ''}`;
+                    const left = doc.createElement('span');
+                    left.textContent = opt.label;
+                    const right = doc.createElement('span');
+                    right.textContent = opt.stretchText;
+                    btn.append(left, right);
+                    btn.addEventListener('click', (e) => {
+                      e.stopPropagation();
+                      btn.blur();
+                      options.ask({ act: 'route-option', optionIndex: opt.index });
+                    });
+                    routeOptionsWrap.append(btn);
+                  }
                 }
               }
+              const alreadyHeadingThere = tr !== null && p.activeDestination === true;
+              setOutBtn.hidden = alreadyHeadingThere;
+              setOutBtn.textContent = tr?.hasMeetingOffer === true ? 'Go here' : prev.actionLabel;
+              setOutBtn.disabled = tr?.steppingDown === true;
+              pickedNote.textContent = alreadyHeadingThere
+                ? 'Click a route to switch'
+                : tr
+                  ? (prev.isFieldRoute ? 'Reroute across country' : 'Reroute on map')
+                  : (showOpts
+                      ? `${opts.length} ways available`
+                      : (prev.isFieldRoute ? 'Across-country walk ready' : 'Road route ready'));
+            } else {
+              pickedPreview.className = 'picked-preview warn';
+              pickedPreviewText.textContent = prev.refusal ?? 'Cannot reach this spot';
+              routeOptionsWrap.hidden = true;
+              lastRouteOptsJson = '';
+              setOutBtn.hidden = true;
+              pickedNote.textContent = '';
             }
-            setOutBtn.hidden = false;
-            setOutBtn.textContent = tr?.hasMeetingOffer === true ? 'Go here' : prev.actionLabel;
-            setOutBtn.disabled = tr?.steppingDown === true;
-            pickedNote.textContent = tr
-              ? (prev.isFieldRoute ? 'Reroute across country' : 'Reroute on map')
-              : (showOpts
-                  ? `${opts.length} ways available`
-                  : (prev.isFieldRoute ? 'Across-country walk ready' : 'Road route ready'));
           } else {
-            pickedPreview.className = 'picked-preview';
-            pickedPreviewText.textContent = prev.refusal ?? 'Surveyed waypoint · no travel started';
+            pickedPreview.hidden = true;
             routeOptionsWrap.hidden = true;
             lastRouteOptsJson = '';
             setOutBtn.hidden = true;
-            pickedNote.textContent = prev.refusal ? '' : 'Cannot reach on foot';
+            pickedNote.textContent = 'Surveyed waypoint';
           }
-        } else {
-          pickedPreview.hidden = true;
-          routeOptionsWrap.hidden = true;
-          lastRouteOptsJson = '';
-          setOutBtn.hidden = true;
-          pickedNote.textContent = 'Surveyed waypoint · no travel started';
         }
       } else {
         pickedCard.hidden = true;
@@ -1077,7 +1283,6 @@ export function mountReliefMap(
         tripStandBtn.hidden = hasOffer;
         tripStandBtn.disabled = !tr.canStepDown;
         tripStandBtn.className = `btn${tr.arrived || tr.blocked ? ' primary' : ''}`;
-        tripStripBtn.disabled = tr.steppingDown;
 
         for (const item of speedBtns) {
           item.btn.disabled = tr.steppingDown;
@@ -1108,6 +1313,7 @@ export function mountReliefMap(
     dispose(): void {
       doc.removeEventListener('keydown', onKeyDown, true);
       doc.removeEventListener('contextmenu', onContextMenu);
+      doc.removeEventListener('mouseleave', onMouseLeave);
       if (open) {
         open = false;
         options.opened(false);

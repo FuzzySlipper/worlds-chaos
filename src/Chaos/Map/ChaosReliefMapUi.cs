@@ -10,9 +10,9 @@ using RustyWorlds.Roads;
 namespace Chaos.Map;
 
 /// <summary>
-/// Writes the Chaos relief map HUD projection facts (including grain-road previews, active trip status,
-/// and controller focus state) for <c>ui/relief-map.ts</c> and reads UI/button actions back through
-/// the typed <c>chaos.map</c> (<c>chaos.map.v1</c>) Engine input intent.
+/// Writes the unified Chaos relief-map HUD projection facts (camera state, hover tooltip, route choices,
+/// active trip controls, and controller focus state) for <c>ui/relief-map.ts</c> and reads UI/button
+/// actions back through the typed <c>chaos.map</c> (<c>chaos.map.v1</c>) Engine input intent.
 /// </summary>
 internal sealed class ChaosReliefMapUi
 {
@@ -42,7 +42,7 @@ internal sealed class ChaosReliefMapUi
             }
             if (pickedPreview is { CanSetOut: true })
             {
-                list.Add("set-out");
+                if (!map.PickIsActiveDestination) list.Add("set-out");
                 if (pickedPreview.OptionCount > 1) list.Add("route-next");
             }
             if (world.Meetings.Offer is null)
@@ -58,7 +58,6 @@ internal sealed class ChaosReliefMapUi
             list.Add("speed:60");
             if (world.Meetings.Offer is null) list.Add("step-down");
             list.Add("pick-center");
-            list.Add("road-strip");
             return list;
         }
 
@@ -171,12 +170,25 @@ internal sealed class ChaosReliefMapUi
                 ("distance", values.String(p.DistanceText)),
                 ("wind", values.String(p.WindFromPlayer)),
                 ("way", values.String(p.RelativeWayFromPlayer)),
+                ("activeDestination", values.Boolean(map.PickIsActiveDestination)),
                 ("preview", WritePreview(values, pickedPreview, world.Travel.IsActive)));
         }
         else
         {
             pickedValue = values.Null();
         }
+
+        uint hoverValue = map.HoveredTarget is { } h
+            ? values.Object(
+                ("name", values.String(h.Name)),
+                ("kind", values.String(h.Kind)),
+                ("distance", values.String(h.DistanceText)),
+                ("travelTime", values.String(h.TravelTimeText)),
+                ("knowledgeAge", values.String(h.KnowledgeAge)),
+                ("canReach", values.Boolean(h.CanReach)),
+                ("x", values.Number(h.ScreenX)),
+                ("y", values.Number(h.ScreenY)))
+            : values.Null();
 
         TravelViewSummary? travelSummary = world.TravelRules.ReadSummary(clockText, weatherName, noticeText);
         string controlsLine = BuildControlsLine(travelSummary, pickedPreview);
@@ -193,7 +205,8 @@ internal sealed class ChaosReliefMapUi
                 ("source", values.String(r.Source)),
                 ("observedAt", values.String(r.ObservedAt)),
                 ("learnedAt", values.String(r.LearnedAt)),
-                ("summary", values.String(r.Summary)));
+                ("summary", values.String(r.Summary)),
+                ("knowledgeAge", values.String(r.KnowledgeAge)));
         }
 
         uint[] movers = new uint[intel.KnownMovers.Count];
@@ -204,7 +217,9 @@ internal sealed class ChaosReliefMapUi
                 ("id", values.String(m.Id)),
                 ("name", values.String(m.Name)),
                 ("kind", values.String(m.Kind)),
-                ("summary", values.String(m.Summary)));
+                ("summary", values.String(m.Summary)),
+                ("knowledgeAge", values.String(m.KnowledgeAge)),
+                ("inSightNow", values.Boolean(m.InSightNow)));
         }
 
         Vector2? travScreen = map.GetTravellerScreenNormalized();
@@ -221,12 +236,15 @@ internal sealed class ChaosReliefMapUi
             ("pitchDegrees", values.Number(Math.Round(cam.PitchDegrees, 1))),
             ("focusX", values.Number(Math.Round(cam.FocusWorldX, 1))),
             ("focusZ", values.Number(Math.Round(cam.FocusWorldZ, 1))),
+            ("followingTraveller", values.Boolean(cam.FollowingTraveller)),
+            ("edgePanEnabled", values.Boolean(cam.EdgePanEnabled)),
             ("travellerX", values.Number(Math.Round(map.TravellerWorldFeet.X, 1))),
             ("travellerZ", values.Number(Math.Round(map.TravellerWorldFeet.Z, 1))),
             ("travellerScreen", travellerScreenValue),
             ("weather", values.String(intel.LocalWeather)),
             ("status", values.String(map.StatusMessage)),
             ("picked", pickedValue),
+            ("hover", hoverValue),
             ("travel", travelValue),
             ("quickNorthbank", WritePreview(values, nbQuick, world.Travel.IsActive)),
             ("quickRedgate", WritePreview(values, rgQuick, world.Travel.IsActive)),
@@ -335,27 +353,33 @@ internal sealed class ChaosReliefMapUi
             if (travel.SteppingDown)
                 return "Loading ground — world time held.";
             if (travel.HasMeetingOffer)
-                return "Enter meet convoy  ·  Space / A pass and go on  ·  T wait  ·  U turn back  ·  M road strip  ·  D-pad focus  ·  F5/F9 save/load";
+                return "Enter meet convoy  ·  Space pass and go on  ·  T wait  ·  U turn back  ·  C follow  ·  D-pad focus  ·  F5/F9 save/load";
             if (travel.Arrived)
-                return "L / Stand here to enter  ·  U turn back  ·  P / Enter pick stop  ·  M road strip  ·  D-pad focus  ·  F5/F9 save/load";
+                return "L / Stand here to enter  ·  Left-click / A go elsewhere  ·  U turn back  ·  C follow  ·  N north  ·  F5/F9 save/load";
             if (travel.Phase == "moving")
-                return "Space / A pause  ·  P pick stop  ·  M road strip  ·  T wait  ·  U turn back  ·  1-4 speed  ·  L stand here  ·  D-pad focus";
+                return "Left-click / A change course  ·  Space pause  ·  1-4 speed  ·  Right/Mid drag orbit  ·  N north  ·  C follow  ·  T wait  ·  U turn back  ·  L stand here";
             if (travel.Phase == "waiting")
-                return "Space / A pause  ·  P pick stop  ·  T stop waiting  ·  U turn back  ·  1-4 speed  ·  L stand here  ·  M road strip  ·  D-pad focus";
+                return "Left-click / A go elsewhere  ·  Space pause  ·  T stop waiting  ·  1-4 speed  ·  U turn back  ·  L stand here  ·  C follow";
             return preview is { CanSetOut: true }
-                ? "Space / A resume  ·  Enter go to pin  ·  P pick here  ·  T wait  ·  U turn back  ·  L stand here  ·  M / Esc road strip  ·  D-pad focus"
-                : "Space / A resume  ·  P / Enter pick stop  ·  T wait  ·  U turn back  ·  1-4 speed  ·  L stand here  ·  M / Esc road strip  ·  D-pad focus";
+                ? "Left-click / A go elsewhere  ·  Space resume  ·  Enter go to pin  ·  1-4 speed  ·  T wait  ·  U turn back  ·  L stand here  ·  C follow"
+                : "Left-click / A go elsewhere  ·  Space resume  ·  1-4 speed  ·  T wait  ·  U turn back  ·  L stand here  ·  C follow  ·  N north";
         }
-        return preview is { CanSetOut: true }
-            ? "Enter set out  ·  Click / Space / P pick  ·  D-pad buttons  ·  WASD / drag pan  ·  Wheel zoom  ·  C recenter  ·  Esc clear pin  ·  M fold map"
-            : "Click / Space / P / A pick road, town, or country  ·  D-pad buttons  ·  WASD / drag pan  ·  Right-drag / Q-E orbit  ·  Wheel zoom  ·  C recenter  ·  M / Esc fold map";
+        return "Left-click / A go at once  ·  WASD / left-drag / edge pan  ·  Wheel zoom  ·  Right/Mid drag or Q-E orbit  ·  N north  ·  C recenter  ·  M / Esc fold map";
     }
 
     internal bool TryReadRequest(in ProductInputEvent input, out ReliefMapRequest? request) =>
         Intent.TryRead(input, ReliefMapJson.Default.ReliefMapRequest, out request);
 }
 
-internal sealed record ReliefMapRequest(string Act, string? Id = null, int Steps = 0, bool Focus = false, double? Playback = null, int? OptionIndex = null);
+internal sealed record ReliefMapRequest(
+    string Act,
+    string? Id = null,
+    int Steps = 0,
+    bool Focus = false,
+    double? Playback = null,
+    int? OptionIndex = null,
+    float? X = null,
+    float? Y = null);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(ReliefMapRequest))]

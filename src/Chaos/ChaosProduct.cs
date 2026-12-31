@@ -80,7 +80,6 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private HotbarPage? hotbarPage;
     private ChaosReliefMap? reliefMap;
     private readonly ChaosReliefMapUi reliefMapUi = new();
-    private readonly ChaosTravelUi travelUi = new();
     private ChaosBodyMotion bodyMotion = new();
     private PlayerBody player = null!;
     private bool flying;
@@ -336,6 +335,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 return ProductUpdateResult.None;
             }
 
+            if (world is { Travel.IsActive: true, IsReliefMapOpen: false })
+                OpenReliefMap(allowDuringLoading: true);
+
             bool mapUiClose = false;
             bool mapUiTouched = HandleReliefMapPayloads(update.Input, out mapUiClose);
             if (world is { IsReliefMapOpen: true })
@@ -361,14 +363,15 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
                 if (mapUiClose)
                 {
-                    if (!world.Travel.IsSteppingDown) CloseReliefMap();
+                    if (!world.Travel.IsActive && !world.Travel.IsSteppingDown) CloseReliefMap();
                 }
                 else
                 {
                     ChaosReliefMap map = EnsureReliefMap();
-                    bool mapDirty = map.StepInput(mapEvents, elapsed, out ReliefCameraAction action);
+                    bool mapDirty = map.StepInput(mapEvents, elapsed, out ReliefCameraAction action, handleStandardPicks: false);
+                    bool hoverDirty = map.UpdateHoverScreen(action.HoverScreenNormalized, world);
                     bool actionDirty = HandleReliefMapCameraAction(map, action);
-                    if (mapDirty || actionDirty || mapUiTouched)
+                    if (mapDirty || hoverDirty || actionDirty || mapUiTouched)
                         hudDirty = true;
                 }
 
@@ -419,83 +422,6 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 if (mapRate != facts.GameplayRate) engine.GameplayTime.SetRate(mapRate);
                 saves.Look();
                 if (saves.Sign != priorSign || hudDirty || hudElapsed >= 0.1)
-                {
-                    hudElapsed = 0;
-                    hudDirty = false;
-                    using (TimedUi.Time()) PublishUi();
-                }
-                else
-                {
-                    hudElapsed += facts.HostElapsedSeconds;
-                }
-                return ProductUpdateResult.None;
-            }
-
-            if (world is { Travel.IsActive: true })
-            {
-                SyncFocus();
-                StickFrame travelSf = stickFocus.Consume(input, update.Input, consumeInterval: false, fineAim: false, worldHeld: true);
-                if (travelSf.FocusCleared) OnFocusCleared();
-                PhysicalInputState travelKeys = input.Physical;
-                if (travelKeys.Pressed(KeyboardControl.F5))
-                {
-                    saves.SaveManual(ChaosSaves.Quick, "quicksave");
-                    hudDirty = true;
-                    using (TimedUi.Time()) PublishUi();
-                    return ProductUpdateResult.None;
-                }
-                if (travelKeys.Pressed(KeyboardControl.F9))
-                {
-                    string target = saves.In(ChaosSaves.Quick) is not null ? ChaosSaves.Quick : "latest";
-                    LoadSlot(target);
-                    using (TimedUi.Time()) PublishUi();
-                    return ProductUpdateResult.None;
-                }
-
-                bool openMapFromTravel = false;
-                bool travelTouched = HandleTravelPayloads(update.Input, out openMapFromTravel)
-                    | HandleTravelKeys(travelKeys, update.Input, ref openMapFromTravel);
-                if (openMapFromTravel && OpenReliefMap())
-                {
-                    if (world.Play.Rate != facts.GameplayRate) engine.GameplayTime.SetRate(world.Play.Rate);
-                    hudDirty = false;
-                    hudElapsed = 0;
-                    using (TimedUi.Time()) PublishUi();
-                    return ProductUpdateResult.None;
-                }
-
-                if (world.Travel.IsSteppingDown)
-                    world.StepCrossings();
-                else if (world.Travel.Phase is TravelPhase.Moving or TravelPhase.Waiting)
-                    world.Travel.Step(facts.HostElapsedSeconds);
-
-                double travelRate = world.Play.Rate;
-                if (travelRate != facts.GameplayRate) engine.GameplayTime.SetRate(travelRate);
-
-                if (!world.Travel.IsActive)
-                {
-                    double exitSample = AdvanceSampleTime(facts);
-                    if (world.IsOnValley && country is not null)
-                    {
-                        using (TimedStreaming.Time())
-                            country.Step(flying ? flyEyes : player.Feet, ShiftLocalViewer, 0f, underRoof: world.IsUnderRoof);
-                    }
-                    player.DropPendingActions();
-                    SyncFocus();
-                    bodyMotion.Cut();
-                    player.VisualOffset = ViewOffset.None;
-                    player.SnapCut();
-                    ignoreLookFrames = 8;
-                    PublishWorldScene(exitSample, 0f, travelKeys);
-                    hudDirty = true;
-                    lastHud = default;
-                    saves.Look();
-                    using (TimedUi.Time()) PublishUi();
-                    return ProductUpdateResult.None;
-                }
-
-                saves.Look();
-                if (saves.Sign != priorSign || travelTouched || hudDirty || hudElapsed >= 0.1)
                 {
                     hudElapsed = 0;
                     hudDirty = false;
@@ -2521,6 +2447,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
         string? refusal = world.StartSignpostTravel(toNorthbank, paused: paused, playback: playback);
         if (refusal is not null) return $"Refused: {refusal}";
+        OpenReliefMap(allowDuringLoading: true);
         if (running) engine.GameplayTime.SetRate(world.Play.Rate);
         hudDirty = true;
         PublishUi();
@@ -2687,10 +2614,15 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 if (!OpenReliefMap()) return "Relief map cannot open right now.";
                 break;
             case "close":
+                if (world.Travel.IsActive) return "Cannot close the relief map while travelling — step down first.";
                 CloseReliefMap();
                 break;
             case "toggle":
-                if (world.IsReliefMapOpen) CloseReliefMap();
+                if (world.IsReliefMapOpen)
+                {
+                    if (world.Travel.IsActive) return "Cannot close the relief map while travelling — step down first.";
+                    CloseReliefMap();
+                }
                 else if (!OpenReliefMap()) return "Relief map cannot open right now.";
                 break;
             case "status":
@@ -2855,12 +2787,40 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return map.DescribeState();
     }
 
-    [DebugCommand("chaos.map.recenter", Description = "Recenters the relief map camera on the traveller's current feet.")]
+    [DebugCommand("chaos.map.recenter", Description = "Recenters the relief map camera on the traveller's current feet and re-enables follow.")]
     public string RecenterReliefMap()
     {
         if (world is null || country is null) return "World not ready.";
         ChaosReliefMap map = EnsureReliefMap();
         map.RecenterOnTraveller();
+        hudDirty = true;
+        PublishUi();
+        return map.DescribeState();
+    }
+
+    [DebugCommand("chaos.map.north", Description = "Resets the relief map camera compass orientation to due north.")]
+    public string ResetReliefMapNorth()
+    {
+        if (world is null || country is null) return "World not ready.";
+        ChaosReliefMap map = EnsureReliefMap();
+        map.ResetNorth();
+        hudDirty = true;
+        PublishUi();
+        return map.DescribeState();
+    }
+
+    [DebugCommand("chaos.map.edgepan", Description = "Turns screen-edge panning on or off on the relief map: chaos.map.edgepan [on|off|toggle].")]
+    public string SetReliefMapEdgePan(string mode = "toggle")
+    {
+        if (world is null || country is null) return "World not ready.";
+        ChaosReliefMap map = EnsureReliefMap();
+        switch (mode.Trim().ToLowerInvariant())
+        {
+            case "on" or "true" or "1": map.SetEdgePan(true); break;
+            case "off" or "false" or "0": map.SetEdgePan(false); break;
+            case "toggle" or "": map.ToggleEdgePan(); break;
+            default: return $"Unknown edgepan mode '{mode}'. Use: on, off, toggle.";
+        }
         hudDirty = true;
         PublishUi();
         return map.DescribeState();
@@ -4004,9 +3964,11 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private ChaosReliefMap EnsureReliefMap() =>
         reliefMap ??= new ChaosReliefMap(engine, country!.Land, world!.ValleyMapBook);
 
-    internal bool OpenReliefMap()
+    internal bool OpenReliefMap(bool allowDuringLoading = false)
     {
-        if (world is null || country is null || party is not null || BlockWalk is not null || world.Travel.HoldsLoading)
+        if (world is null || country is null || party is not null || BlockWalk is not null)
+            return false;
+        if (!allowDuringLoading && world.Travel.HoldsLoading)
             return false;
         if (world.IsReliefMapOpen) return true;
 
@@ -4099,19 +4061,70 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return world!.TravelRules.PlanGrainRoadTrip(targetQuery: null, selectedOption: option);
     }
 
+    private void DispatchMapDestination(ChaosReliefMap map, SurveyedPlace? picked)
+    {
+        if (world is null || picked is null) return;
+        GrainRoadPreview? preview = ChaosReliefMapUi.PreviewForPicked(world, map);
+        if (preview is null || !preview.CanSetOut)
+        {
+            map.MarkPickAsSurveyOnly();
+            map.SetStatus(preview?.Refusal ?? "Cannot travel there.");
+            return;
+        }
+
+        bool wasActive = world.Travel.IsActive;
+        string? why = world.StartOrRerouteMapTravel(preview, paused: false);
+        if (why is not null)
+        {
+            map.MarkPickAsSurveyOnly();
+            map.SetStatus(why);
+            return;
+        }
+
+        map.MarkPickAsActiveDestination();
+        map.SetDepartureStatus(preview.DestinationLabel);
+        reliefMapUi.ClearFocus();
+        if (!wasActive)
+        {
+            Vector3 feet = CurrentPlayerValleyWorldFeet();
+            map.Camera.ReattachFollow(feet.X, feet.Z);
+        }
+        SyncOpenReliefMap();
+    }
+
     private bool HandleReliefMapCameraAction(ChaosReliefMap map, in ReliefCameraAction action)
     {
         if (world is null) return false;
         bool dirty = false;
 
+        if (action.ClearPickRequested && map.PickedPlace is not null)
+        {
+            map.ClearPick();
+            dirty = true;
+        }
+
+        if (action.RecenterRequested)
+        {
+            map.RecenterOnTraveller();
+            dirty = true;
+        }
+
+        if (action.PickAtScreenNormalized is Vector2 norm)
+        {
+            SurveyedPlace? clicked = map.PickScreen(norm);
+            if (clicked is not null)
+                DispatchMapDestination(map, clicked);
+            dirty = true;
+        }
+
         if (action.CloseRequested)
         {
-            if (!world.Travel.IsSteppingDown)
+            if (!world.Travel.IsActive && !world.Travel.IsSteppingDown)
             {
                 CloseReliefMap();
                 return true;
             }
-            return false;
+            return dirty;
         }
 
         if (action.BackRequested)
@@ -4126,12 +4139,12 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 map.ClearPick();
                 return true;
             }
-            if (!world.Travel.IsSteppingDown)
+            if (!world.Travel.IsActive && !world.Travel.IsSteppingDown)
             {
                 CloseReliefMap();
                 return true;
             }
-            return false;
+            return dirty;
         }
 
         if (action.ClearFocusRequested && reliefMapUi.FocusedActionId is not null)
@@ -4150,17 +4163,14 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             {
                 if (ExecuteReliefMapAction(map, focused, out bool wantClose))
                 {
-                    if (wantClose && !world.Travel.IsSteppingDown) CloseReliefMap();
+                    if (wantClose && !world.Travel.IsActive && !world.Travel.IsSteppingDown) CloseReliefMap();
                     return true;
                 }
             }
-            else if (world.Travel.IsActive)
-            {
-                if (ToggleTravelPauseFromMap()) dirty = true;
-            }
             else
             {
-                map.PickWorld(map.Camera.FocusWorldX, map.Camera.FocusWorldZ);
+                SurveyedPlace reticlePicked = map.PickWorld(map.Camera.FocusWorldX, map.Camera.FocusWorldZ);
+                DispatchMapDestination(map, reticlePicked);
                 dirty = true;
             }
         }
@@ -4175,7 +4185,14 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         {
             if (world.Travel.IsActive)
             {
-                if (ToggleTravelPauseFromMap()) dirty = true;
+                if (world.Meetings.Offer is { Forced: false })
+                {
+                    if (ExecuteReliefMapAction(map, "pass", out _)) dirty = true;
+                }
+                else if (ToggleTravelPauseFromMap())
+                {
+                    dirty = true;
+                }
             }
             else
             {
@@ -4253,16 +4270,22 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
         switch (actionId)
         {
-            case "close" or "road-strip":
-                if (!world.Travel.IsSteppingDown) closeRequested = true;
+            case "close":
+                if (!world.Travel.IsActive && !world.Travel.IsSteppingDown) closeRequested = true;
                 return true;
             case "back":
                 if (reliefMapUi.FocusedActionId is not null) reliefMapUi.ClearFocus();
                 else if (map.PickedPlace is not null) map.ClearPick();
-                else if (!world.Travel.IsSteppingDown) closeRequested = true;
+                else if (!world.Travel.IsActive && !world.Travel.IsSteppingDown) closeRequested = true;
                 return true;
             case "recenter":
                 map.RecenterOnTraveller();
+                return true;
+            case "north":
+                map.ResetNorth();
+                return true;
+            case "edge-pan":
+                map.ToggleEdgePan();
                 return true;
             case "pick-center":
                 map.PickWorld(map.Camera.FocusWorldX, map.Camera.FocusWorldZ);
@@ -4275,25 +4298,19 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 GrainRoadPreview? preview = ChaosReliefMapUi.PreviewForPicked(world, map);
                 if (preview is null || preview.OptionCount <= 1) return false;
                 map.CycleRouteOption(preview.OptionCount, 1);
+                if (world.Travel.IsActive || map.PickIsActiveDestination)
+                    DispatchMapDestination(map, map.PickedPlace);
                 return true;
             }
             case "set-out":
             {
-                GrainRoadPreview? preview = ChaosReliefMapUi.PreviewForPicked(world, map);
-                if (preview is null) return false;
-                string? why = world.StartOrRerouteMapTravel(preview, paused: false);
-                if (why is not null) map.SetStatus(why);
-                else
-                {
-                    map.SetDepartureStatus(preview.DestinationLabel);
-                    reliefMapUi.ClearFocus();
-                    SyncOpenReliefMap();
-                }
+                DispatchMapDestination(map, map.PickedPlace);
                 return true;
             }
             case "go-northbank" or "go-redgate":
             {
                 string dest = actionId == "go-northbank" ? "northbank" : "redgate";
+                bool wasActive = world.Travel.IsActive;
                 GrainRoadPreview preview = ChaosReliefMapUi.PlanQuickEndpoint(world, dest);
                 string? why = world.StartOrRerouteMapTravel(preview, paused: false);
                 if (why is not null) map.SetStatus(why);
@@ -4301,6 +4318,11 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 {
                     map.SetDepartureStatus(preview.DestinationLabel);
                     reliefMapUi.ClearFocus();
+                    if (!wasActive)
+                    {
+                        Vector3 feet = CurrentPlayerValleyWorldFeet();
+                        map.Camera.ReattachFollow(feet.X, feet.Z);
+                    }
                     SyncOpenReliefMap();
                 }
                 return true;
@@ -4375,69 +4397,6 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return world.Atlas.In(ChaosMap.Valley, world.Layout.WatchhouseDoor.At).Feet;
     }
 
-    private bool HandleTravelPayloads(ReadOnlySpan<ProductInputEvent> events, out bool openMapRequested)
-    {
-        openMapRequested = false;
-        if (world is not { Travel.IsActive: true }) return false;
-        bool touched = false;
-        foreach (ref readonly ProductInputEvent ev in events)
-        {
-            if (ev.Kind is not (InputEventKind.DirectProductPayload or InputEventKind.MappedProductPayload)) continue;
-            if (travelUi.TryHandle(world, ev, out bool wantMap))
-            {
-                touched = true;
-                if (wantMap) openMapRequested = true;
-            }
-        }
-        return touched;
-    }
-
-    private bool HandleTravelKeys(PhysicalInputState keys, ReadOnlySpan<ProductInputEvent> rawEvents, ref bool openMapRequested)
-    {
-        if (world is not { Travel.IsActive: true } || world.Travel.IsSteppingDown) return false;
-        RoadTravel travel = world.Travel;
-        if (keys.Pressed(KeyboardControl.KeyM) || WasControllerButtonPressed(rawEvents, ControllerButton.Button8))
-        {
-            openMapRequested = true;
-            return true;
-        }
-        if (keys.Pressed(KeyboardControl.Space) || WasControllerButtonPressed(rawEvents, ControllerButton.Button0))
-        {
-            if (world.Meetings.Offer is not null)
-            {
-                if (world.Meetings.Pass() && !travel.HasArrived) travel.Resume();
-            }
-            else if (travel.Phase is TravelPhase.Moving or TravelPhase.Waiting) travel.Halt("Paused on the road.");
-            else if (!travel.HasArrived) travel.Resume();
-            return true;
-        }
-        if (keys.Pressed(KeyboardControl.KeyW))
-        {
-            if (travel.Phase == TravelPhase.Waiting) travel.Halt("Stopped waiting.");
-            else travel.Wait();
-            return true;
-        }
-        if (keys.Pressed(KeyboardControl.KeyR))
-        {
-            bool autoResume = travel.Phase is TravelPhase.Moving or TravelPhase.Blocked or TravelPhase.Arrived;
-            travel.Reverse(resume: autoResume);
-            return true;
-        }
-        if (keys.Pressed(KeyboardControl.KeyE) || keys.Pressed(KeyboardControl.Enter))
-        {
-            if (world.Meetings.Offer is not null) world.Meetings.Meet();
-            else travel.StepDown();
-            return true;
-        }
-        if (keys.Pressed(KeyboardControl.Digit1)) { travel.Playback = 1; return true; }
-        if (keys.Pressed(KeyboardControl.Digit2)) { travel.Playback = 4; return true; }
-        if (keys.Pressed(KeyboardControl.Digit3)) { travel.Playback = 16; return true; }
-        if (keys.Pressed(KeyboardControl.Digit4)) { travel.Playback = 60; return true; }
-        if (keys.Pressed(KeyboardControl.Minus)) { travel.Playback = Math.Max(1, travel.Playback * 0.5); return true; }
-        if (keys.Pressed(KeyboardControl.Equal)) { travel.Playback = Math.Min(60, Math.Max(1, travel.Playback * 2)); return true; }
-        return false;
-    }
-
     private bool HandleReliefMapPayloads(ReadOnlySpan<ProductInputEvent> events, out bool closeRequested)
     {
         closeRequested = false;
@@ -4457,7 +4416,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 case "preset":
                     if (req.Id == "country")
                     {
-                        map.Camera.Recenter(0, 0, ChaosReliefCamera.CountryDistance, 0f, -62f);
+                        map.Camera.Recenter(0, 0, ChaosReliefCamera.CountryDistance, 0f, -74f);
                         map.PublishScene();
                     }
                     else if (req.Id == "approach")
@@ -4467,12 +4426,31 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                     }
                     break;
                 case "pick":
-                    if (!string.IsNullOrWhiteSpace(req.Id))
-                        map.TryPickNamed(req.Id, focusCamera: req.Focus, out _);
+                    if (!string.IsNullOrWhiteSpace(req.Id)
+                        && map.TryPickNamed(req.Id, focusCamera: req.Focus, out SurveyedPlace? picked)
+                        && picked is not null)
+                    {
+                        DispatchMapDestination(map, picked);
+                    }
                     break;
                 case "route-option":
                     if (req.OptionIndex is int optIdx)
+                    {
                         map.SelectRouteOption(optIdx);
+                        if (map.PickedPlace is not null)
+                            DispatchMapDestination(map, map.PickedPlace);
+                    }
+                    break;
+                case "hover-place":
+                    if (!string.IsNullOrWhiteSpace(req.Id))
+                        map.UpdateHoverNamed(req.Id, req.X ?? 0.5f, req.Y ?? 0.5f, world);
+                    break;
+                case "hover-clear":
+                    map.ClearHover();
+                    break;
+                case "pointer-leave":
+                    map.Camera.NotifyPointerLeave();
+                    map.ClearHover();
                     break;
                 default:
                     if (ExecuteReliefMapAction(map, req.Act, out bool wantClose, req.Playback) && wantClose)
@@ -4701,6 +4679,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             return;
         }
 
+        if (world.Travel.IsActive && !world.IsReliefMapOpen && country is not null)
+            OpenReliefMap(allowDuringLoading: true);
+
         if (world.IsReliefMapOpen && reliefMap is { IsOpen: true } openMap)
         {
             TimeSpan mapNow = TimeSpan.FromSeconds(world.Clock.Now);
@@ -4727,33 +4708,6 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 ("pack", values.Null()),
                 ("filling", values.Null()),
                 ("reliefMap", reliefMapUi.Write(values, openMap, world, clockText, weatherAt, mapNotice)),
-                ("travel", values.Null()),
-                ("hotbar", values.Array([]))));
-            return;
-        }
-
-        if (world.Travel.IsActive)
-        {
-            TimeSpan travelNow = TimeSpan.FromSeconds(world.Clock.Now);
-            string clockText = FormattableString.Invariant($"Day {travelNow.Days}, {travelNow:hh\\:mm\\:ss}");
-            Vector3 at = world.PlayerValleyWorldFeet();
-            string weatherAt = country!.WeatherSystem.KindNameAt(at.X, at.Z, world.Clock.Now);
-            string activeTravelNotice = string.IsNullOrEmpty(world.LastNotice) ? notice : world.LastNotice;
-            page.Publish(values, values.Object(
-                ("worlds", SampleNotice.Write(values)),
-                ("mode", values.String("travel")),
-                ("time", values.String(clockText)),
-                ("place", values.String(world.CurrentPlaceName)),
-                ("convoy", values.String(world.PlayConvoyLine)),
-                ("notice", values.String(activeTravelNotice)),
-                ("prompt", values.String("")),
-                ("saving", values.String(saves.Sign)),
-                ("controls", values.String("")),
-                ("open", values.Boolean(true)),
-                ("pack", values.Null()),
-                ("filling", values.Null()),
-                ("reliefMap", values.Null()),
-                ("travel", travelUi.Write(values, world, clockText, weatherAt, activeTravelNotice)),
                 ("hotbar", values.Array([]))));
             return;
         }

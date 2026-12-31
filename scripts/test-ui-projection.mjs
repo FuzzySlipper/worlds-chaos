@@ -260,27 +260,39 @@ test('relief map root does not match Engine interactive UI selector and does not
     opened: (open) => openedStates.push(open),
   });
 
-  map.show({
+    map.show({
     title: 'Valley Relief Map',
     clock: 'Day 1 08:00',
     scale: 'Valley sector',
     spanMetres: 1920,
-    yawDegrees: 0,
+    yawDegrees: 24,
     pitchDegrees: -58,
     focusX: 0,
     focusZ: 0,
+    followingTraveller: true,
+    edgePanEnabled: true,
     travellerX: 0,
     travellerZ: 0,
     travellerScreen: { x: 0.5, y: 0.5 },
     weather: 'Clear',
     status: '',
     picked: null,
+    hover: {
+      name: 'Northbank',
+      kind: 'town',
+      distance: '2.4 km',
+      travelTime: '~1h 12m',
+      knowledgeAge: 'Charted survey',
+      canReach: true,
+      x: 0.42,
+      y: 0.65,
+    },
     labels: [
       { id: 'redgate', name: 'Redgate', kind: 'town', x: 0.5, y: 0.5, priority: true, picked: false },
     ],
     reports: [],
     movers: [],
-    controls: 'Drag to pan · Right-drag to orbit · Wheel to zoom',
+    controls: 'Left-click / A go at once · Wheel zoom · Right/Mid drag orbit',
   });
 
   assert.equal(map.isOpen(), true);
@@ -299,8 +311,8 @@ test('relief map root does not match Engine interactive UI selector and does not
   );
   assert.equal(closestEngineInteractive(container), null);
 
-  // Full-screen layout wrappers and the non-interactive legend must also pass mouse events through.
-  for (const cls of ['labels', 'cartouche', 'legend']) {
+  // Full-screen layout wrappers, legend, and floating hover tooltip must also pass mouse events through.
+  for (const cls of ['labels', 'cartouche', 'legend', 'hover-tip']) {
     const [layer] = container.queryByClass(cls);
     assert.ok(layer, `expected .${cls} layer`);
     assert.equal(
@@ -309,6 +321,16 @@ test('relief map root does not match Engine interactive UI selector and does not
       `full-screen/pass-through .${cls} must not match Engine interactive selector or sit under an interactive ancestor`,
     );
   }
+
+  // Hover tooltip renders name, distance, travel time, and knowledge age without clicking.
+  const [hoverTip] = container.queryByClass('hover-tip');
+  assert.equal(hoverTip.hidden, false);
+  const [hoverName] = container.queryByClass('hover-name');
+  const [hoverTravel] = container.queryByClass('hover-travel');
+  const [hoverAge] = container.queryByClass('hover-age');
+  assert.equal(hoverName.textContent, 'Northbank');
+  assert.equal(hoverTravel.textContent, '2.4 km · ~1h 12m');
+  assert.equal(hoverAge.textContent, 'Charted survey');
 
   // Interactive HUD cards still opt into Engine interactive hit-testing so card clicks stay UI.
   for (const cls of ['plate', 'toolbar', 'intel-card', 'picked-card', 'trip-bar']) {
@@ -321,10 +343,214 @@ test('relief map root does not match Engine interactive UI selector and does not
     );
   }
 
+  // Compass button resets north; edge-pan button toggles edge panning; no separate road-strip button exists.
+  const [compassBtn] = container.queryByClass('compass-wrap');
+  assert.equal(compassBtn.tagName, 'BUTTON');
+  for (const fn of compassBtn.listeners.get('click') ?? []) fn({ stopPropagation() {} });
+  assert.deepEqual(requests.at(-1), { act: 'north' });
+
+  const allButtons = [];
+  const collectButtons = (node) => {
+    if (node.tagName === 'BUTTON') allButtons.push(node);
+    for (const child of node.children) collectButtons(child);
+  };
+  collectButtons(container);
+  assert.equal(
+    allButtons.some((b) => b.textContent.toLowerCase().includes('road strip')),
+    false,
+    'separate road strip button must be dropped so trips stay on one map',
+  );
+  const edgeBtn = allButtons.find((b) => b.textContent.startsWith('Edge pan:'));
+  assert.ok(edgeBtn, 'expected switchable Edge pan toolbar toggle');
+  for (const fn of edgeBtn.listeners.get('click') ?? []) fn({ stopPropagation() {} });
+  assert.deepEqual(requests.at(-1), { act: 'edge-pan' });
+
+  // Hovering a projected label sends hover-place and leaving sends hover-clear.
+  const [labelBtn] = container.queryByClass('map-label');
+  assert.ok(labelBtn);
+  for (const fn of labelBtn.listeners.get('mouseenter') ?? []) fn({});
+  assert.deepEqual(requests.at(-1), { act: 'hover-place', id: 'redgate', x: 0.5, y: 0.5 });
+  for (const fn of labelBtn.listeners.get('mouseleave') ?? []) fn({});
+  assert.deepEqual(requests.at(-1), { act: 'hover-clear' });
+
+  // Active single-route click hides intermediate confirmation card; multi-route keeps route choices visible.
+  const [pickedCard] = container.queryByClass('picked-card');
+  const travelSample = {
+    route: 'Redgate → Northbank',
+    roadName: 'Grain Road',
+    origin: 'Redgate',
+    destination: 'Northbank',
+    direction: 'backward',
+    phase: 'moving',
+    phaseLabel: 'Travelling',
+    clock: 'Day 1 08:05',
+    clockNow: 29100,
+    clockPace: 30,
+    weather: 'Clear',
+    place: 'Grain Road',
+    bank: 'Redgate side',
+    convoy: 'No convoy in sight',
+    packGrain: 0,
+    facingYaw: 0,
+    metres: 2400,
+    targetMetres: 0,
+    length: 2500,
+    fraction: 0.96,
+    targetFraction: 0,
+    elapsedSeconds: 30,
+    elapsedDistance: 100,
+    remainingMetres: 2400,
+    expectedRemaining: 1200,
+    distanceText: '2.4 km',
+    elapsedText: '100 m',
+    remainingText: '2.4 km left',
+    playback: 1,
+    speedText: '1×',
+    canResume: false,
+    canHalt: true,
+    canWait: true,
+    canReverse: true,
+    canStepDown: true,
+    arrived: false,
+    blocked: false,
+    steppingDown: false,
+    status: 'Bound for Northbank.',
+    controls: '',
+  };
+  map.show({
+    title: 'Valley Relief Map',
+    clock: 'Day 1 08:05',
+    scale: 'Valley sector',
+    spanMetres: 1920,
+    yawDegrees: 0,
+    pitchDegrees: -58,
+    focusX: 0,
+    focusZ: 0,
+    followingTraveller: true,
+    edgePanEnabled: false,
+    travellerX: 0,
+    travellerZ: 0,
+    travellerScreen: { x: 0.5, y: 0.5 },
+    weather: 'Clear',
+    status: 'Bound for Northbank.',
+    picked: {
+      id: 'northbank',
+      name: 'Northbank',
+      kind: 'town',
+      detail: 'River town',
+      worldX: 0,
+      worldY: 10,
+      worldZ: -2400,
+      mapX: 0,
+      mapY: 0,
+      mapZ: -75,
+      distance: '2.4 km',
+      wind: 'north',
+      way: 'ahead',
+      activeDestination: true,
+      preview: {
+        onGrainRoad: true,
+        canSetOut: true,
+        hasKnownBlocker: false,
+        refusal: null,
+        knownBlockNotice: null,
+        origin: 'Redgate',
+        destination: 'Northbank',
+        direction: 'backward',
+        fromMetres: 2500,
+        toMetres: 0,
+        approachMetres: 0,
+        stretchMetres: 2500,
+        expectedSeconds: 1250,
+        stretchText: 'Redgate → Northbank · 2500 m',
+        options: [
+          { index: 0, label: 'Grain road', summary: 'Direct', distanceMetres: 2500, expectedSeconds: 1250, stretchText: '2500 m', selected: true, hasKnownBlocker: false },
+        ],
+        actionLabel: 'Go here [Enter]',
+      },
+    },
+    travel: travelSample,
+    labels: [],
+    reports: [],
+    movers: [],
+    controls: '',
+  });
+  assert.equal(pickedCard.hidden, true, 'single-route click should not keep an intermediate card up');
+  assert.equal(edgeBtn.textContent, 'Edge pan: Off');
+
+  map.show({
+    title: 'Valley Relief Map',
+    clock: 'Day 1 08:05',
+    scale: 'Valley sector',
+    spanMetres: 1920,
+    yawDegrees: 0,
+    pitchDegrees: -58,
+    focusX: 0,
+    focusZ: 0,
+    followingTraveller: true,
+    edgePanEnabled: false,
+    travellerX: 0,
+    travellerZ: 0,
+    travellerScreen: { x: 0.5, y: 0.5 },
+    weather: 'Clear',
+    status: 'Bound for Northbank.',
+    picked: {
+      id: 'northbank',
+      name: 'Northbank',
+      kind: 'town',
+      detail: 'River town',
+      worldX: 0,
+      worldY: 10,
+      worldZ: -2400,
+      mapX: 0,
+      mapY: 0,
+      mapZ: -75,
+      distance: '2.4 km',
+      wind: 'north',
+      way: 'ahead',
+      activeDestination: true,
+      preview: {
+        onGrainRoad: true,
+        canSetOut: true,
+        hasKnownBlocker: false,
+        refusal: null,
+        knownBlockNotice: null,
+        origin: 'Redgate',
+        destination: 'Northbank',
+        direction: 'backward',
+        fromMetres: 2500,
+        toMetres: 0,
+        approachMetres: 0,
+        stretchMetres: 2500,
+        expectedSeconds: 1250,
+        stretchText: 'Redgate → Northbank · 2500 m',
+        options: [
+          { index: 0, label: 'Grain road', summary: 'Direct', distanceMetres: 2500, expectedSeconds: 1250, stretchText: '2500 m', selected: true, hasKnownBlocker: false },
+          { index: 1, label: 'East byway', summary: 'Detour', distanceMetres: 2900, expectedSeconds: 1450, stretchText: '2900 m', selected: false, hasKnownBlocker: false },
+        ],
+        actionLabel: 'Go here [Enter]',
+      },
+    },
+    travel: travelSample,
+    labels: [],
+    reports: [],
+    movers: [],
+    controls: '',
+  });
+  assert.equal(pickedCard.hidden, false, 'multiple route choices must stay visible on the card');
+  const routeBtns = container.queryByClass('route-opt-btn');
+  assert.equal(routeBtns.length, 2);
+  for (const fn of routeBtns[1].listeners.get('click') ?? []) fn({ stopPropagation() {} });
+  assert.deepEqual(requests.at(-1), { act: 'route-option', optionIndex: 1 });
+
   // Context menu over the map canvas is suppressed while open so right-drag orbit stays clean.
   let ctxPrevented = false;
   doc.dispatch('contextmenu', { target: null, preventDefault: () => { ctxPrevented = true; } });
   assert.equal(ctxPrevented, true, 'contextmenu should be suppressed while map is open');
+
+  // Window mouseleave emits pointer-leave so edge pan and hover clear cleanly.
+  doc.dispatch('mouseleave', {});
+  assert.deepEqual(requests.at(-1), { act: 'pointer-leave' });
 
   map.dispose();
   let ctxAfterDispose = false;

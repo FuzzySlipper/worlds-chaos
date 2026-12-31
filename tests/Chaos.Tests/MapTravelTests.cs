@@ -58,7 +58,7 @@ public sealed class MapTravelTests(ITestOutputHelper output)
         StepFrames(game, ref tick, 1, events);
     }
 
-    private static void SendMapIntent(ChaosProduct game, ref ulong tick, string act, string? id = null, double? playback = null)
+    private static void SendMapIntent(ChaosProduct game, ref ulong tick, string act, string? id = null, double? playback = null, int? optionIndex = null)
     {
         ProductInputEvent ev = new()
         {
@@ -66,20 +66,7 @@ public sealed class MapTravelTests(ITestOutputHelper output)
             ValueKind = InputValueKind.ProductPayload,
             Intent = Encoding.UTF8.GetBytes("chaos.map"),
             PayloadContract = Encoding.UTF8.GetBytes("chaos.map.v1"),
-            PayloadData = JsonSerializer.SerializeToUtf8Bytes(new ReliefMapRequest(act, id, 0, false, playback), ReliefMapJson.Default.ReliefMapRequest),
-        };
-        StepFrames(game, ref tick, 1, [ev]);
-    }
-
-    private static void SendTravelIntent(ChaosProduct game, ref ulong tick, string act, double? playback = null)
-    {
-        ProductInputEvent ev = new()
-        {
-            Kind = InputEventKind.DirectProductPayload,
-            ValueKind = InputValueKind.ProductPayload,
-            Intent = Encoding.UTF8.GetBytes("chaos.travel"),
-            PayloadContract = Encoding.UTF8.GetBytes("chaos.travel.v1"),
-            PayloadData = JsonSerializer.SerializeToUtf8Bytes(new TravelUiRequest(act, null, playback), TravelUiJson.Default.TravelUiRequest),
+            PayloadData = JsonSerializer.SerializeToUtf8Bytes(new ReliefMapRequest(act, id, 0, false, playback, optionIndex), ReliefMapJson.Default.ReliefMapRequest),
         };
         StepFrames(game, ref tick, 1, [ev]);
     }
@@ -98,9 +85,8 @@ public sealed class MapTravelTests(ITestOutputHelper output)
         {
             ulong tick = 0;
 
-            // 1a. Start Northbank trip via relief map, advance 240 s, compare map view vs road strip view at the exact same moment.
+            // 1a. Start Northbank trip via relief map, advance 240 s, verify unified relief map stays open (no second road strip).
             TravelViewSummary mapView;
-            TravelViewSummary stripView;
             ulong mapGranary;
             double expectedSignpostEta;
             using (ChaosProduct mapGame = ChaosProduct.CreateCountry(engine, includeTrees: false))
@@ -126,23 +112,20 @@ public sealed class MapTravelTests(ITestOutputHelper output)
 
                 Assert.True(mapGame.IsReliefMapOpen);
                 mapView = mapGame.World.TravelRules.ReadSummary("now", "Fine", "")!;
-                // Freeze at this exact moment and switch map <-> road strip via M: both views must read the exact same state.
+                // Freeze at this exact moment: M keeps the unified relief map open without ending or advancing the paused trip.
                 mapGame.World.Travel.Halt("compare views");
                 TravelViewSummary mapPaused = mapGame.World.TravelRules.ReadSummary("now", "Fine", "")!;
                 PressKey(mapGame, ref tick, KeyboardControl.KeyM);
-                Assert.False(mapGame.IsReliefMapOpen);
-                Assert.True(mapGame.World.Travel.IsActive);
-                stripView = mapGame.World.TravelRules.ReadSummary("now", "Fine", "")!;
-                PressKey(mapGame, ref tick, KeyboardControl.KeyM);
                 Assert.True(mapGame.IsReliefMapOpen);
-                TravelViewSummary mapReopened = mapGame.World.TravelRules.ReadSummary("now", "Fine", "")!;
-                Assert.Equal(mapPaused.ClockNow, mapReopened.ClockNow, 3);
-                Assert.Equal(mapPaused.Metres, mapReopened.Metres, 3);
-                Assert.Equal(mapPaused.ElapsedSeconds, mapReopened.ElapsedSeconds, 3);
+                Assert.True(mapGame.World.Travel.IsActive);
+                TravelViewSummary mapStill = mapGame.World.TravelRules.ReadSummary("now", "Fine", "")!;
+                Assert.Equal(mapPaused.ClockNow, mapStill.ClockNow, 3);
+                Assert.Equal(mapPaused.Metres, mapStill.Metres, 3);
+                Assert.Equal(mapPaused.ElapsedSeconds, mapStill.ElapsedSeconds, 3);
                 mapGranary = mapGame.World.Convoy.InGranary;
             }
 
-            // 1b. Same Northbank trip from the Redgate signpost: compare at the exact same 240 s moment.
+            // 1b. Same Northbank trip from the Redgate signpost: compare at the exact same 240 s moment (opens the same unified relief map).
             TravelViewSummary signView;
             ulong signGranary;
             using (ChaosProduct signGame = ChaosProduct.CreateCountry(engine, includeTrees: false))
@@ -153,16 +136,11 @@ public sealed class MapTravelTests(ITestOutputHelper output)
                 Assert.Equal(Passing.GoesOn, signStep.Outcome);
                 Assert.Equal(240, signStep.Elapsed, 3);
                 signView = signGame.World.TravelRules.ReadSummary("now", "Fine", "")!;
+                signGame.World.Travel.Halt("open unified map");
+                StepFrames(signGame, ref tick, 1);
+                Assert.True(signGame.IsReliefMapOpen);
                 signGranary = signGame.World.Convoy.InGranary;
             }
-
-            Assert.Equal(mapView.ClockNow, stripView.ClockNow, 3);
-            Assert.Equal(mapView.Metres, stripView.Metres, 3);
-            Assert.Equal(mapView.FacingYawDegrees, stripView.FacingYawDegrees, 2);
-            Assert.Equal(mapView.BankName, stripView.BankName);
-            Assert.Equal(mapView.PackGrain, stripView.PackGrain);
-            Assert.Equal(mapView.ElapsedSeconds, stripView.ElapsedSeconds, 3);
-            Assert.Equal(mapView.ElapsedDistanceMetres, stripView.ElapsedDistanceMetres, 2);
 
             Assert.Equal(signView.ClockNow, mapView.ClockNow, 3);
             Assert.Equal(signView.Metres, mapView.Metres, 3);
@@ -693,15 +671,14 @@ public sealed class MapTravelTests(ITestOutputHelper output)
             Assert.Equal(clock0, w.Clock.Now, 3);
             Assert.False(w.Travel.IsActive);
 
-            // 2. Pointer/UI intent opens and starts trip via picked label + "set-out".
+            // 2. Clicking a map label sends immediately by the quickest eligible way (no set-out confirmation needed!).
             Assert.True(game.OpenReliefMap());
             SendMapIntent(game, ref tick, "pick", id: "northbank");
             Assert.Equal("northbank", game.ReliefMap.PickedPlace?.PlaceId);
-            SendMapIntent(game, ref tick, "set-out");
             Assert.True(w.Travel.IsActive);
             Assert.Equal(TravelPhase.Moving, w.Travel.Phase);
 
-            // 3. Keyboard Space pauses, Esc clears pin first then switches to road strip WITHOUT resuming or ending trip!
+            // 3. Keyboard Space pauses and resumes; Esc clears pin first and keeps the unified relief map open WITHOUT resuming or ending!
             PressKey(game, ref tick, KeyboardControl.Space);
             Assert.Equal(TravelPhase.Paused, w.Travel.Phase);
             PressKey(game, ref tick, KeyboardControl.Escape); // clears northbank pick
@@ -709,26 +686,20 @@ public sealed class MapTravelTests(ITestOutputHelper output)
             Assert.True(game.IsReliefMapOpen);
             Assert.Equal(TravelPhase.Paused, w.Travel.Phase);
 
-            PressKey(game, ref tick, KeyboardControl.Escape); // switches to road strip without resuming or ending!
-            Assert.False(game.IsReliefMapOpen);
+            PressKey(game, ref tick, KeyboardControl.Escape); // no separate road strip: stays on unified relief map, stays paused!
+            Assert.True(game.IsReliefMapOpen);
             Assert.True(w.Travel.IsActive);
             Assert.Equal(TravelPhase.Paused, w.Travel.Phase);
 
-            // 4. Road strip UI intent "map" reopens relief map; M toggles back and forth cleanly.
-            SendTravelIntent(game, ref tick, "map");
-            Assert.True(game.IsReliefMapOpen);
-            PressKey(game, ref tick, KeyboardControl.KeyM);
-            Assert.False(game.IsReliefMapOpen);
-            PressPad(game, ref tick, ControllerButton.Button8); // Controller View opens relief map
-            Assert.True(game.IsReliefMapOpen);
-
-            // 5. Controller A toggles Resume/Pause when no HUD button focused; D-pad navigates buttons cleanly.
-            PressPad(game, ref tick, ControllerButton.Button0); // A -> Resume
+            // 4. Space resumes and pauses cleanly; M stays on the unified relief map during an active trip.
+            PressKey(game, ref tick, KeyboardControl.Space);
             Assert.Equal(TravelPhase.Moving, w.Travel.Phase);
-            PressPad(game, ref tick, ControllerButton.Button0); // A -> Pause
+            PressKey(game, ref tick, KeyboardControl.Space);
             Assert.Equal(TravelPhase.Paused, w.Travel.Phase);
+            PressKey(game, ref tick, KeyboardControl.KeyM);
+            Assert.True(game.IsReliefMapOpen);
 
-            // D-pad Right focuses first button ("resume"), D-pad Right again focuses "wait", A activates Wait!
+            // 5. Controller D-pad navigates trip buttons cleanly and A activates the focused button!
             PressPad(game, ref tick, ControllerButton.Button15);
             Assert.Equal("resume", game.ReliefMapFocusedAction);
             PressPad(game, ref tick, ControllerButton.Button15);
