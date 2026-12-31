@@ -11,6 +11,9 @@ For the places you can visit now, see [Nine districts](valley-districts.md).
 
 ## Documents
 
+- [South Gate watch and fire brigades](watch-and-brigades.md) — the enlisted
+  uniform, port trades and nine local issues of the pump coat.
+
 - [art-direction.md](art-direction.md) — illustrated field guide to colour, pixel
   scale, materials, figures, first-person animation and effects.
 - [environment-art.md](environment-art.md) — the broken-sun study, painted

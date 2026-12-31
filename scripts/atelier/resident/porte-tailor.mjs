@@ -1,4 +1,5 @@
 import { skirtBraid } from './braid.mjs';
+import { dockKit } from './quay-kit.mjs';
 
 // The thread, turned skins and narrow patterned bands of the ferry quarter.
 // Each motif is read from a 64-square swatch at the same sampling as the coat.
@@ -34,6 +35,7 @@ export function finishPorte(
   key,
   {
     female,
+    anchor,
     uniform,
     parts,
     notions,
@@ -49,7 +51,7 @@ export function finishPorte(
   },
 ) {
   const admiral = key === 'admiral',
-    watch = key === 'sentinel',
+    watch = key === 'sentinel' || key === 'quay-sentry',
     horse = key === 'outrider',
     lamp = key === 'lantern';
   const velvet = key === 'silkhouse' || key === 'saloon';
@@ -260,7 +262,16 @@ export function finishPorte(
       admiral ? 18 : 6,
     );
     diamond(0, throat - 25, face(0, throat - 25) + 36, 17, lamp ? 'seal' : 'enamel');
+    if (watch && female) dockKit(key, { waist, throat, patch, oval, anchor, tape, face });
     if (female) skirtBraid(parts[3], notions, paints, 'strait', 301, 26);
+    return;
+  }
+  if (['wharf', 'hauler', 'passage', 'ferryman', 'tallow', 'hoops', 'sailcloth', 'samples'].includes(key)) {
+    const porter = key === 'wharf' || key === 'hauler';
+    collar(key === 'passage' ? 'smoke' : porter ? 'lamb' : 'facing', 29, 28, 30, 0.26);
+    sash(key === 'passage' || key === 'samples' ? 'strait' : 'leather', surface, 56);
+    dockKit(key, { waist, throat, patch, oval, anchor, tape, face: surface });
+    if (female) skirtBraid(parts[3], notions, paints, key === 'wharf' ? 'strait' : 'weave', 301, 28);
     return;
   }
   if (key === 'firebox') {

@@ -27,6 +27,10 @@ over customs turns up again on the clasps of the
 The guard can afford polished brass. The quay is still waiting for new
 timber.
 
+On the [South Gate watch](../../docs/watch-and-brigades.md), look for
+the little key beside the great one. Walk down to the quay and find
+the customs diamond again, this time on the fire brigade's brass helmets.
+
 The [waterfront](../../docs/environment-art.md#the-winter-porte) brings
 Ottoman bays and galleries into a cold river port with the formality
 of a late Tsarist provincial capital. Give the empire its melancholy

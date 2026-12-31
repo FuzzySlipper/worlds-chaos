@@ -986,6 +986,22 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         page.Button("Meridian Guard · Solar", "chaos.dress solar saved green");
         page.Button("Meridian Guard · Alabaster", "chaos.dress alabaster saved green");
         page.Button("Meridian Guard · Vesper", "chaos.dress vesper saved green");
+        page.Under("Porte watch and wharf");
+        page.Button("Sera and Corin · Gate watch", "chaos.dress south_gate 18 green");
+        page.Button("Sera · Day watch coat", "chaos.dress south_gate 18 lida");
+        page.Button("Porters, purser and ferry", "chaos.dress bale_wharf 18 green");
+        page.Button("Chandlery, cooperage and sail loft", "chaos.dress sail_court 18 green");
+        page.Button("Hawkers · Silk Market", "chaos.dress silk_market 18 green");
+        page.Under("Fire brigades");
+        page.Button("Winter Porte · Quay", "chaos.dress winter_porte_fire 18 green");
+        page.Button("Iron Counties · Station", "chaos.dress utilitarian_fire 18 green");
+        page.Button("Orchard Cross · Volunteers", "chaos.dress rural_fire 18 green");
+        page.Button("Soundings Company · River", "chaos.dress colonial_fire 18 green");
+        page.Button("Court of Hours · Star", "chaos.dress celestial_fire 18 green");
+        page.Button("Green Register · Mains", "chaos.dress necromancers_fire 18 green");
+        page.Button("Stair Cities · Rain court", "chaos.dress heights_fire 18 green");
+        page.Button("Still Current · Sluice", "chaos.dress still_current_fire 18 green");
+        page.Button("Long Caravan · Wind Road", "chaos.dress long_caravan_fire 18 green");
         page.Under("Winter Porte residents");
         page.Button("Customs quay · All twelve", "chaos.dress winter_porte saved green");
         page.Button("Harbour office and packet", "chaos.dress winter_porte saved first");
@@ -1312,12 +1328,12 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     public string StudyDress(string set, string seed, string view)
     {
         var roster = OrchardCast.Load(engine);
-        var town = roster.Sets.GetValueOrDefault(set);
+        var town = roster.Fitting(set);
         if (town == null && set != "rural")
         {
             var unit = roster.Sets.Values.FirstOrDefault(s => s.Liveries?.Contains(set) == true);
             if (unit == null)
-                return "Choose rural or " + string.Join(", ", roster.Sets.Keys.Concat(roster.Sets.Values.SelectMany(s => s.Liveries ?? [])));
+                return "Choose rural or " + string.Join(", ", roster.Fittings.Keys.Concat(roster.Sets.Keys).Concat(roster.Sets.Values.SelectMany(s => s.Liveries ?? [])));
             town = unit with { Livery = set };
         }
         uint number = roster.Seed;
@@ -1405,10 +1421,10 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         string district = dress?.District ?? "rural";
         bool railway = district == "utilitarian", port = district == "winter_porte", court = district == "celestial";
         bool works = district == "necromancers", heights = district == "heights", canal = district == "still_current";
-        bool caravan = district == "long_caravan";
+        bool caravan = district == "long_caravan", strand = district == "colonial";
         string place = district switch
         {
-            "long_caravan" => "Wind Road", "still_current" => "Still Current", "heights" => "Painted Heights",
+            "colonial" => "Survey Strand", "long_caravan" => "Wind Road", "still_current" => "Still Current", "heights" => "Painted Heights",
             "necromancers" => "Green Register", "celestial" => "Court of Hours",
             "winter_porte" => "Winter Porte", "utilitarian" => "Railway Cut", _ => "Orchard Cross"
         };
@@ -1433,6 +1449,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         bool regiment = cast?[0].Rank != null;
         string house = district switch
         {
+            "colonial" => outside ? "portico" : "gallery",
             "long_caravan" when outside || dress?.Livery != null => "council",
             "long_caravan" => resident switch
             {
@@ -1478,6 +1495,11 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         Vector3 Ice(float x, float z) => Quay(x, z) + Vector3.UnitY * (PorteLanding.Ice * ChaosCottage.VoxelSize);
         var (feet, camera) = choice switch
         {
+            "green" when strand => (Point(-2, -128), Point(-2, -175)),
+            "path" when strand => (Point(-2, -128), Point(8, -169)),
+            "walk" when strand => (Point(-2, -128), Point(-2, -176)),
+            "home" when strand => (Point(-10, 4), Point(7, -25)),
+            "portrait" when strand => (Point(-10, 4), Point(-4, -8)),
             // Keep behind the two road lamps, with the full standard
             // above the right shoulder. Leave the route table clear.
             "green" when caravan && cast?.Length > 4 => (Point(-2, -90), Point(-2, -199)),
@@ -1621,8 +1643,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             }
             else if (choice == "walk")
             {
-                at = port ? Quay(-9.25f, -5.75f) : works ? Point(1, -99) : Point(-38, -82);
-                walk = (port ? Quay(-4.75f, -5.75f) : works ? Point(73, -99) : Point(34, -82)) - at;
+                int pathZ = strand ? -128 : -82;
+                at = port ? Quay(-9.25f, -5.75f) : works ? Point(1, -99) : Point(-38, pathZ);
+                walk = (port ? Quay(-4.75f, -5.75f) : works ? Point(73, -99) : Point(34, pathZ)) - at;
             }
             if (outside && harbour == null)
             {

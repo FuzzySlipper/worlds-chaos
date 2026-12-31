@@ -13,6 +13,7 @@ export const porteHats = {
   'pearl-cap': ['275151', '713637', 'dfc59f', 'ddb672'],
   admiralty: ['efe8d5', 'e9ddc9', '30242a', 'd6ab5f'],
   'watch-fez': ['e9e3d6', 'f4e7d4', '24232a', 'd4a55a'],
+  'gate-fez': ['e9e3d6', 'f4e7d4', '24232a', 'd4a55a'],
   'ice-cap': ['e9e3d6', 'f4e7d4', '32282a', 'd4a55a'],
   'lantern-cap': ['efdfc8', 'f4e7d4', '4c3630', 'ddb770'],
 };
@@ -153,8 +154,8 @@ export function porteHat({ Sheet, capBand, cap }, id, skull) {
       const pin = piece('pin', 3);
       stud(pin, around(0.94, 0.006, 0.022), 0.009, 0.015, 0.009);
     }
-  } else if (id === 'fez' || id === 'watch-fez') {
-    const watch = id === 'watch-fez';
+  } else if (id === 'fez' || id === 'watch-fez' || id === 'gate-fez') {
+    const watch = id !== 'fez';
     const felt = piece('felt', watch ? 1 : 0),
       band = piece('cord', watch ? 0 : 1),
       tassel = piece('tassel', 2);

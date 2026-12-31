@@ -10,6 +10,9 @@ internal sealed record OrchardJob(string Id, string Trade, string Frame, string[
 internal sealed record TownDress(string Label, string District, Dictionary<string, TownRole> Roles, Dictionary<string, OrchardEdit> Edits,
     string? Livery = null, string[]? Liveries = null);
 internal sealed record TownRole(string Trade, string[] Cuts, string[] Hats, string[]? Colours = null);
+// An extra fitting borrows roles, never a population identity, from a town.
+internal sealed record WardrobeFitting(string Label, string Source, Dictionary<string, string> Slots,
+    Dictionary<string, OrchardEdit> Edits, string? Livery = null);
 internal sealed record OrchardHead(string Frame, string Skin, string[] Hair, string[] Inks);
 internal sealed record OrchardHat(string Frame, string Label, string Fit, float Shade, bool Uniform = false);
 internal sealed record OrchardCut(string Frame, string Label, string Base, string? Pattern = null, bool Uniform = false,
@@ -35,6 +38,18 @@ internal sealed record OrchardCast(uint Seed, OrchardJob[] People, Dictionary<st
     Dictionary<string, OrchardHat> Hats, Dictionary<string, TownDress> Sets)
 {
     internal Dictionary<string, OrchardFrame> Frames { get; private init; } = [];
+    public Dictionary<string, WardrobeFitting> Fittings { get; init; } = [];
+
+    internal TownDress? Fitting(string key)
+    {
+        if (!Fittings.TryGetValue(key, out var fitting)) return Sets.GetValueOrDefault(key);
+        var source = Sets[fitting.Source];
+        return source with
+        {
+            Label = fitting.Label, Edits = fitting.Edits, Livery = fitting.Livery ?? source.Livery,
+            Roles = fitting.Slots.ToDictionary(p => p.Key, p => source.Roles[p.Value])
+        };
+    }
 
     private static T Read<T>(IEngineContext engine, string file, JsonTypeInfo<T> typeInfo)
     {

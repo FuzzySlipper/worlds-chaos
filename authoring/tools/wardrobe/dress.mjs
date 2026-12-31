@@ -1,5 +1,18 @@
 // Match OrchardCast.Dress so the Studio preview can change seed without
 // loading the game. Edits are pinned independently of the seed.
+// Extra trades borrow a model from the normal twelve without changing
+// their home clothes. Their own outfit pins live in the fitting record.
+export function fittingSet(book, key) {
+  const fitting = book.fittings?.[key];
+  if (!fitting) return book.sets[key];
+  const source = book.sets[fitting.source];
+  return {
+    ...source,
+    ...fitting,
+    roles: Object.fromEntries(Object.entries(fitting.slots).map(([id, slot]) => [id, source.roles[slot]])),
+  };
+}
+
 export function jobs(catalog, town) {
   if (!town) return catalog.people;
   return catalog.people.filter((p) => town.roles[p.id]).map((p) => ({ ...p, ...town.roles[p.id] }));

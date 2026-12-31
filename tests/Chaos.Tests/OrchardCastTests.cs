@@ -5,6 +5,41 @@ namespace Chaos.Tests;
 public sealed class OrchardCastTests
 {
     [Fact]
+    public void Gate_watch_borrows_enlisted_clothes_and_each_fire_service_issues_both_fits()
+    {
+        using var host = CountryWeaponInput.CreateHost();
+        host.Call(engine =>
+        {
+            var book = ResidentWardrobe.Load(engine);
+            var catalog = OrchardCast.Load(engine);
+            var watch = catalog.Fitting("south_gate")!;
+            Assert.Equal("deep-water", watch.Livery);
+            Assert.Same(catalog.Sets["quay_guard"].Roles["sentry_f"], watch.Roles["lida"]);
+            var pair = catalog.Dress(18, book, watch with { Edits = [] });
+            Assert.Equal("quay-sentry sentinel", string.Join(' ', pair.Select(p => p.Cut)));
+            Assert.Equal("gate-fez watch-fez", string.Join(' ', pair.Select(p => p.Hat)));
+            Assert.Equal("lantern", catalog.Sets["quay_guard"].Roles["mara"].Cuts.Single());
+            foreach (var key in catalog.Fittings.Keys)
+            {
+                var shift = catalog.Fitting(key)!;
+                var looks = catalog.Dress(18, book, shift);
+                Assert.Equal(shift.Roles.Count, looks.Length);
+                foreach (var person in looks)
+                    Assert.Equal(catalog.Faces[person.Face].Frame, catalog.Cuts[person.Cut].Frame);
+            }
+            foreach (var district in new[] { "rural", "utilitarian", "winter_porte", "colonial", "celestial",
+                "long_caravan", "heights", "still_current", "necromancers" })
+            {
+                var company = catalog.Sets[district + "_fire"];
+                Assert.Equal(district, company.District);
+                var crew = catalog.Dress(18, book, company with { Edits = [] });
+                Assert.Equal("pump-f pump-m", string.Join(' ', crew.Select(p => p.Cut)));
+                Assert.All(crew, p => Assert.Equal(company.Livery, p.Colour));
+            }
+        });
+    }
+
+    [Fact]
     public void Changing_towns_keeps_the_wearers_and_issuing_colours_keeps_their_uniforms()
     {
         using var host = CountryWeaponInput.CreateHost();
