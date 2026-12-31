@@ -601,12 +601,14 @@ internal static class DistrictRoads
         const double padM = 8.0;
         cMinX -= padM; cMaxX += padM; cMinZ -= padM; cMaxZ += padM;
 
-        // Interior stays >= 6.0 m clear of all existing roads (beyond primary HalfWidth 2.5 + secondary Reach 2.8 = 5.3 m),
-        // so only existing road points within 14 m of the candidate's two ends can overlap.
+        // Interior stays >= 4.8 m clear of all existing roads (beyond primary HalfWidth 2.5 + secondary Reach 1.95 = 4.45 m),
+        // so only existing road points within 14 m of the candidate's two ends (and within SecondaryReach of candidate) can be affected.
         var pStart = candidate.Line[0];
         var pEnd = candidate.Line[^1];
         const double endCheckRadius = 14.0;
         double endCheckSq = endCheckRadius * endCheckRadius;
+        double touchRadiusSq = (SecondaryReach + 0.05) * (SecondaryReach + 0.05);
+        var candidatePts = ToPolyline2D(candidate);
 
         var samples = new List<(double X, double Z, double SnapY, bool OnRoad)>();
         ReadOnlySpan<double> acrossWide = [-2.5, -2.0, -1.5, -1.0, -0.5, 0.0, 0.5, 1.0, 1.5, 2.0, 2.5];
@@ -614,6 +616,9 @@ internal static class DistrictRoads
 
         foreach (var existing in existingPolylines)
         {
+            if (existing.MaxX + endCheckRadius < cMinX || existing.MinX - endCheckRadius > cMaxX
+                || existing.MaxZ + endCheckRadius < cMinZ || existing.MinZ - endCheckRadius > cMaxZ)
+                continue;
             var pts = existing.Points;
             ReadOnlySpan<double> across = existing.HalfWidth > 2.25 ? acrossWide : acrossNarrow;
             for (int i = 0; i + 1 < pts.Length; i++)
@@ -641,6 +646,7 @@ internal static class DistrictRoads
                     for (int a = 0; a < across.Length; a++)
                     {
                         double sx = mx + rx * across[a], sz = mz + rz * across[a];
+                        if (DistanceToPolylineSq(sx, sz, candidatePts) >= touchRadiusSq) continue;
                         WalkedSpot spot = ground.At(sx, sz, slope: false);
                         samples.Add((sx, sz, ChaosVoxelPitch.Snap(spot.Height, ChaosVoxelPitch.Medium), spot.RoadShare >= 0.5));
                     }
@@ -656,6 +662,7 @@ internal static class DistrictRoads
             for (double sz = ovMinZ; sz <= ovMaxZ; sz += 1.0)
                 for (double sx = ovMinX; sx <= ovMaxX; sx += 1.0)
                 {
+                    if (DistanceToPolylineSq(sx, sz, candidatePts) >= touchRadiusSq) continue;
                     WalkedSpot spot = ground.At(sx, sz, slope: false);
                     samples.Add((sx, sz, ChaosVoxelPitch.Snap(spot.Height, ChaosVoxelPitch.Medium), spot.RoadShare >= 0.5));
                 }
@@ -674,6 +681,7 @@ internal static class DistrictRoads
                 {
                     double dx = sx - sitePad.X, dz = sz - sitePad.Z;
                     if (dx * dx + dz * dz > rSq) continue;
+                    if (DistanceToPolylineSq(sx, sz, candidatePts) >= touchRadiusSq) continue;
                     WalkedSpot spot = ground.At(sx, sz, slope: false);
                     samples.Add((sx, sz, ChaosVoxelPitch.Snap(spot.Height, ChaosVoxelPitch.Medium), spot.RoadShare >= 0.5));
                 }
@@ -694,7 +702,42 @@ internal static class DistrictRoads
         return true;
     }
 
-    private sealed record ExistingRoadPolyline(string Label, double HalfWidth, (double X, double Z)[] Points, double[] Heights);
+    private sealed class ExistingRoadPolyline
+    {
+        public string Label { get; }
+        public double HalfWidth { get; }
+        public (double X, double Z)[] Points { get; }
+        public double[] Heights { get; }
+        public double[] CumAlong { get; }
+        public double MinX { get; }
+        public double MinZ { get; }
+        public double MaxX { get; }
+        public double MaxZ { get; }
+
+        public ExistingRoadPolyline(string label, double halfWidth, (double X, double Z)[] points, double[] heights)
+        {
+            Label = label;
+            HalfWidth = halfWidth;
+            Points = points;
+            Heights = heights;
+            CumAlong = new double[points.Length];
+            double minX = double.PositiveInfinity, maxX = double.NegativeInfinity;
+            double minZ = double.PositiveInfinity, maxZ = double.NegativeInfinity;
+            double acc = 0;
+            for (int i = 0; i < points.Length; i++)
+            {
+                var (x, z) = points[i];
+                if (x < minX) minX = x;
+                if (x > maxX) maxX = x;
+                if (z < minZ) minZ = z;
+                if (z > maxZ) maxZ = z;
+                if (i > 0) acc += double.Hypot(x - points[i - 1].X, z - points[i - 1].Z);
+                CumAlong[i] = acc;
+            }
+            MinX = minX; MinZ = minZ; MaxX = maxX; MaxZ = maxZ;
+        }
+    }
+
     private sealed record GraphNode(TrailPlace Place, int RoadIndex, double AlongOnRoad, string RoadLabel, double RoadGrade);
 
     private static List<ExistingRoadPolyline> CollectExistingPolylines(
@@ -754,15 +797,18 @@ internal static class DistrictRoads
             int bestSeg = 0;
             for (int r = 0; r < polylines.Count; r++)
             {
-                double dist = ProjectPolyline(j.X, j.Z, polylines[r].Points, out double along, out int segIdx);
+                var poly = polylines[r];
+                if (BoxDistanceSq(j.X, j.Z, poly.MinX, poly.MinZ, poly.MaxX, poly.MaxZ) >= bestDist * bestDist)
+                    continue;
+                double dist = ProjectPolyline(j.X, j.Z, poly, out double along, out int segIdx);
                 if (dist < bestDist)
                 {
                     bestDist = dist;
                     bestRoad = r;
                     bestAlong = along;
                     bestSeg = segIdx;
-                    var pts = polylines[r].Points;
-                    var hs = polylines[r].Heights;
+                    var pts = poly.Points;
+                    var hs = poly.Heights;
                     double segLen = double.Hypot(pts[segIdx + 1].X - pts[segIdx].X, pts[segIdx + 1].Z - pts[segIdx].Z);
                     bestGrade = segLen > 1e-4 ? Math.Abs(hs[segIdx + 1] - hs[segIdx]) / segLen : 0;
                 }
@@ -820,11 +866,11 @@ internal static class DistrictRoads
         // Connect junctions across distinct built roads that actually meet (road endpoint/interior within 4 m of another road).
         for (int a = 0; a < polylines.Count; a++)
         {
-            var ptsA = polylines[a].Points;
+            var polyA = polylines[a];
             for (int b = a + 1; b < polylines.Count; b++)
             {
-                var ptsB = polylines[b].Points;
-                if (!TryFindPolylineContact(ptsA, ptsB, 4.0, out double alongA, out double alongB)) continue;
+                var polyB = polylines[b];
+                if (!TryFindPolylineContact(polyA, polyB, 4.0, out double alongA, out double alongB)) continue;
                 int nearA = NearestNodeOnRoad(nodes, a, alongA);
                 int nearB = NearestNodeOnRoad(nodes, b, alongB);
                 if (nearA < 0 || nearB < 0) continue;
@@ -849,26 +895,71 @@ internal static class DistrictRoads
         return best;
     }
 
-    private static bool TryFindPolylineContact((double X, double Z)[] a, (double X, double Z)[] b, double maxDist, out double alongA, out double alongB)
+    private static bool TryFindPolylineContact(ExistingRoadPolyline a, ExistingRoadPolyline b, double maxDist, out double alongA, out double alongB)
     {
         alongA = 0; alongB = 0;
+        if (a.MaxX + maxDist < b.MinX || a.MinX - maxDist > b.MaxX
+            || a.MaxZ + maxDist < b.MinZ || a.MinZ - maxDist > b.MaxZ)
+            return false;
+
         double best = maxDist;
+        double bestSq = best * best;
         bool found = false;
-        double accA = 0;
-        for (int i = 0; i < a.Length; i++)
+        var ptsA = a.Points;
+        var ptsB = b.Points;
+        for (int i = 0; i < ptsA.Length; i++)
         {
-            if (i > 0) accA += double.Hypot(a[i].X - a[i - 1].X, a[i].Z - a[i - 1].Z);
-            double d = ProjectPolyline(a[i].X, a[i].Z, b, out double ab);
-            if (d <= best) { best = d; alongA = accA; alongB = ab; found = true; }
+            double ax = ptsA[i].X, az = ptsA[i].Z;
+            if (ax < b.MinX - best || ax > b.MaxX + best || az < b.MinZ - best || az > b.MaxZ + best)
+                continue;
+            if (TryProjectWithinSq(ax, az, b, bestSq, out double dSq, out double ab))
+            {
+                bestSq = dSq; best = Math.Sqrt(dSq); alongA = a.CumAlong[i]; alongB = ab; found = true;
+            }
         }
-        double accB = 0;
-        for (int j = 0; j < b.Length; j++)
+        for (int j = 0; j < ptsB.Length; j++)
         {
-            if (j > 0) accB += double.Hypot(b[j].X - b[j - 1].X, b[j].Z - b[j - 1].Z);
-            double d = ProjectPolyline(b[j].X, b[j].Z, a, out double aa);
-            if (d <= best) { best = d; alongA = aa; alongB = accB; found = true; }
+            double bx = ptsB[j].X, bz = ptsB[j].Z;
+            if (bx < a.MinX - best || bx > a.MaxX + best || bz < a.MinZ - best || bz > a.MaxZ + best)
+                continue;
+            if (TryProjectWithinSq(bx, bz, a, bestSq, out double dSq, out double aa))
+            {
+                bestSq = dSq; best = Math.Sqrt(dSq); alongA = aa; alongB = b.CumAlong[j]; found = true;
+            }
         }
         return found;
+    }
+
+    private static bool TryProjectWithinSq(double x, double z, ExistingRoadPolyline poly, double maxSq, out double bestSq, out double along)
+    {
+        bestSq = maxSq;
+        along = 0;
+        var pts = poly.Points;
+        double margin = Math.Sqrt(maxSq);
+        int bestSeg = -1;
+        double bestT = 0;
+        for (int i = 0; i + 1 < pts.Length; i++)
+        {
+            double ax = pts[i].X, az = pts[i].Z, bx = pts[i + 1].X, bz = pts[i + 1].Z;
+            double minX = ax < bx ? ax : bx, maxX = ax > bx ? ax : bx;
+            if (x < minX - margin || x > maxX + margin) continue;
+            double minZ = az < bz ? az : bz, maxZ = az > bz ? az : bz;
+            if (z < minZ - margin || z > maxZ + margin) continue;
+            double dx = bx - ax, dz = bz - az, lenSq = dx * dx + dz * dz;
+            double t = lenSq > 1e-9 ? Math.Clamp(((x - ax) * dx + (z - az) * dz) / lenSq, 0.0, 1.0) : 0.0;
+            double px = ax + dx * t - x, pz = az + dz * t - z;
+            double dSq = px * px + pz * pz;
+            if (dSq <= bestSq)
+            {
+                bestSq = dSq;
+                margin = Math.Sqrt(dSq);
+                bestSeg = i;
+                bestT = t;
+            }
+        }
+        if (bestSeg < 0) return false;
+        along = poly.CumAlong[bestSeg] + (poly.CumAlong[bestSeg + 1] - poly.CumAlong[bestSeg]) * bestT;
+        return true;
     }
 
     private static double[][] ComputeAllPairsShortestPaths(int n, List<(int To, double Cost)>[] adj)
@@ -920,42 +1011,65 @@ internal static class DistrictRoads
         return (edgeSum / 2) > n - components;
     }
 
+    private static double BoxDistanceSq(double x, double z, double minX, double minZ, double maxX, double maxZ)
+    {
+        double dx = x < minX ? minX - x : x > maxX ? x - maxX : 0.0;
+        double dz = z < minZ ? minZ - z : z > maxZ ? z - maxZ : 0.0;
+        return dx * dx + dz * dz;
+    }
+
     private static double DistanceToPolylines(double x, double z, IReadOnlyList<ExistingRoadPolyline> polylines)
     {
-        double best = double.PositiveInfinity;
+        double bestSq = double.PositiveInfinity;
         for (int i = 0; i < polylines.Count; i++)
-            best = Math.Min(best, DistanceToPolyline(x, z, polylines[i].Points));
-        return best;
+        {
+            var poly = polylines[i];
+            if (BoxDistanceSq(x, z, poly.MinX, poly.MinZ, poly.MaxX, poly.MaxZ) >= bestSq) continue;
+            double dSq = DistanceToPolylineSq(x, z, poly.Points);
+            if (dSq < bestSq) bestSq = dSq;
+        }
+        return Math.Sqrt(bestSq);
     }
 
     private static double DistanceToPolyline(double x, double z, (double X, double Z)[] pts) =>
-        ProjectPolyline(x, z, pts, out _, out _);
+        Math.Sqrt(DistanceToPolylineSq(x, z, pts));
 
-    private static double ProjectPolyline(double x, double z, (double X, double Z)[] pts, out double along) =>
-        ProjectPolyline(x, z, pts, out along, out _);
-
-    private static double ProjectPolyline(double x, double z, (double X, double Z)[] pts, out double along, out int bestSeg)
+    private static double DistanceToPolylineSq(double x, double z, (double X, double Z)[] pts)
     {
         double bestSq = double.PositiveInfinity;
-        along = 0;
-        bestSeg = 0;
-        double acc = 0;
         for (int i = 0; i + 1 < pts.Length; i++)
         {
             double ax = pts[i].X, az = pts[i].Z, bx = pts[i + 1].X, bz = pts[i + 1].Z;
             double dx = bx - ax, dz = bz - az, lenSq = dx * dx + dz * dz;
-            double len = Math.Sqrt(lenSq);
+            double t = lenSq > 1e-9 ? Math.Clamp(((x - ax) * dx + (z - az) * dz) / lenSq, 0.0, 1.0) : 0.0;
+            double px = ax + dx * t - x, pz = az + dz * t - z;
+            double dSq = px * px + pz * pz;
+            if (dSq < bestSq) bestSq = dSq;
+        }
+        return bestSq;
+    }
+
+    private static double ProjectPolyline(double x, double z, ExistingRoadPolyline poly, out double along, out int bestSeg)
+    {
+        var pts = poly.Points;
+        double bestSq = double.PositiveInfinity;
+        bestSeg = 0;
+        double bestT = 0;
+        for (int i = 0; i + 1 < pts.Length; i++)
+        {
+            double ax = pts[i].X, az = pts[i].Z, bx = pts[i + 1].X, bz = pts[i + 1].Z;
+            double dx = bx - ax, dz = bz - az, lenSq = dx * dx + dz * dz;
             double t = lenSq > 1e-9 ? Math.Clamp(((x - ax) * dx + (z - az) * dz) / lenSq, 0.0, 1.0) : 0.0;
             double px = ax + dx * t - x, pz = az + dz * t - z;
             double dSq = px * px + pz * pz;
             if (dSq < bestSq)
             {
                 bestSq = dSq;
-                along = acc + len * t;
                 bestSeg = i;
+                bestT = t;
             }
-            acc += len;
         }
+        along = poly.CumAlong[bestSeg] + (poly.CumAlong[bestSeg + 1] - poly.CumAlong[bestSeg]) * bestT;
         return Math.Sqrt(bestSq);
     }
 
