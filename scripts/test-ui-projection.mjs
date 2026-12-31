@@ -551,7 +551,72 @@ test('relief map root does not match Engine interactive UI selector and does not
   assert.equal(pickedCard.hidden, false, 'multiple route choices must stay visible on the card');
   const routeBtns = container.queryByClass('route-opt-btn');
   assert.equal(routeBtns.length, 2);
-  for (const fn of routeBtns[1].listeners.get('click') ?? []) fn({ stopPropagation() {} });
+  const secondRouteBtnBeforeTick = routeBtns[1];
+
+  // Updating remaining distances while moving must update route buttons in-place without tearing down DOM nodes.
+  map.show({
+    title: 'Valley Relief Map',
+    clock: 'Day 1 08:06',
+    scale: 'Valley sector',
+    spanMetres: 1920,
+    yawDegrees: 0,
+    pitchDegrees: -58,
+    focusX: 0,
+    focusZ: 0,
+    followingTraveller: true,
+    edgePanEnabled: false,
+    fieldSurveyPercent: 100,
+    travellerX: 0,
+    travellerZ: -20,
+    travellerScreen: { x: 0.5, y: 0.5 },
+    weather: 'Clear',
+    status: 'Bound for Northbank.',
+    picked: {
+      id: 'northbank',
+      name: 'Northbank',
+      kind: 'town',
+      detail: 'River town',
+      worldX: 0,
+      worldY: 10,
+      worldZ: -2400,
+      mapX: 0,
+      mapY: 0,
+      mapZ: -75,
+      distance: '2.38 km',
+      wind: 'north',
+      way: 'ahead',
+      activeDestination: true,
+      preview: {
+        onGrainRoad: true,
+        canSetOut: true,
+        hasKnownBlocker: false,
+        refusal: null,
+        knownBlockNotice: null,
+        origin: 'Redgate',
+        destination: 'Northbank',
+        direction: 'backward',
+        fromMetres: 2480,
+        toMetres: 0,
+        approachMetres: 0,
+        stretchMetres: 2480,
+        expectedSeconds: 1240,
+        stretchText: 'Redgate → Northbank · 2480 m',
+        options: [
+          { index: 0, label: 'Grain road', summary: 'Direct', distanceMetres: 2480, expectedSeconds: 1240, stretchText: '2480 m', selected: true, hasKnownBlocker: false },
+          { index: 1, label: 'East byway', summary: 'Detour', distanceMetres: 2880, expectedSeconds: 1440, stretchText: '2880 m', selected: false, hasKnownBlocker: false },
+        ],
+        actionLabel: 'Go here [Enter]',
+      },
+    },
+    travel: travelSample,
+    labels: [],
+    reports: [],
+    movers: [],
+    controls: '',
+  });
+  const routeBtnsAfterTick = container.queryByClass('route-opt-btn');
+  assert.equal(routeBtnsAfterTick[1], secondRouteBtnBeforeTick, 'route option buttons must update in-place across live travel ticks so clicks never drop');
+  for (const fn of routeBtnsAfterTick[1].listeners.get('click') ?? []) fn({ stopPropagation() {} });
   assert.deepEqual(requests.at(-1), { act: 'route-option', optionIndex: 1 });
 
   // Context menu over the map canvas is suppressed while open so right-drag orbit stays clean.

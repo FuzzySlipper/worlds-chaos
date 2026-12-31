@@ -322,7 +322,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 bool wasFieldReady = world.IsFieldPreparationReady;
                 int prevFieldPct = world.FieldPreparationPercent;
                 double budgetMs = !world.IsReliefMapOpen
-                    ? 4.0
+                    ? 1.5
                     : (world.Travel.IsActive && world.Travel.Phase is TravelPhase.Moving or TravelPhase.Waiting)
                         ? 8.0
                         : 28.0;

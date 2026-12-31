@@ -979,7 +979,7 @@ export function mountReliefMap(
   let currentTravel: TravelFacts | null = null;
   let lastLabelsJson = '';
   let lastReportsJson = '';
-  let lastRouteOptsJson = '';
+  const routeOptionSlots: { btn: HTMLButtonElement; left: HTMLSpanElement; right: HTMLSpanElement; optionIndex: number }[] = [];
 
   tripPauseBtn.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -1196,27 +1196,39 @@ export function mountReliefMap(
                   : `${prev.stretchText}${viaNote}${approachNote}`;
               const showOpts = opts.length > 1;
               routeOptionsWrap.hidden = !showOpts;
-              const optsSig = showOpts ? JSON.stringify(opts) : '';
-              if (optsSig !== lastRouteOptsJson) {
-                lastRouteOptsJson = optsSig;
-                routeOptionsWrap.replaceChildren();
-                if (showOpts) {
-                  for (const opt of opts) {
+              if (!showOpts) {
+                if (routeOptionSlots.length > 0) {
+                  routeOptionSlots.length = 0;
+                  routeOptionsWrap.replaceChildren();
+                }
+              } else {
+                while (routeOptionSlots.length > opts.length) {
+                  routeOptionSlots.pop()!.btn.remove();
+                }
+                for (let i = 0; i < opts.length; i++) {
+                  const opt = opts[i];
+                  if (!opt) continue;
+                  let slot = routeOptionSlots[i];
+                  if (!slot) {
                     const btn = doc.createElement('button');
                     btn.type = 'button';
-                    btn.className = `route-opt-btn${opt.selected ? ' selected' : ''}`;
                     const left = doc.createElement('span');
-                    left.textContent = opt.label;
                     const right = doc.createElement('span');
-                    right.textContent = opt.stretchText;
                     btn.append(left, right);
+                    slot = { btn, left, right, optionIndex: opt.index };
+                    const bound = slot;
                     btn.addEventListener('click', (e) => {
                       e.stopPropagation();
                       btn.blur();
-                      options.ask({ act: 'route-option', optionIndex: opt.index });
+                      options.ask({ act: 'route-option', optionIndex: bound.optionIndex });
                     });
+                    routeOptionSlots.push(slot);
                     routeOptionsWrap.append(btn);
                   }
+                  slot.optionIndex = opt.index;
+                  slot.btn.className = `route-opt-btn${opt.selected ? ' selected' : ''}`;
+                  slot.left.textContent = opt.label;
+                  slot.right.textContent = opt.stretchText;
                 }
               }
               const alreadyHeadingThere = tr !== null && p.activeDestination === true;
@@ -1234,14 +1246,20 @@ export function mountReliefMap(
               pickedPreview.className = 'picked-preview warn';
               pickedPreviewText.textContent = prev.refusal ?? 'Cannot reach this spot';
               routeOptionsWrap.hidden = true;
-              lastRouteOptsJson = '';
+              if (routeOptionSlots.length > 0) {
+                routeOptionSlots.length = 0;
+                routeOptionsWrap.replaceChildren();
+              }
               setOutBtn.hidden = true;
               pickedNote.textContent = '';
             }
           } else {
             pickedPreview.hidden = true;
             routeOptionsWrap.hidden = true;
-            lastRouteOptsJson = '';
+            if (routeOptionSlots.length > 0) {
+              routeOptionSlots.length = 0;
+              routeOptionsWrap.replaceChildren();
+            }
             setOutBtn.hidden = true;
             pickedNote.textContent = 'Surveyed waypoint';
           }
