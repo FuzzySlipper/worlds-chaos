@@ -1582,6 +1582,23 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         // Strictly read the wagon from Sightings.Best / Knowledge — never from Convoy.Way or Convoy.OnWagon.
         SightingSummary wagonSummary = Sightings.Best("player", ChaosMap.GrainWagonId, now);
         SightingRecord? wagonRec = wagonSummary.Goes;
+        if (wagonRec is { Kind: SightingKind.Report })
+        {
+            // When the player personally inspects a reported spot and finds physical wheel tracks from the same
+            // (or later) moment, firsthand tracks supersede the hearsay report on the map.
+            SightingRecord? verifiedTrail = null;
+            for (int i = 0; i < wagonSummary.Others.Count; i++)
+            {
+                SightingRecord other = wagonSummary.Others[i];
+                if (other.Kind == SightingKind.Trail
+                    && other.EventAt >= wagonRec.EventAt - 1e-3
+                    && (verifiedTrail is null || other.EventAt >= verifiedTrail.EventAt))
+                {
+                    verifiedTrail = other;
+                }
+            }
+            if (verifiedTrail is not null) wagonRec = verifiedTrail;
+        }
         if (wagonRec is not null && wagonRec.Kind != SightingKind.Live
             && WagonTrail.TrailLostAt is double priorLostAt
             && wagonRec.AccountNumber == WagonTrail.TrailLostForAccount
