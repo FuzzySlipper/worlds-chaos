@@ -258,44 +258,85 @@ public sealed class PowderAndFireTests
 
             Vector3 startFeet = game.Player.Feet;
             Vector3 flatFwd = Vector3.Normalize(game.Player.Forward with { Y = 0f });
+            Vector3 flatRight = new(-flatFwd.Z, 0f, flatFwd.X);
 
-            // Blast a wide, ragged 12.5 cm crater right along the player's forward path (triggering the >200-box Voxels collider path).
-            Vector3 craterLocal = startFeet + flatFwd * 2.4f;
-            ChaosBlastResult blast = game.Country.BlastAt(craterLocal, radiusMetres: 1.8f, power: 4.5f, out _);
-            Assert.True(blast.Hit && blast.RemovedVoxels > 80,
-                $"Expected fresh crater blast to carve > 80 voxels, removed {blast.RemovedVoxels}.");
+            // Blast a wide, ragged, stepped 12.5 cm crater right along the player's forward path
+            // (elevating the blast centre slightly keeps the bowl ragged and >100 carved voxels while leaving
+            // climbable 12.5 cm terraced rims so both walkers genuinely traverse through the crater rather than stalling).
+            const float craterAlong = 2.4f;
+            const float farSideAlong = 4.2f;
+            Vector3 craterCenter = startFeet + flatFwd * craterAlong;
+            ChaosBlastResult blast = game.Country.BlastAt(craterCenter + new Vector3(0f, 0.75f, 0f), radiusMetres: 1.85f, power: 4.5f, out _);
+            Assert.True(blast.Hit && blast.RemovedVoxels > 100,
+                $"Expected fresh crater blast to carve > 100 voxels, removed {blast.RemovedVoxels}.");
 
-            // Give the terrain collision revision and following WalkGrid a couple of frames to absorb the crater.
-            StepSeconds(game, 0.15f);
+            // Give the terrain collision revision and following WalkGrid a few frames to absorb the crater.
+            StepSeconds(game, 0.20f);
 
-            // Walk the player straight into and across the fresh crater via live OnFoot ProposeCharacterStep.
+            float Along(Vector3 feet) => Vector3.Dot((feet - startFeet) with { Y = 0f }, flatFwd);
+            float Lateral(Vector3 feet) => MathF.Abs(Vector3.Dot((feet - startFeet) with { Y = 0f }, flatRight));
+            float CraterDistXZ(Vector3 feet) => Vector2.Distance(new(feet.X, feet.Z), new(craterCenter.X, craterCenter.Z));
+
+            // 1. Walk the player straight into, through, and out the far side of the fresh crater via live OnFoot ProposeCharacterStep.
             FpsInputFrame forward = new(new Vector2(0f, 1f), false, false, false, false, false, false, Vector2.Zero, Vector2.Zero);
-            for (int i = 0; i < 120; i++)
+            bool playerEnteredCrater = false;
+            float playerMinYInCrater = float.PositiveInfinity;
+            float playerMaxLateral = 0f;
+            for (int i = 0; i < 180; i++)
+            {
                 game.Step(forward, 1f / 60f);
+                Vector3 feet = game.Player.Feet;
+                playerMaxLateral = MathF.Max(playerMaxLateral, Lateral(feet));
+                if (CraterDistXZ(feet) <= 0.85f)
+                {
+                    playerEnteredCrater = true;
+                    playerMinYInCrater = MathF.Min(playerMinYInCrater, feet.Y);
+                }
+                if (playerEnteredCrater && Along(feet) >= farSideAlong && game.Player.Grounded)
+                    break;
+            }
 
             Vector3 playerAfter = game.Player.Feet;
-            float playerCrossed = Vector2.Distance(new(startFeet.X, startFeet.Z), new(playerAfter.X, playerAfter.Z));
-            Assert.True(playerCrossed > 2.2f, $"Expected player to walk across the fresh crater, moved only {playerCrossed:F2} m.");
-            Assert.True(game.Player.Grounded, "Expected player to stay grounded after walking through the fresh crater.");
+            float playerAlong = Along(playerAfter);
+            Assert.True(playerEnteredCrater && playerMinYInCrater < startFeet.Y - 0.12f,
+                $"Expected player to step down into the fresh crater (entered={playerEnteredCrater}, minY={playerMinYInCrater:F2}, startY={startFeet.Y:F2}).");
+            Assert.True(playerAlong >= farSideAlong,
+                $"Expected player to cross out onto the far side of the crater (along={playerAlong:F2} m, need >= {farSideAlong:F2} m).");
+            Assert.True(playerMaxLateral < 1.2f,
+                $"Expected player to walk through the crater rather than bypass it (maxLateral={playerMaxLateral:F2} m).");
+            Assert.True(game.Player.Grounded, "Expected player to stay grounded after crossing the fresh crater.");
 
-            // Walk a follower from the near rim right through the same fresh crater toward the player via Worlds Wayfinder.
+            // 2. Walk a follower from the near rim into the crater bowl and out across the far rim to the player via Worlds Wayfinder.
             Wayfinder? ways = game.World.LoadedGround.CubeWayfinder;
             Assert.NotNull(ways);
             ulong[] grids = game.World.LoadedGround.CubeGridIds;
             Walker follower = new(998UL, startFeet, 0f, ChaosPeople.PersonSize);
-            bool reached = false;
-            for (ulong s = 1; s <= 360; s++)
+            bool followerEnteredCrater = false;
+            float followerMinYInCrater = float.PositiveInfinity;
+            bool followerReachedFarSide = false;
+            for (ulong s = 1; s <= 480; s++)
             {
-                WalkStep ws = ways!.Step(follower, new WalkRequest(playerAfter, 3.0f / 60f, 1f / 60f, grids, 8192, s));
+                Vector3 waypoint = followerEnteredCrater ? playerAfter : craterCenter;
+                WalkStep ws = ways!.Step(follower, new WalkRequest(waypoint, 3.0f / 60f, 1f / 60f, grids, 8192, s));
                 follower = new Walker(998UL, ws.Feet, ws.Yaw, ChaosPeople.PersonSize);
-                if (Vector2.Distance(new(follower.Feet.X, follower.Feet.Z), new(playerAfter.X, playerAfter.Z)) < 1.6f)
+                if (CraterDistXZ(follower.Feet) <= 0.85f)
                 {
-                    reached = true;
+                    followerMinYInCrater = MathF.Min(followerMinYInCrater, follower.Feet.Y);
+                    if (followerMinYInCrater < startFeet.Y - 0.12f)
+                        followerEnteredCrater = true;
+                }
+                if (followerEnteredCrater
+                    && Along(follower.Feet) >= farSideAlong
+                    && Vector2.Distance(new(follower.Feet.X, follower.Feet.Z), new(playerAfter.X, playerAfter.Z)) < 1.0f)
+                {
+                    followerReachedFarSide = true;
                     break;
                 }
             }
-            float followerMoved = Vector2.Distance(new(startFeet.X, startFeet.Z), new(follower.Feet.X, follower.Feet.Z));
-            Assert.True(reached, $"Expected follower to walk cleanly across the fresh crater to the player (moved {followerMoved:F2} m).");
+            Assert.True(followerEnteredCrater && followerMinYInCrater < startFeet.Y - 0.12f,
+                $"Expected follower to step down into the fresh crater (entered={followerEnteredCrater}, minY={followerMinYInCrater:F2}, startY={startFeet.Y:F2}).");
+            Assert.True(followerReachedFarSide,
+                $"Expected follower to climb out the far side of the crater to the player (along={Along(follower.Feet):F2} m, distToPlayer={Vector2.Distance(new(follower.Feet.X, follower.Feet.Z), new(playerAfter.X, playerAfter.Z)):F2} m).");
         });
     }
 }
