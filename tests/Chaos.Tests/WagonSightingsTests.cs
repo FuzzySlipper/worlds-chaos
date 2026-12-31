@@ -445,6 +445,33 @@ public sealed class WagonSightingsTests(ITestOutputHelper output)
 
         RunEscortLossScenario(reverseHiddenWagon: true);
         RunEscortLossScenario(reverseHiddenWagon: false);
+
+        // Close-range escort: clicking Follow/Escort when already within 10 m of the live wagon must succeed
+        // (never fail with "Already at Grain wagon").
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
+            game.Start();
+            ChaosWorld w = game.World;
+            Vector3 feet = w.PlayerValleyWorldFeet();
+            game.Country.WeatherSystem.Have(ChaosWeather.Fine, feet.X, feet.Z, w.Clock.Now, lastsHours: 24, radiusMetres: 24_000);
+            GrainRoadPreview toNb = w.TravelRules.PlanGrainRoadTrip(targetQuery: "northbank", allowField: false);
+            Assert.Null(w.StartOrRerouteMapTravel(toNb, paused: false, playback: 16));
+            double deadline = w.Clock.Now + 1800;
+            while (w.Clock.Now < deadline)
+            {
+                if (w.Sightings.Best("player", ChaosMap.GrainWagonId, w.Clock.Now).Goes is { Kind: SightingKind.Live, Where: Spot obs })
+                {
+                    Vector3 pf = w.PlayerValleyWorldFeet();
+                    if (double.Hypot(obs.Feet.X - pf.X, obs.Feet.Z - pf.Z) < 10.0) break;
+                }
+                if (w.Meetings.Offer is not null) w.Meetings.Pass();
+                w.Travel.Step(0.05);
+            }
+            Assert.True(w.Sightings.SeesNow("player", ChaosMap.GrainWagonId));
+            Assert.Null(w.StartEscortingWagon());
+            Assert.True(w.WagonTrail.EscortingWagon);
+        });
     }
 
     [Fact]

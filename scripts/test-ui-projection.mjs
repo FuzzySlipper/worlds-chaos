@@ -202,6 +202,15 @@ function createMockDocument() {
         }
       }
     }
+    prepend(...nodes) {
+      for (let i = nodes.length - 1; i >= 0; i--) {
+        const node = nodes[i];
+        if (typeof node === 'object' && node !== null) {
+          node.parentElement = this;
+          this.children.unshift(node);
+        }
+      }
+    }
     replaceChildren(...nodes) {
       for (const child of this.children) child.parentElement = null;
       this.children = [];
@@ -728,12 +737,30 @@ test('relief map root does not match Engine interactive UI selector and does not
     source: 'Seen yourself',
     summary: 'Grain wagon moving south toward Redgate',
     knowledgeAge: 'In sight now',
+    observedAt: '12:25:00',
     inSightNow: true,
     escorting: false,
   }]);
   assert.ok(container.queryByClass('mover-badge').some((b) => b.textContent === 'Seen now'));
-  const escortBtn = container.queryByClass('mover-actions')[0].children.find((b) => b.textContent === 'Follow / Escort');
+  const escortBtn = container.queryByClass('mover-actions')[0].children.find((b) => !b.hidden && b.textContent === 'Follow / Escort');
   assert.ok(escortBtn, 'expected Follow / Escort button when wagon is Seen now');
+
+  // Ticking observedAt on a live mover must preserve the exact button DOM node so clicks at 16x/60x never drop.
+  showWagonState([{
+    id: 'grain-wagon',
+    name: 'Grain wagon',
+    kind: 'convoy',
+    sightingKind: 'live',
+    source: 'Seen yourself',
+    summary: 'Grain wagon moving south toward Redgate',
+    knowledgeAge: 'In sight now',
+    observedAt: '12:25:04',
+    inSightNow: true,
+    escorting: false,
+  }]);
+  const escortBtnAfterTick = container.queryByClass('mover-actions')[0].children.find((b) => !b.hidden && b.textContent === 'Follow / Escort');
+  assert.strictEqual(escortBtnAfterTick, escortBtn, 'Follow / Escort button DOM node must survive live observedAt ticks');
+
   for (const fn of escortBtn.listeners.get('click') ?? []) fn({ stopPropagation() {} });
   assert.deepEqual(requests.at(-1), { act: 'escort-wagon' });
 

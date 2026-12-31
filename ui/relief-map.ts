@@ -1044,7 +1044,23 @@ export function mountReliefMap(
   let open = false;
   let currentTravel: TravelFacts | null = null;
   let lastReportsJson = '';
+  let lastMoversJson = '';
   const labelSlots = new Map<string, { btn: HTMLButtonElement; label: ReliefMapLabelFacts }>();
+  const moverSlots = new Map<string, {
+    card: HTMLDivElement;
+    nameEl: HTMLElement;
+    badge: HTMLSpanElement;
+    meta: HTMLSpanElement;
+    body: HTMLParagraphElement;
+    goBtn: HTMLButtonElement;
+    escortBtn: HTMLButtonElement;
+    id: string;
+  }>();
+  let lostTrailSlot: {
+    card: HTMLDivElement;
+    nameEl: HTMLElement;
+    body: HTMLParagraphElement;
+  } | null = null;
   const routeOptionSlots: { btn: HTMLButtonElement; left: HTMLSpanElement; right: HTMLSpanElement; optionIndex: number }[] = [];
 
   tripPauseBtn.addEventListener('click', (e) => {
@@ -1156,8 +1172,12 @@ export function mountReliefMap(
           currentTravel = null;
           hoverTip.hidden = true;
           lastReportsJson = '';
+          lastMoversJson = '';
           labelSlots.clear();
           labelsLayer.replaceChildren();
+          moverSlots.clear();
+          lostTrailSlot = null;
+          moversWrap.replaceChildren();
         }
       }
       if (!facts) return;
@@ -1220,33 +1240,51 @@ export function mountReliefMap(
         if (qRg?.canSetOut) quickRgBtn.textContent = `To Redgate (${Math.round(qRg.stretchMetres)} m)`;
       }
 
-      const reportsSig = JSON.stringify({
-        reports: facts.reports,
-        movers: facts.movers,
-        lostTrail: facts.lostTrail ?? null,
-        escortingWagon: facts.escortingWagon ?? false,
+      // Update mover cards in place by id so live observedAt ticks during 16x/60x travel never
+      // destroy/recreate the Go / Follow / Escort buttons mid-click.
+      const moversSig = JSON.stringify({
+        lostTrail: facts.lostTrail
+          ? { id: facts.lostTrail.id, name: facts.lostTrail.name, summary: facts.lostTrail.summary }
+          : null,
+        movers: facts.movers.map((m) => ({
+          id: m.id,
+          name: m.name,
+          stateKey: m.sightingKind ?? (m.inSightNow === false ? 'last_seen' : 'live'),
+          escorting: m.escorting ?? false,
+          source: m.source ?? '',
+          knowledgeAge: m.knowledgeAge ?? '',
+          summary: m.summary,
+        })),
       });
-      if (reportsSig !== lastReportsJson) {
-        lastReportsJson = reportsSig;
-        moversWrap.replaceChildren();
+      if (moversSig !== lastMoversJson) {
+        lastMoversJson = moversSig;
         if (facts.lostTrail) {
-          const card = doc.createElement('div');
-          card.className = 'mover-card is-lost';
-          const head = doc.createElement('div');
-          head.className = 'mover-head';
-          const nameEl = doc.createElement('strong');
-          nameEl.textContent = facts.lostTrail.name;
-          const badge = doc.createElement('span');
-          badge.className = 'mover-badge';
-          badge.textContent = 'Lost trail';
-          head.append(nameEl, badge);
-          const body = doc.createElement('p');
-          body.className = 'intel-muted';
-          body.textContent = facts.lostTrail.summary;
-          card.append(head, body);
-          moversWrap.append(card);
+          if (!lostTrailSlot) {
+            const card = doc.createElement('div');
+            card.className = 'mover-card is-lost';
+            const head = doc.createElement('div');
+            head.className = 'mover-head';
+            const nameEl = doc.createElement('strong');
+            const badge = doc.createElement('span');
+            badge.className = 'mover-badge';
+            badge.textContent = 'Lost trail';
+            head.append(nameEl, badge);
+            const body = doc.createElement('p');
+            body.className = 'intel-muted';
+            card.append(head, body);
+            lostTrailSlot = { card, nameEl, body };
+            moversWrap.prepend(card);
+          }
+          lostTrailSlot.nameEl.textContent = facts.lostTrail.name;
+          lostTrailSlot.body.textContent = facts.lostTrail.summary;
+        } else if (lostTrailSlot) {
+          lostTrailSlot.card.remove();
+          lostTrailSlot = null;
         }
+
+        const liveMoverIds = new Set<string>();
         for (const m of facts.movers) {
+          liveMoverIds.add(m.id);
           const stateKey = m.sightingKind ?? (m.inSightNow === false ? 'last_seen' : 'live');
           const badgeText = stateKey === 'live'
             ? (m.escorting ? 'Seen now · Escorting' : 'Seen now')
@@ -1255,43 +1293,53 @@ export function mountReliefMap(
               : stateKey === 'trail'
                 ? 'Wheel tracks'
                 : 'Last seen';
-          const card = doc.createElement('div');
-          card.className = `mover-card${stateKey === 'live' ? ' is-live' : ''}`;
-          const head = doc.createElement('div');
-          head.className = 'mover-head';
-          const nameEl = doc.createElement('strong');
-          nameEl.textContent = m.name;
-          const badge = doc.createElement('span');
-          badge.className = 'mover-badge';
-          badge.textContent = badgeText;
-          head.append(nameEl, badge);
-          const meta = doc.createElement('span');
-          meta.className = 'report-meta';
-          meta.textContent = m.source
+          let slot = moverSlots.get(m.id);
+          if (!slot) {
+            const card = doc.createElement('div');
+            const head = doc.createElement('div');
+            head.className = 'mover-head';
+            const nameEl = doc.createElement('strong');
+            const badge = doc.createElement('span');
+            badge.className = 'mover-badge';
+            head.append(nameEl, badge);
+            const meta = doc.createElement('span');
+            meta.className = 'report-meta';
+            const body = doc.createElement('p');
+            body.className = 'intel-line';
+            const actions = doc.createElement('div');
+            actions.className = 'mover-actions';
+            const goBtn = mkBtn('Check spot', '', { act: 'pick', id: m.id, focus: true });
+            const escortBtn = mkBtn('Follow / Escort', 'primary', { act: 'escort-wagon' });
+            actions.append(goBtn, escortBtn);
+            card.append(head, meta, body, actions);
+            moversWrap.append(card);
+            slot = { card, nameEl, badge, meta, body, goBtn, escortBtn, id: m.id };
+            moverSlots.set(m.id, slot);
+          }
+          slot.card.className = `mover-card${stateKey === 'live' ? ' is-live' : ''}`;
+          slot.nameEl.textContent = m.name;
+          slot.badge.textContent = badgeText;
+          slot.meta.textContent = m.source
             ? `${m.source} · ${m.knowledgeAge ?? ''}`
             : (m.knowledgeAge ?? '');
-          const body = doc.createElement('p');
-          body.className = 'intel-line';
-          body.textContent = m.summary;
-          const actions = doc.createElement('div');
-          actions.className = 'mover-actions';
-          const goBtn = mkBtn(
-            stateKey === 'live' ? 'Go to spot' : stateKey === 'trail' ? 'Go to tracks' : 'Check spot',
-            '',
-            { act: 'pick', id: m.id, focus: true },
-          );
-          actions.append(goBtn);
-          if (stateKey === 'live' || m.escorting) {
-            const escortBtn = mkBtn(
-              m.escorting ? 'Stop escort' : 'Follow / Escort',
-              m.escorting ? 'active' : 'primary',
-              { act: 'escort-wagon' },
-            );
-            actions.append(escortBtn);
-          }
-          card.append(head, meta, body, actions);
-          moversWrap.append(card);
+          slot.body.textContent = m.summary;
+          slot.goBtn.textContent = stateKey === 'live' ? 'Go to spot' : stateKey === 'trail' ? 'Go to tracks' : 'Check spot';
+          const showEscort = stateKey === 'live' || m.escorting === true;
+          slot.escortBtn.hidden = !showEscort;
+          slot.escortBtn.textContent = m.escorting ? 'Stop escort' : 'Follow / Escort';
+          slot.escortBtn.className = `btn ${m.escorting ? 'active' : 'primary'}`;
         }
+        for (const [id, slot] of moverSlots) {
+          if (!liveMoverIds.has(id)) {
+            slot.card.remove();
+            moverSlots.delete(id);
+          }
+        }
+      }
+
+      const reportsSig = JSON.stringify(facts.reports);
+      if (reportsSig !== lastReportsJson) {
+        lastReportsJson = reportsSig;
         reportsWrap.replaceChildren();
         if (facts.reports.length === 0) {
           const empty = doc.createElement('p');

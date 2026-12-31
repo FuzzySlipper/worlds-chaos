@@ -1078,8 +1078,41 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             targetLabel: "Grain wagon",
             allowField: TravelRules.TravelMode == ChaosTravelMode.Foot,
             allowSyncFieldPrepare: false);
+        bool alreadyClose = !plan.CanSetOut
+            && ((plan.Refusal is not null && plan.Refusal.StartsWith("Already at ", StringComparison.Ordinal))
+                || double.Hypot(targetWorld.X - PlayerValleyWorldFeet().X, targetWorld.Z - PlayerValleyWorldFeet().Z) < 25.0);
+        if (alreadyClose)
+        {
+            // Player is right beside the observed wagon: project a short lead along its observed heading
+            // (strictly from SightingRecord.Where, never hidden truth) so escort begins facing the same way.
+            Vector3 fwd = Facing.Forward(observed.Yaw);
+            if (fwd.LengthSquared() > 1e-4f)
+            {
+                Vector3 lead = targetWorld + Vector3.Normalize(fwd) * 45f;
+                GrainRoadPreview leadPlan = TravelRules.PlanGrainRoadTrip(
+                    targetWorldX: lead.X,
+                    targetWorldZ: lead.Z,
+                    targetLabel: "Grain wagon",
+                    allowField: TravelRules.TravelMode == ChaosTravelMode.Foot,
+                    allowSyncFieldPrepare: false);
+                if (leadPlan.CanSetOut) plan = leadPlan;
+            }
+        }
         if (!plan.CanSetOut)
+        {
+            if (alreadyClose && Travel.IsActive && !Travel.IsSteppingDown)
+            {
+                WagonTrail = WagonTrail with { EscortingWagon = true };
+                double? effectiveHoldPb = playback;
+                if (effectiveHoldPb is double pb && double.IsFinite(pb) && pb >= 0)
+                    Travel.Playback = Math.Clamp(pb, 0, 240);
+                if (!MapSettings.FastTimeWhileEscorting && Travel.Playback > 1.0)
+                    Travel.Playback = 1.0;
+                Travel.Wait();
+                return null;
+            }
             return plan.Refusal ?? "Cannot route to the grain wagon from here.";
+        }
 
         double? effectivePlayback = playback;
         if (!MapSettings.FastTimeWhileEscorting)
@@ -1148,7 +1181,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         retargetingEscort = true;
         try
         {
-            bool keepMoving = Travel.Phase is TravelPhase.Moving or TravelPhase.Arrived;
+            bool keepMoving = Travel.Phase is TravelPhase.Moving or TravelPhase.Arrived or TravelPhase.Waiting;
             StartOrRerouteMapTravel(plan, paused: !keepMoving);
         }
         finally

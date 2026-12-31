@@ -343,6 +343,7 @@ internal sealed class ChaosReliefMap : IDisposable
                 ReliefMapMover a = currentIntel.KnownMovers[i];
                 ReliefMapMover b = intel.KnownMovers[i];
                 if (a.Id != b.Id || a.SightingKind != b.SightingKind || a.InSightNow != b.InSightNow
+                    || a.Escorting != b.Escorting
                     || Math.Abs(a.WorldX - b.WorldX) > 0.25 || Math.Abs(a.WorldZ - b.WorldZ) > 0.25
                     || MathF.Abs(a.YawRadians - b.YawRadians) > 0.02f)
                 {

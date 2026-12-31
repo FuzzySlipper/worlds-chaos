@@ -5,6 +5,7 @@ using Chaos.Voxels;
 using RustyWorlds.Actors;
 using RustyWorlds.Noticing;
 using RustyWorlds.Roads;
+using RustyWorlds.Walking;
 using RustyWorlds.Weather;
 
 namespace Chaos.World;
@@ -240,10 +241,8 @@ internal sealed class ChaosSightings : ISightingRules
 
     internal static string FormatCompass(float yawRadians)
     {
-        // Match ChaosMapBook / Road yaw convention: +X = east, +Z = south, -Z = north.
-        float dx = MathF.Sin(yawRadians);
-        float dz = MathF.Cos(yawRadians);
-        double deg = Math.Atan2(dx, -dz) * (180.0 / Math.PI);
+        Vector3 fwd = Facing.Forward(yawRadians);
+        double deg = Math.Atan2(fwd.X, -fwd.Z) * (180.0 / Math.PI);
         if (deg < 0) deg += 360.0;
         return deg switch
         {
@@ -284,8 +283,8 @@ internal sealed class ChaosSightings : ISightingRules
             Spot realSpot = way.SpotAt(along);
             bool visible = HasSightline(playerSpot, realSpot, now, out double dist, out double maxR, out string reason);
             truthStr = FormattableString.Invariant(
-                $"road={way.Road.Name} along={along:0.1}m pos=({realSpot.Feet.X:0.1},{realSpot.Feet.Y:0.1},{realSpot.Feet.Z:0.1}) inPlay={way.InPlay} held={way.Held?.By ?? "none"} sacks={world.Convoy.OnWagon}");
-            losStr = FormattableString.Invariant($"visible={visible} dist={dist:0.1}m cap={maxR:0}m reason=\"{reason}\"");
+                $"road={way.Road.Name} along={along:0.0}m pos=({realSpot.Feet.X:0.0},{realSpot.Feet.Y:0.0},{realSpot.Feet.Z:0.0}) inPlay={way.InPlay} held={way.Held?.By ?? "none"} sacks={world.Convoy.OnWagon}");
+            losStr = FormattableString.Invariant($"visible={visible} dist={dist:0.0}m cap={maxR:0}m reason=\"{reason}\"");
         }
         else
         {
