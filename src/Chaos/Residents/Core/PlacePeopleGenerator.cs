@@ -7,7 +7,7 @@ namespace Chaos.Residents.Core;
 /// <item><description><c>Named</c> residents always come first with their explicit IDs; <c>Trades</c> counts generate additional residents with stable IDs <c>&lt;place&gt;/&lt;trade&gt;/&lt;1..n&gt;</c>.</description></item>
 /// <item><description>Every physical and wardrobe attribute is drawn via <see cref="KeyedDraw"/> from <c>(seed, id, part, candidateKey)</c>.</description></item>
 /// <item><description>Saved looks passed in <c>keptById</c> are preserved verbatim so recipe edits never re-dress a resident mid-game.</description></item>
-/// <item><description>Names are guaranteed unique within a place: saved and pinned names are reserved first, then drawn names take their next-best ranked name pair on collision.</description></item>
+/// <item><description>Names are guaranteed unique within a place: saved and pinned names are reserved first, then freshly drawn unnamed residents resolve ties in ordinal <c>Id</c> order (independent of roster list position), taking their next-best ranked name pair on collision.</description></item>
 /// </list>
 /// </summary>
 public static class PlacePeopleGenerator
@@ -87,15 +87,21 @@ public static class PlacePeopleGenerator
                 needsGeneratedName[i] = true;
         }
 
-        // Pass 2: assign unique generated names in deterministic order (named without pinned name, then counted trades by trade key & ordinal).
-        // Because counted IDs grow at the tail of each trade, increasing a trade count never renames an earlier resident.
+        // Pass 2: assign unique generated names in deterministic ordinal Id order, completely independent of roster list order.
+        // Saved and pinned names were reserved in Pass 1 so they are never stolen; among fresh draws, the lexically earlier Id
+        // keeps its top ranked pair and any later Id takes its next-best available pair.
+        List<int> unnamedIndices = [];
         for (int i = 0; i < specs.Count; i++)
+            if (needsGeneratedName[i]) unnamedIndices.Add(i);
+        unnamedIndices.Sort((a, b) => string.CompareOrdinal(results[a].Id, results[b].Id));
+
+        for (int k = 0; k < unnamedIndices.Count; k++)
         {
-            if (!needsGeneratedName[i]) continue;
-            DrawnPerson person = results[i];
+            int idx = unnamedIndices[k];
+            DrawnPerson person = results[idx];
             string uniqueName = DrawUniqueName(catalog, place.Seed, person.Id, person.People, person.Frame, reservedNames);
             reservedNames.Add(uniqueName);
-            results[i] = person with { Name = uniqueName };
+            results[idx] = person with { Name = uniqueName };
         }
 
         return results;
@@ -160,15 +166,27 @@ public static class PlacePeopleGenerator
         if (!catalog.Sets.TryGetValue(setId, out DressSetSpec? dressSet))
             throw new InvalidOperationException($"Unknown wardrobe set '{setId}' for resident '{id}' in '{place.Place}'.");
 
+        // Apply place.Guard.Livery only when wearing the place's own guard set; overriding to another guard set
+        // uses that set's own default livery unless spec.Livery is explicitly given.
+        bool usesPlaceGuardSet = place.Guard is not null
+            && string.Equals(setId, place.Guard.Set, StringComparison.Ordinal);
         string? livery = !string.IsNullOrWhiteSpace(spec.Livery)
             ? spec.Livery
-            : isGuard
-                ? place.Guard?.Livery ?? dressSet.Livery
+            : usesPlaceGuardSet
+                ? place.Guard!.Livery ?? dressSet.Livery
                 : dressSet.Livery;
 
-        // 4. Frame ('m' / 'f') — inferred from any pinned face/cut/hat or drawn across frames supported by this trade & set.
-        string frame = ResolveFrame(catalog, seed, id, trade, dressSet, spec);
+        // 4. Constrain compatible faces & frames from all pinned pieces (frame, face, hair, cut, hat, build, beard)
+        // so partial overrides like a hair-only pin never draw an incompatible frame or skull.
+        string[] compatibleFaces = ResolveCompatibleFaces(catalog, spec, id, place.Place);
+        string frame = ResolveFrame(catalog, seed, id, trade, dressSet, spec, compatibleFaces);
         FrameSpec frameSpec = catalog.Frames[frame];
+        string[] frameCompatibleFaces = compatibleFaces
+            .Where(faceKey => catalog.Faces[faceKey].Frame == frame)
+            .ToArray();
+        if (frameCompatibleFaces.Length == 0)
+            throw new InvalidOperationException(
+                $"Pinned pieces for resident '{id}' in '{place.Place}' leave no compatible face on frame '{frame}'.");
 
         // 5. Adults-only age and socio-economic means bands.
         AdultAge age = !string.IsNullOrWhiteSpace(spec.Age)
@@ -182,7 +200,7 @@ public static class PlacePeopleGenerator
         // 6. Face, hair, ink, eyes, build, height (adult age biases face, hair, and ink weights).
         string face = !string.IsNullOrWhiteSpace(spec.Face)
             ? spec.Face
-            : PickFace(catalog, seed, id, frame, age);
+            : PickFace(catalog, seed, id, frameCompatibleFaces, age);
         FaceSpec faceSpec = catalog.Faces[face];
 
         string hair = !string.IsNullOrWhiteSpace(spec.Hair)
@@ -322,12 +340,17 @@ public static class PlacePeopleGenerator
             foreach (string slot in slots)
             {
                 if (!dressSet.Roles.TryGetValue(slot, out RoleRecipe? role)) continue;
+                int cutsBefore = cuts.Count;
                 foreach (string c in role.Cuts)
                     if (catalog.Cuts.TryGetValue(c, out CutSpec? cs) && cs.Frame == frame) cuts.Add(c);
+                if (cuts.Count == cutsBefore) continue;
                 foreach (string h in role.Hats)
                     if (h == "none" || (catalog.Hats.TryGetValue(h, out HatSpec? hs) && hs.Frame == frame)) hats.Add(h);
                 if (role.Colours is { Length: > 0 })
                     foreach (string col in role.Colours) colours.Add(col);
+                // Specific trades prefer the first matching role slot (exact match before fallback) so
+                // supplemental slots never mix uniforms or hats with fallback roles; broad trades opt into unioning.
+                if (!trade.CombineRoleSlots) break;
             }
         }
 
@@ -368,38 +391,93 @@ public static class PlacePeopleGenerator
         return specs;
     }
 
+    private static string[] ResolveCompatibleFaces(WardrobeCatalog catalog, PlaceResidentSpec spec, string id, string place)
+    {
+        IEnumerable<string> candidates = !string.IsNullOrWhiteSpace(spec.Face)
+            ? (catalog.Faces.ContainsKey(spec.Face)
+                ? [spec.Face]
+                : throw new InvalidOperationException($"Unknown face '{spec.Face}' for resident '{id}' in '{place}'."))
+            : catalog.Faces.Keys;
+
+        string? requiredFrame = null;
+        void RequireFrame(string frame, string source)
+        {
+            if (requiredFrame is not null && requiredFrame != frame)
+                throw new InvalidOperationException(
+                    $"Incompatible pins for resident '{id}' in '{place}': {source} requires frame '{frame}' but another pin requires '{requiredFrame}'.");
+            requiredFrame = frame;
+        }
+
+        if (!string.IsNullOrWhiteSpace(spec.Frame))
+            RequireFrame(spec.Frame, $"frame '{spec.Frame}'");
+        if (!string.IsNullOrWhiteSpace(spec.Face))
+            RequireFrame(catalog.Faces[spec.Face].Frame, $"face '{spec.Face}'");
+        if (!string.IsNullOrWhiteSpace(spec.Cut) && catalog.Cuts.TryGetValue(spec.Cut, out CutSpec? cutSpec))
+            RequireFrame(cutSpec.Frame, $"cut '{spec.Cut}'");
+        if (!string.IsNullOrWhiteSpace(spec.Hat) && spec.Hat != "none" && catalog.Hats.TryGetValue(spec.Hat, out HatSpec? hatSpec))
+            RequireFrame(hatSpec.Frame, $"hat '{spec.Hat}'");
+        if (!string.IsNullOrWhiteSpace(spec.Build))
+        {
+            foreach ((string fKey, FrameSpec fSpec) in catalog.Frames)
+            {
+                if (fSpec.Builds.Any(b => b.Key == spec.Build))
+                {
+                    RequireFrame(fKey, $"build '{spec.Build}'");
+                    break;
+                }
+            }
+        }
+
+        List<string> matched = [];
+        foreach (string faceKey in candidates.OrderBy(k => k, StringComparer.Ordinal))
+        {
+            FaceSpec face = catalog.Faces[faceKey];
+            if (requiredFrame is not null && face.Frame != requiredFrame) continue;
+            if (!string.IsNullOrWhiteSpace(spec.Beard) && spec.Beard != "none" && face.Frame == "f") continue;
+            if (!string.IsNullOrWhiteSpace(spec.Hair) && !face.Hair.Contains(spec.Hair, StringComparer.Ordinal)) continue;
+            matched.Add(faceKey);
+        }
+
+        if (matched.Count == 0)
+            throw new InvalidOperationException(
+                $"Pinned pieces for resident '{id}' in '{place}' match no compatible face in the catalog.");
+
+        return [.. matched];
+    }
+
     private static string ResolveFrame(
         WardrobeCatalog catalog,
         ulong seed,
         string id,
         TradeRecipe trade,
         DressSetSpec dressSet,
-        PlaceResidentSpec spec)
+        PlaceResidentSpec spec,
+        string[] compatibleFaces)
     {
         if (!string.IsNullOrWhiteSpace(spec.Frame)) return spec.Frame;
-        if (!string.IsNullOrWhiteSpace(spec.Face) && catalog.Faces.TryGetValue(spec.Face, out FaceSpec? f)) return f.Frame;
-        if (!string.IsNullOrWhiteSpace(spec.Cut) && catalog.Cuts.TryGetValue(spec.Cut, out CutSpec? c)) return c.Frame;
-        if (!string.IsNullOrWhiteSpace(spec.Hat) && spec.Hat != "none" && catalog.Hats.TryGetValue(spec.Hat, out HatSpec? h)) return h.Frame;
 
+        HashSet<string> faceFrames = new(compatibleFaces.Select(f => catalog.Faces[f].Frame), StringComparer.Ordinal);
         IEnumerable<string> candidates = trade.Frames is { Length: > 0 } ? trade.Frames : catalog.Frames.Keys;
         string[] supported = candidates
-            .Where(fr => catalog.Frames.ContainsKey(fr) && ResolveTradeWardrobe(catalog, trade, dressSet, fr).Cuts.Length > 0)
+            .Where(fr => catalog.Frames.ContainsKey(fr)
+                && faceFrames.Contains(fr)
+                && (ResolveTradeWardrobe(catalog, trade, dressSet, fr).Cuts.Length > 0 || !string.IsNullOrWhiteSpace(spec.Cut)))
             .OrderBy(fr => fr, StringComparer.Ordinal)
             .ToArray();
 
         if (supported.Length == 0)
-            throw new InvalidOperationException($"Trade '{trade.Key}' has no frame-compatible cuts in wardrobe set '{dressSet.Id}'.");
+            throw new InvalidOperationException(
+                $"Trade '{trade.Key}' has no compatible frame in wardrobe set '{dressSet.Id}' matching pinned pieces for '{id}'.");
 
         return KeyedDraw.Pick(seed, id, "frame", supported);
     }
 
-    private static string PickFace(WardrobeCatalog catalog, ulong seed, string id, string frame, AdultAge age)
+    private static string PickFace(WardrobeCatalog catalog, ulong seed, string id, string[] compatibleFaces, AdultAge age)
     {
-        List<(string Key, double Weight)> weighted = [];
-        foreach (string key in catalog.Faces.Keys.OrderBy(k => k, StringComparer.Ordinal))
+        List<(string Key, double Weight)> weighted = new(compatibleFaces.Length);
+        foreach (string key in compatibleFaces)
         {
             FaceSpec face = catalog.Faces[key];
-            if (face.Frame != frame) continue;
             double weight = age switch
             {
                 AdultAge.Older => face.Older ? 3.5 : 1.0,
@@ -465,17 +543,16 @@ public static class PlacePeopleGenerator
 
     private static string PickBeard(WardrobeCatalog catalog, ulong seed, string id, AdultAge age)
     {
+        IReadOnlyDictionary<string, double>? ageMap = catalog.GroomingAgeMultipliers is not null
+            && catalog.GroomingAgeMultipliers.TryGetValue(age, out IReadOnlyDictionary<string, double>? found)
+            ? found
+            : null;
         List<(string Key, double Weight)> weighted = new(catalog.Grooming.Count);
         foreach (string key in catalog.Grooming.Keys.OrderBy(k => k, StringComparer.Ordinal))
         {
             double baseWeight = Math.Max(0, catalog.Grooming[key]);
             if (baseWeight <= 0.0) continue;
-            double ageFactor = age switch
-            {
-                AdultAge.Young => key is "none" or "moustache" or "swept" ? 1.5 : key is "long" or "bushy" or "full" ? 0.45 : 0.85,
-                AdultAge.Older => key is "full" or "bushy" or "long" or "walrus" or "mutton-chops" ? 1.6 : 0.9,
-                _ => 1.0,
-            };
+            double ageFactor = ageMap is not null && ageMap.TryGetValue(key, out double mult) ? mult : 1.0;
             weighted.Add((key, baseWeight * ageFactor));
         }
         return KeyedDraw.PickWeighted(seed, id, "beard", weighted);

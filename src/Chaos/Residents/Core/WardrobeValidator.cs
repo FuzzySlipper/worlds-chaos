@@ -382,6 +382,11 @@ public static class WardrobeValidator
                     Error(rScope, $"Named resident references unknown face '{spec.Face}'.");
                     preCheckFailed = true;
                 }
+                if (spec.Hair is not null && !catalog.Faces.Values.Any(f => f.Hair.Contains(spec.Hair, StringComparer.Ordinal)))
+                {
+                    Error(rScope, $"Named resident references unknown hair '{spec.Hair}'.");
+                    preCheckFailed = true;
+                }
                 if (spec.Cut is not null && !catalog.Cuts.ContainsKey(spec.Cut))
                 {
                     Error(rScope, $"Named resident references unknown cut '{spec.Cut}'.");
@@ -410,6 +415,51 @@ public static class WardrobeValidator
                 if (spec.Beard is not null && spec.Beard != "none" && !catalog.Grooming.ContainsKey(spec.Beard))
                 {
                     Error(rScope, $"Named resident references unknown beard '{spec.Beard}'.");
+                    preCheckFailed = true;
+                }
+
+                // Report all cross-frame pin incompatibilities up front so authors see every issue at once.
+                string? pinnedFrame = spec.Frame
+                    ?? (spec.Face is not null && catalog.Faces.TryGetValue(spec.Face, out FaceSpec? pf) ? pf.Frame : null);
+                if (pinnedFrame is not null)
+                {
+                    if (spec.Face is not null && catalog.Faces.TryGetValue(spec.Face, out FaceSpec? faceSpec) && faceSpec.Frame != pinnedFrame)
+                    {
+                        Error(rScope, $"Face '{spec.Face}' belongs to frame '{faceSpec.Frame}', not '{pinnedFrame}'.");
+                        preCheckFailed = true;
+                    }
+                    if (spec.Cut is not null && catalog.Cuts.TryGetValue(spec.Cut, out CutSpec? cutSpec) && cutSpec.Frame != pinnedFrame)
+                    {
+                        Error(rScope, $"Cut '{spec.Cut}' belongs to frame '{cutSpec.Frame}', not '{pinnedFrame}'.");
+                        preCheckFailed = true;
+                    }
+                    if (spec.Hat is not null && spec.Hat != "none" && catalog.Hats.TryGetValue(spec.Hat, out HatSpec? hatSpec) && hatSpec.Frame != pinnedFrame)
+                    {
+                        Error(rScope, $"Hat '{spec.Hat}' belongs to frame '{hatSpec.Frame}', not '{pinnedFrame}'.");
+                        preCheckFailed = true;
+                    }
+                    if (spec.Build is not null && catalog.Frames.TryGetValue(pinnedFrame, out FrameSpec? frameSpec)
+                        && !frameSpec.Builds.Any(b => b.Key == spec.Build))
+                    {
+                        Error(rScope, $"Build '{spec.Build}' does not belong to frame '{pinnedFrame}'.");
+                        preCheckFailed = true;
+                    }
+                    if (pinnedFrame == "f" && spec.Beard is not null && spec.Beard != "none")
+                    {
+                        Error(rScope, $"Female frame cannot wear beard '{spec.Beard}'.");
+                        preCheckFailed = true;
+                    }
+                    if (spec.Hair is not null && !catalog.Faces.Values.Any(f => f.Frame == pinnedFrame && f.Hair.Contains(spec.Hair, StringComparer.Ordinal)))
+                    {
+                        Error(rScope, $"Hair '{spec.Hair}' has no fitted head on frame '{pinnedFrame}'.");
+                        preCheckFailed = true;
+                    }
+                }
+                if (spec.Face is not null && spec.Hair is not null
+                    && catalog.Faces.TryGetValue(spec.Face, out FaceSpec? pinnedHead)
+                    && !pinnedHead.Hair.Contains(spec.Hair, StringComparer.Ordinal))
+                {
+                    Error(rScope, $"Hair '{spec.Hair}' is not fitted to skull '{spec.Face}'.");
                     preCheckFailed = true;
                 }
             }
@@ -503,6 +553,17 @@ public static class WardrobeValidator
 
         if (!catalog.Colours.ContainsKey(p.Colour))
             Error($"Unknown colour '{p.Colour}'.");
+        if (!catalog.Sets.TryGetValue(p.Set, out DressSetSpec? dressSet))
+        {
+            Error($"Unknown wardrobe set '{p.Set}'.");
+        }
+        else if (dressSet.Liveries is { Length: > 0 })
+        {
+            if (string.IsNullOrWhiteSpace(p.Livery) || !dressSet.Liveries.Contains(p.Livery, StringComparer.Ordinal))
+                Error($"Livery '{p.Livery ?? "(none)"}' is not issued by uniform set '{p.Set}'.");
+            if (!dressSet.Liveries.Contains(p.Colour, StringComparer.Ordinal))
+                Error($"Uniform colour '{p.Colour}' is not issued by uniform set '{p.Set}'.");
+        }
         if (!catalog.Inks.ContainsKey(p.Ink))
             Error($"Unknown ink '{p.Ink}'.");
         if (!catalog.Eyes.Contains(p.Eyes, StringComparer.Ordinal))

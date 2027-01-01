@@ -12,7 +12,8 @@ namespace Chaos.Residents;
 internal sealed record TradeCatalogueDocument(
     Dictionary<string, TradeRecipe> Trades,
     Dictionary<string, string>? CutMeans = null,
-    Dictionary<string, string>? HatMeans = null);
+    Dictionary<string, string>? HatMeans = null,
+    Dictionary<string, Dictionary<string, double>>? GroomingAgeMultipliers = null);
 
 internal sealed record NameCatalogueDocument(
     Dictionary<string, NamePoolSpec> Pools);
@@ -121,6 +122,7 @@ internal sealed class ChaosPeopleCatalog
 
         Dictionary<string, MeansBand> cutMeans = ParseMeansMap(tradesDoc.CutMeans);
         Dictionary<string, MeansBand> hatMeans = ParseMeansMap(tradesDoc.HatMeans);
+        Dictionary<AdultAge, IReadOnlyDictionary<string, double>> groomingAge = ParseGroomingAgeMap(tradesDoc.GroomingAgeMultipliers);
 
         string[] eyes = wardrobe.Eyes.Keys.OrderBy(k => k, StringComparer.Ordinal).ToArray();
 
@@ -140,7 +142,8 @@ internal sealed class ChaosPeopleCatalog
             CutMeans: cutMeans,
             HatMeans: hatMeans,
             OlderInks: OlderInkKeys,
-            OlderHairs: OlderHairKeys);
+            OlderHairs: OlderHairKeys,
+            GroomingAgeMultipliers: groomingAge);
 
         return new ChaosPeopleCatalog(catalog);
     }
@@ -207,6 +210,16 @@ internal sealed class ChaosPeopleCatalog
         if (raw is null) return map;
         foreach ((string key, string value) in raw)
             map[key] = PlacePeopleGenerator.ParseMeans(value);
+        return map;
+    }
+
+    private static Dictionary<AdultAge, IReadOnlyDictionary<string, double>> ParseGroomingAgeMap(
+        Dictionary<string, Dictionary<string, double>>? raw)
+    {
+        Dictionary<AdultAge, IReadOnlyDictionary<string, double>> map = [];
+        if (raw is null) return map;
+        foreach ((string ageKey, Dictionary<string, double> weights) in raw)
+            map[PlacePeopleGenerator.ParseAge(ageKey)] = new Dictionary<string, double>(weights, StringComparer.Ordinal);
         return map;
     }
 }

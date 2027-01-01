@@ -81,7 +81,8 @@ public sealed record TradeRecipe(
     Dictionary<string, int>? MeansWeights = null,
     Dictionary<string, int>? AgeWeights = null,
     string? DefaultWorkLine = null,
-    string? DefaultRestLine = null);
+    string? DefaultRestLine = null,
+    bool CombineRoleSlots = false);
 
 public sealed record NamePoolSpec(
     string[] MaleGiven,
@@ -108,7 +109,8 @@ public sealed record WardrobeCatalog(
     IReadOnlyDictionary<string, MeansBand>? CutMeans = null,
     IReadOnlyDictionary<string, MeansBand>? HatMeans = null,
     IReadOnlySet<string>? OlderInks = null,
-    IReadOnlySet<string>? OlderHairs = null);
+    IReadOnlySet<string>? OlderHairs = null,
+    IReadOnlyDictionary<AdultAge, IReadOnlyDictionary<string, double>>? GroomingAgeMultipliers = null);
 
 /// <summary>Guard wardrobe set and issued livery for a place. Shift (day/night) lives on the person, never here.</summary>
 public sealed record PlaceGuardSpec(

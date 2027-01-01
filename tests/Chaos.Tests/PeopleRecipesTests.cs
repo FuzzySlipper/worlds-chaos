@@ -117,6 +117,43 @@ public sealed class PeopleRecipesTests
                 Assert.True(afterById.TryGetValue(prior.Id, out DrawnPerson? next), $"Resident '{prior.Id}' disappeared.");
                 Assert.Equal(prior, next);
             }
+
+            // Confirm that prepending a colliding unnamed resident never renames resident-42 regardless of roster order (R13336-1).
+            PlacePeopleSpec solo = new(
+                Place: "collision-test",
+                Seed: 42,
+                People: "winter_porte",
+                Named: [new PlaceResidentSpec("resident-42", "porter", Frame: "m")]);
+            DrawnPerson r42Solo = Assert.Single(PlacePeopleGenerator.Generate(catalog, solo));
+
+            PlacePeopleSpec prepended = solo with
+            {
+                Named =
+                [
+                    new PlaceResidentSpec("resident-5", "porter", Frame: "m"),
+                    new PlaceResidentSpec("resident-42", "porter", Frame: "m"),
+                ],
+            };
+            IReadOnlyList<DrawnPerson> withPrepend = PlacePeopleGenerator.Generate(catalog, prepended);
+            Assert.Equal(r42Solo, withPrepend.Single(p => p.Id == "resident-42"));
+            Assert.NotEqual(withPrepend[0].Name, withPrepend[1].Name);
+
+            // Reversing roster list order changes nobody's whole DrawnPerson (including Name).
+            PlacePeopleSpec reversed = prepended with { Named = prepended.Named!.Reverse().ToArray() };
+            IReadOnlyList<DrawnPerson> withReverse = PlacePeopleGenerator.Generate(catalog, reversed);
+            Assert.Equal(
+                withPrepend.OrderBy(p => p.Id, StringComparer.Ordinal),
+                withReverse.OrderBy(p => p.Id, StringComparer.Ordinal));
+
+            // In a game under way (keptById), even a lexically earlier colliding newcomer never renames a saved resident.
+            DrawnPerson r5Solo = Assert.Single(PlacePeopleGenerator.Generate(catalog, solo with
+            {
+                Named = [new PlaceResidentSpec("resident-5", "porter", Frame: "m")],
+            }));
+            Dictionary<string, DrawnPerson> saved = new(StringComparer.Ordinal) { [r5Solo.Id] = r5Solo };
+            IReadOnlyList<DrawnPerson> withKept = PlacePeopleGenerator.Generate(catalog, prepended, saved);
+            Assert.Equal(r5Solo, withKept.Single(p => p.Id == "resident-5"));
+            Assert.NotEqual(withKept[0].Name, withKept[1].Name);
         });
     }
 
@@ -365,6 +402,206 @@ public sealed class PeopleRecipesTests
             IReadOnlyList<DrawnPerson> tight = PlacePeopleGenerator.Generate(tinyNames, tightPlace);
             Assert.Equal("Olen Hal", tight.Single(p => p.Id == "pin-1").Name);
             Assert.Equal(tight.Count, tight.Select(p => p.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        });
+    }
+
+    [Fact]
+    public void Means_influences_clothing_across_all_seven_civilian_peoples()
+    {
+        using var host = CountryWeaponInput.CreateHost();
+        host.Call(engine =>
+        {
+            WardrobeCatalog catalog = ChaosPeopleCatalog.Load(engine).Catalog;
+            string[] civilianPeoples =
+            [
+                "winter_porte", "utilitarian", "celestial", "necromancers",
+                "heights", "still_current", "long_caravan",
+            ];
+
+            foreach (string peopleSet in civilianPeoples)
+            {
+                PlacePeopleSpec humbleSpec = new(
+                    Place: $"means-{peopleSet}",
+                    Seed: 202,
+                    People: peopleSet,
+                    Named: Enumerable.Range(1, 60)
+                        .Select(i => new PlaceResidentSpec($"p-{i}", "townsfolk", Means: "humble"))
+                        .ToArray());
+                PlacePeopleSpec wealthySpec = humbleSpec with
+                {
+                    Named = Enumerable.Range(1, 60)
+                        .Select(i => new PlaceResidentSpec($"p-{i}", "townsfolk", Means: "wealthy"))
+                        .ToArray(),
+                };
+
+                IReadOnlyList<DrawnPerson> humble = PlacePeopleGenerator.Generate(catalog, humbleSpec);
+                IReadOnlyList<DrawnPerson> wealthy = PlacePeopleGenerator.Generate(catalog, wealthySpec);
+
+                int humbleHighCuts = humble.Count(p => catalog.CutMeans!.TryGetValue(p.Cut, out MeansBand m) && m >= MeansBand.Comfortable);
+                int wealthyHighCuts = wealthy.Count(p => catalog.CutMeans!.TryGetValue(p.Cut, out MeansBand m) && m >= MeansBand.Comfortable);
+                Assert.True(wealthyHighCuts > humbleHighCuts + 5,
+                    $"Set '{peopleSet}': expected wealthy townsfolk to wear finer cuts more often ({wealthyHighCuts} vs {humbleHighCuts}).");
+
+                int humbleHighHats = humble.Count(p => catalog.HatMeans!.TryGetValue(p.Hat, out MeansBand m) && m >= MeansBand.Comfortable);
+                int wealthyHighHats = wealthy.Count(p => catalog.HatMeans!.TryGetValue(p.Hat, out MeansBand m) && m >= MeansBand.Comfortable);
+                Assert.True(wealthyHighHats > humbleHighHats + 5,
+                    $"Set '{peopleSet}': expected wealthy townsfolk to wear finer hats more often ({wealthyHighHats} vs {humbleHighHats}).");
+            }
+        });
+    }
+
+    [Fact]
+    public void Hair_only_override_constrains_frame_and_face_to_fitted_assets_across_seeds()
+    {
+        using var host = CountryWeaponInput.CreateHost();
+        host.Call(engine =>
+        {
+            ChaosPeopleCatalog chaos = ChaosPeopleCatalog.Load(engine);
+
+            // R13336-4: hair-only pin 'low-bun' (female-only) and 'one-braid' (plum/rue only) and 'balding' (alder/elm only)
+            // must always resolve a compatible frame and face with an existing fitted hair GLB across every seed.
+            foreach ((string hair, string expectedFrame, string[] allowedFaces) in new[]
+            {
+                ("low-bun", "f", new[] { "lilac", "plum", "quince", "rose", "rue", "sorrel" }),
+                ("one-braid", "f", new[] { "plum", "rue" }),
+                ("balding", "m", new[] { "alder", "elm" }),
+            })
+            {
+                for (ulong seed = 0; seed < 48; seed++)
+                {
+                    PlacePeopleSpec spec = new(
+                        Place: "hair-pin",
+                        Seed: seed,
+                        People: "winter_porte",
+                        Named: [new PlaceResidentSpec("resident-1", "porter", Hair: hair)]);
+
+                    ValidationReport report = chaos.ValidateAll(engine, [spec]);
+                    Assert.True(report.IsValid, $"seed={seed} hair={hair}: " + string.Join("; ", report.Errors.Select(e => e.Message)));
+
+                    DrawnPerson person = Assert.Single(PlacePeopleGenerator.Generate(chaos.Catalog, spec));
+                    Assert.Equal(expectedFrame, person.Frame);
+                    Assert.Equal(hair, person.Hair);
+                    Assert.Contains(person.Face, allowedFaces);
+                }
+            }
+
+            // Genuinely incompatible pins (male frame + female-only hair, or face without that hairstyle) fail validation clearly.
+            PlacePeopleSpec badHairFrame = new(
+                Place: "bad-hair-frame",
+                Seed: 42,
+                People: "winter_porte",
+                Named: [new PlaceResidentSpec("bad-hf", "porter", Frame: "m", Hair: "low-bun")]);
+            Assert.False(chaos.ValidateAll(engine, [badHairFrame]).IsValid);
+
+            PlacePeopleSpec badHairFace = new(
+                Place: "bad-hair-face",
+                Seed: 42,
+                People: "winter_porte",
+                Named: [new PlaceResidentSpec("bad-hface", "porter", Face: "lilac", Hair: "one-braid")]);
+            Assert.False(chaos.ValidateAll(engine, [badHairFace]).IsValid);
+        });
+    }
+
+    [Fact]
+    public void Overriding_guard_set_uses_new_sets_livery_and_rejects_mismatched_livery()
+    {
+        using var host = CountryWeaponInput.CreateHost();
+        host.Call(engine =>
+        {
+            ChaosPeopleCatalog chaos = ChaosPeopleCatalog.Load(engine);
+            PlacePeopleSpec porte = ChaosPeopleCatalog.LoadPlace(engine, "winter-porte");
+
+            // R13336-5: overriding a Winter Porte gate_watch resident's Set to terrace_guard without Livery
+            // must issue terrace_guard's default livery (snowline), NOT quay_guard's deep-water.
+            PlacePeopleSpec withForeignGuard = porte with
+            {
+                Named =
+                [
+                    .. porte.Named!,
+                    new PlaceResidentSpec("visiting-guard", "gate_watch", Name: "Amaru Condori", Shift: "day",
+                        Frame: "m", Set: "terrace_guard"),
+                ],
+            };
+
+            ValidationReport valid = chaos.ValidateAll(engine, [withForeignGuard]);
+            Assert.True(valid.IsValid, string.Join("; ", valid.Errors.Select(e => e.Message)));
+
+            DrawnPerson visitor = PlacePeopleGenerator.Generate(chaos.Catalog, withForeignGuard)
+                .Single(p => p.Id == "visiting-guard");
+            Assert.Equal("terrace_guard", visitor.Set);
+            Assert.Equal("snowline", visitor.Livery);
+            Assert.Equal("snowline", visitor.Colour);
+            Assert.Equal(PerceivedSide.OfSide("heights"), chaos.PerceivedSideOf(visitor));
+
+            // Same through RedressForTrade when switching to another guard set without specifying livery.
+            DrawnPerson corin = PlacePeopleGenerator.Generate(chaos.Catalog, porte).Single(p => p.Id == "porte-corin");
+            DrawnPerson seconded = PlacePeopleGenerator.RedressForTrade(
+                chaos.Catalog, porte, corin, "gate_watch", overrideSet: "terrace_guard");
+            Assert.Equal("terrace_guard", seconded.Set);
+            Assert.Equal("snowline", seconded.Livery);
+            Assert.Equal("snowline", seconded.Colour);
+
+            // Explicitly pinning quay_guard's deep-water livery onto terrace_guard is rejected by ValidateAll.
+            PlacePeopleSpec mismatched = porte with
+            {
+                Named =
+                [
+                    new PlaceResidentSpec("bad-livery", "gate_watch", Name: "Amaru Condori",
+                        Frame: "m", Set: "terrace_guard", Livery: "deep-water"),
+                ],
+            };
+            ValidationReport badReport = chaos.ValidateAll(engine, [mismatched]);
+            Assert.False(badReport.IsValid);
+            Assert.Contains(badReport.Errors, e => e.Message.Contains("deep-water", StringComparison.Ordinal));
+        });
+    }
+
+    [Fact]
+    public void Portable_core_grooming_and_exact_slot_first_fallback_work_without_chaos_keys()
+    {
+        using var host = CountryWeaponInput.CreateHost();
+        host.Call(engine =>
+        {
+            WardrobeCatalog chaosCatalog = ChaosPeopleCatalog.Load(engine).Catalog;
+
+            // R13336-3: synthetic non-Chaos grooming keys are weighted solely through catalog.GroomingAgeMultipliers.
+            WardrobeCatalog customGrooming = chaosCatalog with
+            {
+                Grooming = new Dictionary<string, int>(StringComparer.Ordinal) { ["clean"] = 10, ["wizard-beard"] = 10 },
+                GroomingAgeMultipliers = new Dictionary<AdultAge, IReadOnlyDictionary<string, double>>
+                {
+                    [AdultAge.Young] = new Dictionary<string, double>(StringComparer.Ordinal) { ["clean"] = 10.0, ["wizard-beard"] = 0.05 },
+                    [AdultAge.Older] = new Dictionary<string, double>(StringComparer.Ordinal) { ["clean"] = 0.05, ["wizard-beard"] = 10.0 },
+                },
+            };
+
+            PlacePeopleSpec youngMen = new("g-y", 11, "winter_porte",
+                Named: Enumerable.Range(1, 40).Select(i => new PlaceResidentSpec($"m-{i}", "porter", Frame: "m", Age: "young")).ToArray());
+            PlacePeopleSpec olderMen = youngMen with
+            {
+                Named = Enumerable.Range(1, 40).Select(i => new PlaceResidentSpec($"m-{i}", "porter", Frame: "m", Age: "older")).ToArray(),
+            };
+            int youngBeards = PlacePeopleGenerator.Generate(customGrooming, youngMen).Count(p => p.Beard == "wizard-beard");
+            int olderBeards = PlacePeopleGenerator.Generate(customGrooming, olderMen).Count(p => p.Beard == "wizard-beard");
+            Assert.True(olderBeards > youngBeards + 25, $"Expected custom older grooming multiplier to dominate ({olderBeards} vs {youngBeards}).");
+
+            // Exact-slot-first: when sentry_f exists in quay_guard, gate_watch picks sentry_f exclusively without mixing mara.
+            DressSetSpec quay = chaosCatalog.Sets["quay_guard"];
+            Dictionary<string, RoleRecipe> withSentry = new(quay.Roles, StringComparer.Ordinal)
+            {
+                ["sentry_f"] = new RoleRecipe("Gate sentry", ["signals"], ["signals-cap"]),
+            };
+            WardrobeCatalog withSentryCatalog = chaosCatalog with
+            {
+                Sets = new Dictionary<string, DressSetSpec>(chaosCatalog.Sets, StringComparer.Ordinal)
+                {
+                    ["quay_guard"] = quay with { Roles = withSentry },
+                },
+            };
+            (string[] cuts, _, string[] hats) = PlacePeopleGenerator.ResolveTradeWardrobe(
+                withSentryCatalog, withSentryCatalog.Trades["gate_watch"], withSentryCatalog.Sets["quay_guard"], "f");
+            Assert.Equal(["signals"], cuts);
+            Assert.Equal(["signals-cap"], hats);
         });
     }
 
