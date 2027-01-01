@@ -40,7 +40,10 @@ internal sealed class ChaosPeopleCatalog
         HatTexture: hat => $"atelier/village/hats/{hat}.png",
         BeardModel: beard => $"atelier/village/groom/{beard}.glb",
         EyeTexture: eye => $"atelier/eyes/{eye}.png",
-        GlazeTexture: (face, glaze) => $"atelier/village/porcelain/{face}-{glaze}.png");
+        GlazeTexture: (face, glaze) => $"atelier/village/porcelain/{face}-{glaze}.png",
+        TideTexture: (face, tide) => $"atelier/village/soundings/{face}-{tide}.png",
+        TidePieces: (frame, tide) => [$"atelier/village/soundings/{tide}-eyes.png",
+            $"atelier/village/soundings/{tide}-fans.png", $"atelier/village/soundings/fans-{frame}.glb"]);
 
     internal static readonly IReadOnlyDictionary<string, GoodFor> WorkplaceGoods = new Dictionary<string, GoodFor>(StringComparer.Ordinal)
     {
@@ -147,10 +150,11 @@ internal sealed class ChaosPeopleCatalog
             OlderHairs: OlderHairKeys,
             GroomingAgeMultipliers: groomingAge,
             AncestryWeights: roster.AncestryWeights,
-            GlazesByAncestry: new Dictionary<string, Dictionary<string, double>>(StringComparer.Ordinal)
+            Ancestries: new Dictionary<string, AncestryRecipe>(StringComparer.Ordinal)
             {
-                ["human"] = [],
-                ["porcelain"] = roster.Porcelain.ToDictionary(k => k.Key, k => (double)k.Value.Weight, StringComparer.Ordinal),
+                ["human"] = new(),
+                ["porcelain"] = new(Glazes: roster.Porcelain.ToDictionary(k => k.Key, k => (double)k.Value.Weight)),
+                ["river"] = new(Tides: roster.Soundings.Keys.ToDictionary(k => k, _ => 1d)),
             });
 
         return new ChaosPeopleCatalog(catalog);
@@ -160,7 +164,7 @@ internal sealed class ChaosPeopleCatalog
     // head or let a change of uniform choose the wearer's ancestry.
     internal static OrchardLook Fit(DrawnPerson p) =>
         new(p.Id, p.Trade, p.Face, p.Hair, p.Ink, p.Cut, p.Colour, p.Eyes, p.HeightCm, p.Frame == "f",
-            p.Build, p.Beard, p.StatureM, p.Hat, Glaze: p.Glaze);
+            p.Build, p.Beard, p.StatureM, p.Hat, Glaze: p.Glaze, Tide: p.Tide);
 
     internal static PlacePeopleSpec LoadPlace(IEngineContext engine, string placeIdOrPath)
     {

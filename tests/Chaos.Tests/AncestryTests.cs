@@ -26,6 +26,7 @@ public sealed class AncestryTests
             var old = JsonSerializer.SerializeToNode(human, ChaosWebJson.Default.DrawnPerson)!.AsObject();
             old.Remove("ancestry");
             old.Remove("glaze");
+            old.Remove("tide");
             Assert.Equal(human, old.Deserialize(ChaosWebJson.Default.DrawnPerson));
             var port = ChaosPeopleCatalog.LoadPlace(engine, "winter-porte") with { Seed = 201 };
             var sentry = PlacePeopleGenerator.RedressForTrade(catalog, port, visitor, "gate_watch");
@@ -38,6 +39,40 @@ public sealed class AncestryTests
             var edited = station with { Seed = 103, Named = station.Named!.Select(p => p with { Ancestry = "human", Glaze = null }).ToArray() };
             Assert.Equal(rail, PlacePeopleGenerator.Generate(catalog, edited, kept));
             Assert.Null(PlacePeopleGenerator.Generate(catalog, edited).Single(p => p.Id == visitor.Id).Glaze);
+        });
+    }
+
+    [Fact]
+    public void River_finish_follows_the_traveller_and_keeps_their_fitted_pieces()
+    {
+        using var host = CountryWeaponInput.CreateHost();
+        host.Call(engine =>
+        {
+            var catalog = ChaosPeopleCatalog.Load(engine).Catalog;
+            var strand = ChaosPeopleCatalog.LoadPlace(engine, "survey-strand");
+            var worker = new PlaceResidentSpec("pilot", "traveller");
+            HashSet<string> seen = [];
+            for (ulong seed = 1; seed < 96; seed++)
+            {
+                var person = PlacePeopleGenerator.DrawOne(catalog, strand with { Seed = seed }, worker);
+                Assert.Null(person.Glaze);
+                seen.Add(person.Tide ?? person.Ancestry);
+                if (person.Tide == null) continue;
+                Assert.Equal("river", person.Ancestry);
+                var guard = PlacePeopleGenerator.RedressForTrade(catalog, strand, person, "gate_watch");
+                Assert.Equal(person.Tide, ChaosPeopleCatalog.Fit(guard).Tide);
+                Assert.Equal(person.Face, guard.Face);
+                var json = JsonSerializer.Serialize(guard, ChaosWebJson.Default.DrawnPerson);
+                Assert.Equal(guard, JsonSerializer.Deserialize(json, ChaosWebJson.Default.DrawnPerson));
+            }
+            Assert.Equal(["dusk", "human", "lagoon", "mist"], seen.Order().ToArray());
+            var visitor = PlacePeopleGenerator.DrawOne(catalog, strand, worker with { Tide = "mist", People = "rural" });
+            Assert.Equal(("river", "rural", "mist"), (visitor.Ancestry, visitor.Set, visitor.Tide));
+            var bad = strand with { Named = [worker with { Ancestry = "river", Glaze = "ink" }] };
+            var report = WardrobeValidator.ValidateAll(catalog, [bad], ChaosPeopleCatalog.AssetLayout,
+                path => !path.EndsWith("fans-f.glb", StringComparison.Ordinal));
+            Assert.Contains(report.Errors, e => e.Message.Contains("Glaze 'ink'", StringComparison.Ordinal));
+            Assert.Contains(report.Errors, e => e.Message.Contains("fans-f.glb", StringComparison.Ordinal));
         });
     }
 

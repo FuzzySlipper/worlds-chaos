@@ -46,7 +46,9 @@ public sealed record WardrobeAssetLayout(
     Func<string, string> HatTexture,
     Func<string, string> BeardModel,
     Func<string, string> EyeTexture,
-    Func<string, string, string>? GlazeTexture = null);
+    Func<string, string, string>? GlazeTexture = null,
+    Func<string, string, string>? TideTexture = null,
+    Func<string, string, string[]>? TidePieces = null);
 
 /// <summary>
 /// Full cross-set and cross-place validation check: confirms every referenced asset exists,
@@ -110,7 +112,7 @@ public static class WardrobeValidator
                 if (!IsHexColor(palette[i])) Error($"colour:{colId}", $"Colour '{colId}[{i}]' is invalid hex '{palette[i]}'.");
         }
 
-        if (catalog.GlazesByAncestry is { } families)
+        if (catalog.Ancestries is { } families)
         {
             if (catalog.AncestryWeights != null)
                 foreach (var (origin, weights) in catalog.AncestryWeights)
@@ -120,14 +122,24 @@ public static class WardrobeValidator
                     foreach (string key in weights.Keys)
                         if (!families.ContainsKey(key)) Error(origin, $"Unknown ancestry '{key}'.");
                 }
-            foreach (var (ancestry, glazes) in families)
+            foreach (var (ancestry, family) in families)
             {
-                if (glazes.Count > 0 && !glazes.Values.Any(w => w > 0))
-                    Error(ancestry, "No glaze has positive weight.");
-                if (layout.GlazeTexture == null) continue;
-                foreach (string glaze in glazes.Keys)
-                    foreach (string face in catalog.Faces.Keys)
-                        CheckAsset(ancestry, layout.GlazeTexture(face, glaze), assetExists, issues);
+                void CheckPaint(string kind, Dictionary<string, double>? paints, Func<string, string, string>? texture)
+                {
+                    if (paints == null) return;
+                    if (!paints.Values.Any(w => w > 0)) Error(ancestry, $"No {kind} has positive weight.");
+                    if (texture == null) return;
+                    foreach (string paint in paints.Keys)
+                        foreach (string face in catalog.Faces.Keys)
+                            CheckAsset(ancestry, texture(face, paint), assetExists, issues);
+                }
+                CheckPaint("glaze", family.Glazes, layout.GlazeTexture);
+                CheckPaint("tide", family.Tides, layout.TideTexture);
+                if (family.Tides == null || layout.TidePieces == null) continue;
+                foreach (string tide in family.Tides.Keys)
+                    foreach (string frame in catalog.Frames.Keys)
+                        foreach (string path in layout.TidePieces(frame, tide))
+                            CheckAsset(ancestry, path, assetExists, issues);
             }
         }
 
@@ -504,7 +516,7 @@ public static class WardrobeValidator
 
         HashSet<string> uniqueIds = new(StringComparer.Ordinal);
         HashSet<string> uniqueNames = new(StringComparer.OrdinalIgnoreCase);
-        Dictionary<(string Face, string Hair, string Cut, string Ancestry, string? Glaze), string> seenLooks = [];
+        Dictionary<(string Face, string Hair, string Cut, string Ancestry, string? Glaze, string? Tide), string> seenLooks = [];
 
         foreach (DrawnPerson p in drawn)
         {
@@ -516,7 +528,7 @@ public static class WardrobeValidator
 
             ValidatePersonFit(catalog, p, layout, assetExists, pScope, issues);
 
-            var lookKey = (p.Face, p.Hair, p.Cut, p.Ancestry, p.Glaze);
+            var lookKey = (p.Face, p.Hair, p.Cut, p.Ancestry, p.Glaze, p.Tide);
             if (seenLooks.TryGetValue(lookKey, out string? earlierId))
             {
                 twins.Add(new TwinPair(place.Place, earlierId, p.Id, p.Face, p.Hair, p.Cut));
@@ -543,12 +555,14 @@ public static class WardrobeValidator
         if (p.HeightCm is < MinAdultHeightCm or > MaxAdultHeightCm)
             Error($"Height {p.HeightCm} cm is outside adult bounds [{MinAdultHeightCm}, {MaxAdultHeightCm}].");
 
-        if (catalog.GlazesByAncestry is { } families)
+        if (catalog.Ancestries is { } families)
         {
-            if (!families.TryGetValue(p.Ancestry, out var glazes))
+            if (!families.TryGetValue(p.Ancestry, out var family))
                 Error($"Unknown ancestry '{p.Ancestry}'.");
-            else if (p.Glaze is { } glaze ? !glazes.ContainsKey(glaze) : glazes.Count > 0)
+            else if (p.Glaze is { } glaze ? family.Glazes?.ContainsKey(glaze) != true : family.Glazes != null)
                 Error($"Glaze '{p.Glaze ?? "(none)"}' does not fit ancestry '{p.Ancestry}'.");
+            else if (p.Tide is { } tide ? family.Tides?.ContainsKey(tide) != true : family.Tides != null)
+                Error($"Tide '{p.Tide ?? "(none)"}' does not fit ancestry '{p.Ancestry}'.");
         }
 
         if (!catalog.Frames.TryGetValue(p.Frame, out FrameSpec? frame))

@@ -961,6 +961,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         page.Button("Straits Guard · Frozen crossing", "chaos.dress ice-road saved ice");
         page.Button("Leave the harbour study", "chaos.home seeded");
         page.Under("Soundings · River folk");
+        page.Button("Pilots and visitors · Recipes", "chaos.landing first");
+        page.Button("Customs shift · Recipes", "chaos.landing second");
         page.Button("Botanist · Mist", "chaos.tide colonial mist 18 lida");
         page.Button("Botanist · Lagoon", "chaos.tide colonial lagoon 18 lida");
         page.Button("Botanist · Dusk", "chaos.tide colonial dusk 18 lida");
@@ -1308,11 +1310,16 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     }
 
     [DebugCommand("chaos.platform", Description = "Railway Cut population recipes. Try first, second or green.")]
-    public string StudyPlatform(string view)
+    public string StudyPlatform(string view) => StudyResidents("railway-cut", view);
+
+    [DebugCommand("chaos.landing", Description = "Survey Strand population recipes. Try first, second or green.")]
+    public string StudyLanding(string view) => StudyResidents("survey-strand", view);
+
+    private string StudyResidents(string placeId, string view)
     {
         if (view is not ("first" or "second" or "green")) return "Choose first, second or green";
         var roster = OrchardCast.Load(engine);
-        var place = ChaosPeopleCatalog.LoadPlace(engine, "railway-cut");
+        var place = ChaosPeopleCatalog.LoadPlace(engine, placeId);
         var residents = PlacePeopleGenerator.Generate(ChaosPeopleCatalog.Load(engine, roster).Catalog, place);
         var cast = residents.Skip(view == "second" ? 4 : 0).Take(view == "green" ? 8 : 4)
             .Select(ChaosPeopleCatalog.Fit).ToArray();

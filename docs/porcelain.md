@@ -79,7 +79,7 @@ a named resident can pin either or both.
 
 For fresh draws edit `ancestryWeights` in `content/atelier/village/roster.json`.
 The starting weights for `utilitarian` origin are five porcelain and one
-human. Other origins default to human. A glaze pin alone implies porcelain.
+human. Survey Strand has [river families](river-folk.md#residents). Remaining origins default to human. A glaze pin alone implies porcelain.
 The weights on the four `porcelain` entries give ivory and celadon four
 shares each, honey and ink one each. Each choice uses the person's ID
 and seed. Changing a face leaves its glaze alone. Kept looks retain

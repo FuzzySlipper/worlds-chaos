@@ -84,6 +84,10 @@ public sealed record TradeRecipe(
     string? DefaultRestLine = null,
     bool CombineRoleSlots = false);
 
+public sealed record AncestryRecipe(
+    Dictionary<string, double>? Glazes = null,
+    Dictionary<string, double>? Tides = null);
+
 public sealed record NamePoolSpec(
     string[] MaleGiven,
     string[] FemaleGiven,
@@ -112,7 +116,7 @@ public sealed record WardrobeCatalog(
     IReadOnlySet<string>? OlderHairs = null,
     IReadOnlyDictionary<AdultAge, IReadOnlyDictionary<string, double>>? GroomingAgeMultipliers = null,
     IReadOnlyDictionary<string, Dictionary<string, double>>? AncestryWeights = null,
-    IReadOnlyDictionary<string, Dictionary<string, double>>? GlazesByAncestry = null);
+    IReadOnlyDictionary<string, AncestryRecipe>? Ancestries = null);
 
 /// <summary>Guard wardrobe set and issued livery for a place. Shift (day/night) lives on the person, never here.</summary>
 public sealed record PlaceGuardSpec(
@@ -128,7 +132,7 @@ public sealed record PlaceOutsidersSpec(
 /// <summary>
 /// Partial hand-authored person specification inside a place file's <c>named</c> list.
 /// Any omitted field is drawn deterministically from <c>(place.Seed, Id)</c> and the wardrobe recipes.
-/// People is cultural origin. Ancestry and Glaze belong to the individual, independent of their set.
+/// People is cultural origin. Ancestry, Glaze and Tide belong to the individual, independent of their set.
 /// </summary>
 public sealed record PlaceResidentSpec(
     string Id,
@@ -156,7 +160,8 @@ public sealed record PlaceResidentSpec(
     string? WorkLine = null,
     string? RestLine = null,
     string? Ancestry = null,
-    string? Glaze = null);
+    string? Glaze = null,
+    string? Tide = null);
 
 /// <summary>
 /// Declarative place population file.
@@ -206,7 +211,8 @@ public sealed record DrawnPerson(
     bool IsGuard,
     bool IsOutsider,
     string Ancestry = "human",
-    string? Glaze = null)
+    string? Glaze = null,
+    string? Tide = null)
 {
     public float Scale => StatureM > 0f ? HeightCm / (100f * StatureM) : 1f;
 }

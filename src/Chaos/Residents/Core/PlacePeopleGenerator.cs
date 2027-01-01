@@ -152,15 +152,19 @@ public static class PlacePeopleGenerator
         // Origin supplies a distribution, never a rule about where someone
         // may live. A pinned finish can also identify its ancestry.
         string? ancestry = spec.Ancestry;
-        if (ancestry is null && spec.Glaze is { } pin && catalog.GlazesByAncestry is { } families)
-            ancestry = families.Where(pair => pair.Value.ContainsKey(pin)).Select(pair => pair.Key)
-                .Order(StringComparer.Ordinal).FirstOrDefault();
+        if (ancestry is null && catalog.Ancestries is { } families && (spec.Glaze != null || spec.Tide != null))
+            ancestry = families.Where(pair =>
+                    (spec.Glaze != null && pair.Value.Glazes?.ContainsKey(spec.Glaze) == true)
+                    || (spec.Tide != null && pair.Value.Tides?.ContainsKey(spec.Tide) == true))
+                .Select(pair => pair.Key).Order(StringComparer.Ordinal).FirstOrDefault();
         if (ancestry is null && catalog.AncestryWeights?.TryGetValue(people, out var weights) == true && weights.Count > 0)
             ancestry = KeyedDraw.PickWeighted(seed, id, "ancestry", BuildWeights(weights));
         ancestry ??= "human";
-        string? glaze = spec.Glaze;
-        if (glaze is null && catalog.GlazesByAncestry?.TryGetValue(ancestry, out var finishes) == true && finishes.Count > 0)
-            glaze = KeyedDraw.PickWeighted(seed, id, "glaze", BuildWeights(finishes));
+        var family = catalog.Ancestries?.GetValueOrDefault(ancestry);
+        string? Paint(string part, Dictionary<string, double>? options) => options is { Count: > 0 }
+            ? KeyedDraw.PickWeighted(seed, id, part, BuildWeights(options)) : null;
+        string? glaze = spec.Glaze ?? Paint("glaze", family?.Glazes);
+        string? tide = spec.Tide ?? Paint("tide", family?.Tides);
 
         // 2. Actual allegiance — independent of people and coat.
         string allegiance = !string.IsNullOrWhiteSpace(spec.Allegiance)
@@ -292,7 +296,8 @@ public static class PlacePeopleGenerator
             IsGuard: isGuard,
             IsOutsider: isOutsider,
             Ancestry: ancestry,
-            Glaze: glaze);
+            Glaze: glaze,
+            Tide: tide);
     }
 
     /// <summary>
@@ -333,7 +338,8 @@ public static class PlacePeopleGenerator
             Beard: person.Beard,
             HomeKind: person.HomeKind,
             Ancestry: person.Ancestry,
-            Glaze: person.Glaze);
+            Glaze: person.Glaze,
+            Tide: person.Tide);
 
         return DrawOne(catalog, place, pinnedBody, resolvedName: person.Name);
     }

@@ -2,7 +2,7 @@
 id: river-folk
 title: Three tides at Survey Strand
 type: reference
-status: draft
+status: active
 topic: peoples
 tags: [visual-ref, working]
 summary: A Soundings fitting on twelve adult heads. Compare Mist, Lagoon and Dusk on the porcelain painter and see the survey staff on the customs steps.
@@ -39,6 +39,16 @@ against the shadow of her parasol.
 
 ![Survey Strand civilians above the River Survey Corps](art/river-folk/quay.webp)
 
+## Residents
+
+Use `chaos.landing first` for the four named recipes beside the customs
+house and `chaos.landing second` for four fresh draws from trade counts.
+The file is `content/places/survey-strand.json`. Pin `"ancestry": "river"`
+on any resident or give them a particular `tide` of `mist`, `lagoon` or
+`dusk`. Each tide has equal weight. The initial mix in `ancestryWeights`
+gives river folk five shares and humans one among people of `colonial`
+origin. A change of trade or coat keeps the tide and the face together.
+
 ## Fitting
 
 In **Wardrobe → Village cast**, choose Survey Strand, seed 18,
@@ -67,5 +77,4 @@ dependencies to rebuild the fittings. The painter shares the 2 mm
 grid and face landmarks with [the Porcelain Folk](porcelain.md).
 The fans reuse each frame’s head joint and follow the idle and walk.
 The second lid and gill folds are painted. The fans have translucent
-membranes and stay open. The study introduces no change to population
-weights, breathing or swimming.
+membranes and stay open. The fitting leaves breathing and swimming mechanics alone.

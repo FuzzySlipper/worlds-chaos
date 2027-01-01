@@ -371,6 +371,7 @@
     "dusk":   { "skin":"#636f90", "ink":"#e9dcdb", "eye":["#274356","#65b7b3","#d8ffdb"], "faces":["rose","rue","elm","birch"] }
   },
   "ancestryWeights": {
+    "colonial": { "human":1, "river":5 },
     "utilitarian": { "human":1, "porcelain":5 }
   },
   "porcelain": {
