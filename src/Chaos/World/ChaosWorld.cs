@@ -402,7 +402,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             Layout.GrainRoad.Length,
             bramSchedule,
             post => People.HolderOriginName(post),
-            (sacks, orderedAt) => Grain!.QueueReplacement(sacks, orderedAt))
+            (sacks, orderedAt) => Grain!.QueueReplacement(sacks, orderedAt),
+            resolveName: DisplayName)
         {
             NorthbankDepotSpot = Layout.GrainRoad.At(0),
         };

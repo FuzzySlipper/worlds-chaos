@@ -64,7 +64,7 @@ internal sealed record ReportsSave(
     IReadOnlyList<ReplacementDispatchNote>? ReplacementDispatches = null);
 
 /// <summary>Memory, trust, and formatting rules for Chaos's knowledge ledger.</summary>
-internal sealed class ChaosKnowingRules : IKnowingRules
+internal sealed class ChaosKnowingRules(Func<string, string>? resolveName = null) : IKnowingRules
 {
     private const double MonthSeconds = 30 * 24 * 60 * 60;
 
@@ -82,7 +82,7 @@ internal sealed class ChaosKnowingRules : IKnowingRules
         ChaosReports.ReceiptHolder => "Redgate's signed receipt",
         ChaosReports.DepotBookHolder => "Northbank's depot ledger",
         ChaosReports.ScheduleHolder => "the posted grain schedule",
-        _ => ChaosPeople.DisplayName(id),
+        _ => resolveName?.Invoke(id) ?? ChaosPeople.DisplayName(id),
     };
 
     public string Time(double at) => FormatClock(at);
@@ -169,6 +169,7 @@ internal sealed class ChaosReports
     private readonly List<ReplacementDispatchNote> replacementDispatches = [];
     private readonly Func<string, string?> getPostHolder;
     private readonly Action<ulong, double>? onReplacementOrdered;
+    private readonly Func<string, string> resolveName;
     private double? decidesAt;
     private readonly double receiptTravelSeconds;
     private readonly double decisionDeadlineOffsetSeconds;
@@ -183,7 +184,8 @@ internal sealed class ChaosReports
         double roadLengthMetres,
         BramSchedule schedule = default,
         Func<string, string?>? getPostHolder = null,
-        Action<ulong, double>? onReplacementOrdered = null)
+        Action<ulong, double>? onReplacementOrdered = null,
+        Func<string, string>? resolveName = null)
     {
         this.getPostHolder = getPostHolder ?? (post => post switch
         {
@@ -193,6 +195,8 @@ internal sealed class ChaosReports
             _ => null,
         });
         this.onReplacementOrdered = onReplacementOrdered;
+        this.resolveName = resolveName ?? ChaosPeople.DisplayName;
+        Knowledge = new(new ChaosKnowingRules(this.resolveName));
         double travel = schedule.ReceiptTravelSeconds > 0 ? schedule.ReceiptTravelSeconds : DefaultReceiptTravelSeconds;
         double deadlineOffset = schedule.DecisionDeadlineOffsetSeconds > 0
             ? schedule.DecisionDeadlineOffsetSeconds
@@ -224,7 +228,7 @@ internal sealed class ChaosReports
         }
     }
 
-    internal Knowledge Knowledge { get; } = new(new ChaosKnowingRules());
+    internal Knowledge Knowledge { get; }
     internal Spot? NorthbankDepotSpot { get; set; }
     /// <summary>
     /// Optional hook wired by <see cref="ChaosWorld"/> to forward dated wagon reports into <see cref="RoadSightings.ReceiveReport"/>.
@@ -386,7 +390,7 @@ internal sealed class ChaosReports
             if (seen.How != How.Saw || seen.Account.What != Died || seen.Account.Who is not string who) continue;
             if (Knowledge.GoesBy("player", seen.Account.Matter, now).Goes is not null) continue;
             if (Knowledge.Hears("player", speaker, seen.Account, How.Told, now) is null) continue;
-            return $"{line} \"I saw {ChaosPeople.DisplayName(who)} fall. They died there.\"";
+            return $"{line} \"I saw {resolveName(who)} fall. They died there.\"";
         }
         return line;
     }
@@ -399,7 +403,7 @@ internal sealed class ChaosReports
         ulong granaryStock,
         ChaosGrainEconomy? grain = null)
     {
-        string speakerName = ChaosPeople.DisplayName(speakerOrigin);
+        string speakerName = resolveName(speakerOrigin);
         IReadOnlyList<Learned> all = Knowledge.Of(speakerOrigin, now);
         foreach (Learned one in all)
             if (one.Account.What != Died && !Uniforms.IsDeed(one.Account))
@@ -505,7 +509,7 @@ internal sealed class ChaosReports
     /// <summary>Player asks the active Northbank factor; they speak strictly from their own knowledge and explain the post's orders.</summary>
     internal string SpeakAsFactor(string speakerOrigin, double now)
     {
-        string speakerName = ChaosPeople.DisplayName(speakerOrigin);
+        string speakerName = resolveName(speakerOrigin);
         IReadOnlyList<Learned> all = Knowledge.Of(speakerOrigin, now);
         foreach (Learned one in all)
             if (one.Account.What != Died && !Uniforms.IsDeed(one.Account))

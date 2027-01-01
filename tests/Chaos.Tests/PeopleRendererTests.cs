@@ -3,6 +3,7 @@ using Chaos.Residents;
 using Chaos.Residents.Core;
 using Chaos.Towns;
 using Chaos.World;
+using RustyWorlds.Actors;
 
 namespace Chaos.Tests;
 
@@ -568,6 +569,53 @@ public sealed class PeopleRendererTests
             int redrawn = restored.Porte.RedrawFromPlace();
             Assert.Equal(20, redrawn);
             Assert.Equal("council", restored.Porte.DrawnOf("porte-olen")!.Cut);
+        });
+    }
+
+    [Fact]
+    public void Witnessed_Winter_Porte_death_uses_display_names_in_dialogue_and_knowledge_summary_while_keeping_stable_ids()
+    {
+        using var host = CountryWeaponInput.CreateHost();
+        host.Call(engine =>
+        {
+            using var game = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
+            game.Start();
+
+            game.AdvanceToHour(12.5);
+            game.GoTo("porte");
+            game.Country.ValleyTown.FillNow(game.Country.OriginX, game.Country.OriginZ);
+            game.World.Porte.WakeNow(game.Country, game.Player.Feet);
+
+            ChaosWorld world = game.World;
+            ActorId olen = world.Ledger.Know(ActorOrigin.Seeded(ChaosMap.WinterPorte, "porte-olen"));
+            ActorId miri = world.Ledger.Know(ActorOrigin.Seeded(ChaosMap.WinterPorte, "porte-miri"));
+            Assert.Equal(Presence.Awake, world.Roster.PresenceOf(olen));
+            Assert.Equal(Presence.Awake, world.Roster.PresenceOf(miri));
+
+            // Place Miri 3 m in front of Olen facing him cleanly, while the player looks away from outside sight.
+            Standing olenStand = world.Roster.StandingOf(olen);
+            Vector3 miriFeet = olenStand.Feet + new Vector3(0f, 0f, 3f);
+            float faceOlenYaw = RustyWorlds.Walking.Facing.Yaw(olenStand.Feet - miriFeet, 0f);
+            world.Roster.Walk(miri, miriFeet, faceOlenYaw);
+
+            // Kill Olen out of player view so OnFateChanged automatically triggers WitnessDeath for Miri.
+            world.Harm.Hurt(olen, Blow.Everything("accident"));
+
+            // Stable origin IDs remain stored in Knowledge accounts.
+            var miriKnown = world.Reports.Knowledge.Of("porte-miri", world.Clock.Now);
+            var deathRecord = Assert.Single(miriKnown, l => l.Account.What == ChaosReports.Died);
+            Assert.Equal("porte-olen", deathRecord.Account.Who);
+
+            // Witness dialogue and player knowledge summary expose resident display names, never raw origin IDs.
+            string spoken = world.Reports.TellPlayer("porte-miri", world.Clock.Now, world.Porte.SpeakWith("porte-miri"));
+            Assert.Contains("Harbourmaster Olen", spoken);
+            Assert.DoesNotContain("porte-olen", spoken);
+
+            string summary = world.Reports.PlayerKnowledgeSummary(world.Clock.Now, wagonInSight: false);
+            Assert.Contains("Clerk Miri", summary);
+            Assert.Contains("Harbourmaster Olen died", summary);
+            Assert.DoesNotContain("porte-miri", summary);
+            Assert.DoesNotContain("porte-olen", summary);
         });
     }
 }
