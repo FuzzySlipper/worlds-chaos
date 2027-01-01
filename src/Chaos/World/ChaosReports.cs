@@ -69,10 +69,10 @@ internal sealed class ChaosKnowingRules : IKnowingRules
     private const double MonthSeconds = 30 * 24 * 60 * 60;
 
     public double Lasts(string holder, Learned learned) =>
-        holder is ChaosReports.ReceiptHolder or ChaosReports.DepotBookHolder ? double.PositiveInfinity : MonthSeconds;
+        holder is ChaosReports.ReceiptHolder or ChaosReports.DepotBookHolder or ChaosReports.ScheduleHolder ? double.PositiveInfinity : MonthSeconds;
 
     public Sure Trusts(string holder, string from, Account account, How how) =>
-        how == How.Read || holder is ChaosReports.ReceiptHolder or ChaosReports.DepotBookHolder || account.Sure == Sure.Hardly
+        how == How.Read || holder is ChaosReports.ReceiptHolder or ChaosReports.DepotBookHolder or ChaosReports.ScheduleHolder || account.Sure == Sure.Hardly
             ? account.Sure
             : account.Sure - 1;
 
@@ -81,6 +81,7 @@ internal sealed class ChaosKnowingRules : IKnowingRules
         "player" => "you",
         ChaosReports.ReceiptHolder => "Redgate's signed receipt",
         ChaosReports.DepotBookHolder => "Northbank's depot ledger",
+        ChaosReports.ScheduleHolder => "the posted grain schedule",
         _ => ChaosPeople.DisplayName(id),
     };
 
@@ -155,9 +156,12 @@ internal sealed class ChaosReports
     internal const string Delivered = "delivered";
     internal const string Died = "died";
     internal const string WagonCount = "on-wagon";
-    internal const string WagonMatter = "grain-wagon";
+    // Kept distinct from ChaosMap.GrainWagonId ("grain-wagon") so C5 cargo counts (which have no Where)
+    // never shadow spatial RoadSightings records for the moving wagon.
+    internal const string WagonMatter = "grain-wagon-cargo";
     internal const string ReceiptHolder = "redgate-receipt";
     internal const string DepotBookHolder = "northbank-book";
+    internal const string ScheduleHolder = "grain-schedule";
 
     private readonly List<BramOrder> orders = [];
     private readonly List<int> unreadDeskReceipts = [];
@@ -222,7 +226,11 @@ internal sealed class ChaosReports
 
     internal Knowledge Knowledge { get; } = new(new ChaosKnowingRules());
     internal Spot? NorthbankDepotSpot { get; set; }
-    internal Action<string, Account, How, double>? OnWagonReportLearned { get; set; }
+    /// <summary>
+    /// Optional hook wired by <see cref="ChaosWorld"/> to forward dated wagon reports into <see cref="RoadSightings.ReceiveReport"/>.
+    /// Parameters: (speakerOrigin, reportAccount, sourceHolderOrNullIfWitnessed, heardHow, heardAt).
+    /// </summary>
+    internal Action<string, Account, string?, How, double>? OnWagonReportLearned { get; set; }
     internal PendingReceipt? PendingReceipt => EarliestPendingReceipt();
     internal IReadOnlyList<PendingReceipt> PendingReceipts => pendingReceipts;
     internal IReadOnlyList<ReplacementDispatchNote> ReplacementDispatches => replacementDispatches;
@@ -412,19 +420,21 @@ internal sealed class ChaosReports
         {
             if (grain is not null && NorthbankDepotSpot is Spot nbSpot)
             {
-                // Share Northbank's scheduled departure word as a dated report frozen at Northbank (says nothing about current load or spot).
-                double dispatchedAt = LatestDispatchTime(now) ?? grain.Tuning.DispatchTimeOfDaySeconds;
-                if (now >= dispatchedAt)
+                // Maren only knows the public daily schedule — never read Northbank's private depot ledger
+                // or register her as a firsthand witness (How.Saw) of a remote dispatch.
+                double dayStart = Math.Floor(now / ChaosGrainEconomy.DaySeconds) * ChaosGrainEconomy.DaySeconds;
+                double scheduledAt = dayStart + grain.Tuning.DispatchTimeOfDaySeconds;
+                if (now >= scheduledAt)
                 {
-                    Account report = new(ChaosMap.GrainWagonId,
-                        $"{ChaosKnowingRules.Sacks(grain.Tuning.ScheduledWagonLoad)} sent from Northbank for Redgate")
+                    Account scheduleEstimate = new(ChaosMap.GrainWagonId,
+                        $"Scheduled {ChaosKnowingRules.Sacks(grain.Tuning.ScheduledWagonLoad)} usually leaves Northbank at {ChaosKnowingRules.FormatClock(grain.Tuning.DispatchTimeOfDaySeconds)}")
                     {
-                        At = dispatchedAt,
+                        At = scheduledAt,
                         Where = nbSpot,
-                        Within = 35f,
-                        Sure = Sure.Fairly,
+                        Within = 60f,
+                        Sure = Sure.Hardly,
                     };
-                    OnWagonReportLearned?.Invoke(speakerOrigin, report, How.Told, now);
+                    OnWagonReportLearned?.Invoke(speakerOrigin, scheduleEstimate, ScheduleHolder, How.Told, now);
                 }
             }
             string scheduleNote = grain is not null
@@ -516,7 +526,8 @@ internal sealed class ChaosReports
                 Within = 30f,
                 Sure = Sure.Certain,
             };
-            OnWagonReportLearned?.Invoke(speakerOrigin, report, How.Told, now);
+            string? sourceHolder = sent.How == How.Saw ? null : DepotBookHolder;
+            OnWagonReportLearned?.Invoke(speakerOrigin, report, sourceHolder, How.Told, now);
         }
 
         List<string> parts = [];
@@ -827,13 +838,6 @@ internal sealed class ChaosReports
             Why: $"{ChaosKnowingRules.Sacks(sentSacks)} left at {sentAt}, and {from} (observed {obsAt}, read {readAt}) reports {ChaosKnowingRules.Sacks(receivedSacks)} unloaded — a shortfall of {ChaosKnowingRules.Sacks(shortfall)} with no culprit named; ordering {ChaosKnowingRules.Sacks(shortfall)} replacement{followNote}.",
             IsFollowUp: isFollowUp,
             ConvoyId: convoyId);
-    }
-
-    private double? LatestDispatchTime(double now)
-    {
-        Learned? ledgerSent = Knowledge.GoesBy(DepotBookHolder, SentMatter(activeConvoyId), now).Goes
-            ?? LatestOf(Knowledge.Of(DepotBookHolder, now), Dispatched);
-        return ledgerSent?.Account.At;
     }
 
     private static Learned? LatestOf(IReadOnlyList<Learned> all, string what)

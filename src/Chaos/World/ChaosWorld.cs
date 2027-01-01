@@ -560,10 +560,22 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Meetings = new RoadMeetings(Travel, Clock, TravelRules, Convoy.Journeys) { MinimumStandOff = 3.0f };
         SightingRules = new ChaosSightings(this);
         Sightings = new RoadSightings(Clock, Reports.Knowledge, SightingRules, Travel, RoadTraces);
-        Reports.OnWagonReportLearned = (from, account, how, at) =>
+        Reports.OnWagonReportLearned = (from, account, sourceHolder, heardHow, at) =>
         {
-            Learned originLearned = Reports.Knowledge.Learns(from, account, How.Saw, account.At);
-            Sightings.ReceiveReport("player", from, originLearned.Account, how, at);
+            if (sourceHolder is null)
+            {
+                Learned originLearned = Reports.Knowledge.Learns(from, account, How.Saw, account.At);
+                Sightings.ReceiveReport("player", from, originLearned.Account, heardHow, at);
+            }
+            else
+            {
+                // Speaker read a posted schedule or ledger rather than witnessing the wagon firsthand:
+                // keep the document/schedule holder as origin and record speaker's reading via How.Read (never How.Saw).
+                Learned sourceLearned = Reports.Knowledge.Learns(sourceHolder, account, How.Saw, account.At);
+                Learned? speakerRead = Reports.Knowledge.Hears(from, sourceHolder, sourceLearned.Account, How.Read, at);
+                Account relay = speakerRead?.Account ?? sourceLearned.Account;
+                Sightings.ReceiveReport("player", from, relay, heardHow, at);
+            }
         };
         Convoy.SetLandmarkTrackListener((what, spot, at) => RoadTraces.Leaves(what, at, spot));
 
@@ -902,8 +914,17 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
     private void RegisterGrainRoadTraceWatches(RoadSubject playerSubject)
     {
+        List<Vector3> watchedSpots = [];
         void AddSpotWatch(string suffix, Spot spot)
         {
+            Vector3 feet = Atlas.In(ChaosMap.Valley, spot).Feet;
+            for (int i = 0; i < watchedSpots.Count; i++)
+            {
+                Vector3 prior = watchedSpots[i];
+                if (double.Hypot(feet.X - prior.X, feet.Z - prior.Z) < 8.0)
+                    return;
+            }
+            watchedSpots.Add(feet);
             string rangeId = $"player:trace:{suffix}";
             string traceId = $"trace:{suffix}";
             Ranges.Watch(new RangeWatch(
@@ -921,9 +942,13 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
                 observerHolder: "player"));
         }
 
+        // Cover every outbound AND return-trip track stamp location (depots, both banks of each bridge, gates, forks).
         AddSpotWatch("northbank-depot", Layout.GrainRoad.At(0));
         foreach (Gate g in Layout.GrainRoad.Gates)
-            AddSpotWatch(g.Name, Layout.GrainRoad.At(g.Metres));
+            AddSpotWatch($"out:{g.Name}", Layout.GrainRoad.At(g.Metres));
+        AddSpotWatch("redgate-depot", Layout.GrainRoadReturn.At(0));
+        foreach (Gate g in Layout.GrainRoadReturn.Gates)
+            AddSpotWatch($"ret:{g.Name}", Layout.GrainRoadReturn.At(g.Metres));
     }
 
     internal SightingEvent? DeliverWagonReport(
@@ -976,12 +1001,32 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         }
     }
 
+    /// <summary>
+    /// Selects the authoritative spatial sighting record from <paramref name="summary"/>, skipping any non-spatial
+    /// account (<see cref="SightingRecord.Where"/> is null, e.g. from legacy saves) so live/known markers never vanish.
+    /// </summary>
+    internal static SightingRecord? BestSpatialWagonRecord(in SightingSummary summary)
+    {
+        if (summary.Goes is { Where: not null } primary) return primary;
+        SightingRecord? best = null;
+        for (int i = 0; i < summary.Others.Count; i++)
+        {
+            SightingRecord other = summary.Others[i];
+            if (other.Where is null) continue;
+            if (other.Kind == SightingKind.Live) return other;
+            if (best is null || other.EventAt > best.EventAt)
+                best = other;
+        }
+        return best;
+    }
+
     internal bool IsWagonTrailLost(double now)
     {
         if (WagonTrail.TrailLostAt is null) return false;
         SightingSummary summary = Sightings.Best("player", ChaosMap.GrainWagonId, now);
-        if (summary.Goes is null || summary.Goes.Kind == SightingKind.Live) return false;
-        if (summary.Goes.AccountNumber != WagonTrail.TrailLostForAccount) return false;
+        SightingRecord? best = BestSpatialWagonRecord(summary);
+        if (best is null || best.Kind == SightingKind.Live) return false;
+        if (best.AccountNumber != WagonTrail.TrailLostForAccount) return false;
         // A found trail learned after (or at) checking the empty spot supersedes Lost even if an old report carried a slightly later guess-time.
         return FindSupersedingTrail(summary, WagonTrail.TrailLostAt.Value) is null;
     }
@@ -1036,7 +1081,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
                 Sightings.CheckTraces("player", valleyPlayerSpot, ChaosSightings.TraceInspectRangeMetres, RoadTraces, now);
         }
 
-        SightingRecord? best = Sightings.Best("player", ChaosMap.GrainWagonId, now).Goes;
+        SightingRecord? best = BestSpatialWagonRecord(Sightings.Best("player", ChaosMap.GrainWagonId, now));
         if (best is null || best.Kind is not (SightingKind.Report or SightingKind.LastSeen)) return;
         if (best.Where is not Spot staleSpot) return;
         if (best.AccountNumber == WagonTrail.TrailLostForAccount && WagonTrail.TrailLostAt is not null) return;
@@ -1076,26 +1121,27 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         };
     }
 
-    internal string? StartEscortingWagon(double? playback = null)
+    internal void SetTravelPlayback(double playback)
     {
-        SightingRecord? best = Sightings.Best("player", ChaosMap.GrainWagonId, Clock.Now).Goes;
-        if (best is null || best.Kind != SightingKind.Live || best.Where is not Spot observed)
-            return "You can only follow or escort the grain wagon while it is in sight.";
+        if (!Travel.IsActive || Travel.IsSteppingDown || !double.IsFinite(playback) || playback < 0) return;
+        double clamped = Math.Clamp(playback, 0, 240);
+        if (WagonTrail.EscortingWagon && !MapSettings.FastTimeWhileEscorting)
+            clamped = Math.Min(clamped, 1.0);
+        Travel.Playback = clamped;
+    }
 
+    private GrainRoadPreview PlanObservedEscortLeg(in Spot observed, out bool withinCloseFollowRange)
+    {
         Vector3 targetWorld = Atlas.In(ChaosMap.Valley, observed).Feet;
-        GrainRoadPreview plan = TravelRules.PlanGrainRoadTrip(
-            targetWorldX: targetWorld.X,
-            targetWorldZ: targetWorld.Z,
-            targetLabel: "Grain wagon",
-            allowField: TravelRules.TravelMode == ChaosTravelMode.Foot,
-            allowSyncFieldPrepare: false);
-        bool alreadyClose = !plan.CanSetOut
-            && ((plan.Refusal is not null && plan.Refusal.StartsWith("Already at ", StringComparison.Ordinal))
-                || double.Hypot(targetWorld.X - PlayerValleyWorldFeet().X, targetWorld.Z - PlayerValleyWorldFeet().Z) < 25.0);
-        if (alreadyClose)
+        Vector3 playerWorld = PlayerValleyWorldFeet();
+        double distToObserved = double.Hypot(targetWorld.X - playerWorld.X, targetWorld.Z - playerWorld.Z);
+        withinCloseFollowRange = distToObserved < 25.0;
+
+        // When already close to the observed wagon (e.g. 8-10 m behind after passing a meeting), project a short
+        // lead strictly along its observed heading (SightingRecord.Where.Yaw, never hidden truth) so the player
+        // keeps pacing along the road instead of immediately hitting Arrived at the previous waypoint.
+        if (withinCloseFollowRange)
         {
-            // Player is right beside the observed wagon: project a short lead along its observed heading
-            // (strictly from SightingRecord.Where, never hidden truth) so escort begins facing the same way.
             Vector3 fwd = Facing.Forward(observed.Yaw);
             if (fwd.LengthSquared() > 1e-4f)
             {
@@ -1106,18 +1152,54 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
                     targetLabel: "Grain wagon",
                     allowField: TravelRules.TravelMode == ChaosTravelMode.Foot,
                     allowSyncFieldPrepare: false);
-                if (leadPlan.CanSetOut) plan = leadPlan;
+                if (leadPlan.CanSetOut) return leadPlan;
             }
         }
+
+        GrainRoadPreview directPlan = TravelRules.PlanGrainRoadTrip(
+            targetWorldX: targetWorld.X,
+            targetWorldZ: targetWorld.Z,
+            targetLabel: "Grain wagon",
+            allowField: TravelRules.TravelMode == ChaosTravelMode.Foot,
+            allowSyncFieldPrepare: false);
+        if (directPlan.CanSetOut) return directPlan;
+
+        if (!withinCloseFollowRange && directPlan.Refusal is not null
+            && directPlan.Refusal.StartsWith("Already at ", StringComparison.Ordinal))
+        {
+            withinCloseFollowRange = true;
+            Vector3 fwd = Facing.Forward(observed.Yaw);
+            if (fwd.LengthSquared() > 1e-4f)
+            {
+                Vector3 lead = targetWorld + Vector3.Normalize(fwd) * 45f;
+                GrainRoadPreview leadPlan = TravelRules.PlanGrainRoadTrip(
+                    targetWorldX: lead.X,
+                    targetWorldZ: lead.Z,
+                    targetLabel: "Grain wagon",
+                    allowField: TravelRules.TravelMode == ChaosTravelMode.Foot,
+                    allowSyncFieldPrepare: false);
+                if (leadPlan.CanSetOut) return leadPlan;
+            }
+        }
+
+        return directPlan;
+    }
+
+    internal string? StartEscortingWagon(double? playback = null)
+    {
+        SightingRecord? best = BestSpatialWagonRecord(Sightings.Best("player", ChaosMap.GrainWagonId, Clock.Now));
+        if (best is null || best.Kind != SightingKind.Live || best.Where is not Spot observed)
+            return "You can only follow or escort the grain wagon while it is in sight.";
+
+        GrainRoadPreview plan = PlanObservedEscortLeg(observed, out bool alreadyClose);
         if (!plan.CanSetOut)
         {
             if (alreadyClose && Travel.IsActive && !Travel.IsSteppingDown)
             {
                 WagonTrail = WagonTrail with { EscortingWagon = true };
-                double? effectiveHoldPb = playback;
-                if (effectiveHoldPb is double pb && double.IsFinite(pb) && pb >= 0)
-                    Travel.Playback = Math.Clamp(pb, 0, 240);
-                if (!MapSettings.FastTimeWhileEscorting && Travel.Playback > 1.0)
+                if (playback is double pb && double.IsFinite(pb) && pb >= 0)
+                    SetTravelPlayback(pb);
+                else if (!MapSettings.FastTimeWhileEscorting && Travel.Playback > 1.0)
                     Travel.Playback = 1.0;
                 Travel.Wait();
                 return null;
@@ -1151,6 +1233,40 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             WagonTrail = WagonTrail with { EscortingWagon = false };
     }
 
+    /// <summary>
+    /// Called by <see cref="ChaosTravelRules.Arrived"/> when a follow leg reaches its waypoint while escorting:
+    /// if the wagon is still live in sight, immediately retargets or switches to <see cref="TravelPhase.Waiting"/>
+    /// so <see cref="RoadTravel.Advance"/> keeps ticking to the next sighting look instead of freezing in Arrived.
+    /// </summary>
+    internal bool ContinueEscortOnLegArrival(double now)
+    {
+        if (!WagonTrail.EscortingWagon || !Travel.IsActive || Travel.IsSteppingDown) return false;
+        SightingRecord? best = BestSpatialWagonRecord(Sightings.Best("player", ChaosMap.GrainWagonId, now));
+        if (best is null || best.Kind != SightingKind.Live || best.Where is not Spot observed)
+        {
+            WagonTrail = WagonTrail with { EscortingWagon = false };
+            return false;
+        }
+
+        GrainRoadPreview plan = PlanObservedEscortLeg(observed, out _);
+        if (plan.CanSetOut)
+        {
+            retargetingEscort = true;
+            try
+            {
+                if (StartOrRerouteMapTravel(plan, paused: false) is null)
+                    return true;
+            }
+            finally
+            {
+                retargetingEscort = false;
+            }
+        }
+
+        Travel.Wait();
+        return true;
+    }
+
     internal void StepWagonEscort(double now)
     {
         if (!WagonTrail.EscortingWagon) return;
@@ -1164,16 +1280,17 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
         // Strictly read Sightings.Best — never Convoy.Way! Once Live ends, OnWagonSightLost clears EscortingWagon
         // so the trip finishes at the frozen LastSeen spot without ever following a hidden turn or halt.
-        SightingRecord? best = Sightings.Best("player", ChaosMap.GrainWagonId, now).Goes;
+        SightingRecord? best = BestSpatialWagonRecord(Sightings.Best("player", ChaosMap.GrainWagonId, now));
         if (best is null || best.Kind != SightingKind.Live || best.Where is not Spot observed)
         {
             WagonTrail = WagonTrail with { EscortingWagon = false };
             return;
         }
 
+        bool stalledAtWaypoint = Travel.Phase is TravelPhase.Arrived or TravelPhase.Waiting;
         Vector3 obsFeet = Atlas.In(ChaosMap.Valley, observed).Feet;
         IReadOnlyList<RouteLeg> rem = Travel.RemainingLegs;
-        if (rem.Count > 0)
+        if (!stalledAtWaypoint && rem.Count > 0)
         {
             RouteLeg last = rem[^1];
             Vector3 curDest = Atlas.In(ChaosMap.Valley, last.Road.At(last.ToMetres)).Feet;
@@ -1181,13 +1298,13 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
                 return;
         }
 
-        GrainRoadPreview plan = TravelRules.PlanGrainRoadTrip(
-            targetWorldX: obsFeet.X,
-            targetWorldZ: obsFeet.Z,
-            targetLabel: "Grain wagon",
-            allowField: TravelRules.TravelMode == ChaosTravelMode.Foot,
-            allowSyncFieldPrepare: false);
-        if (!plan.CanSetOut) return;
+        GrainRoadPreview plan = PlanObservedEscortLeg(observed, out _);
+        if (!plan.CanSetOut)
+        {
+            if (Travel.Phase == TravelPhase.Arrived)
+                Travel.Wait();
+            return;
+        }
 
         retargetingEscort = true;
         try
@@ -1582,7 +1699,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
         // Strictly read the wagon from Sightings.Best / Knowledge — never from Convoy.Way or Convoy.OnWagon.
         SightingSummary wagonSummary = Sightings.Best("player", ChaosMap.GrainWagonId, now);
-        SightingRecord? wagonRec = wagonSummary.Goes;
+        SightingRecord? wagonRec = BestSpatialWagonRecord(wagonSummary);
         if (wagonRec is { Kind: SightingKind.Report })
         {
             // When the player personally inspects a reported spot and finds physical wheel tracks from the same

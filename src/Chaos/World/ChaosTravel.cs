@@ -786,6 +786,7 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
 
     public void Arrived(RoadCourse course, double moment)
     {
+        if (world.ContinueEscortOnLegArrival(moment)) return;
         ArrivalsCount++;
         string destination = world.Travel.Destination ?? DestinationLabelFor(course.Road, course.Direction);
         LastEvent = $"Arrived at {destination}. Stand here to enter, or turn back.";

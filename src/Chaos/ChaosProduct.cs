@@ -4348,7 +4348,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             if (action.StepDownRequested && ExecuteReliefMapAction(map, "step-down", out _)) dirty = true;
             if (action.SpeedPreset is double pb)
             {
-                world.Travel.Playback = Math.Clamp(pb, 0, 240);
+                world.SetTravelPlayback(pb);
                 dirty = true;
             }
         }
@@ -4383,7 +4383,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         {
             if (world.Travel.IsActive && !world.Travel.IsSteppingDown)
             {
-                world.Travel.Playback = Math.Clamp(parsedSpeed, 0, 240);
+                world.SetTravelPlayback(parsedSpeed);
                 return true;
             }
             return false;
@@ -4506,12 +4506,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             case "speed":
                 if (!world.Travel.IsActive || world.Travel.IsSteppingDown) return false;
                 if (playbackOverride is double pb && double.IsFinite(pb) && pb >= 0)
-                {
-                    double clamped = Math.Clamp(pb, 0, 240);
-                    if (world.WagonTrail.EscortingWagon && !world.MapSettings.FastTimeWhileEscorting)
-                        clamped = Math.Min(clamped, 1.0);
-                    world.Travel.Playback = clamped;
-                }
+                    world.SetTravelPlayback(pb);
                 return true;
             case "meet":
             {

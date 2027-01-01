@@ -473,8 +473,9 @@ public sealed class WagonSightingsTests(ITestOutputHelper output)
         RunEscortLossScenario(reverseHiddenWagon: true);
         RunEscortLossScenario(reverseHiddenWagon: false);
 
-        // Close-range escort: clicking Follow/Escort when already within 10 m of the live wagon must succeed
-        // (never fail with "Already at Grain wagon").
+        // Close-range escort (R13144-3) + speed preset cap (R13144-1): passing a meeting and starting Follow ~8-10 m
+        // behind the moving wagon must NOT arrive and freeze at the previous waypoint — it must keep advancing over
+        // multiple sighting looks, and disabling FastTimeWhileEscorting must cap all speed preset paths at 1x immediately.
         host.Call(engine =>
         {
             using ChaosProduct game = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
@@ -487,17 +488,160 @@ public sealed class WagonSightingsTests(ITestOutputHelper output)
             double deadline = w.Clock.Now + 1800;
             while (w.Clock.Now < deadline)
             {
+                if (w.Meetings.Offer is not null)
+                {
+                    w.Meetings.Pass();
+                    if (w.Travel.Phase == TravelPhase.Paused) w.Travel.Resume();
+                }
                 if (w.Sightings.Best("player", ChaosMap.GrainWagonId, w.Clock.Now).Goes is { Kind: SightingKind.Live, Where: Spot obs })
                 {
                     Vector3 pf = w.PlayerValleyWorldFeet();
-                    if (double.Hypot(obs.Feet.X - pf.X, obs.Feet.Z - pf.Z) < 10.0) break;
+                    double d = double.Hypot(obs.Feet.X - pf.X, obs.Feet.Z - pf.Z);
+                    if (d is >= 6.0 and <= 12.0 && pf.Z < obs.Feet.Z) break; // 6-12 m behind southbound wagon
                 }
-                if (w.Meetings.Offer is not null) w.Meetings.Pass();
                 w.Travel.Step(0.05);
             }
             Assert.True(w.Sightings.SeesNow("player", ChaosMap.GrainWagonId));
+
+            // R13144-1: disable FastTimeWhileEscorting before starting escort, then attempt 60x speed via SetTravelPlayback.
+            w.MapSettings = w.MapSettings with { FastTimeWhileEscorting = false };
+            Assert.Null(w.StartEscortingWagon(playback: 60));
+            Assert.True(w.WagonTrail.EscortingWagon);
+            Assert.Equal(1.0, w.Travel.Playback, 3);
+            w.SetTravelPlayback(60.0);
+            Assert.Equal(1.0, w.Travel.Playback, 3);
+
+            // Re-enable fast escort and step over 15+ sighting looks (> 60 s game time): must keep following and never freeze in Arrived!
+            w.MapSettings = w.MapSettings with { FastTimeWhileEscorting = true };
+            w.SetTravelPlayback(16.0);
+            Assert.Equal(16.0, w.Travel.Playback, 3);
+            Vector3 startFollowPos = w.PlayerValleyWorldFeet();
+            double startClock = w.Clock.Now;
+            for (int step = 0; step < 80 && w.Clock.Now < startClock + 65.0; step++)
+            {
+                if (w.Meetings.Offer is not null)
+                {
+                    w.Meetings.Pass();
+                    if (w.Travel.Phase == TravelPhase.Paused) w.Travel.Resume();
+                }
+                Assert.NotEqual(TravelPhase.Arrived, w.Travel.Phase);
+                w.Travel.Step(0.1);
+            }
+            Assert.True(w.Clock.Now >= startClock + 60.0, $"Expected escort to keep advancing clock (> 60 s), advanced {w.Clock.Now - startClock:F1} s (phase={w.Travel.Phase}).");
+            Assert.True(w.WagonTrail.EscortingWagon);
+            Assert.True(w.Sightings.SeesNow("player", ChaosMap.GrainWagonId));
+            double followedMetres = double.Hypot(w.PlayerValleyWorldFeet().X - startFollowPos.X, w.PlayerValleyWorldFeet().Z - startFollowPos.Z);
+            Assert.True(followedMetres > 50.0, $"Expected close escort to keep moving > 50 m along the road behind the wagon, moved {followedMetres:F1} m.");
+        });
+    }
+
+    [Fact]
+    public void Maren_shares_public_schedule_only_return_tracks_are_discovered_without_report_and_cargo_count_keeps_live_marker()
+    {
+        using EngineTestHost host = EngineTestHost.Create();
+
+        // R13144-2: Asking Maren at Redgate after a delayed Northbank dispatch reveals ONLY the public daily schedule
+        // (Sure.Hardly, How.Read — never Northbank's private ledger time and never How.Saw for Maren).
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
+            game.Start();
+            ChaosWorld w = game.World;
+            // Record a delayed departure on Northbank's private depot ledger at 12:17:00 (17 min after 12:00 schedule,
+            // well before the 36-min arrival at Redgate so Maren has no unloading record yet).
+            double delayedAt = w.Clock.Now + 17 * 60;
+            w.Rest(20 * 60); // 12:20:00
+            w.Reports.OnDispatched(convoyId: 99, sacks: 9, at: delayedAt, driverOrigin: null);
+
+            string marenLine = w.Reports.SpeakAsStorekeeper("maren", w.Clock.Now, RedgateRationStatus.Fed, w.Convoy.InGranary, w.Grain);
+            Assert.Contains("12:00:00", marenLine);
+            Assert.DoesNotContain("12:17:00", marenLine);
+
+            // Maren must NEVER hold How.Saw knowledge of Northbank's remote grain-wagon dispatch.
+            IReadOnlyList<RustyWorlds.Noticing.Learned> marenKnowledge = w.Reports.Knowledge.Of("maren", w.Clock.Now);
+            Assert.DoesNotContain(marenKnowledge, k => k.Account.Matter == ChaosMap.GrainWagonId && k.How == How.Saw);
+
+            // The player's map report from Maren must carry the public schedule (12:00:00, Sure.Hardly), NOT the delayed 12:17:00 ledger time!
+            SightingRecord? rec = ChaosWorld.BestSpatialWagonRecord(w.Sightings.Best("player", ChaosMap.GrainWagonId, w.Clock.Now));
+            Assert.NotNull(rec);
+            Assert.Equal(SightingKind.Report, rec!.Kind);
+            Assert.Equal(Sure.Hardly, rec.Sure);
+            Assert.Equal(12 * 3600.0, rec.EventAt, 1.0);
+            Assert.DoesNotContain("12:17", rec.What);
+        });
+
+        // R13144-5: Taking grain or speaking to the driver (PlayerObservedWagon) between 4-second looks must NEVER
+        // hide the live grain wagon marker or Follow action while still preserving the C5 cargo count in Knowledge.
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
+            game.Start();
+            ChaosWorld w = game.World;
+            Vector3 feet = w.PlayerValleyWorldFeet();
+            game.Country.WeatherSystem.Have(ChaosWeather.Fine, feet.X, feet.Z, w.Clock.Now, lastsHours: 24, radiusMetres: 24_000);
+
+            // Spot the wagon live near Northbank via JumpToSite (clean ground, no pending crossing).
+            game.JumpToSite(w.Land.Northbank);
+            Assert.True(w.Sightings.SeesNow("player", ChaosMap.GrainWagonId));
+
+            // Advance 1 s (strictly between 4 s CheckEvery looks) and record PlayerObservedWagon (taking grain / speaking to driver).
+            w.Rest(1.0);
+            w.Reports.PlayerObservedWagon(remainingOnWagon: 11, at: w.Clock.Now);
+
+            ReliefMapMover liveMover = Assert.Single(w.BuildReliefMapIntel(w.PlayerValleyWorldFeet(), "Fine").KnownMovers);
+            Assert.Equal("live", liveMover.SightingKind);
+            Assert.True(liveMover.InSightNow);
             Assert.Null(w.StartEscortingWagon());
             Assert.True(w.WagonTrail.EscortingWagon);
+
+            // C5 cargo count is still preserved in Reports.Knowledge for the player!
+            Assert.Contains(w.Reports.Knowledge.Of("player", w.Clock.Now),
+                k => k.Account.What == ChaosReports.WagonCount && k.Account.Much == 11);
+        });
+
+        // R13144-4: Return-trip wheel tracks stamped at Redgate depot and south bridge banks are discovered by TraceWatch
+        // automatically when travelling north from Redgate — with NO injected report!
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
+            game.Start();
+            ChaosWorld w = game.World;
+            Vector3 feet = w.PlayerValleyWorldFeet();
+            game.Country.WeatherSystem.Have(ChaosWeather.Fine, feet.X, feet.Z, w.Clock.Now, lastsHours: 24, radiusMetres: 24_000);
+
+            // Move player cleanly to a western site far from the grain road while the convoy unloads at Redgate
+            // and starts returning north, so the player has ZERO sightings and ZERO reports when return tracks are stamped.
+            Chaos.Land.ChaosSite westSite = w.Land.Sites.First(s => s.X < w.Land.Redgate.X - 800.0);
+            game.JumpToSite(westSite);
+
+            // Wait until the outbound convoy delivers at Redgate AND rolls > 600 m north on the return trip (crossing at least one return bridge bank).
+            double waitLimit = w.Clock.Now + 3600.0;
+            while (w.Clock.Now < waitLimit)
+            {
+                if (w.Convoy.Returning && w.Convoy.Way is { } rw && rw.At(w.Clock.Now) > 800.0) break;
+                w.Rest(60.0);
+            }
+            Assert.True(w.Convoy.Returning, "Expected grain wagon to be on its return trip north.");
+            Assert.Empty(w.BuildReliefMapIntel(w.PlayerValleyWorldFeet(), "Fine").KnownMovers);
+
+            // Now travel north from Redgate along Grain Road with NO report at all -> TraceWatch at redgate-depot / south bridge banks
+            // must discover the return wheel tracks headed north toward Northbank!
+            game.JumpToSite(w.Land.Redgate);
+            GrainRoadPreview toNb = w.TravelRules.PlanGrainRoadTrip(targetQuery: "northbank", allowField: false);
+            Assert.Null(w.StartOrRerouteMapTravel(toNb, paused: false, playback: 16));
+            double searchEnd = w.Clock.Now + 400.0;
+            while (w.Clock.Now < searchEnd)
+            {
+                ReliefMapIntel intel = w.BuildReliefMapIntel(w.PlayerValleyWorldFeet(), "Fine");
+                if (intel.KnownMovers.Any(m => m.SightingKind == "trail")) break;
+                w.Travel.Step(0.1);
+            }
+
+            ReliefMapMover returnTrack = Assert.Single(w.BuildReliefMapIntel(w.PlayerValleyWorldFeet(), "Fine").KnownMovers);
+            Assert.Equal("trail", returnTrack.SightingKind);
+            Assert.False(returnTrack.InSightNow);
+            Assert.Contains("north", returnTrack.Summary, StringComparison.OrdinalIgnoreCase);
+            output.WriteLine($"Return tracks discovered without report: {returnTrack.Summary}");
         });
     }
 

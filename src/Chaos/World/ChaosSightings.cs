@@ -265,7 +265,7 @@ internal sealed class ChaosSightings : ISightingRules
     internal string DescribeTruthDebug(double now)
     {
         Spot playerSpot = world.PlayerSpot;
-        SightingRecord? known = world.Sightings.Best("player", ChaosMap.GrainWagonId, now).Goes;
+        SightingRecord? known = ChaosWorld.BestSpatialWagonRecord(world.Sightings.Best("player", ChaosMap.GrainWagonId, now));
         string knownStr = known is null
             ? "none"
             : FormattableString.Invariant(
