@@ -492,10 +492,14 @@ internal sealed class ChaosCountryArms : IDisposable
                     : rightMotion;
                 // Clips hold the weapon themselves. The curves' hold still places the parts that move within it.
                 Transform held = hold;
+                float drop = !CastingAlongside ? 0 : castLift * (LendsStock ? .068f : OffHandCasting ? 0 : .72f);
+                float lower = LendsStock ? 0 : .42f * (1 - castLift);
+                // The hand that holds the weapon goes down with it and comes back up casting, changing over out of view.
+                float casts = LendsStock ? castLift : OffHandCasting || castLift >= .5f ? 1 : 0;
                 if (ClipLed && clipArms!.Play(ClipsNow(mounted, guardHeight, carriesBomb), SeatOf(kit.Showing), seconds,
-                        CastingAlongside && Casting!.Hands != CastHands.Right ? CastNow() with { Share = castLift } : null,
-                        CastingAlongside && Casting!.Hands != CastHands.Left ? CastNow() with { Share = castLift } : null,
-                        LendsStock ? .068f * castLift : 0) is { } seated)
+                        CastingAlongside && Casting!.Hands != CastHands.Right ? CastNow() with { Share = casts } : null,
+                        CastingAlongside && Casting!.Hands != CastHands.Left ? CastNow() with { Share = casts } : null,
+                        drop - lower) is { } seated)
                     held = seated;
                 Transform root = kit.ApplyDraw(ChaosBodyMotion.ApplyHandOffset(held, in primaryMotion, kit.ThumbRoll));
                 Transform undropped = held;
@@ -506,12 +510,9 @@ internal sealed class ChaosCountryArms : IDisposable
                     ulong weaponObjectId = First + (ulong)slot;
                     if (CastingAlongside)
                     {
-                        float drop = LendsStock ? .068f : OffHandCasting ? 0 : .72f;
-                        hold = hold with { Translation = hold.Translation - Vector3.UnitY * (drop * castLift) };
-                        held = held with { Translation = held.Translation - Vector3.UnitY * (drop * castLift) };
+                        hold = hold with { Translation = hold.Translation - Vector3.UnitY * drop };
+                        held = held with { Translation = held.Translation - Vector3.UnitY * drop };
                         root = kit.ApplyDraw(ChaosBodyMotion.ApplyHandOffset(held, in rightMotion, kit.ThumbRoll));
-                        if (OffHandCasting) undropped = held;
-                        float lower = LendsStock ? 0 : .42f * (1 - castLift);
                         Transform spellBase = new(new Vector3(0, -lower, 0), Quaternion.Identity, Vector3.One);
                         HandOffset spellMotion = OffHandCasting ? leftMotion : rightMotion;
                         Transform spellRoot = ChaosBodyMotion.ApplyHandOffset(spellBase, in spellMotion, aim: 0f);
@@ -537,9 +538,7 @@ internal sealed class ChaosCountryArms : IDisposable
                     {
                         // The draw and the body's sway move hands and weapon as one, from where the clips hold them.
                         Transform still = SeatOf(kit.Showing) is null ? new(Vector3.Zero, Quaternion.Identity, Vector3.One) : undropped;
-                        HandOffset motion = kit.Showing == FieldItem.Spell && Casting?.Hands == CastHands.Left ? leftMotion : rightMotion;
-                        Transform moved = SeatOf(kit.Showing) is null ? root : kit.ApplyDraw(ChaosBodyMotion.ApplyHandOffset(undropped, in motion, kit.ThumbRoll));
-                        factBuffer[count++] = clipArms!.Fact(ClipArms.Between(still, moved));
+                        factBuffer[count++] = clipArms!.Fact(ClipArms.Between(still, root));
                     }
                     if (kit.Showing == FieldItem.Bomb && bombProp is not null)
                     {
@@ -705,7 +704,7 @@ internal sealed class ChaosCountryArms : IDisposable
             Appearance Bare(string name) => Load($"bare/{name}", Finish(name, name), out _);
             bareLoader = Bare("loader");
             bare = [Bare("carbine"), Bare("pistol"), Bare("pickaxe"), Bare("flint-pistol"), Bare("flint-rifle"), Bare("sword"), null, Bare("casting"), null, Bare("sledgehammer"), null];
-            clipArms = Own(new ClipArms(engine, FirstId + 220, about.RootElement, Finish("arms", "casting")));
+            clipArms = Own(new ClipArms(engine, FirstId + 230, about.RootElement, Finish("arms", "casting")));
         }
         ReleaseInstances();
         effects!.Forget();

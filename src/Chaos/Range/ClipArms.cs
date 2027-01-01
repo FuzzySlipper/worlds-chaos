@@ -264,13 +264,17 @@ internal sealed class ClipArms : IDisposable
 
     private static float[] Numbers(JsonElement of, string name) => [.. of.GetProperty(name).EnumerateArray().Select(v => v.GetSingle())];
 
+    // The Engine doesn't list parents before their children, so look upward from each joint.
     private static AnimationJointWeight[] Below(ReadOnlySpan<AnimationJointInfo> joints, string from)
     {
         uint top = AnimationJoints.IndexOf(joints, from);
         List<AnimationJointWeight> below = [];
-        HashSet<uint> inside = [top];
         for (uint i = 0; i < joints.Length; i++)
-            if (i == top || inside.Contains(joints[(int)i].Parent)) { inside.Add(i); below.Add(new(i, 1)); }
+        {
+            uint at = i;
+            while (at != top && at < joints.Length) at = joints[(int)at].Parent;
+            if (at == top) below.Add(new(i, 1));
+        }
         return [.. below];
     }
 
