@@ -547,6 +547,12 @@ internal sealed class ChaosConvoy : IJourneyRules
     internal ulong TakeFromWagon(ActorId taker, ulong amount)
     {
         if (amount == 0 || !roster.TryGet(taker, out Actor? actor) || Contents.PackOf(actor) is not HoldsThings pack) return 0;
+        return TakeFromWagon(taker, pack, amount);
+    }
+
+    internal ulong TakeFromWagon(ActorId taker, HoldsThings pack, ulong amount)
+    {
+        if (amount == 0) return 0;
         ulong before = OnWagon;
         ulong want = Math.Min(amount, before);
         if (want == 0) return 0;
@@ -612,8 +618,10 @@ internal sealed class ChaosConvoy : IJourneyRules
         ulong fallback = 0;
         contents.Change(ChaosMap.GrainWagonId, (edit, wagonContainer) =>
         {
-            fallback = edit.Add(pack.Container, ChaosGoods.Grain.Id, amount, WhenFull.MoveWhatFits).Added;
+            ulong have = goods.Count(wagonContainer, ChaosGoods.Grain);
+            fallback = edit.Add(pack.Container, ChaosGoods.Grain.Id, Math.Min(amount, have), WhenFull.MoveWhatFits).Added;
             if (fallback > 0) edit.Use(wagonContainer, ChaosGoods.Grain.Id, fallback);
+            carried = have - fallback;
         });
         return fallback;
     }

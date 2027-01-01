@@ -80,7 +80,7 @@ public sealed class ConvoyRobberyLoopTests
     public void Delayed_receipt_issues_inquiry_at_deadline_and_late_correction_preserves_first_order()
     {
         using EngineTestHost host = EngineTestHost.Create();
-        double seed7RoadLen = ChaosLand.Generate(ChaosVoxelCountry.DefaultSeed).PrimaryRoadLength;
+        double seed7RoadLen = LandTests.ReadOnlySeed(ChaosVoxelCountry.DefaultSeed).PrimaryRoadLength;
         double normalDeadline = ChaosReports.DefaultDeadlineOffsetFor(seed7RoadLen, ChaosReports.DefaultReceiptTravelSeconds);
         BramSchedule delayed = new(ReceiptTravelSeconds: 600, DecisionDeadlineOffsetSeconds: normalDeadline);
 
@@ -172,7 +172,7 @@ public sealed class ConvoyRobberyLoopTests
         using EngineTestHost host = EngineTestHost.Create();
 
         // Compute exact delay from Bram's decision deadline so identical 6-sack relief arrives ~15 min BEFORE 18:00 vs ~15 min AFTER 18:00.
-        double roadLen = ChaosLand.Generate(ChaosVoxelCountry.DefaultSeed).PrimaryRoadLength;
+        double roadLen = LandTests.ReadOnlySeed(ChaosVoxelCountry.DefaultSeed).PrimaryRoadLength;
         double oneWay = roadLen / ChaosConvoy.Speed;
         double orderedAt = 12 * 3600 + ChaosReports.DefaultDeadlineOffsetFor(roadLen);
         double justBeforeDelay = Math.Max(60, (17 * 3600 + 45 * 60) - orderedAt - oneWay);
@@ -202,7 +202,7 @@ public sealed class ConvoyRobberyLoopTests
 
         // 3. Theft + timely relief arriving JUST BEFORE 18:00 rations (~17:45): relief beats rations, 0 shortages!
         (int timelyShortDays, ulong timelyMissed, string timelyMaren, string timelyBram, ulong timelyPack) =
-            RunThreeDayComparison(host, new ChaosGrainTuning(NorthbankStartingStock: 42, ReplacementDelaySeconds: justBeforeDelay), robSacks: 6);
+            RunThreeDayAccountingComparison(host, new ChaosGrainTuning(NorthbankStartingStock: 42, ReplacementDelaySeconds: justBeforeDelay), robSacks: 6);
         Assert.Equal(0, timelyShortDays);
         Assert.Equal(0ul, timelyMissed);
         Assert.Equal(6ul, timelyPack);
@@ -213,7 +213,7 @@ public sealed class ConvoyRobberyLoopTests
 
         // 4. Theft + identical 6-sack relief arriving JUST AFTER 18:00 rations (~18:15): Day 0 falls short by 4 sacks despite same total!
         (int lateShortDays, ulong lateMissed, string lateMaren, _, ulong latePack) =
-            RunThreeDayComparison(host, new ChaosGrainTuning(NorthbankStartingStock: 42, ReplacementDelaySeconds: justAfterDelay), robSacks: 6);
+            RunThreeDayAccountingComparison(host, new ChaosGrainTuning(NorthbankStartingStock: 42, ReplacementDelaySeconds: justAfterDelay), robSacks: 6);
         Assert.Equal(1, lateShortDays);
         Assert.Equal(4ul, lateMissed);
         Assert.Equal(6ul, latePack);
@@ -224,7 +224,7 @@ public sealed class ConvoyRobberyLoopTests
         // 5. Partial relief arriving IN TIME before 18:00 (NorthbankStartingStock = 16, robSacks = 6 -> 2-sack early relief leaves deficit of 2):
         //    Maren must report the 2 sacks arrived in time before 18:00 rations and still left a 2-sack deficit (never calling them late).
         (int partialShortDays, ulong partialMissed, string partialMaren, _, ulong partialPack) =
-            RunThreeDayComparison(host, new ChaosGrainTuning(NorthbankStartingStock: 16), robSacks: 6);
+            RunThreeDayAccountingComparison(host, new ChaosGrainTuning(NorthbankStartingStock: 16), robSacks: 6);
         Assert.Equal(1, partialShortDays);
         Assert.Equal(2ul, partialMissed);
         Assert.Equal(6ul, partialPack);
@@ -236,7 +236,7 @@ public sealed class ConvoyRobberyLoopTests
         // 6. Short load covered by Redgate stock with no shortage (NorthbankStartingStock = 14, robSacks = 1 -> 13 delivered vs 12 eaten):
         //    Maren must report Convoy #1 arrived short and stock covered rations, never falsely claiming "Deliveries arrived intact".
         (int coveredShortDays, ulong coveredMissed, string coveredMaren, _, ulong coveredPack) =
-            RunThreeDayComparison(host, new ChaosGrainTuning(NorthbankStartingStock: 14), robSacks: 1);
+            RunThreeDayAccountingComparison(host, new ChaosGrainTuning(NorthbankStartingStock: 14), robSacks: 1);
         Assert.Equal(0, coveredShortDays);
         Assert.Equal(0ul, coveredMissed);
         Assert.Equal(1ul, coveredPack);
@@ -1206,6 +1206,38 @@ public sealed class ConvoyRobberyLoopTests
         {
             host.Call(_ => game.Dispose());
         }
+    }
+
+    // Policy/accounting/dialogue comparison over the same real ChaosWorld, grain clock, wagon theft, and factor reports
+    // without rebuilding three voxel rings and two signpost crossings for every tuning permutation (Cases 1–2 cover the full live loop).
+    private static (int ShortageDays, ulong MissedSacks, string MarenLine, string BramLine, ulong PackGrain)
+        RunThreeDayAccountingComparison(EngineTestHost host, ChaosGrainTuning tuning, ulong robSacks)
+    {
+        return host.Call(engine =>
+        {
+            ChaosLand land = LandTests.ReadOnlySeed(ChaosVoxelCountry.DefaultSeed).WithFreshEdits();
+            using ChaosWorld w = new(engine, new(), grainTuning: tuning, land: land);
+            w.Convoy.RegisterRedgateThings();
+            using (var visit = w.Roster.Visit(w.Player))
+            {
+                HoldsThings pack = Contents.PackOf(visit.Actor)!;
+                if (robSacks > 0)
+                {
+                    Assert.Equal(robSacks, w.Convoy.TakeFromWagon(w.Player, pack, robSacks));
+                    Assert.Equal(robSacks, w.Goods.Count(pack.Container, ChaosGoods.Grain));
+                    Assert.Equal(ChaosGoods.WagonLoad - robSacks, w.Convoy.OnWagon);
+                }
+            }
+
+            w.Rest(3 * ChaosGrainEconomy.DaySeconds + 3600);
+            string marenLine = w.Reports.SpeakAsStorekeeper("maren", w.Clock.Now, w.Grain.Status, w.Convoy.InGranary, w.Grain);
+            string bramLine = w.Reports.SpeakAsFactor("bram", w.Clock.Now);
+            ulong packGrain;
+            using (var visit = w.Roster.Visit(w.Player))
+                packGrain = w.Goods.Count(Contents.PackOf(visit.Actor)!.Container, ChaosGoods.Grain);
+            Assert.Empty(w.Warned);
+            return (w.Grain.ShortageDays, w.Grain.TotalShortageSacks, marenLine, bramLine, packGrain);
+        });
     }
 
     private static void InterceptRobAndEscape(EngineTestHost host, ChaosProduct game, ulong sacksToTake)

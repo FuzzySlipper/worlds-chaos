@@ -15,8 +15,15 @@ using RustyWorlds.Walking;
 
 namespace Chaos.Tests;
 
-public sealed class MortalityTests
+public sealed class MortalityTests(MortalityTests.HostFixture shared)
+    : IClassFixture<MortalityTests.HostFixture>
 {
+    public sealed class HostFixture : IDisposable
+    {
+        internal EngineTestHost Host { get; } = EngineTestHost.Create();
+        public void Dispose() => Host.Dispose();
+    }
+
     private const double ThreeDays = 3 * ChaosGrainEconomy.DaySeconds;
 
     private static ActorId Resident(ChaosPeople p, string name) => name switch
@@ -74,10 +81,9 @@ public sealed class MortalityTests
     [Fact]
     public void Every_absent_candidate_and_whole_towns_can_die_before_three_days_and_a_reload()
     {
-        using var host = EngineTestHost.Create();
-        host.Call(engine =>
+        shared.Host.Call(engine =>
         {
-            var land = ChaosLand.Generate(7);
+            var land = LandTests.ReadOnlySeed(7);
             foreach (string name in new[] { "bram", "osric", "mercer", "maren", "hale", "carter", "escort-1" })
             {
                 using var w = Distant(engine, land);
@@ -98,10 +104,9 @@ public sealed class MortalityTests
     [Fact]
     public void Losing_Winter_Porte_while_unloaded_frees_its_seats_without_a_distant_witness()
     {
-        using var host = EngineTestHost.Create();
-        host.Call(engine =>
+        shared.Host.Call(engine =>
         {
-            var land = ChaosLand.Generate(7);
+            var land = LandTests.ReadOnlySeed(7);
             using var w = Distant(engine, land);
             var residents = w.Porte.ResidentIds.ToArray();
             foreach (ActorId who in residents)
@@ -133,7 +138,7 @@ public sealed class MortalityTests
     [InlineData("escort-1")]
     public void Each_present_candidate_can_die_before_three_days_and_a_reload(string name)
     {
-        using var host = EngineTestHost.Create();
+        var host = shared.Host;
         var game = host.Call(engine => new ChaosProduct(engine));
         try
         {
@@ -167,8 +172,7 @@ public sealed class MortalityTests
     [Fact]
     public void Player_survives_lethal_blow_shot_burning_bleeding_scorch_and_blast()
     {
-        using var host = EngineTestHost.Create();
-        host.Call(engine =>
+        shared.Host.Call(engine =>
         {
             using var game = new ChaosProduct(engine);
             game.GoTo("range");
@@ -228,8 +232,7 @@ public sealed class MortalityTests
     [Fact]
     public void Only_witnesses_know_until_told_and_a_body_keeps_its_pack_after_a_reload()
     {
-        using var host = EngineTestHost.Create();
-        host.Call(engine =>
+        shared.Host.Call(engine =>
         {
             using var game = new ChaosProduct(engine);
             var w = game.World;
@@ -271,8 +274,7 @@ public sealed class MortalityTests
     [Fact]
     public void Winter_Porte_can_lose_every_resident_and_retains_only_the_latest_bodies()
     {
-        using var host = EngineTestHost.Create();
-        host.Call(engine =>
+        shared.Host.Call(engine =>
         {
             using var game = new ChaosProduct(engine);
             game.GoTo("porte-quay");
