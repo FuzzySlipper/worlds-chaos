@@ -138,7 +138,10 @@ class Fit:
         inside = np.maximum(0, -self.depth(self.skin.posed(bends, self.rows) @ turn.T + at) * 1000 - 1) * 0.9
         back, side = np.abs(self.bent(x))
         easy = [(bends[4 * i:4 * i + 4] - NEUTRAL) * [0.3, 4, 0.3, 0.3] for i in range(4)]
-        return np.concatenate([tips, inside, *easy, bends[16:] * [2, 2, 3, 3, 2, 2], x[3:6] * 0.5, x[:3],
+        # A hand closes its joints together, and its fingers side by side.
+        root, spread, middle, tip = bends[:16].reshape(4, 4).T
+        fist = [(tip - 0.55 * middle) * 25, (middle - 0.9 * root - 0.25) * 15, np.diff(spread) * 40, np.diff(root) * 7.5, np.diff(middle) * 15]
+        return np.concatenate([tips, inside, *easy, *fist, bends[16:] * [2, 2, 3, 3, 2, 2], x[3:6] * 0.5, x[:3],
                                [max(0, back - 45), max(0, side - 22), max(0, (at[1] - WRIST_BELOW) * 800)]])
 
     def solve(self, seed: int):
@@ -147,7 +150,6 @@ class Fit:
         x0 = np.concatenate([rng.normal(0, 0.4, 3) * loose, rng.normal(0, 2, 3) * loose + [1, 0, 1.5], *[NEUTRAL] * 4, np.zeros(6)])
         best = least_squares(self.miss, np.clip(x0, self.low + 1e-3, self.high - 1e-3), bounds=(self.low, self.high), max_nfev=60)
         return best.cost, best.x
-
 
     def aside(self, x) -> np.ndarray:
         """The same hold with the thumb laid beside the stock."""

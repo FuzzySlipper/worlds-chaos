@@ -83,12 +83,13 @@ export async function mount(container, ctx) {
     },
     async save({ id }, spec) {
       if ((await file(pathOf(id))) !== opened.get(id)) throw new Error(`the keys of ${id} have changed on disk since you opened it. Reload the page to start from them.`);
-      let { job } = await ask('tools/arms-clip-save/run', { args: { clip: id, spec: JSON.stringify(spec) } });
+      let { job, logs } = await ask('tools/arms-clip-save/run', { args: { clip: id, spec: JSON.stringify(spec) } });
       while (job.status === 'queued' || job.status === 'running') {
         await new Promise((r) => setTimeout(r, 400));
-        ({ job } = await ask(`jobs/${job.id}`));
+        ({ job, logs } = await ask(`jobs/${job.id}`));
       }
-      if (job.status !== 'done') throw new Error(job.error || job.status);
+      // bake.py says why in its last line.
+      if (job.status !== 'done') throw new Error(logs?.at(-1) || job.error || job.status);
       opened.set(id, await file(pathOf(id)));
     },
     keyNote(key) {
