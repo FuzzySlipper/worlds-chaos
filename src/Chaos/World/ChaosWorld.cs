@@ -5,6 +5,7 @@ using Chaos.Land;
 using Chaos.Map;
 using Chaos.Player;
 using Chaos.Range;
+using Chaos.Residents;
 using Chaos.Saving;
 using Chaos.Towns;
 using Chaos.Voxels;
@@ -186,6 +187,22 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     private ulong step;
     private ulong recoveryGroundBump;
     private int originRebases;
+    private ChaosPeopleCatalog? peopleCatalog;
+    private ChaosPersonRenderer? personRenderer;
+
+    internal ChaosPeopleBench PeopleBench { get; } = new();
+
+    internal void ClearPeopleBench()
+    {
+        PeopleBench.Clear();
+        if (personRenderer is not null) personRenderer.ForcedLod = null;
+    }
+
+    internal ChaosPeopleCatalog EnsurePeopleCatalog() =>
+        peopleCatalog ??= ChaosPeopleCatalog.Load(engine);
+
+    internal ChaosPersonRenderer EnsurePersonRenderer() =>
+        personRenderer ??= new ChaosPersonRenderer(engine, boxes, EnsurePeopleCatalog().Catalog);
 
     internal ChaosWorld(
         IEngineContext engine,
@@ -489,6 +506,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
                 Cargo.Rebase(moved);
                 Melee.Rebase(moved.LocalDelta);
                 Porte.ShiftOrigin(moved.LocalDelta);
+                personRenderer?.ShiftOrigin(moved.LocalDelta);
                 SpellView.ShiftOrigin(moved.LocalDelta);
                 originRebases++;
                 onOriginMoved?.Invoke(moved);
@@ -2947,7 +2965,17 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         ulong id = 1;
         People.Draw(boxes, ref id);
         if (IsOnValley)
-            Porte.Draw(viewerScenePos ?? (PlayerSceneFeet + Vector3.UnitY * 1.6f), ref id);
+        {
+            Vector3 viewPos = viewerScenePos ?? (PlayerSceneFeet + Vector3.UnitY * 1.6f);
+            Porte.Draw(viewPos, ref id);
+            if (personRenderer is not null)
+            {
+                personRenderer.SeenFrom = viewPos;
+                personRenderer.BeginFrame();
+                if (PeopleBench.Count > 0)
+                    PeopleBench.Draw(personRenderer, ground.Country, Clock.Played, PlayerSceneFeet.Y);
+            }
+        }
         Convoy.Draw(boxes, ref id);
         ChaosLivingDebug.Draw(this, boxes, ref id);
         SpellView.Draw(ref id, channelPoint, lastPlayerGaze);
@@ -3929,6 +3957,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Kegs.Dispose();
         Cannons.Dispose();
         Porte.Dispose();
+        personRenderer?.Dispose();
         Cargo.Dispose();
         SpellView.Dispose();
         Range.Dispose();

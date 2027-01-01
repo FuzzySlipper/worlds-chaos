@@ -6,6 +6,8 @@ using Chaos.Land;
 using Chaos.Map;
 using Chaos.Player;
 using Chaos.Range;
+using Chaos.Residents;
+using Chaos.Residents.Core;
 using Chaos.Saving;
 using Chaos.Towns;
 using Chaos.Voxels;
@@ -1873,6 +1875,48 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             $"blocks={st.BlockCount} buildings={st.BuildingCount} uploadMs={st.LastUploadMs:F2}(peak={st.PeakUploadMs:F2}@{st.PeakUploadKey}) prepMs={st.BackgroundPrepMs:F1} walking={porteWalkIndex >= 0} ")
             + FormattableString.Invariant(
             $"anchor=({s.AnchorX:F0},{s.AnchorZ:F0}) floors=[{s.RowFloors[0]:F2},{s.RowFloors[1]:F2},{s.RowFloors[2]:F2}] road={s.NearestSiteName}({s.RoadLength:F0}m,{s.RoadBridges.Length}br){extras}");
+    }
+
+    [DebugCommand("chaos.people.bench", Description = "Spawns 20, 50, or 100 recipe-drawn people along the street ahead (or 'off'/'0'). Usage: chaos.people.bench <count|off> [street|near|far]")]
+    public string PeopleBenchCommand(string countArg = "20", string mode = "street")
+    {
+        if (world is null) return "World not ready.";
+        if (countArg.Equals("off", StringComparison.OrdinalIgnoreCase)
+            || countArg.Equals("false", StringComparison.OrdinalIgnoreCase)
+            || countArg.Equals("clear", StringComparison.OrdinalIgnoreCase)
+            || countArg == "0")
+        {
+            world.ClearPeopleBench();
+            return "People street benchmark cleared (0 wearers).";
+        }
+        if (!int.TryParse(countArg, NumberStyles.Integer, CultureInfo.InvariantCulture, out int count) || count < 0 || count > 200)
+            return "Usage: chaos.people.bench <0..200|off> [street|near|far]";
+
+        string lodMode = mode.Trim().ToLowerInvariant();
+        if (lodMode is not ("street" or "near" or "far"))
+            return "Mode must be 'street', 'near', or 'far'.";
+
+        ChaosPeopleCatalog catalog = world.EnsurePeopleCatalog();
+        ChaosPersonRenderer renderer = world.EnsurePersonRenderer();
+        PlacePeopleSpec porte = ChaosPeopleCatalog.LoadPlace(engine, "winter-porte");
+        Vector3 anchorWorld = country is not null
+            ? ToWorldVector(country, flying ? flyEyes : player.Feet)
+            : (flying ? flyEyes : player.Feet);
+        Vector3 forward = player.Forward;
+        return world.PeopleBench.Spawn(catalog, porte, renderer, anchorWorld, forward, count, lodMode);
+
+        static Vector3 ToWorldVector(ChaosVoxelCountry c, Vector3 local)
+        {
+            (double wx, double wy, double wz) = c.WorldFromLocal(local);
+            return new Vector3((float)wx, (float)wy, (float)wz);
+        }
+    }
+
+    [DebugCommand("chaos.people.stats", Description = "Reports piece-based person renderer metrics: wearers, near/far split, parts, distinct meshes/textures/materials/appearances, loaded MiB, and first-appear latency.")]
+    public string PeopleStatsCommand()
+    {
+        if (world is null) return "World not ready.";
+        return world.PeopleBench.FormatStats(world.EnsurePersonRenderer());
     }
 
     [DebugCommand("chaos.walk", Description = "Walks along a district's approach road into the town: chaos.walk <porte|heights|celestial|still_current|necromancers|long_caravan|colonial|utilitarian|rural> [startBackMetres] (0 stops).")]
