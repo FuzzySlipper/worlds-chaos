@@ -1620,8 +1620,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             }
         }
 
-        if (!retargetingEscort && WagonTrail.EscortingWagon)
-            WagonTrail = WagonTrail with { EscortingWagon = false };
+        if (!retargetingEscort && WagonTrail.ActiveFollowPartyId is not null)
+            StopEscortingWagon();
 
         if (!Sightings.SeesNow("player", ChaosMap.RoadBandId))
             RoadBand.ResetEncounterWarning();
@@ -1637,7 +1637,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             Convoy.Journeys.BackToTheRoad();
             TravelRules.SetTripOrigin(preview.OriginLabel);
             double startPb = playback ?? 1;
-            if (WagonTrail.EscortingWagon && !MapSettings.FastTimeWhileEscorting)
+            if (WagonTrail.ActiveFollowPartyId is not null && !MapSettings.FastTimeWhileEscorting)
                 startPb = Math.Min(startPb, 1.0);
             if (Travel.SetOut(
                 preview.Legs,
@@ -1658,7 +1658,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         if (playback is double pb && double.IsFinite(pb) && pb >= 0)
         {
             double clamped = Math.Clamp(pb, 0, 240);
-            if (WagonTrail.EscortingWagon && !MapSettings.FastTimeWhileEscorting)
+            if (WagonTrail.ActiveFollowPartyId is not null && !MapSettings.FastTimeWhileEscorting)
                 clamped = Math.Min(clamped, 1.0);
             Travel.Playback = clamped;
         }
@@ -1730,7 +1730,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Things.ComeAll();
         Convoy.OnClockStop(allowDuringLanding: true);
         Zones.Step();
-        WagonTrail = WagonTrail with { EscortingWagon = false };
+        StopEscortingWagon();
         RefreshPlayerSightings();
         OnAutosaveReason?.Invoke(ChaosSaves.Arriving);
         LastNotice = $"Arrived in {CurrentPlaceName}.";

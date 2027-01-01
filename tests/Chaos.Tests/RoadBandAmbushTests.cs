@@ -511,6 +511,40 @@ public sealed class RoadBandAmbushTests(ITestOutputHelper output)
             Assert.True(firstWarn, "Expected first danger pause when spotting outriders.");
             Assert.True(w.RoadBand.HasActiveAmbushOnPlayer());
 
+            // R13144-10: Start Follow / Trail while outriders are visible, then manually reroute AWAY from them
+            // while they remain visible -> both EscortingWagon and EscortingPartyId must clear and subsequent
+            // sighting ticks must NOT steer the player back toward the outriders!
+            Assert.Null(w.StartFollowingParty(ChaosMap.RoadBandId));
+            Assert.Equal(ChaosMap.RoadBandId, w.WagonTrail.ActiveFollowPartyId);
+            GrainRoadPreview awayToRedgate = w.TravelRules.PlanGrainRoadTrip(targetQuery: "redgate", allowField: false);
+            Assert.True(awayToRedgate.CanSetOut);
+            Assert.Null(w.StartOrRerouteMapTravel(awayToRedgate, paused: false, playback: 16));
+            Assert.Null(w.WagonTrail.ActiveFollowPartyId);
+            Assert.False(w.WagonTrail.EscortingWagon);
+            string chosenDest = w.Travel.Destination!;
+            for (int tick = 0; tick < 8 && w.Travel.Phase == TravelPhase.Moving; tick++)
+            {
+                w.Travel.Step(0.5);
+                Assert.Null(w.WagonTrail.ActiveFollowPartyId);
+                Assert.Equal(chosenDest, w.Travel.Destination);
+            }
+
+            // Re-approach slightly to re-confirm live sighting, then verify R13144-6 Storm LOS break!
+            GrainRoadPreview backNorth = w.TravelRules.PlanGrainRoadTrip(targetQuery: "northbank", allowField: false);
+            Assert.Null(w.StartOrRerouteMapTravel(backNorth, paused: false, playback: 16));
+            double reSpotDeadline = w.Clock.Now + 300.0;
+            while (w.Clock.Now < reSpotDeadline && !w.Sightings.SeesNow(ChaosMap.RoadBandId, "player"))
+            {
+                if (w.Travel.Phase == TravelPhase.Paused && w.Meetings.Offer is null) w.Travel.Resume();
+                if (w.Meetings.Offer is { Journey: ChaosMap.GrainWagonId })
+                {
+                    w.Meetings.Pass();
+                    if (w.Travel.Phase == TravelPhase.Paused) w.Travel.Resume();
+                }
+                w.Travel.Step(0.05);
+            }
+            Assert.True(w.RoadBand.HasActiveAmbushOnPlayer());
+
             // R13144-6: Drop Storm so LOS breaks immediately -> HasActiveAmbushOnPlayer MUST immediately clear (zero 180 s timer)!
             game.Country.WeatherSystem.Have(ChaosWeather.Storm, feet.X, feet.Z, w.Clock.Now, lastsHours: 24, radiusMetres: 24_000);
             w.Travel.Resume();

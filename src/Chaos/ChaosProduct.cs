@@ -2870,7 +2870,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     {
         if (world is null) return "World not ready.";
         string norm = mode.Trim().ToLowerInvariant();
-        if (norm is "off" or "stop" || (norm == "toggle" && world.WagonTrail.EscortingWagon))
+        if (norm is "off" or "stop" || (norm == "toggle" && world.WagonTrail.ActiveFollowPartyId is not null))
         {
             world.StopEscortingWagon();
             SyncOpenReliefMap();
@@ -4526,6 +4526,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 return true;
             case "reverse":
                 if (!world.Travel.IsActive || world.Travel.IsSteppingDown) return false;
+                world.StopEscortingWagon();
                 bool autoResume = world.Travel.Phase is TravelPhase.Moving or TravelPhase.Blocked or TravelPhase.Arrived;
                 world.Travel.Reverse(resume: autoResume);
                 map.ClearDepartureStatus();
