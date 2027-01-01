@@ -25,16 +25,19 @@ public sealed class PeopleRecipesTests
             Assert.True(report.IsValid, string.Join(Environment.NewLine, report.Errors.Select(e => $"{e.Scope}: {e.Message}")));
             Assert.Empty(report.Twins);
 
-            // Confirm Winter Porte keeps all 20 existing origin IDs and names cleanly.
+            // Confirm Winter Porte keeps all 20 stable origin IDs and names from winter-porte.json cleanly.
             PlacePeopleSpec porteSpec = places.Single(p => p.Place == "winter-porte");
             IReadOnlyList<DrawnPerson> porte = PlacePeopleGenerator.Generate(chaos.Catalog, porteSpec);
-            Assert.Equal(ChaosPorteDay.Residents.Length, porte.Count);
-            Assert.Equal(
-                ChaosPorteDay.Residents.Select(r => r.OriginName),
-                porte.Select(p => p.Id));
-            Assert.Equal(
-                ChaosPorteDay.Residents.Select(r => r.DisplayName),
-                porte.Select(p => p.Name));
+            string[] expectedIds =
+            [
+                "porte-sera", "porte-corin", "porte-olen", "porte-miri", "porte-tov",
+                "porte-bramwell", "porte-nessa", "porte-pip", "porte-ren", "porte-daro",
+                "porte-yael", "porte-sola", "porte-orla", "porte-tamsin", "porte-kael",
+                "porte-jora", "porte-ives", "porte-mava", "porte-fenn", "porte-lin",
+            ];
+            Assert.Equal(expectedIds.Length, porte.Count);
+            Assert.Equal(expectedIds, porte.Select(p => p.Id));
+            Assert.Equal(porteSpec.Named!.Select(n => n.Name), porte.Select(p => p.Name));
 
             // Check specific art/lead edge cases on Winter Porte.
             DrawnPerson sera = porte.Single(p => p.Id == "porte-sera");

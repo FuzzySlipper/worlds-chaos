@@ -2,6 +2,8 @@ using System.Collections;
 using System.Globalization;
 using System.Numerics;
 using Chaos.Land;
+using Chaos.Residents;
+using Chaos.Residents.Core;
 using Chaos.Voxels;
 using Chaos.World;
 using Rusty.Engine;
@@ -19,13 +21,14 @@ namespace Chaos.Towns;
 /// <summary>Saved physical stance of one Winter Porte resident when saving while near the town.</summary>
 internal readonly record struct PorteResidentSave(string OriginName, Vector3 FeetInPlace, float Yaw, double TalksUntil);
 
-/// <summary>Serializable snapshot of Winter Porte's <see cref="AllTowns"/> changes and in-town resident positions.</summary>
+/// <summary>Serializable snapshot of Winter Porte's <see cref="AllTowns"/> changes, in-town resident positions, and drawn looks.</summary>
 internal sealed record PorteLifeSave(
     IReadOnlyList<TownState> Towns,
     bool WasNear,
     double SavedAtClock,
     IReadOnlyList<PorteResidentSave> Stands,
-    double? ShareSince = null);
+    double? ShareSince = null,
+    IReadOnlyList<DrawnPerson>? Drawn = null);
 
 /// <summary>
 /// Brings Winter Porte to life with 20 named parahuman residents on the shared <see cref="Ledger"/>,
@@ -63,10 +66,11 @@ internal sealed class ChaosPorteLife : ITownRules, IDisposable
     private const double DepartureStaggerSeconds = 0.22;
     private const double WeatherPollIntervalClockSeconds = 10.0;
 
-    private sealed class Resident(ActorId who, PorteResidentSpec spec, int index)
+    private sealed class Resident(ActorId who, PorteResidentSpec spec, DrawnPerson person, int index)
     {
         internal ActorId Who => who;
-        internal PorteResidentSpec Spec => spec;
+        internal PorteResidentSpec Spec { get; set; } = spec;
+        internal DrawnPerson Person { get; set; } = person;
         internal int Index => index;
         internal Being? Being { get; set; }
         internal Spot? Goal { get; set; }
@@ -105,9 +109,11 @@ internal sealed class ChaosPorteLife : ITownRules, IDisposable
     private readonly AllTowns towns;
     private readonly ChaosPorteDay day;
     private readonly Reasons reasons;
-    private readonly ChaosBodies bodies;
+    private readonly ChaosPeopleCatalog peopleCatalog;
+    private readonly Func<ChaosPersonRenderer> ensureRenderer;
     private readonly List<Resident> residents = [];
     private readonly List<ActorId> residentIds = [];
+    private readonly Dictionary<string, Resident> residentByOrigin = new(StringComparer.Ordinal);
     private readonly List<Walker> crowdBuffer = [];
     private readonly ClearSpots clearSpots;
     private readonly ulong[] gridIds = [TownGridId];
@@ -123,6 +129,7 @@ internal sealed class ChaosPorteLife : ITownRules, IDisposable
     private bool wasNear;
     private bool lastRaining;
     private bool goalsDirty;
+    private bool preloadQueued;
     private int bodyPreloadCooldown;
     private double savedStandsAt = double.NaN;
     private IReadOnlyList<PorteResidentSave>? savedStands;
@@ -138,10 +145,13 @@ internal sealed class ChaosPorteLife : ITownRules, IDisposable
         WalkGround walk,
         ChaosLiving living,
         ActorId player,
+        ChaosPeopleCatalog peopleCatalog,
+        Func<ChaosPersonRenderer> ensureRenderer,
         Func<double> readClock,
         Func<double> readPlayed,
         Func<bool> readRaining,
-        PorteLifeSave? saved = null)
+        PorteLifeSave? saved = null,
+        PlacePeopleSpec? placeOverride = null)
     {
         this.engine = engine;
         port = land.WinterPorte;
@@ -152,6 +162,8 @@ internal sealed class ChaosPorteLife : ITownRules, IDisposable
         this.walk = walk;
         this.living = living;
         this.player = player;
+        this.peopleCatalog = peopleCatalog;
+        this.ensureRenderer = ensureRenderer;
         this.readClock = readClock;
         this.readPlayed = readPlayed;
         this.readRaining = readRaining;
@@ -170,15 +182,34 @@ internal sealed class ChaosPorteLife : ITownRules, IDisposable
 
         day = new ChaosPorteDay(() => Town, () => lastRaining);
         reasons = new Reasons(towns, day.Lines(ledger));
-        bodies = new ChaosBodies(engine, boxes);
 
+        PlacePeopleSpec placeSpec = placeOverride ?? ChaosPeopleCatalog.LoadPlace(engine, "winter-porte");
+        IReadOnlyList<DrawnPerson> generated = PlacePeopleGenerator.Generate(peopleCatalog.Catalog, placeSpec);
+        Dictionary<string, DrawnPerson>? savedById = saved?.Drawn is { Count: > 0 } keptDrawn
+            ? keptDrawn.ToDictionary(p => p.Id, StringComparer.Ordinal)
+            : null;
+
+        List<ValidationIssue> fitIssues = [];
         List<(ActorId Who, PorteResidentSpec Spec)> pairList = [];
-        for (int i = 0; i < ChaosPorteDay.Residents.Length; i++)
+        for (int i = 0; i < generated.Count; i++)
         {
-            PorteResidentSpec spec = ChaosPorteDay.Residents[i];
+            DrawnPerson fresh = generated[i];
+            // Keep what was drawn in a saved game under way so recipe edits never re-dress anybody by themselves.
+            DrawnPerson active = fresh;
+            if (savedById is not null && savedById.TryGetValue(fresh.Id, out DrawnPerson? kept))
+            {
+                fitIssues.Clear();
+                WardrobeValidator.ValidatePersonFit(
+                    peopleCatalog.Catalog, kept, ChaosPeopleCatalog.AssetLayout, static _ => true, kept.Id, fitIssues);
+                if (fitIssues.Count == 0)
+                    active = kept;
+            }
+            PorteResidentSpec spec = ChaosPorteDay.SpecFromDrawn(active, peopleCatalog.Catalog);
             ActorId who = ledger.Know(ActorOrigin.Seeded(ChaosMap.WinterPorte, spec.OriginName));
-            residents.Add(new Resident(who, spec, i));
+            Resident resident = new(who, spec, active, i);
+            residents.Add(resident);
             residentIds.Add(who);
+            residentByOrigin[spec.OriginName] = resident;
             pairList.Add((who, spec));
         }
 
@@ -217,8 +248,39 @@ internal sealed class ChaosPorteLife : ITownRules, IDisposable
     internal bool IsAwake => isHere;
     internal int AwakeCount => residents.Count(r => roster.PresenceOf(r.Who) != Presence.Away);
     internal IReadOnlyList<ActorId> ResidentIds => residentIds;
+    internal IReadOnlyList<DrawnPerson> DrawnResidents => residents.Select(r => r.Person).ToArray();
     internal double? NextPartAt => nextPartAt;
     internal int TimesStuck => crowd?.TimesStuck ?? 0;
+
+    internal bool HasResident(string originName) => residentByOrigin.ContainsKey(originName);
+
+    internal string? DisplayNameOf(string originName) =>
+        residentByOrigin.TryGetValue(originName, out Resident? r) ? r.Spec.DisplayName : null;
+
+    internal DrawnPerson? DrawnOf(string originName) =>
+        residentByOrigin.TryGetValue(originName, out Resident? r) ? r.Person : null;
+
+    /// <summary>
+    /// Explicitly redraws Winter Porte's existing residents from <paramref name="placeOverride"/> (or the current
+    /// <c>content/places/winter-porte.json</c> file) without restarting, updating their looks and schedule metadata.
+    /// </summary>
+    internal int RedrawFromPlace(PlacePeopleSpec? placeOverride = null)
+    {
+        PlacePeopleSpec spec = placeOverride ?? ChaosPeopleCatalog.LoadPlace(engine, "winter-porte");
+        IReadOnlyList<DrawnPerson> fresh = PlacePeopleGenerator.Generate(peopleCatalog.Catalog, spec);
+        Dictionary<string, DrawnPerson> byId = fresh.ToDictionary(p => p.Id, StringComparer.Ordinal);
+        int updated = 0;
+        for (int i = 0; i < residents.Count; i++)
+        {
+            Resident r = residents[i];
+            if (!byId.TryGetValue(r.Spec.OriginName, out DrawnPerson? next)) continue;
+            r.Person = next;
+            r.Spec = ChaosPorteDay.SpecFromDrawn(next, peopleCatalog.Catalog);
+            updated++;
+        }
+        preloadQueued = false;
+        return updated;
+    }
 
     // While the ground is unloaded Town.SpotOf cannot check the floor. The
     // current seat still identifies an authored spot in the town plan. Read
@@ -239,7 +301,6 @@ internal sealed class ChaosPorteLife : ITownRules, IDisposable
 
     internal void ShiftOrigin(Vector3 delta)
     {
-        bodies.ShiftOrigin(delta);
         townGrid?.MoveOrigin(delta);
         ways?.MoveOrigin(delta);
     }
@@ -346,15 +407,24 @@ internal sealed class ChaosPorteLife : ITownRules, IDisposable
         ChaosValleyTown? porteTown = country.FindTown("winter_porte");
         bool solidsReady = porteTown is { Suppressed: false, IsPrepared: true, IsSolidsInstalled: true };
 
-        // Trickle-preload 1 parahuman GLB/pack every ~10 frames during the road approach (260 m -> 140 m)
-        // so crossing WakeDistanceMetres never stalls for seconds opening all 20 GLB assets in a single frame.
-        if (allowDeferredGrid && dist <= PreloadBodiesDistanceMetres && !bodies.IsPreloadComplete)
+        // Trickle-preload far-visible recipe pieces during the road approach (260 m -> 140 m)
+        // so crossing WakeDistanceMetres streams Winter Porte smoothly without opening every piece on one frame.
+        if (allowDeferredGrid && dist <= PreloadBodiesDistanceMetres)
         {
-            if (bodyPreloadCooldown > 0) bodyPreloadCooldown--;
-            else
+            ChaosPersonRenderer renderer = ensureRenderer();
+            if (!preloadQueued)
             {
-                using (TimedPreload.Time()) bodies.PreloadOne();
-                bodyPreloadCooldown = 10;
+                renderer.QueuePreload(residents.Select(r => r.Person));
+                preloadQueued = true;
+            }
+            if (renderer.HasPreloadWork)
+            {
+                if (bodyPreloadCooldown > 0) bodyPreloadCooldown--;
+                else
+                {
+                    using (TimedPreload.Time()) renderer.PreloadOne();
+                    bodyPreloadCooldown = 4;
+                }
             }
         }
 
@@ -410,13 +480,12 @@ internal sealed class ChaosPorteLife : ITownRules, IDisposable
             Come(useSavedStands: savedStands is not null && Math.Abs(readClock() - savedStandsAt) < 1.0);
     }
 
-    /// <summary>Draws all awake Winter Porte residents using parahuman bodies + Motion Studio clips (falls back to clean box figures if assets missing).</summary>
+    /// <summary>Draws all awake Winter Porte residents via the shared recipe-driven <see cref="ChaosPersonRenderer"/> (falls back to clean box figures if assets missing).</summary>
     internal void Draw(Vector3 cameraScenePos, ref ulong boxId)
     {
         if (!isHere) return;
         using Timing timed = TimedDraw.Time();
-        bodies.SeenFrom = cameraScenePos;
-        bodies.BeginFrame();
+        ChaosPersonRenderer renderer = ensureRenderer();
         double played = readPlayed();
 
         for (int i = 0; i < residents.Count; i++)
@@ -436,7 +505,9 @@ internal sealed class ChaosPorteLife : ITownRules, IDisposable
                         ? PersonMove.Sit
                         : PersonMove.Stand;
 
-            Vector3 drawAt = down
+            // Motions (#13332) will add sitting clips for Chaos frames; until then, bench-resting residents
+            // stand cleanly at st.Feet on the flagstones facing outward rather than standing on top of the bench planks.
+            Vector3 drawAt = down || move == PersonMove.Sit
                 ? st.Feet
                 : rest is Rest on ? roster.InScene(ChaosMap.WinterPorte, on.At) : st.Feet;
             float drawYaw = down
@@ -446,7 +517,7 @@ internal sealed class ChaosPorteLife : ITownRules, IDisposable
                 ? Facing.Yaw(cameraScenePos - st.Feet, st.Yaw)
                 : null;
 
-            if (bodies.Show(bodyId, r.Spec.BodyKind, move, drawAt, drawYaw, played, lookYaw))
+            if (renderer.Show(bodyId, r.Person, move, drawAt, drawYaw, played, lookYaw))
                 continue;
 
             // Headless / asset-missing fallback box figure.
@@ -604,7 +675,11 @@ internal sealed class ChaosPorteLife : ITownRules, IDisposable
             stands.AddRange(savedStands);
         }
 
-        return new PorteLifeSave(towns.Read(), isHere || wasNear, now, stands, lastShareSince);
+        DrawnPerson[] drawn = new DrawnPerson[residents.Count];
+        for (int i = 0; i < residents.Count; i++)
+            drawn[i] = residents[i].Person;
+
+        return new PorteLifeSave(towns.Read(), isHere || wasNear, now, stands, lastShareSince, drawn);
     }
 
     // Internal wake/sleep/walk mechanics
@@ -946,12 +1021,8 @@ internal sealed class ChaosPorteLife : ITownRules, IDisposable
 
     private static float FlatDistance(Vector3 a, Vector3 b) => Vector2.Distance(new(a.X, a.Z), new(b.X, b.Z));
 
-    private Resident? FindByOrigin(string originName)
-    {
-        for (int i = 0; i < residents.Count; i++)
-            if (residents[i].Spec.OriginName == originName) return residents[i];
-        return null;
-    }
+    private Resident? FindByOrigin(string originName) =>
+        residentByOrigin.TryGetValue(originName, out Resident? r) ? r : null;
 
     private Resident? FindByActor(ActorId who)
     {
@@ -979,6 +1050,5 @@ internal sealed class ChaosPorteLife : ITownRules, IDisposable
         if (disposed) return;
         disposed = true;
         GoToSleep();
-        bodies.Dispose();
     }
 }

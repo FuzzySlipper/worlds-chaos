@@ -242,12 +242,22 @@ internal sealed class ChaosPeopleCatalog
         return WardrobeValidator.ValidateAll(Catalog, targets, AssetLayout, Exists);
     }
 
-    private static T ReadContent<T>(IEngineContext engine, string path, JsonTypeInfo<T> typeInfo)
+    internal static T ReadContent<T>(IEngineContext engine, string path, JsonTypeInfo<T> typeInfo)
     {
-        using ContentReference source = engine.Content.OpenReference(new(path));
-        uint length = (uint)engine.Content.ReadReferenceInfo(source).Span[0].ByteLength;
-        return JsonSerializer.Deserialize(engine.Content.ReadBytes(new(source, 0, length)).Span, typeInfo)
-            ?? throw new InvalidOperationException($"Failed to deserialize content '{path}'.");
+        try
+        {
+            using ContentReference source = engine.Content.OpenReference(new(path));
+            uint length = (uint)engine.Content.ReadReferenceInfo(source).Span[0].ByteLength;
+            return JsonSerializer.Deserialize(engine.Content.ReadBytes(new(source, 0, length)).Span, typeInfo)
+                ?? throw new InvalidOperationException($"Failed to deserialize content '{path}'.");
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or EngineCallException)
+        {
+            using Stream? embedded = typeof(ChaosPeopleCatalog).Assembly.GetManifestResourceStream(path);
+            if (embedded is null) throw;
+            return JsonSerializer.Deserialize(embedded, typeInfo)
+                ?? throw new InvalidOperationException($"Failed to deserialize embedded content '{path}'.");
+        }
     }
 
     private static Dictionary<string, MeansBand> ParseMeansMap(Dictionary<string, string>? raw)

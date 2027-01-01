@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Chaos.Residents;
 using Rusty.Engine;
 
 namespace Chaos.Field;
@@ -8,13 +9,8 @@ namespace Chaos.Field;
 internal sealed record ResidentFit(string Trade, string Eyes, float[] Hair);
 internal sealed record ResidentWardrobe(Dictionary<string, string[]> Eyes, Dictionary<string, ResidentFit> Fits)
 {
-    internal static ResidentWardrobe Load(IEngineContext engine)
-    {
-        using var source = engine.Content.OpenReference(new("atelier/wardrobe.json"));
-        uint length = (uint)engine.Content.ReadReferenceInfo(source).Span[0].ByteLength;
-        return JsonSerializer.Deserialize(
-            engine.Content.ReadBytes(new(source, 0, length)).Span, ChaosWebJson.Default.ResidentWardrobe)!;
-    }
+    internal static ResidentWardrobe Load(IEngineContext engine) =>
+        ChaosPeopleCatalog.ReadContent(engine, "atelier/wardrobe.json", ChaosWebJson.Default.ResidentWardrobe);
 
     // The same kind of keyed draw as CottageRules.Pick. Reordering the
     // cards or changing a trade cannot change the eyes of a generated actor.

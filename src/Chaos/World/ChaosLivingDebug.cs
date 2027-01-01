@@ -27,7 +27,7 @@ internal sealed class ChaosLivingDebug(Func<ChaosWorld> current) : IDebugCommand
         void Show(ActorId id)
         {
             string name = world.Ledger.OriginOf(id).Name;
-            page.Under(id == world.Player ? "You" : $"Nearest · {ChaosPeople.DisplayName(name)}");
+            page.Under(id == world.Player ? "You" : $"Nearest · {world.DisplayName(name)}");
             page.Says(Describe(world, id));
             if (world.Ledger.FateOf(id) != Fate.Alive) return;
             page.Button("Spend 80 focus", $"living.try {id.Value} focus");
@@ -74,7 +74,7 @@ internal sealed class ChaosLivingDebug(Func<ChaosWorld> current) : IDebugCommand
         ChaosWorld world = current();
         string player = $"Player {world.Player.Value} · {Describe(world, world.Player)}";
         return Nearest(world) is ActorId id
-            ? $"{player} | {ChaosPeople.DisplayName(world.Ledger.OriginOf(id).Name)} {id.Value} · {Describe(world, id)}"
+            ? $"{player} | {world.DisplayName(world.Ledger.OriginOf(id).Name)} {id.Value} · {Describe(world, id)}"
             : player;
     }
 

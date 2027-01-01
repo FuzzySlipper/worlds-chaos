@@ -496,4 +496,78 @@ public sealed class PeopleRendererTests
             Assert.Equal(step, renderer.Stats.AllPublishedStep);
         });
     }
+
+    [Fact]
+    public void Winter_Porte_lives_from_place_file_via_shared_person_renderer_and_preserves_drawn_looks_across_saves()
+    {
+        using var host = CountryWeaponInput.CreateHost();
+        host.Call(engine =>
+        {
+            using var game = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
+            game.Start();
+
+            // 1. All 20 Winter Porte residents come from content/places/winter-porte.json.
+            IReadOnlyList<DrawnPerson> drawn = game.World.Porte.DrawnResidents;
+            Assert.Equal(20, drawn.Count);
+            DrawnPerson sera = Assert.Single(drawn, p => p.Id == "porte-sera");
+            Assert.Equal("Sera Vance", sera.Name);
+            Assert.Equal("quay_guard", sera.Set);
+            Assert.Equal("deep-water", sera.Livery);
+            DrawnPerson olen = Assert.Single(drawn, p => p.Id == "porte-olen");
+            Assert.Equal("council", olen.Cut);
+            DrawnPerson lin = Assert.Single(drawn, p => p.Id == "porte-lin");
+            Assert.Equal("still_current", lin.People);
+
+            // 2. Waking Winter Porte at noon renders all awake residents through the shared ChaosPersonRenderer.
+            game.AdvanceToHour(12.5);
+            game.GoTo("porte");
+            game.Country.ValleyTown.FillNow(game.Country.OriginX, game.Country.OriginZ);
+            game.World.Porte.WakeNow(game.Country, game.Player.Feet);
+            Assert.True(game.World.Porte.IsAwake);
+
+            int awake = game.World.Porte.AwakeCount;
+            Assert.True(awake >= 16, $"Expected >= 16 awake Winter Porte residents at noon, got {awake}.");
+
+            ChaosPersonRenderer renderer = game.World.EnsurePersonRenderer();
+            for (int f = 0; f < 60; f++)
+            {
+                game.World.Publish(viewerScenePos: game.Player.Feet + Vector3.UnitY * 1.6f);
+                if (renderer.Stats.PendingWearers == 0 && renderer.Stats.ActiveWearers >= awake) break;
+            }
+
+            PersonRenderStats stats = renderer.Stats;
+            Assert.Equal(0, stats.PendingWearers);
+            Assert.Equal(awake, stats.ActiveWearers);
+            Assert.True(stats.DrawnParts >= awake * 2);
+            Assert.True(stats.DistinctMeshesLoaded < stats.DrawnParts);
+
+            // 3. Save preserves every resident's drawn look so recipe edits never re-dress a game under way.
+            ChaosSave save = game.World.Save();
+            Assert.NotNull(save.PorteLife?.Drawn);
+            Assert.Equal(20, save.PorteLife!.Drawn!.Count);
+
+            string json = game.World.SaveJson();
+            ChaosSave roundTripped = ChaosWorld.LoadJson(json);
+            Assert.NotNull(roundTripped.PorteLife?.Drawn);
+            Assert.Equal(olen, roundTripped.PorteLife!.Drawn!.Single(p => p.Id == "porte-olen"));
+
+            // Simulate an existing save whose Olen was drawn with a different valid male cut ("merchantman")
+            // than the current winter-porte.json pin ("council"): reloading MUST keep the saved look.
+            DrawnPerson savedOlen = olen with { Cut = "merchantman" };
+            DrawnPerson[] tweakedDrawn = [.. roundTripped.PorteLife.Drawn.Select(p => p.Id == "porte-olen" ? savedOlen : p)];
+            ChaosSave modifiedSave = roundTripped with
+            {
+                PorteLife = roundTripped.PorteLife with { Drawn = tweakedDrawn },
+            };
+
+            using var restored = new ChaosWorld(engine, new Chaos.Player.PlayerTuning(), saved: modifiedSave, land: game.Country.Land);
+            Assert.Equal("merchantman", restored.Porte.DrawnOf("porte-olen")!.Cut);
+            Assert.Equal("Harbourmaster Olen", restored.DisplayName("porte-olen"));
+
+            // 4. Explicit RedrawFromPlace adopts the current winter-porte.json recipe on demand.
+            int redrawn = restored.Porte.RedrawFromPlace();
+            Assert.Equal(20, redrawn);
+            Assert.Equal("council", restored.Porte.DrawnOf("porte-olen")!.Cut);
+        });
+    }
 }

@@ -327,7 +327,7 @@ internal sealed class ChaosPeople : IPostRules
         "range-soldier-diag" => "Diagonal 32m Soldier",
         "range-soldier-mage" => "Range Mage",
         "range-soldier-close" => "Close Range Soldier",
-        _ => ChaosPorteDay.DisplayNameOf(originName) ?? originName,
+        _ => originName,
     };
 
     internal static string SideOf(string originName) => originName switch
@@ -335,7 +335,7 @@ internal sealed class ChaosPeople : IPostRules
         "player" => "traveller",
         "bram" or "osric" or "carter" or "escort-1" => "guild",
         "raider-lead" or "raider-scout" => "raiders",
-        _ when ChaosPorteDay.IsPorteResident(originName) => "porte",
+        _ when originName.StartsWith("porte-", StringComparison.Ordinal) => "porte",
         _ when originName.StartsWith("range-soldier-", StringComparison.Ordinal) => "target",
         _ => "crown",
     };

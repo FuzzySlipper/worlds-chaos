@@ -1,5 +1,6 @@
 using System.Numerics;
-using Chaos.Towns;
+using Chaos.Residents;
+using Chaos.Residents.Core;
 using Rusty.Engine;
 using RustyWorlds.Actors;
 using RustyWorlds.Walking;
@@ -11,7 +12,7 @@ namespace Chaos.World;
 /// <summary>Only observes the cast, the flying shots and the actual unoccluded length of a channel.</summary>
 internal sealed class SpellView(IEngineContext engine, BoxWorld boxes, ChaosWorld world) : IDisposable
 {
-    private ChaosBodies? bodies;
+    private DrawnPerson? mageLook;
     private Light? light;
     private bool lightOn;
     private Appearance? white, frost, flame, coals, violet, gold, amber;
@@ -37,8 +38,6 @@ internal sealed class SpellView(IEngineContext engine, BoxWorld boxes, ChaosWorl
         amber = boxes.Glow(new(.86f, .33f, .06f));
     }
 
-    internal void ShiftOrigin(Vector3 delta) => bodies?.ShiftOrigin(delta);
-
     internal void Draw(ref ulong fact, Vector3? channelPoint, Gaze gaze)
     {
         id = 85001;
@@ -48,12 +47,18 @@ internal sealed class SpellView(IEngineContext engine, BoxWorld boxes, ChaosWorl
         if (world.IsOnValley && world.Mage.Active && world.Roster.PresenceOf(world.Mage.Who) == Presence.Awake)
         {
             var mage = world.Roster.StandingOf(world.Mage.Who);
-            bodies ??= new(engine, boxes);
-            bodies.BeginFrame();
-            bodies.SeenFrom = world.PlayerSceneFeet;
+            ChaosPersonRenderer renderer = world.EnsurePersonRenderer();
+            mageLook ??= PlacePeopleGenerator.Generate(
+                world.EnsurePeopleCatalog().Catalog,
+                new PlacePeopleSpec(
+                    Place: "range-mage",
+                    Seed: 42UL,
+                    People: "celestial",
+                    Allegiance: "celestial",
+                    Named: [new PlaceResidentSpec("range-soldier-mage", "practitioner", Name: "Range Mage", Frame: "m", Working: "stars")]))[0];
             bool down = mage.Fate != Fate.Alive;
             PersonMove move = down ? PersonMove.Lie : world.Mage.Walking ? PersonMove.Walk : PersonMove.Stand;
-            if (!bodies.Show(BodyId, "guard", move, mage.Feet, down ? mage.Yaw + MathF.PI : mage.Yaw, world.Clock.Played))
+            if (!renderer.Show(BodyId, mageLook, move, mage.Feet, down ? mage.Yaw + MathF.PI : mage.Yaw, world.Clock.Played))
                 world.Range.DrawSoldier(boxes, ref fact, mage.Who, world);
 
             if (world.DoingOf(mage.Who) is { IsUnderWay: true, Attack: { Cast: not null } spell } doing)
@@ -310,6 +315,5 @@ internal sealed class SpellView(IEngineContext engine, BoxWorld boxes, ChaosWorl
     public void Dispose()
     {
         light?.Dispose();
-        bodies?.Dispose();
     }
 }

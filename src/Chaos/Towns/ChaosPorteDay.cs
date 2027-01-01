@@ -1,4 +1,5 @@
 using System.Numerics;
+using Chaos.Residents.Core;
 using Chaos.World;
 using RustyWorlds.Actors;
 using RustyWorlds.Days;
@@ -31,15 +32,15 @@ internal enum PorteRole
 internal sealed record PorteResidentSpec(
     string OriginName,
     string DisplayName,
-    string BodyKind,
     PorteRole Role,
     string PreferredHomeKind,
     string WorkLine,
     string RestLine);
 
 /// <summary>
-/// The 20 named residents of Winter Porte and their deterministic day/weather/homeless schedule on
-/// <see cref="RustyWorlds.Days.Reasons"/> and <see cref="RustyWorlds.Towns.Town"/>.
+/// Winter Porte's deterministic day/weather/homeless schedule on <see cref="RustyWorlds.Days.Reasons"/>
+/// and <see cref="RustyWorlds.Towns.Town"/>. Residents themselves come from <c>content/places/winter-porte.json</c>
+/// and <c>content/places/trades.json</c> rather than a hardcoded C# cast table.
 /// Where any resident is at any hour follows purely from who they are, the clock, the weather, and what has
 /// happened to Winter Porte — never from whether the player is near.
 /// </summary>
@@ -57,89 +58,48 @@ internal sealed class ChaosPorteDay(Func<Town> town, Func<bool> isRaining)
         (21.5, PorteDayPart.Night),
     ];
 
-    internal static readonly PorteResidentSpec[] Residents =
-    [
-        // 2 Gate Watch — alternating shifts so the South Gate is guarded around the clock.
-        new("porte-sera", "Sera Vance", "guard", PorteRole.DayWatch, "chandler",
-            "Holding day watch at the South Gate. Keep wagons clear of the arch.",
-            "Off gate shift until dawn; Corin holds the South Gate tonight."),
-        new("porte-corin", "Corin Hal", "guard", PorteRole.NightWatch, "chandler",
-            "Night watch at the South Gate. Lanterns stay lit down Lantern Row.",
-            "Catching the afternoon air before taking the South Gate watch at dusk."),
-
-        // 5 Harbour & Customs.
-        new("porte-olen", "Harbourmaster Olen", "man", PorteRole.PortWork, "customs",
-            "Checking manifests by the Customs House. The ferry packet runs on the tide.",
-            "Stepping away from the quay ledgers for a breather."),
-        new("porte-miri", "Clerk Miri", "woman", PorteRole.PortWork, "customs",
-            "Tallying bale weights and harbour dues for the Customs House.",
-            "Rested my ink fingers — back to the quay books after the break."),
-        new("porte-tov", "Purser Tov", "man", PorteRole.PortWork, "packet",
-            "Selling ferry passage and sorting mail at the Packet Steps.",
-            "The packet bell hasn't rung yet; taking a quiet seat in town."),
-        new("porte-bramwell", "Porter Bramwell", "farmhand", PorteRole.PortWork, "yali",
-            "Hauling crates off Bale Wharf before the tide turns.",
-            "Shoulders ache from silk bales — glad for a bench."),
-        new("porte-nessa", "Porter Nessa", "maid", PorteRole.PortWork, "townhouse",
-            "Weighing freight in Porters' Court and sending carts up the High Steps.",
-            "Done hauling for the hour; the breeze off the bay feels good."),
-
-        // 7 Silk Market & Shopkeepers.
-        new("porte-pip", "Hawker Pip", "keeper", PorteRole.Market, "townhouse",
-            "Fresh bolt cloth and ribbon at the Silk Market stalls!",
-            "Packing the stall awning for a quiet spell by the square."),
-        new("porte-ren", "Hawker Ren", "woman", PorteRole.Market, "townhouse",
-            "Spices, sea-salt, and oil lamps right here in the Silk Market.",
-            "Market slows a touch now — good time to sit by the pavilion."),
-        new("porte-daro", "Chandler Daro", "keeper", PorteRole.TradeWork, "chandler",
-            "Tar, cordage, and tallow at the Ship Chandler's counter.",
-            "Shutting the chandlery ledger for a short rest."),
-        new("porte-yael", "Mercer Yael", "weaver", PorteRole.TradeWork, "mercer",
-            "Fine dyed wool and raw silk at the Mercer's hall.",
-            "Stepping out from the bolts of cloth to see the square."),
-        new("porte-sola", "Sola of the Coffee House", "maid", PorteRole.TradeWork, "coffee",
-            "Hot coffee and spiced buns along Lantern Row.",
-            "Kettle's banked low; taking a moment on the step."),
-        new("porte-orla", "Bathkeeper Orla", "weaver", PorteRole.TradeWork, "baths",
-            "Stoking the boilers at the Harbour Baths down on the east wharf.",
-            "Letting the steam clear before the evening bathers come."),
-        new("porte-tamsin", "Weaver Tamsin", "weaver", PorteRole.Market, "mercer",
-            "Dyed trimmings and sailcloth on the Silk Market terrace.",
-            "Resting my loom hands in the square."),
-
-        // 6 Townsfolk, Crafters & Travellers.
-        new("porte-kael", "Ferryman Kael", "man", PorteRole.PortWork, "yali",
-            "Watching the moorings and water gauge at Packet Steps.",
-            "Sea's calm inside the mole — easy evening on the quay."),
-        new("porte-jora", "Sailmaker Jora", "farmhand", PorteRole.TradeWork, "townhouse",
-            "Stitching canvas by Sail Court while the daylight holds.",
-            "Put the palm and needle down for the hour."),
-        new("porte-ives", "Cooper Ives", "man", PorteRole.Market, "townhouse",
-            "Hooped casks and herring barrels on the market edge.",
-            "Taking a turn through the Silk Market before supper."),
-        new("porte-mava", "Elder Mava", "grandmother", PorteRole.Townsfolk, "yali",
-            "Watching the High Steps and listening to the harbour gulls.",
-            "Best bench in Winter Porte — you can watch both the gate and the sea."),
-        new("porte-fenn", "Fenn the Stroller", "farmhand", PorteRole.Townsfolk, "townhouse",
-            "Making the rounds from the Silk Market down to the wharf.",
-            "No hurry today — Winter Porte runs on the tide, not the whip."),
-        new("porte-lin", "Traveller Lin", "woman", PorteRole.Traveller, "packet",
-            "Waiting on the next ferry north out of Winter Porte.",
-            "Staying at the harbour quarters until my packet sails."),
-    ];
-
-    private static readonly Dictionary<string, PorteResidentSpec> SpecByOrigin =
-        Residents.ToDictionary(r => r.OriginName, StringComparer.Ordinal);
-
     private readonly Dictionary<ActorId, (PorteResidentSpec Spec, int? Home, int? Work)> assigned = [];
 
-    internal static bool IsPorteResident(string originName) => SpecByOrigin.ContainsKey(originName);
+    /// <summary>
+    /// Derives Winter Porte's daily schedule spec (role, home preference, work/rest lines) directly from
+    /// a recipe-drawn <see cref="DrawnPerson"/> and its <see cref="TradeRecipe"/> in <c>trades.json</c>.
+    /// </summary>
+    internal static PorteResidentSpec SpecFromDrawn(DrawnPerson person, WardrobeCatalog catalog)
+    {
+        catalog.Trades.TryGetValue(person.Trade, out TradeRecipe? trade);
+        PorteRole role = DeriveRole(person, trade);
+        string homeKind = !string.IsNullOrWhiteSpace(person.HomeKind)
+            ? person.HomeKind
+            : trade?.PreferredBuildingKinds is { Length: > 0 } kinds && kinds[0] != "open"
+                ? kinds[0]
+                : "townhouse";
+        string workLine = !string.IsNullOrWhiteSpace(person.WorkLine)
+            ? person.WorkLine
+            : trade?.DefaultWorkLine ?? "Going about the day's work in Winter Porte.";
+        string restLine = !string.IsNullOrWhiteSpace(person.RestLine)
+            ? person.RestLine
+            : trade?.DefaultRestLine ?? "Taking a quiet spell in the square.";
+        return new PorteResidentSpec(person.Id, person.Name, role, homeKind, workLine, restLine);
+    }
 
-    internal static string? DisplayNameOf(string originName) =>
-        SpecByOrigin.TryGetValue(originName, out PorteResidentSpec? spec) ? spec.DisplayName : null;
-
-    internal static PorteResidentSpec? SpecOf(string originName) =>
-        SpecByOrigin.TryGetValue(originName, out PorteResidentSpec? spec) ? spec : null;
+    private static PorteRole DeriveRole(DrawnPerson person, TradeRecipe? trade)
+    {
+        if (person.IsGuard || trade?.Guard == true)
+            return string.Equals(person.Shift, "night", StringComparison.OrdinalIgnoreCase)
+                ? PorteRole.NightWatch
+                : PorteRole.DayWatch;
+        if (string.Equals(person.Trade, "traveller", StringComparison.OrdinalIgnoreCase))
+            return PorteRole.Traveller;
+        if (string.Equals(person.Trade, "townsfolk", StringComparison.OrdinalIgnoreCase))
+            return PorteRole.Townsfolk;
+        return trade?.WorkplaceGood switch
+        {
+            "market" => PorteRole.Market,
+            "port_work" => PorteRole.PortWork,
+            "trade_work" => PorteRole.TradeWork,
+            _ => PorteRole.Townsfolk,
+        };
+    }
 
     internal int? HomeOf(ActorId who) => assigned.TryGetValue(who, out var info) ? info.Home : null;
     internal int? WorkOf(ActorId who) => assigned.TryGetValue(who, out var info) ? info.Work : null;

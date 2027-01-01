@@ -279,8 +279,7 @@ public sealed class MortalityTests
             game.Country.ValleyTown.FillNow(game.Country.OriginX, game.Country.OriginZ);
             var w = game.World;
             w.Porte.WakeNow(game.Country, game.Player.Feet);
-            var residents = ChaosPorteDay.Residents.Select(spec =>
-                w.Ledger.Know(ActorOrigin.Seeded(ChaosMap.WinterPorte, spec.OriginName))).ToArray();
+            var residents = w.Porte.ResidentIds.ToArray();
             foreach (var who in residents)
             {
                 w.Harm.Hurt(who, Blow.Everything("raid"));

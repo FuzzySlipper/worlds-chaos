@@ -31,14 +31,14 @@ internal sealed class ChaosOwnerRules(ChaosWorld world) : IOwnerRules
 
     public bool IsOf(ActorId who, string group) =>
         string.Equals(group, GuildGroup, StringComparison.Ordinal)
-        && string.Equals(ChaosPeople.SideOf(world.Ledger.OriginOf(who).Name), GuildGroup, StringComparison.Ordinal);
+        && string.Equals(world.SideOf(world.Ledger.OriginOf(who)), GuildGroup, StringComparison.Ordinal);
 
     public Owner? After(in Owner gone) => null;
 
     public string Says(in Owner owner) => owner == GuildOwner
         ? "Northbank's"
         : owner.Person is ActorId person && world.Ledger.Knows(person)
-            ? $"{ChaosPeople.DisplayName(world.Ledger.OriginOf(person).Name)}'s"
+            ? $"{world.DisplayName(world.Ledger.OriginOf(person).Name)}'s"
             : owner.Group ?? "";
 
     public string Say(Verb verb, string words, string whose, bool minded) =>
@@ -51,13 +51,13 @@ internal sealed class ChaosOwnerRules(ChaosWorld world) : IOwnerRules
 /// Completed thefts ("stole" / "carried off") against a watcher's own side turn them hostile; interrupted attempts
 /// ("reached for" / "fumbled at") remain distinct observations in <see cref="Knowledge"/> without marking them hostile.
 /// </summary>
-internal sealed class ChaosUniformRules : IUniformRules
+internal sealed class ChaosUniformRules(ChaosWorld world) : IUniformRules
 {
     public UniformPiece? PieceOf(in Lot lot) => null;
 
     public IReadOnlyList<Worn> WornBy(string subject) => [];
 
-    public string? TrueSideOf(string subject) => ChaosPeople.SideOf(subject);
+    public string? TrueSideOf(string subject) => world.SideOf(subject);
 
     public string SideName(string side) => side switch
     {

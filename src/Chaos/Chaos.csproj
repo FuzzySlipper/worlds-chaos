@@ -28,6 +28,10 @@
     <EmbeddedResource Include="Voxels/Audio/*.ogg" LogicalName="%(Filename)%(Extension)" />
     <EmbeddedResource Include="$(Root)/content/tuning/living.json" LogicalName="living.json" />
     <EmbeddedResource Include="$(Root)/content/tuning/spells.json" LogicalName="spells.json" />
+    <EmbeddedResource Include="$(Root)/content/places/*.json" LogicalName="places/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="$(Root)/content/atelier/village/roster.json" LogicalName="atelier/village/roster.json" />
+    <EmbeddedResource Include="$(Root)/content/atelier/village/bodies.json" LogicalName="atelier/village/bodies.json" />
+    <EmbeddedResource Include="$(Root)/content/atelier/wardrobe.json" LogicalName="atelier/wardrobe.json" />
     <RustyEngineProductInputIntent Include="worlds.pack" Value="payload:worlds.pack.v1" />
     <RustyEngineProductInputIntent Include="worlds.hotbar" Value="payload:worlds.hotbar.v1" />
     <RustyEngineProductInputIntent Include="chaos.map" Value="payload:chaos.map.v1" />

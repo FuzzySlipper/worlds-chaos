@@ -318,9 +318,8 @@ public sealed class WinterPorteTownTests
             ChaosPorteSite port = game.Country.Land.WinterPorte;
             int inMarket = 0;
             int hawkersTending = 0;
-            foreach (PorteResidentSpec spec in ChaosPorteDay.Residents)
+            foreach (ActorId who in game.World.Porte.ResidentIds)
             {
-                ActorId who = game.World.Ledger.Know(ActorOrigin.Seeded(ChaosMap.WinterPorte, spec.OriginName));
                 if (game.World.Roster.PresenceOf(who) != Presence.Awake) continue;
                 Being? being = game.World.Porte.Reasons.Now(who, game.World.Clock.Now);
                 if (being?.Seat?.For == ChaosTownGood.Market) hawkersTending++;

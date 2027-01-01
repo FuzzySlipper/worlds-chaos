@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Numerics;
+using Chaos.Residents;
+using Chaos.Residents.Core;
 using Chaos.Towns;
 using Chaos.Voxels;
 using Chaos.World;
@@ -69,7 +71,7 @@ public sealed class DeferredPerformanceTests(ITestOutputHelper output)
                 Assert.True(prepCast.LastBatch > prepArms.LastBatch, "OrchardLibrary should submit deferred model and texture batches.");
             });
 
-            // ChaosBodies opens parahuman animated meshes deferred while clips, strides, and joints remain immediately readable.
+            // ChaosPersonRenderer opens Winter Porte recipe meshes deferred while clips, strides, and joints remain readable.
             ResourcePreparationReadout prepBodies = default;
             double bodiesMs = 0;
             int preloaded = 0;
@@ -77,13 +79,16 @@ public sealed class DeferredPerformanceTests(ITestOutputHelper output)
             {
                 long t0 = Stopwatch.GetTimestamp();
                 using BoxWorld boxes = new(engine, [], createDefaultLights: false);
-                using ChaosBodies bodies = new(engine, boxes);
-                while (bodies.PreloadOne()) preloaded++;
+                ChaosPeopleCatalog catalog = ChaosPeopleCatalog.Load(engine);
+                PlacePeopleSpec porte = ChaosPeopleCatalog.LoadPlace(engine, "winter-porte");
+                using ChaosPersonRenderer renderer = new(engine, boxes, catalog);
+                renderer.QueuePreload(PlacePeopleGenerator.Generate(catalog.Catalog, porte));
+                while (renderer.PreloadOne()) preloaded++;
                 bodiesMs = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
                 prepBodies = engine.Graphics.ReadResourcePreparation();
-                Assert.Equal(20, preloaded);
-                Assert.True(bodies.IsPreloadComplete);
-                Assert.True(prepBodies.LastBatch > prepCast.LastBatch, "ChaosBodies should submit deferred animated-mesh batches.");
+                Assert.True(preloaded >= 20, $"Expected Winter Porte recipe preload to open >= 20 unique meshes, got {preloaded}.");
+                Assert.False(renderer.HasPreloadWork);
+                Assert.True(prepBodies.LastBatch > prepCast.LastBatch, "ChaosPersonRenderer should submit deferred animated-mesh batches.");
             });
 
             // Wait for every deferred preparation batch to complete cleanly with zero failures (progress-checked with hang net).

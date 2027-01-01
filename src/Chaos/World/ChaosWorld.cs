@@ -204,6 +204,15 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal ChaosPersonRenderer EnsurePersonRenderer() =>
         personRenderer ??= new ChaosPersonRenderer(engine, boxes, EnsurePeopleCatalog());
 
+    internal string DisplayName(string originName) =>
+        Porte?.DisplayNameOf(originName) ?? ChaosPeople.DisplayName(originName);
+
+    internal string SideOf(ActorOrigin origin) =>
+        origin.Place == ChaosMap.WinterPorte ? "porte" : SideOf(origin.Name);
+
+    internal string SideOf(string originName) =>
+        Porte?.HasResident(originName) == true ? "porte" : ChaosPeople.SideOf(originName);
+
     internal ChaosWorld(
         IEngineContext engine,
         PlayerTuning tuning,
@@ -337,6 +346,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             Walk,
             Living,
             Player,
+            EnsurePeopleCatalog(),
+            EnsurePersonRenderer,
             readClock: () => Clock?.Now ?? startClock,
             readPlayed: () => Clock?.Played ?? 0,
             readRaining: IsRainingAtPorte,
@@ -395,7 +406,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         {
             NorthbankDepotSpot = Layout.GrainRoad.At(0),
         };
-        Uniforms = new Uniforms(Reports.Knowledge, new ChaosUniformRules());
+        Uniforms = new Uniforms(Reports.Knowledge, new ChaosUniformRules(this));
         Witnesses = new TakingWitnesses(
             Roster,
             Walk.Barriers,
@@ -507,7 +518,6 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
                 Melee.Rebase(moved.LocalDelta);
                 Porte.ShiftOrigin(moved.LocalDelta);
                 personRenderer?.ShiftOrigin(moved.LocalDelta);
-                SpellView.ShiftOrigin(moved.LocalDelta);
                 originRebases++;
                 onOriginMoved?.Invoke(moved);
             }),
@@ -683,7 +693,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Inspector = new Inspector(
             Roster,
             Ledger,
-            who => who == Player ? "player" : ChaosPeople.DisplayName(Ledger.OriginOf(who).Name),
+            who => who == Player ? "player" : DisplayName(Ledger.OriginOf(who).Name),
             ChaosKnowingRules.FormatClock,
             () => Player,
             Travel,
@@ -2623,7 +2633,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         foreach (ActorId who in Roster.Awake)
         {
             if (who == Player) continue;
-            if (ChaosPorteDay.IsPorteResident(Ledger.OriginOf(who).Name)) continue;
+            if (Porte.HasResident(Ledger.OriginOf(who).Name)) continue;
             if (Roster.Where(who) is Spot at && GroundAt(at) == Ground.Elsewhere)
                 leavingActors.Add(who);
         }
@@ -2964,17 +2974,19 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     {
         ulong id = 1;
         People.Draw(boxes, ref id);
+        Vector3 viewPos = viewerScenePos ?? (PlayerSceneFeet + Vector3.UnitY * 1.6f);
+        bool usesPeople = IsOnValley && (Porte.IsAwake || PeopleBench.Count > 0 || (Mage.Active && Roster.PresenceOf(Mage.Who) == Presence.Awake));
+        if (usesPeople || personRenderer is not null)
+        {
+            ChaosPersonRenderer renderer = EnsurePersonRenderer();
+            renderer.SeenFrom = viewPos;
+            renderer.BeginFrame(step);
+        }
         if (IsOnValley)
         {
-            Vector3 viewPos = viewerScenePos ?? (PlayerSceneFeet + Vector3.UnitY * 1.6f);
             Porte.Draw(viewPos, ref id);
-            if (personRenderer is not null)
-            {
-                personRenderer.SeenFrom = viewPos;
-                personRenderer.BeginFrame(step);
-                if (PeopleBench.Count > 0)
-                    PeopleBench.Draw(personRenderer, ground.Country, Clock.Played, PlayerSceneFeet.Y);
-            }
+            if (PeopleBench.Count > 0)
+                PeopleBench.Draw(EnsurePersonRenderer(), ground.Country, Clock.Played, PlayerSceneFeet.Y);
         }
         Convoy.Draw(boxes, ref id);
         ChaosLivingDebug.Draw(this, boxes, ref id);
@@ -3301,7 +3313,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     public void Make(ActorId who, Actor actor, ActorOrigin origin, ActorKept? kept, string? notes)
     {
         actor.Add(new Body(origin.Name == "player" && PlayerCrouches ? crouchedSize : ChaosPeople.PersonSize));
-        actor.Add(new Side(ChaosPeople.SideOf(origin.Name)));
+        actor.Add(new Side(SideOf(origin)));
         actor.Add(new Doing { Guard = new Guard() });
         Living.Make(who, actor, kept);
 
@@ -3513,7 +3525,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     {
         if (blow.By == Player && Weapons.TryGet(blow.Cause, out WeaponSpec spec))
         {
-            Blows.RecordHitActor(Clock.Now, spec.Id, spec.IsShot, ChaosPeople.DisplayName(Ledger.OriginOf(who).Name), lost, Ledger.FateOf(who));
+            Blows.RecordHitActor(Clock.Now, spec.Id, spec.IsShot, DisplayName(Ledger.OriginOf(who).Name), lost, Ledger.FateOf(who));
             if (!spec.IsShot && !WeaponIds.IsBomb(spec.Id))
             {
                 lastPlayerMeleeContacted = true;
@@ -3569,7 +3581,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     private Spot? WhereAtHome(ActorId who)
     {
         ActorOrigin origin = Ledger.OriginOf(who);
-        if (ChaosPorteDay.IsPorteResident(origin.Name)) return Porte.LastPlaceOf(who);
+        if (Porte.HasResident(origin.Name)) return Porte.LastPlaceOf(who);
         foreach (Placing person in redgateLivingCache ??= ChaosPeople.RedgateLivingFor(Layout))
             if (person.Who == origin) return person.At;
         foreach (Placing person in northbankLivingCache ??= ChaosPeople.NorthbankLivingFor(Layout))
@@ -3671,7 +3683,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         if (blow.Stops > 0f)
         {
             hit.Why = parried ? "parried" : "guarded";
-            string targetName = hit.Of.Met == Player ? "you" : ChaosPeople.DisplayName(Ledger.OriginOf(hit.Of.Met).Name);
+            string targetName = hit.Of.Met == Player ? "you" : DisplayName(Ledger.OriginOf(hit.Of.Met).Name);
             Blows.RecordGuarded(Clock.Now, hit.Of.With.Name, targetName, parried);
             if (hit.Of.Met == Player)
             {
@@ -3800,7 +3812,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     }
 
     public bool Spares(ActorId who, ActorId met) =>
-        who == met || ChaosPeople.SideOf(Ledger.OriginOf(who).Name) == ChaosPeople.SideOf(Ledger.OriginOf(met).Name);
+        who == met || SideOf(Ledger.OriginOf(who)) == SideOf(Ledger.OriginOf(met));
 
     public void Breakables(string place, Vector3 at, float reach, List<Breakable> into)
     {
@@ -3847,7 +3859,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     private sealed class TownsfolkUse(ChaosWorld world, ActorId who, string originName) : IOffersUses
     {
         private static readonly Verb[] OfferedVerbs = [ChaosPeople.SpeakVerb, ChaosPeople.HelpUpVerb];
-        private readonly string displayName = ChaosPeople.DisplayName(originName);
+        private string DisplayName => world.DisplayName(originName);
 
         public IReadOnlyList<Verb> Verbs => OfferedVerbs;
 
@@ -3855,14 +3867,14 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         {
             Fate fate = world.Ledger.FateOf(who);
             if (fate == Fate.Down)
-                uses.Add(new Use(ChaosPeople.HelpUpVerb, $"Help {displayName} up"));
+                uses.Add(new Use(ChaosPeople.HelpUpVerb, $"Help {DisplayName} up"));
             else if (fate == Fate.Alive)
-                uses.Add(new Use(ChaosPeople.SpeakVerb, $"Speak with {displayName}"));
+                uses.Add(new Use(ChaosPeople.SpeakVerb, $"Speak with {DisplayName}"));
         }
 
         private string Speak(double now)
         {
-            if (ChaosPorteDay.IsPorteResident(originName))
+            if (world.Porte.HasResident(originName))
                 return world.Porte.SpeakWith(originName);
             if (world.People.HolderOriginName(ChaosPeople.NorthbankFactorPost) == originName)
                 return world.Reports.SpeakAsFactor(originName, now);
@@ -3876,11 +3888,11 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             if (world.Ledger.FateOf(who) is Fate.Dead or Fate.Removed) return "They cannot answer.";
             if (verb == ChaosPeople.HelpUpVerb)
             {
-                if (world.Ledger.FateOf(who) != Fate.Down) return $"{displayName} is already up.";
+                if (world.Ledger.FateOf(who) != Fate.Down) return $"{DisplayName} is already up.";
                 world.Harm.Heal(who, 100, "helped-up");
                 world.People.ReviewAt(world.Clock.Now);
                 world.Porte.OnActorFateChanged(who, world.Clock.Now);
-                world.LastNotice = $"Helped {displayName} back up.";
+                world.LastNotice = $"Helped {DisplayName} back up.";
                 return null;
             }
             if (verb == ChaosPeople.SpeakVerb)

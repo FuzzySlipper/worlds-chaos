@@ -180,7 +180,7 @@ internal sealed class ChaosNoticing(ChaosWorld world) : INoticingRules
             if (shout is null && !shoutedInPursuit.Contains(origin))
             {
                 shoutedInPursuit.Add(origin);
-                shout = $"{ChaosPeople.DisplayName(origin)}: \"Thief! Drop that grain!\"";
+                shout = $"{world.DisplayName(origin)}: \"Thief! Drop that grain!\"";
             }
         }
         if (anyWitnessEscort)

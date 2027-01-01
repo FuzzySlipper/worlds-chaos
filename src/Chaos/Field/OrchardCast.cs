@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
+using Chaos.Residents;
 using Rusty.Engine;
 
 namespace Chaos.Field;
@@ -68,13 +69,8 @@ internal sealed record OrchardCast(uint Seed, OrchardJob[] People, Dictionary<st
         };
     }
 
-    private static T Read<T>(IEngineContext engine, string file, JsonTypeInfo<T> typeInfo)
-    {
-        using var source = engine.Content.OpenReference(new($"atelier/village/{file}.json"));
-        uint length = (uint)engine.Content.ReadReferenceInfo(source).Span[0].ByteLength;
-        return JsonSerializer.Deserialize(
-            engine.Content.ReadBytes(new(source, 0, length)).Span, typeInfo)!;
-    }
+    private static T Read<T>(IEngineContext engine, string file, JsonTypeInfo<T> typeInfo) =>
+        ChaosPeopleCatalog.ReadContent(engine, $"atelier/village/{file}.json", typeInfo);
 
     internal static OrchardCast Load(IEngineContext engine) =>
         Read(engine, "roster", ChaosWebJson.Default.OrchardCast) with
