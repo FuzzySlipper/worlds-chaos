@@ -27,6 +27,31 @@ internal sealed class PorteShell
         Recut(grid, Vector3.Zero, new(grid.SizeX, grid.SizeY, grid.SizeZ));
     }
 
+    private PorteShell(int[] sizes, int[] strides, List<Panel>[][] panels, int maskLength, Vector3[] vertices, Triangle[] triangles)
+    {
+        this.sizes = sizes;
+        this.strides = strides;
+        this.panels = panels;
+        mask = new sbyte[maskLength];
+        Vertices = vertices;
+        Triangles = triangles;
+    }
+
+    /// <summary>Clones cached plane panels so a damaged facade can recut only the touched planes instead of rebuilding the whole shell.</summary>
+    internal PorteShell Clone()
+    {
+        List<Panel>[][] copy = new List<Panel>[panels.Length][];
+        for (int d = 0; d < panels.Length; d++)
+        {
+            List<Panel>[] srcAxis = panels[d];
+            List<Panel>[] dstAxis = new List<Panel>[srcAxis.Length];
+            for (int p = 0; p < srcAxis.Length; p++)
+                dstAxis[p] = new List<Panel>(srcAxis[p]);
+            copy[d] = dstAxis;
+        }
+        return new PorteShell(sizes, strides, copy, mask.Length, Vertices, Triangles);
+    }
+
     internal void Recut(PorteVoxelGrid grid, Vector3 first, Vector3 last)
     {
         int count = 0;
@@ -59,18 +84,68 @@ internal sealed class PorteShell
         int u = (d + 1) % 3, v = (d + 2) % 3;
         int width = sizes[u], height = sizes[v], depth = sizes[d];
         int dx = strides[u], dy = strides[v], dz = strides[d];
-        var face = mask.AsSpan(0, width * height);
-        var cells = grid.Cells;
-        var row = panels[d][plane];
+        Span<sbyte> face = mask.AsSpan(0, width * height);
+        uint[] cells = grid.Cells;
+        List<Panel> row = panels[d][plane];
         row.Clear();
+
         // +1 looks out of a solid on the near side, -1 on the far side.
-        for (int y = 0; y < height; y++)
+        // Hoist boundary plane checks out of the inner pixel loop and short-circuit empty slices.
+        bool anyFace = false;
+        int planeOff = plane * dz;
+        if (plane == 0)
         {
-            int i = plane * dz + y * dy;
-            for (int x = 0; x < width; x++, i += dx)
-                face[y * width + x] = (sbyte)((plane > 0 && cells[i - dz] != 0 ? 1 : 0)
-                    - (plane < depth && cells[i] != 0 ? 1 : 0));
+            for (int y = 0; y < height; y++)
+            {
+                int i = y * dy;
+                int rowOff = y * width;
+                for (int x = 0; x < width; x++, i += dx)
+                {
+                    sbyte val = cells[i] != 0 ? (sbyte)-1 : (sbyte)0;
+                    face[rowOff + x] = val;
+                    if (val != 0) anyFace = true;
+                }
+            }
         }
+        else if (plane == depth)
+        {
+            int nearOff = planeOff - dz;
+            for (int y = 0; y < height; y++)
+            {
+                int i = nearOff + y * dy;
+                int rowOff = y * width;
+                for (int x = 0; x < width; x++, i += dx)
+                {
+                    sbyte val = cells[i] != 0 ? (sbyte)1 : (sbyte)0;
+                    face[rowOff + x] = val;
+                    if (val != 0) anyFace = true;
+                }
+            }
+        }
+        else
+        {
+            for (int y = 0; y < height; y++)
+            {
+                int i = planeOff + y * dy;
+                int rowOff = y * width;
+                for (int x = 0; x < width; x++, i += dx)
+                {
+                    bool nearSolid = cells[i - dz] != 0;
+                    bool farSolid = cells[i] != 0;
+                    if (nearSolid == farSolid)
+                    {
+                        face[rowOff + x] = 0;
+                    }
+                    else
+                    {
+                        face[rowOff + x] = nearSolid ? (sbyte)1 : (sbyte)-1;
+                        anyFace = true;
+                    }
+                }
+            }
+        }
+
+        if (!anyFace) return;
 
         int start = 0;
         while (start < face.Length)

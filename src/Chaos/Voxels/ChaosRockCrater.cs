@@ -1,3 +1,4 @@
+using System.Buffers;
 using Chaos.Land;
 using Chaos.Saving;
 
@@ -81,6 +82,126 @@ internal sealed class ChaosRockCrater(Func<int, int, int, uint> slotOf, Func<int
                 if (!solid(x, y, z)) return;
                 lump.Add((x, y, z));
                 next.Push((x, y, z));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Flat-array equivalent of <see cref="Unsupported"/> for a bounded part grid (<paramref name="cells"/> indexed by
+    /// <c>x + sx * (y + sy * z)</c>): avoids per-cube <see cref="HashSet{T}"/> hashing, tuple allocations, and delegate calls.
+    /// Writes packed <c>x | (y &lt;&lt; 8) | (z &lt;&lt; 16)</c> addresses of unsupported cubes into <paramref name="into"/>.
+    /// </summary>
+    internal static void UnsupportedInGrid(
+        uint[] cells,
+        int sx,
+        int sy,
+        int sz,
+        ReadOnlySpan<int> removedPacked,
+        bool anchorAtZeroX,
+        List<int> into)
+    {
+        int total = sx * sy * sz;
+        if (total <= 0 || removedPacked.IsEmpty) return;
+
+        int syz = sx * sy;
+        // 0 = unseen, 1 = seen (not yet known held), 2 = held.
+        byte[] state = ArrayPool<byte>.Shared.Rent(total);
+        Array.Clear(state, 0, total);
+        List<int> lump = [];
+        List<int> stack = [];
+        try
+        {
+            for (int r = 0; r < removedPacked.Length; r++)
+            {
+                int addr = removedPacked[r];
+                int rx = addr & 255;
+                int ry = (addr >> 8) & 255;
+                int rz = addr >> 16;
+                if (rx > 0) From(rx - 1, ry, rz);
+                if (rx + 1 < sx) From(rx + 1, ry, rz);
+                if (ry > 0) From(rx, ry - 1, rz);
+                if (ry + 1 < sy) From(rx, ry + 1, rz);
+                if (rz > 0) From(rx, ry, rz - 1);
+                if (rz + 1 < sz) From(rx, ry, rz + 1);
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(state);
+        }
+
+        void From(int startX, int startY, int startZ)
+        {
+            int startIdx = startX + sx * startY + syz * startZ;
+            if (state[startIdx] != 0 || cells[startIdx] == 0)
+            {
+                if (state[startIdx] == 0) state[startIdx] = 1;
+                return;
+            }
+
+            stack.Clear();
+            lump.Clear();
+            bool isHeld = false;
+            state[startIdx] = 1;
+            lump.Add(startIdx);
+            stack.Add(startIdx);
+
+            while (!isHeld && stack.Count > 0)
+            {
+                int last = stack.Count - 1;
+                int idx = stack[last];
+                stack.RemoveAt(last);
+
+                int cz = idx / syz;
+                int rem = idx - cz * syz;
+                int cy = rem / sx;
+                int cx = rem - cy * sx;
+
+                if ((anchorAtZeroX ? cx == 0 : cy == 0) || lump.Count > Most)
+                {
+                    isHeld = true;
+                    break;
+                }
+
+                // Push order matches Unsupported (+y, -x, +x, -z, +z, -y) so -y pops first toward the foundation.
+                if (cy + 1 < sy) Join(idx + sx);
+                if (cx > 0) Join(idx - 1);
+                if (cx + 1 < sx) Join(idx + 1);
+                if (cz > 0) Join(idx - syz);
+                if (cz + 1 < sz) Join(idx + syz);
+                if (cy > 0) Join(idx - sx);
+            }
+
+            if (isHeld)
+            {
+                for (int i = 0; i < lump.Count; i++)
+                    state[lump[i]] = 2;
+            }
+            else
+            {
+                for (int i = 0; i < lump.Count; i++)
+                {
+                    int idx = lump[i];
+                    int cz = idx / syz;
+                    int rem = idx - cz * syz;
+                    int cy = rem / sx;
+                    int cx = rem - cy * sx;
+                    into.Add(cx | (cy << 8) | (cz << 16));
+                }
+            }
+
+            void Join(int nIdx)
+            {
+                byte st = state[nIdx];
+                if (st != 0)
+                {
+                    if (st == 2) isHeld = true;
+                    return;
+                }
+                state[nIdx] = 1;
+                if (cells[nIdx] == 0) return;
+                lump.Add(nIdx);
+                stack.Add(nIdx);
             }
         }
     }

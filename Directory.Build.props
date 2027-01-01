@@ -24,6 +24,8 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Optimized C# during development too (#13410); override with -p:Optimize=false when debugger stepping is needed. -->
+    <Optimize Condition="'$(Optimize)' == ''">true</Optimize>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <AnalysisLevel>latest</AnalysisLevel>

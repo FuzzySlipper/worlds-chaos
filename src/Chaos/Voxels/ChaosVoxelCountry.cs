@@ -947,70 +947,91 @@ internal sealed partial class ChaosVoxelCountry : IDisposable
         int lowestClearedY = int.MaxValue;
         uint firstRemovedSlot = 0;
         ChaosRockCrater? broken = land.BareRock.IsShaped ? near.NewCrater() : null;
+        int west = cx - reach, low = cy - reach, north = cz - reach, side = 2 * reach + 1;
+        uint[]? built = land.Structures.SampleBlock(west, low, north, side, pitch);
+        ChaosColumn[] columns = land.ColumnsOver((west + 0.5) * pitch, (north + 0.5) * pitch, pitch, side);
+        float invRadiusCubes = 1f / radiusCubes;
+        float radiusCubesSq = radiusCubes * radiusCubes;
 
         for (int vz = cz - reach; vz <= cz + reach; vz++)
-        for (int vx = cx - reach; vx <= cx + reach; vx++)
         {
-            double wx = (vx + 0.5) * pitch;
-            double wz = (vz + 0.5) * pitch;
-            ChaosColumn col = land.ColumnAt(wx, wz);
-            int topY = ChaosVoxelRing.TopVoxelIndex(col.SurfaceY, pitch);
-            int minSafeY = topY - (int)Math.Ceiling((NearSpec.PadUnderMetres - 0.5f) / pitch);
-            // The side of a high block is rock down to where its piece of land ends, far below its top.
-            if (broken is not null) minSafeY = Math.Min(minSafeY, near.LowestToTakeAt(vx, vz));
-            int yStart = Math.Max(cy - reach, minSafeY);
-            int yEnd = cy + reach;
-            if (yStart > yEnd) continue;
+            float dz = vz + 0.5f - center.Z;
+            float dzSq = dz * dz;
+            if (dzSq > radiusCubesSq) continue;
+            int zOff = vz - north;
+            int zColBase = zOff * side;
+            int zBuiltBase = zColBase * side;
 
-            for (int vy = yStart; vy <= yEnd; vy++)
+            for (int vx = cx - reach; vx <= cx + reach; vx++)
             {
-                float dist = Vector3.Distance(new Vector3(vx + 0.5f, vy + 0.5f, vz + 0.5f), center) / radiusCubes;
-                float jitter = 0.28f * CellNoise(vx, vy, vz);
-                if (dist + jitter > 1.0f) continue;
+                float dx = vx + 0.5f - center.X;
+                float dxzSq = dzSq + dx * dx;
+                if (dxzSq > radiusCubesSq) continue;
 
-                if (practiceCuts is null ? land.IsVoxelCleared(vx, vy, vz) : land.HasVoxelEdit(vx, vy, vz)) continue;
+                ChaosColumn col = columns[zColBase + vx - west];
+                int topY = ChaosVoxelRing.TopVoxelIndex(col.SurfaceY, pitch);
+                int minSafeY = topY - (int)Math.Ceiling((NearSpec.PadUnderMetres - 0.5f) / pitch);
+                // The side of a high block is rock down to where its piece of land ends, far below its top.
+                if (broken is not null) minSafeY = Math.Min(minSafeY, near.LowestToTakeAt(vx, vz));
+                int yStart = Math.Max(cy - reach, minSafeY);
+                int yEnd = cy + reach;
+                if (yStart > yEnd) continue;
 
-                double wy = (vy + 0.5) * pitch;
-                uint structSlot = land.Structures.SampleAt(wx, wy, wz);
-                if (structSlot != 0)
+                int xBuilt = vx - west;
+                for (int vy = yStart; vy <= yEnd; vy++)
                 {
-                    if (ChaosVoxelPalette.Strength(structSlot) > power * (1.28f - dist)) continue;
-                    broken?.Clear(vx, vy, vz);
+                    float dy = vy + 0.5f - center.Y;
+                    float distSq = dxzSq + dy * dy;
+                    if (distSq > radiusCubesSq) continue;
+
+                    float dist = MathF.Sqrt(distSq) * invRadiusCubes;
+                    float jitter = 0.28f * CellNoise(vx, vy, vz);
+                    if (dist + jitter > 1.0f) continue;
+
+                    if (practiceCuts is null ? land.IsVoxelCleared(vx, vy, vz) : land.HasVoxelEdit(vx, vy, vz)) continue;
+
+                    uint structSlot = built is not null ? built[zBuiltBase + (vy - low) * side + xBuilt] : 0;
+                    if (structSlot != 0)
+                    {
+                        if (ChaosVoxelPalette.Strength(structSlot) > power * (1.28f - dist)) continue;
+                        broken?.Clear(vx, vy, vz);
+                        edits.Add(new VoxelEdit(VoxelEditKind.Clear, new VoxelAddress(vx, vy, vz), 0));
+                        recorded.Add((vx, vy, vz, 0));
+                        if (firstRemovedSlot == 0) firstRemovedSlot = structSlot;
+                        if (vy < lowestClearedY)
+                        {
+                            lowestClearedY = vy;
+                            deepest = ChaosTerrainMaterial.RoadCobble;
+                        }
+                        continue;
+                    }
+
+                    if (broken is not null)
+                    {
+                        // Broken rock isn't one height for each column: what stands there is what goes.
+                        uint slot = broken.At(vx, vy, vz);
+                        if (slot is 0 or (uint)ChaosTerrainMaterial.Water || ChaosVoxelPalette.Strength(slot) > power * (1.28f - dist)) continue;
+                        broken.Clear(vx, vy, vz);
+                        edits.Add(new VoxelEdit(VoxelEditKind.Clear, new VoxelAddress(vx, vy, vz), 0));
+                        recorded.Add((vx, vy, vz, 0));
+                        if (firstRemovedSlot == 0) firstRemovedSlot = slot;
+                        if (vy < lowestClearedY) (lowestClearedY, deepest) = (vy, col.MaterialAtY((vy - 0.5) * pitch, pitch));
+                        continue;
+                    }
+                    if (vy > topY) continue;
+                    double wy = (vy + 0.5) * pitch;
+                    ChaosTerrainMaterial mat = col.MaterialAtY(wy, pitch);
+                    if (mat == ChaosTerrainMaterial.Air || mat == ChaosTerrainMaterial.Water) continue;
+                    if (ChaosVoxelPalette.Strength(mat) > power * (1.28f - dist)) continue;
+
                     edits.Add(new VoxelEdit(VoxelEditKind.Clear, new VoxelAddress(vx, vy, vz), 0));
                     recorded.Add((vx, vy, vz, 0));
-                    if (firstRemovedSlot == 0) firstRemovedSlot = structSlot;
+                    if (firstRemovedSlot == 0) firstRemovedSlot = (uint)mat;
                     if (vy < lowestClearedY)
                     {
                         lowestClearedY = vy;
-                        deepest = ChaosTerrainMaterial.RoadCobble;
+                        deepest = col.MaterialAtY((vy - 0.5) * pitch, pitch);
                     }
-                    continue;
-                }
-
-                if (broken is not null)
-                {
-                    // Broken rock isn't one height for each column: what stands there is what goes.
-                    uint slot = broken.At(vx, vy, vz);
-                    if (slot is 0 or (uint)ChaosTerrainMaterial.Water || ChaosVoxelPalette.Strength(slot) > power * (1.28f - dist)) continue;
-                    broken.Clear(vx, vy, vz);
-                    edits.Add(new VoxelEdit(VoxelEditKind.Clear, new VoxelAddress(vx, vy, vz), 0));
-                    recorded.Add((vx, vy, vz, 0));
-                    if (firstRemovedSlot == 0) firstRemovedSlot = slot;
-                    if (vy < lowestClearedY) (lowestClearedY, deepest) = (vy, col.MaterialAtY((vy - 0.5) * pitch, pitch));
-                    continue;
-                }
-                if (vy > topY) continue;
-                ChaosTerrainMaterial mat = col.MaterialAtY(wy, pitch);
-                if (mat == ChaosTerrainMaterial.Air || mat == ChaosTerrainMaterial.Water) continue;
-                if (ChaosVoxelPalette.Strength(mat) > power * (1.28f - dist)) continue;
-
-                edits.Add(new VoxelEdit(VoxelEditKind.Clear, new VoxelAddress(vx, vy, vz), 0));
-                recorded.Add((vx, vy, vz, 0));
-                if (firstRemovedSlot == 0) firstRemovedSlot = (uint)mat;
-                if (vy < lowestClearedY)
-                {
-                    lowestClearedY = vy;
-                    deepest = col.MaterialAtY((vy - 0.5) * pitch, pitch);
                 }
             }
         }

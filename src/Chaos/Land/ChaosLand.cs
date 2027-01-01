@@ -839,6 +839,17 @@ internal sealed class ChaosLand
         return ColumnFromSpot(spot, x, z);
     }
 
+    /// <summary>Batch-samples what <see cref="ColumnAt"/> gives over a square grid, x-first.</summary>
+    internal ChaosColumn[] ColumnsOver(double originX, double originZ, double step, int side)
+    {
+        WalkedSpot[] spots = new WalkedSpot[side * side];
+        walked.Fill(new GroundPatch(originX, originZ, step, side, side), spots, slopes: true);
+        ChaosColumn[] columns = new ChaosColumn[spots.Length];
+        for (int i = 0; i < spots.Length; i++)
+            columns[i] = ColumnFromSpot(spots[i], originX + i % side * step, originZ + i / side * step);
+        return columns;
+    }
+
     private ChaosColumn ColumnFromSpot(in WalkedSpot spot, double wx, double wz, bool fine = true)
     {
         Ground g = spot.Land;
