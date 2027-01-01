@@ -399,6 +399,7 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
     private int fieldRouteCacheCount;
     private int fieldRouteCacheNext;
     private int? passedConvoyId;
+    private int? passedBandRun;
     private string? tripOriginLabel;
     private ChaosFieldRoutePolicy? footFieldPolicy;
     private ChaosFieldRoutePolicy? footDirectFieldPolicy;
@@ -664,8 +665,10 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
 
     /// <summary>Convoy ID the player explicitly passed on the current road trip (prevents a second offer for that wagon on this trip).</summary>
     internal int? PassedConvoyId => passedConvoyId;
+    internal int? PassedBandRun => passedBandRun;
 
     internal void RestorePassedConvoy(int? saved) => passedConvoyId = saved;
+    internal void RestorePassedBandRun(int? saved) => passedBandRun = saved;
 
     internal void SetTripOrigin(string? originLabel) => tripOriginLabel = string.IsNullOrWhiteSpace(originLabel) ? null : originLabel;
 
@@ -740,6 +743,7 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
     public void LeftScene(RoadCourse course)
     {
         passedConvoyId = null;
+        passedBandRun = null;
         string destination = world.Travel.Destination ?? DestinationLabelFor(course.Road, course.Direction);
         if (FieldRoad.IsFieldRoad(course.Road))
         {
@@ -796,6 +800,7 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
     public void SteppedDown(in Spot landed)
     {
         passedConvoyId = null;
+        passedBandRun = null;
         tripOriginLabel = null;
         SteppedDownCount++;
         world.OnTravelSteppedDown(landed);
@@ -853,9 +858,15 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
     public void Exited(RangeEvent exited)
     {
         if (string.Equals(exited.Kind, "contact", StringComparison.Ordinal))
+        {
             world.Meetings.ContactExited(exited);
+        }
         else
+        {
             world.Sightings.RangeExited(exited);
+            if (string.Equals(exited.WatchId, ChaosSightings.BandSightingRangeWatchId, StringComparison.Ordinal))
+                world.RoadBand.ResetEncounterWarning();
+        }
     }
 
     // IMeetingRules
@@ -864,6 +875,10 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
     {
         if (!string.Equals(entered.Kind, "contact", StringComparison.Ordinal))
             return MeetingDecision.Pass;
+
+        if (string.Equals(entered.WatchId, ChaosWorld.BandContactWatchId, StringComparison.Ordinal))
+            return OnRoadBandContact(entered);
+
         if (world.Convoy.Way is null)
             return MeetingDecision.Pass;
         if (passedConvoyId is int passed && passed == world.Grain.ActiveConvoyId)
@@ -874,6 +889,66 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
             : "The grain wagon is on the road ahead — meet the convoy or pass?";
         Spot? roadside = ComputeConvoyMeetingSpot(entered, world.Convoy.Way);
         return MeetingDecision.Offer(prompt, to: roadside, journey: ChaosMap.GrainWagonId);
+    }
+
+    private MeetingDecision OnRoadBandContact(RangeEvent entered)
+    {
+        if (!world.RoadBand.HasActiveFighters || world.RoadBand.Way is not { } bandWay)
+            return MeetingDecision.Pass;
+
+        bool ambushed = world.RoadBand.HasActiveAmbushOnPlayer();
+        if (!ambushed && passedBandRun is int passed && passed == world.RoadBand.EncounterRun)
+            return MeetingDecision.Pass;
+
+        Spot? roadside = ComputeBandMeetingSpot(entered, bandWay);
+        if (ambushed)
+        {
+            // Band spotted the player first (or closed while alert): forced ambush handover stated strictly in
+            // terms the player can know right at contact.
+            return MeetingDecision.MeetNow(
+                "Armed riders step out across the road ahead, shouting for you to halt!",
+                to: roadside,
+                journey: ChaosMap.RoadBandId);
+        }
+
+        return MeetingDecision.Offer(
+            "The Ridge outriders are just ahead on the road — confront them or slip past?",
+            to: roadside,
+            journey: ChaosMap.RoadBandId);
+    }
+
+    private Spot? ComputeBandMeetingSpot(RangeEvent entered, Journey way)
+    {
+        bool playerFirst = entered.First.Actor == world.Player;
+        Spot playerAt = world.Atlas.In(ChaosMap.Valley, playerFirst ? entered.First.Spot : entered.Second.Spot);
+        Spot bandAt = world.Atlas.In(ChaosMap.Valley, playerFirst ? entered.Second.Spot : entered.First.Spot);
+        double along = way.At(entered.At);
+        Spot roadSpot = world.Atlas.In(ChaosMap.Valley, way.SpotAt(along));
+        Vector3 fromBand = (playerAt.Feet - bandAt.Feet) with { Y = 0 };
+        Vector3 dir = fromBand.LengthSquared() >= 1e-4f ? Vector3.Normalize(fromBand) : Facing.Forward(roadSpot.Yaw);
+        Vector3 right = new(-dir.Z, 0f, dir.X);
+
+        ReadOnlySpan<(double Forward, double Lateral)> tries =
+        [
+            (6.5, 0.0), (6.5, 2.0), (6.5, -2.0), (8.0, 0.0), (5.0, 2.2), (5.0, -2.2), (9.5, 2.0), (9.5, -2.0)
+        ];
+        for (int i = 0; i < tries.Length; i++)
+        {
+            double cx = bandAt.Feet.X + dir.X * tries[i].Forward + right.X * tries[i].Lateral;
+            double cz = bandAt.Feet.Z + dir.Z * tries[i].Forward + right.Z * tries[i].Lateral;
+            ChaosColumn col = world.Land.ColumnAt(cx, cz);
+            if (col.IsUnderWater || (col.WaterKind != ChaosWaterKind.None && col.StandY <= col.WaterY + 0.15))
+                continue;
+            if (!IsDryGentleShoulder(cx, cz, col.StandY, out _))
+                continue;
+            Vector3 candFeet = new((float)cx, (float)col.StandY, (float)cz);
+            Vector3 toBand = (bandAt.Feet - candFeet) with { Y = 0 };
+            float yaw = toBand.LengthSquared() >= 1e-4f ? Facing.Yaw(toBand) : Facing.Yaw(-dir);
+            Spot cand = new(ChaosMap.Valley, candFeet, yaw);
+            if (world.LoadedGround.InABox(cand)) continue;
+            return cand;
+        }
+        return null;
     }
 
     /// <summary>
@@ -1009,6 +1084,13 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
 
     public void Passed(MeetingOffer offer)
     {
+        if (string.Equals(offer.Journey, ChaosMap.RoadBandId, StringComparison.Ordinal))
+        {
+            passedBandRun = world.RoadBand.EncounterRun;
+            LastEvent = "Slipped past the Ridge outriders on the road.";
+            world.LastNotice = LastEvent;
+            return;
+        }
         passedConvoyId = world.Grain.ActiveConvoyId;
         LastEvent = "Passed the grain wagon on the road.";
         world.LastNotice = LastEvent;
@@ -1017,7 +1099,18 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
     public void Met(MeetingOffer offer, in Spot landed)
     {
         passedConvoyId = null;
+        passedBandRun = null;
         tripOriginLabel = null;
+        if (string.Equals(offer.Journey, ChaosMap.RoadBandId, StringComparison.Ordinal))
+        {
+            LastEvent = offer.Forced
+                ? "Ambush on the road — the Ridge outriders bar the way!"
+                : "Stepped down to face the Ridge outriders.";
+            world.LastNotice = LastEvent;
+            if (offer.Forced || world.RoadBand.HasActiveAmbushOnPlayer())
+                world.RoadBand.EngageAmbushInPlay(world.Clock.Now, announce: true);
+            return;
+        }
         LastEvent = "Stepped down to meet the grain convoy.";
         world.LastNotice = LastEvent;
     }
@@ -2599,7 +2692,7 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
         bool hasOffer = offer is not null;
 
         string phaseLabel = travel.IsSteppingDown ? "Stepping down…"
-            : hasOffer ? "Convoy ahead"
+            : hasOffer ? (string.Equals(offer!.Journey, ChaosMap.RoadBandId, StringComparison.Ordinal) ? "Outriders ahead" : "Convoy ahead")
             : travel.Phase switch
             {
                 TravelPhase.Moving => "Travelling",

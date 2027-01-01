@@ -219,8 +219,10 @@ public sealed class WagonSightingsTests(ITestOutputHelper output)
             game.Country.WeatherSystem.Have(ChaosWeather.Storm, br1Spot.Feet.X, br1Spot.Feet.Z, w.Clock.Now, lastsHours: 6, radiusMetres: 24_000);
             w.Rest(1500); // 25 min of Storm > 2.0 mm rain washes out tracks completely!
 
-            // Confirm tracks at Bridge #1 washed out; deliver old report and step directly onto Bridge #1.
-            Assert.DoesNotContain(game.Country.WeatherSystem.InspectTracks(w.Clock.Now), t => t.Trace.What.Contains("bridge-1", StringComparison.OrdinalIgnoreCase));
+            // Confirm grain-wagon tracks at Bridge #1 washed out; deliver old report and step directly onto Bridge #1.
+            Assert.DoesNotContain(game.Country.WeatherSystem.InspectTracks(w.Clock.Now),
+                t => t.Trace.What.StartsWith(ChaosMap.GrainWagonId, StringComparison.OrdinalIgnoreCase)
+                    && t.Trace.What.Contains("bridge-1", StringComparison.OrdinalIgnoreCase));
             w.DeliverWagonReport("bram", br1Spot, w.Clock.Now - 1500, "Grain wagon passed Bridge #1 headed south");
 
             w.Roster.Send(w.Player, RustyWorlds.Actors.Whereabouts.At(br1Spot));
@@ -230,7 +232,7 @@ public sealed class WagonSightingsTests(ITestOutputHelper output)
             Assert.True(w.IsWagonTrailLost(w.Clock.Now), "Washed-out tracks at an empty reported spot must leave a Lost trail.");
             ReliefMapIntel lost = w.BuildReliefMapIntel(w.PlayerValleyWorldFeet(), "Storm");
             Assert.NotNull(lost.LostTrail);
-            Assert.Empty(lost.KnownMovers);
+            Assert.DoesNotContain(lost.KnownMovers, m => m.Id == ChaosMap.GrainWagonId);
 
             // A newer dated report supersedes Lost immediately!
             ChaosRoadBridge br2 = w.Layout.FindBridge(2)!;
@@ -239,7 +241,7 @@ public sealed class WagonSightingsTests(ITestOutputHelper output)
             Assert.False(w.IsWagonTrailLost(w.Clock.Now), "A newer report must supersede a Lost trail.");
             ReliefMapIntel newer = w.BuildReliefMapIntel(w.PlayerValleyWorldFeet(), "Storm");
             Assert.Null(newer.LostTrail);
-            ReliefMapMover newerPin = Assert.Single(newer.KnownMovers);
+            ReliefMapMover newerPin = Assert.Single(newer.KnownMovers, m => m.Id == ChaosMap.GrainWagonId);
             Assert.Equal("report", newerPin.SightingKind);
         });
     }
@@ -438,10 +440,10 @@ public sealed class WagonSightingsTests(ITestOutputHelper output)
                     double curOut = hiddenWay.At(w.Clock.Now);
                     double retAlong = Math.Clamp(w.Layout.GrainRoadReturn.Length - curOut, 0, w.Layout.GrainRoadReturn.Length);
                     ActorId[] crew = hiddenWay.People.ToArray();
-                    w.Convoy.Journeys.End(hiddenWay);
-                    w.Convoy.Journeys.Restore(
-                        [new JourneyState(ChaosMap.GrainWagonId, ChaosMap.GrainRoadReturnName, retAlong, w.Clock.Now, ChaosConvoy.Speed / w.Clock.Pace, 0, crew)],
-                        name => name == ChaosMap.GrainRoadReturnName ? w.Layout.GrainRoadReturn : w.Layout.GrainRoad);
+                    w.Convoy.ReplaceJourneyState(
+                        ChaosMap.GrainWagonId,
+                        new JourneyState(ChaosMap.GrainWagonId, ChaosMap.GrainRoadReturnName, retAlong, w.Clock.Now, ChaosConvoy.Speed / w.Clock.Pace, 0, crew),
+                        w.ResolveJourneyRoad);
                     w.Ranges.Refresh(ChaosMap.GrainWagonId);
                 }
                 else

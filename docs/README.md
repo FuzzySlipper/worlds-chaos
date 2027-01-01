@@ -43,6 +43,10 @@ For the places you can visit now, see [Nine districts](valley-districts.md).
 - [land-and-voxels.md](land-and-voxels.md) — `RustyWorlds.Land` country recipe,
   stratified terrain columns, and how they feed the upcoming small-cube voxel
   terrain stage.
+- [people-rendering.md](people-rendering.md) — shared piece-based person
+  renderer (`PieceAssemblyPlanner` + `ChaosPersonRenderer`), desktop Vulkan
+  measurements at 20 / 50 / 100 wearers, far-form recommendation, and
+  browser/WASM loading budget.
 
 ## Current References
 

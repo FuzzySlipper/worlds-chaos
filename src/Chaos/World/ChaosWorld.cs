@@ -5,6 +5,7 @@ using Chaos.Land;
 using Chaos.Map;
 using Chaos.Player;
 using Chaos.Range;
+using Chaos.Residents;
 using Chaos.Saving;
 using Chaos.Towns;
 using Chaos.Voxels;
@@ -99,7 +100,9 @@ internal sealed record ChaosSave(
     ChaosTravelMode TravelMode = ChaosTravelMode.Foot,
     IReadOnlyList<SightingWatchState>? Sightings = null,
     TracesState? RoadTraces = null,
-    WagonTrailState? WagonTrail = null);
+    WagonTrailState? WagonTrail = null,
+    RoadBandSave? RoadBand = null,
+    int? PassedBandRun = null);
 
 /// <summary>
 /// Owns the Chaos world simulation: single world clock, places, loaded ground pieces, residents,
@@ -118,6 +121,9 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
     /// <summary>Pairwise contact watch between the travelling player and the grain convoy.</summary>
     internal const string ConvoyContactWatchId = "player:grain-wagon:contact";
+
+    /// <summary>Pairwise contact watch between the travelling player and the Ridge Outriders.</summary>
+    internal const string BandContactWatchId = "player:road-band:contact";
     internal const double ConvoyContactRangeMetres = 6.0;
     internal const double ConvoyExitRangeMetres = 8.0;
 
@@ -181,6 +187,22 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     private ulong step;
     private ulong recoveryGroundBump;
     private int originRebases;
+    private ChaosPeopleCatalog? peopleCatalog;
+    private ChaosPersonRenderer? personRenderer;
+
+    internal ChaosPeopleBench PeopleBench { get; } = new();
+
+    internal void ClearPeopleBench()
+    {
+        PeopleBench.Clear();
+        if (personRenderer is not null) personRenderer.ForcedLod = null;
+    }
+
+    internal ChaosPeopleCatalog EnsurePeopleCatalog() =>
+        peopleCatalog ??= ChaosPeopleCatalog.Load(engine);
+
+    internal ChaosPersonRenderer EnsurePersonRenderer() =>
+        personRenderer ??= new ChaosPersonRenderer(engine, boxes, EnsurePeopleCatalog().Catalog);
 
     internal ChaosWorld(
         IEngineContext engine,
@@ -484,6 +506,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
                 Cargo.Rebase(moved);
                 Melee.Rebase(moved.LocalDelta);
                 Porte.ShiftOrigin(moved.LocalDelta);
+                personRenderer?.ShiftOrigin(moved.LocalDelta);
                 SpellView.ShiftOrigin(moved.LocalDelta);
                 originRebases++;
                 onOriginMoved?.Invoke(moved);
@@ -560,6 +583,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Meetings = new RoadMeetings(Travel, Clock, TravelRules, Convoy.Journeys) { MinimumStandOff = 3.0f };
         SightingRules = new ChaosSightings(this);
         Sightings = new RoadSightings(Clock, Reports.Knowledge, SightingRules, Travel, RoadTraces);
+        RoadBand = new ChaosRoadBand(this, pace, saved?.RoadBand);
+        Convoy.BandDelegate = RoadBand;
         Reports.OnWagonReportLearned = (from, account, sourceHolder, heardHow, at) =>
         {
             if (sourceHolder is null)
@@ -619,6 +644,40 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             checkEvery: ChaosSightings.WagonCheckEverySeconds,
             matter: ChaosMap.GrainWagonId,
             observerHolder: "player"));
+
+        // Asymmetric Ridge Outriders watches: player->band AND band->player on the same Clock & RoadSightings.
+        // Uses RoadBand.MotionAt so live combat/rejoining tracks the leader's real spot instead of a phantom journey.
+        RoadSubject bandSubject = RoadSubject.From(ChaosMap.RoadBandId, moment => RoadBand.MotionAt(moment));
+        Ranges.Watch(new RangeWatch(
+            BandContactWatchId,
+            playerSubject,
+            bandSubject,
+            range: 22.0,
+            kind: "contact",
+            exitRange: 34.0));
+        Ranges.Watch(new RangeWatch(
+            ChaosSightings.BandSightingRangeWatchId,
+            playerSubject,
+            bandSubject,
+            range: ChaosSightings.BandSightingOuterRangeMetres,
+            kind: "sighting",
+            exitRange: ChaosSightings.BandSightingExitRangeMetres));
+        Sightings.Watch(new SightingWatch(
+            ChaosSightings.PlayerWatchesBandId,
+            ChaosSightings.BandSightingRangeWatchId,
+            playerSubject,
+            bandSubject,
+            checkEvery: ChaosSightings.WagonCheckEverySeconds,
+            matter: ChaosMap.RoadBandId,
+            observerHolder: "player"));
+        Sightings.Watch(new SightingWatch(
+            ChaosSightings.BandWatchesPlayerId,
+            ChaosSightings.BandSightingRangeWatchId,
+            bandSubject,
+            playerSubject,
+            checkEvery: ChaosSightings.WagonCheckEverySeconds,
+            matter: "player",
+            observerHolder: ChaosMap.RoadBandId));
         RegisterGrainRoadTraceWatches(playerSubject);
 
         Inspector = new Inspector(
@@ -642,9 +701,12 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         {
             TravelRules.RestoreKnownBlocks(saved.KnownRoadBlocks);
             TravelRules.RestorePassedConvoy(saved.PassedConvoyId);
+            TravelRules.RestorePassedBandRun(saved.PassedBandRun);
             TravelRules.RestoreTravelMode(saved.TravelMode);
             bool hasSavedTravel = saved.Travel is not null;
             Convoy.Restore(saved.Journeys, saved.ConvoyDelivered, saved.ConvoyArrivedAt, saved.ConvoyReturning, saved.WagonAtNorthbank, skipLiveActivation: hasSavedTravel);
+            if (RoadBand.Way is null && RoadBand.HasActiveFighters && saved.RoadBand is null)
+                RoadBand.Start();
             if (hasSavedTravel)
             {
                 // Put the player awake in the roster first (same identity and belongings) before activating the restored trip record.
@@ -683,6 +745,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             int openingId = Grain.BeginOpeningConvoy(openingLoad);
             Convoy.StartFresh(openingLoad, Clock.Now);
             Reports.OnDispatched(openingId, openingLoad, Clock.Now, Convoy.ActiveDriverOrigin);
+            RoadBand.Start();
         }
 
         LastNotice = Travel.IsActive
@@ -773,6 +836,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Porte.NotifyHouseDamaged(houseId, roofLost, gone);
     internal ChaosGrainEconomy Grain { get; }
     internal ChaosConvoy Convoy { get; }
+    internal ChaosRoadBand RoadBand { get; }
     internal ChaosNoticing NoticingRules { get; }
     internal Noticing Notices { get; }
     internal ChaosTravelRules TravelRules { get; }
@@ -949,7 +1013,26 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         AddSpotWatch("redgate-depot", Layout.GrainRoadReturn.At(0));
         foreach (Gate g in Layout.GrainRoadReturn.Gates)
             AddSpotWatch($"ret:{g.Name}", Layout.GrainRoadReturn.At(g.Metres));
+        if (Layout.BandRidgeRoad is { } ridgeRoad)
+        {
+            AddSpotWatch("ridge-head", ridgeRoad.At(0));
+            AddSpotWatch("ridge-foot", ridgeRoad.At(ridgeRoad.Length));
+            foreach (Gate g in ridgeRoad.Gates)
+                AddSpotWatch($"ridge:{g.Name}", ridgeRoad.At(g.Metres));
+        }
     }
+
+    internal Road ResolveJourneyRoad(string name) => name switch
+    {
+        ChaosMap.GrainRoadName => Layout.GrainRoad,
+        ChaosMap.GrainRoadReturnName => Layout.GrainRoadReturn,
+        ChaosMap.BandPorteRoadName => Layout.BandPorteRoad ?? Layout.BandGrainRoad,
+        ChaosMap.BandRidgeRoadName => Layout.BandRidgeRoad ?? Layout.BandGrainRoad,
+        ChaosMap.BandRidgeRoadReturnName => Layout.BandRidgeRoadReturn ?? Layout.BandGrainRoadReturn,
+        ChaosMap.BandGrainRoadName => Layout.BandGrainRoad,
+        ChaosMap.BandGrainRoadReturnName => Layout.BandGrainRoadReturn,
+        _ => throw new InvalidOperationException($"Unknown journey road '{name}'."),
+    };
 
     internal SightingEvent? DeliverWagonReport(
         string from,
@@ -959,9 +1042,21 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         How how = How.Told,
         Sure sure = Sure.Fairly,
         float withinMetres = 35f,
+        double? learnedAt = null) =>
+        DeliverPartyReport(ChaosMap.GrainWagonId, from, where, observedAt, summary, how, sure, withinMetres, learnedAt);
+
+    internal SightingEvent? DeliverPartyReport(
+        string partyId,
+        string from,
+        in Spot where,
+        double observedAt,
+        string summary,
+        How how = How.Told,
+        Sure sure = Sure.Fairly,
+        float withinMetres = 35f,
         double? learnedAt = null)
     {
-        Account account = new(ChaosMap.GrainWagonId, summary)
+        Account account = new(partyId, summary)
         {
             At = observedAt,
             Where = where,
@@ -980,15 +1075,17 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         CheckEmptyWagonSpotIfVisible(Clock.Now);
     }
 
-    internal void OnWagonSightLost(SightingEvent happened)
+    internal void OnPartySightLost(string partyId, SightingEvent happened)
     {
-        if (WagonTrail.EscortingWagon)
-            WagonTrail = WagonTrail with { EscortingWagon = false };
+        if (string.Equals(WagonTrail.ActiveFollowPartyId, partyId, StringComparison.Ordinal))
+            WagonTrail = WagonTrail with { EscortingWagon = false, EscortingPartyId = null };
     }
 
-    internal void OnNewWagonKnowledge(SightingEvent happened)
+    internal void OnNewPartyKnowledge(string partyId, SightingEvent happened)
     {
-        if (happened.Record is { } rec && WagonTrail.TrailLostAt is not null && rec.AccountNumber != WagonTrail.TrailLostForAccount)
+        if (happened.Record is not { } rec) return;
+        if (string.Equals(partyId, ChaosMap.GrainWagonId, StringComparison.Ordinal)
+            && WagonTrail.TrailLostAt is not null && rec.AccountNumber != WagonTrail.TrailLostForAccount)
         {
             WagonTrail = WagonTrail with
             {
@@ -999,13 +1096,27 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
                 TrailLostForAccount = 0,
             };
         }
+        else if (string.Equals(partyId, ChaosMap.RoadBandId, StringComparison.Ordinal)
+            && WagonTrail.BandLostAt is not null && rec.AccountNumber != WagonTrail.BandLostForAccount)
+        {
+            WagonTrail = WagonTrail with
+            {
+                BandLostAt = null,
+                BandLostWorldX = null,
+                BandLostWorldZ = null,
+                BandLostPlace = null,
+                BandLostForAccount = 0,
+            };
+        }
     }
 
     /// <summary>
     /// Selects the authoritative spatial sighting record from <paramref name="summary"/>, skipping any non-spatial
     /// account (<see cref="SightingRecord.Where"/> is null, e.g. from legacy saves) so live/known markers never vanish.
     /// </summary>
-    internal static SightingRecord? BestSpatialWagonRecord(in SightingSummary summary)
+    internal static SightingRecord? BestSpatialWagonRecord(in SightingSummary summary) => BestSpatialPartyRecord(summary);
+
+    internal static SightingRecord? BestSpatialPartyRecord(in SightingSummary summary)
     {
         if (summary.Goes is { Where: not null } primary) return primary;
         SightingRecord? best = null;
@@ -1020,15 +1131,19 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         return best;
     }
 
-    internal bool IsWagonTrailLost(double now)
+    internal bool IsWagonTrailLost(double now) => IsPartyTrailLost(ChaosMap.GrainWagonId, now);
+
+    internal bool IsPartyTrailLost(string partyId, double now)
     {
-        if (WagonTrail.TrailLostAt is null) return false;
-        SightingSummary summary = Sightings.Best("player", ChaosMap.GrainWagonId, now);
-        SightingRecord? best = BestSpatialWagonRecord(summary);
+        (double? lostAt, long lostAcc) = string.Equals(partyId, ChaosMap.RoadBandId, StringComparison.Ordinal)
+            ? (WagonTrail.BandLostAt, WagonTrail.BandLostForAccount)
+            : (WagonTrail.TrailLostAt, WagonTrail.TrailLostForAccount);
+        if (lostAt is null) return false;
+        SightingSummary summary = Sightings.Best("player", partyId, now);
+        SightingRecord? best = BestSpatialPartyRecord(summary);
         if (best is null || best.Kind == SightingKind.Live) return false;
-        if (best.AccountNumber != WagonTrail.TrailLostForAccount) return false;
-        // A found trail learned after (or at) checking the empty spot supersedes Lost even if an old report carried a slightly later guess-time.
-        return FindSupersedingTrail(summary, WagonTrail.TrailLostAt.Value) is null;
+        if (best.AccountNumber != lostAcc) return false;
+        return FindSupersedingTrail(summary, lostAt.Value) is null;
     }
 
     private static SightingRecord? FindSupersedingTrail(in SightingSummary summary, double lostAt)
@@ -1046,14 +1161,14 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         return bestTrail;
     }
 
-    private bool HasFoundTrailNear(in Spot staleSpot, double now)
+    private bool HasFoundTrailNear(string partyId, in Spot staleSpot, double now)
     {
         Vector3 sFeet = Atlas.In(ChaosMap.Valley, staleSpot).Feet;
         IReadOnlyList<SightingRecord> known = Sightings.KnownBy("player", now);
         for (int i = 0; i < known.Count; i++)
         {
             SightingRecord r = known[i];
-            if (r.Kind != SightingKind.Trail || !string.Equals(r.Matter, ChaosMap.GrainWagonId, StringComparison.Ordinal))
+            if (r.Kind != SightingKind.Trail || !string.Equals(r.Matter, partyId, StringComparison.Ordinal))
                 continue;
             if (r.Where is Spot tSpot)
             {
@@ -1067,33 +1182,41 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
     internal void CheckEmptyWagonSpotIfVisible(double now)
     {
-        if (Sightings.SeesNow("player", ChaosMap.GrainWagonId)) return;
+        CheckEmptyPartySpotIfVisible(ChaosMap.GrainWagonId, now);
+        CheckEmptyPartySpotIfVisible(ChaosMap.RoadBandId, now);
+    }
+
+    private void CheckEmptyPartySpotIfVisible(string partyId, double now)
+    {
+        if (Sightings.SeesNow("player", partyId)) return;
         Spot playerSpot = PlayerSpot;
         if (!Atlas.Together(playerSpot.Place, ChaosMap.Valley)) return;
         Spot valleyPlayerSpot = Atlas.In(ChaosMap.Valley, playerSpot);
+        bool isBand = string.Equals(partyId, ChaosMap.RoadBandId, StringComparison.Ordinal);
 
-        // If already marked lost at a spot and the player walks right up to it, still inspect wheel tracks so
+        double? existingLostAt = isBand ? WagonTrail.BandLostAt : WagonTrail.TrailLostAt;
+        double? existingLostX = isBand ? WagonTrail.BandLostWorldX : WagonTrail.TrailLostWorldX;
+        double? existingLostZ = isBand ? WagonTrail.BandLostWorldZ : WagonTrail.TrailLostWorldZ;
+        long existingLostAcc = isBand ? WagonTrail.BandLostForAccount : WagonTrail.TrailLostForAccount;
+
+        // If already marked lost at a spot and the player walks right up to it, still inspect tracks so
         // fresh tracks cleanly supersede Lost -> Tracks.
-        if (WagonTrail.TrailLostAt is not null && WagonTrail.TrailLostWorldX is double lx && WagonTrail.TrailLostWorldZ is double lz)
+        if (existingLostAt is not null && existingLostX is double lx && existingLostZ is double lz)
         {
             Vector3 pFeet = valleyPlayerSpot.Feet;
             if (double.Hypot(pFeet.X - lx, pFeet.Z - lz) <= ChaosSightings.TraceInspectRangeMetres)
                 Sightings.CheckTraces("player", valleyPlayerSpot, ChaosSightings.TraceInspectRangeMetres, RoadTraces, now);
         }
 
-        SightingRecord? best = BestSpatialWagonRecord(Sightings.Best("player", ChaosMap.GrainWagonId, now));
+        SightingRecord? best = BestSpatialPartyRecord(Sightings.Best("player", partyId, now));
         if (best is null || best.Kind is not (SightingKind.Report or SightingKind.LastSeen)) return;
         if (best.Where is not Spot staleSpot) return;
-        if (best.AccountNumber == WagonTrail.TrailLostForAccount && WagonTrail.TrailLostAt is not null) return;
-        // Wait at least one sighting look interval after EventAt before calling a spot empty.
+        if (best.AccountNumber == existingLostAcc && existingLostAt is not null) return;
         if (now <= best.EventAt + ChaosSightings.WagonCheckEverySeconds) return;
 
         if (!SightingRules.HasSightline(valleyPlayerSpot, staleSpot, now, out double dist, out double maxRange, out _))
             return;
 
-        // When a moving wagon just crossed out of sight at the visibility rim (e.g. receding into a Storm or horizon),
-        // the LastSeen spot from seconds ago sits just inside the rim — keep it as LastSeen rather than falsely
-        // calling the trail lost until the sighting has aged and the player views it clearly inside the rim.
         if (best.Kind == SightingKind.LastSeen)
         {
             double confirmRange = Math.Max(ChaosSightings.TraceInspectRangeMetres, Math.Min(maxRange * 0.75, maxRange - 25.0));
@@ -1104,42 +1227,53 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         if (dist <= ChaosSightings.TraceInspectRangeMetres)
         {
             IReadOnlyList<SightingEvent> found = Sightings.CheckTraces("player", valleyPlayerSpot, ChaosSightings.TraceInspectRangeMetres, RoadTraces, now);
-            if (found.Count > 0 || HasFoundTrailNear(staleSpot, now)) return;
+            if (found.Count > 0 || HasFoundTrailNear(partyId, staleSpot, now)) return;
         }
 
         Vector3 staleWorld = Atlas.In(ChaosMap.Valley, staleSpot).Feet;
         string placeName = ValleyMapBook.Survey(
             staleWorld.X, staleWorld.Z, Land.ColumnAt(staleWorld.X, staleWorld.Z).StandY, null, ReadPlayerValleyMapPlace()).Name;
-        WagonTrail = WagonTrail with
-        {
-            EscortingWagon = false,
-            TrailLostAt = now,
-            TrailLostWorldX = staleWorld.X,
-            TrailLostWorldZ = staleWorld.Z,
-            TrailLostPlace = placeName,
-            TrailLostForAccount = best.AccountNumber,
-        };
+        bool wasFollowingThis = string.Equals(WagonTrail.ActiveFollowPartyId, partyId, StringComparison.Ordinal);
+        WagonTrail = isBand
+            ? WagonTrail with
+            {
+                EscortingWagon = wasFollowingThis ? false : WagonTrail.EscortingWagon,
+                EscortingPartyId = wasFollowingThis ? null : WagonTrail.EscortingPartyId,
+                BandLostAt = now,
+                BandLostWorldX = staleWorld.X,
+                BandLostWorldZ = staleWorld.Z,
+                BandLostPlace = placeName,
+                BandLostForAccount = best.AccountNumber,
+            }
+            : WagonTrail with
+            {
+                EscortingWagon = wasFollowingThis ? false : WagonTrail.EscortingWagon,
+                EscortingPartyId = wasFollowingThis ? null : WagonTrail.EscortingPartyId,
+                TrailLostAt = now,
+                TrailLostWorldX = staleWorld.X,
+                TrailLostWorldZ = staleWorld.Z,
+                TrailLostPlace = placeName,
+                TrailLostForAccount = best.AccountNumber,
+            };
     }
 
     internal void SetTravelPlayback(double playback)
     {
         if (!Travel.IsActive || Travel.IsSteppingDown || !double.IsFinite(playback) || playback < 0) return;
         double clamped = Math.Clamp(playback, 0, 240);
-        if (WagonTrail.EscortingWagon && !MapSettings.FastTimeWhileEscorting)
+        if (WagonTrail.ActiveFollowPartyId is not null && !MapSettings.FastTimeWhileEscorting)
             clamped = Math.Min(clamped, 1.0);
         Travel.Playback = clamped;
     }
 
-    private GrainRoadPreview PlanObservedEscortLeg(in Spot observed, out bool withinCloseFollowRange)
+    private GrainRoadPreview PlanObservedEscortLeg(string partyId, in Spot observed, out bool withinCloseFollowRange)
     {
+        string targetLabel = partyId == ChaosMap.RoadBandId ? "Ridge outriders" : "Grain wagon";
         Vector3 targetWorld = Atlas.In(ChaosMap.Valley, observed).Feet;
         Vector3 playerWorld = PlayerValleyWorldFeet();
         double distToObserved = double.Hypot(targetWorld.X - playerWorld.X, targetWorld.Z - playerWorld.Z);
         withinCloseFollowRange = distToObserved < 25.0;
 
-        // When already close to the observed wagon (e.g. 8-10 m behind after passing a meeting), project a short
-        // lead strictly along its observed heading (SightingRecord.Where.Yaw, never hidden truth) so the player
-        // keeps pacing along the road instead of immediately hitting Arrived at the previous waypoint.
         if (withinCloseFollowRange)
         {
             Vector3 fwd = Facing.Forward(observed.Yaw);
@@ -1149,7 +1283,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
                 GrainRoadPreview leadPlan = TravelRules.PlanGrainRoadTrip(
                     targetWorldX: lead.X,
                     targetWorldZ: lead.Z,
-                    targetLabel: "Grain wagon",
+                    targetLabel: targetLabel,
                     allowField: TravelRules.TravelMode == ChaosTravelMode.Foot,
                     allowSyncFieldPrepare: false);
                 if (leadPlan.CanSetOut) return leadPlan;
@@ -1159,7 +1293,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         GrainRoadPreview directPlan = TravelRules.PlanGrainRoadTrip(
             targetWorldX: targetWorld.X,
             targetWorldZ: targetWorld.Z,
-            targetLabel: "Grain wagon",
+            targetLabel: targetLabel,
             allowField: TravelRules.TravelMode == ChaosTravelMode.Foot,
             allowSyncFieldPrepare: false);
         if (directPlan.CanSetOut) return directPlan;
@@ -1175,7 +1309,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
                 GrainRoadPreview leadPlan = TravelRules.PlanGrainRoadTrip(
                     targetWorldX: lead.X,
                     targetWorldZ: lead.Z,
-                    targetLabel: "Grain wagon",
+                    targetLabel: targetLabel,
                     allowField: TravelRules.TravelMode == ChaosTravelMode.Foot,
                     allowSyncFieldPrepare: false);
                 if (leadPlan.CanSetOut) return leadPlan;
@@ -1185,18 +1319,21 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         return directPlan;
     }
 
-    internal string? StartEscortingWagon(double? playback = null)
-    {
-        SightingRecord? best = BestSpatialWagonRecord(Sightings.Best("player", ChaosMap.GrainWagonId, Clock.Now));
-        if (best is null || best.Kind != SightingKind.Live || best.Where is not Spot observed)
-            return "You can only follow or escort the grain wagon while it is in sight.";
+    internal string? StartEscortingWagon(double? playback = null) => StartFollowingParty(ChaosMap.GrainWagonId, playback);
 
-        GrainRoadPreview plan = PlanObservedEscortLeg(observed, out bool alreadyClose);
+    internal string? StartFollowingParty(string partyId, double? playback = null)
+    {
+        string label = partyId == ChaosMap.RoadBandId ? "the Ridge outriders" : "the grain wagon";
+        SightingRecord? best = BestSpatialPartyRecord(Sightings.Best("player", partyId, Clock.Now));
+        if (best is null || best.Kind != SightingKind.Live || best.Where is not Spot observed)
+            return $"You can only follow {label} while in sight.";
+
+        GrainRoadPreview plan = PlanObservedEscortLeg(partyId, observed, out bool alreadyClose);
         if (!plan.CanSetOut)
         {
             if (alreadyClose && Travel.IsActive && !Travel.IsSteppingDown)
             {
-                WagonTrail = WagonTrail with { EscortingWagon = true };
+                WagonTrail = WagonTrail with { EscortingWagon = true, EscortingPartyId = partyId };
                 if (playback is double pb && double.IsFinite(pb) && pb >= 0)
                     SetTravelPlayback(pb);
                 else if (!MapSettings.FastTimeWhileEscorting && Travel.Playback > 1.0)
@@ -1204,7 +1341,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
                 Travel.Wait();
                 return null;
             }
-            return plan.Refusal ?? "Cannot route to the grain wagon from here.";
+            return plan.Refusal ?? $"Cannot route to {label} from here.";
         }
 
         double? effectivePlayback = playback;
@@ -1216,7 +1353,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         {
             string? err = StartOrRerouteMapTravel(plan, paused: false, playback: effectivePlayback);
             if (err is not null) return err;
-            WagonTrail = WagonTrail with { EscortingWagon = true };
+            WagonTrail = WagonTrail with { EscortingWagon = true, EscortingPartyId = partyId };
             if (!MapSettings.FastTimeWhileEscorting && Travel.Playback > 1.0)
                 Travel.Playback = 1.0;
             return null;
@@ -1229,26 +1366,27 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
     internal void StopEscortingWagon()
     {
-        if (WagonTrail.EscortingWagon)
-            WagonTrail = WagonTrail with { EscortingWagon = false };
+        if (WagonTrail.EscortingWagon || WagonTrail.EscortingPartyId is not null)
+            WagonTrail = WagonTrail with { EscortingWagon = false, EscortingPartyId = null };
     }
 
     /// <summary>
-    /// Called by <see cref="ChaosTravelRules.Arrived"/> when a follow leg reaches its waypoint while escorting:
-    /// if the wagon is still live in sight, immediately retargets or switches to <see cref="TravelPhase.Waiting"/>
+    /// Called by <see cref="ChaosTravelRules.Arrived"/> when a follow leg reaches its waypoint while following a party:
+    /// if the followed party is still live in sight, immediately retargets or switches to <see cref="TravelPhase.Waiting"/>
     /// so <see cref="RoadTravel.Advance"/> keeps ticking to the next sighting look instead of freezing in Arrived.
     /// </summary>
     internal bool ContinueEscortOnLegArrival(double now)
     {
-        if (!WagonTrail.EscortingWagon || !Travel.IsActive || Travel.IsSteppingDown) return false;
-        SightingRecord? best = BestSpatialWagonRecord(Sightings.Best("player", ChaosMap.GrainWagonId, now));
+        string? partyId = WagonTrail.ActiveFollowPartyId;
+        if (partyId is null || !Travel.IsActive || Travel.IsSteppingDown) return false;
+        SightingRecord? best = BestSpatialPartyRecord(Sightings.Best("player", partyId, now));
         if (best is null || best.Kind != SightingKind.Live || best.Where is not Spot observed)
         {
-            WagonTrail = WagonTrail with { EscortingWagon = false };
+            WagonTrail = WagonTrail with { EscortingWagon = false, EscortingPartyId = null };
             return false;
         }
 
-        GrainRoadPreview plan = PlanObservedEscortLeg(observed, out _);
+        GrainRoadPreview plan = PlanObservedEscortLeg(partyId, observed, out _);
         if (plan.CanSetOut)
         {
             retargetingEscort = true;
@@ -1269,21 +1407,22 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
     internal void StepWagonEscort(double now)
     {
-        if (!WagonTrail.EscortingWagon) return;
+        string? partyId = WagonTrail.ActiveFollowPartyId;
+        if (partyId is null) return;
         if (!Travel.IsActive || Travel.IsSteppingDown)
         {
-            WagonTrail = WagonTrail with { EscortingWagon = false };
+            WagonTrail = WagonTrail with { EscortingWagon = false, EscortingPartyId = null };
             return;
         }
         if (!MapSettings.FastTimeWhileEscorting && Travel.Playback > 1.0)
             Travel.Playback = 1.0;
 
-        // Strictly read Sightings.Best — never Convoy.Way! Once Live ends, OnWagonSightLost clears EscortingWagon
-        // so the trip finishes at the frozen LastSeen spot without ever following a hidden turn or halt.
-        SightingRecord? best = BestSpatialWagonRecord(Sightings.Best("player", ChaosMap.GrainWagonId, now));
+        // Strictly read Sightings.Best — never Convoy.Way / RoadBand.Way! Once Live ends, OnPartySightLost clears
+        // follow state so the trip finishes at the frozen LastSeen spot without ever following a hidden turn or halt.
+        SightingRecord? best = BestSpatialPartyRecord(Sightings.Best("player", partyId, now));
         if (best is null || best.Kind != SightingKind.Live || best.Where is not Spot observed)
         {
-            WagonTrail = WagonTrail with { EscortingWagon = false };
+            WagonTrail = WagonTrail with { EscortingWagon = false, EscortingPartyId = null };
             return;
         }
 
@@ -1298,7 +1437,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
                 return;
         }
 
-        GrainRoadPreview plan = PlanObservedEscortLeg(observed, out _);
+        GrainRoadPreview plan = PlanObservedEscortLeg(partyId, observed, out _);
         if (!plan.CanSetOut)
         {
             if (Travel.Phase == TravelPhase.Arrived)
@@ -1410,7 +1549,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal bool IsWagonInSight()
     {
         if (Sightings.SeesNow("player", ChaosMap.GrainWagonId)) return true;
-        if (Travel.IsActive) return Meetings.Offer is not null;
+        if (Travel.IsActive) return Meetings.Offer is { Journey: ChaosMap.GrainWagonId };
         return false;
     }
 
@@ -1499,8 +1638,11 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             }
         }
 
-        if (!retargetingEscort && WagonTrail.EscortingWagon)
-            WagonTrail = WagonTrail with { EscortingWagon = false };
+        if (!retargetingEscort && WagonTrail.ActiveFollowPartyId is not null)
+            StopEscortingWagon();
+
+        if (!Sightings.SeesNow("player", ChaosMap.RoadBandId))
+            RoadBand.ResetEncounterWarning();
 
         if (!Travel.IsActive)
         {
@@ -1513,7 +1655,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             Convoy.Journeys.BackToTheRoad();
             TravelRules.SetTripOrigin(preview.OriginLabel);
             double startPb = playback ?? 1;
-            if (WagonTrail.EscortingWagon && !MapSettings.FastTimeWhileEscorting)
+            if (WagonTrail.ActiveFollowPartyId is not null && !MapSettings.FastTimeWhileEscorting)
                 startPb = Math.Min(startPb, 1.0);
             if (Travel.SetOut(
                 preview.Legs,
@@ -1534,7 +1676,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         if (playback is double pb && double.IsFinite(pb) && pb >= 0)
         {
             double clamped = Math.Clamp(pb, 0, 240);
-            if (WagonTrail.EscortingWagon && !MapSettings.FastTimeWhileEscorting)
+            if (WagonTrail.ActiveFollowPartyId is not null && !MapSettings.FastTimeWhileEscorting)
                 clamped = Math.Min(clamped, 1.0);
             Travel.Playback = clamped;
         }
@@ -1597,15 +1739,16 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             ground.InvalidateCubeWalkGrid(synchronous: true);
             ground.UpdateCubeGround(local, allowDeferredGrid: false);
             ground.SyncAtmosphere(local, forceRefresh: true, underRoof: IsUnderRoof);
+            Roster.Step(Clock.Now);
         }
         else
         {
             Roster.Step(Clock.Now);
         }
         Things.ComeAll();
-        Convoy.OnClockStop();
+        Convoy.OnClockStop(allowDuringLanding: true);
         Zones.Step();
-        WagonTrail = WagonTrail with { EscortingWagon = false };
+        StopEscortingWagon();
         RefreshPlayerSightings();
         OnAutosaveReason?.Invoke(ChaosSaves.Arriving);
         LastNotice = $"Arrived in {CurrentPlaceName}.";
@@ -1697,107 +1840,9 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         CheckEmptyWagonSpotIfVisible(now);
         ReliefMapLostTrail? lostTrail = null;
 
-        // Strictly read the wagon from Sightings.Best / Knowledge — never from Convoy.Way or Convoy.OnWagon.
-        SightingSummary wagonSummary = Sightings.Best("player", ChaosMap.GrainWagonId, now);
-        SightingRecord? wagonRec = BestSpatialWagonRecord(wagonSummary);
-        if (wagonRec is { Kind: SightingKind.Report })
-        {
-            // When the player personally inspects a reported spot and finds physical wheel tracks from the same
-            // (or later) moment, firsthand tracks supersede the hearsay report on the map.
-            SightingRecord? verifiedTrail = null;
-            for (int i = 0; i < wagonSummary.Others.Count; i++)
-            {
-                SightingRecord other = wagonSummary.Others[i];
-                if (other.Kind == SightingKind.Trail
-                    && other.EventAt >= wagonRec.EventAt - 1e-3
-                    && (verifiedTrail is null || other.EventAt >= verifiedTrail.EventAt))
-                {
-                    verifiedTrail = other;
-                }
-            }
-            if (verifiedTrail is not null) wagonRec = verifiedTrail;
-        }
-        if (wagonRec is not null && wagonRec.Kind != SightingKind.Live
-            && WagonTrail.TrailLostAt is double priorLostAt
-            && wagonRec.AccountNumber == WagonTrail.TrailLostForAccount
-            && FindSupersedingTrail(wagonSummary, priorLostAt) is { } supersedingTrail)
-        {
-            wagonRec = supersedingTrail;
-        }
-        bool trailLost = IsWagonTrailLost(now);
-        if (trailLost && WagonTrail.TrailLostAt is double lostAt
-            && WagonTrail.TrailLostWorldX is double lx && WagonTrail.TrailLostWorldZ is double lz)
-        {
-            string checkedAt = ChaosKnowingRules.FormatClock(lostAt);
-            string whereLabel = string.IsNullOrWhiteSpace(WagonTrail.TrailLostPlace) ? "the road" : WagonTrail.TrailLostPlace;
-            lostTrail = new ReliefMapLostTrail(
-                ChaosMap.GrainWagonId,
-                "Grain wagon",
-                whereLabel,
-                checkedAt,
-                $"Trail lost at {whereLabel} (checked {checkedAt}) — wagon gone, no fresh tracks.",
-                lx,
-                lz);
-        }
-        else if (wagonRec is { Where: Spot knownSpot } rec)
-        {
-            bool showMarker = rec.IsLive || MapSettings.ShowLastKnownPartyMarkers;
-            if (showMarker)
-            {
-                Vector3 knownWorld = Atlas.In(ChaosMap.Valley, knownSpot).Feet;
-                double ageSec = Math.Max(0.0, now - rec.EventAt);
-                string evClock = ChaosKnowingRules.FormatClock(rec.EventAt);
-                string heardClock = ChaosKnowingRules.FormatClock(rec.LearnedAt);
-                string source = rec.Kind switch
-                {
-                    SightingKind.Live or SightingKind.LastSeen => "Seen yourself",
-                    SightingKind.Trail => "Wheel tracks",
-                    SightingKind.Report => rec.From is string f ? Reports.Knowledge.Rules.Name(f) : "Dated dispatch",
-                    _ => "Unknown",
-                };
-                (string kindKey, string ageLabel, string summary, float uncertainty) = rec.Kind switch
-                {
-                    SightingKind.Live => (
-                        "live",
-                        "In sight now",
-                        WagonTrail.EscortingWagon ? $"{rec.What} · Escorting" : rec.What,
-                        0f),
-                    SightingKind.LastSeen => (
-                        "last_seen",
-                        ageSec < 30.0 ? "Last seen just now" : $"Last seen {ChaosMapBook.FormatAge(ageSec)} ago",
-                        $"{rec.What} · last seen {evClock}",
-                        rec.Within + (float)Math.Min(600.0, ageSec * 0.4)),
-                    SightingKind.Trail => (
-                        "trail",
-                        ageSec < 30.0 ? "Fresh tracks just now" : $"Tracks {ChaosMapBook.FormatAge(ageSec)} old",
-                        $"{rec.What} · passed {evClock}",
-                        MathF.Max(12f, rec.Within)),
-                    SightingKind.Report => (
-                        "report",
-                        ageSec < 30.0 ? $"Reported by {source} just now" : $"Reported by {source} · {ChaosMapBook.FormatAge(ageSec)} old",
-                        $"{rec.What} · observed {evClock}, heard {heardClock}",
-                        MathF.Max(25f, rec.Within + (float)Math.Min(800.0, ageSec * 0.3))),
-                    _ => ("last_seen", $"{ChaosMapBook.FormatAge(ageSec)} old", rec.What, rec.Within),
-                };
-                movers.Add(new ReliefMapMover(
-                    ChaosMap.GrainWagonId,
-                    "Grain wagon",
-                    "convoy",
-                    knownWorld.X,
-                    knownWorld.Z,
-                    knownSpot.Yaw,
-                    summary,
-                    ObservedAtClock: rec.EventAt,
-                    KnowledgeAge: ageLabel,
-                    InSightNow: rec.IsLive,
-                    SightingKind: kindKey,
-                    Source: source,
-                    ObservedAt: evClock,
-                    LearnedAt: heardClock,
-                    UncertaintyMetres: uncertainty,
-                    Escorting: rec.IsLive && WagonTrail.EscortingWagon));
-            }
-        }
+        // Strictly read both parties from Sightings.Best / Knowledge — never from Convoy.Way or RoadBand.Way.
+        AddPartyIntel(ChaosMap.GrainWagonId, "Grain wagon", "convoy", "Wheel tracks", "wagon", now, movers, ref lostTrail);
+        AddPartyIntel(ChaosMap.RoadBandId, "Ridge outriders", "band", "Road tracks", "outriders", now, movers, ref lostTrail);
 
         ReliefMapWeatherNote[] weatherNotes =
         [
@@ -1805,6 +1850,126 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         ];
 
         return new ReliefMapIntel(localWeather, movers, weatherNotes, reports, lostTrail);
+    }
+
+    private void AddPartyIntel(
+        string partyId,
+        string displayName,
+        string kindTag,
+        string trackSourceLabel,
+        string lostNoun,
+        double now,
+        List<ReliefMapMover> movers,
+        ref ReliefMapLostTrail? lostTrail)
+    {
+        bool isBand = string.Equals(partyId, ChaosMap.RoadBandId, StringComparison.Ordinal);
+        double? priorLostAt = isBand ? WagonTrail.BandLostAt : WagonTrail.TrailLostAt;
+        double? lostX = isBand ? WagonTrail.BandLostWorldX : WagonTrail.TrailLostWorldX;
+        double? lostZ = isBand ? WagonTrail.BandLostWorldZ : WagonTrail.TrailLostWorldZ;
+        string? lostPlace = isBand ? WagonTrail.BandLostPlace : WagonTrail.TrailLostPlace;
+        long lostAcc = isBand ? WagonTrail.BandLostForAccount : WagonTrail.TrailLostForAccount;
+
+        SightingSummary partySummary = Sightings.Best("player", partyId, now);
+        SightingRecord? partyRec = BestSpatialPartyRecord(partySummary);
+        if (partyRec is { Kind: SightingKind.Report })
+        {
+            SightingRecord? verifiedTrail = null;
+            for (int i = 0; i < partySummary.Others.Count; i++)
+            {
+                SightingRecord other = partySummary.Others[i];
+                if (other.Kind == SightingKind.Trail
+                    && other.EventAt >= partyRec.EventAt - 1e-3
+                    && (verifiedTrail is null || other.EventAt >= verifiedTrail.EventAt))
+                {
+                    verifiedTrail = other;
+                }
+            }
+            if (verifiedTrail is not null) partyRec = verifiedTrail;
+        }
+        if (partyRec is not null && partyRec.Kind != SightingKind.Live
+            && priorLostAt is double pLost
+            && partyRec.AccountNumber == lostAcc
+            && FindSupersedingTrail(partySummary, pLost) is { } supersedingTrail)
+        {
+            partyRec = supersedingTrail;
+        }
+
+        if (IsPartyTrailLost(partyId, now) && priorLostAt is double lostAt && lostX is double lx && lostZ is double lz)
+        {
+            if (lostTrail is null)
+            {
+                string checkedAt = ChaosKnowingRules.FormatClock(lostAt);
+                string whereLabel = string.IsNullOrWhiteSpace(lostPlace) ? "the road" : lostPlace;
+                lostTrail = new ReliefMapLostTrail(
+                    partyId,
+                    displayName,
+                    whereLabel,
+                    checkedAt,
+                    $"Trail lost at {whereLabel} (checked {checkedAt}) — {lostNoun} gone, no fresh tracks.",
+                    lx,
+                    lz);
+            }
+            return;
+        }
+
+        if (partyRec is not { Where: Spot knownSpot } rec) return;
+        bool showMarker = rec.IsLive || MapSettings.ShowLastKnownPartyMarkers;
+        if (!showMarker) return;
+
+        bool followingThis = string.Equals(WagonTrail.ActiveFollowPartyId, partyId, StringComparison.Ordinal);
+        Vector3 knownWorld = Atlas.In(ChaosMap.Valley, knownSpot).Feet;
+        double ageSec = Math.Max(0.0, now - rec.EventAt);
+        string evClock = ChaosKnowingRules.FormatClock(rec.EventAt);
+        string heardClock = ChaosKnowingRules.FormatClock(rec.LearnedAt);
+        string source = rec.Kind switch
+        {
+            SightingKind.Live or SightingKind.LastSeen => "Seen yourself",
+            SightingKind.Trail => trackSourceLabel,
+            SightingKind.Report => rec.From is string f ? Reports.Knowledge.Rules.Name(f) : "Dated dispatch",
+            _ => "Unknown",
+        };
+        string followSuffix = isBand ? " · Trailing" : " · Escorting";
+        (string kindKey, string ageLabel, string summary, float uncertainty) = rec.Kind switch
+        {
+            SightingKind.Live => (
+                "live",
+                "In sight now",
+                followingThis ? $"{rec.What}{followSuffix}" : rec.What,
+                0f),
+            SightingKind.LastSeen => (
+                "last_seen",
+                ageSec < 30.0 ? "Last seen just now" : $"Last seen {ChaosMapBook.FormatAge(ageSec)} ago",
+                $"{rec.What} · last seen {evClock}",
+                rec.Within + (float)Math.Min(600.0, ageSec * 0.4)),
+            SightingKind.Trail => (
+                "trail",
+                ageSec < 30.0 ? "Fresh tracks just now" : $"Tracks {ChaosMapBook.FormatAge(ageSec)} old",
+                $"{rec.What} · passed {evClock}",
+                MathF.Max(12f, rec.Within)),
+            SightingKind.Report => (
+                "report",
+                ageSec < 30.0 ? $"Reported by {source} just now" : $"Reported by {source} · {ChaosMapBook.FormatAge(ageSec)} old",
+                $"{rec.What} · observed {evClock}, heard {heardClock}",
+                MathF.Max(25f, rec.Within + (float)Math.Min(800.0, ageSec * 0.3))),
+            _ => ("last_seen", $"{ChaosMapBook.FormatAge(ageSec)} old", rec.What, rec.Within),
+        };
+        movers.Add(new ReliefMapMover(
+            partyId,
+            displayName,
+            kindTag,
+            knownWorld.X,
+            knownWorld.Z,
+            knownSpot.Yaw,
+            summary,
+            ObservedAtClock: rec.EventAt,
+            KnowledgeAge: ageLabel,
+            InSightNow: rec.IsLive,
+            SightingKind: kindKey,
+            Source: source,
+            ObservedAt: evClock,
+            LearnedAt: heardClock,
+            UncertaintyMetres: uncertainty,
+            Escorting: rec.IsLive && followingThis));
     }
 
     internal bool TryGetPlayerPack([NotNullWhen(true)] out HoldsThings? pack)
@@ -2187,7 +2352,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         if (Roster.PresenceOf(Player) == Presence.Awake)
             Roster.Walk(Player, playerSceneFeet, playerYawRadians);
         Things.ComeAll();
-        Convoy.OnClockStop();
+        Convoy.OnClockStop(allowDuringLanding: true);
         Zones.Step();
         Mage.CheckPlace();
         lastRangeRefreshFeet = PlayerValleyWorldFeet();
@@ -2800,7 +2965,17 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         ulong id = 1;
         People.Draw(boxes, ref id);
         if (IsOnValley)
-            Porte.Draw(viewerScenePos ?? (PlayerSceneFeet + Vector3.UnitY * 1.6f), ref id);
+        {
+            Vector3 viewPos = viewerScenePos ?? (PlayerSceneFeet + Vector3.UnitY * 1.6f);
+            Porte.Draw(viewPos, ref id);
+            if (personRenderer is not null)
+            {
+                personRenderer.SeenFrom = viewPos;
+                personRenderer.BeginFrame(step);
+                if (PeopleBench.Count > 0)
+                    PeopleBench.Draw(personRenderer, ground.Country, Clock.Played, PlayerSceneFeet.Y);
+            }
+        }
         Convoy.Draw(boxes, ref id);
         ChaosLivingDebug.Draw(this, boxes, ref id);
         SpellView.Draw(ref id, channelPoint, lastPlayerGaze);
@@ -2854,7 +3029,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         IReadOnlyList<ChasedNoticeSave>? savedChased = NoticingRules.SaveActive();
         IReadOnlyList<FieldRoadState> savedFieldRoads = FieldRoadState.Capture(Travel, Layout.TravelNetwork);
         WagonTrailState? savedTrail = WagonTrail == new WagonTrailState() ? null : WagonTrail;
-        return new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.HasVoxelEdits ? Land.ExportChunkEdits() : null, Armory.Save(), Cargo.Save(), RockHasShape: true, Hotbar: Hotbar.Save(), LitBombs: Bombs.Save(), PorteHouses: porteHouses, PorteLife: Porte.Save(), Cannons: Cannons.Save(), PowderKegs: Kegs.Save(), Zones: Zones.Save(), PracticeCuts: Mage.SaveCuts(), Travel: Travel.Read(), Spells: Casting.Save(), Fight: SaveFight(), KnownRoadBlocks: TravelRules.SaveKnownBlocks(), OnFoot: PlayerOnFoot, Recovery: savedRecovery, Ranges: savedRanges.Count > 0 ? savedRanges : null, Meeting: Meetings.Read(), PassedConvoyId: Travel.IsActive ? TravelRules.PassedConvoyId : null, ChasedNotices: savedChased, HostileWatchers: NoticingRules.SaveHostiles(), FieldRoads: savedFieldRoads.Count > 0 ? savedFieldRoads : null, TravelMode: TravelRules.TravelMode, Sightings: savedSightings.Count > 0 ? savedSightings : null, RoadTraces: savedTraces.Each.Count > 0 ? savedTraces : null, WagonTrail: savedTrail);
+        return new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.HasVoxelEdits ? Land.ExportChunkEdits() : null, Armory.Save(), Cargo.Save(), RockHasShape: true, Hotbar: Hotbar.Save(), LitBombs: Bombs.Save(), PorteHouses: porteHouses, PorteLife: Porte.Save(), Cannons: Cannons.Save(), PowderKegs: Kegs.Save(), Zones: Zones.Save(), PracticeCuts: Mage.SaveCuts(), Travel: Travel.Read(), Spells: Casting.Save(), Fight: SaveFight(), KnownRoadBlocks: TravelRules.SaveKnownBlocks(), OnFoot: PlayerOnFoot, Recovery: savedRecovery, Ranges: savedRanges.Count > 0 ? savedRanges : null, Meeting: Meetings.Read(), PassedConvoyId: Travel.IsActive ? TravelRules.PassedConvoyId : null, ChasedNotices: savedChased, HostileWatchers: NoticingRules.SaveHostiles(), FieldRoads: savedFieldRoads.Count > 0 ? savedFieldRoads : null, TravelMode: TravelRules.TravelMode, Sightings: savedSightings.Count > 0 ? savedSightings : null, RoadTraces: savedTraces.Each.Count > 0 ? savedTraces : null, WagonTrail: savedTrail, RoadBand: RoadBand.Save(), PassedBandRun: Travel.IsActive ? TravelRules.PassedBandRun : null);
     }
 
     private FightSave? SaveFight()
@@ -3130,11 +3305,15 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         actor.Add(new Doing { Guard = new Guard() });
         Living.Make(who, actor, kept);
 
-        if (who == Player || kept?.Pack is not null)
+        bool isBandMember = RoadBand?.IsMember(who) == true;
+        if (who == Player || isBandMember || kept?.Pack is not null)
         {
             // Retain what a fallen person actually carried. HoldsThings opens the
             // pack to another actor only once the ledger records the death.
-            HoldsThings pack = new(Contents, goods.Pack(actor.Entity, kept?.Pack, populateDefault: who == Player && kept is null), who)
+            Container packContainer = isBandMember && kept?.Pack is null
+                ? RoadBand!.CreateBandPack(who, actor.Entity, goods)
+                : goods.Pack(actor.Entity, kept?.Pack, populateDefault: who == Player && kept is null);
+            HoldsThings pack = new(Contents, packContainer, who)
             {
                 Layout = new PackLayout(ChaosGoods.PackColumns),
             };
@@ -3201,7 +3380,9 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             ? near
             : Convoy.IsOnConvoy(who)
                 ? Convoy.RoomForConvoyMember(who, near, body, (w, n, b) => spots.Near(w, n, b))
-                : spots.Near(who, near, body);
+                : RoadBand.IsMember(who)
+                    ? RoadBand.RoomForMember(who, near, body, (w, n, b) => spots.Near(w, n, b))
+                    : spots.Near(who, near, body);
 
     public void NoRoom(ActorId who) => Crossings.NoRoom(who);
 
@@ -3365,6 +3546,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         if (change.Is is Fate.Down or Fate.Dead)
         {
             Convoy?.OnCrewLost(change.Who, at);
+            RoadBand?.OnCrewLost(change.Who, at);
             Notices?.Forget(Ledger.OriginOf(change.Who).Name);
         }
         if (change.Is == Fate.Dead)
@@ -3775,6 +3957,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Kegs.Dispose();
         Cannons.Dispose();
         Porte.Dispose();
+        personRenderer?.Dispose();
         Cargo.Dispose();
         SpellView.Dispose();
         Range.Dispose();

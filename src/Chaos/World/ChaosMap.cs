@@ -156,8 +156,38 @@ internal sealed class ChaosValleyLayout
         roadMetaByName[TravelGrainRoad.Name] = new ChaosRoadMeta(
             TravelGrainRoad, "Grain road", "Northbank", "Redgate", grainBridges);
 
+        // Ridge Outriders patrol the open Grain Road stopping 320 m short of Redgate's Crown West Gate
+        // so armed bandits stay outside the garrison's Fine sightline and battlements.
+        double bandSouthLimit = Math.Clamp(westGateOut - 320.0, 200.0, Math.Max(200.0, totalLength - 320.0));
+        List<Vector3> bandPts = [];
+        const double bandSampleStep = 12.0;
+        for (double d = 0.0; d < bandSouthLimit; d += bandSampleStep)
+            bandPts.Add(raw.At(d).Feet);
+        bandPts.Add(raw.At(bandSouthLimit).Feet);
+        List<Gate> bandOutGates = [];
+        List<Gate> bandBackGates = [];
+        foreach (Gate g in outGates)
+        {
+            if (g.Name == ChaosMap.WestGateId || g.Metres >= bandSouthLimit - 8.0) continue;
+            bandOutGates.Add(g);
+        }
+        foreach (Gate g in backGates)
+        {
+            if (g.Name == ChaosMap.WestGateId) continue;
+            double outEquiv = totalLength - g.Metres;
+            if (outEquiv >= bandSouthLimit - 8.0) continue;
+            bandBackGates.Add(new Gate(g.Name, Math.Clamp(bandSouthLimit - outEquiv, 1.0, bandSouthLimit - 1.0)));
+        }
+        bandOutGates.Sort((a, b) => a.Metres.CompareTo(b.Metres));
+        bandBackGates.Sort((a, b) => a.Metres.CompareTo(b.Metres));
+        BandGrainRoad = new Road(ChaosMap.BandGrainRoadName, ChaosMap.Valley, bandPts, bandOutGates);
+        BandGrainRoadReturn = new Road(ChaosMap.BandGrainRoadReturnName, ChaosMap.Valley, [.. bandPts.AsEnumerable().Reverse()], bandBackGates);
+
         PorteOrigin = land.WinterPorte.Origin;
         PorteRoad = land.WinterPorte.BuildIncomingRoad(ChaosMap.PorteRoadName, ChaosMap.Valley);
+        BandPorteRoad = land.WinterPorte.RoadPoints.Length >= 2
+            ? land.WinterPorte.BuildIncomingRoad(ChaosMap.BandPorteRoadName, ChaosMap.Valley, reverse: true)
+            : null;
 
         List<Road> networkRoads = [TravelGrainRoad];
         List<RoadPlace> networkPlaces =
@@ -200,6 +230,8 @@ internal sealed class ChaosValleyLayout
         }
 
         // Add every built district approach road with real dry-bank bridge gates.
+        (Road Road, string Label)? ridgeCandidate = null;
+        int ridgePriority = int.MaxValue;
         foreach (ChaosTownSite dist in land.TownSites)
         {
             if (dist.Approach is not { Line.Count: >= 2 } approach) continue;
@@ -215,6 +247,44 @@ internal sealed class ChaosValleyLayout
                 distRoad, distRoadLabel, dist.Name, "Valley junction", distBridges);
             networkPlaces.Add(new RoadPlace(dist.Set, new OnRoad(distRoad, 0)));
             placeLabels[dist.Set] = dist.Name;
+
+            int prio = dist.Set switch
+            {
+                "celestial" => 0,
+                "rural" => 1,
+                "long_caravan" => 2,
+                "heights" => 3,
+                _ => int.MaxValue,
+            };
+            if (prio < ridgePriority && distRoad.Length >= 360.0)
+            {
+                ridgePriority = prio;
+                ridgeCandidate = (distRoad, distRoadLabel);
+            }
+        }
+        if (ridgeCandidate is { } chosenRidge)
+        {
+            Road distRoad = chosenRidge.Road;
+            double startM = Math.Clamp(160.0, 20.0, distRoad.Length * 0.25);
+            double endM = Math.Clamp(distRoad.Length - 280.0, startM + 80.0, distRoad.Length - 20.0);
+            List<Vector3> ridgePts = [];
+            for (double d = startM; d < endM; d += 12.0)
+                ridgePts.Add(distRoad.At(d).Feet);
+            ridgePts.Add(distRoad.At(endM).Feet);
+            List<Gate> ridgeOutGates = [];
+            List<Gate> ridgeBackGates = [];
+            double ridgeLen = endM - startM;
+            foreach (Gate g in distRoad.Gates)
+            {
+                if (g.Metres <= startM + 6.0 || g.Metres >= endM - 6.0) continue;
+                ridgeOutGates.Add(new Gate(g.Name, g.Metres - startM));
+                ridgeBackGates.Add(new Gate(g.Name, Math.Clamp(ridgeLen - (g.Metres - startM), 1.0, ridgeLen - 1.0)));
+            }
+            ridgeOutGates.Sort((a, b) => a.Metres.CompareTo(b.Metres));
+            ridgeBackGates.Sort((a, b) => a.Metres.CompareTo(b.Metres));
+            BandRidgeRoad = new Road(ChaosMap.BandRidgeRoadName, ChaosMap.Valley, ridgePts, ridgeOutGates);
+            BandRidgeRoadReturn = new Road(ChaosMap.BandRidgeRoadReturnName, ChaosMap.Valley, [.. ridgePts.AsEnumerable().Reverse()], ridgeBackGates);
+            BandRidgeRoadLabel = chosenRidge.Label;
         }
 
         // Add earned secondary valley roads (reachable outpost spurs & valley cross-link byways) with real dry-bank bridge gates.
@@ -298,6 +368,12 @@ internal sealed class ChaosValleyLayout
     internal Road GrainRoad { get; }
     internal Road GrainRoadReturn { get; }
     internal Road TravelGrainRoad { get; }
+    internal Road BandGrainRoad { get; }
+    internal Road BandGrainRoadReturn { get; }
+    internal Road? BandRidgeRoad { get; }
+    internal Road? BandRidgeRoadReturn { get; }
+    internal string BandRidgeRoadLabel { get; } = "Court of Hours road";
+    internal Road? BandPorteRoad { get; }
     internal Road? TravelPorteRoad { get; }
     internal int BuiltRoadCount { get; }
     internal RoadNetwork TravelNetwork { get; }
@@ -1226,11 +1302,16 @@ internal sealed class ChaosValleyLayout
 internal static class ChaosMap
 {
     internal const string Valley = "valley", Redgate = "redgate", Granary = "granary", Watchhouse = "watchhouse", Northbank = "northbank", WinterPorte = "winter-porte";
-    internal const string GrainWagonId = "grain-wagon", WestGateId = "west-gate", WestGateLeverId = "west-gate-lever", GranaryBinId = "granary-bin",
+    internal const string GrainWagonId = "grain-wagon", RoadBandId = "road-band", WestGateId = "west-gate", WestGateLeverId = "west-gate-lever", GranaryBinId = "granary-bin",
         RedgateChestId = "redgate-chest", RangeChestId = "range-chest";
     internal const string WestGateOutsideId = "west-gate-outside", WestGateInsideId = "west-gate-inside";
     internal const string GrainRoadName = "northbank-to-redgate";
     internal const string GrainRoadReturnName = "redgate-to-northbank";
+    internal const string BandPorteRoadName = "band-porte-inbound";
+    internal const string BandRidgeRoadName = "band-ridge-out";
+    internal const string BandRidgeRoadReturnName = "band-ridge-back";
+    internal const string BandGrainRoadName = "band-grain-south";
+    internal const string BandGrainRoadReturnName = "band-grain-north";
     internal const string TravelGrainRoadName = "grain-road";
     internal const string TravelPorteRoadName = "porte-road";
     internal const string DistrictRoadPrefix = "way-";

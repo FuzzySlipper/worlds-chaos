@@ -86,6 +86,7 @@ internal sealed class ChaosConvoy : IJourneyRules
     private bool wagonAtNorthbank;
     private bool bringReturnInPlay;
     private bool endingForBridgeCollapse;
+    private bool suppressEndedCallbacks;
     private Action<string, Spot, double>? onLandmarkPassed;
     private double? arrivedAt;
     private string? lastHeldBy;
@@ -136,6 +137,7 @@ internal sealed class ChaosConvoy : IJourneyRules
     }
 
     internal Journeys Journeys { get; }
+    internal ChaosRoadBand? BandDelegate { get; set; }
     internal Road OutboundRoad => layout.GrainRoad;
     internal Road ReturnRoad => layout.GrainRoadReturn;
     internal double OutboundTravelSeconds => layout.GrainRoad.Length / (Speed / pace);
@@ -344,6 +346,11 @@ internal sealed class ChaosConvoy : IJourneyRules
         {
             ChaosMap.GrainRoadName => layout.GrainRoad,
             ChaosMap.GrainRoadReturnName => layout.GrainRoadReturn,
+            ChaosMap.BandPorteRoadName => layout.BandPorteRoad ?? layout.BandGrainRoad,
+            ChaosMap.BandRidgeRoadName => layout.BandRidgeRoad ?? layout.BandGrainRoad,
+            ChaosMap.BandRidgeRoadReturnName => layout.BandRidgeRoadReturn ?? layout.BandGrainRoadReturn,
+            ChaosMap.BandGrainRoadName => layout.BandGrainRoad,
+            ChaosMap.BandGrainRoadReturnName => layout.BandGrainRoadReturn,
             _ => throw new InvalidOperationException($"Unknown road '{name}'."),
         });
         contents.Change(ChaosMap.GrainWagonId, (_, its) => carried = goods.Count(its, ChaosGoods.Grain));
@@ -497,6 +504,7 @@ internal sealed class ChaosConvoy : IJourneyRules
         if (Way is { InPlay: true } one) MarchEscorts(one, seconds, step);
         else if (roster.PresenceOf(Escort) == Presence.Awake && getPursuitGoal?.Invoke(Escort) is Vector3 pursuitGoal)
             MovePursuer(Escort, pursuitGoal, seconds, step);
+        BandDelegate?.StepInPlay(seconds, step);
         carried = OnWagon;
         inGranary = InGranary;
         string? heldBy = EffectiveHeldBy;
@@ -508,15 +516,16 @@ internal sealed class ChaosConvoy : IJourneyRules
     }
 
     /// <summary>Refreshes local wagon and gate state after a clock stop/jump.</summary>
-    internal void OnClockStop()
+    internal void OnClockStop(bool allowDuringLanding = false)
     {
-        if (isPlayerTravelling())
+        if (!allowDuringLanding && isPlayerTravelling())
         {
             carried = OnWagon;
             inGranary = InGranary;
             return;
         }
         Journeys.Step(0, pace);
+        BandDelegate?.FlushPendingReconcile(roster.Now);
         WorkTheGate();
         doorways.Step(1);
         carried = OnWagon;
@@ -690,6 +699,7 @@ internal sealed class ChaosConvoy : IJourneyRules
 
         DrawCrew(Carter, CarterCoat);
         DrawCrew(Escort, EscortCoat);
+        BandDelegate?.Draw(boxes, ref next);
         id = next;
 
         void DrawCrew(ActorId who, Color coat)
@@ -724,6 +734,8 @@ internal sealed class ChaosConvoy : IJourneyRules
 
     public bool MayPass(Journey journey, Gate roadGate, double moment)
     {
+        if (journey.Name == ChaosMap.RoadBandId && BandDelegate is { } band)
+            return band.MayPass(journey, roadGate, moment);
         bool may;
         if (roadGate.Name == ChaosMap.WestGateId) may = !gate.Shut;
         else if (ChaosValleyLayout.TryParseBridgeGate(roadGate.Name, out int bridgeIndex))
@@ -742,6 +754,8 @@ internal sealed class ChaosConvoy : IJourneyRules
 
     public Rolled Roll(Journey journey, double from, double to)
     {
+        if (journey.Name == ChaosMap.RoadBandId && BandDelegate is { } band)
+            return band.Roll(journey, from, to);
         if (InTheWay(journey, to) is not string blocker)
         {
             PutConvoy(journey, to);
@@ -770,6 +784,8 @@ internal sealed class ChaosConvoy : IJourneyRules
 
     public Takeover? TakesOver(Journey journey, double moment)
     {
+        if (journey.Name == ChaosMap.RoadBandId && BandDelegate is { } band)
+            return band.TakesOver(journey, moment);
         if (journey.InPlay)
             notify($"{ChaosPeople.DisplayName(ledger.OriginOf(journey.People[0]).Name)} takes the reins of the grain wagon.");
         return new Takeover(journey.People[0], HandsOver * pace);
@@ -777,15 +793,33 @@ internal sealed class ChaosConvoy : IJourneyRules
 
     public void Came(Journey journey)
     {
+        if (journey.Name == ChaosMap.RoadBandId && BandDelegate is { } band)
+        {
+            band.Came(journey);
+            return;
+        }
         // If halted unseen at a crater (Speed == 0), restore cruising speed so Roll hands it to Held(InTheWay, "crater") or resumes if repaired.
         if (journey.Speed <= 0 && journey.Held is null)
             Journeys.SetSpeed(journey, Speed / pace);
         PutWagon(journey, journey.Body, stands: true);
     }
-    public void Went(Journey journey) => SeeToTheWagon(stands: false);
+    public void Went(Journey journey)
+    {
+        if (journey.Name == ChaosMap.RoadBandId)
+        {
+            BandDelegate?.Went(journey);
+            return;
+        }
+        SeeToTheWagon(stands: false);
+    }
 
     public void Arrived(Journey journey, double moment)
     {
+        if (journey.Name == ChaosMap.RoadBandId && BandDelegate is { } band)
+        {
+            band.Arrived(journey, moment);
+            return;
+        }
         bool nearPlayer = journey.InPlay || isGroundReady(journey.Road.At(journey.Road.Length));
         if (journey.Road.Name == ChaosMap.GrainRoadReturnName)
         {
@@ -831,8 +865,47 @@ internal sealed class ChaosConvoy : IJourneyRules
         }
     }
 
+    /// <summary>Replaces a single journey's position in the shared <see cref="Journeys"/> without disturbing other active journeys.</summary>
+    internal void ReplaceJourneyState(string journeyName, JourneyState replacement, Func<string, Road> resolveRoad)
+    {
+        List<JourneyState> states = [.. Journeys.Read()];
+        states.RemoveAll(j => string.Equals(j.Name, journeyName, StringComparison.Ordinal));
+        states.Add(replacement);
+
+        Journeys.BackToTheRoad();
+        List<Journey> active = [.. Journeys.All];
+        suppressEndedCallbacks = true;
+        try
+        {
+            for (int i = 0; i < active.Count; i++)
+                Journeys.End(active[i]);
+        }
+        finally
+        {
+            suppressEndedCallbacks = false;
+        }
+        Journeys.Restore(states, resolveRoad);
+        foreach (Journey one in Journeys.All)
+        {
+            if (one.People.Count <= 1) continue;
+            ActorId lead = one.People[0];
+            for (int i = 1; i < one.People.Count; i++)
+            {
+                ActorId companion = one.People[i];
+                if (ledger.FateOf(companion) is Fate.Alive or Fate.Down)
+                    roster.Send(companion, Whereabouts.InCompanyOf(lead));
+            }
+        }
+    }
+
     public void Ended(Journey journey, in Spot stands, double moment)
     {
+        if (suppressEndedCallbacks) return;
+        if (journey.Name == ChaosMap.RoadBandId && BandDelegate is { } band)
+        {
+            band.Ended(journey);
+            return;
+        }
         if (endingForBridgeCollapse) return;
         bool wasReturning = returning || journey.Road.Name == ChaosMap.GrainRoadReturnName;
         returning = false;

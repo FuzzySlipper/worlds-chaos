@@ -321,6 +321,8 @@ internal sealed class ChaosPeople : IPostRules
         "osric" => "Osric",
         "carter" => "Tomas the Carter",
         "escort-1" => "Guild Escort",
+        "raider-lead" => "Vane (Ridge outrider)",
+        "raider-scout" => "Tamsin (Ridge outrider)",
         "range-soldier-east" => "East 32m Soldier",
         "range-soldier-diag" => "Diagonal 32m Soldier",
         "range-soldier-mage" => "Range Mage",
@@ -332,6 +334,7 @@ internal sealed class ChaosPeople : IPostRules
     {
         "player" => "traveller",
         "bram" or "osric" or "carter" or "escort-1" => "guild",
+        "raider-lead" or "raider-scout" => "raiders",
         _ when ChaosPorteDay.IsPorteResident(originName) => "porte",
         _ when originName.StartsWith("range-soldier-", StringComparison.Ordinal) => "target",
         _ => "crown",
@@ -347,6 +350,8 @@ internal sealed class ChaosPeople : IPostRules
             "osric" => $"Osric: \"Tallying sacks in Northbank yard (day {days}). If the depot needs a hand or a driver, I'm here.\"",
             "carter" => $"Tomas the Carter: \"Hauling {wagonGrain} sacks of Northbank grain to Redgate Granary. Mind the wheels.\"",
             "escort-1" => $"Guild Escort: \"Hired to see this wagon safely through Redgate's West Gate.\"",
+            "raider-lead" => "Vane (Ridge outrider): \"This stretch of the grain road answers to us once the noon watch clears. Pay the toll or draw.\"",
+            "raider-scout" => "Tamsin (Ridge outrider): \"Saw you coming down the open road from half a ridge away.\"",
             _ => $"{DisplayName(originName)} nods.",
         };
     }

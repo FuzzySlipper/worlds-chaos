@@ -192,6 +192,34 @@ internal sealed class ChaosGoods : IContentRules
         return pack;
     }
 
+    internal Container BandPack(EntityId owner, bool isLeader)
+    {
+        Container pack = new Weighed(owner, PlayerCapacity) { Slots = PlayerSlotIds };
+        if (isLeader)
+        {
+            Containers.Restore(pack, new ContainerContents(
+                [
+                    new InventoryStack(PlayerSlotIds[0], Hardtack.Id, 2),
+                    new InventoryStack(PlayerSlotIds[1], Bandage.Id, 1),
+                ],
+                [
+                    new ItemState(entities.Create(), Sabre),
+                ]));
+        }
+        else
+        {
+            Containers.Restore(pack, new ContainerContents(
+                [
+                    new InventoryStack(PlayerSlotIds[0], FlintAmmo.Id, 6),
+                    new InventoryStack(PlayerSlotIds[1], Hardtack.Id, 1),
+                ],
+                [
+                    new ItemState(entities.Create(), FlintPistol),
+                ]));
+        }
+        return pack;
+    }
+
     internal void Put(ContainerEdit edit, Container into, ItemDefinition item, ulong count)
     {
         if (count == 0) return;

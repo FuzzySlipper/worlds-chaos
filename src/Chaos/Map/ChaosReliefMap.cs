@@ -809,7 +809,10 @@ internal sealed class ChaosReliefMap : IDisposable
             ReliefMapMover m = currentIntel.KnownMovers[i];
             bool match = string.Equals(m.Id, trimmed, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(m.Name, trimmed, StringComparison.OrdinalIgnoreCase)
-                || (m.Id == ChaosMap.GrainWagonId && string.Equals(trimmed, "wagon", StringComparison.OrdinalIgnoreCase));
+                || (m.Id == ChaosMap.GrainWagonId && string.Equals(trimmed, "wagon", StringComparison.OrdinalIgnoreCase))
+                || (m.Id == ChaosMap.RoadBandId && (string.Equals(trimmed, "patrol", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(trimmed, "outriders", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(trimmed, "band", StringComparison.OrdinalIgnoreCase)));
             if (match)
             {
                 if (focusCamera)
@@ -819,11 +822,15 @@ internal sealed class ChaosReliefMap : IDisposable
             }
         }
         if (string.Equals(trimmed, ChaosMap.GrainWagonId, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(trimmed, "wagon", StringComparison.OrdinalIgnoreCase))
+            || string.Equals(trimmed, "wagon", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(trimmed, ChaosMap.RoadBandId, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(trimmed, "patrol", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(trimmed, "outriders", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(trimmed, "band", StringComparison.OrdinalIgnoreCase))
         {
             statusMessage = currentIntel.LostTrail is { } lost
                 ? lost.Summary
-                : "No known sighting, report, or tracks for the grain wagon.";
+                : "No known sighting, report, or tracks for that party.";
             statusIsDeparture = false;
             return false;
         }
