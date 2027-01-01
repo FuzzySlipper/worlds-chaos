@@ -53,10 +53,28 @@ along the ridge. An answer means the news has gone somewhere.
 If a second flash comes **from below you**, someone has already
 come up the lower road.
 
+## The hands of the den
+
+![Tongs at the tree line below two watchers](../../docs/art/mantles/lower-road.webp)
+
+A teamster calls the three of them the fire brigade. There is an
+old joke on the road that they will save you from a burning coach
+even if they have to take it to pieces with you inside.
+
+[Crook, Tongs and Smother](../../docs/mantle-study.md#the-lower-road)
+are the tools of the trade. Crook pulls a hot grate within reach.
+Tongs lifts it clear of the wagon. Smother shuts the air off with
+a fan of soaked felt. A traveller looking down at the scattered
+embers might see exactly the same little amber diamonds that
+flashed on the skyline a minute ago.
+
+The unnerving part is how little interest they take in you once
+you let go of the grate.
+
 ## A den in the faction simulation
 
 These are encounter proposals. The [playable study](../../docs/mantle-study.md)
-covers the watch and its exchange of signals.
+covers the watch, the exchange of signals and a defender’s charge.
 
 * **Clear air.** Let a column of armed men walk past. On a still
   morning the same three watchers might all be down at the ford,

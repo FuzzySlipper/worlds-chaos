@@ -52,6 +52,22 @@ public sealed class MantleTests
     }
 
     [Fact]
+    public void The_lower_road_defender_waits_for_the_second_signal_then_finishes_one_return_stride()
+    {
+        var watch = new MantleWatch();
+        float Sample(double t, float z) => MantleWatch.Sortie(watch.Observe(t, 1.6f, z));
+        Assert.Equal(0f, Sample(0, 17));
+        Assert.Equal(0f, Sample(1, 12));
+        Assert.Equal(0f, Sample(3, 12));
+        Assert.Equal(0f, Sample(4.4, 11));
+        Assert.InRange(Sample(4.8, 11), .10f, .13f);
+        Assert.InRange(Sample(7.8, 12), 3f, 3.2f);
+        Assert.Equal(7f, Sample(11.9, 10));
+        Assert.Equal(0f, Sample(15, 10));
+        Assert.Equal(0f, Sample(35, 10));
+    }
+
+    [Fact]
     public void The_three_watchers_can_fold_and_leave_the_study()
     {
         using var host = CountryWeaponInput.CreateHost();
@@ -68,8 +84,19 @@ public sealed class MantleTests
             Draw(0);
             Draw(126);
             Draw(287);
-            Assert.Contains("off", game.StudyMantles("off"));
+            Assert.Contains("3 defenders", game.StudyMantles("crew"));
             Draw(340);
+            Draw(450);
+            Draw(531);
+            Draw(760);
+            Assert.Contains("2 watchers and 1 defender", game.StudyMantles("below"));
+            Draw(761);
+            Draw(1040);
+            Assert.Contains("2 watchers and 1 defender", game.StudyMantles("den"));
+            Draw(1070);
+            Draw(1480);
+            Assert.Contains("off", game.StudyMantles("off"));
+            Draw(1490);
         });
     }
 }

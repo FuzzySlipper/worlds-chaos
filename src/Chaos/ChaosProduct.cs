@@ -871,6 +871,13 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         page.Button("Approach the hollow", "chaos.mantles close");
         page.Button("Call and reply", "chaos.mantles relay");
         page.Button("Compare three cloaks", "chaos.mantles line");
+        page.Button("Den defenders · all three", "chaos.mantles crew");
+        page.Button("Tongs · seize", "chaos.mantles tongs");
+        page.Button("Crook · pull", "chaos.mantles crook");
+        page.Button("Smother · press", "chaos.mantles smother");
+        page.Button("The den mouth", "chaos.mantles den");
+        page.Button("Answer from below", "chaos.mantles below");
+        page.Button("The lower road", "chaos.mantles approach");
         page.Button("Clear watchers", "chaos.mantles off");
         page.Under("Horned travellers");
         page.Button("Silk merchant · Swift", "chaos.horns long_caravan swift 18 lida");
@@ -1254,7 +1261,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     [DebugCommand("chaos.ivar", Description = "Mapmaker study. Choose cottage, portrait, survey, path, paint, room, crunch or off.")]
     public string StudyMapmaker(string choice) => StudyOrchard("ivar", choice);
 
-    [DebugCommand("chaos.mantles", Description = "Watch the pass on seed 7. Choose lone, ridge, grass, dune, steppe, close, relay, line, sill, reed, fold or off.")]
+    [DebugCommand("chaos.mantles", Description = "Watch the pass on seed 7. Choose lone, ridge, grass, dune, steppe, close, relay, line, sill, reed, fold, crew, tongs, crook, smother, den, below, fern, approach or off.")]
     public string StudyMantles(string view)
     {
         if (view == "off")
@@ -1263,8 +1270,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             mantles = null;
             return "High Mantles off";
         }
-        if (view is not ("lone" or "ridge" or "grass" or "dune" or "steppe" or "close" or "relay" or "line" or "sill" or "reed" or "fold"))
-            return "Choose lone, ridge, grass, dune, steppe, close, relay, line, sill, reed, fold or off";
+        if (view is not ("lone" or "ridge" or "grass" or "dune" or "steppe" or "close" or "relay" or "line" or "sill" or "reed" or "fold"
+            or "crew" or "tongs" or "crook" or "smother" or "den" or "below" or "approach" or "fern"))
+            return "Choose lone, ridge, grass, dune, steppe, close, relay, line, sill, reed, fold, crew, tongs, crook, smother, den, below, fern, approach or off";
         if (world is null || country is null) return "Enter the valley first.";
         if (world.Travel.IsActive) return "Step down from road travel before visiting the pass.";
         ClearOrchardStudy();
@@ -1272,7 +1280,14 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         var (x, z, distance, pitch) = HighMantles.Setting(view);
         SetView(x, z - distance, 1.67f, 180, pitch);
         mantles = new(engine, country, view);
-        return $"High Mantles · {view} · {mantles.Count} {(mantles.Count == 1 ? "watcher" : "watchers")} · lead {mantles.Lead}";
+        string company = view switch
+        {
+            "tongs" or "smother" or "crook" => "1 defender",
+            "crew" => "3 defenders",
+            "below" or "approach" or "fern" or "den" => "2 watchers and 1 defender",
+            _ => mantles.Count == 1 ? "1 watcher" : "3 watchers"
+        };
+        return $"High Mantles · {view} · {company} · lead {mantles.Lead}";
     }
 
     private void ClearOrchardStudy()
@@ -4160,7 +4175,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     {
         if (orchard.Count == 0 && mantles == null) return scene;
         int count = scene.Length;
-        int capacity = count + OrchardSitter.MaxParts * orchard.Count + (mantles?.Count ?? 0) + 1; // one optional station caller
+        int capacity = count + OrchardSitter.MaxParts * orchard.Count + (mantles?.FactCount ?? 0) + 1; // one optional station caller
         if (orchardFacts.Length < capacity) orchardFacts = new AppearanceFact[capacity];
         scene.CopyTo(orchardFacts);
         foreach (var sitter in orchard)
