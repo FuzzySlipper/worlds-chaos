@@ -1,0 +1,76 @@
+{
+  "schema": "asset-studio.weapon-rig/1",
+  "id": "pistol",
+  "weapon": "pistol.glb",
+  "side": "R",
+  "handBone": "weapon_r",
+  "recipe": "pistol",
+  "socket": {
+    "position": [
+      0.004007,
+      0.00943,
+      -0.026689
+    ],
+    "quaternion": [
+      0.0,
+      1.0,
+      0.0,
+      -0.0
+    ]
+  },
+  "aim": {
+    "origin": [
+      0,
+      0,
+      0
+    ],
+    "axis": [
+      0,
+      0,
+      -1
+    ],
+    "up": [
+      0,
+      1,
+      0
+    ],
+    "muzzle": [
+      0.0,
+      0.0,
+      -0.2655
+    ]
+  },
+  "parts": {
+    "primaryGrip": {
+      "point": [
+        0.004007,
+        -0.00943,
+        -0.026689
+      ],
+      "axis": [
+        0,
+        0,
+        -1
+      ],
+      "facing": [
+        0,
+        -1,
+        0
+      ],
+      "lengthM": 0.1,
+      "radiusM": 0.017
+    },
+    "cuttingEdge": {
+      "dir": [
+        0,
+        -1,
+        0
+      ],
+      "point": [
+        0.0,
+        0.0,
+        -0.2124
+      ]
+    }
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "schema": "motion-spec/1",
+  "rig": "parahuman-mpfb-123-v1",
+  "id": "fists_jab.left",
+  "name": "fists_jab.left",
+  "weapon": "left-hand",
+  "hold": {
+    "clip": "fists_idle.left",
+    "keys": "ends"
+  },
+  "fps": 60,
+  "duration": 0.4,
+  "loop": false,
+  "stance": "relaxed",
+  "events": [
+    {"time": 0.1667, "name": "contact"}
+  ],
+  "layers": [
+    {
+      "weaponIk": "L",
+      "mode": "set",
+      "curve": "flow",
+      "posAt": "primaryGrip",
+      "leadWith": "cuttingEdge",
+      "lockOffHand": false,
+      "label": "Left hand",
+      "keys": [
+        {"t": 0.0, "pos": [-20.31, -6.21, 0.4455], "aim": [33.69, 65.81], "edgeDir": [-0.9554, 0.1413, 0.2592], "forearm": [-0.427, -0.848, -0.314]},
+        {"t": 0.0458, "pos": [-20.81, -4.95, 0.4151], "aim": [42.87, 70.03], "edgeDir": [-0.9404, 0.1513, 0.3047], "forearm": [-0.431, -0.876, -0.217]},
+        {"t": 0.1125, "pos": [-21.41, -2.43, 0.3687], "aim": [84.33, 76.34], "edgeDir": [-0.8673, 0.1988, 0.4563], "forearm": [-0.425, -0.904, 0.038]},
+        {"t": 0.1667, "pos": [0.54, -1.58, 0.5999], "aim": [23.92, 50.57], "edgeDir": [-0.9009, -0.0253, 0.4333], "forearm": [-0.451, -0.736, -0.504], "contact": true},
+        {"t": 0.2375, "pos": [-0.9, -3.28, 0.5569], "aim": [27.83, 55.57], "edgeDir": [-0.8961, 0.018, 0.4434], "forearm": [-0.457, -0.781, -0.426]},
+        {"t": 0.3208, "pos": [-11.87, -8.98, 0.4843], "aim": [28.96, 59.13], "edgeDir": [-0.9371, 0.0956, 0.3358], "forearm": [-0.446, -0.8, -0.401]},
+        {"t": 0.4, "pos": [-20.31, -6.21, 0.4455], "aim": [33.69, 65.81], "edgeDir": [-0.9554, 0.1413, 0.2592], "forearm": [-0.427, -0.848, -0.314]}
+      ]
+    }
+  ]
+}

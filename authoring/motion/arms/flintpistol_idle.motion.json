@@ -1,0 +1,26 @@
+{
+  "schema": "motion-spec/1",
+  "rig": "parahuman-mpfb-123-v1",
+  "id": "flintpistol_idle",
+  "name": "flintpistol_idle",
+  "weapon": "flint-pistol",
+  "fps": 60,
+  "duration": 1.0,
+  "loop": true,
+  "stance": "relaxed",
+  "events": [],
+  "layers": [
+    {
+      "weaponIk": "R",
+      "mode": "set",
+      "curve": "eased",
+      "posAt": "primaryGrip",
+      "leadWith": "cuttingEdge",
+      "lockOffHand": false,
+      "label": "Weapon path",
+      "keys": [
+        {"t": 0.0, "pos": [24.19, -22.48, 0.4382], "aim": [-21.2, 1.32], "edgeDir": [-0.106, -0.9942, -0.0166], "forearm": [0.66, -0.538, -0.524]}
+      ]
+    }
+  ]
+}

@@ -4,7 +4,9 @@
     dotnet run --project authoring/tools/arms/ArmsRecord -c Release -- content <takes folder>
     python3 authoring/tools/arms/clips.py <takes folder>
 
-Writes content/atelier/arms/arms.glb and arms.json, and says how far the clips are from what was recorded."""
+Writes the recorded clips and the keys traced from them into authoring/motion/arms/source, the gloves and arms.json into
+content/atelier/arms, and bakes the clips (see bake.py). Says how far the clips are from what was recorded. Clips whose keys
+were edited since keep their edits, which then apply to the new recording."""
 
 from __future__ import annotations
 
@@ -17,10 +19,15 @@ import numpy as np
 from scipy.spatial.transform import Rotation as R, Slerp
 
 import arms_glb
+import bake
+import trace
 from rig import DIGITS, FLIP, FOREARM, UPPER, Glove, Skeleton, along, fit_digits, fit_grip, grips, metres, sampled, unit
 
 ROOT = Path(__file__).resolve().parents[3]
 OUT = ROOT / "content/atelier/arms"
+KEYS = ROOT / "authoring/motion/arms"
+# Hands that hold.py fitted to a stock. The rest are fitted here, to the lines of the gloves they stand in for.
+HOLDS = Path(__file__).resolve().parent / "holds.json"
 FIT_RATE = 60
 TURN_WITHIN, MOVE_WITHIN = np.radians(0.05), 0.00005
 # The sleeve joints of each arm, by the joint its glove hangs from.
@@ -66,7 +73,7 @@ class Takes:
         return np.linspace(0, take["length"], n), np.concatenate([raw[:, :1, :3], place], 1), np.concatenate([hold[:, None], turn], 1), raw[:, 1:, 7], names
 
 
-def hand_over(glove: Glove, built: dict, hand: dict, fitted, times, place, turn, scale, names) -> dict:
+def hand_over(glove: Glove, built: dict, hand: dict, fitted, times, place, turn, scale, names, given=None) -> dict:
     """What one arm does through a take: where its wrist, elbow and shoulder are, how each turns, and its digits' bends."""
     rest = np.array([metres(j["centre"]) for j in built["joints"]])
     # A weapon's model may have more joints than the glove was built with, always after them.
@@ -123,7 +130,19 @@ def hand_over(glove: Glove, built: dict, hand: dict, fitted, times, place, turn,
     all_bends = np.repeat(bends[None], count, 0)
     gap = np.zeros(count)
     moving = [at[b] + 1 for d in digits for b, _ in d["joints"]]
-    if moving and count > 1:
+    if given and moving:
+        # The digits keep to that hold and take only what moves: a finger on a trigger.
+        for i, d in enumerate(digits[:4]):
+            if d["joints"]:
+                j = at[d["joints"][0][0]] + 1
+                local = R.from_matrix(np.einsum("nji,njk->nik", turn[:, at[palm] + 1], turn[:, j]))
+                pull = (local * local[0].inv()).as_rotvec() @ across / np.linalg.norm(across)
+                all_bends[:, 4 * i] += np.abs(pull)
+        if "aside" in given:
+            j = at[hand["thumb"]["joints"][0][0]] + 1
+            off = R.from_matrix(np.einsum("nji,njk->nik", turn[:, at[palm] + 1], turn[:, j])).magnitude() / np.radians(95.1)
+            all_bends[:, 16:] += off[:, None] * (np.array(given["aside"]) - bends[16:])
+    elif moving and count > 1:
         step = max(1, round((count - 1) / (times[-1] * FIT_RATE)))
         keys = sorted({*range(0, count, step), count - 1})
         last, last_shape, got = bends, None, []
@@ -168,13 +187,12 @@ def hold_hidden(arm: dict) -> dict:
     return {k: (v if k in ("shown", "gap") else v[near]) for k, v in arm.items()}
 
 
-def joined(model: str) -> list[str]:
-    """A model and the one drawn with it."""
-    return [model, "loader"] if model == "pistol" else [model]
+def held(model: str) -> dict:
+    """The hands hold.py fitted to this model."""
+    return json.loads(HOLDS.read_text()).get(model, {})
 
 
 SKELETON = Skeleton()
-MOUNTS: dict = {}
 
 
 def mount(model: str) -> dict | None:
@@ -187,6 +205,20 @@ def mount(model: str) -> dict | None:
     return {"at": point, "turn": turn.as_matrix()}
 
 
+def reach(model: str) -> float:
+    """Metres from a model's origin to its muzzle or point."""
+    g, _ = arms_glb.read_glb(ROOT / f"content/atelier/bare/{model}.glb")
+    boxes = [g["accessors"][p["attributes"]["POSITION"]] for p in g["meshes"][0]["primitives"]]
+    return max(b["max"][1] for b in boxes) if LIES[model] is HAFT else -min(b["min"][2] for b in boxes)
+
+
+MOUNTS = {m: mount(m) for m in LIES}
+SEATS = {m: {"at": (-(h["turn"].T @ h["at"])).round(6).tolist(), "turn": R.from_matrix(h["turn"].T).as_quat().round(7).tolist()} for m, h in MOUNTS.items()}
+KNUCKLES = {side: glove.fingers[1][0] * [0, 1, 1] for side, glove in SKELETON.gloves.items()}
+RIGS = {f"{side}-hand": trace.hand_rig(side, SKELETON.turned[f"hand_{side[0]}"], KNUCKLES[side]) for side in SKELETON.gloves}
+RIGS |= {m: trace.weapon_rig(m, SEATS[m], h["at"], LIES[m] is HAFT, reach(m)) for m, h in MOUNTS.items()}
+
+
 def convert(job: tuple) -> dict:
     folder, take, fits, mounts = job
     takes = Takes(Path(folder))
@@ -195,7 +227,7 @@ def convert(job: tuple) -> dict:
     arms = {}
     built = grips(take["model"])
     for hand in built["hands"]:
-        arms[hand["side"]] = hold_hidden(hand_over(SKELETON.gloves[hand["side"]], built, hand, fits[take["model"]][hand["side"]], times, place, turn, scale, names))
+        arms[hand["side"]] = hold_hidden(hand_over(SKELETON.gloves[hand["side"]], built, hand, fits[take["model"]][hand["side"]], times, place, turn, scale, names, held(take["model"]).get(hand["side"])))
     if "with" in take:
         other = take["with"]
         t2, p2, r2, s2, n2 = takes.read(other)
@@ -256,14 +288,27 @@ def convert(job: tuple) -> dict:
             # Ahead is -Z in the glove, the palm is on -X for the right hand and the index up.
             bent[side] = (float(np.degrees(np.arctan2(v[:, 0] * s, -v[:, 2])).min()), float(np.degrees(np.arctan2(v[:, 0] * s, -v[:, 2])).max()),
                           float(np.degrees(np.arcsin(v[:, 1])).min()), float(np.degrees(np.arcsin(v[:, 1])).max()))
-    return dict(name=take["name"], length=float(times[-1]), tracks=tracks, moved=moved, gap={s: float(a["gap"].max()) for s, a in arms.items()}, bent=bent,
+    paths = []
+    bones = {side: arm["elbow"] - arm["wrist"] for side, arm in arms.items()}
+    cues = take.get("cues") or {}
+    if here:
+        # Hands that hold the weapon or work at it go with it. One on guard beside a pistol does not.
+        both = arms["left"]["shown"].any() and "with" not in take or take["name"].endswith("_reload")
+        paths.append(trace.spec(take["name"], RIGS[take["model"]], times, place[:, 0], turn[:, 0], bones["right"], bones["left"] if both else None, cues))
+    for side in SKELETON.gloves:
+        hand = arms[side]
+        alone = not here or side == "left" and ("with" in take or any(k in take["name"] for k in ("reload", "fix_")))
+        if alone and hand["shown"].any():
+            knuckles = hand["wrist"] + np.einsum("nij,j->ni", hand["hand"], KNUCKLES[side])
+            paths.append(trace.spec(take["name"], RIGS[f"{side}-hand"], times, knuckles, hand["hand"], bones[side], None, cues))
+    return dict(name=take["name"], paths=paths, length=float(times[-1]), tracks=tracks, moved=moved, gap={s: float(a["gap"].max()) for s, a in arms.items()}, bent=bent,
                 check=check(times, tracks, moved, fp))
 
 
 def thin(times: np.ndarray, values: np.ndarray, turns: bool) -> tuple[np.ndarray, np.ndarray]:
     """Drops every key that its neighbours already say."""
     if len(times) == 1:
-        return np.array([0, 1 / 30]), np.repeat(values, 2, 0)
+        return np.array([0, 1.0]), np.repeat(values, 2, 0)
 
     def off(a, b):
         u = ((times[a:b + 1] - times[a]) / (times[b] - times[a]))[:, None]
@@ -380,6 +425,27 @@ def gloves_glb() -> tuple[dict, bytearray]:
     return (out, blob), finishes
 
 
+def bones_only(model: tuple[dict, bytearray]) -> tuple[dict, bytearray]:
+    """The rig as the gloves have it, with one speck of a mesh: readers look for a skin."""
+    g, data = model
+    blob = bytearray(np.zeros((3, 3), np.float32).tobytes() + np.zeros((3, 4), np.uint16).tobytes() + np.tile(np.float32([1, 0, 0, 0]), (3, 1)).tobytes())
+    binds = g["accessors"][g["skins"][0]["inverseBindMatrices"]]
+    start = g["bufferViews"][binds["bufferView"]]["byteOffset"] + binds.get("byteOffset", 0)
+    blob += data[start:start + binds["count"] * 64]
+    views, at = [], 0
+    for size in (36, 24, 48, binds["count"] * 64):
+        views.append({"buffer": 0, "byteOffset": at, "byteLength": size})
+        at += size
+    nodes = json.loads(json.dumps(g["nodes"]))
+    nodes[-1]["name"] = "Speck"
+    return {"asset": g["asset"], "scene": 0, "scenes": g["scenes"], "nodes": nodes, "buffers": [{}], "bufferViews": views,
+            "skins": [{**g["skins"][0], "inverseBindMatrices": 3}],
+            "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "JOINTS_0": 1, "WEIGHTS_0": 2}}]}],
+            "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [0, 0, 0]},
+                          {"bufferView": 1, "componentType": 5123, "count": 3, "type": "VEC4"}, {"bufferView": 2, "componentType": 5126, "count": 3, "type": "VEC4"},
+                          {"bufferView": 3, "componentType": 5126, "count": binds["count"], "type": "MAT4"}]}, blob
+
+
 def with_clips(model: tuple[dict, bytearray], clips: list[dict]) -> tuple[dict, bytearray]:
     g, data = model
     node = {n: i for i, n in enumerate(SKELETON.joints)}
@@ -416,7 +482,8 @@ def main() -> None:
     by_name = {t["name"]: t for t in takes}
     jobs = []
     fits = {m: {h["side"]: fit_grip(SKELETON.gloves[h["side"]], h) for h in grips(m)["hands"]} for m in {t["model"] for t in takes}}
-    mounts = {m: mount(m) for m in LIES}
+    for m in fits:
+        fits[m] |= {side: (R.from_quat(h["turn"]).as_matrix(), np.array(h["at"]), np.array(h["bends"]), 0.0) for side, h in held(m).items()}
     for take in takes:
         if take["name"] in ("revolver_reload_left", "fists_offguard"):
             continue
@@ -424,19 +491,34 @@ def main() -> None:
         other = {"revolver_reload": "revolver_reload_left", "revolver_guard": "fists_offguard", "flintpistol_guard": "fists_offguard"}.get(take["name"])
         if other:
             take = take | {"with": by_name[other]}
-        jobs.append((str(folder), take, fits, mounts))
+        jobs.append((str(folder), take, fits, MOUNTS))
     with ProcessPoolExecutor(12) as pool:
         clips = list(pool.map(convert, jobs))
     model, finishes = gloves_glb()
-    OUT.mkdir(parents=True, exist_ok=True)
-    arms_glb.write_glb(OUT / "arms.glb", *with_clips(model, clips))
-    weapons = {m: {"at": (-(h["turn"].T @ h["at"])).round(6).tolist(), "turn": R.from_matrix(h["turn"].T).as_quat().round(7).tolist()} for m, h in mounts.items()}
+    source = KEYS / "source"
+    arms_glb.write_glb(source / "arms.clips.glb", *with_clips(bones_only(model), clips))
+    arms_glb.write_glb(OUT / "arms.glb", *model)
+    for name, rig in RIGS.items():
+        path = KEYS / f"rigs/{name}.weapon-rig.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(rig, indent=2) + "\n")
+    kept = []
+    for path in (p for c in clips for p in c["paths"]):
+        was, now, new = source / f"{path['name']}.motion.json", KEYS / f"{path['name']}.motion.json", trace.text(path)
+        if now.exists() and was.exists() and now.read_text() != was.read_text():
+            kept.append(path["name"])
+        else:
+            now.write_text(new)
+        was.write_text(new)
     looks = {}
     for path in sorted((ROOT / "content/atelier/bare").glob("*.glb")):
         g, _ = arms_glb.read_glb(path)
         looks[path.stem] = [g["materials"][p["material"]]["name"] for p in g["meshes"][0]["primitives"]]
-    (OUT / "arms.json").write_text(json.dumps({"finishes": {"arms": finishes, **looks}, "weapons": weapons,
+    (OUT / "arms.json").write_text(json.dumps({"finishes": {"arms": finishes, **looks}, "weapons": SEATS,
         "clips": {c["name"]: {"length": round(c["length"], 5), **({"cues": {k: round(v, 5) for k, v in by_name[c["name"]]["cues"].items()}} if by_name[c["name"]]["cues"] else {})} for c in clips}}, indent=2) + "\n")
+    bake.main(["bake"])
+    if kept:
+        print(f"Kept the edits of {', '.join(kept)}: look at them again")
     print(f"{'clip':26}{'grip gap mm':>14}{'play-back mm':>14}   wrist: flexion, towards thumb (degrees)")
     for c in clips:
         gap = "/".join(f"{c['gap'][s]:.1f}" for s in ("left", "right"))

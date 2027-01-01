@@ -1,0 +1,26 @@
+{
+  "schema": "motion-spec/1",
+  "rig": "parahuman-mpfb-123-v1",
+  "id": "cast_idle_left.left",
+  "name": "cast_idle_left.left",
+  "weapon": "left-hand",
+  "fps": 60,
+  "duration": 1.0,
+  "loop": true,
+  "stance": "relaxed",
+  "events": [],
+  "layers": [
+    {
+      "weaponIk": "L",
+      "mode": "set",
+      "curve": "eased",
+      "posAt": "primaryGrip",
+      "leadWith": "cuttingEdge",
+      "lockOffHand": false,
+      "label": "Left hand",
+      "keys": [
+        {"t": 0.0, "pos": [-21.09, -12.76, 0.4128], "aim": [60.56, 56.1], "edgeDir": [-0.1882, -0.2069, 0.9601], "forearm": [-0.464, -0.843, -0.272]}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "schema": "motion-spec/1",
+  "rig": "parahuman-mpfb-123-v1",
+  "id": "carbine_idle_bayonet",
+  "name": "carbine_idle_bayonet",
+  "weapon": "carbine",
+  "hold": {
+    "clip": "carbine_idle",
+    "keys": "all"
+  },
+  "fps": 60,
+  "duration": 1.0,
+  "loop": true,
+  "stance": "relaxed",
+  "events": [],
+  "layers": [
+    {
+      "weaponIk": "R",
+      "mode": "set",
+      "curve": "eased",
+      "posAt": "primaryGrip",
+      "leadWith": "cuttingEdge",
+      "lockOffHand": true,
+      "label": "Weapon path",
+      "keys": [
+        {"t": 0.0, "pos": [46.48, -28.88, 0.3535], "aim": [-14.04, 2.64], "edgeDir": [0.1723, -0.981, 0.0896], "forearm": [0.873, -0.397, -0.282], "offForearm": [0.208, -0.836, -0.508]}
+      ]
+    }
+  ]
+}

@@ -35,6 +35,18 @@
       "lockKey": "wardrobe",
       "lockMode": "reject",
       "timeoutSeconds": 600
+    },
+    {
+      "id": "arms-clip-save",
+      "label": "FPS Studio · Save one clip",
+      "command": ["python3", "authoring/tools/arms/bake.py", "save"],
+      "lockKey": "arms-clips",
+      "lockMode": "queue",
+      "timeoutSeconds": 120,
+      "args": [
+        { "key": "clip", "kind": "string", "required": true, "pattern": "^[a-z0-9_]+(\\.left)?$" },
+        { "key": "spec", "kind": "string", "required": true, "flag": "--spec", "pattern": "^\\{" }
+      ]
     }
   ],
   "services": {
@@ -81,6 +93,17 @@
         "recipes": "content/atelier/wardrobe.json",
         "portraits": "docs/art/orchard-eyes"
       }
+    },
+    {
+      "id": "chaos-fps",
+      "label": "Chaos FPS Studio",
+      "tabLabel": "FPS Studio",
+      "icon": "⚔️",
+      "group": "People",
+      "preset": "motion-fps",
+      "uiModule": "authoring/tools/arms/fps-studio.mjs",
+      "slots": ["tab"],
+      "config": { "defaultTab": "fps", "viewportMode": "split" }
     },
     {
       "id": "buildings",

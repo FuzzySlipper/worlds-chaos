@@ -1,0 +1,26 @@
+{
+  "schema": "motion-spec/1",
+  "rig": "parahuman-mpfb-123-v1",
+  "id": "bomb_idle",
+  "name": "bomb_idle",
+  "weapon": "right-hand",
+  "fps": 60,
+  "duration": 1.0,
+  "loop": true,
+  "stance": "relaxed",
+  "events": [],
+  "layers": [
+    {
+      "weaponIk": "R",
+      "mode": "set",
+      "curve": "eased",
+      "posAt": "primaryGrip",
+      "leadWith": "cuttingEdge",
+      "lockOffHand": false,
+      "label": "Right hand",
+      "keys": [
+        {"t": 0.0, "pos": [13.17, -42.33, 0.5857], "aim": [-36.98, 11.61], "edgeDir": [0.547, -0.6134, 0.5697], "forearm": [0.592, -0.198, -0.781]}
+      ]
+    }
+  ]
+}

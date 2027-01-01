@@ -1,0 +1,26 @@
+{
+  "schema": "motion-spec/1",
+  "rig": "parahuman-mpfb-123-v1",
+  "id": "revolver_idle",
+  "name": "revolver_idle",
+  "weapon": "pistol",
+  "fps": 60,
+  "duration": 1.0,
+  "loop": true,
+  "stance": "relaxed",
+  "events": [],
+  "layers": [
+    {
+      "weaponIk": "R",
+      "mode": "set",
+      "curve": "eased",
+      "posAt": "primaryGrip",
+      "leadWith": "cuttingEdge",
+      "lockOffHand": false,
+      "label": "Weapon path",
+      "keys": [
+        {"t": 0.0, "pos": [24.25, -22.81, 0.431], "aim": [-21.2, 1.49], "edgeDir": [-0.0987, -0.9951, -0.0105], "forearm": [0.664, -0.537, -0.521]}
+      ]
+    }
+  ]
+}

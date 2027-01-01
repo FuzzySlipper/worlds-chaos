@@ -1,0 +1,26 @@
+{
+  "schema": "motion-spec/1",
+  "rig": "parahuman-mpfb-123-v1",
+  "id": "fists_guard.left",
+  "name": "fists_guard.left",
+  "weapon": "left-hand",
+  "fps": 60,
+  "duration": 1.0,
+  "loop": true,
+  "stance": "relaxed",
+  "events": [],
+  "layers": [
+    {
+      "weaponIk": "L",
+      "mode": "set",
+      "curve": "eased",
+      "posAt": "primaryGrip",
+      "leadWith": "cuttingEdge",
+      "lockOffHand": false,
+      "label": "Left hand",
+      "keys": [
+        {"t": 0.0, "pos": [-11.39, 10.18, 0.3379], "aim": [111.45, 78.64], "edgeDir": [-0.9806, 0.1875, 0.0573], "forearm": [-0.384, -0.922, 0.045]}
+      ]
+    }
+  ]
+}

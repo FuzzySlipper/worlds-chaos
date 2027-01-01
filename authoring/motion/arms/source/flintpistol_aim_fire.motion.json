@@ -1,0 +1,38 @@
+{
+  "schema": "motion-spec/1",
+  "rig": "parahuman-mpfb-123-v1",
+  "id": "flintpistol_aim_fire",
+  "name": "flintpistol_aim_fire",
+  "weapon": "flint-pistol",
+  "hold": {
+    "clip": "flintpistol_aim",
+    "keys": "all"
+  },
+  "fps": 60,
+  "duration": 0.88,
+  "loop": false,
+  "stance": "relaxed",
+  "events": [
+    {"time": 0.2, "name": "fire"}
+  ],
+  "layers": [
+    {
+      "weaponIk": "R",
+      "mode": "set",
+      "curve": "flow",
+      "posAt": "primaryGrip",
+      "leadWith": "cuttingEdge",
+      "lockOffHand": false,
+      "label": "Weapon path",
+      "keys": [
+        {"t": 0.0, "pos": [0.5, -13.8, 0.4693], "aim": [0.0, 0.0], "edgeDir": [0.0, -1.0, -0.0], "forearm": [0.479, -0.474, -0.739], "sights": true},
+        {"t": 0.2002, "pos": [0.5, -13.8, 0.4692], "aim": [0.0, 0.0], "edgeDir": [0.0, -1.0, -0.0], "forearm": [0.479, -0.474, -0.739], "fire": true},
+        {"t": 0.2669, "pos": [0.62, -14.04, 0.4234], "aim": [0.71, 7.96], "edgeDir": [0.0552, -0.9889, 0.1376], "forearm": [0.495, -0.546, -0.676]},
+        {"t": 0.317, "pos": [0.7, -12.86, 0.4298], "aim": [1.19, 13.41], "edgeDir": [0.0457, -0.9719, 0.2308], "forearm": [0.485, -0.613, -0.624]},
+        {"t": 0.4546, "pos": [0.62, -12.61, 0.4651], "aim": [0.72, 8.11], "edgeDir": [0.0018, -0.99, 0.1411], "forearm": [0.47, -0.573, -0.671]},
+        {"t": 0.6256, "pos": [0.53, -13.96, 0.4698], "aim": [0.01, -1.32], "edgeDir": [-0.0184, -0.9996, -0.023], "forearm": [0.47, -0.465, -0.75]},
+        {"t": 0.88, "pos": [0.5, -13.8, 0.4693], "aim": [0.0, 0.0], "edgeDir": [0.0, -1.0, -0.0], "forearm": [0.479, -0.474, -0.739]}
+      ]
+    }
+  ]
+}

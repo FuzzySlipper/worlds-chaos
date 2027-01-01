@@ -1,0 +1,26 @@
+{
+  "schema": "motion-spec/1",
+  "rig": "parahuman-mpfb-123-v1",
+  "id": "sabre_idle",
+  "name": "sabre_idle",
+  "weapon": "sword",
+  "fps": 60,
+  "duration": 1.0,
+  "loop": true,
+  "stance": "relaxed",
+  "events": [],
+  "layers": [
+    {
+      "weaponIk": "R",
+      "mode": "set",
+      "curve": "eased",
+      "posAt": "primaryGrip",
+      "leadWith": "cuttingEdge",
+      "lockOffHand": false,
+      "label": "Weapon path",
+      "keys": [
+        {"t": 0.0, "pos": [28.91, -20.05, 0.4419], "aim": [17.19, 28.83], "edgeDir": [-0.3425, -0.7643, 0.5463], "forearm": [0.179, -0.535, -0.826]}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "schema": "motion-spec/1",
+  "rig": "parahuman-mpfb-123-v1",
+  "id": "carbine_aim",
+  "name": "carbine_aim",
+  "weapon": "carbine",
+  "fps": 60,
+  "duration": 1.0,
+  "loop": true,
+  "stance": "relaxed",
+  "events": [],
+  "layers": [
+    {
+      "weaponIk": "R",
+      "mode": "set",
+      "curve": "eased",
+      "posAt": "primaryGrip",
+      "leadWith": "cuttingEdge",
+      "lockOffHand": true,
+      "label": "Weapon path",
+      "keys": [
+        {"t": 0.0, "pos": [-0.12, -16.84, 0.3039], "aim": [0.0, 0.0], "edgeDir": [0.0, -1.0, -0.0], "forearm": [0.694, -0.515, -0.503], "offForearm": [-0.076, -0.81, -0.581], "sights": true}
+      ]
+    }
+  ]
+}

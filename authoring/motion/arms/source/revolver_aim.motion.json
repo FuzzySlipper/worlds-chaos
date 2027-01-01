@@ -1,0 +1,26 @@
+{
+  "schema": "motion-spec/1",
+  "rig": "parahuman-mpfb-123-v1",
+  "id": "revolver_aim",
+  "name": "revolver_aim",
+  "weapon": "pistol",
+  "fps": 60,
+  "duration": 1.0,
+  "loop": true,
+  "stance": "relaxed",
+  "events": [],
+  "layers": [
+    {
+      "weaponIk": "R",
+      "mode": "set",
+      "curve": "eased",
+      "posAt": "primaryGrip",
+      "leadWith": "cuttingEdge",
+      "lockOffHand": false,
+      "label": "Weapon path",
+      "keys": [
+        {"t": 0.0, "pos": [0.47, -13.74, 0.5072], "aim": [0.0, 0.0], "edgeDir": [0.0, -1.0, -0.0], "forearm": [0.479, -0.474, -0.739], "sights": true}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "schema": "motion-spec/1",
+  "rig": "parahuman-mpfb-123-v1",
+  "id": "sledge_guard",
+  "name": "sledge_guard",
+  "weapon": "sledgehammer",
+  "fps": 60,
+  "duration": 1.0,
+  "loop": true,
+  "stance": "relaxed",
+  "events": [],
+  "layers": [
+    {
+      "weaponIk": "R",
+      "mode": "set",
+      "curve": "eased",
+      "posAt": "primaryGrip",
+      "leadWith": "cuttingEdge",
+      "lockOffHand": true,
+      "label": "Weapon path",
+      "keys": [
+        {"t": 0.0, "pos": [8.91, 0.96, 0.5437], "aim": [44.94, 16.38], "edgeDir": [-0.7326, 0.179, 0.6567], "forearm": [0.475, -0.722, -0.503], "offForearm": [-0.173, -0.985, -0.014]}
+      ]
+    }
+  ]
+}

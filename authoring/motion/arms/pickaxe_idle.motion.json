@@ -1,0 +1,26 @@
+{
+  "schema": "motion-spec/1",
+  "rig": "parahuman-mpfb-123-v1",
+  "id": "pickaxe_idle",
+  "name": "pickaxe_idle",
+  "weapon": "pickaxe",
+  "fps": 60,
+  "duration": 1.0,
+  "loop": true,
+  "stance": "relaxed",
+  "events": [],
+  "layers": [
+    {
+      "weaponIk": "R",
+      "mode": "set",
+      "curve": "eased",
+      "posAt": "primaryGrip",
+      "leadWith": "cuttingEdge",
+      "lockOffHand": false,
+      "label": "Weapon path",
+      "keys": [
+        {"t": 0.0, "pos": [19.73, -16.06, 0.4965], "aim": [18.76, 50.43], "edgeDir": [-0.9746, 0.1038, 0.1984], "forearm": [0.49, -0.841, -0.229]}
+      ]
+    }
+  ]
+}

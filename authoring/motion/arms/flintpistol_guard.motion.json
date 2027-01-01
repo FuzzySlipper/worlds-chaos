@@ -1,0 +1,26 @@
+{
+  "schema": "motion-spec/1",
+  "rig": "parahuman-mpfb-123-v1",
+  "id": "flintpistol_guard",
+  "name": "flintpistol_guard",
+  "weapon": "flint-pistol",
+  "fps": 60,
+  "duration": 1.0,
+  "loop": true,
+  "stance": "relaxed",
+  "events": [],
+  "layers": [
+    {
+      "weaponIk": "R",
+      "mode": "set",
+      "curve": "eased",
+      "posAt": "primaryGrip",
+      "leadWith": "cuttingEdge",
+      "lockOffHand": false,
+      "label": "Weapon path",
+      "keys": [
+        {"t": 0.0, "pos": [27.89, -24.72, 0.4541], "aim": [-10.31, -6.88], "edgeDir": [-0.3172, -0.9326, -0.172], "forearm": [0.427, -0.516, -0.742]}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "schema": "motion-spec/1",
+  "rig": "parahuman-mpfb-123-v1",
+  "id": "bomb_carry",
+  "name": "bomb_carry",
+  "weapon": "right-hand",
+  "hold": {
+    "clip": "bomb_idle",
+    "keys": "all"
+  },
+  "fps": 60,
+  "duration": 1.0,
+  "loop": true,
+  "stance": "relaxed",
+  "events": [],
+  "layers": [
+    {
+      "weaponIk": "R",
+      "mode": "set",
+      "curve": "eased",
+      "posAt": "primaryGrip",
+      "leadWith": "cuttingEdge",
+      "lockOffHand": false,
+      "label": "Right hand",
+      "keys": [
+        {"t": 0.0, "pos": [19.05, -8.55, 0.4462], "aim": [-42.15, 55.22], "edgeDir": [-0.7513, -0.5432, 0.3748], "forearm": [0.465, -0.839, -0.282]}
+      ]
+    }
+  ]
+}

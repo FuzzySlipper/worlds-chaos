@@ -1,0 +1,26 @@
+{
+  "schema": "motion-spec/1",
+  "rig": "parahuman-mpfb-123-v1",
+  "id": "pickaxe_guard",
+  "name": "pickaxe_guard",
+  "weapon": "pickaxe",
+  "fps": 60,
+  "duration": 1.0,
+  "loop": true,
+  "stance": "relaxed",
+  "events": [],
+  "layers": [
+    {
+      "weaponIk": "R",
+      "mode": "set",
+      "curve": "eased",
+      "posAt": "primaryGrip",
+      "leadWith": "cuttingEdge",
+      "lockOffHand": true,
+      "label": "Weapon path",
+      "keys": [
+        {"t": 0.0, "pos": [9.76, 2.66, 0.524], "aim": [42.83, 12.96], "edgeDir": [-0.7491, 0.1987, 0.632], "forearm": [0.482, -0.771, -0.416], "offForearm": [-0.076, -0.997, 0.026]}
+      ]
+    }
+  ]
+}

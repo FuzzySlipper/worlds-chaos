@@ -1,0 +1,36 @@
+{
+  "schema": "motion-spec/1",
+  "rig": "parahuman-mpfb-123-v1",
+  "id": "carbine_aim_fire",
+  "name": "carbine_aim_fire",
+  "weapon": "carbine",
+  "hold": {
+    "clip": "carbine_aim",
+    "keys": "all"
+  },
+  "fps": 60,
+  "duration": 0.785,
+  "loop": false,
+  "stance": "relaxed",
+  "events": [
+    {"time": 0.095, "name": "fire"}
+  ],
+  "layers": [
+    {
+      "weaponIk": "R",
+      "mode": "set",
+      "curve": "flow",
+      "posAt": "primaryGrip",
+      "leadWith": "cuttingEdge",
+      "lockOffHand": true,
+      "label": "Weapon path",
+      "keys": [
+        {"t": 0.0, "pos": [-0.12, -16.84, 0.3039], "aim": [0.0, 0.0], "edgeDir": [0.0, -1.0, -0.0], "forearm": [0.694, -0.515, -0.503], "offForearm": [-0.076, -0.81, -0.581], "sights": true},
+        {"t": 0.096, "pos": [-0.12, -16.84, 0.3038], "aim": [0.0, 0.0], "edgeDir": [0.0, -1.0, -0.0], "forearm": [0.694, -0.515, -0.503], "offForearm": [-0.076, -0.81, -0.581], "fire": true},
+        {"t": 0.1503, "pos": [0.12, -18.14, 0.2696], "aim": [0.34, 2.32], "edgeDir": [0.0294, -0.9988, 0.0403], "forearm": [0.706, -0.514, -0.487], "offForearm": [-0.055, -0.835, -0.548]},
+        {"t": 0.3466, "pos": [-0.01, -16.11, 0.3034], "aim": [0.32, 2.16], "edgeDir": [0.0, -0.9993, 0.0377], "forearm": [0.692, -0.533, -0.487], "offForearm": [-0.079, -0.831, -0.55]},
+        {"t": 0.785, "pos": [-0.12, -16.84, 0.3039], "aim": [0.0, 0.0], "edgeDir": [0.0, -1.0, -0.0], "forearm": [0.694, -0.515, -0.503], "offForearm": [-0.076, -0.81, -0.581]}
+      ]
+    }
+  ]
+}
