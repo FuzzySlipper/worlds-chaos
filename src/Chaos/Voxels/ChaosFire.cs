@@ -52,7 +52,7 @@ internal sealed partial class ChaosFire : IDisposable
 
         try
         {
-            FireCreateRequest request = new(session, seed == 0 ? 1UL : seed, false);
+            FireCreateRequest request = new(session, seed == 0 ? 1UL : seed, false, FireStepping.Updates);
             fire = createFire is not null ? createFire(request) : engine.Fire.Create(request);
             RegisterMatters();
             presentation = CreatePresentation();
