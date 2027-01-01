@@ -628,7 +628,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             observerHolder: "player"));
 
         // Asymmetric Ridge Outriders watches: player->band AND band->player on the same Clock & RoadSightings.
-        RoadSubject bandSubject = RoadSubject.Of(ChaosMap.RoadBandId, Convoy.Journeys, ChaosMap.RoadBandId);
+        // Uses RoadBand.MotionAt so live combat/rejoining tracks the leader's real spot instead of a phantom journey.
+        RoadSubject bandSubject = RoadSubject.From(ChaosMap.RoadBandId, moment => RoadBand.MotionAt(moment));
         Ranges.Watch(new RangeWatch(
             BandContactWatchId,
             playerSubject,
@@ -1621,6 +1622,9 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
 
         if (!retargetingEscort && WagonTrail.EscortingWagon)
             WagonTrail = WagonTrail with { EscortingWagon = false };
+
+        if (!Sightings.SeesNow("player", ChaosMap.RoadBandId))
+            RoadBand.ResetEncounterWarning();
 
         if (!Travel.IsActive)
         {

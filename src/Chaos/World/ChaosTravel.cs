@@ -858,9 +858,15 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
     public void Exited(RangeEvent exited)
     {
         if (string.Equals(exited.Kind, "contact", StringComparison.Ordinal))
+        {
             world.Meetings.ContactExited(exited);
+        }
         else
+        {
             world.Sightings.RangeExited(exited);
+            if (string.Equals(exited.WatchId, ChaosSightings.BandSightingRangeWatchId, StringComparison.Ordinal))
+                world.RoadBand.ResetEncounterWarning();
+        }
     }
 
     // IMeetingRules
@@ -890,7 +896,7 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
         if (!world.RoadBand.HasActiveFighters || world.RoadBand.Way is not { } bandWay)
             return MeetingDecision.Pass;
 
-        bool ambushed = world.RoadBand.HasActiveAmbushOnPlayer(entered.At);
+        bool ambushed = world.RoadBand.HasActiveAmbushOnPlayer();
         if (!ambushed && passedBandRun is int passed && passed == world.RoadBand.EncounterRun)
             return MeetingDecision.Pass;
 
@@ -1101,7 +1107,7 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
                 ? "Ambush on the road — the Ridge outriders bar the way!"
                 : "Stepped down to face the Ridge outriders.";
             world.LastNotice = LastEvent;
-            if (offer.Forced || world.RoadBand.HasActiveAmbushOnPlayer(world.Clock.Now))
+            if (offer.Forced || world.RoadBand.HasActiveAmbushOnPlayer())
                 world.RoadBand.EngageAmbushInPlay(world.Clock.Now, announce: true);
             return;
         }

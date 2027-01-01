@@ -525,6 +525,7 @@ internal sealed class ChaosConvoy : IJourneyRules
             return;
         }
         Journeys.Step(0, pace);
+        BandDelegate?.FlushPendingReconcile(roster.Now);
         WorkTheGate();
         doorways.Step(1);
         carried = OnWagon;
@@ -804,7 +805,11 @@ internal sealed class ChaosConvoy : IJourneyRules
     }
     public void Went(Journey journey)
     {
-        if (journey.Name == ChaosMap.RoadBandId) return;
+        if (journey.Name == ChaosMap.RoadBandId)
+        {
+            BandDelegate?.Went(journey);
+            return;
+        }
         SeeToTheWagon(stands: false);
     }
 

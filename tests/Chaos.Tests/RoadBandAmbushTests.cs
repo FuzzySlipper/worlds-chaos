@@ -80,7 +80,7 @@ public sealed class RoadBandAmbushTests(ITestOutputHelper output)
                                 reloaded.Start();
                                 w = reloaded.World;
                                 reloaded.Country.WeatherSystem.Have(ChaosWeather.Fine, feet.X, feet.Z, w.Clock.Now, lastsHours: 24, radiusMetres: 24_000);
-                                Assert.True(w.RoadBand.HasActiveAmbushOnPlayer(w.Clock.Now),
+                                Assert.True(w.RoadBand.HasActiveAmbushOnPlayer(),
                                     "Mid-approach save/reload must preserve outriders' ambush state.");
                             }
                         }
@@ -175,7 +175,7 @@ public sealed class RoadBandAmbushTests(ITestOutputHelper output)
             w.RefreshPlayerSightings();
             Assert.True(w.Sightings.SeesNow("player", ChaosMap.RoadBandId));
             Assert.False(w.Sightings.SeesNow(ChaosMap.RoadBandId, "player"));
-            Assert.False(w.RoadBand.HasActiveAmbushOnPlayer(w.Clock.Now));
+            Assert.False(w.RoadBand.HasActiveAmbushOnPlayer());
             output.WriteLine($"Off-road warning: player sees band at {pDist:F0} m (cap {pCap:F0} m), band blind (cap {bCap:F0} m).");
         });
 
@@ -214,7 +214,7 @@ public sealed class RoadBandAmbushTests(ITestOutputHelper output)
                 w.Travel.Step(0.05);
             }
             Assert.True(playerSpottedFirst, "Expected player to get timely warning first in Storm.");
-            Assert.False(w.RoadBand.HasActiveAmbushOnPlayer(w.Clock.Now), "Outriders must NOT have spotted player yet.");
+            Assert.False(w.RoadBand.HasActiveAmbushOnPlayer(), "Outriders must NOT have spotted player yet.");
 
             // Player heeds the warning and cuts laterally off-road onto the dry ridge beside the Grain Road,
             // then slips past the oncoming outriders in Storm completely unseen!
@@ -247,12 +247,12 @@ public sealed class RoadBandAmbushTests(ITestOutputHelper output)
                     if (w.Travel.Phase == TravelPhase.Paused) w.Travel.Resume();
                 }
                 w.Travel.Step(0.05);
-                if (spottedDiag is null && w.RoadBand.HasActiveAmbushOnPlayer(w.Clock.Now))
+                if (spottedDiag is null && w.RoadBand.HasActiveAmbushOnPlayer())
                     spottedDiag = $"spotted at guard={guard} road={w.Travel.Course?.Road.Name} legs={string.Join(",", detour.Legs!.Select(l => $"{l.Road.Name}({l.Distance:0}m)"))} truth={w.SightingRules.DescribeTruthDebug(w.Clock.Now)}";
             }
             Assert.False(w.Sightings.SeesNow(ChaosMap.RoadBandId, "player"),
                 $"Off-road Storm detour must slip past outriders unseen ({spottedDiag ?? w.SightingRules.DescribeTruthDebug(w.Clock.Now)}).");
-            Assert.False(w.RoadBand.HasActiveAmbushOnPlayer(w.Clock.Now),
+            Assert.False(w.RoadBand.HasActiveAmbushOnPlayer(),
                 $"Outriders must never trigger an ambush when slipped past off-road ({spottedDiag ?? w.SightingRules.DescribeTruthDebug(w.Clock.Now)}).");
             output.WriteLine($"Storm + C3 off-road slip-past succeeded cleanly ({w.SightingRules.DescribeTruthDebug(w.Clock.Now)}).");
         });
@@ -444,6 +444,188 @@ public sealed class RoadBandAmbushTests(ITestOutputHelper output)
             Assert.Contains("band=[", truth);
             Assert.Contains("bLos=(", truth);
             output.WriteLine($"Band states verified; truth: {truth}");
+        });
+    }
+
+    [Fact]
+    public void Review_regressions_no_stale_ambush_timer_ridge_tracks_repeat_warning_and_combat_journey_hold()
+    {
+        using EngineTestHost host = EngineTestHost.Create();
+
+        // R13144-7: Default ridge tracks must report the ridge road & compass heading, NEVER Northbank/Redgate.
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
+            game.Start();
+            ChaosWorld w = game.World;
+            Road ridge = w.Layout.BandRidgeRoad!;
+            Road ridgeBack = w.Layout.BandRidgeRoadReturn!;
+
+            Trace ridgeUp = new(1, $"{ChaosMap.RoadBandId} (ridge-up) at ridge-foot", w.Clock.Now, ridgeBack.At(0));
+            Trace ridgeDown = new(2, $"{ChaosMap.RoadBandId} (ridge-down) at ridge-head", w.Clock.Now, ridge.At(0));
+            string upHeading = ChaosSightings.DescribeTrackHeading(ridgeUp, w.Layout.BandRidgeRoadLabel);
+            string downHeading = ChaosSightings.DescribeTrackHeading(ridgeDown, w.Layout.BandRidgeRoadLabel);
+            Assert.Contains(w.Layout.BandRidgeRoadLabel, upHeading, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("up ", upHeading, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("Northbank", upHeading, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("Redgate", upHeading, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains(w.Layout.BandRidgeRoadLabel, downHeading, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("down ", downHeading, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("Northbank", downHeading, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("Redgate", downHeading, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal("ridge-up", ChaosRoadBand.TrackDirectionTag(ChaosMap.BandRidgeRoadReturnName));
+            Assert.Equal("ridge-down", ChaosRoadBand.TrackDirectionTag(ChaosMap.BandRidgeRoadName));
+        });
+
+        // R13144-6 & R13144-8: Breaking LOS clears ambush immediately (zero 180 s timer!), and exiting 350 m range
+        // yields a fresh danger warning & pause when the same patrol returns on a later trip.
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
+            game.Start();
+            ChaosWorld w = game.World;
+            Vector3 feet = w.PlayerValleyWorldFeet();
+            game.Country.WeatherSystem.Have(ChaosWeather.Fine, feet.X, feet.Z, w.Clock.Now, lastsHours: 24, radiusMetres: 24_000);
+
+            w.RoadBand.PlaceOnGrainRoad(alongMetres: 1900.0, returning: false, now: w.Clock.Now);
+            GrainRoadPreview toNb = w.TravelRules.PlanGrainRoadTrip(targetQuery: "northbank", allowField: false);
+            Assert.Null(w.StartOrRerouteMapTravel(toNb, paused: false, playback: 16));
+
+            // Advance until both band & player have spotted each other (first encounter danger stop).
+            bool firstWarn = false;
+            double deadline = w.Clock.Now + 600.0;
+            while (w.Clock.Now < deadline)
+            {
+                if (w.Sightings.SeesNow("player", ChaosMap.RoadBandId) && w.Travel.Phase == TravelPhase.Paused)
+                {
+                    firstWarn = true;
+                    break;
+                }
+                if (w.Meetings.Offer is { Journey: ChaosMap.GrainWagonId })
+                {
+                    w.Meetings.Pass();
+                    if (w.Travel.Phase == TravelPhase.Paused) w.Travel.Resume();
+                }
+                w.Travel.Step(0.05);
+            }
+            Assert.True(firstWarn, "Expected first danger pause when spotting outriders.");
+            Assert.True(w.RoadBand.HasActiveAmbushOnPlayer());
+
+            // R13144-6: Drop Storm so LOS breaks immediately -> HasActiveAmbushOnPlayer MUST immediately clear (zero 180 s timer)!
+            game.Country.WeatherSystem.Have(ChaosWeather.Storm, feet.X, feet.Z, w.Clock.Now, lastsHours: 24, radiusMetres: 24_000);
+            w.Travel.Resume();
+            w.Travel.Step(0.5);
+            Assert.False(w.Sightings.SeesNow(ChaosMap.RoadBandId, "player"));
+            Assert.False(w.RoadBand.HasActiveAmbushOnPlayer(),
+                "Breaking sight must immediately clear ambush state with zero separate 180 s timer.");
+
+            // R13144-8: Retreat south past the 350 m exit range back toward Redgate, restore Fine weather,
+            // then set out north again -> MUST warn & pause again on the fresh encounter!
+            w.Travel.Reverse(resume: true);
+            double exitDeadline = w.Clock.Now + 400.0;
+            while (w.Clock.Now < exitDeadline && w.Travel.Phase == TravelPhase.Moving)
+            {
+                if (w.Meetings.Offer is { Journey: ChaosMap.GrainWagonId })
+                {
+                    w.Meetings.Pass();
+                    if (w.Travel.Phase == TravelPhase.Paused) w.Travel.Resume();
+                }
+                w.Travel.Step(0.05);
+            }
+            game.Country.WeatherSystem.Have(ChaosWeather.Fine, feet.X, feet.Z, w.Clock.Now, lastsHours: 24, radiusMetres: 24_000);
+            w.RoadBand.PlaceOnGrainRoad(alongMetres: 1900.0, returning: false, now: w.Clock.Now);
+            GrainRoadPreview secondTrip = w.TravelRules.PlanGrainRoadTrip(targetQuery: "northbank", allowField: false);
+            Assert.Null(w.StartOrRerouteMapTravel(secondTrip, paused: false, playback: 16));
+
+            bool secondWarn = false;
+            double secondDeadline = w.Clock.Now + 600.0;
+            while (w.Clock.Now < secondDeadline)
+            {
+                if (w.Sightings.SeesNow("player", ChaosMap.RoadBandId) && w.Travel.Phase == TravelPhase.Paused)
+                {
+                    secondWarn = true;
+                    break;
+                }
+                if (w.Meetings.Offer is { Journey: ChaosMap.GrainWagonId })
+                {
+                    w.Meetings.Pass();
+                    if (w.Travel.Phase == TravelPhase.Paused) w.Travel.Resume();
+                }
+                w.Travel.Step(0.05);
+            }
+            Assert.True(secondWarn, "Later trip encountering the patrol again must still raise a danger pause (not silenced by Reacquired).");
+        });
+
+        // R13144-9: During live ambush pursuit, journey road progress stays suspended (no phantom moving patrol),
+        // MotionAt tracks Vane's actual live spot, and breaking pursuit walks Vane back instead of snapping ahead.
+        host.Call(engine =>
+        {
+            using ChaosProduct game = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
+            game.Start();
+            ChaosWorld w = game.World;
+            Vector3 feet = w.PlayerValleyWorldFeet();
+            game.Country.WeatherSystem.Have(ChaosWeather.Fine, feet.X, feet.Z, w.Clock.Now, lastsHours: 24, radiusMetres: 24_000);
+
+            w.RoadBand.PlaceOnGrainRoad(alongMetres: 1900.0, returning: false, now: w.Clock.Now);
+            GrainRoadPreview toNb = w.TravelRules.PlanGrainRoadTrip(targetQuery: "northbank", allowField: false);
+            Assert.Null(w.StartOrRerouteMapTravel(toNb, paused: false, playback: 16));
+
+            double deadline = w.Clock.Now + 900.0;
+            while (w.Clock.Now < deadline)
+            {
+                if (w.Travel.Phase == TravelPhase.Paused && w.Meetings.Offer is null) w.Travel.Resume();
+                if (w.Meetings.Offer is { Journey: ChaosMap.GrainWagonId })
+                {
+                    w.Meetings.Pass();
+                    if (w.Travel.Phase == TravelPhase.Paused) w.Travel.Resume();
+                }
+                else if (w.Meetings.Offer is { Journey: ChaosMap.RoadBandId })
+                {
+                    break;
+                }
+                w.Travel.Step(0.05);
+            }
+            long waitStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            while (w.Travel.IsActive && System.Diagnostics.Stopwatch.GetElapsedTime(waitStart).TotalSeconds < 25.0)
+            {
+                game.Step(default, 1f / 60f);
+                if (w.Travel.IsActive) Thread.Sleep(10);
+            }
+            Assert.False(w.Travel.IsActive);
+
+            double bodyAtFightStart = w.RoadBand.Way!.Body;
+            // Displace Vane 12 m off the road while fighting and step 60 frames (~1 s of live play).
+            Standing vaneBefore = w.Roster.StandingOf(w.RoadBand.Leader);
+            Vector3 kitedScene = vaneBefore.Feet + new Vector3(12f, 0f, 0f);
+            w.Roster.Walk(w.RoadBand.Leader, kitedScene, vaneBefore.Yaw);
+            for (int i = 0; i < 60; i++)
+                game.Step(default, 1f / 60f);
+
+            // Road journey Body must stay frozen during combat (never advancing down the road while Vane fights!).
+            Assert.Equal(bodyAtFightStart, w.RoadBand.Way!.Body, 3);
+            Assert.Equal("combat", w.RoadBand.Way.Held?.By);
+            // RoadMotion supplied to RoadRanges/RoadSightings must report Vane's actual live spot (Standing), not a moving journey!
+            RoadMotion liveMotion = w.RoadBand.MotionAt(w.Clock.Now);
+            Assert.False(liveMotion.IsMoving);
+            Vector3 liveVaneValley = w.Atlas.In(ChaosMap.Valley, w.Roster.Where(w.RoadBand.Leader)!.Value).Feet;
+            Vector3 motionValley = w.Atlas.In(ChaosMap.Valley, liveMotion.Stationary).Feet;
+            Assert.True(double.Hypot(liveVaneValley.X - motionValley.X, liveVaneValley.Z - motionValley.Z) < 0.5,
+                "Band RoadMotion must track Vane's actual live position during combat.");
+
+            // Break pursuit while Vane is still > 5 m off the road -> next tick must NOT snap Vane straight back onto the road!
+            w.NoticingRules.ClearHostile(ChaosRoadBand.LeaderOrigin.Name);
+            w.NoticingRules.ClearHostile(ChaosRoadBand.ScoutOrigin.Name);
+            w.Notices.Forget(ChaosRoadBand.LeaderOrigin.Name);
+            w.Notices.Forget(ChaosRoadBand.ScoutOrigin.Name);
+            Vector3 vaneAfterBreak = w.Roster.StandingOf(w.RoadBand.Leader).Feet;
+            Vector3 offsetFar = vaneAfterBreak + new Vector3(14f, 0f, 0f);
+            w.Roster.Walk(w.RoadBand.Leader, offsetFar, vaneBefore.Yaw);
+            game.Step(default, 1f / 60f);
+            Vector3 vaneOneFrameLater = w.Roster.StandingOf(w.RoadBand.Leader).Feet;
+            Assert.True(Vector3.Distance(offsetFar, vaneOneFrameLater) < 1.0f,
+                $"Breaking pursuit must walk Vane back smoothly instead of snapping to the road (moved {Vector3.Distance(offsetFar, vaneOneFrameLater):F2} m in 1 frame).");
+            Assert.Equal("rejoining-road", w.RoadBand.Way.Held?.By);
+            output.WriteLine("R13144-6..9 review regressions verified cleanly.");
         });
     }
 }

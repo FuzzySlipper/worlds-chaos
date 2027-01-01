@@ -323,7 +323,7 @@ internal sealed class ChaosSightings : ISightingRules
         if (moment - trace.At <= WagonCheckEverySeconds && world.Sightings.SeesNow(observer, matter))
             return null;
 
-        string heading = DescribeTrackHeading(trace);
+        string heading = DescribeTrackHeading(trace, world.Layout.BandRidgeRoadLabel);
         string clarity = left >= 0.65f ? "fresh" : left >= 0.35f ? "fading" : "faint";
         string what = isWagon
             ? $"Wheel tracks ({clarity}), {heading}"
@@ -340,16 +340,6 @@ internal sealed class ChaosSightings : ISightingRules
 
     public SightingReaction React(SightingEvent happened)
     {
-        if (string.Equals(happened.Observer, ChaosMap.RoadBandId, StringComparison.Ordinal)
-            && string.Equals(happened.Matter, "player", StringComparison.Ordinal))
-        {
-            if (happened.Kind == SightingEventKind.Spotted)
-                world.RoadBand.OnBandSpottedPlayer(happened.At);
-            else if (happened.Kind == SightingEventKind.LostSight)
-                world.RoadBand.OnBandLostSightOfPlayer();
-            return SightingReaction.Note;
-        }
-
         if (!string.Equals(happened.Observer, "player", StringComparison.Ordinal))
             return SightingReaction.Note;
 
@@ -362,17 +352,23 @@ internal sealed class ChaosSightings : ISightingRules
                 world.OnNewPartyKnowledge(happened.Matter, happened);
         }
 
-        if (happened.Kind == SightingEventKind.Spotted && !happened.Reacquired)
+        if (happened.Kind == SightingEventKind.Spotted)
         {
             if (string.Equals(happened.Matter, ChaosMap.RoadBandId, StringComparison.Ordinal))
             {
-                // Hostile armed outriders are danger: timely warning interrupts active road travel so the player can avoid, detour off-road, or confront.
+                // Hostile armed outriders are danger: warn & interrupt once per distinct encounter (resetting on
+                // range exit, patrol turnaround, or fresh trip), so later encounters always warn without spamming mid-encounter.
+                if (!world.RoadBand.TryConsumeEncounterWarning())
+                    return SightingReaction.Note;
                 const string warning = "Spotted the Ridge outriders ahead — turn back, slip off-road, or press on.";
                 return world.Travel.IsActive ? SightingReaction.Interrupt(warning) : SightingReaction.Warn(warning);
             }
-            if (world.Travel.IsActive && !world.MapSettings.AutoStopOnlyForDangerOrObstacle)
-                return SightingReaction.Interrupt("Spotted the grain wagon on the road.");
-            return SightingReaction.Warn("Spotted the grain wagon.");
+            if (!happened.Reacquired)
+            {
+                if (world.Travel.IsActive && !world.MapSettings.AutoStopOnlyForDangerOrObstacle)
+                    return SightingReaction.Interrupt("Spotted the grain wagon on the road.");
+                return SightingReaction.Warn("Spotted the grain wagon.");
+            }
         }
 
         if (happened.Kind == SightingEventKind.FoundTrace)
@@ -403,8 +399,14 @@ internal sealed class ChaosSightings : ISightingRules
         return $"Grain wagon headed {compass}";
     }
 
-    internal static string DescribeTrackHeading(Trace trace)
+    internal static string DescribeTrackHeading(Trace trace, string ridgeRoadLabel = "the ridge road")
     {
+        if (trace.What.Contains("(ridge-down)", StringComparison.OrdinalIgnoreCase))
+            return $"headed {FormatCompass(trace.Where.Yaw)} down {ridgeRoadLabel}";
+        if (trace.What.Contains("(ridge-up)", StringComparison.OrdinalIgnoreCase))
+            return $"headed {FormatCompass(trace.Where.Yaw)} up {ridgeRoadLabel}";
+        if (trace.What.Contains("(porte-south)", StringComparison.OrdinalIgnoreCase))
+            return $"headed {FormatCompass(trace.Where.Yaw)} from Winter Porte";
         if (trace.What.Contains("(return)", StringComparison.OrdinalIgnoreCase))
             return "headed north toward Northbank";
         if (trace.What.Contains("(outbound)", StringComparison.OrdinalIgnoreCase))
@@ -486,12 +488,11 @@ internal sealed class ChaosSightings : ISightingRules
                 $"{bandKnown.Kind}({bandKnown.How},ev={ChaosKnowingRules.FormatClock(bandKnown.EventAt)},at=({bandKnown.Where?.Feet.X:0.0},{bandKnown.Where?.Feet.Z:0.0}))");
         bool playerSeesBand = world.Sightings.SeesNow("player", ChaosMap.RoadBandId);
         bool bandSeesPlayer = world.Sightings.SeesNow(ChaosMap.RoadBandId, "player");
-        bool ambush = world.RoadBand.HasActiveAmbushOnPlayer(now);
-        if (world.RoadBand.Way is not { } bWay)
+        bool ambush = world.RoadBand.HasActiveAmbushOnPlayer();
+        if (world.RoadBand.Way is not { } bWay || world.RoadBand.CurrentSpot(now) is not Spot realBand)
             return FormattableString.Invariant($"alive={world.RoadBand.HasActiveFighters} playerSees={playerSeesBand} bandSees={bandSeesPlayer} ambush={ambush} knows={knownStr} truth=off-road");
 
         double along = bWay.At(now);
-        Spot realBand = bWay.SpotAt(along);
         bool pVis = HasSightline(playerSpot, realBand, now, out double pDist, out double pCap, out string pReason);
         bool bVis = HasBandSightline(realBand, playerSpot, now, out double bDist, out double bCap, out string bReason);
         return FormattableString.Invariant(
