@@ -35,6 +35,10 @@ should turn in and out with the pleats.
 
 ## The Straits Guard
 
+The [South Gate watch](watch-and-brigades.md) gives Sera the enlisted
+coat and keys. Compare the watch with the four original service cuts
+below. The same guide covers the missing quay trades and fire brigades.
+
 [![Four service cuts in three palettes](art/porte-wardrobe/guard.webp)](art/porte-wardrobe/guard.webp)
 
 From left to right, identify the **fleet commander** by the diagonal

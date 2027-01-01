@@ -932,6 +932,22 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         page.Button("Meridian Guard · Solar", "chaos.dress solar saved green");
         page.Button("Meridian Guard · Alabaster", "chaos.dress alabaster saved green");
         page.Button("Meridian Guard · Vesper", "chaos.dress vesper saved green");
+        page.Under("Porte watch and wharf");
+        page.Button("Sera and Corin · Gate watch", "chaos.dress south_gate 18 green");
+        page.Button("Sera · Day watch coat", "chaos.dress south_gate 18 lida");
+        page.Button("Porters, purser and ferry", "chaos.dress bale_wharf 18 green");
+        page.Button("Chandlery, cooperage and sail loft", "chaos.dress sail_court 18 green");
+        page.Button("Hawkers · Silk Market", "chaos.dress silk_market 18 green");
+        page.Under("Fire brigades");
+        page.Button("Winter Porte · Quay", "chaos.dress winter_porte_fire 18 green");
+        page.Button("Iron Counties · Station", "chaos.dress utilitarian_fire 18 green");
+        page.Button("Orchard Cross · Volunteers", "chaos.dress rural_fire 18 green");
+        page.Button("Soundings Company · River", "chaos.dress colonial_fire 18 green");
+        page.Button("Court of Hours · Star", "chaos.dress celestial_fire 18 green");
+        page.Button("Green Register · Mains", "chaos.dress necromancers_fire 18 green");
+        page.Button("Stair Cities · Rain court", "chaos.dress heights_fire 18 green");
+        page.Button("Still Current · Sluice", "chaos.dress still_current_fire 18 green");
+        page.Button("Long Caravan · Wind Road", "chaos.dress long_caravan_fire 18 green");
         page.Under("Winter Porte residents");
         page.Button("Customs quay · All twelve", "chaos.dress winter_porte saved green");
         page.Button("Harbour office and packet", "chaos.dress winter_porte saved first");
@@ -1289,12 +1305,12 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         var roster = OrchardCast.Load(engine);
         if (glaze is not (null or "mixed") && !roster.Porcelain.ContainsKey(glaze))
             return "Choose mixed or " + string.Join(", ", roster.Porcelain.Keys);
-        var town = roster.Sets.GetValueOrDefault(set);
+        var town = roster.Fitting(set);
         if (town == null && set != "rural")
         {
             var unit = roster.Sets.Values.FirstOrDefault(s => s.Liveries?.Contains(set) == true);
             if (unit == null)
-                return "Choose rural or " + string.Join(", ", roster.Sets.Keys.Concat(roster.Sets.Values.SelectMany(s => s.Liveries ?? [])));
+                return "Choose rural or " + string.Join(", ", roster.Fittings.Keys.Concat(roster.Sets.Keys).Concat(roster.Sets.Values.SelectMany(s => s.Liveries ?? [])));
             town = unit with { Livery = set };
         }
         uint number = roster.Seed;

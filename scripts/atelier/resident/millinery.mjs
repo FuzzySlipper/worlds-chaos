@@ -74,6 +74,7 @@ for (const frame of ['m', 'f']) {
   const rig = heads[0].rig;
   for (const [key, entry] of Object.entries(roster.hats)) {
     if (entry.frame !== frame) continue;
+    if (process.argv.includes('--brigade') && !key.startsWith('fire-') && key !== 'gate-fez') continue;
     if (process.argv.includes('--service') && !entry.uniform) continue;
     if (process.argv.includes('--porte') && !porteHats[key]) continue;
     if (process.argv.includes('--hours') && !hoursHats[key]) continue;

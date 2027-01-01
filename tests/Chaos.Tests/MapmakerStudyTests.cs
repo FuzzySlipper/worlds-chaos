@@ -251,6 +251,14 @@ public sealed class MapmakerStudyTests
             Draw();
             Assert.Contains("Straits Guard · green", game.StudyDress("ice-road", "18", "green"));
             Draw();
+            foreach (var fitting in new[] { "south_gate", "bale_wharf", "sail_court", "silk_market",
+                "winter_porte_fire", "colonial_fire", "rural_fire" })
+            {
+                Assert.Contains(" · green", game.StudyDress(fitting, "18", "green"));
+                Draw();
+            }
+            Assert.Contains("quay-sentry", game.StudyDress("south_gate", "18", "lida-walk"));
+            Draw();
             Assert.Contains("silas · walk", game.StudyDress("quay_guard", "18", "silas-walk"));
             Draw();
             Assert.Contains("Straits Guard · green", game.StudyDress("ice-road", "18", "ice"));

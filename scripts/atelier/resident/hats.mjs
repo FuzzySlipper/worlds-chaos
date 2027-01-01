@@ -1,6 +1,7 @@
 // Hat cloth, ribbon, binding and hardware. Each island has a small,
 // point-sampled dye ramp. Keep the contrast in the edges and trimmings.
 import sharp from 'sharp';
+import { brigadeHats, brigadeHelm, badge } from './brigade-helm.mjs';
 import { porteHats, porteHat, porteMark } from './porte-hats.mjs';
 import { hoursHats, hoursHat, headband } from './hours-hats.mjs';
 import { worksHats, worksHat } from './works-hats.mjs';
@@ -10,6 +11,7 @@ import { roadHats, roadHat, roadBinding } from './road-hats.mjs';
 import { strandHats, strandHat, strawTone } from './strand-hats.mjs';
 const palette = {
   ...strandHats,
+  ...brigadeHats,
   ...roadHats,
   ...canalHats,
   ...terraceHats,
@@ -107,7 +109,12 @@ export async function paintHat(id, path) {
           data.set(capWeave(id, x, y), ((y + first) * width + x) * 3);
           continue;
         }
-        const dye = hoursHats[id] ? headband(id, slot, x, y, base) : base;
+        const dye =
+          brigadeHats[id] && slot === 4
+            ? badge(id, x, y, base)
+            : hoursHats[id]
+              ? headband(id, slot, x, y, base)
+              : base;
         const rgb = dye.map((c, i) =>
           Math.max(0, Math.min(255, c + tone + (i === 0 ? 3 : -2) * Math.round(wash))),
         );
@@ -461,6 +468,7 @@ function panels(tools, id, skull, locks) {
   if (roadHats[id]) return roadHat(tools, id, skull);
   if (strandHats[id]) return strandHat(tools, id, skull, locks);
   if (hoursHats[id]) return hoursHat(tools, id, skull);
+  if (brigadeHats[id]) return brigadeHelm(tools, id, skull);
   if (porteHats[id]) return porteHat(tools, id, skull);
   if (services.includes(id)) return serviceCap(tools, id, skull);
   if (id === 'flat') return workCap(tools, skull);

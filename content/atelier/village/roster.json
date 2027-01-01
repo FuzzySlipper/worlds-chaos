@@ -14,7 +14,123 @@
     { "id": "linus", "trade": "Cooper", "frame": "m", "cuts": ["smock","flannel","forge"], "colours": ["oat","spruce","walnut"], "hats": ["derby","flat","harvest"] },
     { "id": "rosa", "trade": "Dyer", "frame": "f", "cuts": ["day","stroll"], "colours": ["rust","mulberry","brick"], "hats": ["kerchief","poke","boater"] }
   ],
+  "fittings": {
+    "south_gate": {
+      "label": "South Gate watch",
+      "source": "quay_guard",
+      "slots": {
+        "lida": "sentry_f",
+        "nels": "nels"
+      },
+      "edits": {}
+    },
+    "bale_wharf": {
+      "label": "Bale Wharf",
+      "source": "winter_porte",
+      "slots": {
+        "lida": "porter_f",
+        "oskar": "porter_m",
+        "nels": "purser_m",
+        "silas": "ferryman_m"
+      },
+      "edits": {}
+    },
+    "sail_court": {
+      "label": "Sail Court",
+      "source": "winter_porte",
+      "slots": {
+        "oskar": "chandler_m",
+        "nels": "cooper_m",
+        "anja": "weaver_f",
+        "silas": "sailmaker_m"
+      },
+      "edits": {}
+    },
+    "silk_market": {
+      "label": "Silk Market",
+      "source": "winter_porte",
+      "slots": {
+        "ida": "hawker_f",
+        "silas": "hawker_m",
+        "mara": "mara",
+        "petra": "petra"
+      },
+      "edits": {}
+    }
+  },
   "sets": {
+    "winter_porte_fire": {
+      "label": "Porte fire brigade", "district": "winter_porte", "kind": "service", "edits": {},
+      "livery": "fire-quay", "liveries": ["fire-quay"],
+      "roles": {
+        "oskar": {"trade":"Fire brigade","cuts":["pump-m"],"hats":["fire-quay-m"]},
+        "lida": {"trade":"Fire brigade","cuts":["pump-f"],"hats":["fire-quay-f"]}
+      }
+    },
+    "utilitarian_fire": {
+      "label": "Counties fire brigade", "district": "utilitarian", "kind": "service", "edits": {},
+      "livery": "fire-station", "liveries": ["fire-station"],
+      "roles": {
+        "oskar": {"trade":"Fire brigade","cuts":["pump-m"],"hats":["fire-station-m"]},
+        "lida": {"trade":"Fire brigade","cuts":["pump-f"],"hats":["fire-station-f"]}
+      }
+    },
+    "rural_fire": {
+      "label": "Orchard fire brigade", "district": "rural", "kind": "service", "edits": {},
+      "livery": "fire-mill", "liveries": ["fire-mill"],
+      "roles": {
+        "oskar": {"trade":"Fire brigade","cuts":["pump-m"],"hats":["fire-mill-m"]},
+        "lida": {"trade":"Fire brigade","cuts":["pump-f"],"hats":["fire-mill-f"]}
+      }
+    },
+    "colonial_fire": {
+      "label": "Strand fire brigade", "district": "colonial", "kind": "service", "edits": {},
+      "livery": "fire-river", "liveries": ["fire-river"],
+      "roles": {
+        "oskar": {"trade":"Fire brigade","cuts":["pump-m"],"hats":["fire-river-m"]},
+        "lida": {"trade":"Fire brigade","cuts":["pump-f"],"hats":["fire-river-f"]}
+      }
+    },
+    "celestial_fire": {
+      "label": "Hours fire brigade", "district": "celestial", "kind": "service", "edits": {},
+      "livery": "fire-star", "liveries": ["fire-star"],
+      "roles": {
+        "oskar": {"trade":"Fire brigade","cuts":["pump-m"],"hats":["fire-star-m"]},
+        "lida": {"trade":"Fire brigade","cuts":["pump-f"],"hats":["fire-star-f"]}
+      }
+    },
+    "necromancers_fire": {
+      "label": "Register fire brigade", "district": "necromancers", "kind": "service", "edits": {},
+      "livery": "fire-mains", "liveries": ["fire-mains"],
+      "roles": {
+        "oskar": {"trade":"Fire brigade","cuts":["pump-m"],"hats":["fire-mains-m"]},
+        "lida": {"trade":"Fire brigade","cuts":["pump-f"],"hats":["fire-mains-f"]}
+      }
+    },
+    "heights_fire": {
+      "label": "Heights fire brigade", "district": "heights", "kind": "service", "edits": {},
+      "livery": "fire-rain", "liveries": ["fire-rain"],
+      "roles": {
+        "oskar": {"trade":"Fire brigade","cuts":["pump-m"],"hats":["fire-rain-m"]},
+        "lida": {"trade":"Fire brigade","cuts":["pump-f"],"hats":["fire-rain-f"]}
+      }
+    },
+    "still_current_fire": {
+      "label": "Current fire brigade", "district": "still_current", "kind": "service", "edits": {},
+      "livery": "fire-sluice", "liveries": ["fire-sluice"],
+      "roles": {
+        "oskar": {"trade":"Fire brigade","cuts":["pump-m"],"hats":["fire-sluice-m"]},
+        "lida": {"trade":"Fire brigade","cuts":["pump-f"],"hats":["fire-sluice-f"]}
+      }
+    },
+    "long_caravan_fire": {
+      "label": "Caravan fire brigade", "district": "long_caravan", "kind": "service", "edits": {},
+      "livery": "fire-wind", "liveries": ["fire-wind"],
+      "roles": {
+        "oskar": {"trade":"Fire brigade","cuts":["pump-m"],"hats":["fire-wind-m"]},
+        "lida": {"trade":"Fire brigade","cuts":["pump-f"],"hats":["fire-wind-f"]}
+      }
+    },
     "utilitarian": {
       "label": "Railway Cut", "district": "utilitarian",
       "edits": {},
@@ -49,6 +165,16 @@
       "label": "Winter Porte", "district": "winter_porte",
       "edits": {},
       "roles": {
+        "porter_f": {"trade":"Wharf porter","cuts":["wharf"],"colours":["haze","chestnut"],"hats":["river-wrap"]},
+        "porter_m": {"trade":"Wharf porter","cuts":["hauler"],"colours":["chestnut","haze"],"hats":["karakul"]},
+        "purser_m": {"trade":"Packet purser","cuts":["passage"],"colours":["blacksea"],"hats":["fez"]},
+        "ferryman_m": {"trade":"Ferryman","cuts":["ferryman"],"colours":["ropewalk"],"hats":["pilot"]},
+        "chandler_m": {"trade":"Ship chandler","cuts":["tallow"],"colours":["oilcloth"],"hats":["karakul"]},
+        "cooper_m": {"trade":"Cooper","cuts":["hoops"],"colours":["chestnut"],"hats":["pilot"]},
+        "sailmaker_m": {"trade":"Sailmaker","cuts":["sailcloth"],"colours":["haze"],"hats":["highland"]},
+        "weaver_f": {"trade":"Market weaver","cuts":["samples"],"colours":["jade"],"hats":["silk-cap"]},
+        "hawker_m": {"trade":"Market hawker","cuts":["firebox"],"colours":["cinnabar","pewter"],"hats":["fez","highland"]},
+        "hawker_f": {"trade":"Market hawker","cuts":["samovar"],"colours":["cinnabar","jade"],"hats":["river-wrap","marten"]},
         "lida": {"trade":"Customs registrar","cuts":["ledger","saloon"],"colours":["lapis"],"hats":["silk-cap","marten"]},
         "oskar": {"trade":"Harbour master","cuts":["council","merchantman"],"colours":["blacksea"],"hats":["sable","fez"]},
         "nels": {"trade":"Packet stoker","cuts":["firebox","lighter"],"colours":["chestnut","haze"],"hats":["pilot","karakul"]},
@@ -69,6 +195,7 @@
       "livery": "deep-water",
       "liveries": ["deep-water", "ice-road", "imperial-wine"],
       "roles": {
+        "sentry_f": {"trade":"Gate sentry","cuts":["quay-sentry"],"hats":["gate-fez"]},
         "oskar": {"trade":"Fleet commander","cuts":["admiral"],"hats":["admiralty"]},
         "nels": {"trade":"Quay sentry","cuts":["sentinel"],"hats":["watch-fez"]},
         "silas": {"trade":"Ice patrol","cuts":["outrider"],"hats":["ice-cap"]},
@@ -259,6 +386,17 @@
     "sorrel": { "skin":"#d4a181", "frame":"f", "hair":["low-bun","two-braids"], "inks":["bark","auburn","soot"] }
   },
   "cuts": {
+    "quay-sentry": {"frame":"f","label":"South Gate watch","base":"sorrel","pattern":"pelisse","trims":"strait","uniform":true},
+    "wharf": {"frame":"f","label":"Porter’s shoulder pad","base":"sorrel","pattern":"habit","trims":"strait"},
+    "hauler": {"frame":"m","label":"Bale coat","base":"birch","pattern":"reefer","trims":"strait"},
+    "passage": {"frame":"m","label":"Packet jacket","base":"birch","pattern":"warden","trims":"strait"},
+    "ferryman": {"frame":"m","label":"Ferry coat","base":"birch","pattern":"capote","trims":"strait"},
+    "tallow": {"frame":"m","label":"Chandler’s vest","base":"birch","pattern":"shearling","trims":"strait"},
+    "hoops": {"frame":"m","label":"Hoop driver’s apron","base":"birch","pattern":"shearling","trims":"strait"},
+    "sailcloth": {"frame":"m","label":"Sail loft apron","base":"birch","pattern":"reefer","trims":"strait"},
+    "samples": {"frame":"f","label":"Sample wrap","base":"sorrel","pattern":"hearth","trims":"strait"},
+    "pump-f": {"frame":"f","label":"Pump coat","base":"sorrel","pattern":"pelisse","trims":"canal","boundLegs":true,"uniform":true},
+    "pump-m": {"frame":"m","label":"Pump coat","base":"birch","pattern":"warden","trims":"canal","boundLegs":true,"uniform":true},
     "surveyor":  { "frame":"m", "label":"Survey coat", "base":"alder" },
     "flannel":   { "frame":"m", "label":"Work shirt", "base":"birch" },
     "double":    { "frame":"m", "label":"Double waistcoat", "base":"ash" },
@@ -401,6 +539,15 @@
     "iron":"#72635b", "straw":"#bd9057", "pewter":"#988e82", "salt":"#c7bca6"
   },
   "colours": {
+    "fire-quay": ["#193f42","#c3ac7a","#303441","#ae3832"],
+    "fire-station": ["#26354c","#c3ac7a","#353641","#ab3332"],
+    "fire-mill": ["#883729","#c3ac7a","#3b3738","#e2bc78"],
+    "fire-river": ["#e1cc9f","#c3ac7a","#50443d","#823026"],
+    "fire-star": ["#283e75","#c3ac7a","#402e4e","#369799"],
+    "fire-mains": ["#2d4942","#c3ac7a","#263239","#6e9480"],
+    "fire-rain": ["#e2ccae","#c3ac7a","#493539","#8a2d24"],
+    "fire-sluice": ["#596975","#c3ac7a","#283543","#222935"],
+    "fire-wind": ["#364e67","#c3ac7a","#582931","#c67f32"],
     "walnut":["#834828","#799ca4","#524848"],
     "brick":["#c68c5e","#aa4d39","#534d51"],
     "rust":["#a8432d","#e2ceae","#805238"],
@@ -537,6 +684,25 @@
     "full": 9, "bushy": 4, "long": 2
   },
   "hats": {
+    "gate-fez": {"frame":"f","label":"Gate fez","fit":"block","shade":0.105,"uniform":true},
+    "fire-quay-m": {"frame":"m","label":"Porte fire helm","fit":"block","shade":0.17,"uniform":true},
+    "fire-quay-f": {"frame":"f","label":"Porte fire helm","fit":"block","shade":0.17,"uniform":true},
+    "fire-station-m": {"frame":"m","label":"Counties fire helm","fit":"block","shade":0.17,"uniform":true},
+    "fire-station-f": {"frame":"f","label":"Counties fire helm","fit":"block","shade":0.17,"uniform":true},
+    "fire-mill-m": {"frame":"m","label":"Orchard fire helm","fit":"block","shade":0.17,"uniform":true},
+    "fire-mill-f": {"frame":"f","label":"Orchard fire helm","fit":"block","shade":0.17,"uniform":true},
+    "fire-river-m": {"frame":"m","label":"Strand fire helm","fit":"block","shade":0.17,"uniform":true},
+    "fire-river-f": {"frame":"f","label":"Strand fire helm","fit":"block","shade":0.17,"uniform":true},
+    "fire-star-m": {"frame":"m","label":"Hours fire helm","fit":"block","shade":0.17,"uniform":true},
+    "fire-star-f": {"frame":"f","label":"Hours fire helm","fit":"block","shade":0.17,"uniform":true},
+    "fire-mains-m": {"frame":"m","label":"Register fire helm","fit":"block","shade":0.17,"uniform":true},
+    "fire-mains-f": {"frame":"f","label":"Register fire helm","fit":"block","shade":0.17,"uniform":true},
+    "fire-rain-m": {"frame":"m","label":"Heights fire helm","fit":"block","shade":0.17,"uniform":true},
+    "fire-rain-f": {"frame":"f","label":"Heights fire helm","fit":"block","shade":0.17,"uniform":true},
+    "fire-sluice-m": {"frame":"m","label":"Current fire helm","fit":"block","shade":0.17,"uniform":true},
+    "fire-sluice-f": {"frame":"f","label":"Current fire helm","fit":"block","shade":0.17,"uniform":true},
+    "fire-wind-m": {"frame":"m","label":"Caravan fire helm","fit":"block","shade":0.17,"uniform":true},
+    "fire-wind-f": {"frame":"f","label":"Caravan fire helm","fit":"block","shade":0.17,"uniform":true},
     "slouch":  { "frame":"m", "label":"Survey felt", "fit":"block", "shade":0.22 },
     "flat":    { "frame":"m", "label":"Wheelwright’s cap", "fit":"block", "shade":0.18 },
     "kepi":    { "frame":"m", "label":"Toll cap", "fit":"block", "shade":0.21 },

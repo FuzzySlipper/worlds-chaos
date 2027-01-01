@@ -10,7 +10,7 @@ import { terraceDyes } from './terrace-weave.mjs';
 import { canalDyes } from './canal-tailor.mjs';
 import { houses, roadDyes, roadWeave } from './road-weave.mjs';
 import { strandDyes } from './strand-print.mjs';
-import { dress } from '../../../authoring/tools/wardrobe/dress.mjs';
+import { dress, fittingSet } from '../../../authoring/tools/wardrobe/dress.mjs';
 import { neighbours, fitting, townCuts } from './neighbours.mjs';
 
 const file = (name) => new URL('../../../content/atelier/' + name, import.meta.url);
@@ -152,6 +152,48 @@ function glb(id) {
   const bytes = readFileSync(file('village/' + id + '.glb'));
   return JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)));
 }
+test('extra port roles use matching models and the brigades share both working cuts', () => {
+  const original = dress(roster, 18, eyes, frames, roster.sets.winter_porte);
+  for (const key of Object.keys(roster.fittings)) {
+    const group = fittingSet(roster, key);
+    const cast = dress(roster, 18, eyes, frames, group);
+    assert.equal(cast.length, Object.keys(group.roles).length);
+    for (const p of cast) {
+      assert.equal(roster.cuts[p.cut].frame, roster.faces[p.face].frame);
+      assert.equal(roster.hats[p.hat].frame, roster.faces[p.face].frame);
+    }
+  }
+  assert.deepEqual(dress(roster, 18, eyes, frames, roster.sets.winter_porte), original);
+  const watch = fittingSet(roster, 'south_gate');
+  assert.deepEqual(watch.roles.lida, roster.sets.quay_guard.roles.sentry_f);
+  assert.deepEqual(watch.roles.lida.cuts, ['quay-sentry']);
+  assert.deepEqual(watch.roles.nels.cuts, ['sentinel']);
+  const helmets = new Set();
+  const styles = read('../buildings/rules/style-sets.json');
+  for (const district of Object.keys(styles.sets)) {
+    const fire = roster.sets[district + '_fire'];
+    assert.equal(fire.district, district);
+    assert.equal(fire.kind, 'service');
+    for (const [name, frame] of [
+      ['oskar', 'm'],
+      ['lida', 'f'],
+    ]) {
+      assert.deepEqual(fire.roles[name].cuts, ['pump-' + frame]);
+      const helm = fire.roles[name].hats[0];
+      assert.equal(roster.hats[helm].frame, frame);
+      const model = glb('hats/' + helm);
+      const parts = model.meshes.flatMap((m) => m.primitives);
+      assert.deepEqual(
+        parts.map((p) => model.materials[p.material].name),
+        ['crown', 'band', 'millinery'],
+      );
+      for (const p of parts) assert.ok(model.accessors[p.indices].count > 0, helm);
+      assert.ok(!helmets.has(helm));
+      helmets.add(helm);
+    }
+  }
+});
+
 test('a change of dress keeps the wearers and issues one livery at a time', () => {
   const book = {
     ...roster,
@@ -163,7 +205,10 @@ test('a change of dress keeps the wearers and issues one livery at a time', () =
   assert.equal(new Set(allDyes).size, allDyes.length);
   for (const set of Object.values(book.sets))
     for (const [name, role] of Object.entries(set.roles)) {
-      const { frame } = book.people.find((p) => p.id === name);
+      const wearers = Object.values(book.fittings)
+        .filter((f) => book.sets[f.source] === set)
+        .flatMap((f) => Object.keys(f.slots).filter((id) => f.slots[id] === name));
+      const { frame } = book.people.find((p) => p.id === name || wearers.includes(p.id));
       for (const id of role.cuts) assert.equal(book.cuts[id].frame, frame);
       for (const id of role.hats) assert.equal(book.hats[id].frame, frame);
       for (const id of role.colours ?? set.liveries) assert.equal(book.colours[id].length, 4);
