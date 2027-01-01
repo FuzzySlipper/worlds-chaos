@@ -15,9 +15,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 unset WorldsSource
 
-# Run the Winter Porte streaming walk with the other district walks.
+# Run the Winter Porte streaming walk and wardrobe/people checks with the other district walks.
 # Keep the classes sharing LandTests.ReadOnlySeed in the same process.
-walk=(.VoxelTerrainTests.Walking_granary_to_northbank_with_real_workers .FerryTownTests.Valley_town_stays_dormant .TownBlockTests. .FerryLayoutTests. .FerryHouseTests. .DistrictTests. .DemolitionTests. .WinterPorteTownTests. .ReliefMapTests.)
+walk=(.VoxelTerrainTests.Walking_granary_to_northbank_with_real_workers .FerryTownTests.Valley_town_stays_dormant .TownBlockTests. .FerryLayoutTests. .FerryHouseTests. .DistrictTests. .DemolitionTests. .WinterPorteTownTests. .ReliefMapTests. .PeopleRecipesTests. .PeopleRendererTests. .AncestryTests. .WorkingTests. .OrchardCastTests. .MapmakerStudyTests.)
 terrain=(.VoxelTerrainTests. .LandTests. .GroundDetailTests. .InlandWaterTests. .OceanCoastTests. .RockTests. .RockLightTests. .FerryTownTests. .RoadNetworkTests. .SignpostTravelTests.)
 long=(.CottagePartyTests. .GrainEconomyTests. .PostsSuccessionTests. .WagonRoadTests. .SavingTests. .DuelTests.)
 combat=(.TownFireTests. .TownShotTests. .CannonTests. .FightSaveTests. .IndependentHandsTests. .MageTests. .MeleeTests. .PlayerCastingTests. .PowderAndFireTests. .PowderTests. .RangeTests. .ReloadTests. .SpellFolioTests. .WagonSightingsTests. .RoadBandAmbushTests.)
