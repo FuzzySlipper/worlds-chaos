@@ -2686,7 +2686,7 @@ internal sealed class ChaosTravelRules(ChaosWorld world) : ITravelRules, IRangeR
         bool hasOffer = offer is not null;
 
         string phaseLabel = travel.IsSteppingDown ? "Stepping down…"
-            : hasOffer ? "Convoy ahead"
+            : hasOffer ? (string.Equals(offer!.Journey, ChaosMap.RoadBandId, StringComparison.Ordinal) ? "Outriders ahead" : "Convoy ahead")
             : travel.Phase switch
             {
                 TravelPhase.Moving => "Travelling",

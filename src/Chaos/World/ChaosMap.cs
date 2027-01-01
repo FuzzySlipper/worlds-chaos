@@ -230,6 +230,8 @@ internal sealed class ChaosValleyLayout
         }
 
         // Add every built district approach road with real dry-bank bridge gates.
+        (Road Road, string Label)? ridgeCandidate = null;
+        int ridgePriority = int.MaxValue;
         foreach (ChaosTownSite dist in land.TownSites)
         {
             if (dist.Approach is not { Line.Count: >= 2 } approach) continue;
@@ -246,29 +248,43 @@ internal sealed class ChaosValleyLayout
             networkPlaces.Add(new RoadPlace(dist.Set, new OnRoad(distRoad, 0)));
             placeLabels[dist.Set] = dist.Name;
 
-            if (BandRidgeRoad is null && (dist.Set == "heights" || dist.Set == "celestial" || dist.Set == "long_caravan") && distRoad.Length >= 260.0)
+            int prio = dist.Set switch
             {
-                double startM = Math.Clamp(160.0, 20.0, distRoad.Length * 0.25);
-                double endM = Math.Clamp(distRoad.Length - 180.0, startM + 80.0, distRoad.Length - 20.0);
-                List<Vector3> ridgePts = [];
-                for (double d = startM; d < endM; d += 12.0)
-                    ridgePts.Add(distRoad.At(d).Feet);
-                ridgePts.Add(distRoad.At(endM).Feet);
-                List<Gate> ridgeOutGates = [];
-                List<Gate> ridgeBackGates = [];
-                double ridgeLen = endM - startM;
-                foreach (Gate g in distRoad.Gates)
-                {
-                    if (g.Metres <= startM + 6.0 || g.Metres >= endM - 6.0) continue;
-                    ridgeOutGates.Add(new Gate(g.Name, g.Metres - startM));
-                    ridgeBackGates.Add(new Gate(g.Name, Math.Clamp(ridgeLen - (g.Metres - startM), 1.0, ridgeLen - 1.0)));
-                }
-                ridgeOutGates.Sort((a, b) => a.Metres.CompareTo(b.Metres));
-                ridgeBackGates.Sort((a, b) => a.Metres.CompareTo(b.Metres));
-                BandRidgeRoad = new Road(ChaosMap.BandRidgeRoadName, ChaosMap.Valley, ridgePts, ridgeOutGates);
-                BandRidgeRoadReturn = new Road(ChaosMap.BandRidgeRoadReturnName, ChaosMap.Valley, [.. ridgePts.AsEnumerable().Reverse()], ridgeBackGates);
-                BandRidgeRoadLabel = distRoadLabel;
+                "celestial" => 0,
+                "rural" => 1,
+                "long_caravan" => 2,
+                "heights" => 3,
+                _ => int.MaxValue,
+            };
+            if (prio < ridgePriority && distRoad.Length >= 360.0)
+            {
+                ridgePriority = prio;
+                ridgeCandidate = (distRoad, distRoadLabel);
             }
+        }
+        if (ridgeCandidate is { } chosenRidge)
+        {
+            Road distRoad = chosenRidge.Road;
+            double startM = Math.Clamp(160.0, 20.0, distRoad.Length * 0.25);
+            double endM = Math.Clamp(distRoad.Length - 280.0, startM + 80.0, distRoad.Length - 20.0);
+            List<Vector3> ridgePts = [];
+            for (double d = startM; d < endM; d += 12.0)
+                ridgePts.Add(distRoad.At(d).Feet);
+            ridgePts.Add(distRoad.At(endM).Feet);
+            List<Gate> ridgeOutGates = [];
+            List<Gate> ridgeBackGates = [];
+            double ridgeLen = endM - startM;
+            foreach (Gate g in distRoad.Gates)
+            {
+                if (g.Metres <= startM + 6.0 || g.Metres >= endM - 6.0) continue;
+                ridgeOutGates.Add(new Gate(g.Name, g.Metres - startM));
+                ridgeBackGates.Add(new Gate(g.Name, Math.Clamp(ridgeLen - (g.Metres - startM), 1.0, ridgeLen - 1.0)));
+            }
+            ridgeOutGates.Sort((a, b) => a.Metres.CompareTo(b.Metres));
+            ridgeBackGates.Sort((a, b) => a.Metres.CompareTo(b.Metres));
+            BandRidgeRoad = new Road(ChaosMap.BandRidgeRoadName, ChaosMap.Valley, ridgePts, ridgeOutGates);
+            BandRidgeRoadReturn = new Road(ChaosMap.BandRidgeRoadReturnName, ChaosMap.Valley, [.. ridgePts.AsEnumerable().Reverse()], ridgeBackGates);
+            BandRidgeRoadLabel = chosenRidge.Label;
         }
 
         // Add earned secondary valley roads (reachable outpost spurs & valley cross-link byways) with real dry-bank bridge gates.
@@ -356,7 +372,7 @@ internal sealed class ChaosValleyLayout
     internal Road BandGrainRoadReturn { get; }
     internal Road? BandRidgeRoad { get; }
     internal Road? BandRidgeRoadReturn { get; }
-    internal string BandRidgeRoadLabel { get; } = "Painted Heights road";
+    internal string BandRidgeRoadLabel { get; } = "Court of Hours road";
     internal Road? BandPorteRoad { get; }
     internal Road? TravelPorteRoad { get; }
     internal int BuiltRoadCount { get; }

@@ -1492,6 +1492,7 @@ export function mountReliefMap(
         tripStatusEl.className = `trip-status${tr.blocked ? ' blocked' : ''}`;
 
         tripMeetBtn.hidden = !hasOffer;
+        tripMeetBtn.textContent = tr.phaseLabel === 'Outriders ahead' ? 'Confront [Enter]' : 'Meet convoy [Enter]';
         tripMeetBtn.disabled = !(tr.canMeet === true);
         tripPassBtn.hidden = !hasOffer || tr.canPass !== true;
         tripPassBtn.disabled = !(tr.canPass === true);

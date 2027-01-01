@@ -1530,7 +1530,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal bool IsWagonInSight()
     {
         if (Sightings.SeesNow("player", ChaosMap.GrainWagonId)) return true;
-        if (Travel.IsActive) return Meetings.Offer is not null;
+        if (Travel.IsActive) return Meetings.Offer is { Journey: ChaosMap.GrainWagonId };
         return false;
     }
 
