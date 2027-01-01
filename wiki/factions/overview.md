@@ -58,6 +58,13 @@ pilot in the valley working for somebody else. The buildings tell us
 who made a place. Look at the people collecting tolls to see who can
 give orders here today.
 
+## Beyond the towns
+
+The [High Mantles](high-mantles.md) live in dens and cannot be
+joined. Their first concern is what comes down the air shafts.
+A remarkably small coal cart could be a greater threat to them
+than a passing army.
+
 ## Recognising a power
 
 From the road, use [the skyline](../../docs/environment-art.md#reading-a-town-from-the-road).
