@@ -39,7 +39,8 @@ internal sealed class ChaosPeopleCatalog
         HatModel: hat => $"atelier/village/hats/{hat}.glb",
         HatTexture: hat => $"atelier/village/hats/{hat}.png",
         BeardModel: beard => $"atelier/village/groom/{beard}.glb",
-        EyeTexture: eye => $"atelier/eyes/{eye}.png");
+        EyeTexture: eye => $"atelier/eyes/{eye}.png",
+        GlazeTexture: (face, glaze) => $"atelier/village/porcelain/{face}-{glaze}.png");
 
     internal static readonly IReadOnlyDictionary<string, GoodFor> WorkplaceGoods = new Dictionary<string, GoodFor>(StringComparer.Ordinal)
     {
@@ -55,9 +56,10 @@ internal sealed class ChaosPeopleCatalog
 
     private ChaosPeopleCatalog(WardrobeCatalog catalog) => Catalog = catalog;
 
-    internal static ChaosPeopleCatalog Load(IEngineContext engine)
+    internal static ChaosPeopleCatalog Load(IEngineContext engine) => Load(engine, OrchardCast.Load(engine));
+
+    internal static ChaosPeopleCatalog Load(IEngineContext engine, OrchardCast roster)
     {
-        OrchardCast roster = OrchardCast.Load(engine);
         ResidentWardrobe wardrobe = ResidentWardrobe.Load(engine);
         TradeCatalogueDocument tradesDoc = ReadContent(engine, "places/trades.json", ChaosWebJson.Default.TradeCatalogueDocument);
         NameCatalogueDocument namesDoc = ReadContent(engine, "places/names.json", ChaosWebJson.Default.NameCatalogueDocument);
@@ -143,10 +145,22 @@ internal sealed class ChaosPeopleCatalog
             HatMeans: hatMeans,
             OlderInks: OlderInkKeys,
             OlderHairs: OlderHairKeys,
-            GroomingAgeMultipliers: groomingAge);
+            GroomingAgeMultipliers: groomingAge,
+            AncestryWeights: roster.AncestryWeights,
+            GlazesByAncestry: new Dictionary<string, Dictionary<string, double>>(StringComparer.Ordinal)
+            {
+                ["human"] = [],
+                ["porcelain"] = roster.Porcelain.ToDictionary(k => k.Key, k => (double)k.Value.Weight, StringComparer.Ordinal),
+            });
 
         return new ChaosPeopleCatalog(catalog);
     }
+
+    // Supply an already drawn look to the fitted renderer. Never roll a second
+    // head or let a change of uniform choose the wearer's ancestry.
+    internal static OrchardLook Fit(DrawnPerson p) =>
+        new(p.Id, p.Trade, p.Face, p.Hair, p.Ink, p.Cut, p.Colour, p.Eyes, p.HeightCm, p.Frame == "f",
+            p.Build, p.Beard, p.StatureM, p.Hat, Glaze: p.Glaze);
 
     internal static PlacePeopleSpec LoadPlace(IEngineContext engine, string placeIdOrPath)
     {

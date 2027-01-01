@@ -233,6 +233,16 @@ public sealed class MapmakerStudyTests
             Assert.StartsWith("Choose mixed", game.StudyPorcelain("utilitarian", "bogus", "18", "first"));
             Assert.Contains("porcelain", game.StudyPorcelain("midnight", "mixed", "18", "green"));
             Draw();
+            string platform = game.StudyPlatform("first");
+            Assert.Contains("ivory porcelain", platform);
+            Assert.Contains("celadon porcelain", platform);
+            Draw();
+            Assert.Contains("lagoon tide", game.StudyTide("colonial", "lagoon", "18", "anja-walk"));
+            Draw();
+            Assert.Contains("mist tide", game.StudyTide("colonial", "mixed", "18", "green"));
+            Draw();
+            Assert.Contains("dusk tide", game.StudyTide("survey_corps", "dusk", "18", "green"));
+            Draw();
             Assert.Contains("lida · caller", game.StudyCaller());
             Draw();
             step += 226;

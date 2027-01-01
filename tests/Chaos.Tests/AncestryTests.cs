@@ -1,0 +1,84 @@
+using System.Text.Json;
+using Chaos.Residents;
+using Chaos.Residents.Core;
+
+namespace Chaos.Tests;
+
+public sealed class AncestryTests
+{
+    [Fact]
+    public void Ancestry_travels_with_the_person_across_jobs_saves_and_borders()
+    {
+        using var host = CountryWeaponInput.CreateHost();
+        host.Call(engine =>
+        {
+            var catalog = ChaosPeopleCatalog.Load(engine).Catalog;
+            var station = ChaosPeopleCatalog.LoadPlace(engine, "railway-cut");
+            var rail = PlacePeopleGenerator.Generate(catalog, station);
+            var visitor = rail.Single(p => p.Id == "rail-orchard");
+            Assert.True(visitor.IsOutsider);
+            Assert.Equal(("rural", "porcelain", "celadon"), (visitor.People, visitor.Ancestry, visitor.Glaze));
+            Assert.Equal("celadon", ChaosPeopleCatalog.Fit(visitor).Glaze);
+            var human = rail.Single(p => p.Id == "rail-freight");
+            Assert.Equal(("utilitarian", "human"), (human.People, human.Ancestry));
+            Assert.Null(human.Glaze);
+            // Older saved human looks stay human even if their origin now draws porcelain.
+            var old = JsonSerializer.SerializeToNode(human, ChaosWebJson.Default.DrawnPerson)!.AsObject();
+            old.Remove("ancestry");
+            old.Remove("glaze");
+            Assert.Equal(human, old.Deserialize(ChaosWebJson.Default.DrawnPerson));
+            var port = ChaosPeopleCatalog.LoadPlace(engine, "winter-porte") with { Seed = 201 };
+            var sentry = PlacePeopleGenerator.RedressForTrade(catalog, port, visitor, "gate_watch");
+            Assert.Equal(("quay_guard", "utilitarian"), (sentry.Set, sentry.Allegiance));
+            Assert.Equal("winter_porte", PlacePeopleGenerator.PerceivedSideOf(catalog, sentry));
+            Assert.Equal((visitor.Ancestry, visitor.Glaze, visitor.Face), (sentry.Ancestry, sentry.Glaze, sentry.Face));
+
+            var json = JsonSerializer.Serialize(rail.ToArray(), ChaosWebJson.Default.DrawnPersonArray);
+            var kept = JsonSerializer.Deserialize(json, ChaosWebJson.Default.DrawnPersonArray)!.ToDictionary(p => p.Id);
+            var edited = station with { Seed = 103, Named = station.Named!.Select(p => p with { Ancestry = "human", Glaze = null }).ToArray() };
+            Assert.Equal(rail, PlacePeopleGenerator.Generate(catalog, edited, kept));
+            Assert.Null(PlacePeopleGenerator.Generate(catalog, edited).Single(p => p.Id == visitor.Id).Glaze);
+        });
+    }
+
+    [Fact]
+    public void Origin_weights_and_glaze_are_independent_draws_and_invalid_paint_is_reported()
+    {
+        using var host = CountryWeaponInput.CreateHost();
+        host.Call(engine =>
+        {
+            var chaos = ChaosPeopleCatalog.Load(engine);
+            var catalog = chaos.Catalog;
+            var place = ChaosPeopleCatalog.LoadPlace(engine, "railway-cut");
+            var worker = new PlaceResidentSpec("rail-hand", "porter", Face: "lilac");
+            var glazed = PlacePeopleGenerator.DrawOne(catalog, place, worker with { People = "rural", Glaze = "honey" });
+            Assert.Equal(("rural", "porcelain", "honey"), (glazed.People, glazed.Ancestry, glazed.Glaze));
+            HashSet<string> finishes = [];
+            int humans = 0;
+            for (ulong seed = 0; seed < 128; seed++)
+            {
+                var scene = place with { Seed = seed };
+                var person = PlacePeopleGenerator.DrawOne(catalog, scene, worker);
+                var plain = PlacePeopleGenerator.DrawOne(catalog, scene, worker with { Ancestry = "human" });
+                Assert.Equal(plain, person with { Ancestry = "human", Glaze = null });
+                if (person.Ancestry == "human")
+                {
+                    humans++;
+                    Assert.Null(person.Glaze);
+                    continue;
+                }
+                Assert.Equal("porcelain", person.Ancestry);
+                finishes.Add(Assert.IsType<string>(person.Glaze));
+                var otherFace = PlacePeopleGenerator.DrawOne(catalog, scene, worker with { Face = "quince" });
+                Assert.Equal(person.Glaze, otherFace.Glaze);
+            }
+            Assert.InRange(humans, 1, 63);
+            Assert.Equal(["celadon", "honey", "ink", "ivory"], finishes.Order().ToArray());
+            var invalid = place with { Named = [worker with { Ancestry = "human", Glaze = "ink" }] };
+            var report = WardrobeValidator.ValidateAll(catalog, [invalid], ChaosPeopleCatalog.AssetLayout,
+                path => !path.EndsWith("quince-honey.png", StringComparison.Ordinal));
+            Assert.Contains(report.Errors, e => e.Message.Contains("quince-honey.png", StringComparison.Ordinal));
+            Assert.Contains(report.Errors, e => e.Message.Contains("Glaze 'ink'", StringComparison.Ordinal));
+        });
+    }
+}

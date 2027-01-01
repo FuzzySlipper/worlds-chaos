@@ -6,6 +6,8 @@ using Chaos.Land;
 using Chaos.Map;
 using Chaos.Player;
 using Chaos.Range;
+using Chaos.Residents;
+using Chaos.Residents.Core;
 using Chaos.Saving;
 using Chaos.Towns;
 using Chaos.Voxels;
@@ -958,7 +960,16 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         page.Button("Straits Guard · Imperial wine", "chaos.dress imperial-wine saved green");
         page.Button("Straits Guard · Frozen crossing", "chaos.dress ice-road saved ice");
         page.Button("Leave the harbour study", "chaos.home seeded");
+        page.Under("Soundings · River folk");
+        page.Button("Botanist · Mist", "chaos.tide colonial mist 18 lida");
+        page.Button("Botanist · Lagoon", "chaos.tide colonial lagoon 18 lida");
+        page.Button("Botanist · Dusk", "chaos.tide colonial dusk 18 lida");
+        page.Button("Customs steps · River folk", "chaos.tide colonial mixed 18 first");
+        page.Button("Walking the quay", "chaos.tide colonial lagoon 18 anja-walk");
+        page.Button("River Survey Corps", "chaos.tide survey_corps mixed 18 green");
         page.Under("Porcelain Folk");
+        page.Button("Station and visitors · Recipes", "chaos.platform first");
+        page.Button("Railway shift · Recipes", "chaos.platform second");
         page.Button("Lida’s first face · Ticket window", "chaos.caller");
         page.Button("At the station · Human", "chaos.dress utilitarian 18 lida");
         page.Button("Station mistress · Ivory", "chaos.porcelain utilitarian ivory 18 lida");
@@ -1296,11 +1307,29 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return VisitOrchard(lida.Name, "caller", roster, [lida], town);
     }
 
+    [DebugCommand("chaos.platform", Description = "Railway Cut population recipes. Try first, second or green.")]
+    public string StudyPlatform(string view)
+    {
+        if (view is not ("first" or "second" or "green")) return "Choose first, second or green";
+        var roster = OrchardCast.Load(engine);
+        var place = ChaosPeopleCatalog.LoadPlace(engine, "railway-cut");
+        var residents = PlacePeopleGenerator.Generate(ChaosPeopleCatalog.Load(engine, roster).Catalog, place);
+        var cast = residents.Skip(view == "second" ? 4 : 0).Take(view == "green" ? 8 : 4)
+            .Select(ChaosPeopleCatalog.Fit).ToArray();
+        if (cast.Length == 0) return "No residents on this part of the platform";
+        string result = VisitOrchard(cast[0].Name, "green", roster, cast, roster.Sets[place.People]);
+        return result + "\n" + string.Join("\n", cast.Select(p => p.Description));
+    }
+
     [DebugCommand("chaos.porcelain", Description = "Wardrobe, glaze, seed and view. Try chaos.porcelain utilitarian mixed 18 first or chaos.porcelain midnight ivory 18 green.")]
     public string StudyPorcelain(string set, string glaze, string seed, string view)
         => FitCast(set, seed, view, glaze);
 
-    private string FitCast(string set, string seed, string view, string? glaze)
+    [DebugCommand("chaos.tide", Description = "River fitting. Try chaos.tide colonial mist 18 lida, lagoon, dusk or mixed.")]
+    public string StudyTide(string set, string tide, string seed, string view)
+        => FitCast(set, seed, view, null, tide);
+
+    private string FitCast(string set, string seed, string view, string? glaze, string? tide = null)
     {
         var roster = OrchardCast.Load(engine);
         if (glaze is not (null or "mixed") && !roster.Porcelain.ContainsKey(glaze))
@@ -1316,6 +1345,17 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         uint number = roster.Seed;
         if (seed != "saved" && !uint.TryParse(seed, out number)) return "Choose saved or a cast seed";
         var cast = roster.Dress(number, wardrobe ?? ResidentWardrobe.Load(engine), town, glaze);
+        if (tide != null)
+        {
+            if (tide != "mixed" && !roster.Soundings.ContainsKey(tide)) return "Choose mixed, mist, lagoon or dusk";
+            for (int i = 0; i < cast.Length; i++)
+            {
+                var look = cast[i];
+                string? paint = tide == "mixed"
+                    ? roster.Soundings.FirstOrDefault(k => k.Value.Faces.Contains(look.Face)).Key : tide;
+                cast[i] = look with { Tide = paint };
+            }
+        }
         if (view == "ice" && town?.District == "winter_porte")
         {
             if (world!.Travel.IsActive) return "Step down from road travel before visiting the crossing.";
@@ -1599,8 +1639,11 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             if (cast != null && roster != null)
             {
                 for (int i = 0; i < cast.Length; i++)
+                {
+                    int seat = cast[i].Skeletal ? -1 : Array.FindIndex(roster.People, p => p.Id == cast[i].Name);
                     orchard.Add(new OrchardSitter(engine, fittingLibrary, roster, cast[i],
-                        cast[i].Skeletal ? roster.People.Length + i : Array.FindIndex(roster.People, p => p.Id == cast[i].Name), Bay(i)));
+                        seat < 0 ? roster.People.Length + i : seat, Bay(i)));
+                }
             }
             else if (group)
             {

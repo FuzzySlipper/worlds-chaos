@@ -14,7 +14,8 @@ internal sealed record TownRole(string Trade, string[] Cuts, string[] Hats, stri
 internal sealed record WardrobeFitting(string Label, string Source, Dictionary<string, string> Slots,
     Dictionary<string, OrchardEdit> Edits, string? Livery = null);
 internal sealed record OrchardHead(string Frame, string Skin, string[] Hair, string[] Inks);
-internal sealed record PorcelainGlaze(string Skin, string[] Faces);
+internal sealed record RiverPaint(string Skin, string Ink, string[] Eye, string[] Faces);
+internal sealed record PorcelainGlaze(string Skin, string[] Faces, int Weight = 1);
 internal sealed record OrchardHat(string Frame, string Label, string Fit, float Shade, bool Uniform = false);
 internal sealed record OrchardCut(string Frame, string Label, string Base, string? Pattern = null, bool Uniform = false,
     string Trims = "trims", bool Panel = false, bool BoundLegs = false);
@@ -25,13 +26,14 @@ internal sealed record OrchardEdit(string? Face = null, string? Hair = null, str
     string? Build = null, string? Beard = null, string? Hat = null);
 internal sealed record OrchardLook(string Name, string Trade, string Face, string Hair, string Ink,
     string Cut, string Colour, string Eyes, int Height, bool Female, string Build, string Beard, float StatureM,
-    string Hat, bool Skeletal = false, string? Rank = null, string? Glaze = null)
+    string Hat, bool Skeletal = false, string? Rank = null, string? Glaze = null, string? Tide = null)
 {
     public float Scale => Skeletal ? 1 : Height / (100 * StatureM);
     public string Description => Skeletal
         ? $"{Name} · {Trade} · {Cut}/{Colour} · {Height} cm · {Hat}"
         : $"{Name} · {Trade} · {Face}/{Hair}/{Ink} · {Cut}/{Colour} · {Eyes} · {Height} cm · {Build} · {Beard} · {Hat}"
-            + (Glaze == null ? "" : $" · {Glaze} porcelain");
+            + (Glaze == null ? "" : $" · {Glaze} porcelain")
+            + (Tide == null ? "" : $" · {Tide} tide");
 }
 
 internal sealed record OrchardCast(uint Seed, OrchardJob[] People, Dictionary<string, OrchardHead> Faces,
@@ -40,6 +42,8 @@ internal sealed record OrchardCast(uint Seed, OrchardJob[] People, Dictionary<st
     Dictionary<string, OrchardHat> Hats, Dictionary<string, TownDress> Sets, Dictionary<string, PorcelainGlaze> Porcelain)
 {
     internal Dictionary<string, OrchardFrame> Frames { get; private init; } = [];
+    public Dictionary<string, Dictionary<string, double>> AncestryWeights { get; init; } = [];
+    public Dictionary<string, RiverPaint> Soundings { get; init; } = [];
     public Dictionary<string, WardrobeFitting> Fittings { get; init; } = [];
 
     internal TownDress? Fitting(string key)

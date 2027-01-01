@@ -64,8 +64,8 @@ export function workbench(url) {
           roughness: 0.93,
           metalness: 0,
           vertexColors: !!m.geometry.attributes.color,
-          transparent: slot === 'scalp',
-          depthWrite: slot !== 'scalp',
+          transparent: slot === 'scalp' || slot === 'fans',
+          depthWrite: slot !== 'scalp' && slot !== 'fans',
         });
         surfaces.push([m, slot]);
       });
@@ -77,15 +77,17 @@ export function workbench(url) {
     const pattern = book.cuts[cut].pattern;
     const folder = skeletal ? 'operator/' : '';
     const body = skeletal ? 'operator/bone' : face;
-    const [head, locks, coat, paint, dry, fabric, iris, beard, headwear, hatCloth, trims, crank] =
+    const tide = look.tide;
+    const river = book.soundings[tide];
+    const [head, locks, coat, paint, dry, fabric, iris, beard, headwear, hatCloth, trims, crank, fins, membrane] =
       await Promise.all([
         piece(body, 'face'),
         !skeletal && piece(face + '-' + hair, 'hair'),
         piece(folder + cut, 'cut'),
-        texture('village/' + (look.glaze ? 'porcelain/' + face + '-' + look.glaze : body)),
+        river ? texture('village/soundings/' + face + '-' + tide) : texture('village/' + (look.glaze ? 'porcelain/' + face + '-' + look.glaze : body)),
         !skeletal && texture('village/' + face + '-dry'),
         texture('village/' + (pattern ?? cut)),
-        !skeletal && texture('eyes/' + eyes),
+        river ? texture('village/soundings/' + tide + '-eyes') : !skeletal && texture('eyes/' + eyes),
         !skeletal && look.beard !== 'none' && piece('groom/' + look.beard, 'beard'),
         look.rank
           ? piece('operator/kit/' + look.name, 'kit')
@@ -93,11 +95,14 @@ export function workbench(url) {
         hat && texture('village/hats/' + look.hat),
         pattern && texture('village/' + (book.cuts[cut].trims ?? 'trims')),
         skeletal && !look.rank && piece('operator/crank', 'tool'),
+        river && piece('soundings/fans-' + book.faces[face].frame, 'fan'),
+        river && texture('village/soundings/' + tide + '-fans'),
       ]);
-    const pieces = [head, locks, coat, beard, headwear, crank].filter(Boolean);
+    const pieces = [head, locks, coat, beard, headwear, crank, fins].filter(Boolean);
     const scale = skeletal ? 1 : look.height / (100 * frames[book.faces[face].frame].statureM);
     const [outer, shirt, legs, facing = legs] = book.colours[colour];
-    const tone = look.glaze ? book.porcelain[look.glaze].skin : book.faces[face].skin;
+    const hairDye = river?.ink ?? book.inks[ink];
+    const tone = river?.skin ?? (look.glaze ? book.porcelain[look.glaze].skin : book.faces[face].skin);
     const base = new Color(book.faces[book.cuts[cut].base].skin),
       skin = new Color(tone);
     skin.setRGB(skin.r / base.r, skin.g / base.g, skin.b / base.b);
@@ -105,6 +110,7 @@ export function workbench(url) {
       bone: paint,
       crank: trims,
       figure: paint,
+      fans: membrane,
       eyes: iris,
       hair: dry,
       scalp: dry,
@@ -117,10 +123,10 @@ export function workbench(url) {
       panel: trims,
       legs: book.cuts[cut].boundLegs ? trims : fabric,
     };
-    const whiskers = beard && new Color(book.inks[ink]).lerp(new Color(tone), 0.07);
+    const whiskers = beard && new Color(hairDye).lerp(new Color(tone), 0.07);
     const tint = {
-      hair: book.inks[ink],
-      scalp: book.inks[ink],
+      hair: hairDye,
+      scalp: hairDye,
       beard: whiskers,
       outer,
       shirt,

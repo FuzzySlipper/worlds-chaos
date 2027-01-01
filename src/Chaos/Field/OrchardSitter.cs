@@ -8,7 +8,7 @@ namespace Chaos.Field;
 // The finished brush marks are shared across all three material choices.
 internal sealed class OrchardSitter : IDisposable
 {
-    internal const int MaxParts = 5;
+    internal const int MaxParts = 6;
     internal ulong Id { get; }
     private readonly Color hairTint, whiskerTint;
     private readonly float idleOffset;
@@ -29,7 +29,7 @@ internal sealed class OrchardSitter : IDisposable
     private readonly Color[] dyes = [];
     private readonly float scale = 1;
     private readonly RenderResource atlas, dry, partyShader, roomShader;
-    private enum Surface { Skin, Cloth, Locks, Scalp, Porcelain, Bisque }
+    private enum Surface { Skin, Cloth, Locks, Scalp, Porcelain, Bisque, Nacre, Fan }
     private readonly Dictionary<string, MeshMaterialBinding[][]> treatments = [];
     private readonly OrchardLibrary library;
     private readonly Dictionary<(string Finish, string Paint), Material> eyeMaterials = [];
@@ -79,7 +79,9 @@ internal sealed class OrchardSitter : IDisposable
             if (clothes != null && cast != null)
             {
                 scale = clothes.Scale;
-                string skinTone = clothes.Glaze is { } glaze ? cast.Porcelain[glaze].Skin : cast.Faces[clothes.Face].Skin;
+                var river = clothes.Tide is { } tide ? cast.Soundings[tide] : null;
+                if (river != null) hairTint = Dye(river.Ink);
+                string skinTone = river?.Skin ?? (clothes.Glaze is { } glaze ? cast.Porcelain[glaze].Skin : cast.Faces[clothes.Face].Skin);
                 string cut = (Skeletal ? operatorPath : "village/") + clothes.Cut;
                 var pattern = cast.Cuts[clothes.Cut];
                 fabric = library.Texture("village/" + (pattern.Pattern ?? clothes.Cut));
@@ -107,9 +109,11 @@ internal sealed class OrchardSitter : IDisposable
                 {
                     var beard = library.Model("village/groom/" + clothes.Beard);
                     beardWeights = Shape(beard, clothes.Face);
-                    whiskerTint = Dye(cast.Inks[clothes.Ink], skin: skinTone);
+                    whiskerTint = Dye(river?.Ink ?? cast.Inks[clothes.Ink], skin: skinTone);
                     parts = [.. parts, Wear(beard)];
                 }
+                if (river != null)
+                    parts = [.. parts, Wear(library.Model("village/soundings/fans-" + (clothes.Female ? "f" : "m")))];
                 if (hat != null)
                 {
                     string path = "village/hats/" + clothes.Hat;
@@ -141,7 +145,12 @@ internal sealed class OrchardSitter : IDisposable
             if (Skeletal)
                 for (int i = 0; i < shapes.Length; i++)
                     if (shapes[i].Name == outfit!.Face) weights[i] = 1;
-            atlas = library.Texture(clothes?.Glaze == null ? skin : $"village/porcelain/{clothes.Face}-{clothes.Glaze}");
+            atlas = library.Texture(clothes switch
+            {
+                { Glaze: { } glazeId } => $"village/porcelain/{clothes.Face}-{glazeId}",
+                { Tide: { } tideId } => $"village/soundings/{clothes.Face}-{tideId}",
+                _ => skin
+            });
             dry = Skeletal ? atlas : library.Texture(skin + "-dry", TextureWrap.Repeat);
             partyShader = library.Shader("painted");
             roomShader = library.Shader("mapmaker");
@@ -188,7 +197,8 @@ internal sealed class OrchardSitter : IDisposable
                 tint ?? hairTint, Vector3.Zero, 0, false,
                 surface == Surface.Scalp ? MaterialAlphaMode.Blend : MaterialAlphaMode.Opaque, 0)
             : new MaterialRequest(white, new RenderResourceReference(map ?? atlas),
-                surface switch { Surface.Porcelain => .36f, Surface.Skin => .87f, _ => .94f }, tint ?? white, Vector3.Zero, 0, true);
+                surface switch { Surface.Porcelain => .36f, Surface.Skin => .87f, _ => .94f }, tint ?? white, Vector3.Zero, 0, true,
+                surface == Surface.Fan ? MaterialAlphaMode.Blend : MaterialAlphaMode.Opaque, 0);
         if (finish == "crunch" && !hair)
             spec = spec with { Shader = new MaterialShader(partyShader, new Vector4((int)surface, 0, 0, 0)) { Skinned = true } };
         if (finish == "room")
@@ -223,8 +233,8 @@ internal sealed class OrchardSitter : IDisposable
                 // The gathered trouser replaces the skirt or trouser in
                 // slot three. It takes its own fold paint and the usual dye.
                 Add(Paint(finish, Surface.Cloth, boundLegs ? trims : fabric, dyes[2]));
-                var skin = outfit.Glaze == null ? Surface.Skin : Surface.Porcelain;
-                if (!Skeletal) Add(Paint(finish, outfit.Glaze == null ? Surface.Skin : Surface.Bisque, fabric, dyes[3]));
+                var skin = outfit.Tide != null ? Surface.Nacre : outfit.Glaze == null ? Surface.Skin : Surface.Porcelain;
+                if (!Skeletal) Add(Paint(finish, skin == Surface.Skin ? Surface.Skin : Surface.Bisque, fabric, dyes[3]));
                 if (trims != null)
                 {
                     Add(Paint(finish, Surface.Cloth, trims));
@@ -237,6 +247,8 @@ internal sealed class OrchardSitter : IDisposable
                         [new(0, Paint(finish, Surface.Locks)), new(1, Paint(finish, Surface.Scalp))], coat.ToArray()];
                 if (outfit.Beard != "none")
                     materials = [.. materials, [new(0, Paint(finish, Surface.Locks, tint: whiskerTint))]];
+                if (outfit.Tide is { } tide)
+                    materials = [.. materials, [new(0, Paint(finish, Surface.Fan, library.Texture($"village/soundings/{tide}-fans")))]];
                 if (serviceCap)
                     materials = [.. materials, [new(0, Paint(finish, Surface.Cloth, hatCloth, dyes[0])),
                         new(1, Paint(finish, Surface.Cloth, hatCloth, dyes[4])), new(2, Paint(finish, Surface.Cloth, hatCloth))]];
@@ -255,7 +267,9 @@ internal sealed class OrchardSitter : IDisposable
         {
             EyePaint = eye ?? EyePaint;
             if (!eyeMaterials.TryGetValue((key, EyePaint), out var iris))
-                eyeMaterials[(key, EyePaint)] = iris = Paint(finish, Surface.Cloth, library.Texture("eyes/" + EyePaint));
+                eyeMaterials[(key, EyePaint)] = iris = Paint(finish, Surface.Cloth,
+                    library.Texture(outfit?.Tide is { } river && EyePaint == RecipeEyes
+                        ? $"village/soundings/{river}-eyes" : "eyes/" + EyePaint));
             materials[0][^1] = new(outfit == null ? 4u : 1u, iris);
         }
         for (int i = 0; i < parts.Length; i++)

@@ -126,6 +126,11 @@ printing block to a dress hem. Use the garden and the packet steamer
 to distinguish the river clothes from the station's dark, fitted wool.
 Let everyday work clothes at Orchard Cross travel freely between towns.
 
+For the [river families](river-folk.md), keep the gaze legible under
+a survey hat. Put the strongest change in silhouette behind the ear.
+Let cloth show through the membrane between the pale rays. Save the
+smallest marks for the second lid and the string of pearls below it.
+
 For the [Porcelain Folk](porcelain.md), keep the eyes alive under the
 brim. Let a glint travel across the hard face while the neck and hands
 stay matte. The narrow join at the jaw should read at speaking distance.

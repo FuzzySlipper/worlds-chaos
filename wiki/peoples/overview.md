@@ -6,7 +6,7 @@ status: draft
 topic: peoples
 aliases: [Peoples, Horned travellers, Two-sighted]
 tags: [working, visual-ref]
-summary: The first Porcelain Folk fitting and three open directions for Wind Road, the Court and the river.
+summary: Porcelain residents, a first look at the river families, and two open directions for Wind Road and the Court.
 related: [porcelain-folk, orchard-cross, long-caravan, court-of-hours, soundings-company]
 ---
 
@@ -22,7 +22,7 @@ Try [Orchard Cross](../places/orchard-cross.md) as one of many human
 villages between the powers. Far from home, a familiar toll board
 or a book bound by the same workshop could be a welcome sight.
 
-The porcelain fitting is in the study. The following ideas are sketches.
+The [station recipe](../../docs/porcelain.md#population-recipes) now draws porcelain and human residents. The river families have a fitting. The other ideas are sketches.
 
 ## Along Wind Road
 
@@ -52,7 +52,15 @@ Try an elegant amphibious people among the [Soundings Company](../factions/sound
 and the families who pilot its rivals' boats. Under a broad brim,
 a lower pair of lids might look like creases until the wearer reaches
 the water. Imagine seeing through the surface in both directions at once.
-Try pearl at the temples and the dark blue-green of deep water against
-pale expedition cloth. How much of it can we suggest at speaking distance?
+The [three tides](../../docs/river-folk.md) put pearl at the temples
+and the dark blue-green of deep water against pale expedition cloth.
+
+![The botanist in the shade](../../docs/art/river-folk/botanist.webp)
+
+One custom to try. A pair of pilots meeting on a foggy reach turn
+sideways to one another. Each knows the other by the string of lights
+below the eye. The Company wants those marks copied into the licence
+book. The families have always sent a portrait in profile and a name
+of their own choosing.
 
 [Factions](../factions/overview.md) · [The valley](../overview.md)

@@ -365,11 +365,19 @@
       }
     }
   },
+  "soundings": {
+    "mist":   { "skin":"#b8d5cd", "ink":"#dfe9de", "eye":["#204150","#428580","#f5d494"], "faces":["lilac","plum","ash","yew"] },
+    "lagoon": { "skin":"#68aaa7", "ink":"#214354", "eye":["#293345","#bd7d47","#fce798"], "faces":["quince","sorrel","alder","oak"] },
+    "dusk":   { "skin":"#636f90", "ink":"#e9dcdb", "eye":["#274356","#65b7b3","#d8ffdb"], "faces":["rose","rue","elm","birch"] }
+  },
+  "ancestryWeights": {
+    "utilitarian": { "human":1, "porcelain":5 }
+  },
   "porcelain": {
-    "ivory":   { "skin":"#ebdcc6", "faces":["lilac","yew","oak"] },
-    "celadon": { "skin":"#a7c9b9", "faces":["alder","rose","rue"] },
-    "ink":     { "skin":"#424361", "faces":["sorrel","birch","ash"] },
-    "honey":   { "skin":"#d59a65", "faces":["elm","plum","quince"] }
+    "ivory":   { "weight":4, "skin":"#ebdcc6", "faces":["lilac","yew","oak"] },
+    "celadon": { "weight":4, "skin":"#a7c9b9", "faces":["alder","rose","rue"] },
+    "ink":     { "weight":1, "skin":"#424361", "faces":["sorrel","birch","ash"] },
+    "honey":   { "weight":1, "skin":"#d59a65", "faces":["elm","plum","quince"] }
   },
   "faces": {
     "alder":  { "skin":"#bd8969", "frame":"m", "hair":["side-parted","short","thinning","balding"], "inks":["pewter","salt"] },

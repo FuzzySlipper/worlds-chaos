@@ -53,11 +53,40 @@ Check [the hands and collars outdoors](art/porcelain/day.webp).
 
 ![Ivory, celadon and the mixed cast from the same mark on the street](art/porcelain/finishes.webp)
 
-For a first crowd I would favour ivory and celadon with occasional
-honey and ink. The mixed study gives equal space to all four so we
-can judge them. It assigns glazes to heads, with no effect on the
-choice of job, build, home or uniform. The game still uses its existing
-residents and schedules.
+**Station and visitors** reads `content/places/railway-cut.json`.
+From the left stand Lida, a human freight agent from the Iron Counties,
+a porcelain guard and a celadon visitor in Orchard Cross clothes.
+Use `chaos.platform first` to see them.
+
+![Four people from the station file](art/river-folk/platform.webp)
+
+**Railway shift** draws another four from trade counts. Try
+`chaos.platform second` or `chaos.platform green` for all eight.
+Both groups come through the population generator. These views stage
+the residents at the station and leave live town schedules alone.
+
+![Four more residents drawn from counts](art/river-folk/shift.webp)
+
+### Population recipes
+
+`people` gives cultural origin. A person carries their `ancestry` and
+`glaze` across changes of coat, trade or allegiance. In a place file,
+a named resident can pin either or both.
+
+```json
+{ "id": "rail-orchard", "trade": "traveller", "people": "rural", "ancestry": "porcelain", "glaze": "celadon" }
+```
+
+For fresh draws edit `ancestryWeights` in `content/atelier/village/roster.json`.
+The starting weights for `utilitarian` origin are five porcelain and one
+human. Other origins default to human. A glaze pin alone implies porcelain.
+The weights on the four `porcelain` entries give ivory and celadon four
+shares each, honey and ink one each. Each choice uses the person's ID
+and seed. Changing a face leaves its glaze alone. Kept looks retain
+both fields and earlier saved looks default to human.
+
+The **Mixed** fitting below gives equal space to all four finishes.
+It uses the face lists for comparison and leaves the population draw alone.
 
 ## Try the fitting
 

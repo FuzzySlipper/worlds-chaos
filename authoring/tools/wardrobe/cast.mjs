@@ -23,7 +23,7 @@ export async function castEditor(root, ctx, eyes) {
   let saved = await read(),
     book = structuredClone(saved),
     set = 'rural',
-    glaze,
+    glaze, tide,
     people = book.people,
     focus = 0,
     angle = -0.18,
@@ -46,7 +46,7 @@ export async function castEditor(root, ctx, eyes) {
     <label>Fire brigades <select id="brigades"></select></label></div>
   <div id="ranks" class="chooser" hidden><button data-rank="enlisted">Enlisted</button><button data-rank="officers">Officers</button></div>
   <div id="liveries" class="chooser" hidden></div>
-  <div id="glazes" class="chooser" aria-label="Porcelain Folk fitting"></div>
+  <div id="glazes" class="chooser" aria-label="Ancestry fitting"></div>
   <div id="compare-line" class="chooser"><button id="compare-bodies">Body presets</button><button id="compare-beards">Barber</button><button id="compare-hats">Hats &amp; bonnets</button><span>Compare fits and edit weights</span></div>
   <div id="samples" hidden></div>
   <div class="studio">
@@ -82,13 +82,26 @@ export async function castEditor(root, ctx, eyes) {
   // A fitting over the current cast. Change the wardrobe or the glaze
   // without writing a new ancestry into anyone's saved choices.
   const glazes = $('#glazes');
-  glazes.append('Porcelain Folk · preview');
+  glazes.append('Preview · Porcelain');
   for (const key of ['human', 'mixed', ...Object.keys(book.porcelain)]) {
     const btn = document.createElement('button');
     btn.textContent = label(key);
     btn.dataset.glaze = key;
     btn.onclick = () => {
+      tide = undefined;
       glaze = key === 'human' ? undefined : key;
+      refresh();
+    };
+    glazes.append(btn);
+  }
+  glazes.append('Soundings');
+  for (const key of ['mixed', ...Object.keys(book.soundings)]) {
+    const btn = document.createElement('button');
+    btn.textContent = label(key);
+    btn.dataset.tide = key;
+    btn.onclick = () => {
+      glaze = undefined;
+      tide = key;
       refresh();
     };
     glazes.append(btn);
@@ -284,11 +297,9 @@ export async function castEditor(root, ctx, eyes) {
     $('#trade').textContent = job.trade;
     $('#release').disabled = !hasPins(job.id);
     const group = town?.source ? set : (town?.livery ?? set);
-    const command = glaze
-      ? 'chaos.porcelain ' + group + ' ' + glaze
-      : town
-        ? 'chaos.dress ' + group
-        : 'chaos.cast';
+    let command = town ? 'chaos.dress ' + group : 'chaos.cast';
+    if (glaze) command = 'chaos.porcelain ' + group + ' ' + glaze;
+    if (tide) command = 'chaos.tide ' + group + ' ' + tide;
     $('#command').textContent = command + ' ' + book.seed + ' ' + job.id;
     $('#command').title = 'The game reads saved choices on build';
     fields.replaceChildren();
@@ -339,12 +350,12 @@ export async function castEditor(root, ctx, eyes) {
     field('hat', 'Hat', ['none', ...sameFrame(book.hats)], (k) =>
       k === 'none' ? 'Bareheaded' : book.hats[k].label,
     );
-    field('ink', 'Hair dye', Object.keys(book.inks).sort());
+    if (!look.tide) field('ink', 'Hair dye', Object.keys(book.inks).sort());
     if (job.frame === 'm')
       field('beard', 'Whiskers', Object.keys(book.grooming), (k) =>
         k === 'none' ? 'Clean shaven' : k === 'van-dyke' ? 'Van Dyke' : label(k),
       );
-    field('eyes', 'Eyes', Object.keys(eyes).sort());
+    if (!look.tide) field('eyes', 'Eyes', Object.keys(eyes).sort());
     const bodies = frames[job.frame].builds;
     field(
       'build',
@@ -408,9 +419,10 @@ export async function castEditor(root, ctx, eyes) {
       ? people.map((p) => ({ ...p, colour: issue }))
       : operators
         ? people
-        : dress(book, book.seed, eyes, frames, town, glaze);
+        : dress(book, book.seed, eyes, frames, town, glaze, tide);
     glazes.hidden = operators;
-    for (const b of glazes.children) b.setAttribute('aria-pressed', b.dataset.glaze === (glaze ?? 'human'));
+    for (const b of glazes.children)
+      b.setAttribute('aria-pressed', tide ? b.dataset.tide === tide : b.dataset.glaze === (glaze ?? 'human'));
     $('header .controls').hidden = $('#release').hidden = operators;
     $('#compare-line').hidden = comparison.active || operators;
     $('#ranks').hidden = $('[data-mode="salute"]').hidden = !regiment;

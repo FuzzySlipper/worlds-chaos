@@ -51,6 +51,39 @@ test('a glaze travels with the wearer and leaves the fitting unchanged', async (
   }
 });
 
+test('river paint keeps the fitted head and uniform, and both fans travel with a reachable head joint', async () => {
+  const base = 'village/soundings/';
+  const all = Object.keys(roster.faces).sort();
+  assert.deepEqual(Object.values(roster.soundings).flatMap((v) => v.faces).sort(), all);
+  for (const key of Object.keys(roster.soundings)) {
+    for (const face of all) {
+      const map = await sharp(file(base + face + '-' + key + '.png').pathname).metadata();
+      assert.deepEqual([map.width, map.height], [1024, 1024]);
+    }
+    const membrane = await sharp(file(base + key + '-fans.png').pathname).metadata();
+    assert.ok(membrane.hasAlpha);
+    const eye = await sharp(file(base + key + '-eyes.png').pathname).metadata();
+    assert.deepEqual([eye.width, eye.height], [24, 24]);
+  }
+  for (const town of [roster.sets.colonial, roster.sets.survey_corps]) {
+    const set = dress(roster, 18, eyes, frames, town, undefined, 'mixed');
+    assert.deepEqual(set.map(({ tide, ...base }) => base), dress(roster, 18, eyes, frames, town));
+    for (const p of set) assert.ok(roster.soundings[p.tide].faces.includes(p.face));
+  }
+  for (const frame of ['m', 'f']) {
+    const root = (await io.read(file(base + 'fans-' + frame + '.glb').pathname)).getRoot();
+    const seen = new Set();
+    root.listScenes()[0].traverse((n) => seen.add(n));
+    const joints = root.listSkins()[0].listJoints();
+    for (const joint of joints) assert.ok(seen.has(joint));
+    const primitive = root.listMeshes()[0].listPrimitives()[0];
+    const head = joints.findIndex((j) => j.getName() === 'head');
+    const ids = primitive.getAttribute('JOINTS_0').getArray();
+    for (let i = 0; i < ids.length; i += 4) assert.equal(ids[i], head);
+    assert.deepEqual(root.listAnimations().map((a) => a.getName()), ['Standing-Idle', 'Walk']);
+  }
+});
+
 test('the ticket caller turns two printed destinations while only the porcelain mouth speaks', async () => {
   const base = 'village/porcelain/station-';
   const data = await sharp(file(base + 'call.png').pathname)

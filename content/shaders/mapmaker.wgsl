@@ -44,7 +44,16 @@ fn shade(s: Surface) -> vec4<f32> {
         paint += dye*vec3<f32>(.134,.099,.081);
     }
     // The clay at the cuffs keeps the matte finish of the throat.
-    if settings.x > 4.5 { paint *= .87; }
+    if settings.x > 4.5 && settings.x < 5.5 { paint *= .87; }
+    // Nacre shifts from lilac to green as a cheek turns. The narrow
+    // ribs of the fans hold a little light even below the survey brim.
+    if settings.x > 5.5 {
+        let slant = clamp(1. - abs(dot(n,view)), 0., 1.);
+        let band = floor(5.*smoothstep(.08,.88,slant))/5.;
+        let pearl = mix(vec3<f32>(.106,.061,.119),vec3<f32>(.11,.235,.205),band);
+        paint += (.32+.68*day)*(pearl*(.23+.75*band)+dye*.096);
+        if settings.x > 6.5 { paint += dye*.075; }
+    }
     // Two stepped reflections in the glaze. Let the bright sky slide
     // across the brow and a warmer, smaller light catch the turned cheek.
     if ceramic {

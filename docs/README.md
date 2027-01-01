@@ -11,6 +11,9 @@ For the places you can visit now, see [Nine districts](valley-districts.md).
 
 ## Documents
 
+- [Railway Cut population recipes](porcelain.md#population-recipes) and
+  [three tides at Survey Strand](river-folk.md) — ancestry, glazes and the river fittings.
+
 - [game-design.md](game-design.md) — gameplay feel, player loop, two-tier magic
   and neutrality cost, soft-X4 stakes, run endings, and explicit non-goals.
 - [South Gate watch and fire brigades](watch-and-brigades.md) — the enlisted

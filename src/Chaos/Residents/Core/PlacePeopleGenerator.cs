@@ -149,6 +149,19 @@ public static class PlacePeopleGenerator
             isOutsider = false;
         }
 
+        // Origin supplies a distribution, never a rule about where someone
+        // may live. A pinned finish can also identify its ancestry.
+        string? ancestry = spec.Ancestry;
+        if (ancestry is null && spec.Glaze is { } pin && catalog.GlazesByAncestry is { } families)
+            ancestry = families.Where(pair => pair.Value.ContainsKey(pin)).Select(pair => pair.Key)
+                .Order(StringComparer.Ordinal).FirstOrDefault();
+        if (ancestry is null && catalog.AncestryWeights?.TryGetValue(people, out var weights) == true && weights.Count > 0)
+            ancestry = KeyedDraw.PickWeighted(seed, id, "ancestry", BuildWeights(weights));
+        ancestry ??= "human";
+        string? glaze = spec.Glaze;
+        if (glaze is null && catalog.GlazesByAncestry?.TryGetValue(ancestry, out var finishes) == true && finishes.Count > 0)
+            glaze = KeyedDraw.PickWeighted(seed, id, "glaze", BuildWeights(finishes));
+
         // 2. Actual allegiance — independent of people and coat.
         string allegiance = !string.IsNullOrWhiteSpace(spec.Allegiance)
             ? spec.Allegiance
@@ -277,7 +290,9 @@ public static class PlacePeopleGenerator
             WorkLine: spec.WorkLine ?? trade.DefaultWorkLine,
             RestLine: spec.RestLine ?? trade.DefaultRestLine,
             IsGuard: isGuard,
-            IsOutsider: isOutsider);
+            IsOutsider: isOutsider,
+            Ancestry: ancestry,
+            Glaze: glaze);
     }
 
     /// <summary>
@@ -316,7 +331,9 @@ public static class PlacePeopleGenerator
             Build: person.Build,
             HeightCm: person.HeightCm,
             Beard: person.Beard,
-            HomeKind: person.HomeKind);
+            HomeKind: person.HomeKind,
+            Ancestry: person.Ancestry,
+            Glaze: person.Glaze);
 
         return DrawOne(catalog, place, pinnedBody, resolvedName: person.Name);
     }

@@ -45,12 +45,13 @@ public sealed record WardrobeAssetLayout(
     Func<string, string> HatModel,
     Func<string, string> HatTexture,
     Func<string, string> BeardModel,
-    Func<string, string> EyeTexture);
+    Func<string, string> EyeTexture,
+    Func<string, string, string>? GlazeTexture = null);
 
 /// <summary>
 /// Full cross-set and cross-place validation check: confirms every referenced asset exists,
 /// every piece fits its frame, every combination can be worn together, every trade works across
-/// every applicable wardrobe set, and reports any visual twins (same face, hair, and cut) in a place.
+/// every applicable wardrobe set, and reports any visual twins (same face, finish, hair, and cut) in a place.
 /// </summary>
 public static class WardrobeValidator
 {
@@ -107,6 +108,27 @@ public static class WardrobeValidator
             if (palette.Length < 3) Error($"colour:{colId}", $"Colour '{colId}' needs at least 3 hex entries.");
             for (int i = 0; i < palette.Length; i++)
                 if (!IsHexColor(palette[i])) Error($"colour:{colId}", $"Colour '{colId}[{i}]' is invalid hex '{palette[i]}'.");
+        }
+
+        if (catalog.GlazesByAncestry is { } families)
+        {
+            if (catalog.AncestryWeights != null)
+                foreach (var (origin, weights) in catalog.AncestryWeights)
+                {
+                    if (!catalog.Sets.ContainsKey(origin)) Error(origin, "Unknown origin for ancestry weights.");
+                    if (!weights.Values.Any(w => w > 0)) Error(origin, "No ancestry has positive weight.");
+                    foreach (string key in weights.Keys)
+                        if (!families.ContainsKey(key)) Error(origin, $"Unknown ancestry '{key}'.");
+                }
+            foreach (var (ancestry, glazes) in families)
+            {
+                if (glazes.Count > 0 && !glazes.Values.Any(w => w > 0))
+                    Error(ancestry, "No glaze has positive weight.");
+                if (layout.GlazeTexture == null) continue;
+                foreach (string glaze in glazes.Keys)
+                    foreach (string face in catalog.Faces.Keys)
+                        CheckAsset(ancestry, layout.GlazeTexture(face, glaze), assetExists, issues);
+            }
         }
 
         // 3. Eyes
@@ -482,7 +504,7 @@ public static class WardrobeValidator
 
         HashSet<string> uniqueIds = new(StringComparer.Ordinal);
         HashSet<string> uniqueNames = new(StringComparer.OrdinalIgnoreCase);
-        Dictionary<(string Face, string Hair, string Cut), string> seenLooks = [];
+        Dictionary<(string Face, string Hair, string Cut, string Ancestry, string? Glaze), string> seenLooks = [];
 
         foreach (DrawnPerson p in drawn)
         {
@@ -494,7 +516,7 @@ public static class WardrobeValidator
 
             ValidatePersonFit(catalog, p, layout, assetExists, pScope, issues);
 
-            var lookKey = (p.Face, p.Hair, p.Cut);
+            var lookKey = (p.Face, p.Hair, p.Cut, p.Ancestry, p.Glaze);
             if (seenLooks.TryGetValue(lookKey, out string? earlierId))
             {
                 twins.Add(new TwinPair(place.Place, earlierId, p.Id, p.Face, p.Hair, p.Cut));
@@ -520,6 +542,14 @@ public static class WardrobeValidator
 
         if (p.HeightCm is < MinAdultHeightCm or > MaxAdultHeightCm)
             Error($"Height {p.HeightCm} cm is outside adult bounds [{MinAdultHeightCm}, {MaxAdultHeightCm}].");
+
+        if (catalog.GlazesByAncestry is { } families)
+        {
+            if (!families.TryGetValue(p.Ancestry, out var glazes))
+                Error($"Unknown ancestry '{p.Ancestry}'.");
+            else if (p.Glaze is { } glaze ? !glazes.ContainsKey(glaze) : glazes.Count > 0)
+                Error($"Glaze '{p.Glaze ?? "(none)"}' does not fit ancestry '{p.Ancestry}'.");
+        }
 
         if (!catalog.Frames.TryGetValue(p.Frame, out FrameSpec? frame))
         {
