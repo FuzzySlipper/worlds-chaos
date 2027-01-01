@@ -50,8 +50,10 @@ public readonly record struct PersonRenderStats(
     int DistinctMaterialsCreated,
     int DistinctAppearancesCreated,
     long LoadedAssetBytes,
-    double FirstAppearMs,
-    double MaxAppearMs,
+    double FirstPublishedMs,
+    double AllPublishedMs,
+    ulong FirstPublishedStep,
+    ulong AllPublishedStep,
     int PendingWearers);
 
 /// <summary>
@@ -113,7 +115,7 @@ public static class PieceAssemblyPlanner
         if (includeHair)
         {
             string hairMesh = layout.HairModel(person.Face, person.Hair);
-            string hairKey = $"hair:{person.Face}|{person.Ink}";
+            string hairKey = $"hair:{person.Face}|{person.Hair}|{person.Ink}";
             List<string> hairMorphs = [person.Build];
             if (hat?.Fit == "block") hairMorphs.Add("hat-seat");
             if (cut.BoundLegs) hairMorphs.Add("jacket");
@@ -124,7 +126,7 @@ public static class PieceAssemblyPlanner
         if (lod == PersonLod.Near && person.Beard != "none")
         {
             string beardMesh = layout.BeardModel(person.Beard);
-            string beardKey = $"beard:{person.Face}|{person.Ink}|{face.Skin}";
+            string beardKey = $"beard:{person.Beard}|{person.Face}|{person.Ink}|{face.Skin}";
             pieces.Add(new PieceSpec(PersonPieceSlot.Beard, beardMesh, beardKey, [person.Face]));
         }
 

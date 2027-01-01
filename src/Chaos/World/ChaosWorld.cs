@@ -2971,7 +2971,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             if (personRenderer is not null)
             {
                 personRenderer.SeenFrom = viewPos;
-                personRenderer.BeginFrame();
+                personRenderer.BeginFrame(step);
                 if (PeopleBench.Count > 0)
                     PeopleBench.Draw(personRenderer, ground.Country, Clock.Played, PlayerSceneFeet.Y);
             }

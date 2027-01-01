@@ -30,6 +30,7 @@ internal sealed class ChaosPersonRenderer : IDisposable
     private readonly record struct ColorKey(int R, int G, int B, int A);
     private readonly record struct TextureKey(string Path, TextureWrap Wrap);
     private readonly record struct MaterialKey(SurfaceKind Surface, string TexturePath, TextureWrap Wrap, ColorKey Tint);
+    private readonly record struct AppearanceCacheKey(string MeshPath, string AppearanceKey);
 
     private sealed record LoadedMesh(
         string Path,
@@ -75,8 +76,7 @@ internal sealed class ChaosPersonRenderer : IDisposable
         internal float NeckYaw { get; set; }
         internal float BlinkShut { get; set; }
         internal bool ActiveThisFrame { get; set; }
-        internal long FirstRequestedTicks { get; set; }
-        internal double? FirstShownMs { get; set; }
+        internal bool PublishedInBatch { get; set; }
     }
 
     private readonly IEngineContext engine;
@@ -88,7 +88,7 @@ internal sealed class ChaosPersonRenderer : IDisposable
     private readonly Dictionary<string, LoadedMesh> meshes = new(StringComparer.Ordinal);
     private readonly Dictionary<TextureKey, RenderResource> textures = [];
     private readonly Dictionary<MaterialKey, Material> materials = [];
-    private readonly Dictionary<string, Appearance> appearances = new(StringComparer.Ordinal);
+    private readonly Dictionary<AppearanceCacheKey, Appearance> appearances = [];
     private readonly Dictionary<string, float> frameStrides = new(StringComparer.Ordinal);
     private readonly Dictionary<ulong, ShownWearer> wearers = [];
     private readonly List<ulong> staleBuffer = [];
@@ -102,8 +102,15 @@ internal sealed class ChaosPersonRenderer : IDisposable
     private int lastFarCount;
     private int lastDrawnParts;
     private int lastPendingWearers;
-    private double firstAppearMs;
-    private double maxAppearMs;
+    private ulong currentFrameStep;
+    private long batchStartTicks;
+    private bool batchTimingActive;
+    private bool batchFirstPublished;
+    private bool batchAllPublished;
+    private double firstPublishedMs;
+    private double allPublishedMs;
+    private ulong firstPublishedStep;
+    private ulong allPublishedStep;
     private bool unavailable;
     private bool disposed;
 
@@ -140,8 +147,10 @@ internal sealed class ChaosPersonRenderer : IDisposable
         DistinctMaterialsCreated: materials.Count,
         DistinctAppearancesCreated: appearances.Count,
         LoadedAssetBytes: loadedAssetBytes,
-        FirstAppearMs: firstAppearMs,
-        MaxAppearMs: maxAppearMs,
+        FirstPublishedMs: firstPublishedMs,
+        AllPublishedMs: allPublishedMs,
+        FirstPublishedStep: firstPublishedStep,
+        AllPublishedStep: allPublishedStep,
         PendingWearers: lastPendingWearers);
 
     /// <summary>Queues unique mesh paths for upcoming wearers so approaching a town can trickle-load pieces.</summary>
@@ -177,13 +186,34 @@ internal sealed class ChaosPersonRenderer : IDisposable
     }
 
     /// <summary>Resets per-frame streaming budget and frame counters (call once before <see cref="Show"/> calls).</summary>
-    internal void BeginFrame()
+    internal void BeginFrame(ulong step = 0)
     {
+        currentFrameStep = step;
         opensThisFrame = 0;
         lastNearCount = 0;
         lastFarCount = 0;
         lastDrawnParts = 0;
         lastPendingWearers = 0;
+    }
+
+    /// <summary>
+    /// Starts one shared batch timer (for example when spawning a crowd benchmark or entering a place)
+    /// so <see cref="PersonRenderStats.FirstPublishedMs"/> and <see cref="PersonRenderStats.AllPublishedMs"/>
+    /// measure from one batch start until wearers are actually drawn, published, and posed in <see cref="Play"/>,
+    /// including already-bound wearers.
+    /// </summary>
+    internal void BeginBatchTiming()
+    {
+        batchStartTicks = Stopwatch.GetTimestamp();
+        batchTimingActive = true;
+        batchFirstPublished = false;
+        batchAllPublished = false;
+        firstPublishedMs = 0.0;
+        allPublishedMs = 0.0;
+        firstPublishedStep = 0;
+        allPublishedStep = 0;
+        foreach (ShownWearer one in wearers.Values)
+            one.PublishedInBatch = false;
     }
 
     /// <summary>
@@ -193,6 +223,18 @@ internal sealed class ChaosPersonRenderer : IDisposable
     internal bool Show(ulong key, DrawnPerson person, PersonMove move, Vector3 feet, float yaw, double now, float? lookYaw = null)
     {
         if (disposed || unavailable) return false;
+
+        if (!batchTimingActive)
+        {
+            batchStartTicks = Stopwatch.GetTimestamp();
+            batchTimingActive = true;
+            batchFirstPublished = false;
+            batchAllPublished = false;
+            firstPublishedMs = 0.0;
+            allPublishedMs = 0.0;
+            firstPublishedStep = 0;
+            allPublishedStep = 0;
+        }
 
         float distSq = Vector3.DistanceSquared(feet, SeenFrom);
         if (!wearers.TryGetValue(key, out ShownWearer? one))
@@ -206,7 +248,6 @@ internal sealed class ChaosPersonRenderer : IDisposable
                 Move = move,
                 IdlePhase = (key * 0.37) % 1.0,
                 WalkPhase = (key * 0.19) % 1.0,
-                FirstRequestedTicks = Stopwatch.GetTimestamp(),
             };
             wearers[key] = one;
         }
@@ -231,13 +272,6 @@ internal sealed class ChaosPersonRenderer : IDisposable
             if (TryBindParts(one, desiredLod.Value))
             {
                 one.ActiveLod = desiredLod.Value;
-                if (one.FirstShownMs is null)
-                {
-                    double elapsedMs = Stopwatch.GetElapsedTime(one.FirstRequestedTicks).TotalMilliseconds;
-                    one.FirstShownMs = elapsedMs;
-                    if (firstAppearMs == 0.0 || elapsedMs < firstAppearMs) firstAppearMs = elapsedMs;
-                    if (elapsedMs > maxAppearMs) maxAppearMs = elapsedMs;
-                }
             }
             else
             {
@@ -310,18 +344,6 @@ internal sealed class ChaosPersonRenderer : IDisposable
         }
 
         return true;
-    }
-
-    /// <summary>Resets timing statistics (useful between benchmark steps).</summary>
-    internal void ResetAppearStats()
-    {
-        firstAppearMs = 0.0;
-        maxAppearMs = 0.0;
-        foreach (ShownWearer one in wearers.Values)
-        {
-            one.FirstShownMs = null;
-            one.FirstRequestedTicks = Stopwatch.GetTimestamp();
-        }
     }
 
     private bool TryBindParts(ShownWearer one, PersonLod lod)
@@ -496,15 +518,39 @@ internal sealed class ChaosPersonRenderer : IDisposable
             }
 
             one.BlinkShut = blinkShut;
+            one.PublishedInBatch = true;
         }
 
         for (int i = 0; i < staleBuffer.Count; i++)
             wearers.Remove(staleBuffer[i]);
+
+        // Record batch publish-and-pose completion AFTER boxes.Draw, boxes.Publish(), CreateInstance,
+        // SetMorphWeights, and SetLayers have all executed for the active wearers.
+        if (batchTimingActive && wearers.Count > 0)
+        {
+            int publishedCount = 0;
+            foreach (ShownWearer one in wearers.Values)
+                if (one.PublishedInBatch && one.Parts.Count > 0) publishedCount++;
+
+            if (publishedCount > 0 && !batchFirstPublished)
+            {
+                batchFirstPublished = true;
+                firstPublishedMs = Math.Max(0.001, Stopwatch.GetElapsedTime(batchStartTicks).TotalMilliseconds);
+                firstPublishedStep = currentFrameStep;
+            }
+            if (publishedCount > 0 && lastPendingWearers == 0 && publishedCount == wearers.Count && !batchAllPublished)
+            {
+                batchAllPublished = true;
+                allPublishedMs = Math.Max(firstPublishedMs, Stopwatch.GetElapsedTime(batchStartTicks).TotalMilliseconds);
+                allPublishedStep = currentFrameStep;
+            }
+        }
     }
 
     private Appearance? GetOrCreateAppearance(DrawnPerson person, PieceSpec spec, LoadedMesh mesh)
     {
-        if (appearances.TryGetValue(spec.AppearanceKey, out Appearance? cached))
+        AppearanceCacheKey cacheKey = new(spec.MeshPath, spec.AppearanceKey);
+        if (appearances.TryGetValue(cacheKey, out Appearance? cached))
             return cached;
 
         try
@@ -512,7 +558,7 @@ internal sealed class ChaosPersonRenderer : IDisposable
             Appearance look = engine.Animation.CreateAnimatedMeshAppearance(new(mesh.Resource));
             MeshMaterialBinding[] bindings = BuildMaterialBindings(person, spec.Slot);
             engine.Animation.UpdateAnimatedMeshMaterials(new(look, bindings));
-            appearances[spec.AppearanceKey] = look;
+            appearances[cacheKey] = look;
             return look;
         }
         catch (Exception ex) when (ex is FileNotFoundException or EngineCallException)

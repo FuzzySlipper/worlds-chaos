@@ -111,7 +111,8 @@ public sealed class PeopleRendererTests
             Assert.Equal(people.Count, s.ActiveWearers);
             Assert.Equal(people.Count, s.NearWearers);
             Assert.Equal(0, s.FarWearers);
-            Assert.True(s.FirstAppearMs > 0.0);
+            Assert.True(s.FirstPublishedMs > 0.0);
+            Assert.True(s.AllPublishedMs >= s.FirstPublishedMs);
             Assert.True(s.LoadedAssetBytes > 0);
 
             // Strong piece and appearance sharing across 40 wearers (20 townsfolk + 20 guards in shared livery).
@@ -302,6 +303,138 @@ public sealed class PeopleRendererTests
                 Assert.True(r2.Stats.DistinctMaterialsCreated > matsAfterA + 1,
                     "Distinct skin-transfer ratios (>1.0 linear) must produce distinct Coat skin materials, not collide.");
             }
+        });
+    }
+
+    [Fact]
+    public void Distinct_hair_and_beard_styles_with_same_face_and_ink_use_distinct_appearances_in_both_orders_while_identical_pieces_share()
+    {
+        using var host = CountryWeaponInput.CreateHost();
+        host.Call(engine =>
+        {
+            ChaosPeopleCatalog chaos = ChaosPeopleCatalog.Load(engine);
+            PlacePeopleSpec porte = ChaosPeopleCatalog.LoadPlace(engine, "winter-porte");
+            IReadOnlyList<DrawnPerson> portePeople = PlacePeopleGenerator.Generate(chaos.Catalog, porte);
+
+            // Pick a male wearer with two distinct valid hairs on the same face and two distinct beards.
+            DrawnPerson template = portePeople.First(p => p.Frame == "m");
+            FaceSpec faceSpec = chaos.Catalog.Faces[template.Face];
+            Assert.True(faceSpec.Hair.Length >= 2, $"Face '{template.Face}' must have at least two hairs for test.");
+            string hairA = faceSpec.Hair[0];
+            string hairB = faceSpec.Hair[1];
+            string[] beards = chaos.Catalog.Grooming.Keys.Where(b => b != "none").Take(2).ToArray();
+            Assert.Equal(2, beards.Length);
+
+            DrawnPerson wearerA = template with { Hair = hairA, Beard = beards[0], Hat = "none" };
+            DrawnPerson wearerB = template with { Hair = hairB, Beard = beards[1], Hat = "none" };
+            DrawnPerson cloneA = wearerA with { Id = "clone-a" };
+
+            // 1. Planner keys themselves distinguish hair and beard style IDs.
+            PersonAssemblyPlan planA = PieceAssemblyPlanner.Plan(chaos.Catalog, ChaosPeopleCatalog.AssetLayout, wearerA, PersonLod.Near);
+            PersonAssemblyPlan planB = PieceAssemblyPlanner.Plan(chaos.Catalog, ChaosPeopleCatalog.AssetLayout, wearerB, PersonLod.Near);
+            PieceSpec hairSpecA = planA.Pieces.Single(p => p.Slot == PersonPieceSlot.Hair);
+            PieceSpec hairSpecB = planB.Pieces.Single(p => p.Slot == PersonPieceSlot.Hair);
+            PieceSpec beardSpecA = planA.Pieces.Single(p => p.Slot == PersonPieceSlot.Beard);
+            PieceSpec beardSpecB = planB.Pieces.Single(p => p.Slot == PersonPieceSlot.Beard);
+
+            Assert.NotEqual(hairSpecA.MeshPath, hairSpecB.MeshPath);
+            Assert.NotEqual(hairSpecA.AppearanceKey, hairSpecB.AppearanceKey);
+            Assert.NotEqual(beardSpecA.MeshPath, beardSpecB.MeshPath);
+            Assert.NotEqual(beardSpecA.AppearanceKey, beardSpecB.AppearanceKey);
+
+            // 2. Renderer creates distinct Appearance handles for A and B in BOTH draw orders (A then B, B then A),
+            // and reuses all 4 Appearance handles when cloneA matches wearerA.
+            int RunOrder(DrawnPerson first, DrawnPerson second, DrawnPerson duplicateOfFirst)
+            {
+                using BoxWorld boxes = new(engine, []);
+                using ChaosPersonRenderer renderer = new(engine, boxes, chaos.Catalog,
+                    tuning: new PersonLodTuning(MaxOpensPerFrame: 16));
+                renderer.SeenFrom = Vector3.Zero;
+
+                renderer.BeginFrame(1);
+                renderer.Show(1UL, first, PersonMove.Stand, new Vector3(0f, 0f, 5f), 0f, 1.0);
+                boxes.Publish();
+                int appsAfterFirst = renderer.Stats.DistinctAppearancesCreated;
+                Assert.Equal(4, appsAfterFirst); // Coat, Head, Hair, Beard
+
+                renderer.BeginFrame(2);
+                renderer.Show(1UL, first, PersonMove.Stand, new Vector3(0f, 0f, 5f), 0f, 1.02);
+                renderer.Show(2UL, second, PersonMove.Stand, new Vector3(2f, 0f, 5f), 0f, 1.02);
+                boxes.Publish();
+                int appsAfterSecond = renderer.Stats.DistinctAppearancesCreated;
+                // Coat + Head are shared; Hair + Beard MUST create 2 new appearances (4 + 2 = 6).
+                Assert.Equal(appsAfterFirst + 2, appsAfterSecond);
+
+                renderer.BeginFrame(3);
+                renderer.Show(1UL, first, PersonMove.Stand, new Vector3(0f, 0f, 5f), 0f, 1.04);
+                renderer.Show(2UL, second, PersonMove.Stand, new Vector3(2f, 0f, 5f), 0f, 1.04);
+                renderer.Show(3UL, duplicateOfFirst, PersonMove.Stand, new Vector3(4f, 0f, 5f), 0f, 1.04);
+                boxes.Publish();
+                // Identical wearer reuses every single Appearance handle (0 new appearances).
+                Assert.Equal(appsAfterSecond, renderer.Stats.DistinctAppearancesCreated);
+                Assert.Equal(12, renderer.Stats.DrawnParts);
+                return appsAfterSecond;
+            }
+
+            Assert.Equal(6, RunOrder(wearerA, wearerB, cloneA));
+            Assert.Equal(6, RunOrder(wearerB, wearerA, wearerB with { Id = "clone-b" }));
+        });
+    }
+
+    [Fact]
+    public void Batch_publish_timing_records_after_publish_and_measures_repeated_settled_bench()
+    {
+        using var host = CountryWeaponInput.CreateHost();
+        host.Call(engine =>
+        {
+            ChaosPeopleCatalog chaos = ChaosPeopleCatalog.Load(engine);
+            PlacePeopleSpec porte = ChaosPeopleCatalog.LoadPlace(engine, "winter-porte");
+
+            using BoxWorld boxes = new(engine, []);
+            using ChaosPersonRenderer renderer = new(engine, boxes, chaos.Catalog,
+                tuning: new PersonLodTuning(MaxOpensPerFrame: 16));
+            ChaosPeopleBench bench = new();
+
+            bench.Spawn(chaos, porte, renderer, Vector3.Zero, -Vector3.UnitZ, 20, "street");
+            renderer.SeenFrom = new Vector3(0f, 1.6f, 0f);
+
+            // Before boxes.Publish(), publish timing must STILL be zero (not recorded prematurely inside TryBindParts).
+            renderer.BeginFrame(10);
+            bench.Draw(renderer, country: null, 1.0, fallbackGroundY: 0f);
+            Assert.Equal(0.0, renderer.Stats.FirstPublishedMs);
+            Assert.Equal(0.0, renderer.Stats.AllPublishedMs);
+            Assert.Equal(0UL, renderer.Stats.FirstPublishedStep);
+
+            boxes.Publish();
+            Assert.True(renderer.Stats.FirstPublishedMs > 0.0);
+            Assert.Equal(10UL, renderer.Stats.FirstPublishedStep);
+
+            // Pump until settled.
+            ulong step = 10;
+            for (int f = 0; f < 30 && renderer.Stats.PendingWearers > 0; f++)
+            {
+                step++;
+                renderer.BeginFrame(step);
+                bench.Draw(renderer, country: null, 1.0 + f * 0.016, fallbackGroundY: 0f);
+                boxes.Publish();
+            }
+            Assert.Equal(0, renderer.Stats.PendingWearers);
+            Assert.True(renderer.Stats.AllPublishedMs >= renderer.Stats.FirstPublishedMs);
+            Assert.Equal(step, renderer.Stats.AllPublishedStep);
+
+            // Repeating the exact same already-bound bench must still record non-zero publish times on the next Publish().
+            bench.Spawn(chaos, porte, renderer, Vector3.Zero, -Vector3.UnitZ, 20, "street");
+            Assert.Equal(0.0, renderer.Stats.FirstPublishedMs);
+            Assert.Equal(0.0, renderer.Stats.AllPublishedMs);
+
+            step++;
+            renderer.BeginFrame(step);
+            bench.Draw(renderer, country: null, 2.0, fallbackGroundY: 0f);
+            boxes.Publish();
+            Assert.True(renderer.Stats.FirstPublishedMs > 0.0);
+            Assert.True(renderer.Stats.AllPublishedMs >= renderer.Stats.FirstPublishedMs);
+            Assert.Equal(step, renderer.Stats.FirstPublishedStep);
+            Assert.Equal(step, renderer.Stats.AllPublishedStep);
         });
     }
 }

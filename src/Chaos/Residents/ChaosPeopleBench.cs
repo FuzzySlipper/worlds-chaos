@@ -60,7 +60,7 @@ internal sealed class ChaosPeopleBench
             "far" => PersonLod.Far,
             _ => null,
         };
-        renderer.ResetAppearStats();
+        renderer.BeginBatchTiming();
 
         if (count <= 0)
             return "People street benchmark cleared (0 wearers).";
@@ -167,6 +167,6 @@ internal sealed class ChaosPeopleBench
         PersonRenderStats s = renderer.Stats;
         double mb = s.LoadedAssetBytes / (1024.0 * 1024.0);
         return string.Create(CultureInfo.InvariantCulture,
-            $"people.bench mode={mode} | wearers={s.ActiveWearers} (near={s.NearWearers}, far={s.FarWearers}, pending={s.PendingWearers}) | parts={s.DrawnParts} | meshes={s.DistinctMeshesLoaded} | textures={s.DistinctTexturesLoaded} | materials={s.DistinctMaterialsCreated} | appearances={s.DistinctAppearancesCreated} | loaded={mb:F1} MiB | firstAppear={s.FirstAppearMs:F1} ms | maxAppear={s.MaxAppearMs:F1} ms");
+            $"people.bench mode={mode} | wearers={s.ActiveWearers} (near={s.NearWearers}, far={s.FarWearers}, pending={s.PendingWearers}) | parts={s.DrawnParts} | meshes={s.DistinctMeshesLoaded} | textures={s.DistinctTexturesLoaded} | materials={s.DistinctMaterialsCreated} | appearances={s.DistinctAppearancesCreated} | loaded={mb:F1} MiB | firstPublished={s.FirstPublishedMs:F1} ms (step {s.FirstPublishedStep}) | allPublished={s.AllPublishedMs:F1} ms (step {s.AllPublishedStep})");
     }
 }

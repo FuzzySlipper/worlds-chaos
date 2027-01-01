@@ -34,8 +34,9 @@ once Winter Porte runs on it):
 - **Shared resources across all wearers:** meshes (`RenderResource`), textures
   (`TextureFilter.Nearest`), outdoor painted materials (`shaders/mapmaker.wgsl`
   with `settings = (surface, 0, 0, 0)` — zero per-wearer GPU materials), and
-  piece `Appearance` handles are cached and reused across every wearer sharing a
-  cut, colour, face, ink, or hat.
+  piece `Appearance` handles (keyed by `(MeshPath, AppearanceKey)` so distinct
+  hair or beard styles never collide) are cached and reused across every wearer
+  sharing a cut, colour, face, hair, beard, ink, or hat.
 - **Strict on-demand streaming:** nothing is loaded at boot. Opening is bounded
   to `MaxOpensPerFrame = 2` (with `Deferred = true` GPU uploads) and
   `QueuePreload` / `PreloadOne` lets places trickle-load ahead of arrival. When a
@@ -52,49 +53,82 @@ once Winter Porte runs on it):
 
 ## Desktop Vulkan Measurements (20 / 50 / 100 Wearers)
 
-Measured from a **cold start** (zero people loaded beforehand) on desktop Vulkan
-using the in-game crowd benchmark (`chaos.people.bench <count|off> [street|near|far]`
-and `chaos.people.stats`):
+Measured on desktop Vulkan using the in-game crowd benchmark
+(`chaos.people.bench <count|off> [street|near|far]` and `chaos.people.stats`):
 
 - **Hardware / setup:** `Vulkan on AMD Radeon RX 9070 XT (RADV GFX1201)`,
   `1920×880` headless stream, Seed 7 (`porte-road`), `gfx=max` (RT shadows, RT
   direct light, volumetric fog/clouds, ocean), Engine `0.1.0-dev.b81924fe4b1e`.
+- **Two distinct latency metrics** (both measured from a single batch start at
+  `chaos.people.bench` spawn):
+  - **C# Publish + Pose (`firstPublished` / `allPublished`):** elapsed time in
+    `ChaosPersonRenderer.Play()` *after* `boxes.Draw`, `boxes.Publish()`,
+    `CreateInstance`, `SetMorphWeights`, and `SetLayers` have all run (binding
+    and host-side publication only; includes already-bound wearers on repeats).
+  - **Rendered Frame Visible (`firstVisible` / `fullVisible`):** elapsed wall
+    time until a live RGBA frame captured from `/__rusty/product/runtime/frames/capture`
+    shows actual rendered wearers on the street (verified both by lower-frame
+    pixel diff strictly above ambient foliage drift and by inspecting the
+    captured PNGs), after deferred GPU mesh/texture uploads complete.
 - **Visual proofs:** Asset Studio Hub batch `fd-20270101-040025-ecbc03f1`
   (`20 street`, `50 street`, `100 street`, `100 far`).
 
-| Scenario | Wearers (Near / Far) | Drawn Parts | Distinct Meshes / Tex / Mat / App | Disk Loaded | Process RSS (Delta) | Render ms (FPS) | GPU `skinning` | GPU `world` | GPU `ray-blas` | First / Full Appear |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| **0 (cold baseline)** | 0 (0 / 0) | 0 | 0 / 0 / 0 / 0 | 0.0 MiB | 2304.7 MiB (—) | 7.80 ms (24.3) | 0.000 ms | 6.209 ms | 0.000 ms | — |
-| **20 street** | 20 (20 / 0) | 89 | 56 / 49 / 162 / 72 | 102.1 MiB | 2481.7 MiB (+177 MiB) | 23.54 ms (16.5) | 0.469 ms | 5.108 ms | **9.739 ms** | 61.7 ms / 657.4 ms (771 ms wall) |
-| **50 street** | 50 (38 / 12) | 201 | 78 / 62 / 274 / 131 | 151.8 MiB | 2558.5 MiB (+254 MiB) | 17.41 ms (21.1) | 1.001 ms | 4.150 ms | **9.671 ms** | warm / 236.3 ms |
-| **100 street** | 100 (39 / 61) | 355 | 96 / 70 / 358 / 189 | 191.3 MiB | 2636.3 MiB (+332 MiB) | 24.69 ms (15.2) | 1.726 ms | 5.536 ms | **9.561 ms** | warm / 159.8 ms |
-| **100 far** | 100 (0 / 100) | 300 | 96 / 70 / 358 / 189 | 191.3 MiB | 2644.5 MiB (+340 MiB) | 25.49 ms (17.0) | 1.648 ms | 4.969 ms | **9.515 ms** | 57.8 ms / 61.4 ms |
-| **100 near** | 100 (100 / 0) | 436 | 102 / 70 / 374 / 199 | 195.8 MiB | 2663.7 MiB (+359 MiB) | 27.51 ms (15.5) | 1.947 ms | 5.453 ms | **9.527 ms** | 9.4 ms / 71.6 ms |
+### Cold Starts (Fresh Process per Size, Zero Wardrobe Assets Preloaded)
+
+Each cold-start row ran in its own fresh `rusty dev` process with zero people
+meshes or textures loaded beforehand (cold baseline RSS `2324.8–2335.3 MiB`,
+`render = 11.19 ms`, `21.4 fps`, `skinning = 0.000 ms`, `ray-blas = 1.199 ms`):
+
+| Cold Scenario | Wearers (Near / Far) | Drawn Parts | Distinct Meshes / Tex / Mat / App | Disk Loaded | Process RSS (Delta) | Render ms (FPS) | GPU `skinning` | GPU `world` | GPU `ray-blas` | C# Publish+Pose (First / All) | Rendered Visible (First / Full) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **0 (cold baseline)** | 0 (0 / 0) | 0 | 0 / 0 / 0 / 0 | 0.0 MiB | 2335.3 MiB (—) | 11.19 ms (21.4) | 0.000 ms | 6.602 ms | 1.199 ms | — | — |
+| **Cold 20 street** | 20 (20 / 0) | 89 | 56 / 49 / 162 / 77 | 102.1 MiB | 2557.6 MiB (+222 MiB) | 13.69 ms (19.2) | 0.427 ms | 6.935 ms | **10.378 ms** | 76.9 ms / 624.9 ms | **533.0 ms** / **798.9 ms** |
+| **Cold 50 street** | 50 (41 / 9) | 206 | 78 / 62 / 276 / 142 | 151.8 MiB | 2611.6 MiB (+281 MiB) | 20.31 ms (18.5) | 0.948 ms | 6.571 ms | **9.540 ms** | 64.4 ms / 822.8 ms | **396.6 ms** / **1049.7 ms** |
+| **Cold 100 street** | 100 (40 / 60) | 356 | 92 / 70 / 349 / 193 | 187.9 MiB | 2749.0 MiB (+424 MiB) | 26.19 ms (13.0) | 1.542 ms | 7.275 ms | **10.288 ms** | 74.3 ms / 1258.5 ms | **481.5 ms** / **1499.7 ms** |
+
+### Warm Repeats & Warm Increments (Same Process After Cold 20 Street)
+
+Subsequent steps in Session 1 reuse already-loaded wardrobe meshes, textures,
+materials, and appearances. Each increment except the in-place repeat clears to
+an empty street first so pixel-diff visibility starts from 0 wearers:
+
+| Warm Scenario | Wearers (Near / Far) | Drawn Parts | Distinct Meshes / Tex / Mat / App | Disk Loaded | Process RSS (Delta) | Render ms (FPS) | GPU `skinning` | GPU `world` | GPU `ray-blas` | C# Publish+Pose (First / All) | Rendered Visible (First / Full) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **Warm repeat 20 street (in-place)** | 20 (20 / 0) | 89 | 56 / 49 / 162 / 77 | 102.1 MiB | 2565.1 MiB (+230 MiB) | 14.02 ms (19.7) | 0.427 ms | 6.930 ms | **10.379 ms** | 19.1 ms / 19.1 ms | 113.2 ms / 232.5 ms |
+| **Warm increment 50 street** | 50 (39 / 11) | 203 | 77 / 62 / 273 / 140 | 151.2 MiB | 2648.7 MiB (+313 MiB) | 18.14 ms (19.6) | 0.970 ms | 4.131 ms | **10.481 ms** | 19.5 ms / 206.9 ms | **123.4 ms** / **366.9 ms** |
+| **Warm increment 100 street** | 100 (39 / 61) | 357 | 94 / 70 / 357 / 202 | 190.4 MiB | 2710.1 MiB (+375 MiB) | 23.05 ms (19.1) | 1.710 ms | 4.277 ms | **10.347 ms** | 14.3 ms / 174.7 ms | **106.2 ms** / **349.4 ms** |
+| **Warm 100 far (forced Far)** | 100 (0 / 100) | 300 | 94 / 70 / 357 / 202 | 190.4 MiB | 2717.5 MiB (+382 MiB) | 22.00 ms (19.1) | 1.566 ms | 4.175 ms | **10.310 ms** | 10.7 ms / 10.7 ms | **192.5 ms** / **192.5 ms** |
+| **Warm 100 near (forced Near)** | 100 (100 / 0) | 436 | 102 / 70 / 376 / 237 | 195.8 MiB | 2746.6 MiB (+411 MiB) | 26.71 ms (17.1) | 1.865 ms | 4.474 ms | **10.349 ms** | 15.4 ms / 62.3 ms | **127.9 ms** / **252.8 ms** |
 
 ### What the numbers show
 
-1. **Sharing scales sub-linearly.** Multiplying the crowd 5× (`20 -> 100`
-   wearers) grows distinct meshes less than 2× (`56 -> 96`), disk footprint less
-   than 2× (`102.1 -> 191.3 MiB`), and RSS delta less than 2×
-   (`+177 -> +332 MiB`). Across 355–436 drawn parts, shared outdoor materials
-   and appearances stay tightly bounded (`358` materials / `189` appearances at
-   `100 street`).
-2. **First appearance is responsive.** With `MaxOpensPerFrame = 2`, the first
-   wearer renders in **61.7 ms** from a cold cache, and a full 20-person Winter
-   Porte street streams in **~0.66 s** (`771 ms` wall) with zero multi-second
-   boot or entry hitch.
+1. **Sharing scales sub-linearly.** Multiplying a cold crowd 5× (`20 -> 100`
+   wearers) grows distinct meshes less than 2× (`56 -> 92`), disk footprint less
+   than 2× (`102.1 -> 187.9 MiB`), and RSS delta less than 2×
+   (`+222 -> +424 MiB`). Across 356–436 drawn parts, shared outdoor materials
+   and appearances stay tightly bounded (`349–376` materials / `193–237`
+   appearances).
+2. **Cold first-visible appearance vs. C# publish latency.** With
+   `MaxOpensPerFrame = 2` and `Deferred = true` GPU uploads, C# finishes binding,
+   publishing, and posing the first wearer in **64–77 ms**, and the first
+   visibly rendered wearers appear in captured Vulkan frames at **~400–533 ms**
+   cold (reflecting deferred GPU mesh/texture upload + first rasterized frame).
+   The full crowd settles visibly in **~0.80 s** (20 cold), **~1.05 s** (50
+   cold), and **~1.50 s** (100 cold) without multi-second stalls. On a warm
+   cache (re-entering a street or expanding a crowd), first visible frames land
+   in **~106–128 ms** and full crowds settle in **~0.19–0.37 s**.
 3. **GPU skinning itself is modest — `ray-blas` is the real cliff.** On RX 9070
-   XT, skinning scales cleanly (`0.469 ms` at 20, `1.001 ms` at 50, `1.726 ms`
-   at 100 street, `1.947 ms` at 100 near). However, the moment *any* skinned
-   pieces are active under `gfx=max`, **`ray-blas` jumps from `0.000 ms` to a
-   flat `9.5–9.7 ms`** rebuilding ray-tracing BLASes for 89–436 skinned
+   XT, skinning scales cleanly (`0.427 ms` at 20, `0.948–0.970 ms` at 50,
+   `1.542–1.710 ms` at 100 street, `1.865 ms` at 100 near). However, the moment
+   skinned pieces are active under `gfx=max`, **`ray-blas` jumps from `~1.2 ms`
+   to `9.5–10.5 ms`** rebuilding ray-tracing BLASes for 89–436 skinned
    sub-meshes every frame.
 4. **Why piece-dropping alone barely moves the needle at `100 far`.** Each
    atelier piece GLB is full-detail geometry (~28k tris coat, ~14.8k head, ~4.1k
    hair, ~7.3k beard, ~3.1k hat on a 125-joint rig — ~50–57k tris/person Near,
    ~44k tris/person Far). Dropping hair and beard at `> 22 m` trims `100 near`
-   -> `100 far` from `436 -> 300` parts (-31%) and skinning from `1.947 -> 1.648 ms`
-   (-15%), while `ray-blas` stays at `9.515 ms`.
+   -> `100 far` from `436 -> 300` parts (-31%) and skinning from `1.865 -> 1.566 ms`
+   (-16%), while `ray-blas` stays at `10.310 ms`.
 
 ## Far-Form Recommendation (Before Building Any Far Form)
 
@@ -116,14 +150,14 @@ and `chaos.people.stats`):
     meshes from RT BLAS rebuilds** (letting raster shadows handle distant crowds).
     At 100 far wearers this cuts `300 parts / ~4.4M tris` down to `100 parts /
     ~0.2M tris` (~20× fewer triangles, 3× fewer animation instances, and removes
-    the `9.5 ms` `ray-blas` cost for distant crowds).
+    the `~9 ms` `ray-blas` cliff for distant crowds).
 
 ## Browser / WASM Loading Budget
 
 The full seven-faction wardrobe library on disk is **~737 MiB** across all cuts,
 faces, hairs, beards, hats, and textures. A single town like Winter Porte needs
 only **~102 MiB** (`56` meshes, `49` textures) for 20 varied residents, and
-Winter Porte plus a large Straits Guard crowd (`100 street`) touches **~191 MiB**.
+Winter Porte plus a large Straits Guard crowd (`100 street`) touches **~188–190 MiB**.
 
 To keep the browser/WASM build usable without a multi-hundred-MiB upfront wait:
 
@@ -137,4 +171,5 @@ To keep the browser/WASM build usable without a multi-hundred-MiB upfront wait:
    wearer comes within `22 m`.
 3. **No boot stall:** all mesh and texture opens use `Deferred = true` and obey
    `MaxOpensPerFrame = 2`, so the page enters gameplay immediately while people
-   appear smoothly over the first ~0.7 s.
+   appear smoothly (~0.4–0.5 s to first visible frame cold, ~0.8 s full 20-person
+   street).
