@@ -43,8 +43,9 @@ public sealed class PeopleRecipesTests
             Assert.Equal("f", sera.Frame);
             Assert.Equal("quay_guard", sera.Set);
             Assert.Equal("deep-water", sera.Livery);
-            Assert.Equal("lantern", sera.Cut);
-            Assert.Equal("lantern-cap", sera.Hat);
+            bool hasSentry = chaos.Catalog.Sets["quay_guard"].Roles.ContainsKey("sentry_f");
+            Assert.Equal(hasSentry ? "quay-sentry" : "lantern", sera.Cut);
+            Assert.Equal(hasSentry ? "gate-fez" : "lantern-cap", sera.Hat);
             Assert.True(sera.IsGuard);
 
             DrawnPerson corin = porte.Single(p => p.Id == "porte-corin");
@@ -173,14 +174,12 @@ public sealed class PeopleRecipesTests
 
             IReadOnlyList<DrawnPerson> before = PlacePeopleGenerator.Generate(catalog, town);
 
-            // Add a brand-new male hat ("highland", which already exists in Hats) to winter_porte's linus & finn slots.
+            // Add a brand-new male hat ("highland", which already exists in Hats) to the active male porter slot.
             DressSetSpec origSet = catalog.Sets["winter_porte"];
             Dictionary<string, RoleRecipe> newRoles = new(origSet.Roles, StringComparer.Ordinal);
-            foreach (string slot in new[] { "linus", "finn" })
-            {
-                RoleRecipe r = newRoles[slot];
-                newRoles[slot] = r with { Hats = [.. r.Hats, "highland"] };
-            }
+            string slot = catalog.Trades["porter"].RoleSlotsByFrame["m"].First(newRoles.ContainsKey);
+            RoleRecipe role = newRoles[slot];
+            newRoles[slot] = role with { Hats = [.. role.Hats, "highland"] };
             Dictionary<string, DressSetSpec> newSets = new(catalog.Sets, StringComparer.Ordinal)
             {
                 ["winter_porte"] = origSet with { Roles = newRoles },
