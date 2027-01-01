@@ -169,8 +169,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     private readonly BodySize crouchedSize;
     private readonly float eyeBelowTop;
     private readonly double pace;
-    private Placing[]? redgateLivingCache;
-    private Placing[]? northbankLivingCache;
+    private readonly List<Placing> activeValleyPlacings = [];
     private double lastWindowSyncX = double.NaN;
     private double lastWindowSyncZ = double.NaN;
     private CharacterObstacle[] obstacles = [];
@@ -215,7 +214,9 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         origin.Place == ChaosMap.WinterPorte ? "porte" : SideOf(origin.Name);
 
     internal string SideOf(string originName) =>
-        Porte?.HasResident(originName) == true ? "porte" : ChaosPeople.SideOf(originName);
+        Porte?.HasResident(originName) == true ? "porte"
+        : ValleyCast?.AllegianceOf(originName)
+        ?? ChaosPeople.SideOf(originName);
 
     internal ChaosWorld(
         IEngineContext engine,
@@ -317,7 +318,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             return true;
         });
 
-        ValleyCast = new ChaosValleyCast(engine, EnsurePeopleCatalog(), saved?.ValleyDrawn);
+        ValleyCast = new ChaosValleyCast(engine, EnsurePeopleCatalog(), Layout, Ledger, saved?.ValleyDrawn);
 
         People = new ChaosPeople(
             Layout, Ledger, Roster, ground, Player, pace,
@@ -2265,8 +2266,6 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         ground.SetIndoors(false);
         RegisterValleyDoorsAndSignposts();
         Convoy.RegisterRedgateThings();
-        redgateLivingCache ??= ChaosPeople.RedgateLivingFor(Layout);
-        northbankLivingCache ??= ChaosPeople.NorthbankLivingFor(Layout);
         (double wx, double wy, double wz) = country.WorldFromLocal(playerSceneFeet);
         ground.UpdateCubeGround(playerSceneFeet, allowDeferredGrid: false, requireRangeColliders: Range.IsNearRange(wx, wz));
         (long ox, long oz) = CurrentOrigin;
@@ -2298,8 +2297,6 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         ground.SetIndoors(false);
         RegisterValleyDoorsAndSignposts();
         Convoy.RegisterRedgateThings();
-        redgateLivingCache ??= ChaosPeople.RedgateLivingFor(Layout);
-        northbankLivingCache ??= ChaosPeople.NorthbankLivingFor(Layout);
         (long ox, long oz) = CurrentOrigin;
         Range.SyncOrigin(ox, oz);
         Convoy.SeeToTheWagon(stands: false);
@@ -2335,8 +2332,6 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         ground.SetIndoors(true);
         RegisterValleyDoorsAndSignposts();
         Convoy.RegisterRedgateThings();
-        redgateLivingCache ??= ChaosPeople.RedgateLivingFor(Layout);
-        northbankLivingCache ??= ChaosPeople.NorthbankLivingFor(Layout);
 
         Part apartPart = Layout.ApartPartOf(Atlas, apartSpot);
         ChaosGround.Piece piece = ground.Need(apartPart);
@@ -2650,17 +2645,40 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         foreach (ActorId who in leavingActors) Roster.Leave(who);
         leavingActors.Clear();
 
-        double dRed = double.Hypot(wx - Land.Redgate.X, wz - Land.Redgate.Z);
-        double dNorth = double.Hypot(wx - Land.Northbank.X, wz - Land.Northbank.Z);
-        bool atRange = Range.IsNearRange(wx, wz);
-        if (dRed <= 72.0 && redgateLivingCache is not null)
-            Roster.Belong(ChaosMap.Valley, redgateLivingCache);
-        else if (dNorth <= 72.0 && northbankLivingCache is not null)
-            Roster.Belong(ChaosMap.Valley, northbankLivingCache);
-        else if (atRange)
-            Roster.Belong(ChaosMap.Valley, Range.SoldierPlacings);
-        else
-            Roster.Belong(ChaosMap.Valley, []);
+        Placing[]? singleMatch = null;
+        activeValleyPlacings.Clear();
+        IReadOnlyList<SitePopulation> sites = ValleyCast.SitePopulations;
+        for (int i = 0; i < sites.Count; i++)
+        {
+            SitePopulation pop = sites[i];
+            if (double.Hypot(wx - pop.X, wz - pop.Z) > 72.0) continue;
+            if (singleMatch is null && activeValleyPlacings.Count == 0)
+                singleMatch = pop.Placings;
+            else
+            {
+                if (singleMatch is not null)
+                {
+                    activeValleyPlacings.AddRange(singleMatch);
+                    singleMatch = null;
+                }
+                activeValleyPlacings.AddRange(pop.Placings);
+            }
+        }
+        if (Range.IsNearRange(wx, wz))
+        {
+            if (singleMatch is null && activeValleyPlacings.Count == 0)
+                singleMatch = Range.SoldierPlacings;
+            else
+            {
+                if (singleMatch is not null)
+                {
+                    activeValleyPlacings.AddRange(singleMatch);
+                    singleMatch = null;
+                }
+                activeValleyPlacings.AddRange(Range.SoldierPlacings);
+            }
+        }
+        Roster.Belong(ChaosMap.Valley, singleMatch ?? (activeValleyPlacings.Count > 0 ? [.. activeValleyPlacings] : []));
     }
 
     /// <summary>Rounds any spot to an exact 64 m multiple in Valley (or its apart place) so SceneOrigin always lands on voxel ring boundaries.</summary>
@@ -2983,20 +3001,13 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     {
         if (IsOnValley && (Porte.IsAwake || PeopleBench.Count > 0 || (Mage.Active && Roster.PresenceOf(Mage.Who) == Presence.Awake)))
             return true;
-        if (Roster.PresenceOf(People.Mercer) != Presence.Away
-            || Roster.PresenceOf(People.Maren) != Presence.Away
-            || Roster.PresenceOf(People.Hale) != Presence.Away
-            || Roster.PresenceOf(People.Bram) != Presence.Away
-            || Roster.PresenceOf(People.Osric) != Presence.Away
-            || Roster.PresenceOf(Convoy.Carter) != Presence.Away
-            || Roster.PresenceOf(Convoy.Escort) != Presence.Away
-            || Roster.PresenceOf(RoadBand.Leader) != Presence.Away
-            || Roster.PresenceOf(RoadBand.Scout) != Presence.Away)
-            return true;
-        return IsOnValley
-            && (Roster.PresenceOf(Range.EastSoldier) != Presence.Away
-                || Roster.PresenceOf(Range.DiagonalSoldier) != Presence.Away
-                || Roster.PresenceOf(Range.CloseSoldier) != Presence.Away);
+        foreach (ActorId who in Roster.Awake)
+        {
+            if (who == Player) continue;
+            if (ValleyCast.Contains(Ledger.OriginOf(who).Name))
+                return true;
+        }
+        return false;
     }
 
     /// <summary>Publishes all dynamic visuals (residents, convoy, gate, doors, signposts) to the Engine.</summary>
@@ -3612,10 +3623,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     {
         ActorOrigin origin = Ledger.OriginOf(who);
         if (Porte.HasResident(origin.Name)) return Porte.LastPlaceOf(who);
-        foreach (Placing person in redgateLivingCache ??= ChaosPeople.RedgateLivingFor(Layout))
-            if (person.Who == origin) return person.At;
-        foreach (Placing person in northbankLivingCache ??= ChaosPeople.NorthbankLivingFor(Layout))
-            if (person.Who == origin) return person.At;
+        if (ValleyCast.HomeSpotOf(origin) is Spot valleyHome) return valleyHome;
         foreach (Placing person in ChaosPeople.WatchhouseLiving)
             if (person.Who == origin) return person.At;
         return null;

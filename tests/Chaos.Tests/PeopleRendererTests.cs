@@ -3,6 +3,7 @@ using Chaos.Residents;
 using Chaos.Residents.Core;
 using Chaos.Towns;
 using Chaos.World;
+using Rusty.Engine.Entities;
 using RustyWorlds.Actors;
 
 namespace Chaos.Tests;
@@ -758,48 +759,146 @@ public sealed class PeopleRendererTests
     }
 
     [Fact]
-    public void Brand_new_place_file_generates_and_renders_with_zero_code_changes()
+    public void Place_file_additions_populate_existing_town_and_new_valley_site_through_roster_and_publish()
     {
-        using var host = CountryWeaponInput.CreateHost();
+        const string redgateWithExtra = """
+        {
+          "place": "redgate",
+          "seed": 101,
+          "people": "utilitarian",
+          "allegiance": "crown",
+          "guard": { "set": "garrison", "livery": "midnight", "allegiance": "crown" },
+          "trades": { "townsfolk": 1 },
+          "named": [
+            { "id": "mercer", "name": "Captain Mercer", "trade": "guard_officer", "shift": "day", "frame": "m", "age": "older", "means": "comfortable" },
+            { "id": "maren", "name": "Maren", "trade": "storekeeper", "frame": "f", "age": "adult", "means": "modest" },
+            { "id": "hale", "name": "Corporal Hale", "trade": "gate_watch", "shift": "day", "frame": "m", "age": "adult", "means": "modest" }
+          ]
+        }
+        """;
+
+        const string millfordPlace = """
+        {
+          "place": "millford",
+          "seed": 505,
+          "people": "still_current",
+          "allegiance": "still_current",
+          "guard": { "set": "quay_guard", "livery": "deep-water", "allegiance": "still_current" },
+          "trades": { "porter": 1 },
+          "named": [
+            { "id": "millford-keeper", "name": "Keeper Nori", "trade": "harbour_master", "frame": "f", "age": "older", "means": "comfortable" }
+          ]
+        }
+        """;
+
+        Dictionary<string, ReadOnlyMemory<byte>> overrides = new(StringComparer.Ordinal)
+        {
+            ["places/redgate.json"] = System.Text.Encoding.UTF8.GetBytes(redgateWithExtra),
+            ["places/millford.json"] = System.Text.Encoding.UTF8.GetBytes(millfordPlace),
+        };
+
+        using var host = CountryWeaponInput.CreateHost(overrides);
         host.Call(engine =>
         {
-            ChaosPeopleCatalog chaos = ChaosPeopleCatalog.Load(engine);
-            const string json = """
+            using var game = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
+            game.Start();
+
+            ChaosWorld world = game.World;
+            ChaosPersonRenderer renderer = world.EnsurePersonRenderer();
+
+            // 1. Redgate keeps Mercer & Maren's special roles AND wakes + draws the file-added townsfolk through Roster and Publish.
+            DrawnPerson extraRedgate = Assert.Single(world.ValleyCast.AllDrawn, p => p.Id.StartsWith("redgate/p-", StringComparison.Ordinal));
+            ActorId extraId = world.Ledger.Know(ActorOrigin.Seeded(ChaosMap.Redgate, extraRedgate.Id));
+            Assert.Equal(Presence.Awake, world.Roster.PresenceOf(world.People.Mercer));
+            Assert.Equal(Presence.Awake, world.Roster.PresenceOf(world.People.Maren));
+            Assert.Equal(Presence.Awake, world.Roster.PresenceOf(extraId));
+            Assert.Equal(extraRedgate.Name, world.DisplayName(extraRedgate.Id));
+            Assert.Equal("crown", world.SideOf(extraRedgate.Id));
+
+            Vector3 redgateView = world.Roster.StandingOf(extraId).Feet + new Vector3(0f, 1.6f, 2f);
+            for (int f = 0; f < 60; f++)
             {
-              "place": "salt-ford",
-              "seed": 505,
-              "people": "still_current",
-              "allegiance": "still_current",
-              "guard": { "set": "quay_guard", "livery": "deep-water", "allegiance": "still_current" },
-              "trades": { "porter": 2, "gate_watch": 2 },
-              "named": [
-                { "id": "ford-keeper", "name": "Keeper Nori", "trade": "harbour_master", "frame": "f", "age": "older", "means": "comfortable" }
-              ]
+                world.Publish(viewerScenePos: redgateView);
+                if (renderer.Stats.PendingWearers == 0 && renderer.Stats.ActiveWearers >= 3) break;
             }
-            """;
-
-            PlacePeopleSpec spec = System.Text.Json.JsonSerializer.Deserialize(json, ChaosWebJson.Default.PlacePeopleSpec)!;
-            ValidationReport report = chaos.ValidateAll(engine, [spec]);
-            Assert.True(report.IsValid, string.Join(Environment.NewLine, report.Errors.Select(e => $"{e.Scope}: {e.Message}")));
-            IReadOnlyList<DrawnPerson> cast = PlacePeopleGenerator.Generate(chaos.Catalog, spec);
-            Assert.Equal(5, cast.Count);
-
-            using BoxWorld boxes = new(engine, []);
-            using ChaosPersonRenderer renderer = new(engine, boxes, chaos,
-                tuning: new PersonLodTuning(MaxOpensPerFrame: 16));
-            renderer.SeenFrom = Vector3.Zero;
-            for (int f = 0; f < 30; f++)
-            {
-                renderer.BeginFrame((ulong)(f + 1));
-                for (int i = 0; i < cast.Count; i++)
-                    Assert.True(renderer.Show((ulong)(100 + i), cast[i], PersonMove.Stand, new Vector3(i * 1.5f, 0f, 5f), 0f, 1.0 + f * 0.016));
-                boxes.Publish();
-                if (renderer.Stats.PendingWearers == 0) break;
-            }
-
             Assert.Equal(0, renderer.Stats.PendingWearers);
-            Assert.Equal(cast.Count, renderer.Stats.ActiveWearers);
-            Assert.True(renderer.Stats.DrawnParts >= cast.Count * 3);
+            Assert.True(renderer.Stats.ActiveWearers >= 3, $"Expected Mercer, Maren, and extra Redgate townsfolk active, got {renderer.Stats.ActiveWearers}.");
+
+            // 2. A brand-new place file for an existing valley site (Millford) populates the world Roster and renders through Publish with zero code changes.
+            DrawnPerson keeper = Assert.Single(world.ValleyCast.AllDrawn, p => p.Id == "millford-keeper");
+            DrawnPerson millfordPorter = Assert.Single(world.ValleyCast.AllDrawn, p => p.Id.StartsWith("millford/p-", StringComparison.Ordinal));
+            ActorId keeperId = world.Ledger.Know(ActorOrigin.Seeded(ChaosMap.Valley, keeper.Id));
+            ActorId porterId = world.Ledger.Know(ActorOrigin.Seeded(ChaosMap.Valley, millfordPorter.Id));
+
+            game.GoTo("millford");
+            Assert.Equal(Presence.Awake, world.Roster.PresenceOf(keeperId));
+            Assert.Equal(Presence.Awake, world.Roster.PresenceOf(porterId));
+            Assert.True(world.Roster.TryGet(keeperId, out Actor? keeperActor));
+            Assert.Equal("still_current", keeperActor!.Get<Side>().Name);
+
+            Vector3 millfordView = world.Roster.StandingOf(keeperId).Feet + new Vector3(0f, 1.6f, 2f);
+            for (int f = 0; f < 60; f++)
+            {
+                world.Publish(viewerScenePos: millfordView);
+                if (renderer.Stats.PendingWearers == 0 && renderer.Stats.ActiveWearers >= 2) break;
+            }
+            Assert.Equal(0, renderer.Stats.PendingWearers);
+            Assert.True(renderer.Stats.ActiveWearers >= 2, $"Expected both Millford residents active through Publish, got {renderer.Stats.ActiveWearers}.");
+            Assert.True(renderer.Stats.DrawnParts >= 6);
+        });
+    }
+
+    [Fact]
+    public void Valley_actor_allegiance_override_drives_gameplay_side_and_ownership_while_keeping_uniform_perception_separate()
+    {
+        const string northbankCrownEscort = """
+        {
+          "place": "northbank",
+          "seed": 202,
+          "people": "long_caravan",
+          "allegiance": "guild",
+          "guard": { "set": "wind_lancers", "livery": "storm-blue", "allegiance": "guild" },
+          "trades": {},
+          "named": [
+            { "id": "bram", "name": "Factor Bram", "trade": "factor", "frame": "m", "age": "older", "means": "comfortable" },
+            { "id": "osric", "name": "Osric", "trade": "storekeeper", "frame": "m", "age": "adult", "means": "modest" },
+            { "id": "carter", "name": "Tomas the Carter", "trade": "carter", "frame": "m", "age": "adult", "means": "humble" },
+            { "id": "escort-1", "name": "Guild Escort", "trade": "escort", "shift": "day", "allegiance": "crown", "frame": "m", "age": "adult", "means": "modest" }
+          ]
+        }
+        """;
+
+        Dictionary<string, ReadOnlyMemory<byte>> overrides = new(StringComparer.Ordinal)
+        {
+            ["places/northbank.json"] = System.Text.Encoding.UTF8.GetBytes(northbankCrownEscort),
+        };
+
+        using var host = CountryWeaponInput.CreateHost(overrides);
+        host.Call(engine =>
+        {
+            using var game = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
+            game.Start();
+            game.GoTo("northbank");
+
+            ChaosWorld world = game.World;
+            ActorId escort = world.Convoy.Escort;
+            Assert.Equal(Presence.Awake, world.Roster.PresenceOf(escort));
+
+            // 1. DrawnPerson keeps the wind_lancers / storm-blue uniform while carrying true allegiance "crown".
+            DrawnPerson escortDrawn = world.ValleyCast.DrawnOf("escort-1")!;
+            Assert.Equal("crown", escortDrawn.Allegiance);
+            Assert.Equal("wind_lancers", escortDrawn.Set);
+            Assert.Equal("storm-blue", escortDrawn.Livery);
+
+            // 2. Gameplay Side (Make), SideOf, and wagon guild ownership all follow DrawnPerson.Allegiance ("crown"), NOT hardcoded IDs.
+            Assert.Equal("crown", world.SideOf("escort-1"));
+            Assert.True(world.Roster.TryGet(escort, out Actor? escortActor));
+            Assert.Equal("crown", escortActor!.Get<Side>().Name);
+            Assert.False(world.Ownership.IsTheirs(escort, ChaosOwnerRules.GuildOwner));
+            Assert.True(world.Ownership.IsTheirs(world.Convoy.Carter, ChaosOwnerRules.GuildOwner));
+
+            // 3. Uniform-based perception stays separate from true gameplay allegiance.
+            Assert.Equal(PerceivedSide.OfSide("long_caravan"), world.EnsurePeopleCatalog().PerceivedSideOf(escortDrawn));
         });
     }
 }

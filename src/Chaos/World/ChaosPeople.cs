@@ -421,6 +421,12 @@ internal sealed class ChaosPeople : IPostRules
         DrawPerson(Hale, "hale", WatchSlate, Brass);
         DrawPerson(Bram, "bram", GuildGreen, GuildGreen);
         DrawPerson(Osric, "osric", GuildTan, Brass);
+        if (cast is not null)
+        {
+            IReadOnlyList<(ActorId Who, string OriginName)> ordinary = cast.OrdinaryResidents;
+            for (int i = 0; i < ordinary.Count; i++)
+                DrawPerson(ordinary[i].Who, ordinary[i].OriginName, WatchSlate, Brass);
+        }
         id = next;
 
         void DrawPerson(ActorId who, string originName, Color coat, Color trim)

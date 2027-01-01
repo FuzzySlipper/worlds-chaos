@@ -14,11 +14,16 @@ internal sealed class CountryWeaponInput(ChaosProduct game)
             .ToDictionary(file => Path.GetRelativePath(root, file).Replace('\\', '/'), file => (ReadOnlyMemory<byte>)File.ReadAllBytes(file));
     });
 
-    internal static EngineTestHost CreateHost() =>
-        EngineTestHost.Create(new EngineTestHostOptions
+    internal static EngineTestHost CreateHost(IReadOnlyDictionary<string, ReadOnlyMemory<byte>>? contentOverrides = null)
+    {
+        Dictionary<string, ReadOnlyMemory<byte>> content = new(CachedContent.Value);
+        if (contentOverrides is not null)
         {
-            Content = new Dictionary<string, ReadOnlyMemory<byte>>(CachedContent.Value),
-        });
+            foreach ((string key, ReadOnlyMemory<byte> value) in contentOverrides)
+                content[key] = value;
+        }
+        return EngineTestHost.Create(new EngineTestHostOptions { Content = content });
+    }
 
     private ulong tick;
     internal void Press(KeyboardControl key = KeyboardControl.None, uint steps = 1)

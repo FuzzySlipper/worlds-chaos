@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Chaos.Field;
@@ -200,6 +201,23 @@ internal sealed class ChaosPeopleCatalog
             ? placeIdOrPath
             : $"places/{placeIdOrPath}.json";
         return ReadContent(engine, path, ChaosWebJson.Default.PlacePeopleSpec);
+    }
+
+    internal static bool TryLoadPlace(IEngineContext engine, string placeIdOrPath, [NotNullWhen(true)] out PlacePeopleSpec? spec)
+    {
+        string path = placeIdOrPath.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
+            ? placeIdOrPath
+            : $"places/{placeIdOrPath}.json";
+        try
+        {
+            spec = ReadContent(engine, path, ChaosWebJson.Default.PlacePeopleSpec);
+            return true;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or EngineCallException)
+        {
+            spec = null;
+            return false;
+        }
     }
 
     internal static IReadOnlyList<PlacePeopleSpec> LoadAllPlaces(IEngineContext engine)
