@@ -66,6 +66,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private ChaosVoxelCountry? country;
     private ChaosCountryArms? countryArms;
     private readonly List<OrchardSitter> orchard = [];
+    private HighMantles? mantles;
     private AppearanceFact[] orchardFacts = [];
     private ResidentWardrobe? wardrobe;
     private OrchardLibrary? fittingLibrary;
@@ -700,7 +701,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
     private void VisitStudy(FieldStudy study)
     {
-        if (orchard.Count > 0) ClearOrchardStudy();
+        if (orchard.Count > 0 || mantles != null) ClearOrchardStudy();
         if (party is null) VisitParty();
         flying = false;
         party!.AtStudy(player, study);
@@ -862,6 +863,15 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         page.Button("Survey Corps · White station", "chaos.dress white-station saved green");
         page.Button("Survey Corps · Ochre bank", "chaos.dress ochre-bank saved green");
         page.Button("Survey Corps · Blue water", "chaos.dress blue-water saved green");
+        page.Under("High Mantles");
+        page.Button("A single watcher", "chaos.mantles lone");
+        page.Button("Watch the ridge", "chaos.mantles ridge");
+        page.Button("Over the dunes", "chaos.mantles dune");
+        page.Button("At the tree line", "chaos.mantles steppe");
+        page.Button("Approach the hollow", "chaos.mantles close");
+        page.Button("Call and reply", "chaos.mantles relay");
+        page.Button("Compare three cloaks", "chaos.mantles line");
+        page.Button("Clear watchers", "chaos.mantles off");
         page.Under("Horned travellers");
         page.Button("Silk merchant · Swift", "chaos.horns long_caravan swift 18 lida");
         page.Button("Silk merchant · Bow", "chaos.horns long_caravan bow 18 lida");
@@ -1244,8 +1254,31 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     [DebugCommand("chaos.ivar", Description = "Mapmaker study. Choose cottage, portrait, survey, path, paint, room, crunch or off.")]
     public string StudyMapmaker(string choice) => StudyOrchard("ivar", choice);
 
+    [DebugCommand("chaos.mantles", Description = "Watch the pass on seed 7. Choose lone, ridge, grass, dune, steppe, close, relay, line, sill, reed, fold or off.")]
+    public string StudyMantles(string view)
+    {
+        if (view == "off")
+        {
+            mantles?.Dispose();
+            mantles = null;
+            return "High Mantles off";
+        }
+        if (view is not ("lone" or "ridge" or "grass" or "dune" or "steppe" or "close" or "relay" or "line" or "sill" or "reed" or "fold"))
+            return "Choose lone, ridge, grass, dune, steppe, close, relay, line, sill, reed, fold or off";
+        if (world is null || country is null) return "Enter the valley first.";
+        if (world.Travel.IsActive) return "Step down from road travel before visiting the pass.";
+        ClearOrchardStudy();
+        LeaveParty();
+        var (x, z, distance, pitch) = HighMantles.Setting(view);
+        SetView(x, z - distance, 1.67f, 180, pitch);
+        mantles = new(engine, country, view);
+        return $"High Mantles · {view} · {mantles.Count} {(mantles.Count == 1 ? "watcher" : "watchers")} · lead {mantles.Lead}";
+    }
+
     private void ClearOrchardStudy()
     {
+        mantles?.Dispose();
+        mantles = null;
         foreach (var sitter in orchard) sitter.Dispose();
         orchard.Clear();
         orchardFacts = [];
@@ -4104,7 +4137,10 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 world.Publish(world.IsOnValley ? country!.Cottage?.ClosedDoorFact(country.OriginX, country.OriginZ) : null, armFacts, viewEyes, countryArms?.ChannelPoint);
             }
             if (world!.IsOnValley)
+            {
                 foreach (var sitter in orchard) sitter.Animate(sampleTime);
+                if (party == null && BlockWalk == null) mantles?.Animate(sampleTime);
+            }
             player.VisualOffset = flying || party is not null || BlockWalk is not null ? ViewOffset.None : bodyMotion.ViewOffset;
             if (flying)
                 player.PublishAt(flyEyes, sampleTime);
@@ -4123,13 +4159,15 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
     private ReadOnlySpan<AppearanceFact> WithResidents(ReadOnlySpan<AppearanceFact> scene, Vector3 viewer, double seconds)
     {
-        if (orchard.Count == 0) return scene;
+        if (orchard.Count == 0 && mantles == null) return scene;
         int count = scene.Length;
-        int capacity = count + OrchardSitter.MaxParts * orchard.Count + 1; // one optional station caller
+        int capacity = count + OrchardSitter.MaxParts * orchard.Count + (mantles?.Count ?? 0) + 1; // one optional station caller
         if (orchardFacts.Length < capacity) orchardFacts = new AppearanceFact[capacity];
         scene.CopyTo(orchardFacts);
         foreach (var sitter in orchard)
             count += sitter.Write(orchardFacts.AsSpan(count), country!, viewer, seconds);
+        if (mantles != null && party == null)
+            count += mantles.Write(orchardFacts.AsSpan(count), country!, flying ? flyEyes : player.Eyes);
         return orchardFacts.AsSpan(0, count);
     }
 
