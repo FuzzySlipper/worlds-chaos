@@ -119,6 +119,13 @@ equipment readable across the street even if two units wear the same wool.
 Give the whole unit a small palette chosen together. Keep brass, linen
 straps and leather in their own colours.
 
+On [Survey Strand](strand-wardrobe.md), throw the veranda's shade over
+one face. Keep a broad light brim, a dark underside and a narrow strip
+of grosgrain. Take the red bloom on the specimen plate through the
+printing block to a dress hem. Use the garden and the packet steamer
+to distinguish the river clothes from the station's dark, fitted wool.
+Let everyday work clothes at Orchard Cross travel freely between towns.
+
 In the [Court of Hours](hours-wardrobe.md), show wealth by the amount
 of cloth, the shape of the headdress and where the light catches a
 setting. Keep the same brush size as the village. Let a few broad

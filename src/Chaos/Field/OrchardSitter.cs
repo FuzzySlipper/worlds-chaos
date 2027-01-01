@@ -39,6 +39,7 @@ internal sealed class OrchardSitter : IDisposable
     private Vector3 hearth, window;
     private readonly float[] weights;
     private readonly float[] buildWeights = [], hairWeights = [], beardWeights = [], hatWeights = [];
+    private readonly int parasolFold = -1;
     private readonly int blinkLeft, blinkRight;
     private AnimationInstance[]? instances;
     private Vector3 feet;
@@ -89,9 +90,15 @@ internal sealed class OrchardSitter : IDisposable
                 else
                 {
                     buildWeights = Shape(garment, clothes.Build);
+                    if (clothes.Cut == "parasol")
+                    {
+                        var targets = engine.Animation.ReadMorphTargets(garment).Span;
+                        for (int i = 0; i < targets.Length; i++)
+                            if (targets[i].Name == "fold-parasol") parasolFold = i;
+                    }
                     var hair = library.Model(skin + "-" + clothes.Hair);
                     hairWeights = Shape(hair, clothes.Build, hat?.Fit == "block" ? "hat-seat" : null,
-                        pattern.Trims is "canal" or "road" ? "jacket" : null);
+                        pattern.Trims is "canal" or "road" or "strand" ? "jacket" : null);
                     parts = [Wear(model), Wear(hair), Wear(garment)];
                 }
                 if (clothes.Beard != "none")
@@ -256,6 +263,7 @@ internal sealed class OrchardSitter : IDisposable
     internal void Place(string location, Vector3 at, Vector3 camera, Vector3 firelight, Vector3 daylight, Vector3 walk = default)
     {
         place = location;
+        if (parasolFold >= 0) buildWeights[parasolFold] = location is "home" or "portrait" ? 1 : 0;
         feet = at + Vector3.UnitY * (Name == "marta" || outfit?.Female == true ? 0 : .003f);
         crossing = walk;
         walkStart = null;

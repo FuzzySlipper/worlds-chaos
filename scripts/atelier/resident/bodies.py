@@ -54,7 +54,9 @@ class Model:
         # Keep it independent of the lower locks that follow the bodice.
         seat = hair and all(mesh.get("extras", {}).get("targetNames", [])[:1] == ["hat-seat"]
                             for mesh in meshes)
-        keep = 1 if seat else 0
+        folded = all(mesh.get("extras", {}).get("targetNames", [])[:1] == ["fold-parasol"]
+                     for mesh in meshes)
+        keep = 1 if seat or folded else 0
         marker = self.doc.setdefault("extras", {}).get(MARKER)
         if marker:
             # Never truncate data appended by a different mesh edit.
@@ -70,6 +72,8 @@ class Model:
 
         start = self.extent()
         names = ["hat-seat", *names] if seat else names
+        if folded:
+            names = ["fold-parasol", *names]
         if braids:
             names = [*names, "jacket"]
         for mesh in meshes:
@@ -78,7 +82,12 @@ class Model:
         for part in (p for mesh in meshes for p in mesh["primitives"]):
             part["targets"] = part.get("targets", [])[:keep]
             dial = part.get("extras", {}).get("rigidDial")
+            held = part.get("extras", {}).get("held")
             for movement in fields.sample(self.positions(part), hair, braids):
+                if held:
+                    # The grip follows the hand joint. A body morph must
+                    # never bend the shaft or move it out of the fingers.
+                    movement[held["start"]:held["start"] + held["count"]] = 0
                 if dial:
                     # The hand turns about Z in bind space. Move the entire
                     # instrument together along its axis, clear of the coat.
@@ -163,7 +172,7 @@ class Fields:
             yield lift.round(4)
 
 
-def publish(studio, scratch):
+def publish(studio, scratch, trims=None):
     library = load(ROOT / "parahuman-bodies.json")
     roster = load(VILLAGE / "roster.json")
     refs = [key + "-original" for key in FRAMES.values()]
@@ -180,6 +189,17 @@ def publish(studio, scratch):
 
     staged = scratch / "fits"
     staged.mkdir()
+    # A change of body order or membership would reinterpret every
+    # old garment's shape indices. In that case fit the whole library.
+    if trims:
+        index = VILLAGE / "bodies.json"
+        old = load(index) if index.exists() else {}
+        for sex, frame in FRAMES.items():
+            wanted = [k for k in library["approved"] if rows[k]["frame"] == frame]
+            if [b["key"] for b in old.get(sex, {}).get("builds", [])] != wanted:
+                print("New body list, fitting the complete wardrobe.")
+                trims = None
+                break
     table = {}
     for sex, frame in FRAMES.items():
         ref = rows[frame + "-original"]
@@ -191,11 +211,11 @@ def publish(studio, scratch):
         print(frame, *keys, flush=True)
         fields = Fields(skin(ref), map(skin, builds), ref["statureM"])
         for cut, spec in roster["cuts"].items():
-            if spec["frame"] == sex:
+            if spec["frame"] == sex and (not trims or spec.get("trims") == trims):
                 file = cut + ".glb"
                 Model(VILLAGE / file).fit(staged / file, fields, keys)
         for head, face in roster["faces"].items():
-            if face["frame"] == sex:
+            if not trims and face["frame"] == sex:
                 for style in face["hair"]:
                     if style in ("loose", "one-braid", "two-braids"):
                         file = f"{head}-{style}.glb"
@@ -215,6 +235,7 @@ def publish(studio, scratch):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("studio", type=Path, nargs="?", default=os.getenv("ASSET_STUDIO_ROOT"))
+    parser.add_argument("--trims", help="Refit one collection when only its clothes changed. Omit after editing bodies or hair.")
     args = parser.parse_args()
     work = ROOT / "local"
     work.mkdir(exist_ok=True)
@@ -222,4 +243,4 @@ if __name__ == "__main__":
         # A Studio tool job can have a shorter PATH than the login shell.
         executable = (args.studio.resolve() / "bin/studio" if args.studio
                       else shutil.which("studio") or Path.home() / ".local/bin/studio")
-        publish(executable, Path(temp))
+        publish(executable, Path(temp), args.trims)

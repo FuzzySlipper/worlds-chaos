@@ -13,6 +13,9 @@ import { terraceDyes, terraceWeave, woven } from './terrace-weave.mjs';
 import { canalDyes, canalWeave, finishCanal } from './canal-tailor.mjs';
 import { roadDyes, roadWeave } from './road-weave.mjs';
 import { finishRoad } from './road-tailor.mjs';
+import { strandDyes, strandPrint } from './strand-print.mjs';
+import { finishStrand } from './strand-tailor.mjs';
+import { dressHand, addFold } from './strand-hand.mjs';
 
 const folder = 'content/atelier/village';
 const { cuts } = JSON.parse(readFileSync(folder + '/roster.json'));
@@ -40,6 +43,7 @@ async function swatches(name, pigments) {
     terrace: terraceWeave,
     canal: canalWeave,
     road: roadWeave,
+    strand: strandPrint,
   }[name];
   const paints = Object.keys(pigments);
   const w = 64,
@@ -67,6 +71,7 @@ async function swatches(name, pigments) {
             ['legs', 'panel', 'facing', 'fleece', 'iron', 'scales'].includes(id))
         )
           q = 0;
+        if (name === 'strand' && (id.endsWith('Print') || ['legs', 'panel', 'facing'].includes(id))) q = 0;
         const swatch = paint ? paint(id, x, y, base) : base;
         pixels.set(
           swatch.map((c) => max(0, min(255, c + q))),
@@ -163,7 +168,7 @@ function lining(part, out, neck) {
   }
   part.getIndices().setArray(new tri.constructor(kept));
 }
-function tailor(doc, key, spec, paints) {
+function tailor(doc, key, spec, paints, grip) {
   const mesh = doc.getRoot().listMeshes()[0],
     parts = mesh.listPrimitives();
   const cloth = { notions: sheet(), facing: sheet() };
@@ -525,7 +530,7 @@ function tailor(doc, key, spec, paints) {
         button(x, y - 6, face(x, y - 6) + 13, 8);
       }
   }
-  if (spec.uniform || ['register', 'terrace', 'canal', 'road'].includes(spec.trims)) {
+  if (spec.uniform || ['register', 'terrace', 'canal', 'road', 'strand'].includes(spec.trims)) {
     cuffs(parts[1], cloth.facing, paints);
     lining(parts[0], cloth.panel, throat / 1000);
   }
@@ -536,10 +541,12 @@ function tailor(doc, key, spec, paints) {
     terrace: finishTerrace,
     canal: finishCanal,
     road: finishRoad,
+    strand: finishStrand,
   }[spec.trims];
   if (finish) {
     finish(key, {
       doc,
+      grip,
       anchor,
       female,
       boundLegs: spec.boundLegs,
@@ -580,7 +587,9 @@ function tailor(doc, key, spec, paints) {
     const mat = doc.createMaterial(name).setDoubleSided(true).setRoughnessFactor(0.82);
     primitive(doc, mesh, mat, values);
     if (values.rigidDial) mesh.listPrimitives().at(-1).setExtras({ rigidDial: values.rigidDial });
+    if (values.held) mesh.listPrimitives().at(-1).setExtras({ held: values.held });
   }
+  if (cloth.notions.fold) addFold(doc, mesh, cloth.notions.fold);
 }
 const charts = {
   trims: colours,
@@ -590,6 +599,7 @@ const charts = {
   terrace: { ...colours, ...terraceDyes },
   canal: { ...colours, ...canalDyes },
   road: { ...colours, ...roadDyes },
+  strand: { ...colours, ...strandDyes },
 };
 const painted = new Set();
 for (const [key, spec] of Object.entries(cuts)) {
@@ -605,6 +615,7 @@ for (const [key, spec] of Object.entries(cuts)) {
     painted.add(chart);
   }
   const doc = await io.read('local/resident/village/' + spec.pattern + '/plain.glb');
-  tailor(doc, key, spec, Object.keys(charts[chart]));
+  const grip = key === 'parasol' || key === 'rose-fan' ? await dressHand(doc, key) : null;
+  tailor(doc, key, spec, Object.keys(charts[chart]), grip);
   await io.write(folder + '/' + key + '.glb', doc);
 }

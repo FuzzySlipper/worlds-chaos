@@ -5,6 +5,10 @@ residence stand on the same side of the road. Look across the street
 for the low zinc roof of the bungalow. Use **E** at the front doors.
 [Watch the rooms in motion](art/strand-rooms/tour.mp4).
 
+In [the Strand wardrobe](strand-wardrobe.md), compare the field plates
+to the printed dresses. Bring the illustrator inside to fold the parasol,
+then check the painter's hand fan against the blue service at customs.
+
 ## Double gallery
 
 Keep the survey office public. The long case clock stands where a caller

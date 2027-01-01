@@ -197,6 +197,28 @@ public sealed class MapmakerStudyTests
             step += 92;
             Draw();
             Assert.Empty(game.Country.ValleyTown.CaptureHouses());
+            Assert.Contains("Orchard Cross · green", game.StudyDress("rural", "18", "strand"));
+            Assert.Equal("colonial", game.Country.ValleyTown.Site.Set);
+            var atCustoms = game.Player.Feet;
+            Draw();
+            Assert.Contains("Railway Cut · green", game.StudyDress("utilitarian", "18", "strand"));
+            Assert.Equal(atCustoms, game.Player.Feet);
+            Draw();
+            Assert.Contains("Survey Strand · green", game.StudyDress("colonial", "18", "strand"));
+            Assert.Equal(atCustoms, game.Player.Feet);
+            Draw();
+            foreach (var name in new[] { "anja", "oskar", "rosa" })
+            {
+                Assert.Contains(name + " · home", game.StudyDress("colonial", "18", name + "-home"));
+                step += 27;
+                Draw();
+            }
+            Assert.Contains("anja · walk", game.StudyDress("colonial", "18", "anja-walk"));
+            step += 96;
+            Draw();
+            Assert.Contains("River Survey Corps · green", game.StudyDress("white-station", "18", "green"));
+            Draw();
+            Assert.Empty(game.Country.ValleyTown.CaptureHouses());
             Assert.Contains("Railway Cut · green", game.StudyDress("utilitarian", "18", "green"));
             Draw();
             Assert.Contains("lida · home", game.StudyDress("utilitarian", "18", "lida-home"));

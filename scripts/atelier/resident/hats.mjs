@@ -7,7 +7,9 @@ import { worksHats, worksHat } from './works-hats.mjs';
 import { terraceHats, terraceHat, capWeave } from './terrace-hats.mjs';
 import { canalHats, canalHat } from './canal-hats.mjs';
 import { roadHats, roadHat, roadBinding } from './road-hats.mjs';
+import { strandHats, strandHat, strawTone } from './strand-hats.mjs';
 const palette = {
+  ...strandHats,
   ...roadHats,
   ...canalHats,
   ...terraceHats,
@@ -59,6 +61,7 @@ export async function paintHat(id, path) {
           sin(x * 0.19 + y * 0.071) + 0.85 * cos(y * 0.24 - x * 0.17) + 0.58 * sin(0.057 * x - 0.17 * y);
         let tone = 5 * Math.round(wash * 0.85);
         if (porteHats[id]) tone += porteMark(id, slot, x, y);
+        if (strandHats[id]) tone += strawTone(id, slot, x, y);
         if (slot === 0) {
           if (id === 'silk') tone += Math.round(1.45 * sin(4 * angle + 0.55) + 0.5 * wash) * 7;
           if (id === 'flat') tone += Math.round(1.35 * cos(8 * angle + 0.04 * y)) * 6;
@@ -456,6 +459,7 @@ function panels(tools, id, skull, locks) {
   if (id === 'tea-wrap' || id === 'reed-wrap') return kerchief(tools, skull);
   if (canalHats[id]) return canalHat(tools, id, skull, locks);
   if (roadHats[id]) return roadHat(tools, id, skull);
+  if (strandHats[id]) return strandHat(tools, id, skull, locks);
   if (hoursHats[id]) return hoursHat(tools, id, skull);
   if (porteHats[id]) return porteHat(tools, id, skull);
   if (services.includes(id)) return serviceCap(tools, id, skull);
