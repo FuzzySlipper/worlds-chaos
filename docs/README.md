@@ -11,6 +11,8 @@ For the places you can visit now, see [Nine districts](valley-districts.md).
 
 ## Documents
 
+- [The Two-Sighted on Wind Road](two-sighted.md) — horns, travelling caps and the listening gesture.
+
 - [Railway Cut population recipes](porcelain.md#population-recipes) and
   [three tides at Survey Strand](river-folk.md) — ancestry, glazes and the river fittings.
 

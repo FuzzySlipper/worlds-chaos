@@ -42,6 +42,9 @@ internal sealed class OrchardSitter : IDisposable
     private readonly int parasolFold = -1;
     private readonly int blinkLeft, blinkRight;
     private Caller? caller;
+    private readonly JointOverride[]? listeningPose;
+    private readonly uint neck, head;
+    private double? listenStart;
     private AnimationInstance[]? instances;
     private Vector3 feet;
     private Quaternion turn;
@@ -74,14 +77,15 @@ internal sealed class OrchardSitter : IDisposable
         {
             const string operatorPath = "village/operator/";
             string skin = Skeletal ? operatorPath + "bone" : clothes == null ? name : "village/" + clothes.Face;
-            var model = library.Model(skin);
+            var model = library.Model(clothes?.Horns == null ? skin : "village/wind/" + clothes.Face);
             Appearance Wear(RenderResource mesh) => Keep(engine.Animation.CreateAnimatedMeshAppearance(new(mesh)));
             if (clothes != null && cast != null)
             {
                 scale = clothes.Scale;
                 var river = clothes.Tide is { } tide ? cast.Soundings[tide] : null;
-                if (river != null) hairTint = Dye(river.Ink);
-                string skinTone = river?.Skin ?? (clothes.Glaze is { } glaze ? cast.Porcelain[glaze].Skin : cast.Faces[clothes.Face].Skin);
+                var fur = clothes.Fleece is { } fleece ? cast.Fleeces[fleece] : null;
+                if ((river?.Ink ?? fur?.Ink) is { } hairColour) hairTint = Dye(hairColour);
+                string skinTone = river?.Skin ?? fur?.Skin ?? (clothes.Glaze is { } glaze ? cast.Porcelain[glaze].Skin : cast.Faces[clothes.Face].Skin);
                 string cut = (Skeletal ? operatorPath : "village/") + clothes.Cut;
                 var pattern = cast.Cuts[clothes.Cut];
                 fabric = library.Texture("village/" + (pattern.Pattern ?? clothes.Cut));
@@ -114,6 +118,8 @@ internal sealed class OrchardSitter : IDisposable
                 }
                 if (river != null)
                     parts = [.. parts, Wear(library.Model("village/soundings/fans-" + (clothes.Female ? "f" : "m")))];
+                if (clothes.Horns is { } horns)
+                    parts = [.. parts, Wear(library.Model($"village/wind/{horns}-" + (clothes.Female ? "f" : "m")))];
                 if (hat != null)
                 {
                     string path = "village/hats/" + clothes.Hat;
@@ -123,7 +129,8 @@ internal sealed class OrchardSitter : IDisposable
                     serviceCap = hat.Uniform;
                     // The bonnet's gathered back clears this specific bun or plait.
                     if (!Skeletal)
-                        hatWeights = Shape(modelHat, hat.Fit == "sewn" ? clothes.Face + "-" + clothes.Hair : clothes.Face);
+                        hatWeights = Shape(modelHat, hat.Fit == "sewn" ? clothes.Face + "-" + clothes.Hair : clothes.Face,
+                            clothes.Horns != null ? "horn-seat" : null);
                     parts = [.. parts, Wear(modelHat)];
                 }
                 if (clothes.Rank != null)
@@ -138,6 +145,13 @@ internal sealed class OrchardSitter : IDisposable
                     Dye(ink.Length > 3 ? ink[3] : ink[2])];
             }
             else parts = [Wear(model)];
+            if (clothes?.Listening == true || clothes?.TallNeck == true)
+            {
+                var rig = engine.Animation.ReadJoints(model).Span;
+                neck = AnimationJoints.IndexOf(rig, "neck_01");
+                head = AnimationJoints.IndexOf(rig, "head");
+                listeningPose = new JointOverride[2];
+            }
             var shapes = engine.Animation.ReadMorphTargets(model).ToArray();
             blinkLeft = Array.FindIndex(shapes, s => s.Name == "blink_L");
             blinkRight = Array.FindIndex(shapes, s => s.Name == "blink_R");
@@ -147,6 +161,7 @@ internal sealed class OrchardSitter : IDisposable
                     if (shapes[i].Name == outfit!.Face) weights[i] = 1;
             atlas = library.Texture(clothes switch
             {
+                { Horns: not null } => "village/wind/" + clothes.Face,
                 { Glaze: { } glazeId } => $"village/porcelain/{clothes.Face}-{glazeId}",
                 { Tide: { } tideId } => $"village/soundings/{clothes.Face}-{tideId}",
                 _ => skin
@@ -249,6 +264,8 @@ internal sealed class OrchardSitter : IDisposable
                     materials = [.. materials, [new(0, Paint(finish, Surface.Locks, tint: whiskerTint))]];
                 if (outfit.Tide is { } tide)
                     materials = [.. materials, [new(0, Paint(finish, Surface.Fan, library.Texture($"village/soundings/{tide}-fans")))]];
+                if (outfit.Horns is { } horns)
+                    materials = [.. materials, [new(0, Paint(finish, Surface.Cloth, library.Texture("village/wind/" + horns)))]];
                 if (serviceCap)
                     materials = [.. materials, [new(0, Paint(finish, Surface.Cloth, hatCloth, dyes[0])),
                         new(1, Paint(finish, Surface.Cloth, hatCloth, dyes[4])), new(2, Paint(finish, Surface.Cloth, hatCloth))]];
@@ -268,8 +285,12 @@ internal sealed class OrchardSitter : IDisposable
             EyePaint = eye ?? EyePaint;
             if (!eyeMaterials.TryGetValue((key, EyePaint), out var iris))
                 eyeMaterials[(key, EyePaint)] = iris = Paint(finish, Surface.Cloth,
-                    library.Texture(outfit?.Tide is { } river && EyePaint == RecipeEyes
-                        ? $"village/soundings/{river}-eyes" : "eyes/" + EyePaint));
+                    library.Texture(outfit switch
+                    {
+                        { Fleece: { } fleece } when EyePaint == RecipeEyes => $"village/wind/{fleece}-eyes",
+                        { Tide: { } river } when EyePaint == RecipeEyes => $"village/soundings/{river}-eyes",
+                        _ => "eyes/" + EyePaint
+                    }));
             materials[0][^1] = new(outfit == null ? 4u : 1u, iris);
         }
         for (int i = 0; i < parts.Length; i++)
@@ -284,6 +305,7 @@ internal sealed class OrchardSitter : IDisposable
         feet = at + Vector3.UnitY * (Name == "marta" || outfit?.Female == true ? 0 : .003f);
         crossing = walk;
         walkStart = null;
+        listenStart = null;
         saluteStart = null;
         walkPhase = stride = 0;
         hearth = firelight - at;
@@ -390,18 +412,48 @@ internal sealed class OrchardSitter : IDisposable
             engine.Animation.SetLayers(new(instances[^1], layers.AsMemory(0, 1), default));
             return;
         }
+        // Give the speaker one eye, then the other. Every fitted piece
+        // shares the same bind frame. Let the eyes lead before
+        // the head settles and tips to hear the second part of the answer.
+        if (listeningPose != null)
+        {
+            listenStart ??= seconds;
+            float t = outfit!.Listening ? (float)((seconds - listenStart.Value) % 6) : 0;
+            listeningPose[0] = Turn(neck, Listen(t) * .34f, 0);
+            listeningPose[1] = Turn(head, Listen(t + .08f) * .66f, .083f * Listen(t - .14f));
+        }
         // Keep the villagers from breathing and blinking in unison.
         seconds += idleOffset;
         layers[0] = new(0, (float)(seconds % 8), false, 1, false, 0, 0, 0);
         layers[1] = new(1, walkPhase, true, stride, false, 0, 0, 0);
         foreach (var instance in instances)
+        {
             engine.Animation.SetLayers(new(instance, layers.AsMemory(0, stride > 0 ? 2 : 1), default));
+            if (listeningPose != null) engine.Animation.SetPose(new(instance, default, listeningPose, default));
+        }
         if (blinkLeft < 0 || blinkRight < 0) return;
         float shut = Math.Max(0, 1 - MathF.Abs((float)(seconds % 4.2) - .12f) * 10);
         if (shut == weights[blinkLeft]) return;
         weights[blinkLeft] = weights[blinkRight] = shut;
         engine.Animation.SetMorphWeights(new(instances[0], weights));
     }
+
+    internal static float Listen(float t)
+    {
+        static float Rise(float v)
+        {
+            float u = Math.Clamp(v, 0, 1);
+            return u * u * (3 - 2 * u);
+        }
+        return .68f * Rise((t - .23f) / .63f) - 1.36f * Rise((t - 2.16f) / .93f) + .68f * Rise((t - 4.71f) / .72f);
+    }
+
+    private JointOverride Turn(uint joint, float yaw, float tilt) => new(
+        joint, PoseSpace.Model, Additive: true, OverrideRotation: true,
+        Rotation: Quaternion.CreateFromYawPitchRoll(yaw, 0, tilt),
+        // Distribute the optional 32 mm fitting across two joints in bind metres.
+        OverrideTranslation: outfit!.TallNeck, Translation: Vector3.UnitY * .016f,
+        OverrideScale: false, Scale: 1f, Weight: 1f);
 
     // The operator faces local north. The sign reverses across the
     // spindle and the outer left wheel runs backwards (ShiftMotion.Drainage).

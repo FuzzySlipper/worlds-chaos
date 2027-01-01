@@ -29,6 +29,10 @@ const lot = (id) =>
       : ['axle-cap', 'way-cap', 'tack-cap', 'weft-wrap', 'scale-helm'].includes(id)
         ? 2
         : 3;
+// These four high bands already leave the sides of the head uncovered.
+export const hornSeat = (id) =>
+  Object.hasOwn(roadHats, id) && !['vane-cap', 'axle-cap', 'tack-cap', 'ring-cap'].includes(id);
+
 export function roadBinding(id, x, y) {
   const c = selvedge(lot(id), Math.floor((x * 72) / 128), Math.floor((y * 11) / 32));
   return [c >> 16, (c >> 8) & 255, c & 255];
@@ -38,6 +42,7 @@ const { sin, cos, min, max, PI, abs } = Math,
   turn = 2 * PI;
 const uv = [0.01, 0.01, 0.98, 0.98];
 export function roadHat({ Sheet, capBand }, id, skull) {
+  const wind = skull.hornSeat;
   const { around, count } = capBand(skull),
     s = skull.size;
   const sheets = roadHats[id].map(() => new Sheet());
@@ -134,7 +139,7 @@ export function roadHat({ Sheet, capBand }, id, skull) {
       return around(
         a,
         0.012 + v * ((wide ? 0.026 : 0.009) * sin(a) ** 2 - 0.017 * cos(a)) - h,
-        0.005 + v * r,
+        0.005 + v * r * (wind ? 1 - 0.88 * sin(a) ** 2 : 1),
       );
     };
     top.panel(count, 6, uv, (u, v) => rim(u, v, 0), true);
@@ -187,9 +192,11 @@ export function roadHat({ Sheet, capBand }, id, skull) {
   }
   if (helmet || ear || silks || scarf) {
     const length = helmet ? 0.159 : silks ? 0.209 : ear ? 0.119 : 0.171;
-    const width = helmet ? 3.91 : ear ? 3.64 : silks ? 3.95 : 2.68;
+    const width = wind ? 2.03 : helmet ? 3.91 : ear ? 3.64 : silks ? 3.95 : 2.68;
     const flap = (u, v, lift) => {
-      const a = PI + (u - 0.5) * width;
+      // A high opening at the temples leaves the horn base and ear free.
+      // The loose hem behind the ear spreads back out over the collar.
+      const a = PI + (u - 0.5) * (width + (wind ? 0.97 * v ** 2 : 0));
       const h = length * v * (0.97 + 0.065 * cos(4 * a));
       const p = around(a, 0.029 - h, 0.014 + v * (silks ? 0.037 : 0.024) + lift + v * 0.006 * cos(12 * a));
       return [...p, 0.85 + 0.13 * cos(12 * a)];
@@ -200,26 +207,38 @@ export function roadHat({ Sheet, capBand }, id, skull) {
     if (helmet)
       for (const side of [-1, 1]) {
         const p = (u, v, d) =>
-          around(side * (1.07 + u * 0.38), -v * (0.092 + 0.033 * sin(PI * u)), 0.018 + d + 0.012 * v);
+          around(
+            side * ((wind ? 1.88 : 1.07) + u * 0.38),
+            -v * (0.092 + 0.033 * sin(PI * u)),
+            0.018 + d + 0.012 * v,
+          );
         edge.panel(8, 10, uv, (u, v) => p(u, v, 0), side > 0);
         metal.panel(8, 2, uv, (u, v) => p(u, 1 - v * 0.08, 0.002), side < 0);
       }
     if (silks)
       for (const side of [-1, 1]) {
-        const [x, y, z] = around(side * 0.965, 0.025, 0.028);
+        const [x, y, z] = around(side * (wind ? 2.21 : 0.965), 0.025, wind ? 0.041 : 0.028);
         for (let i = 0; i <= 9; i++) {
           const t = i / 9;
           bead(
             i % 3 === 0 ? metal : lining,
             x + s * side * 0.022 * t,
             y - 0.153 * s * t,
-            z + s * 0.02 * t,
+            z + s * (wind ? -0.022 : 0.02) * t,
             0.009,
             0.01,
             0.009,
           );
         }
-        bead(metal, x + s * side * 0.022, y - 0.173 * s, z + s * 0.02, 0.012, 0.019, 0.008);
+        bead(
+          metal,
+          x + s * side * 0.022,
+          y - 0.173 * s,
+          z + s * (wind ? -0.022 : 0.02),
+          0.012,
+          0.019,
+          0.008,
+        );
       }
   }
   return sheets.map((sheet, i) => [sheet.part('millinery'), i]).filter(([p]) => p.indices.length);

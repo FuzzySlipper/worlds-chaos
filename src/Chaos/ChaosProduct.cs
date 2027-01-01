@@ -862,6 +862,15 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         page.Button("Survey Corps · White station", "chaos.dress white-station saved green");
         page.Button("Survey Corps · Ochre bank", "chaos.dress ochre-bank saved green");
         page.Button("Survey Corps · Blue water", "chaos.dress blue-water saved green");
+        page.Under("Horned travellers");
+        page.Button("Silk merchant · Swift", "chaos.horns long_caravan swift 18 lida");
+        page.Button("Silk merchant · Bow", "chaos.horns long_caravan bow 18 lida");
+        page.Button("Silk merchant · Plume", "chaos.horns long_caravan plume 18 lida");
+        page.Button("Listening · Route keeper", "chaos.horns long_caravan swift 18 oskar-listen");
+        page.Button("Listening · Longer neck", "chaos.horns long_caravan swift 18 oskar-listen-tall");
+        page.Button("Four households", "chaos.horns long_caravan mixed 18 first");
+        page.Button("Wind reader · Walk", "chaos.horns long_caravan mixed 18 mara-walk");
+        page.Button("Escort · Storm Blue", "chaos.horns storm-blue mixed 18 green");
         page.Under("The Long Caravan");
         page.Button("Wind Road · All twelve", "chaos.dress long_caravan saved green");
         page.Button("Silk, maps, wheels and sails", "chaos.dress long_caravan saved first");
@@ -1336,7 +1345,11 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     public string StudyTide(string set, string tide, string seed, string view)
         => FitCast(set, seed, view, null, tide);
 
-    private string FitCast(string set, string seed, string view, string? glaze, string? tide = null)
+    [DebugCommand("chaos.horns", Description = "Wind Road fitting. Try chaos.horns long_caravan mixed 18 first, swift, bow or plume.")]
+    public string StudyHorns(string set, string horns, string seed, string view)
+        => FitCast(set, seed, view, null, horns: horns);
+
+    private string FitCast(string set, string seed, string view, string? glaze, string? tide = null, string? horns = null)
     {
         var roster = OrchardCast.Load(engine);
         if (glaze is not (null or "mixed") && !roster.Porcelain.ContainsKey(glaze))
@@ -1363,6 +1376,21 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 cast[i] = look with { Tide = paint };
             }
         }
+        if (horns != null)
+        {
+            bool tall = view.EndsWith("-tall", StringComparison.Ordinal);
+            if (tall) view = view[..^5];
+            if (horns != "mixed" && !roster.Horns.ContainsKey(horns)) return "Choose mixed, swift, bow or plume";
+            for (int i = 0; i < cast.Length; i++)
+            {
+                var look = cast[i];
+                var coat = roster.Fleeces.FirstOrDefault(k => k.Value.Faces.Contains(look.Face)).Key;
+                var crest = horns == "mixed" ? roster.Horns.FirstOrDefault(k => k.Value.Contains(look.Face)).Key : horns;
+                // Keep the human whisker pins for the ordinary cast. The long muzzle carries its own fleece.
+                if (coat != null && crest != null)
+                    cast[i] = look with { Fleece = coat, Horns = crest, Beard = "none", TallNeck = tall };
+            }
+        }
         if (view == "ice" && town?.District == "winter_porte")
         {
             if (world!.Travel.IsActive) return "Step down from road travel before visiting the crossing.";
@@ -1383,6 +1411,11 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             string[] request = view.Split('-', 2);
             choice = request.Length == 1 ? "portrait" : request[1];
             var person = cast.FirstOrDefault(p => p.Name == request[0]);
+            if (person?.Horns != null && choice == "listen")
+            {
+                person = person with { Listening = true };
+                choice = "portrait";
+            }
             if (person == null || choice is not ("home" or "portrait" or "walk" or "path"))
                 return "Choose green or " + string.Join(", ", cast.Select(p => p.Name));
             cast = [person];

@@ -18,7 +18,7 @@ export function jobs(catalog, town) {
   return catalog.people.filter((p) => town.roles[p.id]).map((p) => ({ ...p, ...town.roles[p.id] }));
 }
 
-export function dress(catalog, seed, eyes, frames, town, glaze, tide) {
+export function dress(catalog, seed, eyes, frames, town, glaze, tide, horns) {
   const { people, faces, edits } = catalog;
   function rank(name) {
     let h = seed ^ 2166136261;
@@ -63,12 +63,15 @@ export function dress(catalog, seed, eyes, frames, town, glaze, tide) {
     // Reserve the full cast's faces even when previewing just a section.
     const role = town?.roles[job.id];
     if (town && !role) continue;
+    const crest = horns === 'mixed' ? Object.keys(catalog.horns).find(k => catalog.horns[k].includes(face)) : horns;
+    const fleece = crest && Object.keys(catalog.fleeces).find(k => catalog.fleeces[k].faces.includes(face));
     const cut = pick('cut', role?.cuts ?? job.cuts, used);
     const hats = role?.hats ?? job.hats;
     used.add(cut);
     byName.set(job.id, {
       name: job.id,
       face,
+      ...(fleece && { horns: crest, fleece }),
       ...(tide && {
         tide: tide === 'mixed'
           ? Object.keys(catalog.soundings).find((key) => catalog.soundings[key].faces.includes(face))
@@ -94,7 +97,7 @@ export function dress(catalog, seed, eyes, frames, town, glaze, tide) {
         catalog.bodyWeights,
       ),
       beard:
-        job.frame === 'm'
+        !fleece && job.frame === 'm'
           ? weighted(job.id + '/facial', pin.beard, Object.keys(catalog.grooming).sort(), catalog.grooming)
           : 'none',
     });

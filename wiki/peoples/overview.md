@@ -6,7 +6,7 @@ status: draft
 topic: peoples
 aliases: [Peoples, Horned travellers, Two-sighted]
 tags: [working, visual-ref]
-summary: Porcelain residents, a first look at the river families, and two open directions for Wind Road and the Court.
+summary: Porcelain and river residents, the horned travellers of Wind Road and a sketch for the Court.
 related: [porcelain-folk, orchard-cross, long-caravan, court-of-hours, soundings-company]
 ---
 
@@ -22,20 +22,20 @@ Try [Orchard Cross](../places/orchard-cross.md) as one of many human
 villages between the powers. Far from home, a familiar toll board
 or a book bound by the same workshop could be a welcome sight.
 
-The [station recipe](../../docs/porcelain.md#population-recipes) now draws porcelain and human residents. The river families have a fitting. The other ideas are sketches.
+The [station](../../docs/porcelain.md#population-recipes) and
+[customs landing](../../docs/river-folk.md#residents) now draw mixed
+households. The travellers have a fitting and the Court is a sketch.
 
 ## Along Wind Road
 
-For the [Long Caravan](../factions/long-caravan.md), try the heavy brow
-of a musk ox with the horns swept **back**, their ends trailing like
-plumage. Keep the throat clear of the high collar. A weaver might pass
-down a shuttle cut from a grandparent's shed horn.
+The [Two-Sighted](../../docs/two-sighted.md) keep the weight of a
+musk ox’s brow and carry the tips of their horns well behind them.
+One looks almost like a pair of wings. A weaver might pass down
+a shuttle cut from a grandparent’s shed horn.
 
-Start at the ordinary neck length. Move the eyes out towards the sides
-of the head. In conversation, the listener might offer one eye to the
-speaker, pause, then turn the other eye towards them when something
-sounds doubtful. Compare a modest neck extension only after checking
-the gaze, reins, gait, headgear and the cloth over the shoulders.
+[Watch the merchant listen](../../docs/art/two-sighted/silk.mp4).
+A turn of the head brings first one eye and then the other to bear.
+It might matter which eye last saw you when [a bargain was struck](../factions/long-caravan.md#both-eyes-on-the-bargain).
 
 ## At the Court
 

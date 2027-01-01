@@ -76,18 +76,24 @@ export function workbench(url) {
     const hat = book.hats[look.hat];
     const pattern = book.cuts[cut].pattern;
     const folder = skeletal ? 'operator/' : '';
-    const body = skeletal ? 'operator/bone' : face;
+    const { horns, fleece } = look;
+    const fur = book.fleeces[fleece];
+    const body = skeletal ? 'operator/bone' : fur ? 'wind/' + face : face;
     const tide = look.tide;
     const river = book.soundings[tide];
-    const [head, locks, coat, paint, dry, fabric, iris, beard, headwear, hatCloth, trims, crank, fins, membrane] =
+    const facePaint = river ? 'soundings/' + face + '-' + tide
+      : look.glaze ? 'porcelain/' + face + '-' + look.glaze : body;
+    const eyePaint = fur ? 'village/wind/' + fleece + '-eyes'
+      : river ? 'village/soundings/' + tide + '-eyes' : 'eyes/' + eyes;
+    const [head, locks, coat, paint, dry, fabric, iris, beard, headwear, hatCloth, trims, crank, fins, membrane, crest, hornPaint] =
       await Promise.all([
         piece(body, 'face'),
         !skeletal && piece(face + '-' + hair, 'hair'),
         piece(folder + cut, 'cut'),
-        river ? texture('village/soundings/' + face + '-' + tide) : texture('village/' + (look.glaze ? 'porcelain/' + face + '-' + look.glaze : body)),
+        texture('village/' + facePaint),
         !skeletal && texture('village/' + face + '-dry'),
         texture('village/' + (pattern ?? cut)),
-        river ? texture('village/soundings/' + tide + '-eyes') : !skeletal && texture('eyes/' + eyes),
+        !skeletal && texture(eyePaint),
         !skeletal && look.beard !== 'none' && piece('groom/' + look.beard, 'beard'),
         look.rank
           ? piece('operator/kit/' + look.name, 'kit')
@@ -97,12 +103,14 @@ export function workbench(url) {
         skeletal && !look.rank && piece('operator/crank', 'tool'),
         river && piece('soundings/fans-' + book.faces[face].frame, 'fan'),
         river && texture('village/soundings/' + tide + '-fans'),
+        fur && piece('wind/' + horns + '-' + book.faces[face].frame, 'horn'),
+        fur && texture('village/wind/' + horns),
       ]);
-    const pieces = [head, locks, coat, beard, headwear, crank, fins].filter(Boolean);
+    const pieces = [head, locks, coat, beard, headwear, crank, fins, crest].filter(Boolean);
     const scale = skeletal ? 1 : look.height / (100 * frames[book.faces[face].frame].statureM);
     const [outer, shirt, legs, facing = legs] = book.colours[colour];
-    const hairDye = river?.ink ?? book.inks[ink];
-    const tone = river?.skin ?? (look.glaze ? book.porcelain[look.glaze].skin : book.faces[face].skin);
+    const hairDye = fur?.ink ?? river?.ink ?? book.inks[ink];
+    const tone = fur?.skin ?? river?.skin ?? (look.glaze ? book.porcelain[look.glaze].skin : book.faces[face].skin);
     const base = new Color(book.faces[book.cuts[cut].base].skin),
       skin = new Color(tone);
     skin.setRGB(skin.r / base.r, skin.g / base.g, skin.b / base.b);
@@ -111,6 +119,7 @@ export function workbench(url) {
       crank: trims,
       figure: paint,
       fans: membrane,
+      horns: hornPaint,
       eyes: iris,
       hair: dry,
       scalp: dry,
@@ -166,6 +175,11 @@ export function workbench(url) {
         const above = cut === 'wind-banner' && !barber ? 0.48 : brim ? 0.33 : 0.228;
         level = (eyes + (above - below) / 2) * scale;
         half = ((above + below) / 2) * scale;
+        // Leave room for the swept tips at three quarters as well as head on.
+        if (horns) {
+          const radius = horns === 'swift' ? .364 : .342;
+          half = Math.max(half, (.255 + (radius - .255) * Math.abs(Math.sin(angle))) * scale * height / width);
+        }
       } else if (mode === 'detail' && (cut === 'windward' || cut === 'wind-banner')) {
         level = 1.4 * scale;
         half = 0.61 * scale;
@@ -212,6 +226,8 @@ export function workbench(url) {
             const index = mesh.morphTargetDictionary[key];
             mesh.morphTargetInfluences.fill(0);
             if (index != null) mesh.morphTargetInfluences[index] = 1;
+            if (horns && item.kind === 'hat' && mesh.morphTargetDictionary['horn-seat'] != null)
+              mesh.morphTargetInfluences[mesh.morphTargetDictionary['horn-seat']] = 1;
             if (item.kind === 'hair' && hat?.fit === 'block')
               mesh.morphTargetInfluences[mesh.morphTargetDictionary['hat-seat']] = 1;
             if (item.kind === 'hair' && ['canal','road','strand'].includes(book.cuts[cut].trims) && mesh.morphTargetDictionary.jacket != null)

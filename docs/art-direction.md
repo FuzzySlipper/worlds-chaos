@@ -126,6 +126,11 @@ printing block to a dress hem. Use the garden and the packet steamer
 to distinguish the river clothes from the station's dark, fitted wool.
 Let everyday work clothes at Orchard Cross travel freely between towns.
 
+For the [Two-Sighted](two-sighted.md), let the horn sweep back in the
+same direction as the flying scarves. Keep the eye visible in profile
+and the pupils horizontal. Test the edge of a cap through a full turn
+before hanging beads from it.
+
 For the [river families](river-folk.md), keep the gaze legible under
 a survey hat. Put the strongest change in silhouette behind the ear.
 Let cloth show through the membrane between the pale rays. Save the

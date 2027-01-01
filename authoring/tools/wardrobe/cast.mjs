@@ -23,7 +23,8 @@ export async function castEditor(root, ctx, eyes) {
   let saved = await read(),
     book = structuredClone(saved),
     set = 'rural',
-    glaze, tide,
+    preview = 'human',
+    finish,
     people = book.people,
     focus = 0,
     angle = -0.18,
@@ -82,29 +83,25 @@ export async function castEditor(root, ctx, eyes) {
   // A fitting over the current cast. Change the wardrobe or the glaze
   // without writing a new ancestry into anyone's saved choices.
   const glazes = $('#glazes');
-  glazes.append('Preview · Porcelain');
-  for (const key of ['human', 'mixed', ...Object.keys(book.porcelain)]) {
+  function previewButton(kind, key) {
     const btn = document.createElement('button');
     btn.textContent = label(key);
-    btn.dataset.glaze = key;
+    btn.dataset[kind] = key;
     btn.onclick = () => {
-      tide = undefined;
-      glaze = key === 'human' ? undefined : key;
+      preview = kind;
+      finish = key;
       refresh();
     };
     glazes.append(btn);
   }
-  glazes.append('Soundings');
-  for (const key of ['mixed', ...Object.keys(book.soundings)]) {
-    const btn = document.createElement('button');
-    btn.textContent = label(key);
-    btn.dataset.tide = key;
-    btn.onclick = () => {
-      glaze = undefined;
-      tide = key;
-      refresh();
-    };
-    glazes.append(btn);
+  previewButton('human', 'human');
+  for (const [kind, title, recipes] of [
+    ['glaze', 'Porcelain', book.porcelain],
+    ['tide', 'Soundings', book.soundings],
+    ['horns', 'Wind Road', book.horns],
+  ]) {
+    glazes.append(title);
+    for (const key of ['mixed', ...Object.keys(recipes)]) previewButton(kind, key);
   }
   // The original Orchard Cross pins live next to the shared identity
   // fields. Keep hats, coats and dyes local to the active wardrobe.
@@ -298,8 +295,10 @@ export async function castEditor(root, ctx, eyes) {
     $('#release').disabled = !hasPins(job.id);
     const group = town?.source ? set : (town?.livery ?? set);
     let command = town ? 'chaos.dress ' + group : 'chaos.cast';
-    if (glaze) command = 'chaos.porcelain ' + group + ' ' + glaze;
-    if (tide) command = 'chaos.tide ' + group + ' ' + tide;
+    if (preview !== 'human') {
+      const study = preview === 'glaze' ? 'porcelain' : preview;
+      command = 'chaos.' + study + ' ' + group + ' ' + finish;
+    }
     $('#command').textContent = command + ' ' + book.seed + ' ' + job.id;
     $('#command').title = 'The game reads saved choices on build';
     fields.replaceChildren();
@@ -350,12 +349,12 @@ export async function castEditor(root, ctx, eyes) {
     field('hat', 'Hat', ['none', ...sameFrame(book.hats)], (k) =>
       k === 'none' ? 'Bareheaded' : book.hats[k].label,
     );
-    if (!look.tide) field('ink', 'Hair dye', Object.keys(book.inks).sort());
-    if (job.frame === 'm')
+    if (!look.horns && !look.tide) field('ink', 'Hair dye', Object.keys(book.inks).sort());
+    if (!look.horns && job.frame === 'm')
       field('beard', 'Whiskers', Object.keys(book.grooming), (k) =>
         k === 'none' ? 'Clean shaven' : k === 'van-dyke' ? 'Van Dyke' : label(k),
       );
-    if (!look.tide) field('eyes', 'Eyes', Object.keys(eyes).sort());
+    if (!look.horns && !look.tide) field('eyes', 'Eyes', Object.keys(eyes).sort());
     const bodies = frames[job.frame].builds;
     field(
       'build',
@@ -419,10 +418,11 @@ export async function castEditor(root, ctx, eyes) {
       ? people.map((p) => ({ ...p, colour: issue }))
       : operators
         ? people
-        : dress(book, book.seed, eyes, frames, town, glaze, tide);
+        : dress(book, book.seed, eyes, frames, town,
+            preview === 'glaze' && finish, preview === 'tide' && finish, preview === 'horns' && finish);
     glazes.hidden = operators;
     for (const b of glazes.children)
-      b.setAttribute('aria-pressed', tide ? b.dataset.tide === tide : b.dataset.glaze === (glaze ?? 'human'));
+      b.setAttribute('aria-pressed', b.dataset[preview] === (finish ?? 'human'));
     $('header .controls').hidden = $('#release').hidden = operators;
     $('#compare-line').hidden = comparison.active || operators;
     $('#ranks').hidden = $('[data-mode="salute"]').hidden = !regiment;

@@ -49,6 +49,8 @@ on any resident or give them a particular `tide` of `mist`, `lagoon` or
 gives river folk five shares and humans one among people of `colonial`
 origin. A change of trade or coat keeps the tide and the face together.
 
+![Four residents from the Survey Strand trade counts](art/river-folk/landing.webp)
+
 ## Fitting
 
 In **Wardrobe → Village cast**, choose Survey Strand, seed 18,

@@ -1,10 +1,8 @@
 // A folded fan just behind each cheek. Reuse the head joint and walking
 // clips of each fitted frame. Keep the high ray tucked below hat level.
 import { join } from 'node:path';
-import { prune } from '@gltf-transform/functions';
-import { BufferGeometry, Float32BufferAttribute } from 'three';
 import sharp from 'sharp';
-import { io, primitive } from '../glb.mjs';
+import { headPiece } from './head-piece.mjs';
 
 const { round, sin, PI, abs, min } = Math;
 const spans = 5;
@@ -39,22 +37,7 @@ async function texture(out, key, palette) {
   await sharp(buf, { raw: { width, height, channels: 4 } }).toFile(join(out, key + '-fans.png'));
 }
 async function mesh(village, out, frame, id, level) {
-  const doc = await io.read(join(village, id + '.glb')),
-    root = doc.getRoot();
-  const skin = root.listSkins()[0],
-    joint = skin.listJoints().findIndex((j) => j.getName() === 'head');
-  // Some fittings put the body and the skeleton on the same parent.
-  for (const node of root.listNodes())
-    if (node.getMesh()) {
-      if (node.listChildren().length) node.setMesh(null).setSkin(null);
-      else node.dispose();
-    }
-  const fan = doc.createMesh('river-fans');
-  root.listScenes()[0].addChild(doc.createNode('river-fans').setMesh(fan).setSkin(skin));
   const positions = [],
-    colors = [],
-    joints = [],
-    weights = [],
     uv = [],
     indices = [];
   const ends = [
@@ -83,29 +66,19 @@ async function mesh(village, out, frame, id, level) {
         const a = positions.length / 3,
           b = a + steps + 1;
         positions.push((side * x) / 1000, y / 1000, z / 1000);
-        colors.push(1, 1, 1);
-        joints.push(joint, 0, 0, 0);
-        weights.push(1, 0, 0, 0);
         uv.push((0.5 + t * 63) / 64, (0.5 + h * 80) / 81);
         if (j < rows && i < steps)
           indices.push(...(side > 0 ? [a, b, a + 1, b, b + 1, a + 1] : [a, a + 1, b, b, a + 1, b + 1]));
       }
     }
   }
-  const shape = new BufferGeometry();
-  shape.setAttribute('position', new Float32BufferAttribute(positions, 3));
-  shape.setIndex(indices);
-  shape.computeVertexNormals();
-  primitive(doc, fan, doc.createMaterial('fans').setDoubleSided(true).setAlphaMode('BLEND'), {
-    positions,
-    colors,
-    uv,
-    joints,
-    weights,
-    indices,
-    normals: shape.attributes.normal.array,
-  });
-  await doc.transform(prune({ keepAttributes: true, keepLeaves: true }));
-  await io.write(join(out, 'fans-' + frame + '.glb'), doc);
+  await headPiece(
+    join(village, id + '.glb'),
+    join(out, 'fans-' + frame + '.glb'),
+    'fans',
+    { positions, uv, indices },
+    'BLEND',
+    'river-fans',
+  );
 }
 export const fitFans = { texture, mesh };

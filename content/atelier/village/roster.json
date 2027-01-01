@@ -370,6 +370,16 @@
     "lagoon": { "skin":"#68aaa7", "ink":"#214354", "eye":["#293345","#bd7d47","#fce798"], "faces":["quince","sorrel","alder","oak"] },
     "dusk":   { "skin":"#636f90", "ink":"#e9dcdb", "eye":["#274356","#65b7b3","#d8ffdb"], "faces":["rose","rue","elm","birch"] }
   },
+  "fleeces": {
+    "sable": { "skin":"#986041", "light":"#edc189", "shadow":"#392333", "ink":"#442732", "eye":"#e99946", "faces":["alder","rose","oak","quince"] },
+    "wheat": { "skin":"#c28b5a", "light":"#f7d79f", "shadow":"#553035", "ink":"#643e33", "eye":"#db9744", "faces":["lilac","sorrel","elm","birch"] },
+    "winter": { "skin":"#c4b399", "light":"#fff2ce", "shadow":"#453b4b", "ink":"#54404a", "eye":"#c68d48", "faces":["ash","plum","rue","yew"] }
+  },
+  "horns": {
+    "swift":["alder","quince","plum","birch"],
+    "bow":["sorrel","ash","elm","rue"],
+    "plume":["lilac","rose","oak","yew"]
+  },
   "ancestryWeights": {
     "colonial": { "human":1, "river":5 },
     "utilitarian": { "human":1, "porcelain":5 }

@@ -8,6 +8,7 @@ import { io } from '../glb.mjs';
 import { hoursDyes } from './hours-weave.mjs';
 import { terraceDyes } from './terrace-weave.mjs';
 import { canalDyes } from './canal-tailor.mjs';
+import { hornSeat } from './road-hats.mjs';
 import { houses, roadDyes, roadWeave } from './road-weave.mjs';
 import { strandDyes } from './strand-print.mjs';
 import { dress, fittingSet } from '../../../authoring/tools/wardrobe/dress.mjs';
@@ -47,6 +48,62 @@ test('a glaze travels with the wearer and leaves the fitting unchanged', async (
         if (variant === 'mixed') assert.ok(roster.porcelain[look.glaze].faces.includes(look.face));
         else assert.equal(look.glaze, variant);
       }
+    }
+  }
+});
+
+test('Wind Road keeps the wearer and clips while moving each eye and lid around the skull', async () => {
+  const all = Object.keys(roster.faces).sort();
+  assert.deepEqual(Object.values(roster.fleeces).flatMap(f => f.faces).sort(), all);
+  assert.deepEqual(Object.values(roster.horns).flat().sort(), all);
+  for (const town of [roster.sets.long_caravan, roster.sets.wind_lancers]) {
+    const original = dress(roster, 18, eyes, frames, town);
+    for (const crest of ['mixed', ...Object.keys(roster.horns)]) {
+      const cast = dress(roster, 18, eyes, frames, town, null, null, crest);
+      assert.deepEqual(cast.map(({ horns, fleece, ...rest }) => rest),
+        original.map(person => ({ ...person, beard: 'none' })));
+      for (const look of cast) {
+        assert.ok(roster.fleeces[look.fleece].faces.includes(look.face));
+        if (crest === 'mixed') assert.ok(roster.horns[look.horns].includes(look.face));
+        else assert.equal(look.horns, crest);
+      }
+    }
+  }
+  const load = async (name) => (await io.read(file('village/' + name + '.glb').pathname)).getRoot();
+  const joints = (root) => root.listSkins()[0].listJoints().map(j => j.getName());
+  const mesh = (root, name) => root.listMeshes().find(m => m.getName() === name);
+  const pupil = root => {
+    const a = mesh(root, 'eyes').listPrimitives()[0].getAttribute('POSITION');
+    let front = [0,0,-Infinity];
+    for (let i=0; i<a.getCount(); i++) {
+      const v = a.getElement(i, []);
+      if (v[0]>0 && v[2]>front[2]) front=v;
+    }
+    return front[0];
+  };
+  for (const id of all) {
+    const base = await load(id), head = await load('wind/'+id);
+    assert.deepEqual(joints(base), joints(head));
+    const names = mesh(head, 'face').getExtras().targetNames;
+    assert.deepEqual(names, mesh(base, 'face').getExtras().targetNames);
+    const targets = mesh(head, 'face').listPrimitives()[0].listTargets();
+    for (const name of ['blink_L', 'blink_R']) {
+      const delta = targets[names.indexOf(name)].getAttribute('POSITION').getArray();
+      assert.ok(delta.every(Number.isFinite) && delta.some(v => Math.abs(v) > .002));
+    }
+    assert.ok(pupil(head) > pupil(base) + .012, id);
+    assert.ok(readFileSync(file('village/wind/' + id + '.png')).length);
+  }
+  for (const key of Object.keys(roster.horns)) {
+    for (const [frame, id] of [['f','lilac'],['m','alder']]) {
+      const horn = await load('wind/'+key+'-'+frame);
+      assert.deepEqual(joints(horn), joints(await load(id)));
+      assert.deepEqual(horn.listAnimations().map(a => a.getName()), ['Standing-Idle', 'Walk']);
+      const p = horn.listMeshes()[0].listPrimitives()[0];
+      const positions = p.getAttribute('POSITION').getArray();
+      assert.ok(positions.every(Number.isFinite));
+      const z = positions.filter((_, i) => i % 3 === 2);
+      assert.ok(Math.min(...z) < -.17 && Math.max(...z) < .1);
     }
   }
 });
@@ -696,10 +753,10 @@ test('every block and sewn panel has a fit for all eligible heads and a grounded
     const doc = glb('hats/' + key);
     const expected = Object.entries(roster.faces)
       .filter(([, f]) => f.frame === hat.frame)
-      .flatMap(([id, f]) => (hat.fit === 'sewn' ? f.hair.map((h) => id + '-' + h) : [id]))
-      .sort();
+      .flatMap(([id, f]) => (hat.fit === 'sewn' ? f.hair.map((h) => id + '-' + h) : [id]));
+    if (hornSeat(key)) expected.push('horn-seat');
     const mesh = doc.meshes[0];
-    assert.deepEqual(mesh.extras.targetNames.toSorted(), expected, key);
+    assert.deepEqual(mesh.extras.targetNames.toSorted(), expected.sort(), key);
     assert.ok(!mesh.weights.some((w) => w !== 0));
     for (const part of mesh.primitives) {
       const n = doc.accessors[part.attributes.POSITION].count;

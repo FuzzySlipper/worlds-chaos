@@ -51,8 +51,21 @@ and bring every household mark back to the council. Losing Wind Road
 would cost a season. Losing the people who know a pass might end the
 circuit for good.
 
-**Open question.** Could the [horned travellers](../peoples/overview.md#along-wind-road)
-take turns looking at a visitor with either eye? Keep the high resting
-ledges and the present adult fittings while we explore the head and neck.
+## Both eyes on the bargain
+
+A custom to try for the [Two-Sighted](../../docs/two-sighted.md).
+A merchant has heard you out when she has seen you with both eyes.
+If she turns back to her loom after the first look, save your breath.
+
+![The merchant looks to one side and then the other, above the route keeper](../../docs/art/two-sighted/listeners.webp)
+
+A bead on a traveller’s horn might be a receipt. When a wagon comes
+to grief on a pass, the stranded family threads a bead onto the
+carrier who takes their silk. At the far end the consignee cuts it
+free. A stranger admiring a magnificent string of beads has just
+complimented the wearer on how much they owe.
+
+**Open question.** What happens when the carrier arrives to find
+the consignee’s household gone?
 
 [All factions](overview.md)

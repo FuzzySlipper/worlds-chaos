@@ -233,6 +233,18 @@ public sealed class MapmakerStudyTests
             Assert.StartsWith("Choose mixed", game.StudyPorcelain("utilitarian", "bogus", "18", "first"));
             Assert.Contains("porcelain", game.StudyPorcelain("midnight", "mixed", "18", "green"));
             Draw();
+            Assert.Contains("lagoon tide", game.StudyLanding("first"));
+            Draw();
+            Assert.Contains("long neck", game.StudyHorns("long_caravan", "plume", "18", "lida-listen-tall"));
+            Draw();
+            Assert.Contains("swift horns", game.StudyHorns("long_caravan", "swift", "18", "oskar-listen"));
+            Draw();
+            Assert.Contains("plume horns", game.StudyHorns("long_caravan", "mixed", "18", "first"));
+            Draw();
+            Assert.Contains("bow horns", game.StudyHorns("storm-blue", "bow", "18", "mara-walk"));
+            Draw();
+            Assert.DoesNotContain("horns", game.StudyDress("long_caravan", "18", "first"));
+            Draw();
             string platform = game.StudyPlatform("first");
             Assert.Contains("ivory porcelain", platform);
             Assert.Contains("celadon porcelain", platform);
