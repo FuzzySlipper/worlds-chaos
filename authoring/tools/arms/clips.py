@@ -404,7 +404,9 @@ def gloves_glb() -> tuple[dict, bytearray]:
         position = ((array(a["POSITION"])[used] + base) @ FLIP.T).astype(np.float32)
         finish = g["materials"][prim["material"]]
         finishes.append(finish["name"])
-        out["materials"].append(finish)
+        metal = finish["name"] in ("steel", "iron", "gold", "bronze")
+        # For Asset Studio's first-person tab. The game has finishes of its own.
+        out["materials"].append({**finish, "pbrMetallicRoughness": {"metallicFactor": 0.3 if metal else 0, "roughnessFactor": 0.5 if metal else 0.9}})
         out["meshes"][0]["primitives"].append({"material": len(out["materials"]) - 1, "indices": store(tri.ravel().astype(np.uint32)[:, None], "SCALAR", 5125), "attributes": {
             "POSITION": store(position, "VEC3", 5126, True), "NORMAL": store((array(a["NORMAL"])[used] @ FLIP.T).astype(np.float32), "VEC3", 5126),
             "TEXCOORD_0": store(array(a["TEXCOORD_0"])[used], "VEC2", 5126), "COLOR_0": store(array(a["COLOR_0"])[used], "VEC3", 5126),

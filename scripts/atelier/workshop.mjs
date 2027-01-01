@@ -281,6 +281,8 @@ export function workshop() {
       const paint = linear('#' + ramp.split(' ')[5]);
       const supple = slot === 'leather' || slot === 'cloth' || slot === 'seam';
       const metal = slot === 'steel' || slot === 'iron' || slot === 'gold' || slot === 'bronze';
+      // For Asset Studio's first-person tab. The game has finishes of its own.
+      if (name.startsWith('bare/')) material.setMetallicFactor(metal ? 0.3 : 0).setRoughnessFactor(metal ? 0.5 : 0.9);
       const positions = [],
         normals = [],
         uv = [],
