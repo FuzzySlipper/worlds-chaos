@@ -1,6 +1,6 @@
 using System.Numerics;
 using Chaos.Residents;
-using Chaos.Residents.Core;
+using RustyWorlds.Residents;
 using Chaos.Towns;
 using Chaos.World;
 using Rusty.Engine.Entities;
@@ -28,7 +28,7 @@ public sealed class PeopleRendererTests
             {
                 var visitor = PlacePeopleGenerator.DrawOne(catalog, place, seed with { Ancestry = ancestry });
                 residents.AddRange(new string?[] { null, "stars", "eclipse", "wanderer" }
-                    .Select(key => visitor with { Working = key }));
+                    .Select(key => visitor.WithWorking(key)));
             }
             foreach (var distance in new[] { 3f, 30f, 4f })
             {
@@ -45,9 +45,9 @@ public sealed class PeopleRendererTests
                     Assert.All(plan.Pieces, p => Assert.InRange((int)p.Slot, 0, PieceAssemblyPlanner.MaxPartsPerPerson - 1));
                     heads.Add(plan.Pieces.Single(p => p.Slot == PersonPieceSlot.Head).AppearanceKey);
                     sleeves.Add(plan.Pieces.Single(p => p.Slot == PersonPieceSlot.Coat).AppearanceKey);
-                    Assert.Equal(person.Working == "wanderer", plan.Pieces.Any(p => p.Slot == PersonPieceSlot.Ornament));
-                    Assert.Equal(person.Horns != null, plan.Pieces.Any(p => p.Slot == PersonPieceSlot.Footwear));
-                    Assert.Equal(person.Tide != null || person.Horns != null, plan.Pieces.Any(p => p.Slot == PersonPieceSlot.Crest));
+                    Assert.Equal(person.Working() == "wanderer", plan.Pieces.Any(p => p.Slot == PersonPieceSlot.Ornament));
+                    Assert.Equal(person.Horns() != null, plan.Pieces.Any(p => p.Slot == PersonPieceSlot.Footwear));
+                    Assert.Equal(person.Tide() != null || person.Horns() != null, plan.Pieces.Any(p => p.Slot == PersonPieceSlot.Crest));
                     expectedParts += plan.Pieces.Length;
                     Assert.True(renderer.Show((ulong)i, person, PersonMove.Stand, new Vector3(0, 0, distance), 0, 2, .4f));
                 }

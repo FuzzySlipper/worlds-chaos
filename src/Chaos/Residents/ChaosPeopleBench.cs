@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Numerics;
 using Chaos.Land;
-using Chaos.Residents.Core;
+using RustyWorlds.Residents;
 using Chaos.Towns;
 using Chaos.Voxels;
 using Rusty.Engine;

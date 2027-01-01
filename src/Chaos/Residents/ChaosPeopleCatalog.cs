@@ -2,13 +2,50 @@ using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Chaos.Field;
-using Chaos.Residents.Core;
 using Chaos.Towns;
 using Rusty.Engine;
 using RustyWorlds.Actors;
+using RustyWorlds.Residents;
 using RustyWorlds.Towns;
 
 namespace Chaos.Residents;
+
+/// <summary>Chaos-specific ancestry and trait keys over canonical <see cref="RustyWorlds.Residents"/>.</summary>
+internal static class ChaosTraits
+{
+    internal const string HumanAncestry = "human";
+    internal const string PorcelainAncestry = "porcelain";
+    internal const string TwoSightedAncestry = "two_sighted";
+    internal const string RiverAncestry = "river";
+
+    internal const string GlazeKey = "glaze";
+    internal const string TideKey = "tide";
+    internal const string HornsKey = "horns";
+    internal const string FleeceKey = "fleece";
+    internal const string WorkingKey = "working";
+
+    internal static string? Glaze(this DrawnPerson p) => p.Trait(GlazeKey);
+    internal static string? Tide(this DrawnPerson p) => p.Trait(TideKey);
+    internal static string? Horns(this DrawnPerson p) => p.Trait(HornsKey);
+    internal static string? Fleece(this DrawnPerson p) => p.Trait(FleeceKey);
+    internal static string? Working(this DrawnPerson p) => p.Trait(WorkingKey);
+
+    internal static DrawnPerson WithGlaze(this DrawnPerson p, string? glaze) => p.WithTrait(GlazeKey, glaze);
+    internal static DrawnPerson WithTide(this DrawnPerson p, string? tide) => p.WithTrait(TideKey, tide);
+    internal static DrawnPerson WithHorns(this DrawnPerson p, string? horns) => p.WithTrait(HornsKey, horns);
+    internal static DrawnPerson WithFleece(this DrawnPerson p, string? fleece) => p.WithTrait(FleeceKey, fleece);
+    internal static DrawnPerson WithWorking(this DrawnPerson p, string? working) => p.WithTrait(WorkingKey, working);
+
+    internal static PlaceResidentSpec WithGlaze(this PlaceResidentSpec s, string? glaze) => s.WithTrait(GlazeKey, glaze);
+    internal static PlaceResidentSpec WithTide(this PlaceResidentSpec s, string? tide) => s.WithTrait(TideKey, tide);
+    internal static PlaceResidentSpec WithHorns(this PlaceResidentSpec s, string? horns) => s.WithTrait(HornsKey, horns);
+    internal static PlaceResidentSpec WithFleece(this PlaceResidentSpec s, string? fleece) => s.WithTrait(FleeceKey, fleece);
+    internal static PlaceResidentSpec WithWorking(this PlaceResidentSpec s, string? working) => s.WithTrait(WorkingKey, working);
+
+    /// <summary>Maps legacy saved people whose JSON omitted <c>ancestry</c> (deserializing as <c>"default"</c>) back to <see cref="HumanAncestry"/>.</summary>
+    internal static DrawnPerson NormalizeSaved(DrawnPerson p) =>
+        string.Equals(p.Ancestry, "default", StringComparison.Ordinal) ? p with { Ancestry = HumanAncestry } : p;
+}
 
 internal sealed record TradeCatalogueDocument(
     Dictionary<string, TradeRecipe> Trades,
@@ -29,6 +66,11 @@ internal sealed class ChaosPeopleCatalog
     private static readonly HashSet<string> OlderInkKeys = new(["salt", "pewter", "iron"], StringComparer.Ordinal);
     private static readonly HashSet<string> OlderHairKeys = new(["thinning", "balding", "receding"], StringComparer.Ordinal);
 
+    internal static string GlazeTexture(string face, string glaze) => $"atelier/village/porcelain/{face}-{glaze}.png";
+    internal static string TideTexture(string face, string tide) => $"atelier/village/soundings/{face}-{tide}.png";
+    internal static string[] TidePieces(string frame, string tide) =>
+        [$"atelier/village/soundings/{tide}-eyes.png", $"atelier/village/soundings/{tide}-fans.png", $"atelier/village/soundings/fans-{frame}.glb"];
+
     internal static readonly WardrobeAssetLayout AssetLayout = new(
         FaceModel: face => $"atelier/village/{face}.glb",
         FaceTexture: face => $"atelier/village/{face}.png",
@@ -41,12 +83,8 @@ internal sealed class ChaosPeopleCatalog
         HatTexture: hat => $"atelier/village/hats/{hat}.png",
         BeardModel: beard => $"atelier/village/groom/{beard}.glb",
         EyeTexture: eye => $"atelier/eyes/{eye}.png",
-        GlazeTexture: (face, glaze) => $"atelier/village/porcelain/{face}-{glaze}.png",
-        TideTexture: (face, tide) => $"atelier/village/soundings/{face}-{tide}.png",
-        TidePieces: (frame, tide) => [$"atelier/village/soundings/{tide}-eyes.png",
-            $"atelier/village/soundings/{tide}-fans.png", $"atelier/village/soundings/fans-{frame}.glb"],
-        WorkingAssets: WorkingAssets,
-        FitPieces: ChaosFittings.Apply);
+        FitPieces: ChaosFittings.Apply,
+        ValidateCustomAssets: ValidateCustomAssets);
 
     internal const string Hours = "atelier/village/hours/";
     private static IEnumerable<string> WorkingAssets(WardrobeCatalog catalog)
@@ -63,6 +101,41 @@ internal sealed class ChaosPeopleCatalog
         foreach (string frame in catalog.Frames.Keys)
             yield return $"{Hours}sun-{frame}.glb";
         yield return Hours + "sun.png";
+    }
+
+    private static void ValidateCustomAssets(WardrobeCatalog catalog, Func<string, bool> assetExists, List<ValidationIssue> issues)
+    {
+        void Check(string scope, string path)
+        {
+            if (!assetExists(path))
+                issues.Add(new(ValidationSeverity.Error, scope, $"Missing asset '{path}'."));
+        }
+
+        foreach (string path in WorkingAssets(catalog))
+            Check("workings", path);
+
+        if (catalog.Ancestries is not { } families) return;
+
+        if (families.TryGetValue(ChaosTraits.PorcelainAncestry, out AncestrySpec? porcelain)
+            && porcelain.Traits?.TryGetValue(ChaosTraits.GlazeKey, out IReadOnlyDictionary<string, double>? glazes) == true)
+        {
+            foreach (string glaze in glazes.Keys)
+                foreach (string face in catalog.Faces.Keys)
+                    Check(ChaosTraits.PorcelainAncestry, GlazeTexture(face, glaze));
+        }
+
+        if (families.TryGetValue(ChaosTraits.RiverAncestry, out AncestrySpec? river)
+            && river.Traits?.TryGetValue(ChaosTraits.TideKey, out IReadOnlyDictionary<string, double>? tides) == true)
+        {
+            foreach (string tide in tides.Keys)
+            {
+                foreach (string face in catalog.Faces.Keys)
+                    Check(ChaosTraits.RiverAncestry, TideTexture(face, tide));
+                foreach (string frame in catalog.Frames.Keys)
+                    foreach (string path in TidePieces(frame, tide))
+                        Check(ChaosTraits.RiverAncestry, path);
+            }
+        }
     }
 
     internal static readonly IReadOnlyDictionary<string, GoodFor> WorkplaceGoods = new Dictionary<string, GoodFor>(StringComparer.Ordinal)
@@ -153,6 +226,17 @@ internal sealed class ChaosPeopleCatalog
 
         string[] eyes = wardrobe.Eyes.Keys.OrderBy(k => k, StringComparer.Ordinal).ToArray();
 
+        Dictionary<string, IReadOnlyDictionary<string, double>> ancestryWeights =
+            roster.AncestryWeights.ToDictionary(
+                k => k.Key,
+                k => (IReadOnlyDictionary<string, double>)new Dictionary<string, double>(k.Value, StringComparer.Ordinal),
+                StringComparer.Ordinal);
+        Dictionary<string, IReadOnlyDictionary<string, double>> workingWeights =
+            roster.WorkingWeights.ToDictionary(
+                k => k.Key,
+                k => (IReadOnlyDictionary<string, double>)new Dictionary<string, double>(k.Value, StringComparer.Ordinal),
+                StringComparer.Ordinal);
+
         WardrobeCatalog catalog = new(
             Frames: frames,
             Faces: faces,
@@ -171,18 +255,41 @@ internal sealed class ChaosPeopleCatalog
             OlderInks: OlderInkKeys,
             OlderHairs: OlderHairKeys,
             GroomingAgeMultipliers: groomingAge,
-            WorkingWeights: roster.WorkingWeights,
-            Workings: roster.Workings.Keys.ToHashSet(StringComparer.Ordinal),
-            AncestryWeights: roster.AncestryWeights,
-            Ancestries: new Dictionary<string, AncestryRecipe>(StringComparer.Ordinal)
+            DefaultAncestry: ChaosTraits.HumanAncestry,
+            AncestryWeights: ancestryWeights,
+            Ancestries: new Dictionary<string, AncestrySpec>(StringComparer.Ordinal)
             {
-                ["human"] = new(),
-                ["porcelain"] = new(Glazes: roster.Porcelain.ToDictionary(k => k.Key, k => (double)k.Value.Weight)),
-                ["two_sighted"] = new(
-                    Horns: roster.Horns.Keys.ToDictionary(k => k, _ => 1d),
-                    FleeceByFace: roster.Fleeces.SelectMany(pair => pair.Value.Faces.Select(face => (face, pair.Key)))
-                        .ToDictionary(pair => pair.face, pair => pair.Key)),
-                ["river"] = new(Tides: roster.Soundings.Keys.ToDictionary(k => k, _ => 1d)),
+                [ChaosTraits.HumanAncestry] = new(),
+                [ChaosTraits.PorcelainAncestry] = new(
+                    Traits: new Dictionary<string, IReadOnlyDictionary<string, double>>(StringComparer.Ordinal)
+                    {
+                        [ChaosTraits.GlazeKey] = roster.Porcelain.ToDictionary(k => k.Key, k => (double)k.Value.Weight, StringComparer.Ordinal),
+                    }),
+                [ChaosTraits.TwoSightedAncestry] = new(
+                    Traits: new Dictionary<string, IReadOnlyDictionary<string, double>>(StringComparer.Ordinal)
+                    {
+                        [ChaosTraits.HornsKey] = roster.Horns.Keys.ToDictionary(k => k, _ => 1d, StringComparer.Ordinal),
+                    },
+                    FaceTraits: new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.Ordinal)
+                    {
+                        [ChaosTraits.FleeceKey] = roster.Fleeces.SelectMany(pair => pair.Value.Faces.Select(face => (face, pair.Key)))
+                            .ToDictionary(pair => pair.face, pair => pair.Key, StringComparer.Ordinal),
+                    },
+                    SuppressBeard: true),
+                [ChaosTraits.RiverAncestry] = new(
+                    Traits: new Dictionary<string, IReadOnlyDictionary<string, double>>(StringComparer.Ordinal)
+                    {
+                        [ChaosTraits.TideKey] = roster.Soundings.Keys.ToDictionary(k => k, _ => 1d, StringComparer.Ordinal),
+                    }),
+            },
+            TraitGroups: new Dictionary<string, TraitGroupSpec>(StringComparer.Ordinal)
+            {
+                [ChaosTraits.WorkingKey] = new TraitGroupSpec(
+                    Key: ChaosTraits.WorkingKey,
+                    Values: roster.Workings.Keys.ToHashSet(StringComparer.Ordinal),
+                    WeightsByOrigin: workingWeights,
+                    NoneKey: "plain",
+                    IncludeInTwinCheck: true),
             });
 
         return new ChaosPeopleCatalog(catalog, roster);
@@ -192,8 +299,8 @@ internal sealed class ChaosPeopleCatalog
     // head or let a change of uniform choose the wearer's ancestry.
     internal static OrchardLook Fit(DrawnPerson p) =>
         new(p.Id, p.Trade, p.Face, p.Hair, p.Ink, p.Cut, p.Colour, p.Eyes, p.HeightCm, p.Frame == "f",
-            p.Build, p.Beard, p.StatureM, p.Hat, Glaze: p.Glaze, Tide: p.Tide,
-            Horns: p.Horns, Fleece: p.Fleece, TallNeck: p.Horns != null, Working: p.Working);
+            p.Build, p.Beard, p.StatureM, p.Hat, Glaze: p.Glaze(), Tide: p.Tide(),
+            Horns: p.Horns(), Fleece: p.Fleece(), TallNeck: p.Horns() != null, Working: p.Working());
 
     internal static PlacePeopleSpec LoadPlace(IEngineContext engine, string placeIdOrPath)
     {

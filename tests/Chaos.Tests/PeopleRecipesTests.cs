@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Chaos.Land;
 using Chaos.Residents;
-using Chaos.Residents.Core;
+using RustyWorlds.Residents;
 using Chaos.Towns;
 using Chaos.World;
 using RustyWorlds.Actors;
@@ -53,7 +53,7 @@ public sealed class PeopleRecipesTests
             Assert.Equal("madder", range.Single(p => p.Id == "range-soldier-east").Livery);
             DrawnPerson rangeMage = range.Single(p => p.Id == "range-soldier-mage");
             Assert.Equal("celestial", rangeMage.People);
-            Assert.Equal("stars", rangeMage.Working);
+            Assert.Equal("stars", rangeMage.Working());
             Assert.Equal("target", rangeMage.Allegiance);
 
             // Confirm Winter Porte keeps all 20 stable origin IDs and names from winter-porte.json cleanly.
@@ -122,8 +122,8 @@ public sealed class PeopleRecipesTests
                 People: "winter_porte",
                 Allegiance: "winter_porte",
                 Guard: new PlaceGuardSpec("quay_guard", "deep-water"),
-                Outsiders: new PlaceOutsidersSpec(0.2, new() { ["utilitarian"] = 2, ["long_caravan"] = 3 }),
-                Trades: new() { ["porter"] = 3, ["market_hawker"] = 3, ["gate_watch"] = 2 },
+                Outsiders: new PlaceOutsidersSpec(0.2, new Dictionary<string, double> { ["utilitarian"] = 2, ["long_caravan"] = 3 }),
+                Trades: new Dictionary<string, int> { ["porter"] = 3, ["market_hawker"] = 3, ["gate_watch"] = 2 },
                 Named:
                 [
                     new PlaceResidentSpec("test-olen", "harbour_master", Name: "Olen Vane", Frame: "m"),
@@ -135,7 +135,7 @@ public sealed class PeopleRecipesTests
             // Insert a new resident at index 0, grow porter from 3 -> 5, and add a new trade cooper: 2.
             PlacePeopleSpec expanded = baseline with
             {
-                Trades = new() { ["porter"] = 5, ["market_hawker"] = 3, ["gate_watch"] = 2, ["cooper"] = 2 },
+                Trades = new Dictionary<string, int> { ["porter"] = 5, ["market_hawker"] = 3, ["gate_watch"] = 2, ["cooper"] = 2 },
                 Named =
                 [
                     new PlaceResidentSpec("test-newcomer", "chandler", Name: "Kadir Liman", Frame: "m"),
@@ -204,7 +204,7 @@ public sealed class PeopleRecipesTests
                 Place: "hat-test",
                 Seed: 77,
                 People: "winter_porte",
-                Trades: new() { ["porter"] = 60 });
+                Trades: new Dictionary<string, int> { ["porter"] = 60 });
 
             IReadOnlyList<DrawnPerson> before = PlacePeopleGenerator.Generate(catalog, town);
 
@@ -295,7 +295,7 @@ public sealed class PeopleRecipesTests
                 Seed: 31,
                 People: "winter_porte",
                 Guard: new PlaceGuardSpec("quay_guard", "deep-water"),
-                Trades: new() { ["porter"] = 2 });
+                Trades: new Dictionary<string, int> { ["porter"] = 2 });
 
             DrawnPerson porter = PlacePeopleGenerator.Generate(catalog, place)[0];
 
@@ -429,7 +429,7 @@ public sealed class PeopleRecipesTests
                 Place: "tiny-pool",
                 Seed: 7,
                 People: "winter_porte",
-                Trades: new() { ["porter"] = 4 },
+                Trades: new Dictionary<string, int> { ["porter"] = 4 },
                 Named: [new PlaceResidentSpec("pin-1", "harbour_master", Name: "Olen Hal", Frame: "m")]);
 
             IReadOnlyList<DrawnPerson> tight = PlacePeopleGenerator.Generate(tinyNames, tightPlace);
@@ -744,8 +744,8 @@ public sealed class PeopleRecipesTests
                 Seed: 55,
                 People: "winter_porte",
                 Allegiance: "winter_porte",
-                Outsiders: new PlaceOutsidersSpec(0.15, new() { ["utilitarian"] = 2, ["long_caravan"] = 3, ["celestial"] = 2 }),
-                Trades: new() { ["townsfolk"] = 60 });
+                Outsiders: new PlaceOutsidersSpec(0.15, new Dictionary<string, double> { ["utilitarian"] = 2, ["long_caravan"] = 3, ["celestial"] = 2 }),
+                Trades: new Dictionary<string, int> { ["townsfolk"] = 60 });
 
             PlacePeopleSpec high = low with
             {

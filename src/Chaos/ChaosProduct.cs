@@ -7,7 +7,7 @@ using Chaos.Map;
 using Chaos.Player;
 using Chaos.Range;
 using Chaos.Residents;
-using Chaos.Residents.Core;
+using RustyWorlds.Residents;
 using Chaos.Saving;
 using Chaos.Towns;
 using Chaos.Voxels;
@@ -2173,14 +2173,15 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         var spec = places.FirstOrDefault(p => p.Place == place);
         if (spec == null) return "Choose " + string.Join(", ", places.Select(p => p.Place));
         var catalog = world.EnsurePeopleCatalog().Catalog;
-        if (working is not ("plain" or "drawn") && catalog.Workings?.Contains(working) != true)
+        if (working is not ("plain" or "drawn")
+            && (catalog.TraitGroups is null || !catalog.TraitGroups.TryGetValue(ChaosTraits.WorkingKey, out TraitGroupSpec? wg) || !wg.Values.Contains(working)))
             return "Choose drawn, plain, stars, eclipse or wanderer";
         var cast = PlacePeopleGenerator.Generate(catalog, spec);
         var shown = cast.Where(p => id == "all" || p.Id == id)
-            .Select(p => working == "drawn" ? p : p with { Working = working == "plain" ? null : working }).ToArray();
+            .Select(p => working == "drawn" ? p : p.WithWorking(working == "plain" ? null : working)).ToArray();
         if (shown.Length == 0) return "Choose all or " + string.Join(", ", cast.Select(p => p.Id));
         world.PeopleBench.Preview(world.EnsurePersonRenderer(), shown, PeopleAnchor(), player.Forward);
-        return string.Join("\n", shown.Select(p => $"{p.Id} · {p.Name} · {p.Ancestry} · {p.Working ?? "plain"} · {p.HeightCm} cm"));
+        return string.Join("\n", shown.Select(p => $"{p.Id} · {p.Name} · {p.Ancestry} · {p.Working() ?? "plain"} · {p.HeightCm} cm"));
     }
 
     [DebugCommand("chaos.people.stats", Description = "Reports piece-based person renderer metrics: wearers, near/far split, parts, distinct meshes/textures/materials/appearances, loaded MiB, and first-appear latency.")]

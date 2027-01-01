@@ -4,9 +4,9 @@
   "people": "colonial",
   "guard": { "set": "survey_corps", "livery": "white-station" },
   "named": [
-    { "id": "strand-painter", "trade": "townsfolk", "frame": "f", "face": "quince", "cut": "rose-fan", "hat": "enamel-comb", "colour": "delft", "tide": "lagoon" },
-    { "id": "strand-pilot", "trade": "ferryman", "frame": "m", "ancestry": "river", "tide": "dusk", "cut": "pilot-blouse", "hat": "sennet", "colour": "cotton" },
-    { "id": "strand-signal", "trade": "guard_officer", "frame": "f", "ancestry": "river", "tide": "mist" },
+    { "id": "strand-painter", "trade": "townsfolk", "frame": "f", "face": "quince", "cut": "rose-fan", "hat": "enamel-comb", "colour": "delft", "traits": { "tide": "lagoon" } },
+    { "id": "strand-pilot", "trade": "ferryman", "frame": "m", "ancestry": "river", "traits": { "tide": "dusk" }, "cut": "pilot-blouse", "hat": "sennet", "colour": "cotton" },
+    { "id": "strand-signal", "trade": "guard_officer", "frame": "f", "ancestry": "river", "traits": { "tide": "mist" } },
     { "id": "strand-visitor", "trade": "traveller", "people": "rural", "ancestry": "human" }
   ],
   "trades": { "porter": 1, "factor": 1, "soldier": 1, "townsfolk": 1 }

@@ -1,6 +1,6 @@
 using System.Numerics;
 using Chaos.Land;
-using Chaos.Residents.Core;
+using RustyWorlds.Residents;
 using Chaos.Voxels;
 using Chaos.World;
 using Rusty.Engine;
@@ -122,8 +122,9 @@ internal sealed class ChaosValleyCast
             {
                 DrawnPerson fresh = generated[i];
                 DrawnPerson active = fresh;
-                if (savedById is not null && savedById.TryGetValue(fresh.Id, out DrawnPerson? kept))
+                if (savedById is not null && savedById.TryGetValue(fresh.Id, out DrawnPerson? rawKept))
                 {
+                    DrawnPerson kept = ChaosTraits.NormalizeSaved(rawKept);
                     fitIssues.Clear();
                     WardrobeValidator.ValidatePersonFit(
                         peopleCatalog.Catalog, kept, ChaosPeopleCatalog.AssetLayout, static _ => true, kept.Id, fitIssues);

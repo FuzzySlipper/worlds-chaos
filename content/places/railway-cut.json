@@ -4,10 +4,10 @@
   "people": "utilitarian",
   "guard": { "set": "garrison", "livery": "midnight" },
   "named": [
-    { "id": "rail-lida", "name": "Lida", "trade": "townsfolk", "frame": "f", "face": "lilac", "cut": "habit", "hat": "riding", "colour": "petrol", "ancestry": "porcelain", "glaze": "ivory" },
+    { "id": "rail-lida", "name": "Lida", "trade": "townsfolk", "frame": "f", "face": "lilac", "cut": "habit", "hat": "riding", "colour": "petrol", "ancestry": "porcelain", "traits": { "glaze": "ivory" } },
     { "id": "rail-freight", "trade": "factor", "frame": "m", "ancestry": "human" },
     { "id": "rail-watch", "trade": "gate_watch", "frame": "f", "ancestry": "porcelain" },
-    { "id": "rail-orchard", "trade": "traveller", "frame": "m", "people": "rural", "ancestry": "porcelain", "glaze": "celadon" }
+    { "id": "rail-orchard", "trade": "traveller", "frame": "m", "people": "rural", "ancestry": "porcelain", "traits": { "glaze": "celadon" } }
   ],
   "trades": { "porter": 1, "soldier": 1, "townsfolk": 2 }
 }

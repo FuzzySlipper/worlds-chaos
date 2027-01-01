@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 using Chaos.Buildings;
 using Chaos.Field;
 using Chaos.Residents;
-using Chaos.Residents.Core;
+using RustyWorlds.Residents;
 using Chaos.Range;
 using Chaos.Saving;
 using Chaos.World;

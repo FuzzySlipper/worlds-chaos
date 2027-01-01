@@ -6,7 +6,7 @@ using Chaos.Map;
 using Chaos.Player;
 using Chaos.Range;
 using Chaos.Residents;
-using Chaos.Residents.Core;
+using RustyWorlds.Residents;
 using Chaos.Saving;
 using Chaos.Towns;
 using Chaos.Voxels;

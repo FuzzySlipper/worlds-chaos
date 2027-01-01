@@ -41,7 +41,7 @@
       "people": "celestial",
       "allegiance": "target",
       "frame": "m",
-      "working": "stars"
+      "traits": { "working": "stars" }
     }
   ]
 }
