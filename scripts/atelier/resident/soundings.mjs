@@ -8,7 +8,7 @@ import { chart, forms, writePaint } from './face-chart.mjs';
 import { eyePixels } from './eye-paint.mjs';
 import { fitFans } from './river-fans.mjs';
 
-const { abs, hypot, max, min, round, sin } = Math;
+const { abs, cos, hypot, max, min, round, sin } = Math;
 const clamp = (v, lo = 0, hi = 1) => min(hi, max(lo, v));
 const village = 'content/atelier/village',
   out = join(village, 'soundings');
