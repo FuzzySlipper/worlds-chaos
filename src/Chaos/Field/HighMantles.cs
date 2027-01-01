@@ -17,7 +17,7 @@ internal sealed class MantleWatch
         bool near = MathF.Abs(across) < 2.75f && ahead is >= -2 and <= 13;
         if (called is { } start)
         {
-            if (now - start < 6) return now - start;
+            if (now - start < 9) return now - start;
             // Leave room to back off without repeatedly sounding the alarm.
             if (MathF.Abs(across) > 7 || ahead > 16 || ahead < -5) called = null;
             return null;
@@ -41,6 +41,10 @@ internal sealed class MantleWatch
     internal static float Lid(double phase, int lens) =>
         Ease(1 - MathF.Abs((float)phase - 1.35f - lens * .126f) / .28f);
 
+    // The ground party moves when the second post answers. Give it time
+    // to finish the return stride even after the last fan closes.
+    internal static float Sortie(double? call) => call is { } t ? Math.Clamp((float)t - 1.68f, 0, 7) : 0;
+
     internal static float Opening(double elapsed, int post)
     {
         float t = (float)elapsed - post * 1.38f;
@@ -58,25 +62,35 @@ internal sealed class HighMantles : IDisposable
     private readonly List<Watcher> posts = [];
     private readonly MantleWatch watch = new();
     private readonly string view;
+    private readonly MantleHollow? hollow;
     private double? startTime;
 
-    private sealed class Watcher(Vector3 foot, float yaw, Appearance look, Material cloth, uint crown, uint hem, uint[] lids)
+    private sealed class Watcher(Vector3 foot, float yaw, Appearance look, Material cloth, uint crown, uint? hem, uint[] lids, float eyeHeight)
     {
         internal readonly Vector3 Foot = foot;
         internal readonly float Yaw = yaw;
         internal readonly Appearance Look = look;
         internal readonly Material Cloth = cloth;
-        internal readonly uint Crown = crown, Hem = hem;
+        internal readonly uint Crown = crown;
+        internal readonly uint? Hem = hem;
+        internal readonly float EyeHeight = eyeHeight;
         internal AnimationInstance? Instance;
         internal readonly AnimationClipLayer[] Layers = new AnimationClipLayer[1];
         internal readonly uint[] Lids = lids;
-        internal readonly JointOverride[] Pose = new JointOverride[2 + lids.Length];
+        internal readonly JointOverride[] Pose = new JointOverride[(hem.HasValue ? 2 : 1) + lids.Length];
         internal Vector3 RelativeEye;
         internal bool Visible;
     }
 
     internal static (double X, double Z, float Distance, float Pitch) Setting(string view) => view switch
     {
+        "tongs" or "smother" => (-1062, -1997, 4.8f, -5),
+        "crook" => (-1062, -1997, 5.25f, 1),
+        "crew" => (-1062, -1997, 7.2f, 1),
+        "den" => (-1062, -1997, 5.9f, 13),
+        "below" => (-1062, -1997, 4.8f, 6),
+        "approach" => (-1062, -1997, 9, 4),
+        "fern" => (1662, 61, 5.2f, -1),
         "lone" => (-1053.94, -1988.94, 12, 17),
         "grass" => (-447.94, -2338.94, 15, 12),
         "steppe" => (267.06, -2180.94, 15, 10),
@@ -95,7 +109,28 @@ internal sealed class HighMantles : IDisposable
         try
         {
             bool line = view == "line";
-            if (view == "lone") Add("sill", 0, 0, 0);
+            if (view is "tongs" or "crook" or "smother")
+                Add(view, 0, 0, view == "crook" ? .49f : .17f);
+            else if (view == "crew")
+            {
+                Add("tongs", 0, -.4, 0);
+                Add("crook", 3.23, .22, .48f);
+                Add("smother", -3.38, .4, -.34f);
+            }
+            else if (view == "den")
+            {
+                hollow = new MantleHollow(engine, country, x, z);
+                Add("sill", 0, 0, .22f, hollow.Ledge(14, 9));
+                Add("reed", 0, 0, -.31f, hollow.Ledge(-23, 11));
+                Add("tongs", -.22, .92, -.035f);
+            }
+            else if (view is "below" or "approach" or "fern")
+            {
+                Add("sill", 1.62, 7.28, .08f);
+                Add("reed", -3.28, 8.02, -.32f);
+                Add("tongs", -.52, 0, -.12f);
+            }
+            else if (view == "lone") Add("sill", 0, 0, 0);
             else if (view is "sill" or "reed" or "fold") Add(view, 0, 0, 0);
             else
             {
@@ -110,15 +145,21 @@ internal sealed class HighMantles : IDisposable
             throw;
         }
 
-        void Add(string cut, double dx, double dz, float turn)
+        void Add(string cut, double dx, double dz, float turn, Vector3? fixedFoot = null)
         {
             // Find a little shelf under all three toes. Never cut a flat pad
             // into the slope for a visitor. Each pose is rooted once on entry.
             float heading = MathF.PI + turn;
-            var foot = Perch(country, x + dx, z + dz, heading);
+            var foot = fixedFoot ?? Perch(country, x + dx, z + dz, heading);
             string path = "mantles/" + cut;
             var mesh = library.Model(path);
             var rig = engine.Animation.ReadJoints(mesh).Span;
+            float height = cut switch
+            {
+                "sill" => 3.67f, "reed" => 3.99f, "fold" => 2.73f,
+                "crook" => 2.46f, "smother" => 1.78f, _ => 1.73f
+            };
+            uint? hem = cut is "tongs" or "crook" or "smother" ? null : AnimationJoints.IndexOf(rig, "hem");
             var white = new Color(1, 1, 1, 1);
             var cloth = engine.Graphics.CreateMaterial(new MaterialRequest(white, new(library.Texture(path)), .94f,
                 white, Vector3.Zero, 0, true)
@@ -130,7 +171,7 @@ internal sealed class HighMantles : IDisposable
             for (int i = 0; i < lids.Length; i++)
                 lids[i] = AnimationJoints.IndexOf(rig, "lid" + i);
             posts.Add(new(foot, heading, look, cloth,
-                AnimationJoints.IndexOf(rig, "crown"), AnimationJoints.IndexOf(rig, "hem"), lids));
+                AnimationJoints.IndexOf(rig, "crown"), hem, lids, height));
             engine.Animation.UpdateAnimatedMeshMaterials(new(look, new MeshMaterialBinding[] { new(0, cloth) }));
         }
     }
@@ -163,6 +204,7 @@ internal sealed class HighMantles : IDisposable
     }
 
     internal int Count => posts.Count;
+    internal int FactCount => Count + (hollow == null ? 0 : 1);
     internal Vector3 Lead => posts[0].Foot;
 
     internal int Write(Span<AppearanceFact> target, ChaosVoxelCountry country, Vector3 eye)
@@ -178,6 +220,7 @@ internal sealed class HighMantles : IDisposable
             Transform t = new(at, Quaternion.CreateFromAxisAngle(Vector3.UnitY, p.Yaw), Vector3.One);
             target[n++] = new(FirstId + (ulong)i, false, 0, t, p.Look, true, RenderLayer.Scene);
         }
+        if (hollow != null && n > 0) target[n++] = hollow.At(country, FirstId + 3);
         return n;
     }
 
@@ -185,19 +228,28 @@ internal sealed class HighMantles : IDisposable
     {
         startTime ??= time;
         var v = posts[0].RelativeEye;
+        double age = time - startTime.Value;
         double? call = view switch
         {
-            "relay" => (time - startTime.Value) % 8 - .8,
+            "relay" => age % 8 - .8,
+            "below" or "fern" or "den" => age % 10 - .8,
+            "crew" or "tongs" or "smother" or "crook" => null,
             "sill" or "reed" or "fold" or "line" or "lone" => null,
             _ => watch.Observe(time, v.X, -v.Z)
         };
-        for(int i = 0; i < posts.Count; i++)
+        for (int i = 0; i < posts.Count; i++)
         {
             Watcher p = posts[i];
             if (!p.Visible) continue;
             var actor = p.Instance ??= engine.Animation.CreateInstance(new(p.Look, FirstId + (ulong)i));
-            float opening = call is { } elapsed ? MantleWatch.Opening(elapsed, i) : 0;
-            p.Layers[0] = new(0, opening, false, 1, false, 0, 0, 0);
+            float opening = p.Hem.HasValue && call is { } elapsed ? MantleWatch.Opening(elapsed, i) : 0;
+            float clip = p.Hem.HasValue ? opening : view switch
+            {
+                "crew" => (float)((age + i * .13) % 7),
+                "tongs" or "crook" or "smother" => (float)(age % 7),
+                _ => MantleWatch.Sortie(call)
+            };
+            p.Layers[0] = new(0, clip, false, 1, false, 0, 0, 0);
             engine.Animation.SetLayers(new(actor, p.Layers, default));
 
             // A tiny motion at the weighted hem. The crown alone follows
@@ -209,12 +261,20 @@ internal sealed class HighMantles : IDisposable
             // Behind the mantle a new set of lenses takes over. Return to
             // centre before the signed bearing wraps round.
             yaw *= Math.Clamp((MathF.PI - MathF.Abs(yaw)) / 1.12f, 0, 1);
-            float nod = MathF.Atan2(3.1f - eye.Y, d);
+            float nod = MathF.Atan2(p.EyeHeight - eye.Y, d);
+            if (!p.Hem.HasValue)
+            {
+                // Counter the pitch of the gathered coat when the wearer
+                // leans forward. Keep the eyes up through the strike.
+                nod -= .18f * Math.Clamp(MathF.Min(clip - 1, 4.45f - clip), 0, 1);
+            }
             var turn = Quaternion.CreateFromYawPitchRoll(Math.Clamp(yaw, -1.12f, 1.12f),
-                Math.Clamp(nod, .02f, .49f), (.054f + .19f * opening) * (i == 1 ? 1 : -1));
+                Math.Clamp(nod, p.Hem.HasValue ? .02f : -.38f, .49f), (.054f + .19f * opening) * (i == 1 ? 1 : -1));
             p.Pose[0] = JointOverride.LocalRotation(p.Crown, turn, 1);
-            p.Pose[1] = JointOverride.LocalRotation(p.Hem, Quaternion.CreateFromYawPitchRoll(
-                .032f * MathF.Sin(beat), .011f * MathF.Cos(beat * .78f), .012f * MathF.Sin(beat * .73f)), 1);
+            int next = 1;
+            if (p.Hem is { } hem)
+                p.Pose[next++] = JointOverride.LocalRotation(hem, Quaternion.CreateFromYawPitchRoll(
+                    .032f * MathF.Sin(beat), .011f * MathF.Cos(beat * .78f), .012f * MathF.Sin(beat * .73f)), 1);
             // A travelling blink always leaves part of the horizon in view.
             double phase = (time - startTime.Value + i * 2.19) % 7;
             for (int lens = 0; lens < p.Lids.Length; lens++)
@@ -222,7 +282,7 @@ internal sealed class HighMantles : IDisposable
                 float a = (lens - 3) * .473f;
                 Vector3 axis = new(MathF.Cos(a), 0, -MathF.Sin(a));
                 float shut = MantleWatch.Lid(phase, lens);
-                p.Pose[lens + 2] = JointOverride.LocalRotation(p.Lids[lens],
+                p.Pose[next + lens] = JointOverride.LocalRotation(p.Lids[lens],
                     Quaternion.CreateFromAxisAngle(axis, 2.21f * shut), 1);
             }
             engine.Animation.SetPose(new(actor, default, p.Pose, default));
@@ -237,6 +297,7 @@ internal sealed class HighMantles : IDisposable
             p.Look.Dispose();
             p.Cloth.Dispose();
         }
+        hollow?.Dispose();
         library.Dispose();
     }
 }

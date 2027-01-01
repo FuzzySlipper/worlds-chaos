@@ -77,6 +77,56 @@ ten jointed stays on one side. All the rest can stay a question.
 One possibility is a very narrow animal that has to fold itself
 lengthways to get home.
 
+## The lower road
+
+[Watch a party at the den mouth](art/mantles/den.mp4). Keep your
+eyes on the figure at ground level when the high one on the right
+answers. It still has all its cloth. The three rolls behind its head
+are the length of mantle it has drawn up to get its legs free.
+
+![Two posts and the defender at the lower opening](art/mantles/mouth.webp)
+
+### A working party
+
+![Crook, Tongs and Smother bracing on the sand](art/mantles/defenders.webp)
+
+* [Crook](art/mantles/crook.mp4) has a long iron return on the staff.
+  When the shaft goes upright the hook is about to come down. Watch
+  the pull on the way back. This one can take a grate out of a fire.
+* [Tongs](art/mantles/fern.mp4) splays the two jaws, takes nine quick
+  steps and plants the third foot well behind. The tips close first
+  and the teeth hold what is caught. A good shape for lifting a log.
+* [Smother](art/mantles/smother.mp4) spreads one heavy screen across
+  the path. The pale edge comes down flat. It uses the same folding
+  principle as the signal, with eighteen pleats instead of nine.
+
+![The three working edges in motion](art/mantles/tools.webp)
+
+The original ridge posts and the ground party share a crown, the
+wave of blinks and the stepped dyes. Keep the short triangle on the
+front even with the cloth pinned up. Let the tools change the outer
+shape. The three cuts are jobs within a household.
+
+### In the game
+
+Try these at **~ → Studies → High Mantles** on world seed **7**.
+For a console view use `chaos.mantles` followed by one of the choices
+below. `off` clears the whole scene, including the temporary rock lip.
+
+| Choice | View |
+| --- | --- |
+| `crew` | The three defenders together, repeating their seven-second movements. |
+| `crook`, `tongs`, `smother` | One at a time. Walk round to see the footwork and the return. |
+| `den` | The cleft, both signals and the sortie on a ten-second loop. |
+| `below`, `fern` | The exchange on a bare slope and at the tree line. |
+| `approach` | Come straight up the lower road, then stop as the ledge comes near. The ground party waits for the second signal. Back out far enough to clear the approach and try again. |
+
+This is an art and movement study. The defender follows a prepared
+line and returns to its starting place. It does no damage and has no
+target selection. The [rock lip](../src/Chaos/Field/MantleHollow.cs)
+is scenery for the study. It has no collision and does not dig a
+permanent cave into the land.
+
 ## Authoring
 
 From the repository root, run `npm ci --prefix scripts/atelier` on
@@ -85,6 +135,7 @@ a fresh checkout. Then run the following commands.
 ```sh
 node scripts/atelier/mantles/build.mjs
 node scripts/atelier/mantles/model.test.mjs
+node scripts/atelier/mantles/stride.test.mjs
 dotnet test tests/Chaos.Tests --filter FullyQualifiedName~MantleTests
 ```
 
@@ -95,9 +146,16 @@ a 512-pixel atlas. The long folds, little wet reflections and counting
 bars use the valley's nearest-filtered character materials. Keep the
 fan's pale underside brighter than any of the outer trim.
 
-The [mesh](../scripts/atelier/mantles/model.mjs) carries its own
+The [ridge mesh](../scripts/atelier/mantles/model.mjs) carries its own
 skeleton. The [study](../src/Chaos/Field/HighMantles.cs) drives
 the fan with the signal clip and poses the crown, lids and weighted
 hem separately. It places the feet on the given terrain. Other seeds
 change that terrain, so the same coordinates can give a different
 sightline.
+
+The [ground rig](../scripts/atelier/mantles/low.mjs) adds three
+independently planted legs. [Stride](../scripts/atelier/mantles/stride.mjs)
+solves the hips, knees and ankles at 30 frames per second, five frames
+per step out and six back. The [tools](../scripts/atelier/mantles/tools.mjs)
+have their own pins. Inspect the points of contact on the level shelf.
+The clip has no runtime foot placement on rough terrain.

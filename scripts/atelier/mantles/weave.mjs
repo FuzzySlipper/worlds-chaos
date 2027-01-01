@@ -132,6 +132,16 @@ export function weave(style) {
     return sample(r, v + 1.6 * max(0, 1 - abs(j - 27) / 11));
   });
   pane('flag', (x, y, u, t) => {
+    if (style.name === 'smother') {
+      const fold = abs(((u * 18) % 1) - 0.5);
+      const shade = 5.5 - 4 * fold + weather(x, y) + 0.5 * sin(15 * t);
+      if (t > 0.94 || t < 0.19 || fold > 0.454) return sample(ink, shade - 0.7);
+      if (t > 0.82) return sample(shoulder, shade + 0.24);
+      if (abs(t - 0.809) < 0.015 || abs(t - 0.406) < 0.026) return sample(bone, shade + 1.32);
+      if (t < 0.395) return sample(cloth, shade);
+      if (abs(t - 0.631) + fold * 0.27 < 0.105) return sample(ink, shade + 0.7);
+      return sample(amber, shade - 1.8);
+    }
     const rib = abs(((u * 9) % 1) - 0.5),
       v = 6.5 - 5 * rib + sin(t * 17) + 0.6 * weather(x, y);
     if (t > 0.956 || rib > 0.469) return sample(ink, v - 1);

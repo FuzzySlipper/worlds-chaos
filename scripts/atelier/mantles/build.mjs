@@ -1,3 +1,4 @@
+import { defender } from './low.mjs';
 import { output } from '../glb.mjs';
 import { make } from './model.mjs';
 import { mkdirSync } from 'node:fs';
@@ -51,3 +52,55 @@ for (const style of [
   },
 ])
   await make(folder, style);
+
+for (const style of [
+  {
+    name: 'tongs',
+    hip: 0.705,
+    shoulder: 1.325,
+    neck: 0.28,
+    nose: 0.417,
+    width: 0.63,
+    depth: 0.441,
+    high: 0.19,
+    head: 0.97,
+    weight: 1,
+    spread: 1.02,
+    stride: 1.78,
+    wool: ['221c2d', '7c3228', 'cb7341'],
+    yoke: ['1d1d2c', '64433a', 'bd8355'],
+  },
+  {
+    name: 'crook',
+    hip: 0.94,
+    shoulder: 1.91,
+    neck: 0.42,
+    nose: 0.362,
+    width: 0.642,
+    depth: 0.42,
+    high: 0.135,
+    head: 1.04,
+    weight: 0.84,
+    spread: 0.89,
+    stride: 1.54,
+    wool: ['101726', '1e5255', '66938a'],
+    yoke: ['32212b', '995232', 'e6a556'],
+  },
+  {
+    name: 'smother',
+    hip: 0.68,
+    shoulder: 1.447,
+    neck: 0.207,
+    nose: 0.255,
+    width: 0.977,
+    depth: 0.5,
+    high: 0.32,
+    head: 1.24,
+    weight: 1.3,
+    spread: 1.123,
+    stride: 1.22,
+    wool: ['191426', '363153', '80667d'],
+    yoke: ['151929', '343953', '888193'],
+  },
+])
+  await defender(folder, style);
