@@ -49,7 +49,8 @@ public sealed record WardrobeAssetLayout(
     Func<string, string, string>? GlazeTexture = null,
     Func<string, string, string>? TideTexture = null,
     Func<string, string, string[]>? TidePieces = null,
-    Func<WardrobeCatalog, IEnumerable<string>>? WorkingAssets = null);
+    Func<WardrobeCatalog, IEnumerable<string>>? WorkingAssets = null,
+    Action<DrawnPerson, CutSpec, List<PieceSpec>>? FitPieces = null);
 
 /// <summary>
 /// Full cross-set and cross-place validation check: confirms every referenced asset exists,

@@ -98,8 +98,12 @@ effects. Keep this deliberately generous display separate from town odds.
 [The observatory household](../content/places/court-of-hours.json)
 keeps four particular people and draws eight more. Ida has Stars,
 Linus has Eclipse, Oskar keeps the Wanderer and Mara is unmarked.
-The little sun is an exceptional possession. This is the one household
-where you know you can find one.
+At seed 18 Roshanak Shirazi also drew Stars. The other seven
+generated residents are unmarked. This leaves one little sun in
+the household without a rule that could change somebody’s appearance
+when a new colleague arrives.
+
+![Ida, Oskar, Linus and Mara as drawn for the household](art/traces/circle.webp)
 
 Leave `working` out of a named entry for a fresh draw, set it to
 `stars`, `eclipse` or `wanderer` to fix the choice, or write
@@ -127,12 +131,46 @@ a move or a new uniform. Existing saved looks without this field stay
 plain. [WorkingTests](../tests/Chaos.Tests/WorkingTests.cs) checks this
 and samples each table across 100,000 seeds.
 
+## Beyond the Court
+
+[Inspect a place](people-rendering.md#inspect-a-place) to see what
+the population draw gave someone. Use
+`chaos.people.place court-of-hours all drawn` on level ground.
+These are stills from the shared crowd renderer on the steps.
+The preview brings people here to compare them in the same light.
+
+![The household at the foot of the tower](art/traces/household.webp)
+
+![Corin Hal, Rosa Fallow and Lkhagva Tumen with stars](art/traces/road.webp)
+
+Corin keeps the night watch at Winter Porte. Rosa is a visitor on
+Wind Road, where Lkhagva rides escort. All three drew Stars from
+their own place recipes with seed 18. Their place files leave the choice open.
+
+![An eclipse on ivory, stars on a river pilot and a sun beside the speaker](art/traces/visitors.webp)
+
+Here the trace alone was selected for each wearer. Look for Lida’s
+blue brushwork under the gold scale, the pilot’s own lights beneath the
+stars and the two little stones in the clear beside the speaker's horn.
+
+```text
+chaos.people.place winter-porte porte-corin drawn
+chaos.people.place wind-road road-guest drawn
+chaos.people.place wind-road road-rider drawn
+chaos.people.place railway-cut rail-lida eclipse
+chaos.people.place survey-strand strand-pilot stars
+chaos.people.place wind-road road-speaker wanderer
+chaos.people.place off all drawn
+```
+
 ## Making the marks
 
 From the repository root, run
 `node scripts/atelier/resident/court-traces.mjs` after a change to a
 head or a sleeve pattern. The [chart](../scripts/atelier/resident/court-traces.mjs)
-fits the points on a 2 mm grid to the existing skin triangles. Each
+fits the points on a 2 mm grid to the existing skin triangles.
+Fit the Two-Sighted on their finished head so the long muzzle does
+not pull a point of light into a stripe. Each
 pattern shares a hand map across its dyes. The three channels store
 strength, time within the figure and kind of light. Both Wardrobe and
 [the game](../content/shaders/mapmaker.wgsl) sample these with nearest

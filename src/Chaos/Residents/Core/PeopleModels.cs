@@ -40,7 +40,8 @@ public sealed record CutSpec(
     bool Uniform = false,
     string Trims = "trims",
     bool Panel = false,
-    bool BoundLegs = false);
+    bool BoundLegs = false,
+    string? Shoes = null);
 
 public sealed record HatSpec(
     string Frame,

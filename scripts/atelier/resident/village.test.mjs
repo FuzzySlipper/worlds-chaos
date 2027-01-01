@@ -37,6 +37,8 @@ test('the Court leaves half the cast unmarked and fits the light to each face an
   for (const face of Object.keys(roster.faces)) {
     await mask('stars-' + face);
     await mask('eclipse-' + face);
+    await mask('stars-wind-' + face);
+    await mask('eclipse-wind-' + face);
   }
   const cuts = new Set(Object.entries(roster.cuts).map(([key, cut]) => cut.pattern ?? key));
   for (const cut of cuts) await mask('hand-' + cut);

@@ -31,6 +31,7 @@ internal sealed record OrchardLook(string Name, string Trade, string Face, strin
     string? Horns = null, string? Fleece = null, bool Listening = false, bool TallNeck = false,
     string? Shoes = null, string Nails = "horn", string? Working = null, bool Reading = false)
 {
+    internal string WorkingFace => Horns == null ? Face : "wind-" + Face;
     internal string Kit => Cut is "parasol" or "rose-fan" ? Cut : Female ? "f" : "m";
     public float Scale => Skeletal ? 1 : Height / (100 * StatureM);
     public string Description => Skeletal

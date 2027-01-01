@@ -44,7 +44,8 @@ internal sealed class ChaosPeopleCatalog
         TideTexture: (face, tide) => $"atelier/village/soundings/{face}-{tide}.png",
         TidePieces: (frame, tide) => [$"atelier/village/soundings/{tide}-eyes.png",
             $"atelier/village/soundings/{tide}-fans.png", $"atelier/village/soundings/fans-{frame}.glb"],
-        WorkingAssets: WorkingAssets);
+        WorkingAssets: WorkingAssets,
+        FitPieces: ChaosFittings.Apply);
 
     internal const string Hours = "atelier/village/hours/";
     private static IEnumerable<string> WorkingAssets(WardrobeCatalog catalog)
@@ -53,6 +54,8 @@ internal sealed class ChaosPeopleCatalog
         {
             yield return $"{Hours}stars-{face}.png";
             yield return $"{Hours}eclipse-{face}.png";
+            yield return $"{Hours}stars-wind-{face}.png";
+            yield return $"{Hours}eclipse-wind-{face}.png";
         }
         foreach (string fabric in catalog.Cuts.Select(c => c.Value.Pattern ?? c.Key).Distinct())
             yield return $"{Hours}hand-{fabric}.png";
@@ -73,7 +76,9 @@ internal sealed class ChaosPeopleCatalog
 
     internal WardrobeCatalog Catalog { get; }
 
-    private ChaosPeopleCatalog(WardrobeCatalog catalog) => Catalog = catalog;
+    internal OrchardCast Roster { get; }
+
+    private ChaosPeopleCatalog(WardrobeCatalog catalog, OrchardCast roster) => (Catalog, Roster) = (catalog, roster);
 
     internal static ChaosPeopleCatalog Load(IEngineContext engine) => Load(engine, OrchardCast.Load(engine));
 
@@ -111,7 +116,7 @@ internal sealed class ChaosPeopleCatalog
 
         Dictionary<string, CutSpec> cuts = new(StringComparer.Ordinal);
         foreach ((string cutKey, OrchardCut c) in roster.Cuts)
-            cuts[cutKey] = new CutSpec(c.Frame, c.Label, c.Base, c.Pattern, c.Uniform, c.Trims, c.Panel, c.BoundLegs);
+            cuts[cutKey] = new CutSpec(c.Frame, c.Label, c.Base, c.Pattern, c.Uniform, c.Trims, c.Panel, c.BoundLegs, c.Shoes);
 
         Dictionary<string, HatSpec> hats = new(StringComparer.Ordinal);
         foreach ((string hatKey, OrchardHat h) in roster.Hats)
@@ -179,7 +184,7 @@ internal sealed class ChaosPeopleCatalog
                 ["river"] = new(Tides: roster.Soundings.Keys.ToDictionary(k => k, _ => 1d)),
             });
 
-        return new ChaosPeopleCatalog(catalog);
+        return new ChaosPeopleCatalog(catalog, roster);
     }
 
     // Supply an already drawn look to the fitted renderer. Never roll a second

@@ -9,6 +9,65 @@ namespace Chaos.Tests;
 public sealed class PeopleRendererTests
 {
     [Fact]
+    public void Shared_looks_keep_workings_separate_on_every_ancestry_at_both_distances()
+    {
+        using var host = CountryWeaponInput.CreateHost();
+        host.Call(engine =>
+        {
+            var chaos = ChaosPeopleCatalog.Load(engine);
+            var catalog = chaos.Catalog;
+            var place = ChaosPeopleCatalog.LoadPlace(engine, "court-of-hours");
+            var seed = place.Named![0];
+            using BoxWorld boxes = new(engine, []);
+            using ChaosPersonRenderer renderer = new(engine, boxes, chaos,
+                tuning: new PersonLodTuning(MaxOpensPerFrame: 100));
+            List<DrawnPerson> residents = [];
+            foreach (var ancestry in catalog.Ancestries!.Keys)
+            {
+                var visitor = PlacePeopleGenerator.DrawOne(catalog, place, seed with { Ancestry = ancestry });
+                residents.AddRange(new string?[] { null, "stars", "eclipse", "wanderer" }
+                    .Select(key => visitor with { Working = key }));
+            }
+            foreach (var distance in new[] { 3f, 30f, 4f })
+            {
+                var lod = distance > 22 ? PersonLod.Far : PersonLod.Near;
+                var heads = new HashSet<string>();
+                var sleeves = new HashSet<string>();
+                int expectedParts = 0;
+                renderer.BeginFrame();
+                for (int i = 0; i < residents.Count; i++)
+                {
+                    var person = residents[i];
+                    var plan = PieceAssemblyPlanner.Plan(catalog, ChaosPeopleCatalog.AssetLayout, person, lod);
+                    Assert.Equal(plan.Pieces.Length, plan.Pieces.Select(p => p.Slot).Distinct().Count());
+                    Assert.All(plan.Pieces, p => Assert.InRange((int)p.Slot, 0, PieceAssemblyPlanner.MaxPartsPerPerson - 1));
+                    heads.Add(plan.Pieces.Single(p => p.Slot == PersonPieceSlot.Head).AppearanceKey);
+                    sleeves.Add(plan.Pieces.Single(p => p.Slot == PersonPieceSlot.Coat).AppearanceKey);
+                    Assert.Equal(person.Working == "wanderer", plan.Pieces.Any(p => p.Slot == PersonPieceSlot.Ornament));
+                    Assert.Equal(person.Horns != null, plan.Pieces.Any(p => p.Slot == PersonPieceSlot.Footwear));
+                    Assert.Equal(person.Tide != null || person.Horns != null, plan.Pieces.Any(p => p.Slot == PersonPieceSlot.Crest));
+                    expectedParts += plan.Pieces.Length;
+                    Assert.True(renderer.Show((ulong)i, person, PersonMove.Stand, new Vector3(0, 0, distance), 0, 2, .4f));
+                }
+                boxes.Publish();
+                Assert.Equal(catalog.Ancestries.Count * 3, heads.Count);
+                Assert.Equal(catalog.Ancestries.Count * 2, sleeves.Count);
+                Assert.Equal(expectedParts, renderer.Stats.DrawnParts);
+                Assert.Equal(0, renderer.Stats.PendingWearers);
+            }
+
+            var household = PlacePeopleGenerator.Generate(catalog, place);
+            ChaosPeopleBench bench = new();
+            bench.Preview(renderer, household, Vector3.Zero, -Vector3.UnitZ);
+            renderer.BeginFrame();
+            bench.Draw(renderer, country: null, playedSeconds: 3, fallbackGroundY: 0);
+            boxes.Publish();
+            Assert.Equal(household.Count, renderer.Stats.NearWearers);
+            Assert.Equal(0, renderer.Stats.PendingWearers);
+        });
+    }
+
+    [Fact]
     public void Piece_assembly_planner_uses_hysteresis_and_preserves_coat_and_hat_at_far_lod()
     {
         using var host = CountryWeaponInput.CreateHost();
@@ -78,7 +137,7 @@ public sealed class PeopleRendererTests
             IReadOnlyList<DrawnPerson> people = PlacePeopleGenerator.Generate(chaos.Catalog, garrison);
 
             using BoxWorld boxes = new(engine, []);
-            using ChaosPersonRenderer renderer = new(engine, boxes, chaos.Catalog,
+            using ChaosPersonRenderer renderer = new(engine, boxes, chaos,
                 tuning: new PersonLodTuning(FarEnterMetres: 22f, FarLeaveMetres: 19f, CullMetres: 115f, MaxOpensPerFrame: 2));
 
             // Strictly on demand: zero meshes or textures loaded before anyone is drawn.
@@ -135,7 +194,7 @@ public sealed class PeopleRendererTests
             DrawnPerson olen = people.Single(p => p.Id == "porte-olen") with { Beard = "full" };
 
             using BoxWorld boxes = new(engine, []);
-            using ChaosPersonRenderer renderer = new(engine, boxes, chaos.Catalog,
+            using ChaosPersonRenderer renderer = new(engine, boxes, chaos,
                 tuning: new PersonLodTuning(FarEnterMetres: 22f, FarLeaveMetres: 19f, CullMetres: 80f, MaxOpensPerFrame: 16));
 
             void DrawAt(Vector3 viewer, DrawnPerson person, PersonMove move, Vector3 feet, double now, float? lookYaw = null)
@@ -183,7 +242,7 @@ public sealed class PeopleRendererTests
             PlacePeopleSpec porte = ChaosPeopleCatalog.LoadPlace(engine, "winter-porte");
 
             using BoxWorld boxes = new(engine, []);
-            using ChaosPersonRenderer renderer = new(engine, boxes, chaos.Catalog,
+            using ChaosPersonRenderer renderer = new(engine, boxes, chaos,
                 tuning: new PersonLodTuning(FarEnterMetres: 22f, FarLeaveMetres: 19f, CullMetres: 115f, MaxOpensPerFrame: 16));
             ChaosPeopleBench bench = new();
 
@@ -239,7 +298,7 @@ public sealed class PeopleRendererTests
             DrawnPerson baseWearer = people.First(p => p.Frame == "m" && p.Hat != "none") with { Beard = "full" };
 
             using BoxWorld boxes = new(engine, []);
-            using ChaosPersonRenderer renderer = new(engine, boxes, chaos.Catalog,
+            using ChaosPersonRenderer renderer = new(engine, boxes, chaos,
                 tuning: new PersonLodTuning(FarEnterMetres: 22f, FarLeaveMetres: 19f, CullMetres: 115f, MaxOpensPerFrame: 1));
 
             // 1. Stream Far LOD (3 meshes: Coat, Head, Hat) at 30 m.
@@ -288,7 +347,7 @@ public sealed class PeopleRendererTests
                 DrawnPerson a = baseWearer with { Face = lighterFaces[0], Hat = "none", Beard = "none" };
                 DrawnPerson b = baseWearer with { Face = lighterFaces[1], Hat = "none", Beard = "none" };
                 using BoxWorld boxes2 = new(engine, []);
-                using ChaosPersonRenderer r2 = new(engine, boxes2, chaos.Catalog,
+                using ChaosPersonRenderer r2 = new(engine, boxes2, chaos,
                     tuning: new PersonLodTuning(MaxOpensPerFrame: 16));
                 r2.SeenFrom = Vector3.Zero;
                 r2.BeginFrame();
@@ -347,7 +406,7 @@ public sealed class PeopleRendererTests
             int RunOrder(DrawnPerson first, DrawnPerson second, DrawnPerson duplicateOfFirst)
             {
                 using BoxWorld boxes = new(engine, []);
-                using ChaosPersonRenderer renderer = new(engine, boxes, chaos.Catalog,
+                using ChaosPersonRenderer renderer = new(engine, boxes, chaos,
                     tuning: new PersonLodTuning(MaxOpensPerFrame: 16));
                 renderer.SeenFrom = Vector3.Zero;
 
@@ -391,7 +450,7 @@ public sealed class PeopleRendererTests
             PlacePeopleSpec porte = ChaosPeopleCatalog.LoadPlace(engine, "winter-porte");
 
             using BoxWorld boxes = new(engine, []);
-            using ChaosPersonRenderer renderer = new(engine, boxes, chaos.Catalog,
+            using ChaosPersonRenderer renderer = new(engine, boxes, chaos,
                 tuning: new PersonLodTuning(MaxOpensPerFrame: 16));
             ChaosPeopleBench bench = new();
 

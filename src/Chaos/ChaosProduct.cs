@@ -2153,17 +2153,34 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         ChaosPeopleCatalog catalog = world.EnsurePeopleCatalog();
         ChaosPersonRenderer renderer = world.EnsurePersonRenderer();
         PlacePeopleSpec porte = ChaosPeopleCatalog.LoadPlace(engine, "winter-porte");
-        Vector3 anchorWorld = country is not null
-            ? ToWorldVector(country, flying ? flyEyes : player.Feet)
-            : (flying ? flyEyes : player.Feet);
-        Vector3 forward = player.Forward;
-        return world.PeopleBench.Spawn(catalog, porte, renderer, anchorWorld, forward, count, lodMode);
+        return world.PeopleBench.Spawn(catalog, porte, renderer, PeopleAnchor(), player.Forward, count, lodMode);
+    }
 
-        static Vector3 ToWorldVector(ChaosVoxelCountry c, Vector3 local)
-        {
-            (double wx, double wy, double wz) = c.WorldFromLocal(local);
-            return new Vector3((float)wx, (float)wy, (float)wz);
-        }
+    private Vector3 PeopleAnchor()
+    {
+        Vector3 local = flying ? flyEyes : player.Feet;
+        if (country == null) return local;
+        (double wx, double wy, double wz) = country.WorldFromLocal(local);
+        return new Vector3((float)wx, (float)wy, (float)wz);
+    }
+
+    [DebugCommand("chaos.people.place", Description = "Inspect an actual place recipe here. Try chaos.people.place court-of-hours all drawn or chaos.people.place wind-road road-guest eclipse. Clear with chaos.people.place off all drawn.")]
+    public string PeoplePlaceCommand(string place, string id, string working)
+    {
+        if (world is null) return "World not ready.";
+        if (place == "off") return PeopleBenchCommand("off");
+        var places = ChaosPeopleCatalog.LoadAllPlaces(engine);
+        var spec = places.FirstOrDefault(p => p.Place == place);
+        if (spec == null) return "Choose " + string.Join(", ", places.Select(p => p.Place));
+        var catalog = world.EnsurePeopleCatalog().Catalog;
+        if (working is not ("plain" or "drawn") && catalog.Workings?.Contains(working) != true)
+            return "Choose drawn, plain, stars, eclipse or wanderer";
+        var cast = PlacePeopleGenerator.Generate(catalog, spec);
+        var shown = cast.Where(p => id == "all" || p.Id == id)
+            .Select(p => working == "drawn" ? p : p with { Working = working == "plain" ? null : working }).ToArray();
+        if (shown.Length == 0) return "Choose all or " + string.Join(", ", cast.Select(p => p.Id));
+        world.PeopleBench.Preview(world.EnsurePersonRenderer(), shown, PeopleAnchor(), player.Forward);
+        return string.Join("\n", shown.Select(p => $"{p.Id} · {p.Name} · {p.Ancestry} · {p.Working ?? "plain"} · {p.HeightCm} cm"));
     }
 
     [DebugCommand("chaos.people.stats", Description = "Reports piece-based person renderer metrics: wearers, near/far split, parts, distinct meshes/textures/materials/appearances, loaded MiB, and first-appear latency.")]

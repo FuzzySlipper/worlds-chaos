@@ -52,27 +52,40 @@ function figure(points, start, end) {
     return line || glow;
   };
 }
-function face(id, kind) {
+function face(id, kind, horned = false) {
   const [eye, level, depth] = forms[id];
   // Turn the small chart around the high plane of the cheek, clear of
   // the moving lid. Small shifts follow the skull, not the hat.
+  // On the Two-Sighted read towards the ear from the bridge, clear
+  // of the dark eye stripe. The human UV islands stretch over the muzzle.
   const chain = figure(
-    [
-      [-12, -18, 2.1],
-      [1, -23, 2.3],
-      [12, -17, 1.9],
-      [20, -29, 4.2],
-      [31, -18, 2.1],
-      [28, -6, 2.0],
-      [41, 5, 3.0],
-    ],
+    horned
+      ? [
+          [-66, -36, 2.9],
+          [-55, -24, 5.4],
+          [-46, -33, 2.8],
+          [-33, -22, 3.1],
+          [-18, -29, 4.8],
+          [-4, -21, 2.5],
+          [13, -26, 3.3],
+        ]
+      : [
+          [-12, -18, 2.1],
+          [1, -23, 2.3],
+          [12, -17, 1.9],
+          [20, -29, 4.2],
+          [31, -18, 2.1],
+          [28, -6, 2.0],
+          [41, 5, 3.0],
+        ],
     0,
     14,
   );
   return (x, y, z) => {
     if (x < 0 || z < depth - 59 || abs(y - level) > 47) return 0;
-    const u = atan2(x, z - depth + 82) * 82 - eye,
-      v = y - level;
+    if (horned && x < 20) return 0;
+    const u = horned ? atan2(x, z - depth + 46) * 80 - 99 : atan2(x, z - depth + 82) * 82 - eye;
+    const v = y - level;
     if (kind === 'stars') return chain(u, v);
     // The lower broken limb of the eclipse. A soft afterimage in the
     // skin, with a single bead in the middle of the shadow.
@@ -135,7 +148,11 @@ async function save(doc, paint, slot, name) {
 }
 for (const id of Object.keys(book.faces)) {
   const doc = await io.read(join(base, id + '.glb'));
-  for (const kind of ['stars', 'eclipse']) await save(doc, face(id, kind), 'figure', kind + '-' + id);
+  const wind = await io.read(join(base, 'wind', id + '.glb'));
+  for (const kind of ['stars', 'eclipse']) {
+    await save(doc, face(id, kind), 'figure', kind + '-' + id);
+    await save(wind, face(id, kind, true), 'figure', kind + '-wind-' + id);
+  }
 }
 const patterns = new Set();
 for (const [id, cut] of Object.entries(book.cuts)) {

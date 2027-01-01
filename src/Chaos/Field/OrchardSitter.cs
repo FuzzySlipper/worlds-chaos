@@ -1,6 +1,7 @@
 using System.Numerics;
 using Chaos.Voxels;
 using Rusty.Engine;
+using static Chaos.Field.ResidentPaint;
 
 namespace Chaos.Field;
 
@@ -26,15 +27,12 @@ internal sealed class OrchardSitter : IDisposable
     private readonly RenderResource? fabric, hatCloth, trims, handPaint, upperDetails;
     private readonly string? leather;
     private readonly RenderResource? cheek, wrist;
-    // Values used by mapmaker.wgsl in the spare hearth parameter.
-    private enum Trace { None, Stars, Eclipse, Iris, Sun }
     private readonly float[] kitWeights = [];
     private readonly bool frontPanel, serviceCap, boundLegs;
     private readonly float brimShade;
     private readonly Color[] dyes = [];
     private readonly float scale = 1;
     private readonly RenderResource atlas, dry, partyShader, roomShader;
-    private enum Surface { Skin, Cloth, Locks, Scalp, Porcelain, Bisque, Nacre, Fan }
     private readonly Dictionary<string, MeshMaterialBinding[][]> treatments = [];
     private readonly OrchardLibrary library;
     private readonly Dictionary<(string Finish, string Paint), Material> eyeMaterials = [];
@@ -67,7 +65,7 @@ internal sealed class OrchardSitter : IDisposable
 
     internal OrchardSitter(IEngineContext engine, OrchardLibrary library, OrchardCast cast, OrchardLook outfit, int seat, int bay = -1)
         : this(engine, library, outfit.Name, outfit.Eyes, (91_000UL + MaxParts * (ulong)seat, 1.31f * seat),
-            outfit.Skeletal ? default : Dye(cast.Inks[outfit.Ink]), outfit, cast, bay) { }
+            default, outfit, cast, bay) { }
 
     private OrchardSitter(IEngineContext engine, OrchardLibrary library, string name, string eyes,
         (ulong Id, float Offset) placement, Color tint, OrchardLook? clothes = null, OrchardCast? cast = null, int bay = -1)
@@ -110,10 +108,8 @@ internal sealed class OrchardSitter : IDisposable
             if (clothes != null && cast != null)
             {
                 scale = clothes.Scale;
-                var river = clothes.Tide is { } tide ? cast.Soundings[tide] : null;
-                var fur = clothes.Fleece is { } fleece ? cast.Fleeces[fleece] : null;
-                if ((river?.Ink ?? fur?.Ink) is { } hairColour) hairTint = Dye(hairColour);
-                string skinTone = river?.Skin ?? fur?.Skin ?? (clothes.Glaze is { } glaze ? cast.Porcelain[glaze].Skin : cast.Faces[clothes.Face].Skin);
+                var (skinTone, inkTone) = Tones(cast, clothes);
+                if (!Skeletal) hairTint = Dye(inkTone);
                 string cut = (Skeletal ? operatorPath : "village/") + clothes.Cut;
                 var pattern = cast.Cuts[clothes.Cut];
                 fabric = library.Texture("village/" + (pattern.Pattern ?? clothes.Cut));
@@ -141,10 +137,10 @@ internal sealed class OrchardSitter : IDisposable
                 {
                     var beard = library.Model("village/groom/" + clothes.Beard);
                     beardWeights = Shape(beard, clothes.Face);
-                    whiskerTint = Dye(river?.Ink ?? cast.Inks[clothes.Ink], skin: skinTone);
+                    whiskerTint = Dye(inkTone, skin: skinTone);
                     parts = [.. parts, Wear(beard)];
                 }
-                if (river != null)
+                if (clothes.Tide != null)
                     parts = [.. parts, Wear(library.Model("village/soundings/fans-" + (clothes.Female ? "f" : "m")))];
                 if (clothes.Horns is { } horns)
                 {
@@ -157,7 +153,7 @@ internal sealed class OrchardSitter : IDisposable
                     parts = [.. parts, Wear(library.Model($"village/wind/{horns}-" + (clothes.Female ? "f" : "m"))), Wear(kit)];
                 }
                 if (clothes.Working is "stars" or "eclipse")
-                    cheek = library.Texture($"village/hours/{clothes.Working}-{clothes.Face}", space: TextureColorSpace.Linear);
+                    cheek = library.Texture($"village/hours/{clothes.Working}-{clothes.WorkingFace}", space: TextureColorSpace.Linear);
                 if (clothes.Working == "stars")
                     wrist = library.Texture("village/hours/hand-" + (pattern.Pattern ?? clothes.Cut), space: TextureColorSpace.Linear);
                 if (clothes.Working == "wanderer")
@@ -223,21 +219,6 @@ internal sealed class OrchardSitter : IDisposable
         return selected;
     }
 
-    // Dye the plate in linear light. In the exposed skin slot, transfer
-    // the colour from the original wearer's skin to this head's tone.
-    private static Color Dye(string target, string ground = "#ffffff", string? skin = null)
-    {
-        static float Linear(string hex, int i)
-        {
-            var channel = Convert.ToByte(hex.Substring(i, 2), 16) / 255f;
-            return channel <= .04045f ? channel / 12.92f : MathF.Pow((channel + .055f) / 1.055f, 2.4f);
-        }
-        // Let a little of the cheek colour through the whiskers at their roots.
-        float Ratio(int i) => skin == null ? Linear(target, i) / Linear(ground, i)
-            : .93f * Linear(target, i) + .07f * Linear(skin, i);
-        return new Color(Ratio(1), Ratio(3), Ratio(5), 1);
-    }
-
     private Material Paint(string finish, Surface surface, RenderResource? map = null, Color? tint = null,
         Trace trace = Trace.None, RenderResource? marks = null)
     {
@@ -286,7 +267,7 @@ internal sealed class OrchardSitter : IDisposable
                 // The gathered trouser replaces the skirt or trouser in
                 // slot three. It takes its own fold paint and the usual dye.
                 Add(Paint(finish, Surface.Cloth, boundLegs ? trims : fabric, dyes[2]));
-                var skin = outfit.Tide != null ? Surface.Nacre : outfit.Glaze == null ? Surface.Skin : Surface.Porcelain;
+                var skin = FaceSurface(outfit);
                 if (handPaint != null) Add(Paint(finish, Surface.Skin, handPaint,
                     trace: wrist == null ? Trace.None : Trace.Stars, marks: wrist));
                 else if (!Skeletal) Add(Paint(finish, skin == Surface.Skin ? Surface.Skin : Surface.Bisque, fabric,
@@ -468,8 +449,8 @@ internal sealed class OrchardSitter : IDisposable
             float t = outfit!.Listening ? (float)((seconds - listenStart.Value) % 6) : 0;
             foreach (var fit in fits)
             {
-                fit.Joints[0] = Turn(fit.Neck, Listen(t) * .34f, 0);
-                fit.Joints[1] = Turn(fit.Head, Listen(t + .08f) * .66f, .083f * Listen(t - .14f));
+                fit.Joints[0] = Turn(fit.Neck, Listen(t) * .34f, 0, outfit!.TallNeck);
+                fit.Joints[1] = Turn(fit.Head, Listen(t + .08f) * .66f, .083f * Listen(t - .14f), outfit.TallNeck);
             }
         }
         float readTime = 0;
@@ -504,18 +485,6 @@ internal sealed class OrchardSitter : IDisposable
         }
         return .68f * Rise((t - .23f) / .63f) - 1.36f * Rise((t - 2.16f) / .93f) + .68f * Rise((t - 4.71f) / .72f);
     }
-
-    private static JointOverride Spread(uint joint, float radians) => new(
-        joint, PoseSpace.Model, Additive: true, OverrideRotation: true,
-        Rotation: Quaternion.CreateFromAxisAngle(Vector3.UnitZ, radians),
-        OverrideTranslation: false, Translation: default, OverrideScale: false, Scale: 1f, Weight: 1f);
-
-    private JointOverride Turn(uint joint, float yaw, float tilt) => new(
-        joint, PoseSpace.Model, Additive: true, OverrideRotation: true,
-        Rotation: Quaternion.CreateFromYawPitchRoll(yaw, 0, tilt),
-        // Distribute the optional 32 mm fitting across two joints in bind metres.
-        OverrideTranslation: outfit!.TallNeck, Translation: Vector3.UnitY * .016f,
-        OverrideScale: false, Scale: 1f, Weight: 1f);
 
     // The operator faces local north. The sign reverses across the
     // spindle and the outer left wheel runs backwards (ShiftMotion.Drainage).
