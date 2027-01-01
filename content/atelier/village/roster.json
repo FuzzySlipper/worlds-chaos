@@ -380,6 +380,11 @@
     "bow":["sorrel","ash","elm","rue"],
     "plume":["lilac","rose","oak","yew"]
   },
+  "workings": {
+    "stars": ["ida","lida","mara"],
+    "eclipse": ["bela","linus"],
+    "wanderer": ["oskar"]
+  },
   "ancestryWeights": {
     "long_caravan": { "human":1, "two_sighted":5 },
     "colonial": { "human":1, "river":5 },

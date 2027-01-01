@@ -94,7 +94,7 @@ pads free to feel a thread and give the tips a short plate of dark horn.
 ![Filed, horn and hook on the route keeper and wind reader](art/cobbler/nails.webp)
 
 Read each row from left to right. **Filed** takes the plate down to
-the pad. **Horn** is the default. **Hook** carries the point farther
+the pad. **Horn**, the short blunt plate in the middle, is the chosen fit. **Hook** carries the point farther
 around the tip. These are visual choices. Grip and damage stay the same.
 
 In **Wardrobe → Village cast → Wind Road**, choose **Mixed**, then

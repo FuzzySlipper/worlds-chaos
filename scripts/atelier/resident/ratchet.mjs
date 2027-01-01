@@ -1,10 +1,9 @@
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { attribute } from '../glb.mjs';
 const turn = 2 * Math.PI;
-// A joint whose local Z points out of the cloth at rest. Instruments
-// turn about it at the chest and the accountant's cords hang at the hip.
-export function pivotJoint(doc, name, bone, x, y, z, motion) {
-  const axis = new Vector3(0, 0, 1);
+// Local Z points out of the cloth at rest on the chest and hip.
+// The two moons of the Court use their own inclined axes.
+export function pivotJoint(doc, name, bone, x, y, z, motion, axis = new Vector3(0, 0, 1)) {
   return movingJoint(doc, name, bone, x, y, z, motion, 'rotation', (driver) => {
     const rest = new Quaternion().fromArray(driver.getRotation());
     return (angle) => rest.clone().multiply(new Quaternion().setFromAxisAngle(axis, angle)).toArray();

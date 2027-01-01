@@ -1,0 +1,114 @@
+---
+id: court-traces
+title: Traces of a working at the Court of Hours
+type: reference
+status: draft
+topic: peoples
+tags: [visual-ref, working, magic]
+summary: A constellation on cheek and hand, an eclipse inside the iris and a tiny sun with two moons. Three fittings on ordinary human residents.
+related: [peoples, court-of-hours, hours-wardrobe, court-interiors, art-direction]
+---
+
+# Traces of a working
+
+[Watch Ida read the stars](art/traces/reading.mp4). She stops to check
+the back of her hand the way another woman might check a watch.
+
+![Ida at the instrument, with one star bright at her wrist](art/traces/mirror.webp)
+
+Suppose a working leaves a trace on the person who tends it. In the
+[House of Listening](court-interiors.md#house-of-listening) it might
+take years of turning pages to acquire a single point of light. At the
+observatory a mirror polisher could wear a finer sky than her patron.
+
+## One face at the meridian
+
+![Mara unmarked and with stars above, then an eclipse and a wandering sun below](art/traces/meridian.webp)
+
+Read across each row. All four are Mara, Lady of the Meridian, in
+the same coat, crown and light. The human face, skin, eyes and
+eyelids underneath are identical.
+
+**Plain** keeps the jewellery and the [working dial](hours-wardrobe.md#the-moving-jewel)
+on her robe. Start here for most people at the Court.
+
+**Stars** makes a single constellation of two parts. A light travels
+from the cheek to the [wrist and knuckles](art/traces/wrist.webp).
+The long sleeve on the right hides a few points that Ida can see.
+
+![Ida in her work sleeves beside Mara in a long coat](art/traces/reading.webp)
+
+[Watch the astronomer take a reading](art/traces/scholar.mp4).
+You can read your own hand, but to see the rest of the figure you
+need a colleague. Or a good mirror. That gives the workshop a
+rather nice advantage over the chair of astronomy.
+
+**Eclipse** leaves a short gold scale below one eye. Watch the bright
+edge cross [both irises](art/traces/eclipse.mp4) and return. Keep the
+pupil dark and let the upper lid cut the light.
+
+![A gold crescent moving across the human iris](art/traces/eyes.webp)
+
+**Wanderer** lifts the eight-pointed star off the embroidery.
+[Two stones circle it](art/traces/sun.mp4) in opposite directions.
+While Oskar stands at his instrument, the red one makes two circuits
+in the time the blue one takes to make one. Give this to one person
+in a room. It is easy to spot from the door.
+
+![The astronomer with two small moons beside his ear](art/traces/astronomer.webp)
+
+## On the steps
+
+![Lida, Oskar, Nels and Anja outside the tower](art/traces/steps.webp)
+
+Try to pick out the two marked people at this distance. The cloth and
+hats should carry most of the scene. Step closer to see the light
+under Lida's eye and the little sun beside Oskar.
+
+## Try the fitting
+
+In **Wardrobe → Village cast → Court of Hours**, use seed **18**.
+Select a portrait and try the **Traces** row. Drag the model to
+see the marks turn with the face. Choose **Hand** to inspect the
+wrist. Switch coats to see how much a cuff covers.
+
+![Lida in the Wardrobe portrait view](art/traces/studio.webp)
+
+In Chaos on world seed 7, open **~ → Studies → Court of Hours · Traces**.
+The gesture lives in the game. These commands also work in the console.
+
+```text
+chaos.trace celestial mixed 18 first
+chaos.trace celestial stars 18 ida-read
+chaos.trace celestial stars 18 ida-hand
+chaos.trace celestial stars 18 oskar-read
+chaos.trace celestial eclipse 18 mara
+chaos.trace celestial wanderer 18 oskar
+chaos.trace celestial plain 18 mara
+```
+
+The mixed fitting uses the wearer keys in `workings` in
+[roster.json](../content/atelier/village/roster.json). Ida, Lida and
+Mara carry stars. Bela and Linus have the eclipse. Oskar has the
+wanderer. Six people remain unmarked. These are examples for comparing
+the effects. No ancestry, trade, saved person or town draw changes.
+
+## Making the marks
+
+From the repository root, run
+`node scripts/atelier/resident/court-traces.mjs` after a change to a
+head or a sleeve pattern. The [chart](../scripts/atelier/resident/court-traces.mjs)
+fits the points on a 2 mm grid to the existing skin triangles. Each
+pattern shares a hand map across its dyes. The three channels store
+strength, time within the figure and kind of light. Both Wardrobe and
+[the game](../content/shaders/mapmaker.wgsl) sample these with nearest
+filtering. The glint advances in small steps over eight seconds of
+presentation time, independent of the world clock.
+
+The [sun](../scripts/atelier/resident/wanderer.mjs) uses a head fitting
+on each adult frame with two extra joints. The six-second
+[reading](../src/Chaos/Field/CourtReading.cs) turns the head, raises
+the forearm and rolls the wrist on the fitted skeleton. Breathing,
+fingers and blinks continue through it. This is a pose study on the
+two Court frames. Check sleeve clearance before assigning it to another
+work outfit.

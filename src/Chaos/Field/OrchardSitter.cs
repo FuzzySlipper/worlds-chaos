@@ -25,6 +25,9 @@ internal sealed class OrchardSitter : IDisposable
     private readonly OrchardLook? outfit;
     private readonly RenderResource? fabric, hatCloth, trims, handPaint, upperDetails;
     private readonly string? leather;
+    private readonly RenderResource? cheek, wrist;
+    // Values used by mapmaker.wgsl in the spare hearth parameter.
+    private enum Trace { None, Stars, Eclipse, Iris, Sun }
     private readonly float[] kitWeights = [];
     private readonly bool frontPanel, serviceCap, boundLegs;
     private readonly float brimShade;
@@ -47,6 +50,8 @@ internal sealed class OrchardSitter : IDisposable
     private sealed record FitPose(uint Neck, uint Head, JointOverride[] Joints);
     private readonly List<FitPose>? fits;
     private double? listenStart;
+    private readonly List<CourtReading>? reading;
+    private double? readingStart;
     private AnimationInstance[]? instances;
     private Vector3 feet;
     private Quaternion turn;
@@ -81,8 +86,10 @@ internal sealed class OrchardSitter : IDisposable
             string skin = Skeletal ? operatorPath + "bone" : clothes == null ? name : "village/" + clothes.Face;
             var model = library.Model(clothes?.Horns == null ? skin : "village/wind/" + clothes.Face);
             if (clothes?.Horns != null) fits = new(MaxParts);
+            if (clothes?.Reading == true) reading = new(MaxParts);
             Appearance Wear(RenderResource mesh)
             {
+                reading?.Add(new CourtReading(engine.Animation.ReadJoints(mesh).Span, clothes!.Female));
                 if (fits != null)
                 {
                     // Signal equipment can add joints to one fitted piece.
@@ -149,6 +156,12 @@ internal sealed class OrchardSitter : IDisposable
                     kitWeights = Shape(kit, clothes.Build, leather == "festival" ? "curl" : null, clothes.Nails);
                     parts = [.. parts, Wear(library.Model($"village/wind/{horns}-" + (clothes.Female ? "f" : "m"))), Wear(kit)];
                 }
+                if (clothes.Working is "stars" or "eclipse")
+                    cheek = library.Texture($"village/hours/{clothes.Working}-{clothes.Face}", space: TextureColorSpace.Linear);
+                if (clothes.Working == "stars")
+                    wrist = library.Texture("village/hours/hand-" + (pattern.Pattern ?? clothes.Cut), space: TextureColorSpace.Linear);
+                if (clothes.Working == "wanderer")
+                    parts = [.. parts, Wear(library.Model("village/hours/sun-" + (clothes.Female ? "f" : "m")))];
                 if (hat != null)
                 {
                     string path = "village/hats/" + clothes.Hat;
@@ -225,7 +238,8 @@ internal sealed class OrchardSitter : IDisposable
         return new Color(Ratio(1), Ratio(3), Ratio(5), 1);
     }
 
-    private Material Paint(string finish, Surface surface, RenderResource? map = null, Color? tint = null)
+    private Material Paint(string finish, Surface surface, RenderResource? map = null, Color? tint = null,
+        Trace trace = Trace.None, RenderResource? marks = null)
     {
         Color white = new(1, 1, 1, 1);
         bool hair = surface is Surface.Locks or Surface.Scalp;
@@ -243,7 +257,8 @@ internal sealed class OrchardSitter : IDisposable
             spec = spec with { Shader = new MaterialShader(roomShader,
                 new Vector4((int)surface, place is "stride" or "hand" or "boots" or "side" or "path" or "green" or "walk" or "salute" or "march" ? 0 : 1, ChaosVoxelCountry.RebaseQuantum,
                     ReferenceEquals(map, hatCloth) ? 0 : brimShade),
-                new Vector4(feet, (outfit?.Height ?? 0) / 100f), new Vector4(hearth, 0), new Vector4(window, 0)) { Skinned = true } };
+                new Vector4(feet, (outfit?.Height ?? 0) / 100f), new Vector4(hearth, (int)trace), new Vector4(window, 0))
+                { Skinned = true, TextureA = marks == null ? default : new RenderResourceReference(marks) } };
         return Keep(engine.Graphics.CreateMaterial(spec));
     }
 
@@ -273,7 +288,8 @@ internal sealed class OrchardSitter : IDisposable
                 Add(Paint(finish, Surface.Cloth, boundLegs ? trims : fabric, dyes[2]));
                 var skin = outfit.Tide != null ? Surface.Nacre : outfit.Glaze == null ? Surface.Skin : Surface.Porcelain;
                 if (handPaint != null) Add(Paint(finish, Surface.Skin, handPaint));
-                else if (!Skeletal) Add(Paint(finish, skin == Surface.Skin ? Surface.Skin : Surface.Bisque, fabric, dyes[3]));
+                else if (!Skeletal) Add(Paint(finish, skin == Surface.Skin ? Surface.Skin : Surface.Bisque, fabric,
+                    dyes[3], wrist == null ? Trace.None : Trace.Stars, wrist));
                 if (trims != null)
                 {
                     Add(Paint(finish, Surface.Cloth, trims));
@@ -282,7 +298,8 @@ internal sealed class OrchardSitter : IDisposable
                 }
                 materials = Skeletal
                     ? [[new(0, Paint(finish, Surface.Cloth))], coat.ToArray()]
-                    : [[new(0, Paint(finish, skin)), default],
+                    : [[new(0, Paint(finish, skin, trace: cheek == null ? Trace.None :
+                        outfit.Working == "stars" ? Trace.Stars : Trace.Eclipse, marks: cheek)), default],
                         [new(0, Paint(finish, Surface.Locks)), new(1, Paint(finish, Surface.Scalp))], coat.ToArray()];
                 if (outfit.Beard != "none")
                     materials = [.. materials, [new(0, Paint(finish, Surface.Locks, tint: whiskerTint))]];
@@ -292,6 +309,8 @@ internal sealed class OrchardSitter : IDisposable
                     materials = [.. materials,
                         [new(0, Paint(finish, Surface.Cloth, library.Texture("village/wind/" + horns)))],
                         [new(0, Paint(finish, Surface.Cloth, library.Texture($"village/wind/{leather}-leather")))]];
+                if (outfit.Working == "wanderer")
+                    materials = [.. materials, [new(0, Paint(finish, Surface.Cloth, library.Texture("village/hours/sun"), trace: Trace.Sun))]];
                 if (serviceCap)
                     materials = [.. materials, [new(0, Paint(finish, Surface.Cloth, hatCloth, dyes[0])),
                         new(1, Paint(finish, Surface.Cloth, hatCloth, dyes[4])), new(2, Paint(finish, Surface.Cloth, hatCloth))]];
@@ -316,7 +335,7 @@ internal sealed class OrchardSitter : IDisposable
                         { Fleece: { } fleece } when EyePaint == RecipeEyes => $"village/wind/{fleece}-eyes",
                         { Tide: { } river } when EyePaint == RecipeEyes => $"village/soundings/{river}-eyes",
                         _ => "eyes/" + EyePaint
-                    }));
+                    }), trace: outfit?.Working == "eclipse" ? Trace.Iris : Trace.None);
             materials[0][^1] = new(outfit == null ? 4u : 1u, iris);
         }
         for (int i = 0; i < parts.Length; i++)
@@ -452,6 +471,12 @@ internal sealed class OrchardSitter : IDisposable
                 fit.Joints[1] = Turn(fit.Head, Listen(t + .08f) * .66f, .083f * Listen(t - .14f));
             }
         }
+        float readTime = 0;
+        if (reading != null)
+        {
+            readingStart ??= seconds;
+            readTime = (float)((seconds - readingStart.Value) % 6);
+        }
         // Keep the villagers from breathing and blinking in unison.
         seconds += idleOffset;
         layers[0] = new(0, (float)(seconds % 8), false, 1, false, 0, 0, 0);
@@ -460,6 +485,7 @@ internal sealed class OrchardSitter : IDisposable
         {
             engine.Animation.SetLayers(new(instances[i], layers.AsMemory(0, stride > 0 ? 2 : 1), default));
             if (fits != null) engine.Animation.SetPose(new(instances[i], default, fits[i].Joints, default));
+            if (reading != null) engine.Animation.SetPose(new(instances[i], default, reading[i].Sample(readTime), default));
         }
         if (blinkLeft < 0 || blinkRight < 0) return;
         float shut = Math.Max(0, 1 - MathF.Abs((float)(seconds % 4.2) - .12f) * 10);
@@ -525,13 +551,13 @@ internal sealed class OrchardLibrary(IEngineContext engine) : IDisposable
         return assets[path] = engine.Animation.OpenAnimatedMeshFromContent(new(source) { Deferred = true });
     }
 
-    internal RenderResource Texture(string name, TextureWrap wrap = TextureWrap.Clamp)
+    internal RenderResource Texture(string name, TextureWrap wrap = TextureWrap.Clamp, TextureColorSpace space = TextureColorSpace.Srgb)
     {
         string path = $"atelier/{name}.png";
         if (assets.TryGetValue(path, out var known)) return known;
         using var source = engine.Content.OpenReference(new(path));
         return assets[path] = engine.Graphics.OpenResourceFromContent(
-            new RenderResourceContentRequest(source, TextureFilter.Nearest, wrap) { Deferred = true }).Handle;
+            new RenderResourceContentRequest(source, TextureFilter.Nearest, wrap, space) { Deferred = true }).Handle;
     }
 
     internal RenderResource Shader(string name)

@@ -9,6 +9,7 @@ export async function headPiece(
   { positions, uv, indices },
   alpha = 'OPAQUE',
   meshName = name,
+  articulate,
 ) {
   const doc = await io.read(source),
     root = doc.getRoot();
@@ -43,6 +44,7 @@ export async function headPiece(
     indices,
     normals: shape.attributes.normal.array,
   });
+  if (articulate) articulate(doc, piece.listPrimitives()[0]);
   await doc.transform(prune({ keepAttributes: true, keepLeaves: true }));
   await io.write(target, doc);
 }

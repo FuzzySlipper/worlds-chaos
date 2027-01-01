@@ -29,7 +29,7 @@ internal sealed record OrchardLook(string Name, string Trade, string Face, strin
     string Cut, string Colour, string Eyes, int Height, bool Female, string Build, string Beard, float StatureM,
     string Hat, bool Skeletal = false, string? Rank = null, string? Glaze = null, string? Tide = null,
     string? Horns = null, string? Fleece = null, bool Listening = false, bool TallNeck = false,
-    string? Shoes = null, string Nails = "horn")
+    string? Shoes = null, string Nails = "horn", string? Working = null, bool Reading = false)
 {
     internal string Kit => Cut is "parasol" or "rose-fan" ? Cut : Female ? "f" : "m";
     public float Scale => Skeletal ? 1 : Height / (100 * StatureM);
@@ -38,7 +38,8 @@ internal sealed record OrchardLook(string Name, string Trade, string Face, strin
         : $"{Name} · {Trade} · {Face}/{Hair}/{Ink} · {Cut}/{Colour} · {Eyes} · {Height} cm · {Build} · {Beard} · {Hat}"
             + (Glaze == null ? "" : $" · {Glaze} porcelain")
             + (Tide == null ? "" : $" · {Tide} tide")
-            + (Horns == null ? "" : $" · {Fleece} with {Horns} horns · {Shoes ?? "by trade"} boots · {Nails} nails") + (TallNeck ? " · long neck" : "");
+            + (Horns == null ? "" : $" · {Fleece} with {Horns} horns · {Shoes ?? "by trade"} boots · {Nails} nails") + (TallNeck ? " · long neck" : "")
+            + (Working == null ? "" : $" · trace of {Working}");
 }
 
 internal sealed record OrchardCast(uint Seed, OrchardJob[] People, Dictionary<string, OrchardHead> Faces,
@@ -50,6 +51,7 @@ internal sealed record OrchardCast(uint Seed, OrchardJob[] People, Dictionary<st
     public Dictionary<string, Dictionary<string, double>> AncestryWeights { get; init; } = [];
     public Dictionary<string, Fleece> Fleeces { get; init; } = [];
     public Dictionary<string, string[]> Horns { get; init; } = [];
+    public Dictionary<string, string[]> Workings { get; init; } = [];
     public Dictionary<string, RiverPaint> Soundings { get; init; } = [];
     public Dictionary<string, WardrobeFitting> Fittings { get; init; } = [];
 

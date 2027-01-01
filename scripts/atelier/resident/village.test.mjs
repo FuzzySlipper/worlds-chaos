@@ -20,6 +20,51 @@ const roster = read('village/roster.json');
 const frames = read('village/bodies.json');
 const { eyes } = read('wardrobe.json');
 
+test('the Court leaves half the cast unmarked and fits the light to each face and sleeve', async () => {
+  const wearers = Object.values(roster.workings).flat();
+  const cast = dress(roster, 18, eyes, frames, roster.sets.celestial);
+  assert.equal(wearers.length * 2, cast.length);
+  assert.equal(new Set(wearers).size, wearers.length);
+  for (const name of wearers) assert.ok(cast.some(look => look.name === name), name);
+  const mask = async (name) => {
+    const { data, info } = await sharp(file('village/hours/' + name + '.png').pathname)
+      .extractChannel(0).raw().toBuffer({ resolveWithObject: true });
+    assert.deepEqual([info.width, info.height], [1024, 1024]);
+    const count = data.reduce((n, v) => v ? n + 1 : n, 0);
+    // A misplaced transfer misses the wearer. A skin fill lights entire UV islands.
+    assert.ok(count > 100 && count < data.length * .01, name + ' lit pixels: ' + count);
+  };
+  for (const face of Object.keys(roster.faces)) {
+    await mask('stars-' + face);
+    await mask('eclipse-' + face);
+  }
+  const cuts = new Set(Object.entries(roster.cuts).map(([key, cut]) => cut.pattern ?? key));
+  for (const cut of cuts) await mask('hand-' + cut);
+});
+
+test('the wandering sun keeps both stones in orbit through idle and walk on each frame', async () => {
+  for (const frame of ['f', 'm']) {
+    const root = (await io.read(file('village/hours/sun-' + frame + '.glb').pathname)).getRoot();
+    const joints = root.listSkins()[0].listJoints();
+    const mesh = root.listMeshes()[0].listPrimitives()[0];
+    const clips = root.listAnimations();
+    assert.deepEqual(clips.map(c => c.getName()), ['Standing-Idle', 'Walk']);
+    for (const name of ['Blue moon', 'Red moon']) {
+      const stone = joints.find(j => j.getName() === name);
+      assert.equal(stone.getParentNode().getName(), 'head');
+      assert.ok(mesh.getAttribute('JOINTS_0').getArray().includes(joints.indexOf(stone)));
+      for (const clip of clips) {
+        const channel = clip.listChannels().find(c => c.getTargetNode() === stone);
+        assert.equal(channel.getTargetPath(), 'rotation');
+        const turns = channel.getSampler().getOutput();
+        const at = i => new Quaternion().fromArray(turns.getElement(i, []));
+        assert.ok(at(0).angleTo(at(turns.getCount() - 1)) < .001);
+        assert.ok(at(0).angleTo(at(Math.floor(turns.getCount() / 4))) > 1);
+      }
+    }
+  }
+});
+
 test('a glaze travels with the wearer and leaves the fitting unchanged', async () => {
   const variants = Object.keys(roster.porcelain);
   assert.deepEqual(

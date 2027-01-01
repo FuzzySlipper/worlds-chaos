@@ -11,6 +11,8 @@ For the places you can visit now, see [Nine districts](valley-districts.md).
 
 ## Documents
 
+- [Traces of a working](court-traces.md) — the Court of Hours, seen in a mirror polisher’s hand and an astronomer’s two small moons.
+
 - [The Two-Sighted on Wind Road](two-sighted.md) — horns, travelling caps and the listening gesture.
 
 - [Railway Cut population recipes](porcelain.md#population-recipes) and

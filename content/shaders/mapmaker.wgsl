@@ -2,7 +2,7 @@
 // cool window light and warm hearth bounce across the figure in that paint.
 #import rusty::types::Surface
 #import rusty::view::frame
-#import rusty::material::material
+#import rusty::material::{material, product_map_a, product_sampler_a}
 #import rusty::shade::standard_shade
 #import rusty::finish::light_nearest
 
@@ -10,6 +10,44 @@ fn pool(delta: vec3<f32>, normal: vec3<f32>, reach: f32) -> f32 {
     let range2 = dot(delta,delta);
     return (.14 + .86*max(0.,dot(normal,delta)*inverseSqrt(.01+range2))) /
         (1. + range2/(reach*reach));
+}
+
+// The Court. Only the selected marks on a human face or wrist see this
+// second map. Read it on the same UV as the fitted skin, including blinks.
+fn working(s: Surface, base: vec3<f32>, kind:f32, daylight:f32) -> vec3<f32> {
+    let tick = floor(frame.time.x * 12.) / 12.;
+    let gold = vec3<f32>(1.,.791,.344);
+    let pearl = vec3<f32>(1.,.983,.808);
+    let pool = vec3<f32>(.400,.941,.93);
+    if kind < 2.5 {
+        let chart = textureSampleLevel(product_map_a, product_sampler_a, s.uv, 0.).rgb;
+        if chart.r < .02 { return base; }
+        let age = fract(tick / 8. - chart.g + 1.);
+        let passing = floor(5.*max(0.,1.-min(age,1.-age)*6.5)+.4)/5.;
+        let tone = select(gold,pool,kind < 1.5 && chart.b > .57 && chart.b < .80);
+        let glint = mix(tone,pearl,passing);
+        if chart.b < .19 { return base+chart.r*glint*(.18+.53*passing); }
+        if chart.b < .5 {
+            return mix(base, gold, .22+.56*passing);
+        }
+        return mix(base,glint, min(1.,chart.r*(.72+.55*passing)));
+    }
+    if kind < 3.5 {
+        // A gold rim and a dark limb crossing the iris. Keep the
+        // whites, pupil and the upper lid's shadow in place.
+        let q = floor(s.uv*24.)+vec2<f32>(.5)-vec2<f32>(12.);
+        let r = length(q);
+        if r > 5.15 || r < 1.85 { return base; }
+        let phase = round(2.6*cos(tick*.785398));
+        let eclipse = length(q-vec2<f32>(phase,.6));
+        let rim = select(gold,pearl, q.x < 0. && q.y < 0.);
+        if r > 4.4 { return mix(base,gold,.33); }
+        if eclipse > 3.65 { return mix(base,rim,.77); }
+        return mix(base,vec3<f32>(.07,.103,.20),.49);
+    }
+    // The little wandering sun and its two stones keep their own light.
+    let enamel = pow(max(s.base.rgb,vec3<f32>(0.)),vec3<f32>(1./2.2));
+    return mix(base,enamel,.64)+enamel*(.19-.08*daylight);
 }
 
 fn shade(s: Surface) -> vec4<f32> {
@@ -75,6 +113,8 @@ fn shade(s: Surface) -> vec4<f32> {
     paint *= .90+.10*s.occlusion;
     let luma = dot(paint,vec3<f32>(.28,.55,.17));
     paint += (floor(luma*28.+.5)/28.-luma)*.48;
+    let trace = material.parameters[2].w;
+    if trace > .5 { paint = working(s,paint,trace,day); }
     let colour = light_nearest(pow(clamp(paint,vec3<f32>(.02),vec3<f32>(.97)),vec3<f32>(2.2)));
     return vec4<f32>(mix(colour,min(lit.rgb,colour*1.8+.004),select(.30,.12,settings.x>1.5)),lit.a);
 }

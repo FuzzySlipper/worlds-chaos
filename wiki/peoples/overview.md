@@ -6,7 +6,7 @@ status: draft
 topic: peoples
 aliases: [Peoples, Horned travellers, Two-sighted]
 tags: [working, visual-ref]
-summary: Porcelain and river residents, the horned travellers of Wind Road and a sketch for the Court.
+summary: Porcelain and river residents, the horned travellers of Wind Road and traces of magic on human faces at the Court.
 related: [porcelain-folk, orchard-cross, long-caravan, court-of-hours, soundings-company]
 ---
 
@@ -24,7 +24,7 @@ or a book bound by the same workshop could be a welcome sight.
 
 The [station](../../docs/porcelain.md#population-recipes) and
 [customs landing](../../docs/river-folk.md#residents) now draw mixed
-households. The [travellers](../../docs/two-sighted.md#wind-road-residents) have their own camp recipes. The Court is a sketch.
+households. The [travellers](../../docs/two-sighted.md#wind-road-residents) have their own camp recipes. The [Court](../../docs/court-traces.md) has a fitting to try.
 
 ## Along Wind Road
 
@@ -39,12 +39,15 @@ It might matter which eye last saw you when [a bargain was struck](../factions/l
 
 ## At the Court
 
-Keep the [Court of Hours](../factions/court-of-hours.md) human. Perhaps
-a few points of light under a scholar's skin answer the moving sky
-in the tower. Look again when they lift a sleeve. The points on the
-wrist complete the figure on the hand. The effect belongs to a life
-spent working magic and might appear on a mirror polisher as readily
-as on a prince.
+Keep the [Court of Hours](../factions/court-of-hours.md) human.
+A life spent tending a working can leave a trace. Watch the light
+cross the mirror polisher’s cheek and [travel to her hand](../../docs/art/traces/reading.mp4).
+The lens grinder’s pupils catch the edge of an eclipse. The
+astronomer has attracted a very small sun and two moons.
+
+![Ida and Mara checking the same constellation](../../docs/art/traces/reading.webp)
+
+[Compare the three marks on the Lady of the Meridian](../../docs/court-traces.md#one-face-at-the-meridian).
 
 ## On the river
 

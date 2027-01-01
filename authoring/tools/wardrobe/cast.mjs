@@ -48,6 +48,7 @@ export async function castEditor(root, ctx, eyes) {
   <div id="ranks" class="chooser" hidden><button data-rank="enlisted">Enlisted</button><button data-rank="officers">Officers</button></div>
   <div id="liveries" class="chooser" hidden></div>
   <div id="glazes" class="chooser" aria-label="Ancestry fitting"></div>
+  <div id="traces" class="chooser" aria-label="Traces of magic"></div>
   <div id="cobbler" class="chooser" hidden>
     <label>Shoes <select id="shoes"><option value="">By trade</option><option value="caravan">Caravan</option><option value="festival">Festival</option><option value="lancer">Lancer</option></select></label>
     <label>Fingertips <select id="nails"><option value="horn">Horn</option><option value="filed">Filed</option><option value="hook">Hook</option></select></label>
@@ -89,7 +90,7 @@ export async function castEditor(root, ctx, eyes) {
   // without writing a new ancestry into anyone's saved choices.
   $('#shoes').onchange = $('#nails').onchange = () => refresh();
   const glazes = $('#glazes');
-  function previewButton(kind, key) {
+  function previewButton(kind, key, row = glazes) {
     const btn = document.createElement('button');
     btn.textContent = label(key);
     btn.dataset[kind] = key;
@@ -98,7 +99,7 @@ export async function castEditor(root, ctx, eyes) {
       finish = key;
       refresh();
     };
-    glazes.append(btn);
+    row.append(btn);
   }
   previewButton('human', 'human');
   for (const [kind, title, recipes] of [
@@ -109,6 +110,9 @@ export async function castEditor(root, ctx, eyes) {
     glazes.append(title);
     for (const key of ['mixed', ...Object.keys(recipes)]) previewButton(kind, key);
   }
+  const traces = $('#traces');
+  traces.append('Court of Hours · Traces');
+  for (const key of ['plain', 'mixed', ...Object.keys(book.workings)]) previewButton('trace', key, traces);
   // The original Orchard Cross pins live next to the shared identity
   // fields. Keep hats, coats and dyes local to the active wardrobe.
   function edits(key) {
@@ -246,7 +250,7 @@ export async function castEditor(root, ctx, eyes) {
     return b;
   });
   let saluteStart = 0;
-  const moving = () => !['coat', 'face', 'boots', 'hand'].includes(mode);
+  const moving = () => preview === 'trace' || !['coat', 'face', 'boots', 'hand'].includes(mode);
   const paint = () => {
     if (!draw || closed) return;
     draw(
@@ -430,18 +434,28 @@ export async function castEditor(root, ctx, eyes) {
         : dress(book, book.seed, eyes, frames, town,
             preview === 'glaze' && finish, preview === 'tide' && finish, preview === 'horns' && finish);
     glazes.hidden = operators;
+    traces.hidden = operators;
+    if (preview === 'trace' && !operators) {
+      for (const look of cast) {
+        const key = finish === 'mixed'
+          ? Object.keys(book.workings).find(k => book.workings[k].includes(look.name))
+          : finish;
+        if (key && key !== 'plain') look.working = key;
+      }
+    }
     const cobbler = preview === 'horns' && !operators;
-    for (const b of root.querySelectorAll('#cobbler,[data-mode="boots"],[data-mode="hand"]'))
-      b.hidden = !cobbler;
+    const reading = preview === 'trace' && !operators;
+    for (const b of root.querySelectorAll('#cobbler,[data-mode="boots"]')) b.hidden = !cobbler;
+    $('[data-mode="hand"]').hidden = !cobbler && !reading;
     if (cobbler) {
       for (const look of cast) {
         look.leather = $('#shoes').value || book.cuts[look.cut].shoes || 'caravan';
         look.nails = $('#nails').value;
       }
-    } else if (mode === 'boots' || mode === 'hand') {
+    } else if (mode === 'boots' || (mode === 'hand' && !reading)) {
       $('[data-mode="coat"]').click();
     }
-    for (const b of glazes.children)
+    for (const b of [...glazes.children, ...traces.children])
       b.setAttribute('aria-pressed', b.dataset[preview] === (finish ?? 'human'));
     $('header .controls').hidden = $('#release').hidden = operators;
     $('#compare-line').hidden = comparison.active || operators;
@@ -540,7 +554,9 @@ export async function castEditor(root, ctx, eyes) {
         }
         if (i === focus) {
           draw = render;
-          paint();
+          cancelAnimationFrame(tick);
+          if (moving()) animate();
+          else paint();
         }
       }
     } catch (error) {

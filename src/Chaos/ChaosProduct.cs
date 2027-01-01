@@ -941,6 +941,16 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         page.Button("Works Reserve · Mains", "chaos.dress mains saved green");
         page.Button("Works Reserve · Limewash", "chaos.dress limewash saved green");
         page.Button("Works Reserve · Blackout", "chaos.dress blackout saved green");
+        page.Under("Court of Hours · Traces");
+        page.Button("Lady of the Meridian · Unmarked", "chaos.trace celestial plain 18 mara");
+        page.Button("Lady of the Meridian · Stars", "chaos.trace celestial stars 18 mara");
+        page.Button("Lady of the Meridian · Eclipse", "chaos.trace celestial eclipse 18 mara");
+        page.Button("Lady of the Meridian · Wanderer", "chaos.trace celestial wanderer 18 mara");
+        page.Button("Reading the stars · Mirror polisher", "chaos.trace celestial stars 18 ida-read");
+        page.Button("Mirror polisher · Stars", "chaos.trace celestial stars 18 ida");
+        page.Button("Mirror polisher · Hand", "chaos.trace celestial stars 18 ida-hand");
+        page.Button("Astronomer · Wanderer", "chaos.trace celestial wanderer 18 oskar");
+        page.Button("On the steps · All twelve", "chaos.trace celestial mixed 18 green");
         page.Under("Court of Hours residents");
         page.Button("Observatory court · All twelve", "chaos.dress celestial saved green");
         page.Button("Folio, sky and brass", "chaos.dress celestial saved first");
@@ -1368,8 +1378,12 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return FitCast("long_caravan", "18", view, null, horns: "mixed", shoes: shoes, nails: nails);
     }
 
+    [DebugCommand("chaos.trace", Description = "A trace of a working. Try chaos.trace celestial stars 18 ida, eclipse, wanderer, mixed or plain.")]
+    public string StudyTrace(string set, string working, string seed, string view)
+        => FitCast(set, seed, view, null, working: working);
+
     private string FitCast(string set, string seed, string view, string? glaze, string? tide = null,
-        string? horns = null, string? shoes = null, string nails = "horn")
+        string? horns = null, string? shoes = null, string nails = "horn", string? working = null)
     {
         var roster = OrchardCast.Load(engine);
         if (glaze is not (null or "mixed") && !roster.Porcelain.ContainsKey(glaze))
@@ -1385,6 +1399,22 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         uint number = roster.Seed;
         if (seed != "saved" && !uint.TryParse(seed, out number)) return "Choose saved or a cast seed";
         var cast = roster.Dress(number, wardrobe ?? ResidentWardrobe.Load(engine), town, glaze);
+        if (working != null)
+        {
+            if (working is not ("mixed" or "plain") && !roster.Workings.ContainsKey(working))
+                return "Choose plain, mixed, stars, eclipse or wanderer";
+            for (int i = 0; i < cast.Length; i++)
+            {
+                var look = cast[i];
+                string? trace = working switch
+                {
+                    "plain" => null,
+                    "mixed" => roster.Workings.FirstOrDefault(w => w.Value.Contains(look.Name)).Key,
+                    _ => working
+                };
+                cast[i] = look with { Working = trace };
+            }
+        }
         if (tide != null)
         {
             if (tide != "mixed" && !roster.Soundings.ContainsKey(tide)) return "Choose mixed, mist, lagoon or dusk";
@@ -1433,12 +1463,18 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             string[] request = view.Split('-', 2);
             choice = request.Length == 1 ? "portrait" : request[1];
             var person = cast.FirstOrDefault(p => p.Name == request[0]);
+            if (person != null && working != null && choice == "read" && person.Kit is "f" or "m")
+            {
+                person = person with { Reading = true };
+                choice = "portrait";
+            }
             if (person?.Horns != null && choice == "listen")
             {
                 person = person with { Listening = true };
                 choice = "portrait";
             }
-            bool detail = person?.Horns != null && choice is "boots" or "hand" or "side" or "stride";
+            bool detail = (person?.Horns != null && choice is "boots" or "hand" or "side" or "stride")
+                || (working != null && choice == "hand");
             if (person == null || !detail && choice is not ("home" or "portrait" or "walk" or "path"))
                 return "Choose green or " + string.Join(", ", cast.Select(p => p.Name));
             cast = [person];

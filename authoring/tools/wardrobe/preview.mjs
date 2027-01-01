@@ -7,6 +7,7 @@ import {
   HemisphereLight,
   MeshStandardMaterial,
   NearestFilter,
+  NoColorSpace,
   OrthographicCamera,
   RepeatWrapping,
   Quaternion,
@@ -16,6 +17,7 @@ import {
   TextureLoader,
   WebGLRenderer,
 } from 'three';
+import { prepareTrace } from './traces.mjs';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 // One WebGL context for all the cards. Draw to the visible canvases only
@@ -40,10 +42,10 @@ export function workbench(url) {
     if (!assets.has(path)) assets.set(path, create(url + path));
     return assets.get(path);
   }
-  const texture = (name) =>
+  const texture = (name, data = false) =>
     cached(name + '.png', async (path) => {
       const tex = await images.loadAsync(path);
-      tex.colorSpace = SRGBColorSpace;
+      tex.colorSpace = data ? NoColorSpace : SRGBColorSpace;
       tex.flipY = false;
       tex.magFilter = tex.minFilter = NearestFilter;
       tex.generateMipmaps = false;
@@ -69,7 +71,8 @@ export function workbench(url) {
           transparent: slot === 'scalp' || slot === 'fans',
           depthWrite: slot !== 'scalp' && slot !== 'fans',
         });
-        surfaces.push([m, slot]);
+        const trace = ['skin','figure','eyes'].includes(slot) ? prepareTrace(m.material) : null;
+        surfaces.push([m, slot, trace]);
       });
       return { kind, scene, mixer, surfaces, clips: animations.map((a) => mixer.clipAction(a)) };
     });
@@ -78,7 +81,13 @@ export function workbench(url) {
     const hat = book.hats[look.hat];
     const pattern = book.cuts[cut].pattern;
     const folder = skeletal ? 'operator/' : '';
-    const { horns, fleece } = look;
+    const { horns, fleece, working } = look;
+    const [marks, wrist, sun, enamel] = await Promise.all([
+      (working === 'stars' || working === 'eclipse') && texture('village/hours/' + working + '-' + face, true),
+      working === 'stars' && texture('village/hours/hand-' + (pattern ?? cut), true),
+      working === 'wanderer' && piece('hours/sun-' + book.faces[face].frame, 'sun'),
+      working === 'wanderer' && texture('village/hours/sun'),
+    ]);
     const fur = book.fleeces[fleece];
     const body = skeletal ? 'operator/bone' : fur ? 'wind/' + face : face;
     const tide = look.tide;
@@ -116,7 +125,7 @@ export function workbench(url) {
         fur && texture(sleeve + '-' + fleece),
         fur && texture(sleeve + '-upper'),
       ]);
-    const pieces = [head, locks, coat, beard, headwear, crank, fins, crest, boots].filter(Boolean);
+    const pieces = [head, locks, coat, beard, headwear, crank, fins, crest, boots, sun].filter(Boolean);
     // Match the Wind Road pose in OrchardSitter, without disturbing a
     // cached model for the next wearer. Work in the frame's own axes.
     const offsets = [];
@@ -142,6 +151,7 @@ export function workbench(url) {
       bone: paint,
       crank: trims,
       figure: paint,
+      'wandering-sun': enamel,
       fans: membrane,
       horns: hornPaint,
       cloven: hide,
@@ -231,6 +241,7 @@ export function workbench(url) {
         level = 0.97 * scale;
         half = 1.07 * scale;
       }
+      if (portrait && sun) half = Math.max(half, .26 * scale * height / width);
       camera.left = -(camera.right = (half * width) / height);
       camera.bottom = -(camera.top = half);
       camera.position.set(0, level, 4);
@@ -242,7 +253,7 @@ export function workbench(url) {
       for (const item of pieces) {
         if (item === crank && mode !== 'wind') continue;
         dummy.add(item.scene);
-        for (const [mesh, slot] of item.surfaces) {
+        for (const [mesh, slot, trace] of item.surfaces) {
           if (skeletal && item === head && mesh.morphTargetDictionary) {
             mesh.morphTargetInfluences.fill(0);
             const shape = mesh.morphTargetDictionary[face];
@@ -279,6 +290,15 @@ export function workbench(url) {
           if (!material.map) material.needsUpdate = true;
           material.map = paintSlots[slot] ?? fabric;
           material.color.set(tint[slot] ?? 0xffffff);
+          if (trace) {
+            const mask = slot === 'figure' ? marks : slot === 'skin' ? wrist : null;
+            const kind = mask ? (working === 'eclipse' ? 2 : 1) : slot === 'eyes' && working === 'eclipse' ? 3 : 0;
+            trace(kind, mask || null, time);
+          }
+          if (item === sun) {
+            material.emissiveMap = enamel;
+            material.emissive.setScalar(.65);
+          }
         }
         const next =
           mode === 'salute' ? 3 : mode === 'walk' ? 1 : mode === 'wind' && item !== crank ? 2 : 0;
