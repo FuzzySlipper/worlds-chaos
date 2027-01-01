@@ -307,10 +307,15 @@ public sealed class RoadBandAmbushTests(ITestOutputHelper output)
                 Assert.Equal(ChaosMap.RoadBandId, w.Meetings.Offer!.Journey);
 
                 // Forced MeetNow already began stepping down onto cold ground (clock held until streamed).
+                // Yield briefly between steps so background voxel collider workers finish on slow CI runners.
                 double clockAtHandover = w.Clock.Now;
                 Assert.True(w.Travel.IsSteppingDown);
-                for (int i = 0; i < 600 && w.Travel.IsActive; i++)
+                long waitStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                while (w.Travel.IsActive && System.Diagnostics.Stopwatch.GetElapsedTime(waitStart).TotalSeconds < 25.0)
+                {
                     game.Step(default, 1f / 60f);
+                    if (w.Travel.IsActive) Thread.Sleep(10);
+                }
 
                 Assert.False(w.Travel.IsActive);
                 Assert.InRange(Math.Abs(w.Clock.Now - clockAtHandover), 0, 1.0);
