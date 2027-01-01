@@ -7,12 +7,16 @@ topic: factions
 aliases: [Railway Cut, Railway Garrison, Northlight Works, European utilitarian, utilitarian]
 tags: [working, visual-ref, transport]
 summary: A proposed federation of industrial counties that trades reliable deliveries for a say in other towns' affairs.
-related: [factions, grain-road, green-register, railway-interiors, railway-wardrobe]
+related: [factions, porcelain-folk, grain-road, green-register, railway-interiors, railway-wardrobe]
 ---
 
 # The Iron Counties
 
-**Proposed name · Railway Cut ·** `utilitarian` · `chaos.goto utilitarian`
+**Railway Cut ·** `utilitarian` · `chaos.goto utilitarian`
+
+In the first [Porcelain Folk](../peoples/porcelain-folk.md) study, the
+station mistress works the counter alongside a younger version of herself.
+Look for the name on the little brass plate.
 
 | Station Yard | The telegraph desk |
 | --- | --- |

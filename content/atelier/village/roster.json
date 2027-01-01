@@ -238,6 +238,12 @@
       }
     }
   },
+  "porcelain": {
+    "ivory":   { "skin":"#ebdcc6", "faces":["lilac","yew","oak"] },
+    "celadon": { "skin":"#a7c9b9", "faces":["alder","rose","rue"] },
+    "ink":     { "skin":"#424361", "faces":["sorrel","birch","ash"] },
+    "honey":   { "skin":"#d59a65", "faces":["elm","plum","quince"] }
+  },
   "faces": {
     "alder":  { "skin":"#bd8969", "frame":"m", "hair":["side-parted","short","thinning","balding"], "inks":["pewter","salt"] },
     "ash":    { "skin":"#824f38", "frame":"m", "hair":["short","side-parted","receding","waves"], "inks":["soot","bark"] },

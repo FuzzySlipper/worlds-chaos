@@ -1,5 +1,8 @@
 # A change at Railway Cut
 
+See the [Porcelain Folk](porcelain.md) to keep the same railway clothes
+and try four glazes on the faces, or visit Lida at the ticket window.
+
 Open [Wardrobe](https://asset-studio.dragonden.stream/?p=worlds-chaos&tab=plugin%3Awardrobe)
 on cast seed 18. Switch from **Orchard Cross** to **Railway Cut**.
 The same twelve adults keep their faces, hair, builds, heights and

@@ -23,6 +23,7 @@ export async function castEditor(root, ctx, eyes) {
   let saved = await read(),
     book = structuredClone(saved),
     set = 'rural',
+    glaze,
     people = book.people,
     focus = 0,
     angle = -0.18,
@@ -43,6 +44,7 @@ export async function castEditor(root, ctx, eyes) {
   <div id="towns" class="chooser" aria-label="Wardrobe set"></div>
   <div id="ranks" class="chooser" hidden><button data-rank="enlisted">Enlisted</button><button data-rank="officers">Officers</button></div>
   <div id="liveries" class="chooser" hidden></div>
+  <div id="glazes" class="chooser" aria-label="Porcelain Folk fitting"></div>
   <div id="compare-line" class="chooser"><button id="compare-bodies">Body presets</button><button id="compare-beards">Barber</button><button id="compare-hats">Hats &amp; bonnets</button><span>Compare fits and edit weights</span></div>
   <div id="samples" hidden></div>
   <div class="studio">
@@ -74,6 +76,20 @@ export async function castEditor(root, ctx, eyes) {
   function dirty() {
     const clean = JSON.stringify(book) === JSON.stringify(saved);
     $('#revert').disabled = $('#publish').disabled = clean;
+  }
+  // A fitting over the current cast. Change the wardrobe or the glaze
+  // without writing a new ancestry into anyone's saved choices.
+  const glazes = $('#glazes');
+  glazes.append('Porcelain Folk · preview');
+  for (const key of ['human', 'mixed', ...Object.keys(book.porcelain)]) {
+    const btn = document.createElement('button');
+    btn.textContent = label(key);
+    btn.dataset.glaze = key;
+    btn.onclick = () => {
+      glaze = key === 'human' ? undefined : key;
+      refresh();
+    };
+    glazes.append(btn);
   }
   // The original Orchard Cross pins live next to the shared identity
   // fields. Keep hats, coats and dyes local to the active wardrobe.
@@ -250,8 +266,13 @@ export async function castEditor(root, ctx, eyes) {
     $('#name').textContent = label(job.id);
     $('#trade').textContent = job.trade;
     $('#release').disabled = !hasPins(job.id);
-    $('#command').textContent =
-      (town ? 'chaos.dress ' + (town.livery ?? set) + ' ' : 'chaos.cast ') + book.seed + ' ' + job.id;
+    const group = town?.livery ?? set;
+    const command = glaze
+      ? 'chaos.porcelain ' + group + ' ' + glaze
+      : town
+        ? 'chaos.dress ' + group
+        : 'chaos.cast';
+    $('#command').textContent = command + ' ' + book.seed + ' ' + job.id;
     $('#command').title = 'The game reads saved choices on build';
     fields.replaceChildren();
     function pin(key, value) {
@@ -367,7 +388,9 @@ export async function castEditor(root, ctx, eyes) {
       ? people.map((p) => ({ ...p, colour: issue }))
       : operators
         ? people
-        : dress(book, book.seed, eyes, frames, town);
+        : dress(book, book.seed, eyes, frames, town, glaze);
+    glazes.hidden = operators;
+    for (const b of glazes.children) b.setAttribute('aria-pressed', b.dataset.glaze === (glaze ?? 'human'));
     $('header .controls').hidden = $('#release').hidden = operators;
     $('#compare-line').hidden = comparison.active || operators;
     $('#ranks').hidden = $('[data-mode="salute"]').hidden = !regiment;

@@ -32,6 +32,11 @@ public sealed class OrchardCastTests
             {
                 var rural = roster.Dress(seed, book);
                 var urban = roster.Dress(seed, book, town);
+                var porcelain = roster.Dress(seed, book, town, "mixed");
+                Assert.Equal(urban, porcelain.Select(p => p with { Glaze = null }));
+                Assert.All(porcelain, p => Assert.Contains(p.Face, roster.Porcelain[p.Glaze!].Faces));
+                var glazedUnit = roster.Dress(seed, book, unit, "mixed");
+                Assert.All(glazedUnit, p => Assert.Equal(porcelain.Single(c => c.Name == p.Name).Glaze, p.Glaze));
                 Assert.Equal(("none", "habit", "boater"), (rural[0].Hat, urban[0].Cut, urban[0].Hat));
                 var parade = roster.Dress(seed, book, unit);
                 Assert.Equal("staff line rifles signals", string.Join(' ', parade.Select(p => p.Cut)));

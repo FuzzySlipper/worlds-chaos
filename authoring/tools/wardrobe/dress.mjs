@@ -5,7 +5,7 @@ export function jobs(catalog, town) {
   return catalog.people.filter((p) => town.roles[p.id]).map((p) => ({ ...p, ...town.roles[p.id] }));
 }
 
-export function dress(catalog, seed, eyes, frames, town) {
+export function dress(catalog, seed, eyes, frames, town, glaze) {
   const { people, faces, edits } = catalog;
   function rank(name) {
     let h = seed ^ 2166136261;
@@ -56,6 +56,12 @@ export function dress(catalog, seed, eyes, frames, town) {
     byName.set(job.id, {
       name: job.id,
       face,
+      ...(glaze && {
+        glaze:
+          glaze === 'mixed'
+            ? Object.keys(catalog.porcelain).find((key) => catalog.porcelain[key].faces.includes(face))
+            : glaze,
+      }),
       cut,
       hair: pick('hair', faces[face].hair),
       ink: pick('ink', faces[face].inks),

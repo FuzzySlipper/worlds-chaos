@@ -12,7 +12,7 @@ const letters = {
   '5':[31,16,16,30,1,1,30], '6':[14,16,16,30,17,17,14], '7':[31,1,2,4,8,8,8],
   '8':[14,17,17,14,17,17,14], '9':[14,17,17,15,1,1,14], '.':[0,0,0,0,0,6,6]
 };
-function letter(rect,word,x,y,size,ink){
+export function letter(rect,word,x,y,size,ink){
   for(const ch of word){
     letters[ch]?.forEach((row,i)=>{
       for(let bit=0;bit<5;bit++)if(row & (16>>bit))rect(x+size*bit,y+size*i,size,size,ink);

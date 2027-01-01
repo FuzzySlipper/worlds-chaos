@@ -126,6 +126,11 @@ printing block to a dress hem. Use the garden and the packet steamer
 to distinguish the river clothes from the station's dark, fitted wool.
 Let everyday work clothes at Orchard Cross travel freely between towns.
 
+For the [Porcelain Folk](porcelain.md), keep the eyes alive under the
+brim. Let a glint travel across the hard face while the neck and hands
+stay matte. The narrow join at the jaw should read at speaking distance.
+Save the fine brush for the underglaze, lip and lash.
+
 In the [Court of Hours](hours-wardrobe.md), show wealth by the amount
 of cloth, the shape of the headdress and where the light catches a
 setting. Keep the same brush size as the village. Let a few broad

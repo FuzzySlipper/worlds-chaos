@@ -51,8 +51,8 @@ and bring every household mark back to the council. Losing Wind Road
 would cost a season. Losing the people who know a pass might end the
 circuit for good.
 
-**Open question.** Who are the travellers? The fittings use the shared
-adult cast. A nonhuman people remains an option. Keep the high resting
-ledges and leave their occupants open.
+**Open question.** Could the [horned travellers](../peoples/overview.md#along-wind-road)
+take turns looking at a visitor with either eye? Keep the high resting
+ledges and the present adult fittings while we explore the head and neck.
 
 [All factions](overview.md)

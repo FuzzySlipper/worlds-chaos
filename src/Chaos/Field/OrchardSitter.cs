@@ -29,7 +29,7 @@ internal sealed class OrchardSitter : IDisposable
     private readonly Color[] dyes = [];
     private readonly float scale = 1;
     private readonly RenderResource atlas, dry, partyShader, roomShader;
-    private enum Surface { Skin, Cloth, Locks, Scalp }
+    private enum Surface { Skin, Cloth, Locks, Scalp, Porcelain, Bisque }
     private readonly Dictionary<string, MeshMaterialBinding[][]> treatments = [];
     private readonly OrchardLibrary library;
     private readonly Dictionary<(string Finish, string Paint), Material> eyeMaterials = [];
@@ -41,6 +41,7 @@ internal sealed class OrchardSitter : IDisposable
     private readonly float[] buildWeights = [], hairWeights = [], beardWeights = [], hatWeights = [];
     private readonly int parasolFold = -1;
     private readonly int blinkLeft, blinkRight;
+    private Caller? caller;
     private AnimationInstance[]? instances;
     private Vector3 feet;
     private Quaternion turn;
@@ -78,6 +79,7 @@ internal sealed class OrchardSitter : IDisposable
             if (clothes != null && cast != null)
             {
                 scale = clothes.Scale;
+                string skinTone = clothes.Glaze is { } glaze ? cast.Porcelain[glaze].Skin : cast.Faces[clothes.Face].Skin;
                 string cut = (Skeletal ? operatorPath : "village/") + clothes.Cut;
                 var pattern = cast.Cuts[clothes.Cut];
                 fabric = library.Texture("village/" + (pattern.Pattern ?? clothes.Cut));
@@ -105,7 +107,7 @@ internal sealed class OrchardSitter : IDisposable
                 {
                     var beard = library.Model("village/groom/" + clothes.Beard);
                     beardWeights = Shape(beard, clothes.Face);
-                    whiskerTint = Dye(cast.Inks[clothes.Ink], skin: cast.Faces[clothes.Face].Skin);
+                    whiskerTint = Dye(cast.Inks[clothes.Ink], skin: skinTone);
                     parts = [.. parts, Wear(beard)];
                 }
                 if (hat != null)
@@ -128,7 +130,7 @@ internal sealed class OrchardSitter : IDisposable
                 if (bay >= 0) parts = [.. parts, Wear(library.Model(operatorPath + "crank"))];
                 var ink = cast.Colours[clothes.Colour];
                 var baseSkin = cast.Faces[cast.Cuts[clothes.Cut].Base].Skin;
-                dyes = [Dye(ink[0]), Dye(ink[1]), Dye(ink[2]), Dye(cast.Faces[clothes.Face].Skin, baseSkin),
+                dyes = [Dye(ink[0]), Dye(ink[1]), Dye(ink[2]), Dye(skinTone, baseSkin),
                     Dye(ink.Length > 3 ? ink[3] : ink[2])];
             }
             else parts = [Wear(model)];
@@ -139,7 +141,7 @@ internal sealed class OrchardSitter : IDisposable
             if (Skeletal)
                 for (int i = 0; i < shapes.Length; i++)
                     if (shapes[i].Name == outfit!.Face) weights[i] = 1;
-            atlas = library.Texture(skin);
+            atlas = library.Texture(clothes?.Glaze == null ? skin : $"village/porcelain/{clothes.Face}-{clothes.Glaze}");
             dry = Skeletal ? atlas : library.Texture(skin + "-dry", TextureWrap.Repeat);
             partyShader = library.Shader("painted");
             roomShader = library.Shader("mapmaker");
@@ -186,7 +188,7 @@ internal sealed class OrchardSitter : IDisposable
                 tint ?? hairTint, Vector3.Zero, 0, false,
                 surface == Surface.Scalp ? MaterialAlphaMode.Blend : MaterialAlphaMode.Opaque, 0)
             : new MaterialRequest(white, new RenderResourceReference(map ?? atlas),
-                surface == Surface.Skin ? .87f : .94f, tint ?? white, Vector3.Zero, 0, true);
+                surface switch { Surface.Porcelain => .36f, Surface.Skin => .87f, _ => .94f }, tint ?? white, Vector3.Zero, 0, true);
         if (finish == "crunch" && !hair)
             spec = spec with { Shader = new MaterialShader(partyShader, new Vector4((int)surface, 0, 0, 0)) { Skinned = true } };
         if (finish == "room")
@@ -221,7 +223,8 @@ internal sealed class OrchardSitter : IDisposable
                 // The gathered trouser replaces the skirt or trouser in
                 // slot three. It takes its own fold paint and the usual dye.
                 Add(Paint(finish, Surface.Cloth, boundLegs ? trims : fabric, dyes[2]));
-                if (!Skeletal) Add(Paint(finish, Surface.Skin, fabric, dyes[3]));
+                var skin = outfit.Glaze == null ? Surface.Skin : Surface.Porcelain;
+                if (!Skeletal) Add(Paint(finish, outfit.Glaze == null ? Surface.Skin : Surface.Bisque, fabric, dyes[3]));
                 if (trims != null)
                 {
                     Add(Paint(finish, Surface.Cloth, trims));
@@ -230,7 +233,7 @@ internal sealed class OrchardSitter : IDisposable
                 }
                 materials = Skeletal
                     ? [[new(0, Paint(finish, Surface.Cloth))], coat.ToArray()]
-                    : [[new(0, Paint(finish, Surface.Skin)), default],
+                    : [[new(0, Paint(finish, skin)), default],
                         [new(0, Paint(finish, Surface.Locks)), new(1, Paint(finish, Surface.Scalp))], coat.ToArray()];
                 if (outfit.Beard != "none")
                     materials = [.. materials, [new(0, Paint(finish, Surface.Locks, tint: whiskerTint))]];
@@ -279,6 +282,26 @@ internal sealed class OrchardSitter : IDisposable
     internal bool InRange(ChaosVoxelCountry country, Vector3 viewer) =>
         Vector3.DistanceSquared(viewer, country.LocalFromWorld(feet.X, feet.Y, feet.Z)) < 35 * 35;
 
+    // The box keeps its own pose on the counter. Like the other fittings
+    // it disappears on leaving the study, without changing any room cells.
+    private sealed record Caller(Appearance Box, Vector3 At, Quaternion Turn)
+    {
+        internal const ulong Id = 91_201;
+        internal AnimationInstance? Instance;
+        internal readonly float[] Mouth = new float[2];
+    }
+
+    internal void PlaceCaller(Vector3 at, Vector3 facing)
+    {
+        var box = Keep(engine.Animation.CreateAnimatedMeshAppearance(new(library.Model("village/porcelain/station-call"))));
+        MeshMaterialBinding[] fittings = [
+            new(0, Paint("room", Surface.Porcelain, library.Texture("village/porcelain/station-face"))),
+            new(1, Paint("room", Surface.Cloth, library.Texture("village/porcelain/station-call")))
+        ];
+        engine.Animation.UpdateAnimatedMeshMaterials(new(box, fittings));
+        caller = new(box, at, Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.Atan2(facing.X - at.X, facing.Z - at.Z)));
+    }
+
     internal int Write(Span<AppearanceFact> facts, ChaosVoxelCountry country, Vector3 viewer, double seconds)
     {
         Vector3 at = country.LocalFromWorld(feet.X, feet.Y, feet.Z);
@@ -300,12 +323,29 @@ internal sealed class OrchardSitter : IDisposable
         var transform = new Transform(at, turn, new Vector3(scale));
         for (int i = 0; i < parts.Length; i++)
             facts[i] = new(Id + (ulong)i, false, 0, transform, parts[i], true, RenderLayer.Scene);
-        return parts.Length;
+        if (caller == null) return parts.Length;
+        var anchored = country.LocalFromWorld(caller.At.X, caller.At.Y, caller.At.Z);
+        facts[parts.Length] = new(Caller.Id, false, 0, new Transform(anchored, caller.Turn, Vector3.One), caller.Box, true, RenderLayer.Scene);
+        return parts.Length + 1;
     }
 
     internal void Animate(double seconds)
     {
         if (!visible) return;
+        if (caller != null)
+        {
+            var instance = caller.Instance ??= Keep(engine.Animation.CreateInstance(new(caller.Box, Caller.Id)));
+            float time = (float)(seconds % 8);
+            layers[0] = new(0, time, false, 1, false, 0, 0, 0);
+            engine.Animation.SetLayers(new(instance, layers.AsMemory(0, 1), default));
+            // Two short silent calls. Rest while the enamel flap turns.
+            float t = time % 4;
+            float Syllable(float centre, float width) => Math.Max(0, 1 - Math.Abs(t - centre) / width);
+            caller.Mouth[0] = .68f * Syllable(.62f, .21f) + .9f * Syllable(1.04f, .23f)
+                + .58f * Syllable(1.88f, .17f) + .46f * Syllable(2.56f, .25f);
+            caller.Mouth[1] = .64f * Syllable(time < 4 ? .53f : 1.13f, .23f) + .72f * Syllable(2.2f, .2f);
+            engine.Animation.SetMorphWeights(new(instance, caller.Mouth));
+        }
         if (instances == null)
         {
             instances = new AnimationInstance[parts.Length];

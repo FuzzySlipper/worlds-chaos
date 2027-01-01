@@ -19,6 +19,80 @@ const roster = read('village/roster.json');
 const frames = read('village/bodies.json');
 const { eyes } = read('wardrobe.json');
 
+test('a glaze travels with the wearer and leaves the fitting unchanged', async () => {
+  const variants = Object.keys(roster.porcelain);
+  assert.deepEqual(
+    Object.values(roster.porcelain)
+      .flatMap((p) => p.faces)
+      .sort(),
+    Object.keys(roster.faces).sort(),
+  );
+  for (const face of Object.keys(roster.faces)) {
+    for (const key of variants) {
+      const texture = await sharp(
+        file('village/porcelain/' + face + '-' + key + '.png').pathname,
+      ).metadata();
+      assert.deepEqual([texture.width, texture.height], [1024, 1024]);
+    }
+  }
+  for (const town of [roster.sets.utilitarian, roster.sets.garrison]) {
+    const human = dress(roster, 18, eyes, frames, town);
+    for (const variant of ['mixed', ...variants]) {
+      const set = dress(roster, 18, eyes, frames, town, variant);
+      assert.deepEqual(
+        set.map(({ glaze, ...clothes }) => clothes),
+        human,
+      );
+      for (const look of set) {
+        if (variant === 'mixed') assert.ok(roster.porcelain[look.glaze].faces.includes(look.face));
+        else assert.equal(look.glaze, variant);
+      }
+    }
+  }
+});
+
+test('the ticket caller turns two printed destinations while only the porcelain mouth speaks', async () => {
+  const base = 'village/porcelain/station-';
+  const data = await sharp(file(base + 'call.png').pathname)
+    .removeAlpha()
+    .raw()
+    .toBuffer();
+  // A missing row offset once printed all five legends over the first destination.
+  for (let row = 0; row < 5; row++) {
+    const inks = new Set();
+    for (let y = 0; y < 16; y++)
+      for (let x = 0; x < 64; x++) inks.add(data.readUIntBE(((row * 16 + y) * 128 + x) * 3, 3));
+    assert.equal(inks.size, 2, 'enamel row ' + row);
+  }
+  const doc = await io.read(file(base + 'call.glb').pathname);
+  const mesh = doc.getRoot().listMeshes()[0];
+  assert.deepEqual(mesh.getExtras().targetNames, ['mouth_open', 'mouth_oh']);
+  const [face, cabinet] = mesh.listPrimitives();
+  for (const target of face.listTargets())
+    assert.ok(
+      target
+        .getAttribute('POSITION')
+        .getArray()
+        .some((v) => Math.abs(v) > 0.001),
+    );
+  for (const target of cabinet.listTargets())
+    assert.ok(
+      target
+        .getAttribute('POSITION')
+        .getArray()
+        .every((v) => v === 0),
+    );
+  const channel = doc.getRoot().listAnimations()[0].listChannels()[0];
+  assert.equal(channel.getTargetNode().getName(), 'Departure');
+  const flap = channel.getSampler();
+  const times = flap.getInput().getArray();
+  const aim = (t) =>
+    new Vector3(0, 0, 1).applyQuaternion(
+      new Quaternion().fromArray(flap.getOutput().getElement(times.indexOf(t), [])),
+    ).z;
+  assert.ok(aim(0) > 0.99 && aim(4) < -0.99 && aim(8) > 0.99);
+});
+
 test('Studio and the in-game fitting share the seed and independent choices', () => {
   const book = { ...roster, edits: {} };
   const roll = dress(book, 18, eyes, frames);
@@ -302,7 +376,8 @@ test('each household has a travelling cloth and a narrow binding at the scale of
           const value = data.readUIntBE(i, 3);
           const cell = (p, n) => Math.min(n - 1, Math.max(0, Math.floor(((p - 0.8) * n) / 62.4)));
           const stitch = cell(x, across) + across * cell(y, down);
-          if (!colours.has(stitch)) colours.set(stitch, Buffer.from(roadWeave(name, x, y)).readUIntBE(0, 3));
+          if (!colours.has(stitch))
+            colours.set(stitch, Buffer.from(roadWeave(name, x, y)).readUIntBE(0, 3));
           assert.equal(value, colours.get(stitch), name);
         }
       assert.equal(colours.size, across * down);

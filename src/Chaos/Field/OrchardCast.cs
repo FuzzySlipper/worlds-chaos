@@ -11,6 +11,7 @@ internal sealed record TownDress(string Label, string District, Dictionary<strin
     string? Livery = null, string[]? Liveries = null);
 internal sealed record TownRole(string Trade, string[] Cuts, string[] Hats, string[]? Colours = null);
 internal sealed record OrchardHead(string Frame, string Skin, string[] Hair, string[] Inks);
+internal sealed record PorcelainGlaze(string Skin, string[] Faces);
 internal sealed record OrchardHat(string Frame, string Label, string Fit, float Shade, bool Uniform = false);
 internal sealed record OrchardCut(string Frame, string Label, string Base, string? Pattern = null, bool Uniform = false,
     string Trims = "trims", bool Panel = false, bool BoundLegs = false);
@@ -21,18 +22,19 @@ internal sealed record OrchardEdit(string? Face = null, string? Hair = null, str
     string? Build = null, string? Beard = null, string? Hat = null);
 internal sealed record OrchardLook(string Name, string Trade, string Face, string Hair, string Ink,
     string Cut, string Colour, string Eyes, int Height, bool Female, string Build, string Beard, float StatureM,
-    string Hat, bool Skeletal = false, string? Rank = null)
+    string Hat, bool Skeletal = false, string? Rank = null, string? Glaze = null)
 {
     public float Scale => Skeletal ? 1 : Height / (100 * StatureM);
     public string Description => Skeletal
         ? $"{Name} · {Trade} · {Cut}/{Colour} · {Height} cm · {Hat}"
-        : $"{Name} · {Trade} · {Face}/{Hair}/{Ink} · {Cut}/{Colour} · {Eyes} · {Height} cm · {Build} · {Beard} · {Hat}";
+        : $"{Name} · {Trade} · {Face}/{Hair}/{Ink} · {Cut}/{Colour} · {Eyes} · {Height} cm · {Build} · {Beard} · {Hat}"
+            + (Glaze == null ? "" : $" · {Glaze} porcelain");
 }
 
 internal sealed record OrchardCast(uint Seed, OrchardJob[] People, Dictionary<string, OrchardHead> Faces,
     Dictionary<string, OrchardCut> Cuts, Dictionary<string, string> Inks, Dictionary<string, string[]> Colours,
     Dictionary<string, OrchardEdit> Edits, Dictionary<string, int> BodyWeights, Dictionary<string, int> Grooming,
-    Dictionary<string, OrchardHat> Hats, Dictionary<string, TownDress> Sets)
+    Dictionary<string, OrchardHat> Hats, Dictionary<string, TownDress> Sets, Dictionary<string, PorcelainGlaze> Porcelain)
 {
     internal Dictionary<string, OrchardFrame> Frames { get; private init; } = [];
 
@@ -69,7 +71,7 @@ internal sealed record OrchardCast(uint Seed, OrchardJob[] People, Dictionary<st
 
     // Same unsigned draw as the Wardrobe preview. Independent named draws
     // let a change of coat leave every face, height and eye colour alone.
-    internal OrchardLook[] Dress(uint seed, ResidentWardrobe book, TownDress? town = null)
+    internal OrchardLook[] Dress(uint seed, ResidentWardrobe book, TownDress? town = null, string? glaze = null)
     {
         uint Rank(string name)
         {
@@ -124,7 +126,8 @@ internal sealed record OrchardCast(uint Seed, OrchardJob[] People, Dictionary<st
                 edit?.Height ?? (female ? 155 : 166) + (int)(Rank(job.Id + "/height") % 19), female,
                 Weighted(job.Id + "/body-shape", edit?.Build, builds[job.Frame], BodyWeights),
                 female ? "none" : Weighted(job.Id + "/facial", edit?.Beard, beards, Grooming),
-                Frames[job.Frame].StatureM, outfit?.Hat ?? hats[Rank(job.Id + "/hat") % hats.Length]);
+                Frames[job.Frame].StatureM, outfit?.Hat ?? hats[Rank(job.Id + "/hat") % hats.Length],
+                Glaze: glaze == "mixed" ? Porcelain.FirstOrDefault(p => p.Value.Faces.Contains(face)).Key : glaze);
         }
         return People.Where(job => cast.ContainsKey(job.Id)).Select(job => cast[job.Id]).ToArray();
     }

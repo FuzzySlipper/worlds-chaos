@@ -36,7 +36,7 @@ first pass at what each would count as success.
 | [Still Current](still-current.md) | [Reedbank](../../docs/reedbank-rooms.md) | [Canal Rifles](../../docs/current-wardrobe.md#canal-rifles) | Make its fittings and service agreements travel up every canal |
 | [Long Caravan](long-caravan.md) | [Wind Road](../../docs/wind-road-interiors.md) | [Wind Lancers](../../docs/caravan-wardrobe.md#wind-lancers) | Keep an independent circuit open through hostile country |
 
-**Three new working names.** Iron Counties, Soundings Company and Stair
+**Names on the road.** Iron Counties, Soundings Company and Stair
 Cities give the people behind Railway Cut, Survey Strand and Painted
 Heights names they can take elsewhere. The other five keep the names
 from the art studies. The political arrangements, rivalries and ways to
@@ -48,7 +48,8 @@ win on these pages are drafts. The map still uses the familiar town names.
 potters, binders and surveyors could live under any of these powers.
 The [Crown and Guild](../places/grain-road.md) already have authority
 at opposite ends of the grain road. Their relationship to the eight
-is open.
+is open. [Peoples of the valley](../peoples/overview.md) follows the
+people who cross those borders, starting with the Porcelain Folk.
 
 A **seat** is anyone playing for a victory of their own. A trading
 house could lose its last warehouse and still have ships, credit and a

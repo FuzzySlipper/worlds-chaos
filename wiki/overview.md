@@ -24,6 +24,7 @@ come home, what gives the change away before you hear the news?
 | Start here | Follow the question |
 | --- | --- |
 | [Factions of the valley](factions/overview.md) | Who wants the town, and what would they do with it? |
+| [Peoples of the valley](peoples/overview.md) | What travels with a person when the border moves? |
 | [The grain road](places/grain-road.md) | Why does the Crown need a wagon flying Guild colours? |
 | [Orchard Cross](places/orchard-cross.md) | What belongs to a village through three changes of government? |
 | [Nine districts](../docs/valley-districts.md) | Where can I walk these streets and go inside? |
