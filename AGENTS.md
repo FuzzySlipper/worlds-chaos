@@ -4,7 +4,7 @@ Chaos and Opportunity (`worlds-chaos`) is a first-person sandbox RPG built on
 [Rusty Worlds](https://github.com/FuzzySlipper/rusty-worlds) and
 [Rusty Engine](https://github.com/FuzzySlipper/rusty-engine).
 
-Read [README.md](README.md) and the
+Read [README.md](README.md), [docs/game-design.md](docs/game-design.md), and the
 [Chaos and Opportunity design thread](https://board.dragonden.stream/t/den-01MANWC0X4A5G01TW1KA7G58JS)
 (`den-01MANWC0X4A5G01TW1KA7G58JS`) before adding systems or architecture.
 For shared-layer rules, see `rusty-worlds`'s

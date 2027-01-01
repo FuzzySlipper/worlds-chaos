@@ -11,6 +11,8 @@ For the places you can visit now, see [Nine districts](valley-districts.md).
 
 ## Documents
 
+- [game-design.md](game-design.md) — gameplay feel, player loop, two-tier magic
+  and neutrality cost, soft-X4 stakes, run endings, and explicit non-goals.
 - [art-direction.md](art-direction.md) — illustrated field guide to colour, pixel
   scale, materials, figures, first-person animation and effects.
 - [environment-art.md](environment-art.md) — the broken-sun study, painted

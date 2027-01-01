@@ -12,6 +12,7 @@ strategic contest of rival seats—powers with different rules, economies,
 victory conditions, and ways to be eliminated—whose moves collide in the same
 physical, destructible landscape.
 
+- [docs/game-design.md](docs/game-design.md): gameplay feel, player loop, combat/magic rules, soft-X4 stakes, run endings, and explicit non-goals.
 - [The valley](wiki/overview.md) and [its factions](wiki/factions/overview.md) — the setting wiki, with town and wardrobe studies alongside draft political ideas.
 - [AGENTS.md](AGENTS.md): boundaries, conventions, and how to work in this repository.
 - [docs/README.md](docs/README.md): design notes and pointers as the game takes shape.
