@@ -206,6 +206,7 @@ export interface ReliefMapRequest {
     | 'edge-pan'
     | 'travel-mode'
     | 'escort-wagon'
+    | 'escort-party'
     | 'zoom'
     | 'preset'
     | 'pick'
@@ -1287,11 +1288,11 @@ export function mountReliefMap(
           liveMoverIds.add(m.id);
           const stateKey = m.sightingKind ?? (m.inSightNow === false ? 'last_seen' : 'live');
           const badgeText = stateKey === 'live'
-            ? (m.escorting ? 'Seen now · Escorting' : 'Seen now')
+            ? (m.escorting ? (m.kind === 'band' ? 'Seen now · Trailing' : 'Seen now · Escorting') : 'Seen now')
             : stateKey === 'report'
               ? 'Dated report'
               : stateKey === 'trail'
-                ? 'Wheel tracks'
+                ? (m.kind === 'band' ? 'Road tracks' : 'Wheel tracks')
                 : 'Last seen';
           let slot = moverSlots.get(m.id);
           if (!slot) {
@@ -1309,7 +1310,11 @@ export function mountReliefMap(
             const actions = doc.createElement('div');
             actions.className = 'mover-actions';
             const goBtn = mkBtn('Check spot', '', { act: 'pick', id: m.id, focus: true });
-            const escortBtn = mkBtn('Follow / Escort', 'primary', { act: 'escort-wagon' });
+            const escortBtn = mkBtn(
+              m.kind === 'band' ? 'Follow / Trail' : 'Follow / Escort',
+              'primary',
+              m.id === 'grain-wagon' ? { act: 'escort-wagon' } : { act: 'escort-party', id: m.id },
+            );
             actions.append(goBtn, escortBtn);
             card.append(head, meta, body, actions);
             moversWrap.append(card);
@@ -1326,7 +1331,9 @@ export function mountReliefMap(
           slot.goBtn.textContent = stateKey === 'live' ? 'Go to spot' : stateKey === 'trail' ? 'Go to tracks' : 'Check spot';
           const showEscort = stateKey === 'live' || m.escorting === true;
           slot.escortBtn.hidden = !showEscort;
-          slot.escortBtn.textContent = m.escorting ? 'Stop escort' : 'Follow / Escort';
+          slot.escortBtn.textContent = m.escorting
+            ? (m.kind === 'band' ? 'Stop trailing' : 'Stop escort')
+            : (m.kind === 'band' ? 'Follow / Trail' : 'Follow / Escort');
           slot.escortBtn.className = `btn ${m.escorting ? 'active' : 'primary'}`;
         }
         for (const [id, slot] of moverSlots) {

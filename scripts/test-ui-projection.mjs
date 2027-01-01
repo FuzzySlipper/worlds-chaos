@@ -773,6 +773,23 @@ test('relief map root does not match Engine interactive UI selector and does not
   });
   assert.ok(container.queryByClass('mover-badge').some((b) => b.textContent === 'Lost trail'));
 
+  // Ridge outriders (kind: 'band') renders Follow / Trail emitting escort-party with id 'road-band'.
+  showWagonState([{
+    id: 'road-band',
+    name: 'Ridge outriders',
+    kind: 'band',
+    sightingKind: 'live',
+    source: 'Seen yourself',
+    summary: 'Ridge outriders riding south along Grain road toward Redgate',
+    knowledgeAge: 'In sight now',
+    inSightNow: true,
+    escorting: false,
+  }]);
+  const trailBtn = container.queryByClass('mover-actions')[0].children.find((b) => !b.hidden && b.textContent === 'Follow / Trail');
+  assert.ok(trailBtn, 'expected Follow / Trail button when Ridge outriders are Seen now');
+  for (const fn of trailBtn.listeners.get('click') ?? []) fn({ stopPropagation() {} });
+  assert.deepEqual(requests.at(-1), { act: 'escort-party', id: 'road-band' });
+
   // Context menu over the map canvas is suppressed while open so right-drag orbit stays clean.
   let ctxPrevented = false;
   doc.dispatch('contextmenu', { target: null, preventDefault: () => { ctxPrevented = true; } });

@@ -335,6 +335,7 @@ internal sealed class ChaosReliefMapUi
     {
         if (map.PickedPlace is not { } p) return null;
         string? query = string.Equals(p.PlaceId, ChaosMap.GrainWagonId, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(p.PlaceId, ChaosMap.RoadBandId, StringComparison.OrdinalIgnoreCase)
             ? null
             : p.PlaceId;
         GrainRoadPreview preview = world.TravelRules.PlanGrainRoadTrip(

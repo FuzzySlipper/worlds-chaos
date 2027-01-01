@@ -20,7 +20,7 @@ unset WorldsSource
 walk=(.VoxelTerrainTests.Walking_granary_to_northbank_with_real_workers .FerryTownTests.Valley_town_stays_dormant .TownBlockTests. .FerryLayoutTests. .FerryHouseTests. .DistrictTests. .DemolitionTests. .WinterPorteTownTests.)
 terrain=(.VoxelTerrainTests. .LandTests. .GroundDetailTests. .InlandWaterTests. .OceanCoastTests. .RockTests. .RockLightTests. .FerryTownTests.)
 long=(.CottagePartyTests. .GrainEconomyTests. .PostsSuccessionTests. .WagonRoadTests. .SavingTests. .DuelTests.)
-combat=(.TownFireTests. .TownShotTests. .CannonTests. .FightSaveTests. .IndependentHandsTests. .MageTests. .MeleeTests. .PlayerCastingTests. .PowderAndFireTests. .PowderTests. .RangeTests. .ReloadTests. .SpellFolioTests.)
+combat=(.TownFireTests. .TownShotTests. .CannonTests. .FightSaveTests. .IndependentHandsTests. .MageTests. .MeleeTests. .PlayerCastingTests. .PowderAndFireTests. .PowderTests. .RangeTests. .ReloadTests. .SpellFolioTests. .RoadBandAmbushTests.)
 travel=(.ConvoyRobberyLoopTests. .SignpostTravelTests. .MapTravelTests. .RoadNetworkTests. .FieldTravelTests. .ReliefMapTests. .WagonSightingsTests.)
 
 only() { local filter; printf -v filter '|FullyQualifiedName~%s' "$@"; echo "${filter:1}"; }

@@ -29,7 +29,19 @@ internal sealed record WagonTrailState(
     double? TrailLostWorldX = null,
     double? TrailLostWorldZ = null,
     string? TrailLostPlace = null,
-    long TrailLostForAccount = 0);
+    long TrailLostForAccount = 0,
+    string? EscortingPartyId = null,
+    double? BandLostAt = null,
+    double? BandLostWorldX = null,
+    double? BandLostWorldZ = null,
+    string? BandLostPlace = null,
+    long BandLostForAccount = 0)
+{
+    internal string? ActiveFollowPartyId =>
+        !string.IsNullOrWhiteSpace(EscortingPartyId)
+            ? EscortingPartyId
+            : (EscortingWagon ? ChaosMap.GrainWagonId : null);
+}
 
 /// <summary>
 /// Chaos implementation of <see cref="ISightingRules"/> for terrain- and weather-dependent sightings,
@@ -44,9 +56,28 @@ internal sealed class ChaosSightings : ISightingRules
     /// <summary>Directed sighting watch for the player spotting the grain wagon.</summary>
     internal const string PlayerWatchesWagonId = "player->grain-wagon";
 
-    /// <summary>Outer geometric range for the sighting watch (slightly above Fine sightline cap so weather/terrain decides).</summary>
+    /// <summary>Geometric range watch opening/closing the sighting window between player and Ridge Outriders.</summary>
+    internal const string BandSightingRangeWatchId = "player:road-band:sight";
+
+    /// <summary>Directed sighting watches for player spotting Ridge Outriders and Ridge Outriders spotting player.</summary>
+    internal const string PlayerWatchesBandId = "player->road-band";
+    internal const string BandWatchesPlayerId = "road-band->player";
+
+    /// <summary>Outer geometric range for the wagon sighting watch (slightly above Fine sightline cap so weather/terrain decides).</summary>
     internal const double WagonSightingOuterRangeMetres = 260.0;
     internal const double WagonSightingExitRangeMetres = 280.0;
+
+    /// <summary>Outer geometric range for the asymmetric Ridge Outriders sighting watches (above keen Fine 290 m + ridge bonus).</summary>
+    internal const double BandSightingOuterRangeMetres = 330.0;
+    internal const double BandSightingExitRangeMetres = 350.0;
+
+    /// <summary>Asymmetric Ridge Outriders (scout Tamsin) sightline caps on open road before elevation/cover modifiers.</summary>
+    internal const double BandFineSightRangeMetres = 290.0;
+    internal const double BandRainSightRangeMetres = 175.0;
+    internal const double BandMistSightRangeMetres = 95.0;
+    internal const double BandStormSightRangeMetres = 60.0;
+    internal const double BandElevationBonusMetres = 25.0;
+    internal const double BandOffRoadCoverMultiplier = 0.35;
 
     /// <summary>
     /// Anchored world-clock look interval inside the geometric sighting window.
@@ -146,8 +177,128 @@ internal sealed class ChaosSightings : ISightingRules
         return true;
     }
 
+    /// <summary>
+    /// Evaluates the Ridge Outriders' asymmetric sightline onto the player: keen scout Tamsin spots open-road
+    /// travellers farther than the player sees in Fine/Rain (+elevation bonus), while off-road detours, crouching,
+    /// Mist/Storm, and terrain ridges cut detection so the player can either get a timely warning or slip past unseen.
+    /// </summary>
+    internal bool HasBandSightline(
+        in Spot bandSpot,
+        in Spot playerSpot,
+        double moment,
+        out double distanceMetres,
+        out double maxRangeMetres,
+        out string reason)
+    {
+        if (!world.Atlas.Together(bandSpot.Place, playerSpot.Place) || !world.Atlas.Together(bandSpot.Place, ChaosMap.Valley))
+        {
+            distanceMetres = double.PositiveInfinity;
+            maxRangeMetres = 0;
+            reason = "different place (indoors)";
+            return false;
+        }
+
+        Vector3 a = world.Atlas.In(ChaosMap.Valley, bandSpot).Feet;
+        Vector3 b = world.Atlas.In(ChaosMap.Valley, playerSpot).Feet;
+        distanceMetres = double.Hypot(b.X - a.X, b.Z - a.Z);
+
+        double midX = 0.5 * (a.X + b.X);
+        double midZ = 0.5 * (a.Z + b.Z);
+        string weatherKind = world.WeatherKindAt(midX, midZ, moment);
+        double baseRange = weatherKind switch
+        {
+            "Storm" => BandStormSightRangeMetres,
+            "Mist" => BandMistSightRangeMetres,
+            "Rain" => BandRainSightRangeMetres,
+            _ => BandFineSightRangeMetres,
+        };
+
+        double bandY = Math.Max(a.Y, world.Land.ColumnAt(a.X, a.Z).StandY);
+        double playerY = Math.Max(b.Y, world.Land.ColumnAt(b.X, b.Z).StandY);
+        if (bandY - playerY >= 4.0)
+            baseRange += BandElevationBonusMetres;
+
+        bool playerUsingCover = world.PlayerCrouches || IsPlayerOffBuiltRoad(b);
+        if (playerUsingCover)
+            baseRange *= BandOffRoadCoverMultiplier;
+
+        maxRangeMetres = baseRange;
+        string coverNote = playerUsingCover ? " with off-road/crouch cover" : " on open road";
+        if (distanceMetres > maxRangeMetres)
+        {
+            reason = FormattableString.Invariant($"beyond outrider {weatherKind} lookout ({distanceMetres:0} m > {maxRangeMetres:0} m{coverNote})");
+            return false;
+        }
+
+        if (distanceMetres > 12.0)
+        {
+            double eyeY = bandY + ObserverEyeHeightMetres;
+            double targetTopY = playerY + (world.PlayerCrouches ? 1.15 : 1.75);
+            int steps = Math.Clamp((int)Math.Ceiling(distanceMetres / TerrainSampleStepMetres), 2, 24);
+            for (int i = 1; i < steps; i++)
+            {
+                double t = (double)i / steps;
+                double sx = a.X + (b.X - a.X) * t;
+                double sz = a.Z + (b.Z - a.Z) * t;
+                double lineY = eyeY + (targetTopY - eyeY) * t;
+                double groundY = world.Land.ColumnAt(sx, sz).StandY;
+                if (groundY > lineY + TerrainOcclusionMarginMetres)
+                {
+                    reason = FormattableString.Invariant($"blocked by ridge/terrain at {t * distanceMetres:0} m (ground {groundY:0.1} m > ray {lineY:0.1} m)");
+                    return false;
+                }
+            }
+        }
+
+        reason = FormattableString.Invariant($"outrider scout sightline ({distanceMetres:0} m / {maxRangeMetres:0} m in {weatherKind}{coverNote})");
+        return true;
+    }
+
+    private bool IsPlayerOffBuiltRoad(in Vector3 playerValleyFeet)
+    {
+        if (world.Travel.IsActive && world.Travel.Course is { Road: Road activeRoad })
+            return FieldRoad.IsFieldRoad(activeRoad);
+        Road patrolled = world.RoadBand.Way?.Road ?? world.Layout.TravelGrainRoad;
+        double minDistSq = double.PositiveInfinity;
+        IReadOnlyList<Vector3> pts = patrolled.Points;
+        for (int i = 0; i < pts.Count; i++)
+        {
+            double dx = playerValleyFeet.X - pts[i].X;
+            double dz = playerValleyFeet.Z - pts[i].Z;
+            double dSq = dx * dx + dz * dz;
+            if (dSq < minDistSq) minDistSq = dSq;
+        }
+        return minDistSq > 25.0 * 25.0;
+    }
+
     public SightingCheck Check(SightingWatch watch, double moment, in Spot observer, in Spot target)
     {
+        if (string.Equals(watch.Id, BandWatchesPlayerId, StringComparison.Ordinal))
+        {
+            if (!world.RoadBand.HasActiveFighters) return SightingCheck.None;
+            if (!HasBandSightline(observer, target, moment, out _, out _, out _))
+                return SightingCheck.None;
+            return SightingCheck.Clear(
+                observedAt: target,
+                how: How.Saw,
+                sure: Sure.Certain,
+                what: "Spotted lone traveller",
+                within: 0f);
+        }
+
+        if (string.Equals(watch.Id, PlayerWatchesBandId, StringComparison.Ordinal))
+        {
+            if (!world.RoadBand.HasActiveFighters) return SightingCheck.None;
+            if (!HasSightline(observer, target, moment, out _, out _, out _))
+                return SightingCheck.None;
+            return SightingCheck.Clear(
+                observedAt: target,
+                how: How.Saw,
+                sure: Sure.Certain,
+                what: world.RoadBand.DescribeMovement(moment),
+                within: 0f);
+        }
+
         if (!HasSightline(observer, target, moment, out _, out _, out _))
             return SightingCheck.None;
 
@@ -163,16 +314,21 @@ internal sealed class ChaosSightings : ISightingRules
     public Account? OnTrace(string observer, Trace trace, float left, double moment)
     {
         if (left < ChaosWeather.TrackVisibleThreshold) return null;
-        if (!trace.What.StartsWith(ChaosMap.GrainWagonId, StringComparison.OrdinalIgnoreCase))
-            return null;
-        // Never overwrite a live direct sighting with same-moment tracks right under the wagon's wheels.
-        if (moment - trace.At <= WagonCheckEverySeconds && world.Sightings.SeesNow(observer, ChaosMap.GrainWagonId))
+        bool isWagon = trace.What.StartsWith(ChaosMap.GrainWagonId, StringComparison.OrdinalIgnoreCase);
+        bool isBand = !isWagon && trace.What.StartsWith(ChaosMap.RoadBandId, StringComparison.OrdinalIgnoreCase);
+        if (!isWagon && !isBand) return null;
+
+        string matter = isWagon ? ChaosMap.GrainWagonId : ChaosMap.RoadBandId;
+        // Never overwrite a live direct sighting with same-moment tracks right under the party's feet.
+        if (moment - trace.At <= WagonCheckEverySeconds && world.Sightings.SeesNow(observer, matter))
             return null;
 
         string heading = DescribeTrackHeading(trace);
         string clarity = left >= 0.65f ? "fresh" : left >= 0.35f ? "fading" : "faint";
-        string what = $"Wheel tracks ({clarity}), {heading}";
-        return new Account(ChaosMap.GrainWagonId, what)
+        string what = isWagon
+            ? $"Wheel tracks ({clarity}), {heading}"
+            : $"Boot & hoof tracks ({clarity}), {heading}";
+        return new Account(matter, what)
         {
             At = trace.At,
             Where = trace.Where,
@@ -184,26 +340,43 @@ internal sealed class ChaosSightings : ISightingRules
 
     public SightingReaction React(SightingEvent happened)
     {
+        if (string.Equals(happened.Observer, ChaosMap.RoadBandId, StringComparison.Ordinal)
+            && string.Equals(happened.Matter, "player", StringComparison.Ordinal))
+        {
+            if (happened.Kind == SightingEventKind.Spotted)
+                world.RoadBand.OnBandSpottedPlayer(happened.At);
+            else if (happened.Kind == SightingEventKind.LostSight)
+                world.RoadBand.OnBandLostSightOfPlayer();
+            return SightingReaction.Note;
+        }
+
         if (!string.Equals(happened.Observer, "player", StringComparison.Ordinal))
             return SightingReaction.Note;
 
-        if (string.Equals(happened.Matter, ChaosMap.GrainWagonId, StringComparison.Ordinal))
+        if (string.Equals(happened.Matter, ChaosMap.GrainWagonId, StringComparison.Ordinal)
+            || string.Equals(happened.Matter, ChaosMap.RoadBandId, StringComparison.Ordinal))
         {
             if (happened.Kind == SightingEventKind.LostSight)
-                world.OnWagonSightLost(happened);
+                world.OnPartySightLost(happened.Matter, happened);
             else if (happened.Kind is SightingEventKind.Spotted or SightingEventKind.FoundTrace or SightingEventKind.ReceivedReport)
-                world.OnNewWagonKnowledge(happened);
+                world.OnNewPartyKnowledge(happened.Matter, happened);
         }
 
         if (happened.Kind == SightingEventKind.Spotted && !happened.Reacquired)
         {
-            if (!world.MapSettings.AutoStopOnlyForDangerOrObstacle)
+            if (string.Equals(happened.Matter, ChaosMap.RoadBandId, StringComparison.Ordinal))
+            {
+                // Hostile armed outriders are danger: timely warning interrupts active road travel so the player can avoid, detour off-road, or confront.
+                const string warning = "Spotted the Ridge outriders ahead — turn back, slip off-road, or press on.";
+                return world.Travel.IsActive ? SightingReaction.Interrupt(warning) : SightingReaction.Warn(warning);
+            }
+            if (world.Travel.IsActive && !world.MapSettings.AutoStopOnlyForDangerOrObstacle)
                 return SightingReaction.Interrupt("Spotted the grain wagon on the road.");
             return SightingReaction.Warn("Spotted the grain wagon.");
         }
 
         if (happened.Kind == SightingEventKind.FoundTrace)
-            return SightingReaction.Warn(happened.Record?.What ?? "Found wheel tracks on the road.");
+            return SightingReaction.Warn(happened.Record?.What ?? "Found fresh tracks on the road.");
 
         return SightingReaction.Note;
     }
@@ -299,7 +472,29 @@ internal sealed class ChaosSightings : ISightingRules
         for (int i = 0; i < surviving.Count; i++)
             if (surviving[i].Left >= ChaosWeather.TrackVisibleThreshold) visibleTraces++;
 
+        string bandBlock = DescribeBandTruthDebug(playerSpot, now);
         return FormattableString.Invariant(
-            $"clock={ChaosKnowingRules.FormatClock(now)} inSight={inSight} escorting={world.WagonTrail.EscortingWagon} settings=(markers={world.MapSettings.ShowLastKnownPartyMarkers},stopDangerOnly={world.MapSettings.AutoStopOnlyForDangerOrObstacle},fastEscort={world.MapSettings.FastTimeWhileEscorting}) playerKnows=[{knownStr}{lostStr}] truth=[{truthStr}] los=[{losStr}] traces={visibleTraces}");
+            $"clock={ChaosKnowingRules.FormatClock(now)} inSight={inSight} escorting={world.WagonTrail.EscortingWagon} follow={world.WagonTrail.ActiveFollowPartyId ?? "none"} settings=(markers={world.MapSettings.ShowLastKnownPartyMarkers},stopDangerOnly={world.MapSettings.AutoStopOnlyForDangerOrObstacle},fastEscort={world.MapSettings.FastTimeWhileEscorting}) playerKnows=[{knownStr}{lostStr}] truth=[{truthStr}] los=[{losStr}] traces={visibleTraces} | band=[{bandBlock}]");
+    }
+
+    private string DescribeBandTruthDebug(in Spot playerSpot, double now)
+    {
+        SightingRecord? bandKnown = ChaosWorld.BestSpatialPartyRecord(world.Sightings.Best("player", ChaosMap.RoadBandId, now));
+        string knownStr = bandKnown is null
+            ? "none"
+            : FormattableString.Invariant(
+                $"{bandKnown.Kind}({bandKnown.How},ev={ChaosKnowingRules.FormatClock(bandKnown.EventAt)},at=({bandKnown.Where?.Feet.X:0.0},{bandKnown.Where?.Feet.Z:0.0}))");
+        bool playerSeesBand = world.Sightings.SeesNow("player", ChaosMap.RoadBandId);
+        bool bandSeesPlayer = world.Sightings.SeesNow(ChaosMap.RoadBandId, "player");
+        bool ambush = world.RoadBand.HasActiveAmbushOnPlayer(now);
+        if (world.RoadBand.Way is not { } bWay)
+            return FormattableString.Invariant($"alive={world.RoadBand.HasActiveFighters} playerSees={playerSeesBand} bandSees={bandSeesPlayer} ambush={ambush} knows={knownStr} truth=off-road");
+
+        double along = bWay.At(now);
+        Spot realBand = bWay.SpotAt(along);
+        bool pVis = HasSightline(playerSpot, realBand, now, out double pDist, out double pCap, out string pReason);
+        bool bVis = HasBandSightline(realBand, playerSpot, now, out double bDist, out double bCap, out string bReason);
+        return FormattableString.Invariant(
+            $"alive={world.RoadBand.HasActiveFighters} playerSees={playerSeesBand} bandSees={bandSeesPlayer} ambush={ambush} knows={knownStr} road={bWay.Road.Name} along={along:0.0}m pos=({realBand.Feet.X:0.0},{realBand.Feet.Z:0.0}) pLos=({pVis},{pDist:0.0}/{pCap:0}m:\"{pReason}\") bLos=({bVis},{bDist:0.0}/{bCap:0}m:\"{bReason}\")");
     }
 }

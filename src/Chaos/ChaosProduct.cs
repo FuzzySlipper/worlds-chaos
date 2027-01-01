@@ -2908,6 +2908,55 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return $"markers={s.ShowLastKnownPartyMarkers} stopDangerOnly={s.AutoStopOnlyForDangerOrObstacle} fastEscort={s.FastTimeWhileEscorting}";
     }
 
+    [DebugCommand("chaos.patrol", Description = "Developer-only Ridge Outriders helper: chaos.patrol [status|grain-road|report] [alongMetres|ageMinutes].")]
+    public string ControlRoadBand(string action = "status", double arg = 1800)
+    {
+        if (world is null) return "World not ready.";
+        string norm = action.Trim().ToLowerInvariant();
+        if (norm is "grain-road" or "grain" or "road")
+        {
+            world.RoadBand.PlaceOnGrainRoad(alongMetres: arg, returning: false, now: world.Clock.Now);
+            SyncOpenReliefMap();
+            hudDirty = true;
+            PublishUi();
+        }
+        else if (norm == "return")
+        {
+            world.RoadBand.PlaceOnGrainRoad(alongMetres: arg, returning: true, now: world.Clock.Now);
+            SyncOpenReliefMap();
+            hudDirty = true;
+            PublishUi();
+        }
+        else if (norm == "report")
+        {
+            double ageMin = arg is > 0 and < 600 ? arg : 12;
+            double now = world.Clock.Now;
+            double obs = Math.Max(0.0, now - ageMin * 60.0);
+            bool onRidge = world.RoadBand.Way?.Road.Name is ChaosMap.BandRidgeRoadName or ChaosMap.BandRidgeRoadReturnName
+                && world.Layout.BandRidgeRoad is not null;
+            Spot spot = onRidge
+                ? world.Layout.BandRidgeRoad!.At(world.Layout.BandRidgeRoad.Length * 0.3)
+                : world.Layout.BandGrainRoad.At(Math.Min(400.0, world.Layout.BandGrainRoad.Length * 0.25));
+            string reportSummary = onRidge
+                ? $"Ridge outriders spotted patrolling {world.Layout.BandRidgeRoadLabel}"
+                : "Ridge outriders spotted prowling the grain road south of Northbank";
+            world.DeliverPartyReport(
+                ChaosMap.RoadBandId,
+                "mercer",
+                spot,
+                obs,
+                reportSummary,
+                RustyWorlds.Noticing.How.Told,
+                RustyWorlds.Noticing.Sure.Fairly,
+                withinMetres: 45f,
+                learnedAt: now);
+            SyncOpenReliefMap();
+            hudDirty = true;
+            PublishUi();
+        }
+        return world.SightingRules.DescribeTruthDebug(world.Clock.Now);
+    }
+
     [DebugCommand("chaos.map.mode", Description = "Gets or sets relief-map travel mode (foot | wagon | toggle).")]
     public string SetReliefMapTravelMode(string mode = "")
     {
@@ -4373,7 +4422,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return false;
     }
 
-    private bool ExecuteReliefMapAction(ChaosReliefMap map, string actionId, out bool closeRequested, double? playbackOverride = null)
+    private bool ExecuteReliefMapAction(ChaosReliefMap map, string actionId, out bool closeRequested, double? playbackOverride = null, string? partyIdOverride = null)
     {
         closeRequested = false;
         if (world is null) return false;
@@ -4483,19 +4532,24 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 SyncOpenReliefMap();
                 return true;
             case "escort-wagon":
+            case "escort-party":
             {
-                if (world.WagonTrail.EscortingWagon)
+                string partyId = actionId == "escort-party" && !string.IsNullOrWhiteSpace(partyIdOverride)
+                    ? partyIdOverride
+                    : ChaosMap.GrainWagonId;
+                string partyLabel = partyId == ChaosMap.RoadBandId ? "the Ridge outriders" : "the grain wagon";
+                if (string.Equals(world.WagonTrail.ActiveFollowPartyId, partyId, StringComparison.Ordinal))
                 {
                     world.StopEscortingWagon();
-                    map.SetStatus("Stopped following the grain wagon.");
+                    map.SetStatus($"Stopped following {partyLabel}.");
                 }
                 else
                 {
-                    string? escortErr = world.StartEscortingWagon();
+                    string? escortErr = world.StartFollowingParty(partyId);
                     if (escortErr is not null) map.SetStatus(escortErr);
                     else
                     {
-                        map.SetStatus("Following the grain wagon while it stays in sight.");
+                        map.SetStatus($"Following {partyLabel} while they stay in sight.");
                         Vector3 feet = CurrentPlayerValleyWorldFeet();
                         map.Camera.ReattachFollow(feet.X, feet.Z);
                         SyncOpenReliefMap();
@@ -4608,7 +4662,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                     map.ClearHover();
                     break;
                 default:
-                    if (ExecuteReliefMapAction(map, req.Act, out bool wantClose, req.Playback) && wantClose)
+                    if (ExecuteReliefMapAction(map, req.Act, out bool wantClose, req.Playback, req.Id) && wantClose)
                         closeRequested = true;
                     break;
             }
