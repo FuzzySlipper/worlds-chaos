@@ -8,7 +8,7 @@ namespace Chaos.Field;
 // The finished brush marks are shared across all three material choices.
 internal sealed class OrchardSitter : IDisposable
 {
-    internal const int MaxParts = 6;
+    internal const int MaxParts = 7; // head, hair, coat, crest, boots, sun and hat
     internal ulong Id { get; }
     private readonly Color hairTint, whiskerTint;
     private readonly float idleOffset;
@@ -287,7 +287,8 @@ internal sealed class OrchardSitter : IDisposable
                 // slot three. It takes its own fold paint and the usual dye.
                 Add(Paint(finish, Surface.Cloth, boundLegs ? trims : fabric, dyes[2]));
                 var skin = outfit.Tide != null ? Surface.Nacre : outfit.Glaze == null ? Surface.Skin : Surface.Porcelain;
-                if (handPaint != null) Add(Paint(finish, Surface.Skin, handPaint));
+                if (handPaint != null) Add(Paint(finish, Surface.Skin, handPaint,
+                    trace: wrist == null ? Trace.None : Trace.Stars, marks: wrist));
                 else if (!Skeletal) Add(Paint(finish, skin == Surface.Skin ? Surface.Skin : Surface.Bisque, fabric,
                     dyes[3], wrist == null ? Trace.None : Trace.Stars, wrist));
                 if (trims != null)

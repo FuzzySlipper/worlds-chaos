@@ -43,7 +43,23 @@ internal sealed class ChaosPeopleCatalog
         GlazeTexture: (face, glaze) => $"atelier/village/porcelain/{face}-{glaze}.png",
         TideTexture: (face, tide) => $"atelier/village/soundings/{face}-{tide}.png",
         TidePieces: (frame, tide) => [$"atelier/village/soundings/{tide}-eyes.png",
-            $"atelier/village/soundings/{tide}-fans.png", $"atelier/village/soundings/fans-{frame}.glb"]);
+            $"atelier/village/soundings/{tide}-fans.png", $"atelier/village/soundings/fans-{frame}.glb"],
+        WorkingAssets: WorkingAssets);
+
+    internal const string Hours = "atelier/village/hours/";
+    private static IEnumerable<string> WorkingAssets(WardrobeCatalog catalog)
+    {
+        foreach (string face in catalog.Faces.Keys)
+        {
+            yield return $"{Hours}stars-{face}.png";
+            yield return $"{Hours}eclipse-{face}.png";
+        }
+        foreach (string fabric in catalog.Cuts.Select(c => c.Value.Pattern ?? c.Key).Distinct())
+            yield return $"{Hours}hand-{fabric}.png";
+        foreach (string frame in catalog.Frames.Keys)
+            yield return $"{Hours}sun-{frame}.glb";
+        yield return Hours + "sun.png";
+    }
 
     internal static readonly IReadOnlyDictionary<string, GoodFor> WorkplaceGoods = new Dictionary<string, GoodFor>(StringComparer.Ordinal)
     {
@@ -149,6 +165,8 @@ internal sealed class ChaosPeopleCatalog
             OlderInks: OlderInkKeys,
             OlderHairs: OlderHairKeys,
             GroomingAgeMultipliers: groomingAge,
+            WorkingWeights: roster.WorkingWeights,
+            Workings: roster.Workings.Keys.ToHashSet(StringComparer.Ordinal),
             AncestryWeights: roster.AncestryWeights,
             Ancestries: new Dictionary<string, AncestryRecipe>(StringComparer.Ordinal)
             {
@@ -169,7 +187,7 @@ internal sealed class ChaosPeopleCatalog
     internal static OrchardLook Fit(DrawnPerson p) =>
         new(p.Id, p.Trade, p.Face, p.Hair, p.Ink, p.Cut, p.Colour, p.Eyes, p.HeightCm, p.Frame == "f",
             p.Build, p.Beard, p.StatureM, p.Hat, Glaze: p.Glaze, Tide: p.Tide,
-            Horns: p.Horns, Fleece: p.Fleece, TallNeck: p.Horns != null);
+            Horns: p.Horns, Fleece: p.Fleece, TallNeck: p.Horns != null, Working: p.Working);
 
     internal static PlacePeopleSpec LoadPlace(IEngineContext engine, string placeIdOrPath)
     {

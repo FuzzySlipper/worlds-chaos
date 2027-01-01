@@ -24,7 +24,8 @@ or a book bound by the same workshop could be a welcome sight.
 
 The [station](../../docs/porcelain.md#population-recipes) and
 [customs landing](../../docs/river-folk.md#residents) now draw mixed
-households. The [travellers](../../docs/two-sighted.md#wind-road-residents) have their own camp recipes. The [Court](../../docs/court-traces.md) has a fitting to try.
+households. The [travellers](../../docs/two-sighted.md#wind-road-residents) have their own camp recipes. The [Court household](../../docs/court-traces.md#population-recipes)
+draws traces of magic separately from ancestry.
 
 ## Along Wind Road
 

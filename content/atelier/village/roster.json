@@ -385,6 +385,10 @@
     "eclipse": ["bela","linus"],
     "wanderer": ["oskar"]
   },
+  "workingWeights": {
+    "default":   { "plain":9800, "stars":165,  "eclipse":33,  "wanderer":2 },
+    "celestial": { "plain":7800, "stars":1800, "eclipse":370, "wanderer":30 }
+  },
   "ancestryWeights": {
     "long_caravan": { "human":1, "two_sighted":5 },
     "colonial": { "human":1, "river":5 },

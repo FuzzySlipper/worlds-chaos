@@ -82,7 +82,8 @@ public sealed record TradeRecipe(
     Dictionary<string, int>? AgeWeights = null,
     string? DefaultWorkLine = null,
     string? DefaultRestLine = null,
-    bool CombineRoleSlots = false);
+    bool CombineRoleSlots = false,
+    double WorkingAffinity = 1);
 
 public sealed record AncestryRecipe(
     Dictionary<string, double>? Glazes = null,
@@ -118,7 +119,9 @@ public sealed record WardrobeCatalog(
     IReadOnlySet<string>? OlderHairs = null,
     IReadOnlyDictionary<AdultAge, IReadOnlyDictionary<string, double>>? GroomingAgeMultipliers = null,
     IReadOnlyDictionary<string, Dictionary<string, double>>? AncestryWeights = null,
-    IReadOnlyDictionary<string, AncestryRecipe>? Ancestries = null);
+    IReadOnlyDictionary<string, AncestryRecipe>? Ancestries = null,
+    IReadOnlyDictionary<string, Dictionary<string, double>>? WorkingWeights = null,
+    IReadOnlySet<string>? Workings = null);
 
 /// <summary>Guard wardrobe set and issued livery for a place. Shift (day/night) lives on the person, never here.</summary>
 public sealed record PlaceGuardSpec(
@@ -135,6 +138,7 @@ public sealed record PlaceOutsidersSpec(
 /// Partial hand-authored person specification inside a place file's <c>named</c> list.
 /// Any omitted field is drawn deterministically from <c>(place.Seed, Id)</c> and the wardrobe recipes.
 /// People is cultural origin. Ancestry, Glaze, Tide and Horns belong to the individual, independent of their set.
+/// A working is acquired separately. Omit to draw, or pin "plain" to leave the person unmarked.
 /// </summary>
 public sealed record PlaceResidentSpec(
     string Id,
@@ -164,7 +168,8 @@ public sealed record PlaceResidentSpec(
     string? Ancestry = null,
     string? Glaze = null,
     string? Tide = null,
-    string? Horns = null);
+    string? Horns = null,
+    string? Working = null);
 
 /// <summary>
 /// Declarative place population file.
@@ -217,7 +222,8 @@ public sealed record DrawnPerson(
     string? Glaze = null,
     string? Tide = null,
     string? Horns = null,
-    string? Fleece = null)
+    string? Fleece = null,
+    string? Working = null)
 {
     public float Scale => StatureM > 0f ? HeightCm / (100f * StatureM) : 1f;
 }

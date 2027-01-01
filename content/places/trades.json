@@ -294,6 +294,20 @@
       "defaultWorkLine": "Keeping the axle greased and the load lashed tight.",
       "defaultRestLine": "Watering the team before the next stretch."
     },
+    "practitioner": {
+      "key": "practitioner",
+      "label": "Practising magician",
+      "guard": false,
+      "workingAffinity": 4,
+      "combineRoleSlots": true,
+      "roleSlotsByFrame": {
+        "m": ["oskar", "bela", "linus"],
+        "f": ["ida", "lida", "mara"]
+      },
+      "needsWorkplace": false,
+      "defaultWorkLine": "I keep the readings. The workshop keeps the hours.",
+      "defaultRestLine": "Evening already? I must have lost count."
+    },
     "townsfolk": {
       "key": "townsfolk",
       "label": "Townsfolk",

@@ -301,7 +301,29 @@ public static class PlacePeopleGenerator
             Glaze: glaze,
             Tide: tide,
             Horns: horns,
-            Fleece: family?.FleeceByFace?.GetValueOrDefault(face));
+            Fleece: family?.FleeceByFace?.GetValueOrDefault(face),
+            Working: DrawWorking(catalog, seed, id, people, trade, spec.Working));
+    }
+
+    // A lifetime of practice can leave a trace. Only a new draw uses origin
+    // and trade. Resolve explicit "plain" to the same null as old saves.
+    internal static string? DrawWorking(WardrobeCatalog catalog, ulong seed, string id,
+        string people, TradeRecipe trade, string? pinned = null)
+    {
+        if (pinned != null) return pinned == "plain" ? null : pinned;
+        if (catalog.WorkingWeights is not { } tables ||
+            !(tables.TryGetValue(people, out var weights) || tables.TryGetValue("default", out weights)))
+            return null;
+
+        var candidates = new List<(string Key, double Weight)>(weights.Count);
+        foreach (var (key, weight) in weights)
+        {
+            double effective = key == "plain" ? weight : weight * trade.WorkingAffinity;
+            if (effective > 0) candidates.Add((key, effective));
+        }
+        if (candidates.Count == 0) return null;
+        string working = KeyedDraw.PickWeighted(seed, id, "working", candidates);
+        return working == "plain" ? null : working;
     }
 
     /// <summary>
@@ -344,7 +366,8 @@ public static class PlacePeopleGenerator
             Ancestry: person.Ancestry,
             Glaze: person.Glaze,
             Tide: person.Tide,
-            Horns: person.Horns);
+            Horns: person.Horns,
+            Working: person.Working ?? "plain");
 
         return DrawOne(catalog, place, pinnedBody, resolvedName: person.Name) with { Fleece = person.Fleece };
     }

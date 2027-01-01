@@ -52,6 +52,7 @@ internal sealed record OrchardCast(uint Seed, OrchardJob[] People, Dictionary<st
     public Dictionary<string, Fleece> Fleeces { get; init; } = [];
     public Dictionary<string, string[]> Horns { get; init; } = [];
     public Dictionary<string, string[]> Workings { get; init; } = [];
+    public Dictionary<string, Dictionary<string, double>> WorkingWeights { get; init; } = [];
     public Dictionary<string, RiverPaint> Soundings { get; init; } = [];
     public Dictionary<string, WardrobeFitting> Fittings { get; init; } = [];
 

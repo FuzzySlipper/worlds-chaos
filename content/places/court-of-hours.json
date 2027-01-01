@@ -1,0 +1,13 @@
+{
+  "place": "court-of-hours",
+  "seed": 18,
+  "people": "celestial",
+  "guard": { "set": "meridian_guard", "livery": "solar" },
+  "named": [
+    { "id": "hours-ida", "name": "Ida", "trade": "practitioner", "frame": "f", "cut": "mirror", "hat": "linen-veil", "colour": "sea-glass", "means": "humble", "working": "stars", "workLine": "I polish the mirrors. The sky has gained a star since yesterday." },
+    { "id": "hours-oskar", "name": "Oskar", "trade": "practitioner", "frame": "m", "cut": "sphere", "hat": "astrolabe", "colour": "zenith", "age": "older", "working": "wanderer", "workLine": "I have kept the red moon in my tables for thirty years." },
+    { "id": "hours-linus", "name": "Linus", "trade": "townsfolk", "frame": "m", "cut": "lens", "hat": "felt", "colour": "indigo", "working": "eclipse", "workLine": "A good lens should show you both edges of the shadow." },
+    { "id": "hours-mara", "name": "Mara", "trade": "practitioner", "frame": "f", "cut": "meridian", "hat": "coronet", "colour": "nightfall", "means": "wealthy", "working": "plain" }
+  ],
+  "trades": { "townsfolk": 4, "practitioner": 2, "gate_watch": 1, "traveller": 1 }
+}

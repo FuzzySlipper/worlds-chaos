@@ -90,8 +90,42 @@ chaos.trace celestial plain 18 mara
 The mixed fitting uses the wearer keys in `workings` in
 [roster.json](../content/atelier/village/roster.json). Ida, Lida and
 Mara carry stars. Bela and Linus have the eclipse. Oskar has the
-wanderer. Six people remain unmarked. These are examples for comparing
-the effects. No ancestry, trade, saved person or town draw changes.
+wanderer. Six people remain unmarked. These are examples for comparing the
+effects. Keep this deliberately generous display separate from town odds.
+
+## Population recipes
+
+[The observatory household](../content/places/court-of-hours.json)
+keeps four particular people and draws eight more. Ida has Stars,
+Linus has Eclipse, Oskar keeps the Wanderer and Mara is unmarked.
+The little sun is an exceptional possession. This is the one household
+where you know you can find one.
+
+Leave `working` out of a named entry for a fresh draw, set it to
+`stars`, `eclipse` or `wanderer` to fix the choice, or write
+`"working": "plain"` to keep someone unmarked. Every ancestry can
+carry any of the three. A potter born at the Court has the same odds
+when serving another power. A visitor wearing a Court coat brings
+the odds of their own cultural origin.
+
+The [roster](../content/atelier/village/roster.json) holds relative
+weights in `workingWeights`. A culture without its own table uses
+`default`. For a first draw the [practitioner trade](../content/places/trades.json)
+multiplies the weights of all three marks by four and leaves the plain
+weight alone. All other trades currently use a multiplier of one.
+Wealth, ancestry, allegiance and dress have no part in the draw.
+
+| Cultural origin and first trade | Plain | Stars | Eclipse | Wanderer |
+| --- | ---: | ---: | ---: | ---: |
+| Court, ordinary trade | 78% | 18% | 3.7% | 0.3% |
+| Court, practitioner | 46.99% | 43.37% | 8.92% | 0.72% |
+| Other, ordinary trade | 98% | 1.65% | 0.33% | 0.02% |
+| Other, practitioner | 92.45% | 6.23% | 1.25% | 0.08% |
+
+The result lives on the drawn person and survives a change of job,
+a move or a new uniform. Existing saved looks without this field stay
+plain. [WorkingTests](../tests/Chaos.Tests/WorkingTests.cs) checks this
+and samples each table across 100,000 seeds.
 
 ## Making the marks
 

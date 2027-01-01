@@ -36,6 +36,10 @@ ones on your wrist. The polisher can take both readings alone.
 Suppose she spots a new star before any of the great houses do.
 Whose name goes in the tables?
 
+In the [observatory household](../../docs/court-traces.md#population-recipes)
+the mirror polisher carries stars and the Lady of the Meridian has
+no mark at all. People elsewhere can acquire the same traces.
+
 The [Persian architectural studies](../../docs/environment-art.md#court-of-hours)
 give the Court its cool rooms and patterned vaults. The Sufi and
 Zoroastrian points of departure appear in the places set aside for

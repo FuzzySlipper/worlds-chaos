@@ -48,7 +48,8 @@ public sealed record WardrobeAssetLayout(
     Func<string, string> EyeTexture,
     Func<string, string, string>? GlazeTexture = null,
     Func<string, string, string>? TideTexture = null,
-    Func<string, string, string[]>? TidePieces = null);
+    Func<string, string, string[]>? TidePieces = null,
+    Func<WardrobeCatalog, IEnumerable<string>>? WorkingAssets = null);
 
 /// <summary>
 /// Full cross-set and cross-place validation check: confirms every referenced asset exists,
@@ -111,6 +112,23 @@ public static class WardrobeValidator
             for (int i = 0; i < palette.Length; i++)
                 if (!IsHexColor(palette[i])) Error($"colour:{colId}", $"Colour '{colId}[{i}]' is invalid hex '{palette[i]}'.");
         }
+
+        if (layout.WorkingAssets != null)
+            foreach (string path in layout.WorkingAssets(catalog))
+                CheckAsset("workings", path, assetExists, issues);
+        if (catalog.WorkingWeights != null)
+            foreach (var (origin, weights) in catalog.WorkingWeights)
+            {
+                string scope = $"workingWeights:{origin}";
+                if (origin != "default" && !catalog.Sets.ContainsKey(origin)) Error(scope, "Unknown origin.");
+                if (!weights.Values.Any(w => w > 0)) Error(scope, "No positive weight.");
+                foreach (var (key, weight) in weights)
+                {
+                    if (key != "plain" && catalog.Workings?.Contains(key) != true)
+                        Error(scope, $"Unknown working '{key}'.");
+                    if (weight < 0 || !double.IsFinite(weight)) Error(scope, $"Invalid weight for '{key}'.");
+                }
+            }
 
         if (catalog.Ancestries is { } families)
         {
@@ -267,6 +285,8 @@ public static class WardrobeValidator
         {
             string scope = $"trade:{tradeKey}";
             string[] frames = trade.Frames is { Length: > 0 } ? trade.Frames : catalog.Frames.Keys.OrderBy(k => k, StringComparer.Ordinal).ToArray();
+            if (trade.WorkingAffinity < 0 || !double.IsFinite(trade.WorkingAffinity))
+                Error(scope, "Working affinity must be a non-negative multiplier.");
             if (frames.Length == 0) Error(scope, "Trade allows no frames.");
 
             foreach (string frame in frames)
@@ -521,7 +541,7 @@ public static class WardrobeValidator
 
         HashSet<string> uniqueIds = new(StringComparer.Ordinal);
         HashSet<string> uniqueNames = new(StringComparer.OrdinalIgnoreCase);
-        Dictionary<(string Face, string Hair, string Cut, string Ancestry, string? Glaze, string? Tide, string? Horns), string> seenLooks = [];
+        Dictionary<(string Face, string Hair, string Cut, string Ancestry, string? Glaze, string? Tide, string? Horns, string? Working), string> seenLooks = [];
 
         foreach (DrawnPerson p in drawn)
         {
@@ -533,7 +553,10 @@ public static class WardrobeValidator
 
             ValidatePersonFit(catalog, p, layout, assetExists, pScope, issues);
 
-            var lookKey = (p.Face, p.Hair, p.Cut, p.Ancestry, p.Glaze, p.Tide, p.Horns);
+            if (p.Working != null && catalog.Workings?.Contains(p.Working) != true)
+                Error(pScope, $"Unknown working '{p.Working}'.");
+
+            var lookKey = (p.Face, p.Hair, p.Cut, p.Ancestry, p.Glaze, p.Tide, p.Horns, p.Working);
             if (seenLooks.TryGetValue(lookKey, out string? earlierId))
             {
                 twins.Add(new TwinPair(place.Place, earlierId, p.Id, p.Face, p.Hair, p.Cut));
