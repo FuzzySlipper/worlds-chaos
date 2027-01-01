@@ -52,16 +52,8 @@ internal sealed class ChaosPeopleBench
         int count,
         string lodMode)
     {
-        actors.Clear();
-        mode = lodMode;
-        renderer.ForcedLod = lodMode switch
-        {
-            "near" => PersonLod.Near,
-            "far" => PersonLod.Far,
-            _ => null,
-        };
-        renderer.BeginBatchTiming();
-
+        // The existing street timing includes drawing the roster from its recipes.
+        Begin(renderer, lodMode);
         if (count <= 0)
             return "People street benchmark cleared (0 wearers).";
 
@@ -86,6 +78,37 @@ internal sealed class ChaosPeopleBench
         IReadOnlyList<DrawnPerson> generated = PlacePeopleGenerator.Generate(catalog.Catalog, crowdPlace);
         int actual = Math.Min(count, generated.Count);
 
+        Arrange(generated, actual, anchorWorld, forward);
+        return FormattableString.Invariant(
+            $"People street benchmark active: {actual} wearers ({lodMode} mode) from {basePlace.Place} recipes.");
+    }
+
+    private void Begin(ChaosPersonRenderer renderer, string lodMode)
+    {
+        actors.Clear();
+        mode = lodMode;
+        renderer.ForcedLod = lodMode switch
+        {
+            "near" => PersonLod.Near,
+            "far" => PersonLod.Far,
+            _ => null,
+        };
+        renderer.BeginBatchTiming();
+    }
+
+    // Show the exact household, including its counted trades. Keep the line
+    // still so that a resident can be inspected at conversation distance.
+    internal void Preview(ChaosPersonRenderer renderer, IReadOnlyList<DrawnPerson> residents,
+        Vector3 anchorWorld, Vector3 forward)
+    {
+        Begin(renderer, "place");
+        Arrange(residents, residents.Count, anchorWorld, forward);
+    }
+
+    private void Arrange(IReadOnlyList<DrawnPerson> generated, int actual, Vector3 anchorWorld, Vector3 forward)
+    {
+        bool preview = mode == "place";
+
         Vector2 fwd = new(forward.X, forward.Z);
         if (fwd.LengthSquared() < 1e-4f) fwd = new(0f, -1f);
         else fwd = Vector2.Normalize(fwd);
@@ -93,21 +116,25 @@ internal sealed class ChaosPeopleBench
 
         // Arrange in a 4-across street column from 4.5 m out to ~45 m so a natural mix of Near (<22 m)
         // and Far (>=22 m) wearers fills the street view, with half gently strolling along the lane.
-        const int columns = 4;
-        float startDist = lodMode == "far" ? 26.0f : 4.5f;
-        float rowSpacing = lodMode == "near" ? 1.35f : 1.75f;
-        float colSpacing = 1.65f;
+        int columns = preview ? Math.Min(6, actual) : 4;
+        float startDist = actual == 1 && preview ? .95f : mode == "far" ? 26.0f : 4.5f;
+        float rowSpacing = preview ? 1.1f : mode == "near" ? 1.35f : 1.75f;
+        float colSpacing = preview ? 1.09f : 1.65f;
 
         for (int i = 0; i < actual; i++)
         {
             int row = i / columns;
             int col = i % columns;
-            float along = startDist + row * rowSpacing + (col % 2 == 0 ? 0f : 0.45f);
-            float across = (col - (columns - 1) * 0.5f) * colSpacing;
+            float along = startDist + row * rowSpacing + (col % 2 == 0 ? 0 : preview ? .18f : .45f);
+            float across = (col - (columns - 1) * .5f) * colSpacing;
+            // Keep a gap between adjacent faces for the next row from the original viewpoint.
+            if (preview && actual > columns)
+                across = (across + (row % 2 == 1 ? .25f : -.25f) * colSpacing) * along / startDist;
             double wx = anchorWorld.X + fwd.X * along + right.X * across;
             double wz = anchorWorld.Z + fwd.Y * along + right.Y * across;
-            float yaw = MathF.Atan2(-fwd.X, fwd.Y) + (i % 3 == 0 ? 0.35f : i % 3 == 1 ? -0.35f : 0f);
-            bool strolls = i % 2 == 0;
+            float yaw = MathF.Atan2(-fwd.X, fwd.Y);
+            yaw += preview ? MathF.Atan2(across, along) : i % 3 == 0 ? .35f : i % 3 == 1 ? -.35f : 0f;
+            bool strolls = !preview && i % 2 == 0;
             actors.Add(new BenchActor(
                 Key: BenchKeyOffset + (ulong)i,
                 Person: generated[i],
@@ -118,9 +145,6 @@ internal sealed class ChaosPeopleBench
                 PaceSpeed: strolls ? 0.45f + (i % 5) * 0.08f : 0f,
                 PhaseOffset: i * 0.73f));
         }
-
-        return FormattableString.Invariant(
-            $"People street benchmark active: {actual} wearers ({lodMode} mode) from {basePlace.Place} recipes.");
     }
 
     internal void Draw(ChaosPersonRenderer renderer, ChaosVoxelCountry? country, double playedSeconds, float fallbackGroundY)
@@ -151,6 +175,13 @@ internal sealed class ChaosPeopleBench
             if (country is not null)
             {
                 float wy = (float)ChaosVoxelPitch.Snap(country.Land.StandHeightAt(wx, wz), ChaosVoxelPitch.Medium);
+                // Inside a settled block the paving sits above the raw land.
+                // Stand on the same terrace as the fitting room and the player.
+                var town = country.ValleyTown;
+                var site = town.Site;
+                double x = wx - site.Origin.X, z = wz - site.Origin.Z;
+                if (mode == "place" && !town.Suppressed && x >= 0 && x < site.Width && z >= 0 && z < site.Depth)
+                    wy = site.RowFloors[(int)(z / site.Side)];
                 feet = country.LocalFromWorld(wx, wy, wz);
             }
             else

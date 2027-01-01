@@ -15,6 +15,9 @@ public enum PersonPieceSlot
     Hair = 2,
     Beard = 3,
     Hat = 4,
+    Crest = 5,
+    Footwear = 6,
+    Ornament = 7,
 }
 
 /// <summary>
@@ -64,7 +67,7 @@ public readonly record struct PersonRenderStats(
 /// </summary>
 public static class PieceAssemblyPlanner
 {
-    public const int MaxPartsPerPerson = 5;
+    public const int MaxPartsPerPerson = 8;
 
     /// <summary>
     /// Selects <see cref="PersonLod.Near"/>, <see cref="PersonLod.Far"/>, or <see langword="null"/> (culled)
@@ -141,6 +144,8 @@ public static class PieceAssemblyPlanner
             pieces.Add(new PieceSpec(PersonPieceSlot.Hat, hatMesh, hatKey, [hatMorph]));
         }
 
+        // Apply fitted extras before collecting preload paths or caching appearances.
+        layout.FitPieces?.Invoke(person, cut, pieces);
         return new PersonAssemblyPlan(lod, person.Scale, [.. pieces]);
     }
 

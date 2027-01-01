@@ -32,6 +32,10 @@ Let the bonnet, apron and good coat travel between towns. There is
 no separate Orchard army. A uniform seen here tells you who sent
 somebody.
 
+Try a thread of [human villages](../peoples/overview.md) throughout
+the valley. A human binder might recognise the work of an old neighbour
+on the far side of three nonhuman powers.
+
 ## A possible first morning
 
 The surveyor wants a correction carried to the tollhouse. On the

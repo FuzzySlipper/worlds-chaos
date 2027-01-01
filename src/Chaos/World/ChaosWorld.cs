@@ -202,7 +202,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         peopleCatalog ??= ChaosPeopleCatalog.Load(engine);
 
     internal ChaosPersonRenderer EnsurePersonRenderer() =>
-        personRenderer ??= new ChaosPersonRenderer(engine, boxes, EnsurePeopleCatalog().Catalog);
+        personRenderer ??= new ChaosPersonRenderer(engine, boxes, EnsurePeopleCatalog());
 
     internal ChaosWorld(
         IEngineContext engine,

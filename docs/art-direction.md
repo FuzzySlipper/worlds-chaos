@@ -119,6 +119,28 @@ equipment readable across the street even if two units wear the same wool.
 Give the whole unit a small palette chosen together. Keep brass, linen
 straps and leather in their own colours.
 
+On [Survey Strand](strand-wardrobe.md), throw the veranda's shade over
+one face. Keep a broad light brim, a dark underside and a narrow strip
+of grosgrain. Take the red bloom on the specimen plate through the
+printing block to a dress hem. Use the garden and the packet steamer
+to distinguish the river clothes from the station's dark, fitted wool.
+Let everyday work clothes at Orchard Cross travel freely between towns.
+
+For the [Two-Sighted](two-sighted.md), let the horn sweep back in the
+same direction as the flying scarves. Keep the eye visible in profile
+and the pupils horizontal. Test the edge of a cap through a full turn
+before hanging beads from it.
+
+For the [river families](river-folk.md), keep the gaze legible under
+a survey hat. Put the strongest change in silhouette behind the ear.
+Let cloth show through the membrane between the pale rays. Save the
+smallest marks for the second lid and the string of pearls below it.
+
+For the [Porcelain Folk](porcelain.md), keep the eyes alive under the
+brim. Let a glint travel across the hard face while the neck and hands
+stay matte. The narrow join at the jaw should read at speaking distance.
+Save the fine brush for the underglaze, lip and lash.
+
 In the [Court of Hours](hours-wardrobe.md), show wealth by the amount
 of cloth, the shape of the headdress and where the light catches a
 setting. Keep the same brush size as the village. Let a few broad

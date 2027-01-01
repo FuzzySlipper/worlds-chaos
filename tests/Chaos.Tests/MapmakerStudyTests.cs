@@ -111,7 +111,23 @@ public sealed class MapmakerStudyTests
             Draw();
             step += 60;
             Draw();
-            Assert.Contains("mara · portrait", game.StudyDress("celestial", "18", "mara"));
+            string human = game.StudyDress("celestial", "18", "mara");
+            Assert.Contains("mara · portrait", human);
+            Draw();
+            Assert.Equal(human, game.StudyTrace("celestial", "plain", "18", "mara"));
+            Assert.EndsWith(" · trace of stars", game.StudyTrace("celestial", "mixed", "18", "ida-read"));
+            Draw();
+            step += 145;
+            Draw();
+            Assert.EndsWith(" · trace of stars", game.StudyTrace("celestial", "stars", "18", "oskar-read"));
+            Draw();
+            Assert.Equal(human + " · trace of eclipse", game.StudyTrace("celestial", "eclipse", "18", "mara"));
+            Draw();
+            Assert.EndsWith(" · trace of wanderer", game.StudyTrace("celestial", "wanderer", "18", "oskar-walk"));
+            Draw();
+            Assert.StartsWith("Choose", game.StudyTrace("celestial", "unknown", "18", "mara"));
+            string group = game.StudyTrace("celestial", "mixed", "18", "green");
+            Assert.Equal(6, group.Split(" · trace of ").Length - 1);
             Draw();
             Assert.Contains("Meridian Guard · green", game.StudyDress("vesper", "18", "green"));
             Draw();
@@ -197,9 +213,77 @@ public sealed class MapmakerStudyTests
             step += 92;
             Draw();
             Assert.Empty(game.Country.ValleyTown.CaptureHouses());
+            Assert.Contains("Orchard Cross · green", game.StudyDress("rural", "18", "strand"));
+            Assert.Equal("colonial", game.Country.ValleyTown.Site.Set);
+            var atCustoms = game.Player.Feet;
+            Draw();
+            Assert.Contains("Railway Cut · green", game.StudyDress("utilitarian", "18", "strand"));
+            Assert.Equal(atCustoms, game.Player.Feet);
+            Draw();
+            Assert.Contains("Survey Strand · green", game.StudyDress("colonial", "18", "strand"));
+            Assert.Equal(atCustoms, game.Player.Feet);
+            Draw();
+            foreach (var name in new[] { "anja", "oskar", "rosa" })
+            {
+                Assert.Contains(name + " · home", game.StudyDress("colonial", "18", name + "-home"));
+                step += 27;
+                Draw();
+            }
+            Assert.Contains("anja · walk", game.StudyDress("colonial", "18", "anja-walk"));
+            step += 96;
+            Draw();
+            Assert.Contains("River Survey Corps · green", game.StudyDress("white-station", "18", "green"));
+            Draw();
+            Assert.Empty(game.Country.ValleyTown.CaptureHouses());
             Assert.Contains("Railway Cut · green", game.StudyDress("utilitarian", "18", "green"));
             Draw();
             Assert.Contains("lida · home", game.StudyDress("utilitarian", "18", "lida-home"));
+            Draw();
+            var station = game.Player.Feet;
+            foreach (var glaze in new[] { "ivory", "celadon", "ink", "honey" })
+            {
+                Assert.Contains(glaze + " porcelain", game.StudyPorcelain("utilitarian", glaze, "18", "lida-home"));
+                Draw();
+                Assert.Equal(station, game.Player.Feet);
+            }
+            Assert.StartsWith("Choose mixed", game.StudyPorcelain("utilitarian", "bogus", "18", "first"));
+            Assert.Contains("porcelain", game.StudyPorcelain("midnight", "mixed", "18", "green"));
+            Draw();
+            Assert.Contains("plume horns", game.StudyCircuit("first"));
+            Draw();
+            Assert.Contains("festival boots", game.StudyCobbler("festival", "horn", "oskar-boots"));
+            Draw();
+            Assert.Contains("hook nails", game.StudyCobbler("caravan", "hook", "mara-hand"));
+            Draw();
+            Assert.Contains("filed nails", game.StudyCobbler("lancer", "filed", "nels-side"));
+            Draw();
+            Assert.Contains("lagoon tide", game.StudyLanding("first"));
+            Draw();
+            Assert.Contains("long neck", game.StudyHorns("long_caravan", "plume", "18", "lida-listen-tall"));
+            Draw();
+            Assert.Contains("swift horns", game.StudyHorns("long_caravan", "swift", "18", "oskar-listen"));
+            Draw();
+            Assert.Contains("plume horns", game.StudyHorns("long_caravan", "mixed", "18", "first"));
+            Draw();
+            Assert.Contains("bow horns", game.StudyHorns("storm-blue", "bow", "18", "mara-walk"));
+            Draw();
+            Assert.DoesNotContain("horns", game.StudyDress("long_caravan", "18", "first"));
+            Draw();
+            string platform = game.StudyPlatform("first");
+            Assert.Contains("ivory porcelain", platform);
+            Assert.Contains("celadon porcelain", platform);
+            Draw();
+            Assert.Contains("lagoon tide", game.StudyTide("colonial", "lagoon", "18", "anja-walk"));
+            Draw();
+            Assert.Contains("mist tide", game.StudyTide("colonial", "mixed", "18", "green"));
+            Draw();
+            Assert.Contains("dusk tide", game.StudyTide("survey_corps", "dusk", "18", "green"));
+            Draw();
+            Assert.Contains("lida · caller", game.StudyCaller());
+            Draw();
+            step += 226;
+            Draw();
+            Assert.DoesNotContain("porcelain", game.StudyDress("utilitarian", "18", "first"));
             Draw();
             Assert.Contains("Railway garrison · green", game.StudyDress("madder", "18", "green"));
             Draw();
@@ -212,6 +296,14 @@ public sealed class MapmakerStudyTests
             Assert.Contains("lida · home", game.StudyDress("winter_porte", "18", "lida-home"));
             Draw();
             Assert.Contains("Straits Guard · green", game.StudyDress("ice-road", "18", "green"));
+            Draw();
+            foreach (var fitting in new[] { "south_gate", "bale_wharf", "sail_court", "silk_market",
+                "winter_porte_fire", "colonial_fire", "rural_fire" })
+            {
+                Assert.Contains(" · green", game.StudyDress(fitting, "18", "green"));
+                Draw();
+            }
+            Assert.Contains("quay-sentry", game.StudyDress("south_gate", "18", "lida-walk"));
             Draw();
             Assert.Contains("silas · walk", game.StudyDress("quay_guard", "18", "silas-walk"));
             Draw();

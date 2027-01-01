@@ -1,5 +1,7 @@
 # The Long Caravan on Wind Road
 
+For the horned fitting and the listening gesture, see [the Two-Sighted](two-sighted.md).
+
 Follow the four riders out of camp. From the front, the diagonal band
 from shoulder to belt tells you which company is coming. As they pass,
 look for a small square of weaving between the shoulder blades. Each

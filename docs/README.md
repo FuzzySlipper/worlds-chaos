@@ -11,8 +11,18 @@ For the places you can visit now, see [Nine districts](valley-districts.md).
 
 ## Documents
 
+- [Traces of a working](court-traces.md) — the Court of Hours, seen in a mirror polisher’s hand and an astronomer’s two small moons.
+
+- [The Two-Sighted on Wind Road](two-sighted.md) — horns, travelling caps and the listening gesture.
+
+- [Railway Cut population recipes](porcelain.md#population-recipes) and
+  [three tides at Survey Strand](river-folk.md) — ancestry, glazes and the river fittings.
+
 - [game-design.md](game-design.md) — gameplay feel, player loop, two-tier magic
   and neutrality cost, soft-X4 stakes, run endings, and explicit non-goals.
+- [South Gate watch and fire brigades](watch-and-brigades.md) — the enlisted
+  uniform, port trades and nine local issues of the pump coat.
+
 - [art-direction.md](art-direction.md) — illustrated field guide to colour, pixel
   scale, materials, figures, first-person animation and effects.
 - [environment-art.md](environment-art.md) — the broken-sun study, painted

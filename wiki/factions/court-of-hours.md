@@ -7,7 +7,7 @@ topic: factions
 aliases: [Court of Hours, Meridian Guard, Tower of the Wandering Star, celestial]
 tags: [working, visual-ref, magic]
 summary: An aristocracy of scholars whose most ambitious magic might require the cooperation of several rival households.
-related: [factions, still-current, winter-porte, court-interiors, hours-wardrobe]
+related: [factions, still-current, winter-porte, court-interiors, hours-wardrobe, court-traces]
 ---
 
 # The Court of Hours
@@ -26,6 +26,19 @@ From a divan you can catch a glimpse of the page turning itself.
 In the street the astronomer and the Lady of the Meridian wear
 [working dials](../../docs/hours-wardrobe.md#the-moving-jewel).
 The mirror polisher keeps both sleeves clear of the bench.
+
+Start with human faces. Let an occasional [trace of a working](../peoples/overview.md#at-the-court)
+betray how long a particular scholar has practised.
+
+[Watch the mirror polisher read her hand](../../docs/art/traces/reading.mp4).
+A colleague can read the stars on your cheek while you check the
+ones on your wrist. The polisher can take both readings alone.
+Suppose she spots a new star before any of the great houses do.
+Whose name goes in the tables?
+
+In the [observatory household](../../docs/court-traces.md#population-recipes)
+the mirror polisher carries stars and the Lady of the Meridian has
+no mark at all. People elsewhere can acquire the same traces.
 
 The [Persian architectural studies](../../docs/environment-art.md#court-of-hours)
 give the Court its cool rooms and patterned vaults. The Sufi and

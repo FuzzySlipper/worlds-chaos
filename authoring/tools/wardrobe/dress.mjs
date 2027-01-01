@@ -1,11 +1,24 @@
 // Match OrchardCast.Dress so the Studio preview can change seed without
 // loading the game. Edits are pinned independently of the seed.
+// Extra trades borrow a model from the normal twelve without changing
+// their home clothes. Their own outfit pins live in the fitting record.
+export function fittingSet(book, key) {
+  const fitting = book.fittings?.[key];
+  if (!fitting) return book.sets[key];
+  const source = book.sets[fitting.source];
+  return {
+    ...source,
+    ...fitting,
+    roles: Object.fromEntries(Object.entries(fitting.slots).map(([id, slot]) => [id, source.roles[slot]])),
+  };
+}
+
 export function jobs(catalog, town) {
   if (!town) return catalog.people;
   return catalog.people.filter((p) => town.roles[p.id]).map((p) => ({ ...p, ...town.roles[p.id] }));
 }
 
-export function dress(catalog, seed, eyes, frames, town) {
+export function dress(catalog, seed, eyes, frames, town, glaze, tide, horns) {
   const { people, faces, edits } = catalog;
   function rank(name) {
     let h = seed ^ 2166136261;
@@ -50,12 +63,26 @@ export function dress(catalog, seed, eyes, frames, town) {
     // Reserve the full cast's faces even when previewing just a section.
     const role = town?.roles[job.id];
     if (town && !role) continue;
+    const crest = horns === 'mixed' ? Object.keys(catalog.horns).find(k => catalog.horns[k].includes(face)) : horns;
+    const fleece = crest && Object.keys(catalog.fleeces).find(k => catalog.fleeces[k].faces.includes(face));
     const cut = pick('cut', role?.cuts ?? job.cuts, used);
     const hats = role?.hats ?? job.hats;
     used.add(cut);
     byName.set(job.id, {
       name: job.id,
       face,
+      ...(fleece && { horns: crest, fleece }),
+      ...(tide && {
+        tide: tide === 'mixed'
+          ? Object.keys(catalog.soundings).find((key) => catalog.soundings[key].faces.includes(face))
+          : tide,
+      }),
+      ...(glaze && {
+        glaze:
+          glaze === 'mixed'
+            ? Object.keys(catalog.porcelain).find((key) => catalog.porcelain[key].faces.includes(face))
+            : glaze,
+      }),
       cut,
       hair: pick('hair', faces[face].hair),
       ink: pick('ink', faces[face].inks),
@@ -70,7 +97,7 @@ export function dress(catalog, seed, eyes, frames, town) {
         catalog.bodyWeights,
       ),
       beard:
-        job.frame === 'm'
+        !fleece && job.frame === 'm'
           ? weighted(job.id + '/facial', pin.beard, Object.keys(catalog.grooming).sort(), catalog.grooming)
           : 'none',
     });

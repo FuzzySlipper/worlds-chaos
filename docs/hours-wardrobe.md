@@ -13,6 +13,8 @@ twelve adults as [Orchard Cross](orchard-wardrobe.md), [Railway Cut](railway-war
 and [Winter Porte](porte-wardrobe.md). Try another town with a face or
 build pinned. The wearer travels and the clothes stay with the town.
 This fitting lives outside the population and its schedules.
+For the light that travels from a reader’s cheek to the back of
+the hand, see [Traces of a working](court-traces.md).
 
 ## From the steps
 

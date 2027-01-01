@@ -11,7 +11,8 @@ import { hoursHats } from './hours-hats.mjs';
 import { worksHats } from './works-hats.mjs';
 import { terraceHats } from './terrace-hats.mjs';
 import { canalHats } from './canal-hats.mjs';
-import { roadHats } from './road-hats.mjs';
+import { roadHats, hornSeat } from './road-hats.mjs';
+import { strandHats } from './strand-hats.mjs';
 
 const [studio, game] = process.argv.slice(2, 4).map((s) => resolve(s));
 const tools = await workbench(studio, game);
@@ -73,6 +74,7 @@ for (const frame of ['m', 'f']) {
   const rig = heads[0].rig;
   for (const [key, entry] of Object.entries(roster.hats)) {
     if (entry.frame !== frame) continue;
+    if (process.argv.includes('--brigade') && !key.startsWith('fire-') && key !== 'gate-fez') continue;
     if (process.argv.includes('--service') && !entry.uniform) continue;
     if (process.argv.includes('--porte') && !porteHats[key]) continue;
     if (process.argv.includes('--hours') && !hoursHats[key]) continue;
@@ -80,12 +82,18 @@ for (const frame of ['m', 'f']) {
     if (process.argv.includes('--terrace') && !terraceHats[key]) continue;
     if (process.argv.includes('--canal') && !canalHats[key]) continue;
     if (process.argv.includes('--road') && !roadHats[key]) continue;
+    if (process.argv.includes('--horns') && !hornSeat(key)) continue;
+    if (process.argv.includes('--strand') && !strandHats[key]) continue;
     const fits = entry.fit === 'sewn' ? heads.flatMap((h) => h.styles) : heads;
     const zones = entry.uniform ? ['crown', 'band', 'millinery'] : ['millinery'];
     const pieces = zones.map((name, i) => {
       const shapes = fits.map(({ skull, points }) =>
         makeHat(tools, key, skull, points, entry.uniform ? i : null),
       );
+      // A second additive target opens the curtain at the sides and
+      // moves the string of beads out of the wearer's lateral view.
+      if (hornSeat(key))
+        shapes.push(makeHat(tools, key, { ...fits[0].skull, hornSeat: true }, fits[0].points, entry.uniform ? i : null));
       const base = shapes[0];
       const shape = new BufferGeometry();
       const attr = (array, n = 3) => new BufferAttribute(Float32Array.from(array), n);
@@ -101,7 +109,7 @@ for (const frame of ['m', 'f']) {
         if (fit.positions.length !== base.positions.length)
           throw Error('Inconsistent hat panels for ' + key);
         const offsets = attr(fit.positions);
-        offsets.name = fits[i].name;
+        offsets.name = fits[i]?.name ?? 'horn-seat';
         for (let j = 0; j < offsets.array.length; j++) offsets.array[j] -= base.positions[j];
         return offsets;
       });

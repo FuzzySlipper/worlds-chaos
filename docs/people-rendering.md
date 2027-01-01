@@ -6,6 +6,17 @@ piece-based renderer, what crowds of 20, 50, and 100 people cost on desktop
 Vulkan, when a thinned far form becomes worthwhile, and how the browser page
 stays within a practical download budget.
 
+## Inspect a place
+
+On level ground try `chaos.people.place court-of-hours all drawn`.
+This runs the actual place generator and draws its household ahead
+of you with the shared renderer. To see a single resident close up,
+try `chaos.people.place wind-road road-guest drawn`. Substitute
+`plain`, `stars`, `eclipse` or `wanderer` for `drawn` to compare a
+different trace for this preview only. Clear the line with
+`chaos.people.place off all drawn`. This shares the benchmark's
+preview slot. It gives nobody a new schedule or a new home.
+
 ## Architecture
 
 ### Game-agnostic core (`src/Chaos/Residents/Core/PieceAssembly.cs`)
@@ -29,6 +40,15 @@ once Winter Porte runs on it):
   before near-only `Hair` and `Beard` so approaching a town shows silhouettes
   first.
 
+[ChaosFittings](../src/Chaos/Residents/ChaosFittings.cs) adds the
+river fans, horns, footwear and wandering sun to both plans where
+needed. Preloading uses the same list. The eight piece slots also
+set the spacing between two wearers' draw IDs. [Court traces](court-traces.md#population-recipes)
+can appear over any of the finishes. A star chart changes the head
+and coat appearance keys, an eclipse changes the head alone and a
+wandering sun adds a separate animated piece. The underlying face
+and coat meshes stay shared.
+
 ### Chaos renderer (`src/Chaos/Residents/ChaosPersonRenderer.cs`)
 
 - **Shared resources across all wearers:** meshes (`RenderResource`), textures
@@ -37,6 +57,10 @@ once Winter Porte runs on it):
   piece `Appearance` handles (keyed by `(MeshPath, AppearanceKey)` so distinct
   hair or beard styles never collide) are cached and reused across every wearer
   sharing a cut, colour, face, hair, beard, ink, or hat.
+  The material key includes the trace, mask and cutout flag. Read
+  the optional mask as linear data alongside the sRGB skin. The
+  same dye and pose calculations serve the street and the fitting
+  room in [ResidentPaint](../src/Chaos/Field/ResidentPaint.cs).
 - **Strict on-demand streaming:** nothing is loaded at boot. Opening is bounded
   to `MaxOpensPerFrame = 2` (with `Deferred = true` GPU uploads) and
   `QueuePreload` / `PreloadOne` lets places trickle-load ahead of arrival. When a

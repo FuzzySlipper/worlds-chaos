@@ -848,6 +848,37 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         page.Button("Fists", "chaos.goto fists");
         page.Button("Casting", "chaos.goto spell");
         page.Button("Use and throw", "chaos.goto hands");
+        page.Under("Survey Strand residents");
+        page.Button("At customs · Orchard Cross", "chaos.dress rural saved strand");
+        page.Button("At customs · Railway Cut", "chaos.dress utilitarian saved strand");
+        page.Button("At customs · Survey Strand", "chaos.dress colonial saved strand");
+        page.Button("Survey Strand · All twelve", "chaos.dress colonial saved green");
+        page.Button("Residence, soundings and engine", "chaos.dress colonial saved second");
+        page.Button("Collector, nursery and steamer", "chaos.dress colonial saved third");
+        page.Button("Field botanist · Bungalow", "chaos.dress colonial saved lida-home");
+        page.Button("Illustrator · On the street", "chaos.dress colonial saved anja-walk");
+        page.Button("Illustrator · In the shade", "chaos.dress colonial saved anja-home");
+        page.Button("Porcelain painter · Hand fan", "chaos.dress colonial saved rosa-home");
+        page.Button("Survey Corps · White station", "chaos.dress white-station saved green");
+        page.Button("Survey Corps · Ochre bank", "chaos.dress ochre-bank saved green");
+        page.Button("Survey Corps · Blue water", "chaos.dress blue-water saved green");
+        page.Under("Horned travellers");
+        page.Button("Silk merchant · Swift", "chaos.horns long_caravan swift 18 lida");
+        page.Button("Silk merchant · Bow", "chaos.horns long_caravan bow 18 lida");
+        page.Button("Silk merchant · Plume", "chaos.horns long_caravan plume 18 lida");
+        page.Button("Listening · Standard neck", "chaos.horns long_caravan swift 18 oskar-listen-short");
+        page.Button("Listening · Longer neck", "chaos.horns long_caravan swift 18 oskar-listen-tall");
+        page.Button("Camp · Recipes", "chaos.circuit first");
+        page.Button("Fingers · Horn nails", "chaos.cobbler caravan horn oskar-hand");
+        page.Button("Fingers · Filed", "chaos.cobbler caravan filed oskar-hand");
+        page.Button("Fingers · Hook", "chaos.cobbler caravan hook oskar-hand");
+        page.Button("Walking boots", "chaos.cobbler caravan horn oskar-boots");
+        page.Button("Festival shoes", "chaos.cobbler festival horn oskar-boots");
+        page.Button("Walk past the cobbler", "chaos.cobbler festival horn oskar-stride");
+        page.Button("Riding boots", "chaos.cobbler lancer horn oskar-boots");
+        page.Button("Four households", "chaos.horns long_caravan mixed 18 first");
+        page.Button("Wind reader · Walk", "chaos.horns long_caravan mixed 18 mara-walk");
+        page.Button("Escort · Storm Blue", "chaos.horns storm-blue mixed 18 green");
         page.Under("The Long Caravan");
         page.Button("Wind Road · All twelve", "chaos.dress long_caravan saved green");
         page.Button("Silk, maps, wheels and sails", "chaos.dress long_caravan saved first");
@@ -910,6 +941,16 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         page.Button("Works Reserve · Mains", "chaos.dress mains saved green");
         page.Button("Works Reserve · Limewash", "chaos.dress limewash saved green");
         page.Button("Works Reserve · Blackout", "chaos.dress blackout saved green");
+        page.Under("Court of Hours · Traces");
+        page.Button("Lady of the Meridian · Unmarked", "chaos.trace celestial plain 18 mara");
+        page.Button("Lady of the Meridian · Stars", "chaos.trace celestial stars 18 mara");
+        page.Button("Lady of the Meridian · Eclipse", "chaos.trace celestial eclipse 18 mara");
+        page.Button("Lady of the Meridian · Wanderer", "chaos.trace celestial wanderer 18 mara");
+        page.Button("Reading the stars · Mirror polisher", "chaos.trace celestial stars 18 ida-read");
+        page.Button("Mirror polisher · Stars", "chaos.trace celestial stars 18 ida");
+        page.Button("Mirror polisher · Hand", "chaos.trace celestial stars 18 ida-hand");
+        page.Button("Astronomer · Wanderer", "chaos.trace celestial wanderer 18 oskar");
+        page.Button("On the steps · All twelve", "chaos.trace celestial mixed 18 green");
         page.Under("Court of Hours residents");
         page.Button("Observatory court · All twelve", "chaos.dress celestial saved green");
         page.Button("Folio, sky and brass", "chaos.dress celestial saved first");
@@ -920,6 +961,22 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         page.Button("Meridian Guard · Solar", "chaos.dress solar saved green");
         page.Button("Meridian Guard · Alabaster", "chaos.dress alabaster saved green");
         page.Button("Meridian Guard · Vesper", "chaos.dress vesper saved green");
+        page.Under("Porte watch and wharf");
+        page.Button("Sera and Corin · Gate watch", "chaos.dress south_gate 18 green");
+        page.Button("Sera · Day watch coat", "chaos.dress south_gate 18 lida");
+        page.Button("Porters, purser and ferry", "chaos.dress bale_wharf 18 green");
+        page.Button("Chandlery, cooperage and sail loft", "chaos.dress sail_court 18 green");
+        page.Button("Hawkers · Silk Market", "chaos.dress silk_market 18 green");
+        page.Under("Fire brigades");
+        page.Button("Winter Porte · Quay", "chaos.dress winter_porte_fire 18 green");
+        page.Button("Iron Counties · Station", "chaos.dress utilitarian_fire 18 green");
+        page.Button("Orchard Cross · Volunteers", "chaos.dress rural_fire 18 green");
+        page.Button("Soundings Company · River", "chaos.dress colonial_fire 18 green");
+        page.Button("Court of Hours · Star", "chaos.dress celestial_fire 18 green");
+        page.Button("Green Register · Mains", "chaos.dress necromancers_fire 18 green");
+        page.Button("Stair Cities · Rain court", "chaos.dress heights_fire 18 green");
+        page.Button("Still Current · Sluice", "chaos.dress still_current_fire 18 green");
+        page.Button("Long Caravan · Wind Road", "chaos.dress long_caravan_fire 18 green");
         page.Under("Winter Porte residents");
         page.Button("Customs quay · All twelve", "chaos.dress winter_porte saved green");
         page.Button("Harbour office and packet", "chaos.dress winter_porte saved first");
@@ -930,6 +987,28 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         page.Button("Straits Guard · Imperial wine", "chaos.dress imperial-wine saved green");
         page.Button("Straits Guard · Frozen crossing", "chaos.dress ice-road saved ice");
         page.Button("Leave the harbour study", "chaos.home seeded");
+        page.Under("Soundings · River folk");
+        page.Button("Pilots and visitors · Recipes", "chaos.landing first");
+        page.Button("Customs shift · Recipes", "chaos.landing second");
+        page.Button("Botanist · Mist", "chaos.tide colonial mist 18 lida");
+        page.Button("Botanist · Lagoon", "chaos.tide colonial lagoon 18 lida");
+        page.Button("Botanist · Dusk", "chaos.tide colonial dusk 18 lida");
+        page.Button("Customs steps · River folk", "chaos.tide colonial mixed 18 first");
+        page.Button("Walking the quay", "chaos.tide colonial lagoon 18 anja-walk");
+        page.Button("River Survey Corps", "chaos.tide survey_corps mixed 18 green");
+        page.Under("Porcelain Folk");
+        page.Button("Station and visitors · Recipes", "chaos.platform first");
+        page.Button("Railway shift · Recipes", "chaos.platform second");
+        page.Button("Lida’s first face · Ticket window", "chaos.caller");
+        page.Button("At the station · Human", "chaos.dress utilitarian 18 lida");
+        page.Button("Station mistress · Ivory", "chaos.porcelain utilitarian ivory 18 lida");
+        page.Button("Station mistress · Celadon", "chaos.porcelain utilitarian celadon 18 lida");
+        page.Button("Station mistress · Ink", "chaos.porcelain utilitarian ink 18 lida");
+        page.Button("Station mistress · Honey", "chaos.porcelain utilitarian honey 18 lida");
+        page.Button("Railway Cut · Four glazes", "chaos.porcelain utilitarian mixed 18 first");
+        page.Button("All twelve · Porcelain", "chaos.porcelain utilitarian mixed 18 green");
+        page.Button("Telegrapher · Walk", "chaos.porcelain utilitarian mixed 18 anja-walk");
+        page.Button("Railway Garrison · Midnight", "chaos.porcelain midnight mixed 18 green");
         page.Under("Railway Cut residents");
         page.Button("Station yard · All twelve", "chaos.dress utilitarian saved green");
         page.Button("Station and engineering", "chaos.dress utilitarian saved first");
@@ -1244,19 +1323,126 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
     [DebugCommand("chaos.dress", Description = "Wardrobe set or livery, cast seed or saved, then a cast view. Try chaos.dress winter_porte 18 first or chaos.dress ice-road 18 ice.")]
     public string StudyDress(string set, string seed, string view)
+        => FitCast(set, seed, view, null);
+
+    [DebugCommand("chaos.caller", Description = "Lida and her first face at the Railway Cut ticket window. Clear with chaos.ivar off.")]
+    public string StudyCaller()
+    {
+        // The earlier plate was taken from Lida on cast 18. Ignore pinned
+        // swaps in this vignette without writing to the saved cast.
+        var roster = OrchardCast.Load(engine) with { Edits = [] };
+        var town = roster.Sets["utilitarian"] with { Edits = [] };
+        var lida = roster.Dress(18, wardrobe ?? ResidentWardrobe.Load(engine), town, "ivory").Single(p => p.Name == "lida");
+        return VisitOrchard(lida.Name, "caller", roster, [lida], town);
+    }
+
+    [DebugCommand("chaos.platform", Description = "Railway Cut population recipes. Try first, second or green.")]
+    public string StudyPlatform(string view) => StudyResidents("railway-cut", view);
+
+    [DebugCommand("chaos.landing", Description = "Survey Strand population recipes. Try first, second or green.")]
+    public string StudyLanding(string view) => StudyResidents("survey-strand", view);
+
+    [DebugCommand("chaos.circuit", Description = "Wind Road population recipes. Try first, second or green.")]
+    public string StudyCircuit(string view) => StudyResidents("wind-road", view);
+
+    private string StudyResidents(string placeId, string view)
+    {
+        if (view is not ("first" or "second" or "green")) return "Choose first, second or green";
+        var roster = OrchardCast.Load(engine);
+        var place = ChaosPeopleCatalog.LoadPlace(engine, placeId);
+        var residents = PlacePeopleGenerator.Generate(ChaosPeopleCatalog.Load(engine, roster).Catalog, place);
+        var cast = residents.Skip(view == "second" ? 4 : 0).Take(view == "green" ? 8 : 4)
+            .Select(ChaosPeopleCatalog.Fit).ToArray();
+        if (cast.Length == 0) return "No residents on this part of the platform";
+        string result = VisitOrchard(cast[0].Name, "green", roster, cast, roster.Sets[place.People]);
+        return result + "\n" + string.Join("\n", cast.Select(p => p.Description));
+    }
+
+    [DebugCommand("chaos.porcelain", Description = "Wardrobe, glaze, seed and view. Try chaos.porcelain utilitarian mixed 18 first or chaos.porcelain midnight ivory 18 green.")]
+    public string StudyPorcelain(string set, string glaze, string seed, string view)
+        => FitCast(set, seed, view, glaze);
+
+    [DebugCommand("chaos.tide", Description = "River fitting. Try chaos.tide colonial mist 18 lida, lagoon, dusk or mixed.")]
+    public string StudyTide(string set, string tide, string seed, string view)
+        => FitCast(set, seed, view, null, tide);
+
+    [DebugCommand("chaos.horns", Description = "Wind Road fitting. Try chaos.horns long_caravan mixed 18 first, swift, bow or plume.")]
+    public string StudyHorns(string set, string horns, string seed, string view)
+        => FitCast(set, seed, view, null, horns: horns);
+
+    [DebugCommand("chaos.cobbler", Description = "Shoes, nails and fitting. Try chaos.cobbler festival horn oskar-boots or caravan hook mara-hand.")]
+    public string StudyCobbler(string shoes, string nails, string view)
+    {
+        if (shoes is not ("festival" or "caravan" or "lancer")) return "Choose festival, caravan or lancer";
+        if (nails is not ("horn" or "hook" or "filed")) return "Choose horn, hook or filed";
+        return FitCast("long_caravan", "18", view, null, horns: "mixed", shoes: shoes, nails: nails);
+    }
+
+    [DebugCommand("chaos.trace", Description = "A trace of a working. Try chaos.trace celestial stars 18 ida, eclipse, wanderer, mixed or plain.")]
+    public string StudyTrace(string set, string working, string seed, string view)
+        => FitCast(set, seed, view, null, working: working);
+
+    private string FitCast(string set, string seed, string view, string? glaze, string? tide = null,
+        string? horns = null, string? shoes = null, string nails = "horn", string? working = null)
     {
         var roster = OrchardCast.Load(engine);
-        var town = roster.Sets.GetValueOrDefault(set);
+        if (glaze is not (null or "mixed") && !roster.Porcelain.ContainsKey(glaze))
+            return "Choose mixed or " + string.Join(", ", roster.Porcelain.Keys);
+        var town = roster.Fitting(set);
         if (town == null && set != "rural")
         {
             var unit = roster.Sets.Values.FirstOrDefault(s => s.Liveries?.Contains(set) == true);
             if (unit == null)
-                return "Choose rural or " + string.Join(", ", roster.Sets.Keys.Concat(roster.Sets.Values.SelectMany(s => s.Liveries ?? [])));
+                return "Choose rural or " + string.Join(", ", roster.Fittings.Keys.Concat(roster.Sets.Keys).Concat(roster.Sets.Values.SelectMany(s => s.Liveries ?? [])));
             town = unit with { Livery = set };
         }
         uint number = roster.Seed;
         if (seed != "saved" && !uint.TryParse(seed, out number)) return "Choose saved or a cast seed";
-        var cast = roster.Dress(number, wardrobe ?? ResidentWardrobe.Load(engine), town);
+        var cast = roster.Dress(number, wardrobe ?? ResidentWardrobe.Load(engine), town, glaze);
+        if (working != null)
+        {
+            if (working is not ("mixed" or "plain") && !roster.Workings.ContainsKey(working))
+                return "Choose plain, mixed, stars, eclipse or wanderer";
+            for (int i = 0; i < cast.Length; i++)
+            {
+                var look = cast[i];
+                string? trace = working switch
+                {
+                    "plain" => null,
+                    "mixed" => roster.Workings.FirstOrDefault(w => w.Value.Contains(look.Name)).Key,
+                    _ => working
+                };
+                cast[i] = look with { Working = trace };
+            }
+        }
+        if (tide != null)
+        {
+            if (tide != "mixed" && !roster.Soundings.ContainsKey(tide)) return "Choose mixed, mist, lagoon or dusk";
+            for (int i = 0; i < cast.Length; i++)
+            {
+                var look = cast[i];
+                string? paint = tide == "mixed"
+                    ? roster.Soundings.FirstOrDefault(k => k.Value.Faces.Contains(look.Face)).Key : tide;
+                cast[i] = look with { Tide = paint };
+            }
+        }
+        if (horns != null)
+        {
+            bool tall = !view.EndsWith("-short", StringComparison.Ordinal);
+            if (!tall) view = view[..^6];
+            else if (view.EndsWith("-tall", StringComparison.Ordinal)) view = view[..^5];
+            if (horns != "mixed" && !roster.Horns.ContainsKey(horns)) return "Choose mixed, swift, bow or plume";
+            for (int i = 0; i < cast.Length; i++)
+            {
+                var look = cast[i];
+                var coat = roster.Fleeces.FirstOrDefault(k => k.Value.Faces.Contains(look.Face)).Key;
+                var crest = horns == "mixed" ? roster.Horns.FirstOrDefault(k => k.Value.Contains(look.Face)).Key : horns;
+                // Keep the human whisker pins for the ordinary cast. The long muzzle carries its own fleece.
+                if (coat != null && crest != null)
+                    cast[i] = look with { Fleece = coat, Horns = crest, Beard = "none", TallNeck = tall,
+                        Shoes = shoes ?? roster.Cuts[look.Cut].Shoes, Nails = nails };
+            }
+        }
         if (view == "ice" && town?.District == "winter_porte")
         {
             if (world!.Travel.IsActive) return "Step down from road travel before visiting the crossing.";
@@ -1267,7 +1453,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             }
             view = "green";
         }
-        int start = view switch { "first" => 0, "second" => 4, "third" => 8, _ => -1 };
+        // Keep the light, camera and four marks fixed for a change of dress.
+        int start = view switch { "first" or "strand" => 0, "second" => 4, "third" => 8, _ => -1 };
         string choice = "green";
         if (start >= cast.Length) return "Use green to see the whole group";
         if (start >= 0) cast = cast.Skip(start).Take(4).ToArray();
@@ -1276,11 +1463,23 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             string[] request = view.Split('-', 2);
             choice = request.Length == 1 ? "portrait" : request[1];
             var person = cast.FirstOrDefault(p => p.Name == request[0]);
-            if (person == null || choice is not ("home" or "portrait" or "walk" or "path"))
+            if (person != null && working != null && choice == "read" && person.Kit is "f" or "m")
+            {
+                person = person with { Reading = true };
+                choice = "portrait";
+            }
+            if (person?.Horns != null && choice == "listen")
+            {
+                person = person with { Listening = true };
+                choice = "portrait";
+            }
+            bool detail = (person?.Horns != null && choice is "boots" or "hand" or "side" or "stride")
+                || (working != null && choice == "hand");
+            if (person == null || !detail && choice is not ("home" or "portrait" or "walk" or "path"))
                 return "Choose green or " + string.Join(", ", cast.Select(p => p.Name));
             cast = [person];
         }
-        string result = VisitOrchard(cast[0].Name, choice, roster, cast, town);
+        string result = VisitOrchard(cast[0].Name, choice, roster, cast, town, view == "strand" ? "colonial" : null);
         return $"Cast {number} · {result}\n" + string.Join("\n", cast.Select(person => person.Description));
     }
 
@@ -1318,7 +1517,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     public string StudyOrchard(string resident, string choice) => VisitOrchard(resident, choice);
 
     private string VisitOrchard(string resident, string choice, OrchardCast? roster = null, OrchardLook[]? cast = null,
-        TownDress? dress = null)
+        TownDress? dress = null, string? backdrop = null)
     {
         if (choice == "off")
         {
@@ -1336,13 +1535,13 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         bool mapmaker = resident == "ivar" && choice is "cottage" or "survey";
         if (cast == null && !(group || single || mapmaker))
             return "Choose marta, pavel or ivar and home, portrait, path or walk. Use all green for the group.";
-        string district = dress?.District ?? "rural";
+        string district = backdrop ?? dress?.District ?? "rural";
         bool railway = district == "utilitarian", port = district == "winter_porte", court = district == "celestial";
         bool works = district == "necromancers", heights = district == "heights", canal = district == "still_current";
-        bool caravan = district == "long_caravan";
+        bool caravan = district == "long_caravan", strand = district == "colonial";
         string place = district switch
         {
-            "long_caravan" => "Wind Road", "still_current" => "Still Current", "heights" => "Painted Heights",
+            "colonial" => "Survey Strand", "long_caravan" => "Wind Road", "still_current" => "Still Current", "heights" => "Painted Heights",
             "necromancers" => "Green Register", "celestial" => "Court of Hours",
             "winter_porte" => "Winter Porte", "utilitarian" => "Railway Cut", _ => "Orchard Cross"
         };
@@ -1363,10 +1562,18 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             GoTo(port ? "porte-quay" : district);
         var town = country.ValleyTown;
         if (harbour == null) town.FillNow(country.OriginX, country.OriginZ);
-        bool outside = choice is "walk" or "path" or "green" or "march" or "salute";
+        bool outside = choice is "boots" or "hand" or "side" or "stride" or "walk" or "path" or "green" or "march" or "salute";
         bool regiment = cast?[0].Rank != null;
         string house = district switch
         {
+            "colonial" when outside => "portico",
+            "colonial" when dress?.Livery != null => "gallery",
+            "colonial" => resident switch
+            {
+                "lida" or "anja" or "petra" => "bungalow",
+                "oskar" or "silas" or "nels" or "linus" => "gallery",
+                _ => "portico"
+            },
             "long_caravan" when outside || dress?.Livery != null => "council",
             "long_caravan" => resident switch
             {
@@ -1412,8 +1619,18 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         Vector3 Ice(float x, float z) => Quay(x, z) + Vector3.UnitY * (PorteLanding.Ice * ChaosCottage.VoxelSize);
         var (feet, camera) = choice switch
         {
+            // Clear the steps and the shadow of the deep veranda.
+            "green" when strand && cast?.Length > 4 => (Point(-2, -128), Point(-2, -234)),
+            "green" when strand => (Point(-2, -128), Point(-2, -175)),
+            "path" when strand => (Point(-2, -128), Point(8, -169)),
+            "walk" when strand => (Point(-2, -128), Point(-2, -176)),
+            "home" when strand && house == "gallery" => (Point(-10, 4), Point(7, -25)),
+            "portrait" when strand && house == "gallery" => (Point(-10, 4), Point(-4, -8)),
+            "home" when strand => (Point(-5, -1), Point(5, -31)),
+            "portrait" when strand => (Point(-5, -1), Point(1, -14)),
             // Keep behind the two road lamps, with the full standard
             // above the right shoulder. Leave the route table clear.
+            "boots" or "hand" or "side" => (Point(-2, -90), Point(-2, -135)),
             "green" when caravan && cast?.Length > 4 => (Point(-2, -90), Point(-2, -199)),
             "green" when caravan => (Point(-2, -90), Point(-2, -135)),
             "home" when caravan && house == "council" => (Point(2, -8), Point(-25, -30)),
@@ -1473,6 +1690,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             "green" when railway => (Point(25, -103), Point(-5, -133)),
             "green" when cast?.Length > 4 => (Point(-2, -82), Point(-2, -188)),
             "green" when cast != null => (Point(-2, -82), Point(-2, -125)),
+            "caller" => (Point(11, -2), Point(16, -15)),
             "portrait" when railway => (Point(-6, -6), Point(3, -16)),
             "home" when railway => (Point(-8, -2), Point(7, -28)),
             "portrait" when cast != null => (Point(-21, 9), Point(-12, -1)),
@@ -1484,10 +1702,13 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             "portrait" => (Point(-21, 9), Point(-15, 0)),
             _ => (Point(-21, 9), Point(-2, -23))
         };
-        float yaw = MathF.Atan2(feet.X - camera.X, camera.Z - feet.Z) * 180 / MathF.PI;
+        // Look between the two faces at the ticket counter.
+        Vector3 target = choice == "caller" ? Point(16, 2) : feet;
+        float yaw = MathF.Atan2(target.X - camera.X, camera.Z - target.Z) * 180 / MathF.PI;
         float pitch = choice switch
         {
             "march" => -8,
+            "caller" => -16,
             "salute" when cast!.Length == 1 => -10,
             "green" or "salute" when regiment && cast!.Length > 4 => -8,
             "salute" => -13,
@@ -1518,8 +1739,11 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             if (cast != null && roster != null)
             {
                 for (int i = 0; i < cast.Length; i++)
+                {
+                    int seat = cast[i].Skeletal ? -1 : Array.FindIndex(roster.People, p => p.Id == cast[i].Name);
                     orchard.Add(new OrchardSitter(engine, fittingLibrary, roster, cast[i],
-                        cast[i].Skeletal ? roster.People.Length + i : Array.FindIndex(roster.People, p => p.Id == cast[i].Name), Bay(i)));
+                        seat < 0 ? roster.People.Length + i : seat, Bay(i)));
+                }
             }
             else if (group)
             {
@@ -1553,10 +1777,11 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 at = Point(24 - file * 19, z);
                 walk = Point(96 - file * 19, z) - at;
             }
-            else if (choice == "walk")
+            else if (choice is "walk" or "stride")
             {
-                at = port ? Quay(-9.25f, -5.75f) : works ? Point(1, -99) : Point(-38, -82);
-                walk = (port ? Quay(-4.75f, -5.75f) : works ? Point(73, -99) : Point(34, -82)) - at;
+                int pathZ = strand ? -128 : -82;
+                at = port ? Quay(-9.25f, -5.75f) : works ? Point(1, -99) : Point(-38, pathZ);
+                walk = (port ? Quay(-4.75f, -5.75f) : works ? Point(73, -99) : Point(34, pathZ)) - at;
             }
             if (outside && harbour == null)
             {
@@ -1567,6 +1792,35 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             }
             orchard[i].Place(choice, at, facing, Point(-40, 8) + Vector3.UnitY * .58f,
                 Point(-24, 36 + (home?.Plan ?? country.Cottage!.Plan).Rear) + Vector3.UnitY * 1.5f, walk);
+            if (choice is "boots" or "hand" or "side" or "stride")
+            {
+                // Compare at the same low angle without turning the wearer
+                // to face the lens or moving the camera underground.
+                var look = cast![0];
+                var aim = choice switch
+                {
+                    "hand" => new Vector3(look.Female ? -.35f : -.33f, look.Female ? .73f : .775f, -.045f),
+                    "stride" => walk * .50f / look.Scale + Vector3.UnitY * .25f,
+                    _ => new Vector3(0, .13f, -.07f)
+                };
+                var delta = choice switch
+                {
+                    "hand" => new Vector3(-.27f, .03f, -.08f),
+                    "side" => new Vector3(-.49f, .11f, -.19f),
+                    "stride" => new Vector3(.08f, .07f, -1.04f),
+                    _ => new Vector3(-.15f, .18f, -.47f)
+                };
+                camera = at + (aim + delta) * look.Scale;
+                yaw = MathF.Atan2(-delta.X, delta.Z) * 180 / MathF.PI;
+                SetView(camera.X, camera.Z, 2.1f, yaw, -MathF.Asin(delta.Y / delta.Length()) * 180 / MathF.PI);
+                flyEyes = country.LocalFromWorld(camera.X, camera.Y, camera.Z);
+                player.PublishAt(flyEyes, 0);
+            }
+            if (choice == "caller")
+            {
+                // The counter is 16 courses above the floor, between the bell and the fare card.
+                orchard[i].PlaceCaller(Point(21, 5) + Vector3.UnitY, Point(21, -8) + Vector3.UnitY);
+            }
         }
         return $"{StudyName()} · {choice} · {orchard[0].FinishName} · feet {feet} · camera {camera} · yaw {yaw}";
 
@@ -1899,17 +2153,34 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         ChaosPeopleCatalog catalog = world.EnsurePeopleCatalog();
         ChaosPersonRenderer renderer = world.EnsurePersonRenderer();
         PlacePeopleSpec porte = ChaosPeopleCatalog.LoadPlace(engine, "winter-porte");
-        Vector3 anchorWorld = country is not null
-            ? ToWorldVector(country, flying ? flyEyes : player.Feet)
-            : (flying ? flyEyes : player.Feet);
-        Vector3 forward = player.Forward;
-        return world.PeopleBench.Spawn(catalog, porte, renderer, anchorWorld, forward, count, lodMode);
+        return world.PeopleBench.Spawn(catalog, porte, renderer, PeopleAnchor(), player.Forward, count, lodMode);
+    }
 
-        static Vector3 ToWorldVector(ChaosVoxelCountry c, Vector3 local)
-        {
-            (double wx, double wy, double wz) = c.WorldFromLocal(local);
-            return new Vector3((float)wx, (float)wy, (float)wz);
-        }
+    private Vector3 PeopleAnchor()
+    {
+        Vector3 local = flying ? flyEyes : player.Feet;
+        if (country == null) return local;
+        (double wx, double wy, double wz) = country.WorldFromLocal(local);
+        return new Vector3((float)wx, (float)wy, (float)wz);
+    }
+
+    [DebugCommand("chaos.people.place", Description = "Inspect an actual place recipe here. Try chaos.people.place court-of-hours all drawn or chaos.people.place wind-road road-guest eclipse. Clear with chaos.people.place off all drawn.")]
+    public string PeoplePlaceCommand(string place, string id, string working)
+    {
+        if (world is null) return "World not ready.";
+        if (place == "off") return PeopleBenchCommand("off");
+        var places = ChaosPeopleCatalog.LoadAllPlaces(engine);
+        var spec = places.FirstOrDefault(p => p.Place == place);
+        if (spec == null) return "Choose " + string.Join(", ", places.Select(p => p.Place));
+        var catalog = world.EnsurePeopleCatalog().Catalog;
+        if (working is not ("plain" or "drawn") && catalog.Workings?.Contains(working) != true)
+            return "Choose drawn, plain, stars, eclipse or wanderer";
+        var cast = PlacePeopleGenerator.Generate(catalog, spec);
+        var shown = cast.Where(p => id == "all" || p.Id == id)
+            .Select(p => working == "drawn" ? p : p with { Working = working == "plain" ? null : working }).ToArray();
+        if (shown.Length == 0) return "Choose all or " + string.Join(", ", cast.Select(p => p.Id));
+        world.PeopleBench.Preview(world.EnsurePersonRenderer(), shown, PeopleAnchor(), player.Forward);
+        return string.Join("\n", shown.Select(p => $"{p.Id} · {p.Name} · {p.Ancestry} · {p.Working ?? "plain"} · {p.HeightCm} cm"));
     }
 
     [DebugCommand("chaos.people.stats", Description = "Reports piece-based person renderer metrics: wearers, near/far split, parts, distinct meshes/textures/materials/appearances, loaded MiB, and first-appear latency.")]
@@ -3853,7 +4124,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     {
         if (orchard.Count == 0) return scene;
         int count = scene.Length;
-        int capacity = count + OrchardSitter.MaxParts * orchard.Count;
+        int capacity = count + OrchardSitter.MaxParts * orchard.Count + 1; // one optional station caller
         if (orchardFacts.Length < capacity) orchardFacts = new AppearanceFact[capacity];
         scene.CopyTo(orchardFacts);
         foreach (var sitter in orchard)

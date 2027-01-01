@@ -3,6 +3,7 @@
 import { skirtBraid } from './braid.mjs';
 import { cutLining, trousers } from './canal-legs.mjs';
 import { equipment } from './canal-equipment.mjs';
+import { pumpKit, topBoot } from './brigade-kit.mjs';
 
 export const canalDyes = {
   legs: '#e3dcd2',
@@ -70,16 +71,19 @@ export function finishCanal(key, tools) {
     surface,
   } = tools;
   if (boundLegs || key === 'willow') cutLining(tools);
-  if (boundLegs) trousers(key, tools);
+  const fire = key === 'pump-f' || key === 'pump-m';
+  if (boundLegs) trousers(key, tools, fire ? topBoot(tools) : undefined);
   const padded = key === 'quilted' || key === 'lock-rifle';
   const senior = key === 'canal-captain' || key === 'wire';
   const robe = key === 'broker' || key === 'redseal';
   const carrier = key === 'courier';
-  const harness = carrier || key === 'wire' || key === 'gauge';
+  const harness = fire || carrier || key === 'wire' || key === 'gauge';
   const wrap = female && !uniform && key !== 'gauge';
   const sideClosure = wrap || key === 'redseal';
   const waist = female ? 1001 : 1053;
   const hem = {
+    'pump-m': 736,
+    'pump-f': 695,
     broker: 584,
     redseal: 519,
     willow: 818,
@@ -228,7 +232,7 @@ export function finishCanal(key, tools) {
       );
     }
     if (harness)
-      for (const side of carrier ? [-1, 1] : [-1]) {
+      for (const side of carrier || fire ? [-1, 1] : [-1]) {
         // Follow the same samples as the shoulder seam so a loaded strap
         // can't disappear behind the top of the jacket.
         const strap = (u, v) => {
@@ -343,7 +347,14 @@ export function finishCanal(key, tools) {
     for (const side of [-1, 1]) {
       const to = x + side * w;
       for (const edge of [-1, 1])
-        tape('cord', [x, y + edge * weight * 0.32], [to, y + edge * weight * 0.19], weight * 0.56, 10, face);
+        tape(
+          'cord',
+          [x, y + edge * weight * 0.32],
+          [to, y + edge * weight * 0.19],
+          weight * 0.56,
+          10,
+          face,
+        );
       const z = face(to, y);
       oval('cord', to, y, z + 12, weight * 0.69, weight * 0.68, 5);
       oval('facing', to, y + 1, z + 15, weight * 0.45, weight * 0.42, 3);
@@ -408,7 +419,8 @@ export function finishCanal(key, tools) {
       square('brass', 9, 36, 7);
     }
     if (padded)
-      for (const side of [-1, 1]) equipment(tools, key, side * 108, waist + 5, face(side * 108, waist) + 43);
+      for (const side of [-1, 1])
+        equipment(tools, key, side * 108, waist + 5, face(side * 108, waist) + 43);
   }
   function apron() {
     patch(
@@ -426,6 +438,11 @@ export function finishCanal(key, tools) {
     tape('porcelain', [-156, waist + 42], [155, waist + 43], 31, 14, face);
   }
   body();
+  if (fire) {
+    belt();
+    pumpKit(tools, waist, face, depthAt);
+    return;
+  }
   if (key === 'broker') vest();
   else closure();
   if (senior || ['boatman', 'gauge', 'locksmith'].includes(key)) pockets();

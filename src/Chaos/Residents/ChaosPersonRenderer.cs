@@ -1,6 +1,10 @@
 using System.Diagnostics;
 using System.Numerics;
+using Chaos.Field;
 using Chaos.Residents.Core;
+using static Chaos.Field.ResidentPaint;
+using static Chaos.Residents.ChaosFittings;
+using Trace = Chaos.Field.ResidentPaint.Trace;
 using Chaos.Towns;
 using Chaos.World;
 using Rusty.Engine;
@@ -22,14 +26,13 @@ internal sealed class ChaosPersonRenderer : IDisposable
     private const float MaxNeckRadians = 1.15f;
     private const float BodyLength = 1.7f;
     private const float LieAboveSurface = 0.11f;
-    private const ulong PartStride = 8UL;
+    private const ulong PartStride = PieceAssemblyPlanner.MaxPartsPerPerson;
     private const ulong RendererIdBase = 400_000UL;
 
-    private enum SurfaceKind { Skin = 0, Cloth = 1, Locks = 2, Scalp = 3 }
-
     private readonly record struct ColorKey(int R, int G, int B, int A);
-    private readonly record struct TextureKey(string Path, TextureWrap Wrap);
-    private readonly record struct MaterialKey(SurfaceKind Surface, string TexturePath, TextureWrap Wrap, ColorKey Tint);
+    private readonly record struct TextureKey(string Path, TextureWrap Wrap, TextureColorSpace Space);
+    private readonly record struct MaterialKey(Surface Surface, string TexturePath, TextureWrap Wrap, ColorKey Tint,
+        Trace Working, string? Mask, bool Cutout);
     private readonly record struct AppearanceCacheKey(string MeshPath, string AppearanceKey);
 
     private sealed record LoadedMesh(
@@ -42,6 +45,8 @@ internal sealed class ChaosPersonRenderer : IDisposable
         float WalkDuration,
         uint NeckJoint,
         uint HeadJoint,
+        uint LeftArm,
+        uint RightArm,
         string[] MorphNames,
         int BlinkLeft,
         int BlinkRight);
@@ -61,7 +66,7 @@ internal sealed class ChaosPersonRenderer : IDisposable
     private sealed class ShownWearer(ulong key, ulong baseId, DrawnPerson person)
     {
         internal readonly AnimationClipLayer[] Layers = new AnimationClipLayer[2];
-        internal readonly JointOverride[] HeadPose = new JointOverride[2];
+        internal readonly JointOverride[] HeadPose = new JointOverride[4];
         internal readonly List<BoundPart> Parts = new(PieceAssemblyPlanner.MaxPartsPerPerson);
         internal ulong Key => key;
         internal ulong BaseId => baseId;
@@ -82,6 +87,7 @@ internal sealed class ChaosPersonRenderer : IDisposable
     private readonly IEngineContext engine;
     private readonly BoxWorld boxes;
     private readonly WardrobeCatalog catalog;
+    private readonly OrchardCast roster;
     private readonly WardrobeAssetLayout layout;
     private readonly PersonLodTuning tuning;
 
@@ -117,13 +123,14 @@ internal sealed class ChaosPersonRenderer : IDisposable
     internal ChaosPersonRenderer(
         IEngineContext engine,
         BoxWorld boxes,
-        WardrobeCatalog catalog,
+        ChaosPeopleCatalog people,
         WardrobeAssetLayout? layout = null,
         PersonLodTuning? tuning = null)
     {
         this.engine = engine;
         this.boxes = boxes;
-        this.catalog = catalog;
+        catalog = people.Catalog;
+        roster = people.Roster;
         this.layout = layout ?? ChaosPeopleCatalog.AssetLayout;
         this.tuning = tuning ?? new PersonLodTuning();
         boxes.Published += Play;
@@ -503,16 +510,23 @@ internal sealed class ChaosPersonRenderer : IDisposable
                     && part.Mesh.NeckJoint != uint.MaxValue
                     && part.Mesh.HeadJoint != uint.MaxValue)
                 {
-                    if (MathF.Abs(one.NeckYaw) > 0.001f)
+                    bool tall = one.Person.Horns != null;
+                    if (tall || MathF.Abs(one.NeckYaw) > 0.001f)
                     {
-                        one.HeadPose[0] = HeadTurn(part.Mesh.NeckJoint, one.NeckYaw * 0.4f);
-                        one.HeadPose[1] = HeadTurn(part.Mesh.HeadJoint, one.NeckYaw * 0.6f);
-                        engine.Animation.SetPose(new(part.Instance, ReadOnlyMemory<TwoBoneIk>.Empty, one.HeadPose, ReadOnlyMemory<JointTwist>.Empty));
+                        one.HeadPose[0] = Turn(part.Mesh.NeckJoint, -one.NeckYaw * .4f, 0, tall);
+                        one.HeadPose[1] = Turn(part.Mesh.HeadJoint, -one.NeckYaw * .6f, 0, tall);
+                        int count = 2;
+                        if (tall && one.Person.Cut is not ("parasol" or "rose-fan")
+                            && part.Mesh.LeftArm != uint.MaxValue && part.Mesh.RightArm != uint.MaxValue)
+                        {
+                            float spread = one.Person.Frame == "f" ? .108f : .054f;
+                            one.HeadPose[count++] = Spread(part.Mesh.LeftArm, spread);
+                            one.HeadPose[count++] = Spread(part.Mesh.RightArm, -spread);
+                        }
+                        engine.Animation.SetPose(new(part.Instance, default, one.HeadPose.AsMemory(0, count), default));
                     }
                     else if (!float.IsNaN(part.ToldNeckYaw))
-                    {
-                        engine.Animation.SetPose(new(part.Instance, ReadOnlyMemory<TwoBoneIk>.Empty, ReadOnlyMemory<JointOverride>.Empty, ReadOnlyMemory<JointTwist>.Empty));
-                    }
+                        engine.Animation.SetPose(new(part.Instance, default, default, default));
                     part.ToldNeckYaw = one.NeckYaw;
                 }
             }
@@ -571,7 +585,9 @@ internal sealed class ChaosPersonRenderer : IDisposable
 
     private MeshMaterialBinding[] BuildMaterialBindings(DrawnPerson person, PersonPieceSlot slot)
     {
-        FaceSpec face = catalog.Faces[person.Face];
+        var look = ChaosPeopleCatalog.Fit(person);
+        var (skin, ink) = Tones(roster, look);
+        const string hours = ChaosPeopleCatalog.Hours;
         CutSpec cut = catalog.Cuts[person.Cut];
         string[] palette = catalog.Colours[person.Colour];
         Color white = new(1f, 1f, 1f, 1f);
@@ -586,54 +602,84 @@ internal sealed class ChaosPersonRenderer : IDisposable
                 Color dye0 = Dye(palette[0]);
                 Color dye1 = Dye(palette[1]);
                 Color dye2 = Dye(palette[2]);
-                Color skinTransfer = Dye(face.Skin, baseSkin);
+                Color skinTransfer = Dye(skin, baseSkin);
+                string fabric = cut.Pattern ?? person.Cut;
+                string? wrist = person.Working == "stars" ? $"{hours}hand-{fabric}.png" : null;
+                string? hands = person.Fleece == null ? null : $"{Wind}hands/{fabric}";
                 Color dye3 = Dye(palette.Length > 3 ? palette[3] : palette[2]);
                 bool frontPanel = cut.Uniform || cut.Panel;
 
                 List<MeshMaterialBinding> list = new(8);
-                void Add(SurfaceKind surface, string tex, Color tint) =>
+                void Add(Surface surface, string tex, Color tint) =>
                     list.Add(new((uint)list.Count, GetOrCreateMaterial(surface, tex, TextureWrap.Clamp, tint)));
 
-                Add(SurfaceKind.Cloth, fabricPath, white);
-                Add(SurfaceKind.Cloth, fabricPath, dye0);
-                Add(SurfaceKind.Cloth, fabricPath, dye1);
-                Add(SurfaceKind.Cloth, cut.BoundLegs && trimPath is not null ? trimPath : fabricPath, dye2);
-                Add(SurfaceKind.Skin, fabricPath, skinTransfer);
+                if (hands != null)
+                    list.Add(new(0, GetOrCreateMaterial(Surface.Cloth, hands + "-upper.png", TextureWrap.Clamp, white, cutout: true)));
+                else Add(Surface.Cloth, fabricPath, white);
+                Add(Surface.Cloth, fabricPath, dye0);
+                Add(Surface.Cloth, fabricPath, dye1);
+                Add(Surface.Cloth, cut.BoundLegs && trimPath is not null ? trimPath : fabricPath, dye2);
+                var cuff = person.Tide != null || person.Glaze != null ? Surface.Bisque : Surface.Skin;
+                list.Add(new((uint)list.Count, GetOrCreateMaterial(cuff,
+                    hands == null ? fabricPath : $"{hands}-{person.Fleece}.png", TextureWrap.Clamp,
+                    hands == null ? skinTransfer : white, wrist == null ? Trace.None : Trace.Stars, wrist)));
                 if (trimPath is not null)
                 {
-                    Add(SurfaceKind.Cloth, trimPath, white);
-                    Add(SurfaceKind.Cloth, trimPath, dye3);
-                    if (frontPanel) Add(SurfaceKind.Cloth, trimPath, dye0);
+                    Add(Surface.Cloth, trimPath, white);
+                    Add(Surface.Cloth, trimPath, dye3);
+                    if (frontPanel) Add(Surface.Cloth, trimPath, dye0);
                 }
                 return [.. list];
             }
             case PersonPieceSlot.Head:
             {
-                string faceTex = layout.FaceTexture(person.Face);
-                string eyeTex = layout.EyeTexture(person.Eyes);
+                string faceTex = person switch
+                {
+                    { Horns: not null } => $"{Wind}{person.Face}.png",
+                    { Tide: { } tide } => layout.TideTexture!(person.Face, tide),
+                    { Glaze: { } glaze } => layout.GlazeTexture!(person.Face, glaze),
+                    _ => layout.FaceTexture(person.Face)
+                };
+                string eyeTex = person switch
+                {
+                    { Fleece: { } fleece } => $"{Wind}{fleece}-eyes.png",
+                    { Tide: { } tide } => $"{Soundings}{tide}-eyes.png",
+                    _ => layout.EyeTexture(person.Eyes)
+                };
+                var trace = person.Working switch { "stars" => Trace.Stars, "eclipse" => Trace.Eclipse, _ => Trace.None };
+                string? mask = trace == Trace.None ? null : $"{hours}{person.Working}-{look.WorkingFace}.png";
                 return
                 [
-                    new(0, GetOrCreateMaterial(SurfaceKind.Skin, faceTex, TextureWrap.Clamp, white)),
-                    new(1, GetOrCreateMaterial(SurfaceKind.Cloth, eyeTex, TextureWrap.Clamp, white)),
+                    new(0, GetOrCreateMaterial(FaceSurface(look), faceTex, TextureWrap.Clamp, white, trace, mask)),
+                    new(1, GetOrCreateMaterial(Surface.Cloth, eyeTex, TextureWrap.Clamp, white,
+                        trace == Trace.Eclipse ? Trace.Iris : Trace.None)),
                 ];
             }
+            case PersonPieceSlot.Crest:
+                return person.Horns != null
+                    ? [new(0, GetOrCreateMaterial(Surface.Cloth, $"{Wind}{person.Horns}.png", TextureWrap.Clamp, white))]
+                    : [new(0, GetOrCreateMaterial(Surface.Fan, $"{Soundings}{person.Tide}-fans.png", TextureWrap.Clamp, white))];
+            case PersonPieceSlot.Footwear:
+                return [new(0, GetOrCreateMaterial(Surface.Cloth, $"{Wind}{cut.Shoes}-leather.png", TextureWrap.Clamp, white))];
+            case PersonPieceSlot.Ornament:
+                return [new(0, GetOrCreateMaterial(Surface.Cloth, hours + "sun.png", TextureWrap.Clamp, white, Trace.Sun))];
             case PersonPieceSlot.Hair:
             {
                 string dryTex = layout.FaceDryTexture(person.Face);
-                Color hairTint = Dye(catalog.Inks[person.Ink]);
+                Color hairTint = Dye(ink);
                 return
                 [
-                    new(0, GetOrCreateMaterial(SurfaceKind.Locks, dryTex, TextureWrap.Repeat, hairTint)),
-                    new(1, GetOrCreateMaterial(SurfaceKind.Scalp, dryTex, TextureWrap.Repeat, hairTint)),
+                    new(0, GetOrCreateMaterial(Surface.Locks, dryTex, TextureWrap.Repeat, hairTint)),
+                    new(1, GetOrCreateMaterial(Surface.Scalp, dryTex, TextureWrap.Repeat, hairTint)),
                 ];
             }
             case PersonPieceSlot.Beard:
             {
                 string dryTex = layout.FaceDryTexture(person.Face);
-                Color whiskerTint = Dye(catalog.Inks[person.Ink], skin: face.Skin);
+                Color whiskerTint = Dye(ink, skin: skin);
                 return
                 [
-                    new(0, GetOrCreateMaterial(SurfaceKind.Locks, dryTex, TextureWrap.Repeat, whiskerTint)),
+                    new(0, GetOrCreateMaterial(Surface.Locks, dryTex, TextureWrap.Repeat, whiskerTint)),
                 ];
             }
             case PersonPieceSlot.Hat:
@@ -646,28 +692,29 @@ internal sealed class ChaosPersonRenderer : IDisposable
                     Color dye3 = Dye(palette.Length > 3 ? palette[3] : palette[2]);
                     return
                     [
-                        new(0, GetOrCreateMaterial(SurfaceKind.Cloth, hatTex, TextureWrap.Clamp, dye0)),
-                        new(1, GetOrCreateMaterial(SurfaceKind.Cloth, hatTex, TextureWrap.Clamp, dye3)),
-                        new(2, GetOrCreateMaterial(SurfaceKind.Cloth, hatTex, TextureWrap.Clamp, white)),
+                        new(0, GetOrCreateMaterial(Surface.Cloth, hatTex, TextureWrap.Clamp, dye0)),
+                        new(1, GetOrCreateMaterial(Surface.Cloth, hatTex, TextureWrap.Clamp, dye3)),
+                        new(2, GetOrCreateMaterial(Surface.Cloth, hatTex, TextureWrap.Clamp, white)),
                     ];
                 }
-                return [new(0, GetOrCreateMaterial(SurfaceKind.Cloth, hatTex, TextureWrap.Clamp, white))];
+                return [new(0, GetOrCreateMaterial(Surface.Cloth, hatTex, TextureWrap.Clamp, white))];
             }
             default:
                 throw new ArgumentOutOfRangeException(nameof(slot), slot, null);
         }
     }
 
-    private Material GetOrCreateMaterial(SurfaceKind surface, string texturePath, TextureWrap wrap, Color tint)
+    private Material GetOrCreateMaterial(Surface surface, string texturePath, TextureWrap wrap, Color tint,
+        Trace trace = Trace.None, string? mask = null, bool cutout = false)
     {
         ColorKey tintKey = QuantizeColor(tint);
-        MaterialKey key = new(surface, texturePath, wrap, tintKey);
+        MaterialKey key = new(surface, texturePath, wrap, tintKey, trace, mask, cutout);
         if (materials.TryGetValue(key, out Material? cached))
             return cached;
 
         RenderResource texture = GetOrCreateTexture(texturePath, wrap);
         Color white = new(1f, 1f, 1f, 1f);
-        bool isHair = surface is SurfaceKind.Locks or SurfaceKind.Scalp;
+        bool isHair = surface is Surface.Locks or Surface.Scalp;
 
         MaterialRequest req = isHair
             ? new MaterialRequest(
@@ -678,23 +725,31 @@ internal sealed class ChaosPersonRenderer : IDisposable
                 Vector3.Zero,
                 0f,
                 false,
-                surface == SurfaceKind.Scalp ? MaterialAlphaMode.Blend : MaterialAlphaMode.Opaque,
+                surface == Surface.Scalp ? MaterialAlphaMode.Blend : MaterialAlphaMode.Opaque,
                 0f)
             : new MaterialRequest(
                 white,
                 new RenderResourceReference(texture),
-                surface == SurfaceKind.Skin ? 0.87f : 0.94f,
+                surface switch { Surface.Porcelain => .36f, Surface.Skin => .87f, _ => .94f },
                 tint,
                 Vector3.Zero,
                 0f,
-                true);
+                true,
+                surface == Surface.Fan ? MaterialAlphaMode.Blend : cutout ? MaterialAlphaMode.Mask : MaterialAlphaMode.Opaque,
+                .5f);
 
         if (!isHair)
         {
             outdoorShader ??= engine.Graphics.OpenResource(new RenderResourceRequest("shaders/mapmaker.wgsl")).Handle;
             req = req with
             {
-                Shader = new MaterialShader(outdoorShader, new Vector4((int)surface, 0f, 0f, 0f)) { Skinned = true },
+                Shader = new MaterialShader(outdoorShader, new Vector4((int)surface, 0f, 0f, 0f),
+                    Vector4.Zero, new Vector4(0, 0, 0, (int)trace), Vector4.Zero)
+                {
+                    Skinned = true,
+                    TextureA = mask == null ? default : new RenderResourceReference(
+                        GetOrCreateTexture(mask, TextureWrap.Clamp, TextureColorSpace.Linear))
+                },
             };
         }
 
@@ -703,16 +758,16 @@ internal sealed class ChaosPersonRenderer : IDisposable
         return created;
     }
 
-    private RenderResource GetOrCreateTexture(string path, TextureWrap wrap)
+    private RenderResource GetOrCreateTexture(string path, TextureWrap wrap, TextureColorSpace space = TextureColorSpace.Srgb)
     {
-        TextureKey key = new(path, wrap);
+        TextureKey key = new(path, wrap, space);
         if (textures.TryGetValue(key, out RenderResource? cached))
             return cached;
 
         using ContentReference source = engine.Content.OpenReference(new(path));
         long bytes = (long)engine.Content.ReadReferenceInfo(source).Span[0].ByteLength;
         RenderResource handle = engine.Graphics.OpenResourceFromContent(
-            new RenderResourceContentRequest(source, TextureFilter.Nearest, wrap) { Deferred = true }).Handle;
+            new RenderResourceContentRequest(source, TextureFilter.Nearest, wrap, space) { Deferred = true }).Handle;
         textures[key] = handle;
         loadedAssetBytes += bytes;
         return handle;
@@ -749,7 +804,8 @@ internal sealed class ChaosPersonRenderer : IDisposable
 
             LoadedMesh loaded = new(
                 path, resource, bytes, idleClip, idleDur, walkClip, walkDur,
-                neck, head, morphNames, blinkLeft, blinkRight);
+                neck, head, FindJoint(joints, "upperarm_l"), FindJoint(joints, "upperarm_r"),
+                morphNames, blinkLeft, blinkRight);
             meshes[path] = loaded;
             loadedAssetBytes += bytes;
             return loaded;
@@ -836,20 +892,6 @@ internal sealed class ChaosPersonRenderer : IDisposable
         return uint.MaxValue;
     }
 
-    private static Color Dye(string target, string ground = "#ffffff", string? skin = null)
-    {
-        static float Linear(string hex, int i)
-        {
-            byte channel = Convert.ToByte(hex.Substring(i, 2), 16);
-            float f = channel / 255f;
-            return f <= 0.04045f ? f / 12.92f : MathF.Pow((f + 0.055f) / 1.055f, 2.4f);
-        }
-        float Ratio(int i) => skin is null
-            ? Linear(target, i) / Linear(ground, i)
-            : 0.93f * Linear(target, i) + 0.07f * Linear(skin, i);
-        return new Color(Ratio(1), Ratio(3), Ratio(5), 1f);
-    }
-
     private static ColorKey QuantizeColor(Color c) => new(
         (int)MathF.Round(c.R * 1000f),
         (int)MathF.Round(c.G * 1000f),
@@ -866,11 +908,6 @@ internal sealed class ChaosPersonRenderer : IDisposable
             Quaternion.Normalize(Upright(yaw) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI * 0.5f)),
             scale);
     }
-
-    private static JointOverride HeadTurn(uint joint, float radians) => new(
-        joint, PoseSpace.Model, Additive: true, OverrideRotation: true,
-        Rotation: Quaternion.CreateFromAxisAngle(Vector3.UnitY, -radians),
-        OverrideTranslation: false, Translation: default, OverrideScale: false, Scale: 1f, Weight: 1f);
 
     private static void ClearWearerParts(ShownWearer one)
     {

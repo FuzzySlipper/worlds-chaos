@@ -5,6 +5,41 @@ namespace Chaos.Tests;
 public sealed class OrchardCastTests
 {
     [Fact]
+    public void Gate_watch_borrows_enlisted_clothes_and_each_fire_service_issues_both_fits()
+    {
+        using var host = CountryWeaponInput.CreateHost();
+        host.Call(engine =>
+        {
+            var book = ResidentWardrobe.Load(engine);
+            var catalog = OrchardCast.Load(engine);
+            var watch = catalog.Fitting("south_gate")!;
+            Assert.Equal("deep-water", watch.Livery);
+            Assert.Same(catalog.Sets["quay_guard"].Roles["sentry_f"], watch.Roles["lida"]);
+            var pair = catalog.Dress(18, book, watch with { Edits = [] });
+            Assert.Equal("quay-sentry sentinel", string.Join(' ', pair.Select(p => p.Cut)));
+            Assert.Equal("gate-fez watch-fez", string.Join(' ', pair.Select(p => p.Hat)));
+            Assert.Equal("lantern", catalog.Sets["quay_guard"].Roles["mara"].Cuts.Single());
+            foreach (var key in catalog.Fittings.Keys)
+            {
+                var shift = catalog.Fitting(key)!;
+                var looks = catalog.Dress(18, book, shift);
+                Assert.Equal(shift.Roles.Count, looks.Length);
+                foreach (var person in looks)
+                    Assert.Equal(catalog.Faces[person.Face].Frame, catalog.Cuts[person.Cut].Frame);
+            }
+            foreach (var district in new[] { "rural", "utilitarian", "winter_porte", "colonial", "celestial",
+                "long_caravan", "heights", "still_current", "necromancers" })
+            {
+                var company = catalog.Sets[district + "_fire"];
+                Assert.Equal(district, company.District);
+                var crew = catalog.Dress(18, book, company with { Edits = [] });
+                Assert.Equal("pump-f pump-m", string.Join(' ', crew.Select(p => p.Cut)));
+                Assert.All(crew, p => Assert.Equal(company.Livery, p.Colour));
+            }
+        });
+    }
+
+    [Fact]
     public void Changing_towns_keeps_the_wearers_and_issuing_colours_keeps_their_uniforms()
     {
         using var host = CountryWeaponInput.CreateHost();
@@ -26,10 +61,17 @@ public sealed class OrchardCastTests
             var rifles = roster.Sets["canal_rifles"] with { Edits = [] };
             var caravan = roster.Sets["long_caravan"] with { Edits = [] };
             var lancers = roster.Sets["wind_lancers"] with { Edits = [] };
+            var strand = roster.Sets["colonial"] with { Edits = [] };
+            var corps = roster.Sets["survey_corps"] with { Edits = [] };
             for (uint seed = 0; seed < 24; seed++)
             {
                 var rural = roster.Dress(seed, book);
                 var urban = roster.Dress(seed, book, town);
+                var porcelain = roster.Dress(seed, book, town, "mixed");
+                Assert.Equal(urban, porcelain.Select(p => p with { Glaze = null }));
+                Assert.All(porcelain, p => Assert.Contains(p.Face, roster.Porcelain[p.Glaze!].Faces));
+                var glazedUnit = roster.Dress(seed, book, unit, "mixed");
+                Assert.All(glazedUnit, p => Assert.Equal(porcelain.Single(c => c.Name == p.Name).Glaze, p.Glaze));
                 Assert.Equal(("none", "habit", "boater"), (rural[0].Hat, urban[0].Cut, urban[0].Hat));
                 var parade = roster.Dress(seed, book, unit);
                 Assert.Equal("staff line rifles signals", string.Join(' ', parade.Select(p => p.Cut)));
@@ -65,6 +107,11 @@ public sealed class OrchardCastTests
                 Assert.Equal("trail-captain iron-rider advance wind-banner", string.Join(' ', riders.Select(p => p.Cut)));
                 Assert.Equal(rural.Length, traders.Length);
                 Assert.All(traders.Concat(riders), look => Assert.Equal("road", roster.Cuts[look.Cut].Trims));
+                var river = roster.Dress(seed, book, strand);
+                var landing = roster.Dress(seed, book, corps);
+                Assert.Equal("river-major pioneer landing sextant", string.Join(' ', landing.Select(p => p.Cut)));
+                Assert.Equal(rural.Length, river.Length);
+                Assert.All(river.Concat(landing), look => Assert.Equal("strand", roster.Cuts[look.Cut].Trims));
                 if (seed == 18)
                 {
                     Assert.Equal(12, makers.Select(p => p.Cut).Distinct().Count());
@@ -76,17 +123,21 @@ public sealed class OrchardCastTests
                     Assert.Equal(12, traders.Select(p => p.Cut).Distinct().Count());
                     Assert.Equal(12, traders.Select(p => p.Hat).Distinct().Count());
                     Assert.Equal("windward", traders.Single(p => p.Name == "mara").Cut);
+                    Assert.Equal(12, river.Select(p => p.Cut).Distinct().Count());
+                    Assert.Equal(12, river.Select(p => p.Hat).Distinct().Count());
+                    Assert.Equal("parasol", river.Single(p => p.Name == "anja").Cut);
+                    Assert.Equal("rose-fan", river.Single(p => p.Name == "rosa").Cut);
                 }
                 foreach (var look in urban.Concat(parade).Concat(quay).Concat(watch).Concat(scholars).Concat(sentries)
                              .Concat(staff).Concat(detail).Concat(makers).Concat(battery).Concat(trades).Concat(companyLine)
-                             .Concat(traders).Concat(riders))
+                             .Concat(traders).Concat(riders).Concat(river).Concat(landing))
                 {
                     var p = rural.Single(r => r.Name == look.Name);
                     Assert.Equal(p with { Trade = look.Trade, Cut = look.Cut, Colour = look.Colour, Hat = look.Hat }, look);
                     Assert.Equal(roster.Faces[p.Face].Frame, roster.Cuts[look.Cut].Frame);
                 }
                 foreach (var (company, wearers) in new[] { (unit, parade), (guard, watch), (meridian, sentries),
-                             (reserve, detail), (terrace, battery), (rifles, companyLine), (lancers, riders) })
+                             (reserve, detail), (terrace, battery), (rifles, companyLine), (lancers, riders), (corps, landing) })
                     foreach (var colour in company.Liveries!)
                         Assert.Equal(wearers.Select(p => p with { Colour = colour }),
                             roster.Dress(seed, book, company with { Livery = colour }));

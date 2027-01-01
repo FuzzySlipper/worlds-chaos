@@ -39,7 +39,30 @@ internal sealed class ChaosPeopleCatalog
         HatModel: hat => $"atelier/village/hats/{hat}.glb",
         HatTexture: hat => $"atelier/village/hats/{hat}.png",
         BeardModel: beard => $"atelier/village/groom/{beard}.glb",
-        EyeTexture: eye => $"atelier/eyes/{eye}.png");
+        EyeTexture: eye => $"atelier/eyes/{eye}.png",
+        GlazeTexture: (face, glaze) => $"atelier/village/porcelain/{face}-{glaze}.png",
+        TideTexture: (face, tide) => $"atelier/village/soundings/{face}-{tide}.png",
+        TidePieces: (frame, tide) => [$"atelier/village/soundings/{tide}-eyes.png",
+            $"atelier/village/soundings/{tide}-fans.png", $"atelier/village/soundings/fans-{frame}.glb"],
+        WorkingAssets: WorkingAssets,
+        FitPieces: ChaosFittings.Apply);
+
+    internal const string Hours = "atelier/village/hours/";
+    private static IEnumerable<string> WorkingAssets(WardrobeCatalog catalog)
+    {
+        foreach (string face in catalog.Faces.Keys)
+        {
+            yield return $"{Hours}stars-{face}.png";
+            yield return $"{Hours}eclipse-{face}.png";
+            yield return $"{Hours}stars-wind-{face}.png";
+            yield return $"{Hours}eclipse-wind-{face}.png";
+        }
+        foreach (string fabric in catalog.Cuts.Select(c => c.Value.Pattern ?? c.Key).Distinct())
+            yield return $"{Hours}hand-{fabric}.png";
+        foreach (string frame in catalog.Frames.Keys)
+            yield return $"{Hours}sun-{frame}.glb";
+        yield return Hours + "sun.png";
+    }
 
     internal static readonly IReadOnlyDictionary<string, GoodFor> WorkplaceGoods = new Dictionary<string, GoodFor>(StringComparer.Ordinal)
     {
@@ -53,11 +76,14 @@ internal sealed class ChaosPeopleCatalog
 
     internal WardrobeCatalog Catalog { get; }
 
-    private ChaosPeopleCatalog(WardrobeCatalog catalog) => Catalog = catalog;
+    internal OrchardCast Roster { get; }
 
-    internal static ChaosPeopleCatalog Load(IEngineContext engine)
+    private ChaosPeopleCatalog(WardrobeCatalog catalog, OrchardCast roster) => (Catalog, Roster) = (catalog, roster);
+
+    internal static ChaosPeopleCatalog Load(IEngineContext engine) => Load(engine, OrchardCast.Load(engine));
+
+    internal static ChaosPeopleCatalog Load(IEngineContext engine, OrchardCast roster)
     {
-        OrchardCast roster = OrchardCast.Load(engine);
         ResidentWardrobe wardrobe = ResidentWardrobe.Load(engine);
         TradeCatalogueDocument tradesDoc = ReadContent(engine, "places/trades.json", ChaosWebJson.Default.TradeCatalogueDocument);
         NameCatalogueDocument namesDoc = ReadContent(engine, "places/names.json", ChaosWebJson.Default.NameCatalogueDocument);
@@ -90,7 +116,7 @@ internal sealed class ChaosPeopleCatalog
 
         Dictionary<string, CutSpec> cuts = new(StringComparer.Ordinal);
         foreach ((string cutKey, OrchardCut c) in roster.Cuts)
-            cuts[cutKey] = new CutSpec(c.Frame, c.Label, c.Base, c.Pattern, c.Uniform, c.Trims, c.Panel, c.BoundLegs);
+            cuts[cutKey] = new CutSpec(c.Frame, c.Label, c.Base, c.Pattern, c.Uniform, c.Trims, c.Panel, c.BoundLegs, c.Shoes);
 
         Dictionary<string, HatSpec> hats = new(StringComparer.Ordinal);
         foreach ((string hatKey, OrchardHat h) in roster.Hats)
@@ -143,10 +169,30 @@ internal sealed class ChaosPeopleCatalog
             HatMeans: hatMeans,
             OlderInks: OlderInkKeys,
             OlderHairs: OlderHairKeys,
-            GroomingAgeMultipliers: groomingAge);
+            GroomingAgeMultipliers: groomingAge,
+            WorkingWeights: roster.WorkingWeights,
+            Workings: roster.Workings.Keys.ToHashSet(StringComparer.Ordinal),
+            AncestryWeights: roster.AncestryWeights,
+            Ancestries: new Dictionary<string, AncestryRecipe>(StringComparer.Ordinal)
+            {
+                ["human"] = new(),
+                ["porcelain"] = new(Glazes: roster.Porcelain.ToDictionary(k => k.Key, k => (double)k.Value.Weight)),
+                ["two_sighted"] = new(
+                    Horns: roster.Horns.Keys.ToDictionary(k => k, _ => 1d),
+                    FleeceByFace: roster.Fleeces.SelectMany(pair => pair.Value.Faces.Select(face => (face, pair.Key)))
+                        .ToDictionary(pair => pair.face, pair => pair.Key)),
+                ["river"] = new(Tides: roster.Soundings.Keys.ToDictionary(k => k, _ => 1d)),
+            });
 
-        return new ChaosPeopleCatalog(catalog);
+        return new ChaosPeopleCatalog(catalog, roster);
     }
+
+    // Supply an already drawn look to the fitted renderer. Never roll a second
+    // head or let a change of uniform choose the wearer's ancestry.
+    internal static OrchardLook Fit(DrawnPerson p) =>
+        new(p.Id, p.Trade, p.Face, p.Hair, p.Ink, p.Cut, p.Colour, p.Eyes, p.HeightCm, p.Frame == "f",
+            p.Build, p.Beard, p.StatureM, p.Hat, Glaze: p.Glaze, Tide: p.Tide,
+            Horns: p.Horns, Fleece: p.Fleece, TallNeck: p.Horns != null, Working: p.Working);
 
     internal static PlacePeopleSpec LoadPlace(IEngineContext engine, string placeIdOrPath)
     {

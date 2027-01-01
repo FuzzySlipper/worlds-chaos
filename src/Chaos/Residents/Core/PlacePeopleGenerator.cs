@@ -149,6 +149,25 @@ public static class PlacePeopleGenerator
             isOutsider = false;
         }
 
+        // Origin supplies a distribution, never a rule about where someone
+        // may live. A pinned finish can also identify its ancestry.
+        string? ancestry = spec.Ancestry;
+        if (ancestry is null && catalog.Ancestries is { } families && (spec.Glaze != null || spec.Tide != null || spec.Horns != null))
+            ancestry = families.Where(pair =>
+                    (spec.Glaze != null && pair.Value.Glazes?.ContainsKey(spec.Glaze) == true)
+                    || (spec.Tide != null && pair.Value.Tides?.ContainsKey(spec.Tide) == true)
+                    || (spec.Horns != null && pair.Value.Horns?.ContainsKey(spec.Horns) == true))
+                .Select(pair => pair.Key).Order(StringComparer.Ordinal).FirstOrDefault();
+        if (ancestry is null && catalog.AncestryWeights?.TryGetValue(people, out var weights) == true && weights.Count > 0)
+            ancestry = KeyedDraw.PickWeighted(seed, id, "ancestry", BuildWeights(weights));
+        ancestry ??= "human";
+        var family = catalog.Ancestries?.GetValueOrDefault(ancestry);
+        string? Paint(string part, Dictionary<string, double>? options) => options is { Count: > 0 }
+            ? KeyedDraw.PickWeighted(seed, id, part, BuildWeights(options)) : null;
+        string? glaze = spec.Glaze ?? Paint("glaze", family?.Glazes);
+        string? tide = spec.Tide ?? Paint("tide", family?.Tides);
+        string? horns = spec.Horns ?? Paint("horns", family?.Horns);
+
         // 2. Actual allegiance — independent of people and coat.
         string allegiance = !string.IsNullOrWhiteSpace(spec.Allegiance)
             ? spec.Allegiance
@@ -239,7 +258,7 @@ public static class PlacePeopleGenerator
             ? spec.Hat
             : PickMeansWeighted(seed, id, "hat", hats, means, catalog.HatMeans);
 
-        string beard = frame == "f"
+        string beard = horns != null ? "none" : frame == "f"
             ? (!string.IsNullOrWhiteSpace(spec.Beard) ? spec.Beard : "none")
             : !string.IsNullOrWhiteSpace(spec.Beard)
                 ? spec.Beard
@@ -277,7 +296,34 @@ public static class PlacePeopleGenerator
             WorkLine: spec.WorkLine ?? trade.DefaultWorkLine,
             RestLine: spec.RestLine ?? trade.DefaultRestLine,
             IsGuard: isGuard,
-            IsOutsider: isOutsider);
+            IsOutsider: isOutsider,
+            Ancestry: ancestry,
+            Glaze: glaze,
+            Tide: tide,
+            Horns: horns,
+            Fleece: family?.FleeceByFace?.GetValueOrDefault(face),
+            Working: DrawWorking(catalog, seed, id, people, trade, spec.Working));
+    }
+
+    // A lifetime of practice can leave a trace. Only a new draw uses origin
+    // and trade. Resolve explicit "plain" to the same null as old saves.
+    internal static string? DrawWorking(WardrobeCatalog catalog, ulong seed, string id,
+        string people, TradeRecipe trade, string? pinned = null)
+    {
+        if (pinned != null) return pinned == "plain" ? null : pinned;
+        if (catalog.WorkingWeights is not { } tables ||
+            !(tables.TryGetValue(people, out var weights) || tables.TryGetValue("default", out weights)))
+            return null;
+
+        var candidates = new List<(string Key, double Weight)>(weights.Count);
+        foreach (var (key, weight) in weights)
+        {
+            double effective = key == "plain" ? weight : weight * trade.WorkingAffinity;
+            if (effective > 0) candidates.Add((key, effective));
+        }
+        if (candidates.Count == 0) return null;
+        string working = KeyedDraw.PickWeighted(seed, id, "working", candidates);
+        return working == "plain" ? null : working;
     }
 
     /// <summary>
@@ -316,9 +362,14 @@ public static class PlacePeopleGenerator
             Build: person.Build,
             HeightCm: person.HeightCm,
             Beard: person.Beard,
-            HomeKind: person.HomeKind);
+            HomeKind: person.HomeKind,
+            Ancestry: person.Ancestry,
+            Glaze: person.Glaze,
+            Tide: person.Tide,
+            Horns: person.Horns,
+            Working: person.Working ?? "plain");
 
-        return DrawOne(catalog, place, pinnedBody, resolvedName: person.Name);
+        return DrawOne(catalog, place, pinnedBody, resolvedName: person.Name) with { Fleece = person.Fleece };
     }
 
     /// <summary>

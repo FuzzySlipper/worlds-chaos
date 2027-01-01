@@ -12,7 +12,7 @@ related: [factions, winter-porte, still-current, orchard-cross, survey-strand-in
 
 # The Soundings Company
 
-**Proposed name · Survey Strand ·** `colonial` · `chaos.goto colonial`
+**Survey Strand ·** `colonial` · `chaos.goto colonial`
 
 | The double gallery | The river bungalow |
 | --- | --- |
@@ -59,5 +59,9 @@ could undo the monopoly without taking a fort.
 
 **Open question.** Who granted the original charter, and does anyone
 on the river recognise the grantor's authority?
+
+The [river families](../peoples/overview.md#on-the-river) might supply
+both the chartered officers and the independent pilots. Compare the
+[three tides at Survey Strand](../../docs/river-folk.md).
 
 [All factions](overview.md)

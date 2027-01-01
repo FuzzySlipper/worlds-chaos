@@ -1,5 +1,5 @@
 import { compare, publishBodies } from './samples.mjs';
-import { dress, jobs } from './dress.mjs';
+import { dress, jobs, fittingSet } from './dress.mjs';
 import { workbench } from './dist/preview.mjs';
 
 const label = (id) => id.replaceAll('-', ' ').replace(/^./, (c) => c.toUpperCase());
@@ -23,6 +23,8 @@ export async function castEditor(root, ctx, eyes) {
   let saved = await read(),
     book = structuredClone(saved),
     set = 'rural',
+    preview = 'human',
+    finish,
     people = book.people,
     focus = 0,
     angle = -0.18,
@@ -41,15 +43,24 @@ export async function castEditor(root, ctx, eyes) {
     </div>
   </header>
   <div id="towns" class="chooser" aria-label="Wardrobe set"></div>
+  <div class="chooser"><label>Port shifts <select id="port-shifts"></select></label>
+    <label>Fire brigades <select id="brigades"></select></label></div>
   <div id="ranks" class="chooser" hidden><button data-rank="enlisted">Enlisted</button><button data-rank="officers">Officers</button></div>
   <div id="liveries" class="chooser" hidden></div>
+  <div id="glazes" class="chooser" aria-label="Ancestry fitting"></div>
+  <div id="traces" class="chooser" aria-label="Traces of magic"></div>
+  <div id="cobbler" class="chooser" hidden>
+    <label>Shoes <select id="shoes"><option value="">By trade</option><option value="caravan">Caravan</option><option value="festival">Festival</option><option value="lancer">Lancer</option></select></label>
+    <label>Fingertips <select id="nails"><option value="horn">Horn</option><option value="filed">Filed</option><option value="hook">Hook</option></select></label>
+    <span>Fitting only</span>
+  </div>
   <div id="compare-line" class="chooser"><button id="compare-bodies">Body presets</button><button id="compare-beards">Barber</button><button id="compare-hats">Hats &amp; bonnets</button><span>Compare fits and edit weights</span></div>
   <div id="samples" hidden></div>
   <div class="studio">
     <div class="grid"><div class="caption"><b>Residents</b><small id="count"></small></div><div id="roll"></div></div>
     <div class="model">
       <div class="modes" role="group" aria-label="Preview">
-        <button data-mode="coat">Outfit</button><button data-mode="face">Portrait</button><button data-mode="detail">Details</button><button data-mode="walk">Walk</button><button data-mode="wind" hidden>Wind</button><button data-mode="salute" hidden>Salute</button>
+        <button data-mode="coat">Outfit</button><button data-mode="face">Portrait</button><button data-mode="detail">Details</button><button data-mode="walk">Walk</button><button data-mode="hand" hidden>Hand</button><button data-mode="boots" hidden>Boots</button><button data-mode="wind" hidden>Wind</button><button data-mode="salute" hidden>Salute</button>
       </div>
       <canvas width="640" height="888" id="model" aria-label="Fitted resident. Drag to turn."></canvas>
       <div class="turn"><button id="left" aria-label="Turn left">↶</button><button id="front">Front</button><button id="right" aria-label="Turn right">↷</button></div>
@@ -75,10 +86,37 @@ export async function castEditor(root, ctx, eyes) {
     const clean = JSON.stringify(book) === JSON.stringify(saved);
     $('#revert').disabled = $('#publish').disabled = clean;
   }
+  // A fitting over the current cast. Change the wardrobe or the glaze
+  // without writing a new ancestry into anyone's saved choices.
+  $('#shoes').onchange = $('#nails').onchange = () => refresh();
+  const glazes = $('#glazes');
+  function previewButton(kind, key, row = glazes) {
+    const btn = document.createElement('button');
+    btn.textContent = label(key);
+    btn.dataset[kind] = key;
+    btn.onclick = () => {
+      preview = kind;
+      finish = key;
+      refresh();
+    };
+    row.append(btn);
+  }
+  previewButton('human', 'human');
+  for (const [kind, title, recipes] of [
+    ['glaze', 'Porcelain', book.porcelain],
+    ['tide', 'Soundings', book.soundings],
+    ['horns', 'Wind Road', book.horns],
+  ]) {
+    glazes.append(title);
+    for (const key of ['mixed', ...Object.keys(recipes)]) previewButton(kind, key);
+  }
+  const traces = $('#traces');
+  traces.append('Court of Hours · Traces');
+  for (const key of ['plain', 'mixed', ...Object.keys(book.workings)]) previewButton('trace', key, traces);
   // The original Orchard Cross pins live next to the shared identity
   // fields. Keep hats, coats and dyes local to the active wardrobe.
   function edits(key) {
-    const town = book.sets[set];
+    const town = fittingSet(book, set);
     return town && ['hat', 'cut', 'colour'].includes(key) ? town.edits : book.edits;
   }
   function hasPins(id) {
@@ -112,9 +150,34 @@ export async function castEditor(root, ctx, eyes) {
       );
     },
   });
+  function selectSet(id) {
+    const who = people[focus].id;
+    if (mode === 'wind' || mode === 'salute') $('[data-mode="coat"]').click();
+    set = id;
+    people = jobs(book, fittingSet(book, id));
+    focus = Math.max(
+      0,
+      people.findIndex((p) => p.id === who),
+    );
+    refresh();
+  }
+  function selector(id, entries) {
+    const select = $(id);
+    const empty = new Option('Choose…', '');
+    empty.disabled = true;
+    select.add(empty);
+    for (const [name, group] of entries) select.add(new Option(group.label, name));
+    select.onchange = () => selectSet(select.value);
+  }
+  selector('#port-shifts', Object.entries(book.fittings));
+  selector(
+    '#brigades',
+    Object.entries(book.sets).filter(([, t]) => t.kind === 'service'),
+  );
   for (const [id, name] of [
     ['rural', 'Orchard Cross'],
     ...Object.entries(book.sets)
+      .filter(([, t]) => t.kind !== 'service')
       .sort(
         ([, a], [, b]) => a.district.localeCompare(b.district) || Number(!!a.livery) - Number(!!b.livery),
       )
@@ -123,17 +186,7 @@ export async function castEditor(root, ctx, eyes) {
     const button = document.createElement('button');
     button.textContent = name;
     button.dataset.town = id;
-    button.onclick = () => {
-      const who = people[focus].id;
-      if (mode === 'wind' || mode === 'salute') $('[data-mode="coat"]').click();
-      set = id;
-      people = jobs(book, book.sets[id]);
-      focus = Math.max(
-        0,
-        people.findIndex((p) => p.id === who),
-      );
-      refresh();
-    };
+    button.onclick = () => selectSet(id);
     $('#towns').append(button);
   }
   // Authored uniforms share the adult rig but have no interchangeable
@@ -197,7 +250,7 @@ export async function castEditor(root, ctx, eyes) {
     return b;
   });
   let saluteStart = 0;
-  const moving = () => mode !== 'coat' && mode !== 'face';
+  const moving = () => preview === 'trace' || !['coat', 'face', 'boots', 'hand'].includes(mode);
   const paint = () => {
     if (!draw || closed) return;
     draw(
@@ -216,7 +269,10 @@ export async function castEditor(root, ctx, eyes) {
     button.onclick = () => {
       if (button.dataset.mode === 'wind' && mode !== 'wind') angle = 1.11;
       if (button.dataset.mode !== 'wind' && mode === 'wind') angle = -0.18;
+      if (mode === 'hand' || mode === 'boots') angle = -.18;
       mode = button.dataset.mode;
+      if (mode === 'hand') angle = -1.4;
+      if (mode === 'boots') angle = -.43;
       if (mode === 'salute') saluteStart = performance.now() / 1000;
       for (const item of root.querySelectorAll('[data-mode]'))
         item.setAttribute('aria-pressed', item === button);
@@ -246,12 +302,17 @@ export async function castEditor(root, ctx, eyes) {
   };
 
   function options(job, look) {
-    const town = book.sets[set];
+    const town = fittingSet(book, set);
     $('#name').textContent = label(job.id);
     $('#trade').textContent = job.trade;
     $('#release').disabled = !hasPins(job.id);
-    $('#command').textContent =
-      (town ? 'chaos.dress ' + (town.livery ?? set) + ' ' : 'chaos.cast ') + book.seed + ' ' + job.id;
+    const group = town?.source ? set : (town?.livery ?? set);
+    let command = town ? 'chaos.dress ' + group : 'chaos.cast';
+    if (preview !== 'human') {
+      const study = preview === 'glaze' ? 'porcelain' : preview;
+      command = 'chaos.' + study + ' ' + group + ' ' + finish;
+    }
+    $('#command').textContent = command + ' ' + book.seed + ' ' + job.id;
     $('#command').title = 'The game reads saved choices on build';
     fields.replaceChildren();
     function pin(key, value) {
@@ -301,12 +362,12 @@ export async function castEditor(root, ctx, eyes) {
     field('hat', 'Hat', ['none', ...sameFrame(book.hats)], (k) =>
       k === 'none' ? 'Bareheaded' : book.hats[k].label,
     );
-    field('ink', 'Hair dye', Object.keys(book.inks).sort());
-    if (job.frame === 'm')
+    if (!look.horns && !look.tide) field('ink', 'Hair dye', Object.keys(book.inks).sort());
+    if (!look.horns && job.frame === 'm')
       field('beard', 'Whiskers', Object.keys(book.grooming), (k) =>
         k === 'none' ? 'Clean shaven' : k === 'van-dyke' ? 'Van Dyke' : label(k),
       );
-    field('eyes', 'Eyes', Object.keys(eyes).sort());
+    if (!look.horns && !look.tide) field('eyes', 'Eyes', Object.keys(eyes).sort());
     const bodies = frames[job.frame].builds;
     field(
       'build',
@@ -361,13 +422,41 @@ export async function castEditor(root, ctx, eyes) {
   async function refresh(message) {
     const current = ++version;
     const regiment = set === 'reserve';
-    const town = regiment ? { ...book.sets.works_reserve, livery: issue } : book.sets[set];
+    const town = regiment ? { ...book.sets.works_reserve, livery: issue } : fittingSet(book, set);
+    $('#port-shifts').value = town?.source ? set : '';
+    $('#brigades').value = town?.kind === 'service' ? set : '';
+    if (town) $('#location').textContent = town.label;
     const operators = set === 'shift' || regiment;
     const cast = regiment
       ? people.map((p) => ({ ...p, colour: issue }))
       : operators
         ? people
-        : dress(book, book.seed, eyes, frames, town);
+        : dress(book, book.seed, eyes, frames, town,
+            preview === 'glaze' && finish, preview === 'tide' && finish, preview === 'horns' && finish);
+    glazes.hidden = operators;
+    traces.hidden = operators;
+    if (preview === 'trace' && !operators) {
+      for (const look of cast) {
+        const key = finish === 'mixed'
+          ? Object.keys(book.workings).find(k => book.workings[k].includes(look.name))
+          : finish;
+        if (key && key !== 'plain') look.working = key;
+      }
+    }
+    const cobbler = preview === 'horns' && !operators;
+    const reading = preview === 'trace' && !operators;
+    for (const b of root.querySelectorAll('#cobbler,[data-mode="boots"]')) b.hidden = !cobbler;
+    $('[data-mode="hand"]').hidden = !cobbler && !reading;
+    if (cobbler) {
+      for (const look of cast) {
+        look.leather = $('#shoes').value || book.cuts[look.cut].shoes || 'caravan';
+        look.nails = $('#nails').value;
+      }
+    } else if (mode === 'boots' || (mode === 'hand' && !reading)) {
+      $('[data-mode="coat"]').click();
+    }
+    for (const b of [...glazes.children, ...traces.children])
+      b.setAttribute('aria-pressed', b.dataset[preview] === (finish ?? 'human'));
     $('header .controls').hidden = $('#release').hidden = operators;
     $('#compare-line').hidden = comparison.active || operators;
     $('#ranks').hidden = $('[data-mode="salute"]').hidden = !regiment;
@@ -383,13 +472,14 @@ export async function castEditor(root, ctx, eyes) {
           heights: 'Painted terraces',
           still_current: 'Reedbank Street',
           long_caravan: 'Wind Road',
+          colonial: 'Survey Strand',
         }[town?.district ?? 'rural'];
     for (const b of $('#towns').children) {
       b.setAttribute('aria-pressed', b.dataset.town === set);
       if (b.dataset.town === set) $('#location').textContent = b.textContent;
     }
     const swatches = $('#liveries');
-    swatches.hidden = !town?.livery;
+    swatches.hidden = !town?.livery || town.liveries.length === 1;
     if (town?.livery) {
       swatches.replaceChildren('Regimental colours');
       for (const dye of town.liveries) {
@@ -401,6 +491,7 @@ export async function castEditor(root, ctx, eyes) {
         b.setAttribute('aria-pressed', town.livery === dye);
         b.onclick = () => {
           if (regiment) issue = dye;
+          else if (town.source) book.fittings[set].livery = dye;
           else town.livery = dye;
           refresh();
         };
@@ -463,7 +554,9 @@ export async function castEditor(root, ctx, eyes) {
         }
         if (i === focus) {
           draw = render;
-          paint();
+          cancelAnimationFrame(tick);
+          if (moving()) animate();
+          else paint();
         }
       }
     } catch (error) {
@@ -511,6 +604,8 @@ export async function castEditor(root, ctx, eyes) {
       }
       merge(saved, book, latest);
       for (const id of Object.keys(book.sets)) merge(saved.sets[id], book.sets[id], latest.sets[id]);
+      for (const id of Object.keys(book.fittings))
+        merge(saved.fittings[id], book.fittings[id], latest.fittings[id]);
       for (const field of ['bodyWeights', 'grooming'])
         for (const [key, value] of Object.entries(book[field])) {
           if (saved[field][key] !== value) latest[field][key] = value;
