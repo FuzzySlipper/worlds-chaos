@@ -23,11 +23,11 @@ export const forms = {
 
 // Rasterise the actual bind triangles into their existing UV islands.
 // The local millimetre grid continues over UV cuts and blinks with the lid.
-export function chart(doc, paint, closed = false) {
+export function chart(doc, paint, closed = false, material = 'figure') {
   const pixels = new Uint8Array(size * size);
   for (const mesh of doc.getRoot().listMeshes())
     for (const p of mesh.listPrimitives()) {
-      if (p.getMaterial().getName() !== 'figure') continue;
+      if (p.getMaterial().getName() !== material) continue;
       const get = (k) => p.getAttribute(k).getArray();
       const pos = get('POSITION').slice(),
         n = get('NORMAL'),

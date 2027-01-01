@@ -19,7 +19,7 @@ internal sealed record RiverPaint(string Skin, string Ink, string[] Eye, string[
 internal sealed record PorcelainGlaze(string Skin, string[] Faces, int Weight = 1);
 internal sealed record OrchardHat(string Frame, string Label, string Fit, float Shade, bool Uniform = false);
 internal sealed record OrchardCut(string Frame, string Label, string Base, string? Pattern = null, bool Uniform = false,
-    string Trims = "trims", bool Panel = false, bool BoundLegs = false);
+    string Trims = "trims", bool Panel = false, bool BoundLegs = false, string Shoes = "caravan");
 internal sealed record OrchardBuild(string Key, string Name);
 internal sealed record OrchardFrame(float StatureM, OrchardBuild[] Builds);
 internal sealed record OrchardEdit(string? Face = null, string? Hair = null, string? Ink = null,
@@ -28,15 +28,17 @@ internal sealed record OrchardEdit(string? Face = null, string? Hair = null, str
 internal sealed record OrchardLook(string Name, string Trade, string Face, string Hair, string Ink,
     string Cut, string Colour, string Eyes, int Height, bool Female, string Build, string Beard, float StatureM,
     string Hat, bool Skeletal = false, string? Rank = null, string? Glaze = null, string? Tide = null,
-    string? Horns = null, string? Fleece = null, bool Listening = false, bool TallNeck = false)
+    string? Horns = null, string? Fleece = null, bool Listening = false, bool TallNeck = false,
+    string? Shoes = null, string Nails = "horn")
 {
+    internal string Kit => Cut is "parasol" or "rose-fan" ? Cut : Female ? "f" : "m";
     public float Scale => Skeletal ? 1 : Height / (100 * StatureM);
     public string Description => Skeletal
         ? $"{Name} · {Trade} · {Cut}/{Colour} · {Height} cm · {Hat}"
         : $"{Name} · {Trade} · {Face}/{Hair}/{Ink} · {Cut}/{Colour} · {Eyes} · {Height} cm · {Build} · {Beard} · {Hat}"
             + (Glaze == null ? "" : $" · {Glaze} porcelain")
             + (Tide == null ? "" : $" · {Tide} tide")
-            + (Horns == null ? "" : $" · {Fleece} with {Horns} horns") + (TallNeck ? " · long neck" : "");
+            + (Horns == null ? "" : $" · {Fleece} with {Horns} horns · {Shoes ?? "by trade"} boots · {Nails} nails") + (TallNeck ? " · long neck" : "");
 }
 
 internal sealed record OrchardCast(uint Seed, OrchardJob[] People, Dictionary<string, OrchardHead> Faces,

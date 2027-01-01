@@ -154,6 +154,10 @@ internal sealed class ChaosPeopleCatalog
             {
                 ["human"] = new(),
                 ["porcelain"] = new(Glazes: roster.Porcelain.ToDictionary(k => k.Key, k => (double)k.Value.Weight)),
+                ["two_sighted"] = new(
+                    Horns: roster.Horns.Keys.ToDictionary(k => k, _ => 1d),
+                    FleeceByFace: roster.Fleeces.SelectMany(pair => pair.Value.Faces.Select(face => (face, pair.Key)))
+                        .ToDictionary(pair => pair.face, pair => pair.Key)),
                 ["river"] = new(Tides: roster.Soundings.Keys.ToDictionary(k => k, _ => 1d)),
             });
 
@@ -164,7 +168,8 @@ internal sealed class ChaosPeopleCatalog
     // head or let a change of uniform choose the wearer's ancestry.
     internal static OrchardLook Fit(DrawnPerson p) =>
         new(p.Id, p.Trade, p.Face, p.Hair, p.Ink, p.Cut, p.Colour, p.Eyes, p.HeightCm, p.Frame == "f",
-            p.Build, p.Beard, p.StatureM, p.Hat, Glaze: p.Glaze, Tide: p.Tide);
+            p.Build, p.Beard, p.StatureM, p.Hat, Glaze: p.Glaze, Tide: p.Tide,
+            Horns: p.Horns, Fleece: p.Fleece, TallNeck: p.Horns != null);
 
     internal static PlacePeopleSpec LoadPlace(IEngineContext engine, string placeIdOrPath)
     {

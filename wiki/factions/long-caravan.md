@@ -51,6 +51,16 @@ and bring every household mark back to the council. Losing Wind Road
 would cost a season. Losing the people who know a pass might end the
 circuit for good.
 
+## Four shoes to a pair
+
+A [cobbler on Wind Road](../../docs/two-sighted.md#the-cobbler-at-wind-road)
+might recognise a route keeper by which half of the boot wears through
+first. One string of households walks a road cut across the same long
+slope for weeks. In spring they travel east in new shoes. In autumn
+the cobbler knows to have the other halves ready.
+
+![Three pairs at the cobbler’s bench](../../docs/art/cobbler/lasts.webp)
+
 ## Both eyes on the bargain
 
 A custom to try for the [Two-Sighted](../../docs/two-sighted.md).

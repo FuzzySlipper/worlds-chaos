@@ -4,7 +4,8 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BufferGeometry, BufferAttribute } from 'three';
 import sharp from 'sharp';
-import { io, rgb } from '../glb.mjs';
+import { io } from '../glb.mjs';
+import { fleecePalette } from './fleece.mjs';
 import { chart, forms, writePaint } from './face-chart.mjs';
 
 const { abs, atan2, cos, sin, hypot, round, min, max } = Math;
@@ -77,20 +78,6 @@ function refit(doc, id) {
     }
   }
 }
-function palette(key) {
-  const { shadow, skin, light, ink } = fleeces[key];
-  const mix = (lo, hi, n) =>
-    Array.from({ length: n }, (_, i) => rgb(lo).map((v, j) => v + ((rgb(hi)[j] - v) * i) / (n - 1)));
-  return [
-    ...mix(shadow, skin, 9),
-    ...mix(skin, light, 6), // 0-14
-    ...mix('#79604c', '#fff1c8', 8), //15-22
-    ...mix('#1c161c', '#75545a', 6), //23-28
-    ...mix('#211824', ink, 5), //29-33
-    rgb('#150f16'),
-  ].map((c) => c.map((x) => round(x * 255)));
-}
-
 // Paint in the undeformed facial chart, so the eye stripe, cream blaze and
 // eye outlines run continuously over the sides and into the long muzzle.
 function fleece(id) {
@@ -187,7 +174,7 @@ for (const [key, tone] of Object.entries(fleeces)) {
 for (const id of Object.keys(faces)) {
   const doc = await io.read(join(base, id + '.glb'));
   const key = Object.keys(fleeces).find((k) => fleeces[k].faces.includes(id));
-  await writePaint(chart(doc, fleece(id)), palette(key), join(out, id + '.png'));
+  await writePaint(chart(doc, fleece(id)), fleecePalette(fleeces[key]), join(out, id + '.png'));
   refit(doc, id);
   await io.write(join(out, id + '.glb'), doc);
 }

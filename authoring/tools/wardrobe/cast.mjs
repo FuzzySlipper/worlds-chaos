@@ -48,13 +48,18 @@ export async function castEditor(root, ctx, eyes) {
   <div id="ranks" class="chooser" hidden><button data-rank="enlisted">Enlisted</button><button data-rank="officers">Officers</button></div>
   <div id="liveries" class="chooser" hidden></div>
   <div id="glazes" class="chooser" aria-label="Ancestry fitting"></div>
+  <div id="cobbler" class="chooser" hidden>
+    <label>Shoes <select id="shoes"><option value="">By trade</option><option value="caravan">Caravan</option><option value="festival">Festival</option><option value="lancer">Lancer</option></select></label>
+    <label>Fingertips <select id="nails"><option value="horn">Horn</option><option value="filed">Filed</option><option value="hook">Hook</option></select></label>
+    <span>Fitting only</span>
+  </div>
   <div id="compare-line" class="chooser"><button id="compare-bodies">Body presets</button><button id="compare-beards">Barber</button><button id="compare-hats">Hats &amp; bonnets</button><span>Compare fits and edit weights</span></div>
   <div id="samples" hidden></div>
   <div class="studio">
     <div class="grid"><div class="caption"><b>Residents</b><small id="count"></small></div><div id="roll"></div></div>
     <div class="model">
       <div class="modes" role="group" aria-label="Preview">
-        <button data-mode="coat">Outfit</button><button data-mode="face">Portrait</button><button data-mode="detail">Details</button><button data-mode="walk">Walk</button><button data-mode="wind" hidden>Wind</button><button data-mode="salute" hidden>Salute</button>
+        <button data-mode="coat">Outfit</button><button data-mode="face">Portrait</button><button data-mode="detail">Details</button><button data-mode="walk">Walk</button><button data-mode="hand" hidden>Hand</button><button data-mode="boots" hidden>Boots</button><button data-mode="wind" hidden>Wind</button><button data-mode="salute" hidden>Salute</button>
       </div>
       <canvas width="640" height="888" id="model" aria-label="Fitted resident. Drag to turn."></canvas>
       <div class="turn"><button id="left" aria-label="Turn left">↶</button><button id="front">Front</button><button id="right" aria-label="Turn right">↷</button></div>
@@ -82,6 +87,7 @@ export async function castEditor(root, ctx, eyes) {
   }
   // A fitting over the current cast. Change the wardrobe or the glaze
   // without writing a new ancestry into anyone's saved choices.
+  $('#shoes').onchange = $('#nails').onchange = () => refresh();
   const glazes = $('#glazes');
   function previewButton(kind, key) {
     const btn = document.createElement('button');
@@ -240,7 +246,7 @@ export async function castEditor(root, ctx, eyes) {
     return b;
   });
   let saluteStart = 0;
-  const moving = () => mode !== 'coat' && mode !== 'face';
+  const moving = () => !['coat', 'face', 'boots', 'hand'].includes(mode);
   const paint = () => {
     if (!draw || closed) return;
     draw(
@@ -259,7 +265,10 @@ export async function castEditor(root, ctx, eyes) {
     button.onclick = () => {
       if (button.dataset.mode === 'wind' && mode !== 'wind') angle = 1.11;
       if (button.dataset.mode !== 'wind' && mode === 'wind') angle = -0.18;
+      if (mode === 'hand' || mode === 'boots') angle = -.18;
       mode = button.dataset.mode;
+      if (mode === 'hand') angle = -1.4;
+      if (mode === 'boots') angle = -.43;
       if (mode === 'salute') saluteStart = performance.now() / 1000;
       for (const item of root.querySelectorAll('[data-mode]'))
         item.setAttribute('aria-pressed', item === button);
@@ -421,6 +430,17 @@ export async function castEditor(root, ctx, eyes) {
         : dress(book, book.seed, eyes, frames, town,
             preview === 'glaze' && finish, preview === 'tide' && finish, preview === 'horns' && finish);
     glazes.hidden = operators;
+    const cobbler = preview === 'horns' && !operators;
+    for (const b of root.querySelectorAll('#cobbler,[data-mode="boots"],[data-mode="hand"]'))
+      b.hidden = !cobbler;
+    if (cobbler) {
+      for (const look of cast) {
+        look.leather = $('#shoes').value || book.cuts[look.cut].shoes || 'caravan';
+        look.nails = $('#nails').value;
+      }
+    } else if (mode === 'boots' || mode === 'hand') {
+      $('[data-mode="coat"]').click();
+    }
     for (const b of glazes.children)
       b.setAttribute('aria-pressed', b.dataset[preview] === (finish ?? 'human'));
     $('header .controls').hidden = $('#release').hidden = operators;

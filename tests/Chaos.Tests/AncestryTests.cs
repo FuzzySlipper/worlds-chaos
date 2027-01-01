@@ -7,6 +7,38 @@ namespace Chaos.Tests;
 public sealed class AncestryTests
 {
     [Fact]
+    public void Wind_road_keeps_horns_and_fleece_on_a_change_of_clothes()
+    {
+        using var host = CountryWeaponInput.CreateHost();
+        host.Call(engine =>
+        {
+            var catalog = ChaosPeopleCatalog.Load(engine).Catalog;
+            var camp = ChaosPeopleCatalog.LoadPlace(engine, "wind-road");
+            var group = PlacePeopleGenerator.Generate(catalog, camp);
+            var merchant = group.Single(p => p.Id == "road-silk");
+            Assert.Equal(("two_sighted", "plume", "wheat"), (merchant.Ancestry, merchant.Horns, merchant.Fleece));
+            var guest = group.Single(p => p.Id == "road-guest");
+            Assert.Equal("rural", guest.Set);
+            Assert.NotNull(guest.Horns);
+            var types = new HashSet<string>();
+            for (ulong seed = 1; seed <= 80; seed++)
+            {
+                var person = PlacePeopleGenerator.DrawOne(catalog, camp with { Seed = seed }, new("worker", "porter"));
+                types.Add(person.Horns ?? person.Ancestry);
+                if (person.Horns == null) continue;
+                Assert.Equal("none", person.Beard);
+                var json = JsonSerializer.Serialize(person, ChaosWebJson.Default.DrawnPerson);
+                var saved = JsonSerializer.Deserialize(json, ChaosWebJson.Default.DrawnPerson)!;
+                var soldier = PlacePeopleGenerator.RedressForTrade(catalog, camp, saved, "soldier");
+                var fit = ChaosPeopleCatalog.Fit(soldier);
+                Assert.Equal((person.Horns, person.Fleece, person.Face), (fit.Horns, fit.Fleece, fit.Face));
+                Assert.True(fit.TallNeck);
+            }
+            Assert.Equal(["bow", "human", "plume", "swift"], types.Order().ToArray());
+        });
+    }
+
+    [Fact]
     public void Ancestry_travels_with_the_person_across_jobs_saves_and_borders()
     {
         using var host = CountryWeaponInput.CreateHost();
@@ -27,6 +59,8 @@ public sealed class AncestryTests
             old.Remove("ancestry");
             old.Remove("glaze");
             old.Remove("tide");
+            old.Remove("horns");
+            old.Remove("fleece");
             Assert.Equal(human, old.Deserialize(ChaosWebJson.Default.DrawnPerson));
             var port = ChaosPeopleCatalog.LoadPlace(engine, "winter-porte") with { Seed = 201 };
             var sentry = PlacePeopleGenerator.RedressForTrade(catalog, port, visitor, "gate_watch");

@@ -24,7 +24,7 @@ or a book bound by the same workshop could be a welcome sight.
 
 The [station](../../docs/porcelain.md#population-recipes) and
 [customs landing](../../docs/river-folk.md#residents) now draw mixed
-households. The travellers have a fitting and the Court is a sketch.
+households. The [travellers](../../docs/two-sighted.md#wind-road-residents) have their own camp recipes. The Court is a sketch.
 
 ## Along Wind Road
 

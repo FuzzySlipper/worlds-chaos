@@ -1,0 +1,13 @@
+{
+  "place": "wind-road",
+  "seed": 18,
+  "people": "long_caravan",
+  "guard": { "set": "wind_lancers", "livery": "storm-blue" },
+  "named": [
+    { "id": "road-speaker", "trade": "townsfolk", "frame": "m", "face": "ash", "cut": "nine-wagons", "hat": "ring-cap", "colour": "damask", "horns": "bow" },
+    { "id": "road-silk", "trade": "townsfolk", "frame": "f", "face": "lilac", "cut": "swifts", "hat": "swift-cap", "colour": "blueglass", "horns": "plume" },
+    { "id": "road-rider", "trade": "escort", "frame": "m", "face": "alder", "horns": "swift" },
+    { "id": "road-guest", "trade": "traveller", "frame": "f", "people": "rural", "ancestry": "two_sighted" }
+  ],
+  "trades": { "carter": 1, "townsfolk": 2, "guard_officer": 1 }
+}

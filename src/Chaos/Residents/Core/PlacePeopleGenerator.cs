@@ -152,10 +152,11 @@ public static class PlacePeopleGenerator
         // Origin supplies a distribution, never a rule about where someone
         // may live. A pinned finish can also identify its ancestry.
         string? ancestry = spec.Ancestry;
-        if (ancestry is null && catalog.Ancestries is { } families && (spec.Glaze != null || spec.Tide != null))
+        if (ancestry is null && catalog.Ancestries is { } families && (spec.Glaze != null || spec.Tide != null || spec.Horns != null))
             ancestry = families.Where(pair =>
                     (spec.Glaze != null && pair.Value.Glazes?.ContainsKey(spec.Glaze) == true)
-                    || (spec.Tide != null && pair.Value.Tides?.ContainsKey(spec.Tide) == true))
+                    || (spec.Tide != null && pair.Value.Tides?.ContainsKey(spec.Tide) == true)
+                    || (spec.Horns != null && pair.Value.Horns?.ContainsKey(spec.Horns) == true))
                 .Select(pair => pair.Key).Order(StringComparer.Ordinal).FirstOrDefault();
         if (ancestry is null && catalog.AncestryWeights?.TryGetValue(people, out var weights) == true && weights.Count > 0)
             ancestry = KeyedDraw.PickWeighted(seed, id, "ancestry", BuildWeights(weights));
@@ -165,6 +166,7 @@ public static class PlacePeopleGenerator
             ? KeyedDraw.PickWeighted(seed, id, part, BuildWeights(options)) : null;
         string? glaze = spec.Glaze ?? Paint("glaze", family?.Glazes);
         string? tide = spec.Tide ?? Paint("tide", family?.Tides);
+        string? horns = spec.Horns ?? Paint("horns", family?.Horns);
 
         // 2. Actual allegiance — independent of people and coat.
         string allegiance = !string.IsNullOrWhiteSpace(spec.Allegiance)
@@ -256,7 +258,7 @@ public static class PlacePeopleGenerator
             ? spec.Hat
             : PickMeansWeighted(seed, id, "hat", hats, means, catalog.HatMeans);
 
-        string beard = frame == "f"
+        string beard = horns != null ? "none" : frame == "f"
             ? (!string.IsNullOrWhiteSpace(spec.Beard) ? spec.Beard : "none")
             : !string.IsNullOrWhiteSpace(spec.Beard)
                 ? spec.Beard
@@ -297,7 +299,9 @@ public static class PlacePeopleGenerator
             IsOutsider: isOutsider,
             Ancestry: ancestry,
             Glaze: glaze,
-            Tide: tide);
+            Tide: tide,
+            Horns: horns,
+            Fleece: family?.FleeceByFace?.GetValueOrDefault(face));
     }
 
     /// <summary>
@@ -339,9 +343,10 @@ public static class PlacePeopleGenerator
             HomeKind: person.HomeKind,
             Ancestry: person.Ancestry,
             Glaze: person.Glaze,
-            Tide: person.Tide);
+            Tide: person.Tide,
+            Horns: person.Horns);
 
-        return DrawOne(catalog, place, pinnedBody, resolvedName: person.Name);
+        return DrawOne(catalog, place, pinnedBody, resolvedName: person.Name) with { Fleece = person.Fleece };
     }
 
     /// <summary>

@@ -9,7 +9,9 @@ import {
   NearestFilter,
   OrthographicCamera,
   RepeatWrapping,
+  Quaternion,
   Scene,
+  Vector3,
   SRGBColorSpace,
   TextureLoader,
   WebGLRenderer,
@@ -85,7 +87,11 @@ export function workbench(url) {
       : look.glaze ? 'porcelain/' + face + '-' + look.glaze : body;
     const eyePaint = fur ? 'village/wind/' + fleece + '-eyes'
       : river ? 'village/soundings/' + tide + '-eyes' : 'eyes/' + eyes;
-    const [head, locks, coat, paint, dry, fabric, iris, beard, headwear, hatCloth, trims, crank, fins, membrane, crest, hornPaint] =
+    const sleeve = 'village/wind/hands/' + (pattern ?? cut);
+    const leather = look.leather ?? book.cuts[cut].shoes ?? 'caravan';
+    const last = ['parasol', 'rose-fan'].includes(cut) ? cut : book.faces[face].frame;
+    const [head, locks, coat, paint, dry, fabric, iris, beard, headwear, hatCloth, trims, crank, fins, membrane, crest, hornPaint,
+      boots, hide, hands, upper] =
       await Promise.all([
         piece(body, 'face'),
         !skeletal && piece(face + '-' + hair, 'hair'),
@@ -105,8 +111,26 @@ export function workbench(url) {
         river && texture('village/soundings/' + tide + '-fans'),
         fur && piece('wind/' + horns + '-' + book.faces[face].frame, 'horn'),
         fur && texture('village/wind/' + horns),
+        fur && piece('wind/kit-' + last, 'boots'),
+        fur && texture('village/wind/' + leather + '-leather'),
+        fur && texture(sleeve + '-' + fleece),
+        fur && texture(sleeve + '-upper'),
       ]);
-    const pieces = [head, locks, coat, beard, headwear, crank, fins, crest].filter(Boolean);
+    const pieces = [head, locks, coat, beard, headwear, crank, fins, crest, boots].filter(Boolean);
+    // Match the Wind Road pose in OrchardSitter, without disturbing a
+    // cached model for the next wearer. Work in the frame's own axes.
+    const offsets = [];
+    if (fur) {
+      const spread = book.faces[face].frame === 'f' ? .108 : .054;
+      const angles = { neck_01: 0, head: 0 };
+      if (last === 'm' || last === 'f') Object.assign(angles, { upperarm_l: spread, upperarm_r: -spread });
+      for (const part of pieces) {
+        for (const [key, angle] of Object.entries(angles)) {
+          const joint = part.scene.getObjectByName(key);
+          if (joint) offsets.push({ joint, angle, position: new Vector3(), rotation: new Quaternion() });
+        }
+      }
+    }
     const scale = skeletal ? 1 : look.height / (100 * frames[book.faces[face].frame].statureM);
     const [outer, shirt, legs, facing = legs] = book.colours[colour];
     const hairDye = fur?.ink ?? river?.ink ?? book.inks[ink];
@@ -120,6 +144,9 @@ export function workbench(url) {
       figure: paint,
       fans: membrane,
       horns: hornPaint,
+      cloven: hide,
+      skin: hands || fabric,
+      details: upper || fabric,
       eyes: iris,
       hair: dry,
       scalp: dry,
@@ -140,7 +167,7 @@ export function workbench(url) {
       outer,
       shirt,
       legs,
-      skin,
+      skin: fur ? 0xffffff : skin,
       crown: outer,
       band: facing,
       facing,
@@ -158,7 +185,12 @@ export function workbench(url) {
       // highest point of a stride. The comparison includes a bare head.
       let level = 0.98,
         half = 1.05;
-      if (mode === 'salute') {
+      if (mode === 'hand') {
+        half = .18;
+      } else if (mode === 'boots') {
+        level = .19;
+        half = .475 * scale;
+      } else if (mode === 'salute') {
         level = 1.387;
         half = 0.783;
       } else if (mode === 'wind') {
@@ -201,7 +233,8 @@ export function workbench(url) {
       }
       camera.left = -(camera.right = (half * width) / height);
       camera.bottom = -(camera.top = half);
-      camera.position.y = level;
+      camera.position.set(0, level, 4);
+      camera.rotation.set(0, 0, 0);
       camera.updateProjectionMatrix();
       dummy.clear();
       dummy.scale.setScalar(scale);
@@ -226,6 +259,11 @@ export function workbench(url) {
             const index = mesh.morphTargetDictionary[key];
             mesh.morphTargetInfluences.fill(0);
             if (index != null) mesh.morphTargetInfluences[index] = 1;
+            if (item === boots) {
+              if (leather === 'festival') mesh.morphTargetInfluences[mesh.morphTargetDictionary.curl] = 1;
+              if (look.nails === 'filed' || look.nails === 'hook')
+                mesh.morphTargetInfluences[mesh.morphTargetDictionary[look.nails]] = 1;
+            }
             if (horns && item.kind === 'hat' && mesh.morphTargetDictionary['horn-seat'] != null)
               mesh.morphTargetInfluences[mesh.morphTargetDictionary['horn-seat']] = 1;
             if (item.kind === 'hair' && hat?.fit === 'block')
@@ -236,6 +274,7 @@ export function workbench(url) {
               mesh.morphTargetInfluences[mesh.morphTargetDictionary['fold-parasol']] = portrait || mode === 'detail' ? 1 : 0;
           }
           const material = mesh.material;
+          material.alphaTest = fur && slot === 'details' ? .5 : 0;
           material.roughness = look.glaze && (slot === 'figure' || slot === 'skin') ? 0.36 : 0.93;
           if (!material.map) material.needsUpdate = true;
           material.map = paintSlots[slot] ?? fabric;
@@ -250,7 +289,32 @@ export function workbench(url) {
         }
         item.mixer.setTime(time);
       }
+      for (const { joint, angle, position, rotation } of offsets) {
+        position.copy(joint.position);
+        rotation.copy(joint.quaternion);
+        const parent = joint.parent.getWorldQuaternion(new Quaternion()).invert();
+        const axis = new Vector3(0, angle ? 0 : 1, angle ? 1 : 0)
+          .applyQuaternion(dummy.quaternion).applyQuaternion(parent);
+        if (angle) joint.quaternion.premultiply(new Quaternion().setFromAxisAngle(axis, angle));
+        else joint.position.addScaledVector(axis, .016);
+      }
+      if (mode === 'hand') {
+        const joint = coat.scene.getObjectByName('middle_01_l');
+        const center = joint.getWorldPosition(new Vector3());
+        camera.position.set(center.x, center.y, 4);
+      }
+      if (mode === 'boots') {
+        const l = boots.scene.getObjectByName('ball_l').getWorldPosition(new Vector3());
+        const r = boots.scene.getObjectByName('ball_r').getWorldPosition(new Vector3());
+        const mid = l.lerp(r, .5);
+        camera.position.set(mid.x, 1.86, 4);
+        camera.lookAt(mid.x, level, mid.z);
+      }
       gl.render(scene, camera);
+      for (const { joint, position, rotation } of offsets) {
+        joint.position.copy(position);
+        joint.quaternion.copy(rotation);
+      }
       const ctx = canvas.getContext('2d');
       ctx.clearRect(0, 0, width, height);
       ctx.drawImage(gl.domElement, 0, 0);

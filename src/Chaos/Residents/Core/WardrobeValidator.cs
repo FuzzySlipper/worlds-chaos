@@ -135,6 +135,11 @@ public static class WardrobeValidator
                 }
                 CheckPaint("glaze", family.Glazes, layout.GlazeTexture);
                 CheckPaint("tide", family.Tides, layout.TideTexture);
+                CheckPaint("horn type", family.Horns, null);
+                if (family.Horns != null)
+                    foreach (string face in catalog.Faces.Keys)
+                        if (family.FleeceByFace?.ContainsKey(face) != true)
+                            Error(ancestry, $"No fleece for '{face}'.");
                 if (family.Tides == null || layout.TidePieces == null) continue;
                 foreach (string tide in family.Tides.Keys)
                     foreach (string frame in catalog.Frames.Keys)
@@ -516,7 +521,7 @@ public static class WardrobeValidator
 
         HashSet<string> uniqueIds = new(StringComparer.Ordinal);
         HashSet<string> uniqueNames = new(StringComparer.OrdinalIgnoreCase);
-        Dictionary<(string Face, string Hair, string Cut, string Ancestry, string? Glaze, string? Tide), string> seenLooks = [];
+        Dictionary<(string Face, string Hair, string Cut, string Ancestry, string? Glaze, string? Tide, string? Horns), string> seenLooks = [];
 
         foreach (DrawnPerson p in drawn)
         {
@@ -528,7 +533,7 @@ public static class WardrobeValidator
 
             ValidatePersonFit(catalog, p, layout, assetExists, pScope, issues);
 
-            var lookKey = (p.Face, p.Hair, p.Cut, p.Ancestry, p.Glaze, p.Tide);
+            var lookKey = (p.Face, p.Hair, p.Cut, p.Ancestry, p.Glaze, p.Tide, p.Horns);
             if (seenLooks.TryGetValue(lookKey, out string? earlierId))
             {
                 twins.Add(new TwinPair(place.Place, earlierId, p.Id, p.Face, p.Hair, p.Cut));
@@ -563,6 +568,8 @@ public static class WardrobeValidator
                 Error($"Glaze '{p.Glaze ?? "(none)"}' does not fit ancestry '{p.Ancestry}'.");
             else if (p.Tide is { } tide ? family.Tides?.ContainsKey(tide) != true : family.Tides != null)
                 Error($"Tide '{p.Tide ?? "(none)"}' does not fit ancestry '{p.Ancestry}'.");
+            else if (p.Horns is { } crest ? family.Horns?.ContainsKey(crest) != true : family.Horns != null)
+                Error($"Horns '{p.Horns ?? "(none)"}' do not fit ancestry '{p.Ancestry}'.");
         }
 
         if (!catalog.Frames.TryGetValue(p.Frame, out FrameSpec? frame))

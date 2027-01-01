@@ -866,8 +866,16 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         page.Button("Silk merchant · Swift", "chaos.horns long_caravan swift 18 lida");
         page.Button("Silk merchant · Bow", "chaos.horns long_caravan bow 18 lida");
         page.Button("Silk merchant · Plume", "chaos.horns long_caravan plume 18 lida");
-        page.Button("Listening · Route keeper", "chaos.horns long_caravan swift 18 oskar-listen");
+        page.Button("Listening · Standard neck", "chaos.horns long_caravan swift 18 oskar-listen-short");
         page.Button("Listening · Longer neck", "chaos.horns long_caravan swift 18 oskar-listen-tall");
+        page.Button("Camp · Recipes", "chaos.circuit first");
+        page.Button("Fingers · Horn nails", "chaos.cobbler caravan horn oskar-hand");
+        page.Button("Fingers · Filed", "chaos.cobbler caravan filed oskar-hand");
+        page.Button("Fingers · Hook", "chaos.cobbler caravan hook oskar-hand");
+        page.Button("Walking boots", "chaos.cobbler caravan horn oskar-boots");
+        page.Button("Festival shoes", "chaos.cobbler festival horn oskar-boots");
+        page.Button("Walk past the cobbler", "chaos.cobbler festival horn oskar-stride");
+        page.Button("Riding boots", "chaos.cobbler lancer horn oskar-boots");
         page.Button("Four households", "chaos.horns long_caravan mixed 18 first");
         page.Button("Wind reader · Walk", "chaos.horns long_caravan mixed 18 mara-walk");
         page.Button("Escort · Storm Blue", "chaos.horns storm-blue mixed 18 green");
@@ -1324,6 +1332,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     [DebugCommand("chaos.landing", Description = "Survey Strand population recipes. Try first, second or green.")]
     public string StudyLanding(string view) => StudyResidents("survey-strand", view);
 
+    [DebugCommand("chaos.circuit", Description = "Wind Road population recipes. Try first, second or green.")]
+    public string StudyCircuit(string view) => StudyResidents("wind-road", view);
+
     private string StudyResidents(string placeId, string view)
     {
         if (view is not ("first" or "second" or "green")) return "Choose first, second or green";
@@ -1349,7 +1360,16 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     public string StudyHorns(string set, string horns, string seed, string view)
         => FitCast(set, seed, view, null, horns: horns);
 
-    private string FitCast(string set, string seed, string view, string? glaze, string? tide = null, string? horns = null)
+    [DebugCommand("chaos.cobbler", Description = "Shoes, nails and fitting. Try chaos.cobbler festival horn oskar-boots or caravan hook mara-hand.")]
+    public string StudyCobbler(string shoes, string nails, string view)
+    {
+        if (shoes is not ("festival" or "caravan" or "lancer")) return "Choose festival, caravan or lancer";
+        if (nails is not ("horn" or "hook" or "filed")) return "Choose horn, hook or filed";
+        return FitCast("long_caravan", "18", view, null, horns: "mixed", shoes: shoes, nails: nails);
+    }
+
+    private string FitCast(string set, string seed, string view, string? glaze, string? tide = null,
+        string? horns = null, string? shoes = null, string nails = "horn")
     {
         var roster = OrchardCast.Load(engine);
         if (glaze is not (null or "mixed") && !roster.Porcelain.ContainsKey(glaze))
@@ -1378,8 +1398,9 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         }
         if (horns != null)
         {
-            bool tall = view.EndsWith("-tall", StringComparison.Ordinal);
-            if (tall) view = view[..^5];
+            bool tall = !view.EndsWith("-short", StringComparison.Ordinal);
+            if (!tall) view = view[..^6];
+            else if (view.EndsWith("-tall", StringComparison.Ordinal)) view = view[..^5];
             if (horns != "mixed" && !roster.Horns.ContainsKey(horns)) return "Choose mixed, swift, bow or plume";
             for (int i = 0; i < cast.Length; i++)
             {
@@ -1388,7 +1409,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 var crest = horns == "mixed" ? roster.Horns.FirstOrDefault(k => k.Value.Contains(look.Face)).Key : horns;
                 // Keep the human whisker pins for the ordinary cast. The long muzzle carries its own fleece.
                 if (coat != null && crest != null)
-                    cast[i] = look with { Fleece = coat, Horns = crest, Beard = "none", TallNeck = tall };
+                    cast[i] = look with { Fleece = coat, Horns = crest, Beard = "none", TallNeck = tall,
+                        Shoes = shoes ?? roster.Cuts[look.Cut].Shoes, Nails = nails };
             }
         }
         if (view == "ice" && town?.District == "winter_porte")
@@ -1416,7 +1438,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 person = person with { Listening = true };
                 choice = "portrait";
             }
-            if (person == null || choice is not ("home" or "portrait" or "walk" or "path"))
+            bool detail = person?.Horns != null && choice is "boots" or "hand" or "side" or "stride";
+            if (person == null || !detail && choice is not ("home" or "portrait" or "walk" or "path"))
                 return "Choose green or " + string.Join(", ", cast.Select(p => p.Name));
             cast = [person];
         }
@@ -1503,7 +1526,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             GoTo(port ? "porte-quay" : district);
         var town = country.ValleyTown;
         if (harbour == null) town.FillNow(country.OriginX, country.OriginZ);
-        bool outside = choice is "walk" or "path" or "green" or "march" or "salute";
+        bool outside = choice is "boots" or "hand" or "side" or "stride" or "walk" or "path" or "green" or "march" or "salute";
         bool regiment = cast?[0].Rank != null;
         string house = district switch
         {
@@ -1571,6 +1594,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             "portrait" when strand => (Point(-5, -1), Point(1, -14)),
             // Keep behind the two road lamps, with the full standard
             // above the right shoulder. Leave the route table clear.
+            "boots" or "hand" or "side" => (Point(-2, -90), Point(-2, -135)),
             "green" when caravan && cast?.Length > 4 => (Point(-2, -90), Point(-2, -199)),
             "green" when caravan => (Point(-2, -90), Point(-2, -135)),
             "home" when caravan && house == "council" => (Point(2, -8), Point(-25, -30)),
@@ -1717,7 +1741,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 at = Point(24 - file * 19, z);
                 walk = Point(96 - file * 19, z) - at;
             }
-            else if (choice == "walk")
+            else if (choice is "walk" or "stride")
             {
                 int pathZ = strand ? -128 : -82;
                 at = port ? Quay(-9.25f, -5.75f) : works ? Point(1, -99) : Point(-38, pathZ);
@@ -1732,6 +1756,30 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             }
             orchard[i].Place(choice, at, facing, Point(-40, 8) + Vector3.UnitY * .58f,
                 Point(-24, 36 + (home?.Plan ?? country.Cottage!.Plan).Rear) + Vector3.UnitY * 1.5f, walk);
+            if (choice is "boots" or "hand" or "side" or "stride")
+            {
+                // Compare at the same low angle without turning the wearer
+                // to face the lens or moving the camera underground.
+                var look = cast![0];
+                var aim = choice switch
+                {
+                    "hand" => new Vector3(look.Female ? -.35f : -.33f, look.Female ? .73f : .775f, -.045f),
+                    "stride" => walk * .50f / look.Scale + Vector3.UnitY * .25f,
+                    _ => new Vector3(0, .13f, -.07f)
+                };
+                var delta = choice switch
+                {
+                    "hand" => new Vector3(-.27f, .03f, -.08f),
+                    "side" => new Vector3(-.49f, .11f, -.19f),
+                    "stride" => new Vector3(.08f, .07f, -1.04f),
+                    _ => new Vector3(-.15f, .18f, -.47f)
+                };
+                camera = at + (aim + delta) * look.Scale;
+                yaw = MathF.Atan2(-delta.X, delta.Z) * 180 / MathF.PI;
+                SetView(camera.X, camera.Z, 2.1f, yaw, -MathF.Asin(delta.Y / delta.Length()) * 180 / MathF.PI);
+                flyEyes = country.LocalFromWorld(camera.X, camera.Y, camera.Z);
+                player.PublishAt(flyEyes, 0);
+            }
             if (choice == "caller")
             {
                 // The counter is 16 courses above the floor, between the bell and the fare card.

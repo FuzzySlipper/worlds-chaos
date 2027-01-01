@@ -233,6 +233,14 @@ public sealed class MapmakerStudyTests
             Assert.StartsWith("Choose mixed", game.StudyPorcelain("utilitarian", "bogus", "18", "first"));
             Assert.Contains("porcelain", game.StudyPorcelain("midnight", "mixed", "18", "green"));
             Draw();
+            Assert.Contains("plume horns", game.StudyCircuit("first"));
+            Draw();
+            Assert.Contains("festival boots", game.StudyCobbler("festival", "horn", "oskar-boots"));
+            Draw();
+            Assert.Contains("hook nails", game.StudyCobbler("caravan", "hook", "mara-hand"));
+            Draw();
+            Assert.Contains("filed nails", game.StudyCobbler("lancer", "filed", "nels-side"));
+            Draw();
             Assert.Contains("lagoon tide", game.StudyLanding("first"));
             Draw();
             Assert.Contains("long neck", game.StudyHorns("long_caravan", "plume", "18", "lida-listen-tall"));

@@ -86,7 +86,9 @@ public sealed record TradeRecipe(
 
 public sealed record AncestryRecipe(
     Dictionary<string, double>? Glazes = null,
-    Dictionary<string, double>? Tides = null);
+    Dictionary<string, double>? Tides = null,
+    Dictionary<string, double>? Horns = null,
+    Dictionary<string, string>? FleeceByFace = null);
 
 public sealed record NamePoolSpec(
     string[] MaleGiven,
@@ -132,7 +134,7 @@ public sealed record PlaceOutsidersSpec(
 /// <summary>
 /// Partial hand-authored person specification inside a place file's <c>named</c> list.
 /// Any omitted field is drawn deterministically from <c>(place.Seed, Id)</c> and the wardrobe recipes.
-/// People is cultural origin. Ancestry, Glaze and Tide belong to the individual, independent of their set.
+/// People is cultural origin. Ancestry, Glaze, Tide and Horns belong to the individual, independent of their set.
 /// </summary>
 public sealed record PlaceResidentSpec(
     string Id,
@@ -161,7 +163,8 @@ public sealed record PlaceResidentSpec(
     string? RestLine = null,
     string? Ancestry = null,
     string? Glaze = null,
-    string? Tide = null);
+    string? Tide = null,
+    string? Horns = null);
 
 /// <summary>
 /// Declarative place population file.
@@ -212,7 +215,9 @@ public sealed record DrawnPerson(
     bool IsOutsider,
     string Ancestry = "human",
     string? Glaze = null,
-    string? Tide = null)
+    string? Tide = null,
+    string? Horns = null,
+    string? Fleece = null)
 {
     public float Scale => StatureM > 0f ? HeightCm / (100f * StatureM) : 1f;
 }

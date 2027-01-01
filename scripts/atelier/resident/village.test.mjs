@@ -794,6 +794,56 @@ test('the barber has a matching jaw for every male head and follows the correcte
   }
 });
 
+test('all cloven shoes stay grounded as the toe bends and all cut patterns have hand paint', async () => {
+  const patterns = new Set();
+  const hides = new Set();
+  for (const [key, cut] of Object.entries(roster.cuts)) {
+    patterns.add(cut.pattern ?? key);
+    hides.add(cut.shoes ?? 'caravan');
+  }
+  for (const id of patterns) {
+    const base = 'village/wind/hands/' + id + '-';
+    const upper = await sharp(file(base + 'upper.png').pathname).metadata();
+    assert.ok(upper.hasAlpha, id);
+    for (const fleece of Object.keys(roster.fleeces)) {
+      const skin = await sharp(file(base + fleece + '.png').pathname).metadata();
+      assert.deepEqual([skin.width, skin.height], [1024, 1024]);
+    }
+  }
+  for (const leather of hides) assert.ok(readFileSync(file('village/wind/' + leather + '-leather.png')).length);
+  for (const id of ['f', 'm', 'parasol', 'rose-fan']) {
+    const bytes = readFileSync(file('village/wind/kit-' + id + '.glb'));
+    const { scene, animations } = await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer, '');
+    const mixer = new AnimationMixer(scene);
+    const walk = animations.find(clip => clip.name === 'Walk');
+    mixer.clipAction(walk).play();
+    const shoe = scene.getObjectByProperty('isSkinnedMesh', true);
+    const shapes = shoe.morphTargetDictionary;
+    const positions = shoe.geometry.attributes.position;
+    const feet = [], tips = new Set();
+    for (let i = 0; i < positions.count; i++) {
+      if (positions.getY(i) < .06) feet.push(i);
+      if (positions.getY(i) > .5) tips.add(shoe.skeleton.bones[shoe.geometry.attributes.skinIndex.getX(i)].name);
+    }
+    assert.equal(tips.size, 10);
+    for (const key of ['filed','hook','curl',...frames[id==='m'?'m':'f'].builds.map(b=>b.key)]) {
+      const delta = shoe.geometry.morphAttributes.position[shapes[key]].array;
+      assert.ok(delta.every(Number.isFinite) && delta.some(v=>Math.abs(v)>.0001),id+' '+key);
+    }
+    const point = new Vector3();
+    for (const curl of [0, 1]) {
+      shoe.morphTargetInfluences[shapes.curl] = curl;
+      for (let step = 0; step < 48; step++) {
+        mixer.setTime(walk.duration * step / 48);
+        scene.updateMatrixWorld(true);
+        let floor = Infinity;
+        for (const i of feet) floor = Math.min(floor, shoe.getVertexPosition(i, point).y);
+        assert.ok(Math.abs(floor) < .009, id + ' ' + curl + ' ' + step + ' ' + floor);
+      }
+    }
+  }
+});
+
 test('every civilian and service cut keeps contact with the ground through a stride', async () => {
   for (const id of Object.keys(roster.cuts)) {
     const bytes = readFileSync(file('village/' + id + '.glb'));
