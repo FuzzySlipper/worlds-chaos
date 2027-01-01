@@ -1,0 +1,30 @@
+{
+  "place": "ridge-road",
+  "seed": 303,
+  "people": "heights",
+  "allegiance": "raiders",
+  "guard": {
+    "set": "terrace_guard",
+    "livery": "nightwatch",
+    "allegiance": "raiders"
+  },
+  "trades": {},
+  "named": [
+    {
+      "id": "raider-lead",
+      "name": "Vane (Ridge outrider)",
+      "trade": "guard_officer",
+      "frame": "m",
+      "age": "adult",
+      "means": "modest"
+    },
+    {
+      "id": "raider-scout",
+      "name": "Tamsin (Ridge outrider)",
+      "trade": "patrol_guard",
+      "frame": "f",
+      "age": "young",
+      "means": "modest"
+    }
+  ]
+}

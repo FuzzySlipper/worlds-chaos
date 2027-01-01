@@ -1,0 +1,47 @@
+{
+  "place": "northbank",
+  "seed": 202,
+  "people": "long_caravan",
+  "allegiance": "guild",
+  "guard": {
+    "set": "wind_lancers",
+    "livery": "storm-blue",
+    "allegiance": "guild"
+  },
+  "trades": {},
+  "named": [
+    {
+      "id": "bram",
+      "name": "Factor Bram",
+      "trade": "factor",
+      "frame": "m",
+      "age": "older",
+      "means": "comfortable"
+    },
+    {
+      "id": "osric",
+      "name": "Osric",
+      "trade": "storekeeper",
+      "frame": "m",
+      "age": "adult",
+      "means": "modest"
+    },
+    {
+      "id": "carter",
+      "name": "Tomas the Carter",
+      "trade": "carter",
+      "frame": "m",
+      "age": "adult",
+      "means": "humble"
+    },
+    {
+      "id": "escort-1",
+      "name": "Guild Escort",
+      "trade": "escort",
+      "shift": "day",
+      "frame": "m",
+      "age": "adult",
+      "means": "modest"
+    }
+  ]
+}

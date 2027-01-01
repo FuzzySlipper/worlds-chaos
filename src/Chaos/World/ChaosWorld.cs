@@ -6,6 +6,7 @@ using Chaos.Map;
 using Chaos.Player;
 using Chaos.Range;
 using Chaos.Residents;
+using Chaos.Residents.Core;
 using Chaos.Saving;
 using Chaos.Towns;
 using Chaos.Voxels;
@@ -102,7 +103,8 @@ internal sealed record ChaosSave(
     TracesState? RoadTraces = null,
     WagonTrailState? WagonTrail = null,
     RoadBandSave? RoadBand = null,
-    int? PassedBandRun = null);
+    int? PassedBandRun = null,
+    IReadOnlyList<DrawnPerson>? ValleyDrawn = null);
 
 /// <summary>
 /// Owns the Chaos world simulation: single world clock, places, loaded ground pieces, residents,
@@ -205,7 +207,9 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         personRenderer ??= new ChaosPersonRenderer(engine, boxes, EnsurePeopleCatalog());
 
     internal string DisplayName(string originName) =>
-        Porte?.DisplayNameOf(originName) ?? ChaosPeople.DisplayName(originName);
+        Porte?.DisplayNameOf(originName)
+        ?? ValleyCast?.DisplayNameOf(originName)
+        ?? ChaosPeople.DisplayName(originName);
 
     internal string SideOf(ActorOrigin origin) =>
         origin.Place == ChaosMap.WinterPorte ? "porte" : SideOf(origin.Name);
@@ -313,6 +317,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             return true;
         });
 
+        ValleyCast = new ChaosValleyCast(engine, EnsurePeopleCatalog(), saved?.ValleyDrawn);
+
         People = new ChaosPeople(
             Layout, Ledger, Roster, ground, Player, pace,
             isOnRoad: who => Convoy is not null && Convoy.IsOnConvoy(who),
@@ -329,7 +335,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
                     Grain?.NotifyDispatchReady(at);
                 }
             },
-            postTuning: postTuning);
+            postTuning: postTuning,
+            resolveName: DisplayName);
         if (saved is not null)
         {
             People.RestorePostsState(saved.Posts, saved.PostsState);
@@ -451,7 +458,8 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             },
             onGateChanged: () => Ranges?.Refresh(),
             onConvoyEnded: () => Ranges?.Refresh(ChaosMap.GrainWagonId),
-            getLandingPlayerSpot: () => landingPlayerSpot);
+            getLandingPlayerSpot: () => landingPlayerSpot,
+            resolveName: DisplayName);
 
         Grain = new ChaosGrainEconomy(
             saved?.Grain,
@@ -825,6 +833,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     internal double PlayerMaxHealth => Living.Amount(Player, Health, maximum: true);
     internal Action<BlowCue>? OnPlayerBlowCue { get; set; }
     internal ChaosPeople People { get; }
+    internal ChaosValleyCast ValleyCast { get; }
     internal ChaosPorteLife Porte { get; }
     internal ChaosReports Reports { get; }
 
@@ -2970,26 +2979,46 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         }
     }
 
+    private bool HasAwakeRecipeActor()
+    {
+        if (IsOnValley && (Porte.IsAwake || PeopleBench.Count > 0 || (Mage.Active && Roster.PresenceOf(Mage.Who) == Presence.Awake)))
+            return true;
+        if (Roster.PresenceOf(People.Mercer) != Presence.Away
+            || Roster.PresenceOf(People.Maren) != Presence.Away
+            || Roster.PresenceOf(People.Hale) != Presence.Away
+            || Roster.PresenceOf(People.Bram) != Presence.Away
+            || Roster.PresenceOf(People.Osric) != Presence.Away
+            || Roster.PresenceOf(Convoy.Carter) != Presence.Away
+            || Roster.PresenceOf(Convoy.Escort) != Presence.Away
+            || Roster.PresenceOf(RoadBand.Leader) != Presence.Away
+            || Roster.PresenceOf(RoadBand.Scout) != Presence.Away)
+            return true;
+        return IsOnValley
+            && (Roster.PresenceOf(Range.EastSoldier) != Presence.Away
+                || Roster.PresenceOf(Range.DiagonalSoldier) != Presence.Away
+                || Roster.PresenceOf(Range.CloseSoldier) != Presence.Away);
+    }
+
     /// <summary>Publishes all dynamic visuals (residents, convoy, gate, doors, signposts) to the Engine.</summary>
     internal void Publish(AppearanceFact? extra = null, ReadOnlySpan<AppearanceFact> more = default, Vector3? viewerScenePos = null, Vector3? channelPoint = null)
     {
         ulong id = 1;
-        People.Draw(boxes, ref id);
         Vector3 viewPos = viewerScenePos ?? (PlayerSceneFeet + Vector3.UnitY * 1.6f);
-        bool usesPeople = IsOnValley && (Porte.IsAwake || PeopleBench.Count > 0 || (Mage.Active && Roster.PresenceOf(Mage.Who) == Presence.Awake));
-        if (usesPeople || personRenderer is not null)
+        ChaosPersonRenderer? renderer = null;
+        if (personRenderer is not null || HasAwakeRecipeActor())
         {
-            ChaosPersonRenderer renderer = EnsurePersonRenderer();
+            renderer = EnsurePersonRenderer();
             renderer.SeenFrom = viewPos;
             renderer.BeginFrame(step);
         }
+        People.Draw(boxes, ref id, renderer, ValleyCast, Clock.Played);
         if (IsOnValley)
         {
             Porte.Draw(viewPos, ref id);
             if (PeopleBench.Count > 0)
                 PeopleBench.Draw(EnsurePersonRenderer(), ground.Country, Clock.Played, PlayerSceneFeet.Y);
         }
-        Convoy.Draw(boxes, ref id);
+        Convoy.Draw(boxes, ref id, renderer, ValleyCast, Clock.Played);
         ChaosLivingDebug.Draw(this, boxes, ref id);
         SpellView.Draw(ref id, channelPoint, lastPlayerGaze);
         if (IsOnValley)
@@ -3042,7 +3071,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         IReadOnlyList<ChasedNoticeSave>? savedChased = NoticingRules.SaveActive();
         IReadOnlyList<FieldRoadState> savedFieldRoads = FieldRoadState.Capture(Travel, Layout.TravelNetwork);
         WagonTrailState? savedTrail = WagonTrail == new WagonTrailState() ? null : WagonTrail;
-        return new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.HasVoxelEdits ? Land.ExportChunkEdits() : null, Armory.Save(), Cargo.Save(), RockHasShape: true, Hotbar: Hotbar.Save(), LitBombs: Bombs.Save(), PorteHouses: porteHouses, PorteLife: Porte.Save(), Cannons: Cannons.Save(), PowderKegs: Kegs.Save(), Zones: Zones.Save(), PracticeCuts: Mage.SaveCuts(), Travel: Travel.Read(), Spells: Casting.Save(), Fight: SaveFight(), KnownRoadBlocks: TravelRules.SaveKnownBlocks(), OnFoot: PlayerOnFoot, Recovery: savedRecovery, Ranges: savedRanges.Count > 0 ? savedRanges : null, Meeting: Meetings.Read(), PassedConvoyId: Travel.IsActive ? TravelRules.PassedConvoyId : null, ChasedNotices: savedChased, HostileWatchers: NoticingRules.SaveHostiles(), FieldRoads: savedFieldRoads.Count > 0 ? savedFieldRoads : null, TravelMode: TravelRules.TravelMode, Sightings: savedSightings.Count > 0 ? savedSightings : null, RoadTraces: savedTraces.Each.Count > 0 ? savedTraces : null, WagonTrail: savedTrail, RoadBand: RoadBand.Save(), PassedBandRun: Travel.IsActive ? TravelRules.PassedBandRun : null);
+        return new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.HasVoxelEdits ? Land.ExportChunkEdits() : null, Armory.Save(), Cargo.Save(), RockHasShape: true, Hotbar: Hotbar.Save(), LitBombs: Bombs.Save(), PorteHouses: porteHouses, PorteLife: Porte.Save(), Cannons: Cannons.Save(), PowderKegs: Kegs.Save(), Zones: Zones.Save(), PracticeCuts: Mage.SaveCuts(), Travel: Travel.Read(), Spells: Casting.Save(), Fight: SaveFight(), KnownRoadBlocks: TravelRules.SaveKnownBlocks(), OnFoot: PlayerOnFoot, Recovery: savedRecovery, Ranges: savedRanges.Count > 0 ? savedRanges : null, Meeting: Meetings.Read(), PassedConvoyId: Travel.IsActive ? TravelRules.PassedConvoyId : null, ChasedNotices: savedChased, HostileWatchers: NoticingRules.SaveHostiles(), FieldRoads: savedFieldRoads.Count > 0 ? savedFieldRoads : null, TravelMode: TravelRules.TravelMode, Sightings: savedSightings.Count > 0 ? savedSightings : null, RoadTraces: savedTraces.Each.Count > 0 ? savedTraces : null, WagonTrail: savedTrail, RoadBand: RoadBand.Save(), PassedBandRun: Travel.IsActive ? TravelRules.PassedBandRun : null, ValleyDrawn: ValleyCast.Save());
     }
 
     private FightSave? SaveFight()

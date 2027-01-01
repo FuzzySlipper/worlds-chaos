@@ -1,5 +1,6 @@
 using System.Numerics;
 using Chaos.Range;
+using Chaos.Residents;
 using Rusty.Engine;
 using Rusty.Engine.Entities;
 using Rusty.Engine.Mechanics;
@@ -239,7 +240,7 @@ internal sealed class ChaosRoadBand
         {
             world.Notices.Step(now);
             if (announce)
-                world.LastNotice = "Vane (Ridge outrider): \"Stand and pay the road toll, or draw steel!\"";
+                world.LastNotice = $"{world.DisplayName(LeaderOrigin.Name)}: \"Stand and pay the road toll, or draw steel!\"";
         }
     }
 
@@ -639,18 +640,26 @@ internal sealed class ChaosRoadBand
         world.Roster.Walk(who, moved, yaw);
     }
 
-    internal void Draw(BoxWorld boxes, ref ulong id)
+    internal void Draw(BoxWorld boxes, ref ulong id, ChaosPersonRenderer? renderer = null, ChaosValleyCast? cast = null, double played = 0)
     {
         ulong next = id;
-        DrawMember(Leader, LeaderCoat);
-        DrawMember(Scout, ScoutCoat);
+        bool riding = Way is { InPlay: true, Held: null, Speed: > 0 } && !IsInCombatOrPursuit();
+        DrawMember(Leader, LeaderOrigin.Name, LeaderCoat);
+        DrawMember(Scout, ScoutOrigin.Name, ScoutCoat);
         id = next;
 
-        void DrawMember(ActorId who, Color coat)
+        void DrawMember(ActorId who, string originName, Color coat)
         {
             if (world.Roster.PresenceOf(who) == Presence.Away) return;
             Standing s = world.Roster.StandingOf(who);
-            if (s.Fate != Fate.Alive)
+            bool down = s.Fate != Fate.Alive;
+            if (renderer is not null && cast is not null)
+            {
+                PersonMove move = down ? PersonMove.Lie : riding ? PersonMove.Walk : PersonMove.Stand;
+                if (cast.Show(renderer, originName, move, s.Feet, down ? s.Yaw + MathF.PI : s.Yaw, played))
+                    return;
+            }
+            if (down)
             {
                 boxes.Draw(next++, new Box(s.Feet + Vector3.UnitY * .15f, new(.50f, .30f, 1.6f), HatDark), s.Yaw);
                 return;

@@ -618,4 +618,188 @@ public sealed class PeopleRendererTests
             Assert.DoesNotContain("porte-olen", summary);
         });
     }
+
+    [Fact]
+    public void Valley_places_convoy_outriders_watchhouse_and_range_render_from_recipes_and_preserve_saved_looks()
+    {
+        using var host = CountryWeaponInput.CreateHost();
+        ChaosProduct? game = null;
+        host.Call(engine =>
+        {
+            game = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
+            game.Start();
+
+            ChaosWorld world = game.World;
+            ChaosPersonRenderer renderer = world.EnsurePersonRenderer();
+
+            static void PumpPublish(ChaosWorld w, ChaosPersonRenderer r, Vector3 viewPos, int expectedMinWearers)
+            {
+                for (int f = 0; f < 60; f++)
+                {
+                    w.Publish(viewerScenePos: viewPos);
+                    if (r.Stats.PendingWearers == 0 && r.Stats.ActiveWearers >= expectedMinWearers) break;
+                }
+            }
+
+            // 1. All 13 valley/range actors come from redgate.json, northbank.json, ridge-road.json, firing-range.json.
+            Assert.Equal(13, world.ValleyCast.AllDrawn.Count);
+            DrawnPerson mercer = Assert.Single(world.ValleyCast.AllDrawn, p => p.Id == "mercer");
+            Assert.Equal("Captain Mercer", world.DisplayName("mercer"));
+            Assert.Equal("garrison", mercer.Set);
+            Assert.Equal("midnight", mercer.Livery);
+
+            // 2. Redgate (Mercer & Maren) render through the shared ChaosPersonRenderer.
+            Assert.Equal(Presence.Awake, world.Roster.PresenceOf(world.People.Mercer));
+            Assert.Equal(Presence.Awake, world.Roster.PresenceOf(world.People.Maren));
+            Vector3 mercerView = world.Roster.StandingOf(world.People.Mercer).Feet + new Vector3(0f, 1.6f, 2f);
+            PumpPublish(world, renderer, mercerView, expectedMinWearers: 2);
+            Assert.Equal(0, renderer.Stats.PendingWearers);
+            Assert.True(renderer.Stats.ActiveWearers >= 2, $"Expected Mercer & Maren active at Redgate, got {renderer.Stats.ActiveWearers}.");
+            Assert.True(renderer.Stats.DrawnParts >= 4);
+
+            // 3. Northbank (Bram & Osric) + Grain Convoy (Carter & Escort, starting out from Northbank) render through ChaosPersonRenderer.
+            game.GoTo("northbank");
+            world.Roster.Step(world.Clock.Now);
+            Assert.Equal(Presence.Awake, world.Roster.PresenceOf(world.People.Bram));
+            Assert.Equal(Presence.Awake, world.Roster.PresenceOf(world.People.Osric));
+            Assert.Equal(Presence.Awake, world.Roster.PresenceOf(world.Convoy.Carter));
+            Assert.Equal(Presence.Awake, world.Roster.PresenceOf(world.Convoy.Escort));
+            Vector3 bramView = world.Roster.StandingOf(world.People.Bram).Feet + new Vector3(0f, 1.6f, 2f);
+            PumpPublish(world, renderer, bramView, expectedMinWearers: 4);
+            Assert.Equal(0, renderer.Stats.PendingWearers);
+            Assert.True(renderer.Stats.ActiveWearers >= 4, $"Expected Bram, Osric, Carter & Escort active at Northbank, got {renderer.Stats.ActiveWearers}.");
+
+            // 4. Ridge Outriders (Vane & Tamsin) render through ChaosPersonRenderer when awake on the road beside Northbank.
+            world.RoadBand.PlaceOnGrainRoad(alongMetres: 12.0, returning: false, now: world.Clock.Now);
+            world.Convoy.Journeys.Step(0, ChaosWorld.ClockPace);
+            world.Roster.Step(world.Clock.Now);
+            Assert.Equal(Presence.Awake, world.Roster.PresenceOf(world.RoadBand.Leader));
+            Assert.Equal(Presence.Awake, world.Roster.PresenceOf(world.RoadBand.Scout));
+            Vector3 vaneView = world.Roster.StandingOf(world.RoadBand.Leader).Feet + new Vector3(0f, 1.6f, 2f);
+            PumpPublish(world, renderer, vaneView, expectedMinWearers: 6);
+            Assert.Equal(0, renderer.Stats.PendingWearers);
+            Assert.True(renderer.Stats.ActiveWearers >= 6, $"Expected Northbank + convoy + outriders active, got {renderer.Stats.ActiveWearers}.");
+
+            // 5. Firing Range soldiers (East, Diagonal, Close) + Range Mage render from firing-range.json through ChaosPersonRenderer.
+            game.GoTo("range");
+            world.Mage.Start();
+            world.Roster.Step(world.Clock.Now);
+            Assert.Equal(Presence.Awake, world.Roster.PresenceOf(world.Range.EastSoldier));
+            Assert.Equal(Presence.Awake, world.Roster.PresenceOf(world.Range.DiagonalSoldier));
+            Assert.Equal(Presence.Awake, world.Roster.PresenceOf(world.Range.CloseSoldier));
+            Assert.Equal(Presence.Awake, world.Roster.PresenceOf(world.Mage.Who));
+            Vector3 rangeView = game.Player.Feet + Vector3.UnitY * 1.6f;
+            PumpPublish(world, renderer, rangeView, expectedMinWearers: 4);
+            Assert.Equal(0, renderer.Stats.PendingWearers);
+            Assert.True(renderer.Stats.ActiveWearers >= 4, $"Expected all 4 range figures active, got {renderer.Stats.ActiveWearers}.");
+            Assert.True(renderer.Stats.DrawnParts >= 12);
+
+            // 6. Save/reload preserves ValleyDrawn looks across recipe changes, and RedrawPlace adopts new recipes on demand.
+            ChaosSave save = world.Save();
+            Assert.NotNull(save.ValleyDrawn);
+            Assert.Equal(13, save.ValleyDrawn!.Count);
+
+            string json = world.SaveJson();
+            ChaosSave roundTripped = ChaosWorld.LoadJson(json);
+            Assert.NotNull(roundTripped.ValleyDrawn);
+            Assert.Equal(mercer, roundTripped.ValleyDrawn!.Single(p => p.Id == "mercer"));
+
+            DrawnPerson savedMercer = mercer with { Name = "Captain Mercer (Veteran)", Colour = "madder" };
+            DrawnPerson[] tweaked = [.. roundTripped.ValleyDrawn.Select(p => p.Id == "mercer" ? savedMercer : p)];
+            ChaosSave modifiedSave = roundTripped with { ValleyDrawn = tweaked };
+
+            using var restored = new ChaosWorld(engine, new Chaos.Player.PlayerTuning(), saved: modifiedSave, land: game.Country.Land);
+            Assert.Equal("madder", restored.ValleyCast.DrawnOf("mercer")!.Colour);
+            Assert.Equal("Captain Mercer (Veteran)", restored.DisplayName("mercer"));
+            Assert.Contains("Captain Mercer (Veteran)", restored.People.SpeakLine("mercer", 0, 12 * 3600, 0));
+
+            int redrawn = restored.ValleyCast.RedrawPlace("redgate");
+            Assert.Equal(3, redrawn);
+            Assert.Equal(mercer.Colour, restored.ValleyCast.DrawnOf("mercer")!.Colour);
+            Assert.Equal("Captain Mercer", restored.DisplayName("mercer"));
+
+            // 7. Cross into the Redgate Watchhouse (!IsOnValley) so Corporal Hale renders indoors via ChaosPersonRenderer too.
+            game.GoTo("redgate");
+            Vector3 doorInFront = world.Layout.WatchhouseDoor.At.Feet
+                + RustyWorlds.Walking.Facing.Forward(world.Layout.WatchhouseDoor.At.Yaw) * 1.2f;
+            game.Player.Place(world.Roster.InScene(ChaosMap.Redgate, doorInFront), yawDegrees: 0f, onFloor: true);
+            game.Step(default, 1f / 60f);
+            Assert.Null(world.UseThing(world.Layout.WatchhouseDoor.Id));
+        });
+
+        TestCrossings.WaitForCrossing(host, game!);
+
+        host.Call(_ =>
+        {
+            try
+            {
+                ChaosWorld world = game!.World;
+                game.Step(default, 1f / 60f);
+                Assert.False(world.IsOnValley);
+                Assert.Equal(ChaosMap.Watchhouse, world.PlayerSpot.Place);
+                Assert.Equal(Presence.Awake, world.Roster.PresenceOf(world.People.Hale));
+
+                ChaosPersonRenderer renderer = world.EnsurePersonRenderer();
+                Vector3 haleView = world.Roster.StandingOf(world.People.Hale).Feet + new Vector3(0f, 1.6f, 2f);
+                for (int f = 0; f < 40; f++)
+                {
+                    world.Publish(viewerScenePos: haleView);
+                    if (renderer.Stats.PendingWearers == 0 && renderer.Stats.ActiveWearers >= 1) break;
+                }
+                Assert.Equal(0, renderer.Stats.PendingWearers);
+                Assert.Equal(1, renderer.Stats.ActiveWearers);
+                Assert.True(renderer.Stats.DrawnParts >= 3);
+            }
+            finally
+            {
+                game?.Dispose();
+            }
+        });
+    }
+
+    [Fact]
+    public void Brand_new_place_file_generates_and_renders_with_zero_code_changes()
+    {
+        using var host = CountryWeaponInput.CreateHost();
+        host.Call(engine =>
+        {
+            ChaosPeopleCatalog chaos = ChaosPeopleCatalog.Load(engine);
+            const string json = """
+            {
+              "place": "salt-ford",
+              "seed": 505,
+              "people": "still_current",
+              "allegiance": "still_current",
+              "guard": { "set": "quay_guard", "livery": "deep-water", "allegiance": "still_current" },
+              "trades": { "porter": 2, "gate_watch": 2 },
+              "named": [
+                { "id": "ford-keeper", "name": "Keeper Nori", "trade": "harbour_master", "frame": "f", "age": "older", "means": "comfortable" }
+              ]
+            }
+            """;
+
+            PlacePeopleSpec spec = System.Text.Json.JsonSerializer.Deserialize(json, ChaosWebJson.Default.PlacePeopleSpec)!;
+            ValidationReport report = chaos.ValidateAll(engine, [spec]);
+            Assert.True(report.IsValid, string.Join(Environment.NewLine, report.Errors.Select(e => $"{e.Scope}: {e.Message}")));
+            IReadOnlyList<DrawnPerson> cast = PlacePeopleGenerator.Generate(chaos.Catalog, spec);
+            Assert.Equal(5, cast.Count);
+
+            using BoxWorld boxes = new(engine, []);
+            using ChaosPersonRenderer renderer = new(engine, boxes, chaos,
+                tuning: new PersonLodTuning(MaxOpensPerFrame: 16));
+            renderer.SeenFrom = Vector3.Zero;
+            for (int f = 0; f < 30; f++)
+            {
+                renderer.BeginFrame((ulong)(f + 1));
+                for (int i = 0; i < cast.Count; i++)
+                    Assert.True(renderer.Show((ulong)(100 + i), cast[i], PersonMove.Stand, new Vector3(i * 1.5f, 0f, 5f), 0f, 1.0 + f * 0.016));
+                boxes.Publish();
+                if (renderer.Stats.PendingWearers == 0) break;
+            }
+
+            Assert.Equal(0, renderer.Stats.PendingWearers);
+            Assert.Equal(cast.Count, renderer.Stats.ActiveWearers);
+            Assert.True(renderer.Stats.DrawnParts >= cast.Count * 3);
+        });
+    }
 }
