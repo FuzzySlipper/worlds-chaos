@@ -61,6 +61,7 @@ for (const side of [-1, 1]) {
       [last, 4],
     ],
   });
+  const first = tools.pts.length;
   const surface = leather(
     tools,
     rig,
@@ -99,6 +100,7 @@ for (const side of [-1, 1]) {
   }
   for (let i = start; i < tools.pts.length; i++) rig.weights[i] = [palm];
   armSleeve(tools, rig, [0, 0, 0], [0, 0, -1], Y, 2.35, name, root);
+  tools.wear(first, { side: name.toLowerCase(), palm, wrist: [0, 0, 0], across: Y, fingers: digits.slice(0, 4), thumb: digits[4] });
 }
 
 // A small faceted spark and fragments live on independent pivots. The

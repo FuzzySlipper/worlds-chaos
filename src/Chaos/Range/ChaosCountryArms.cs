@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text.Json;
 using Chaos.Field;
 using Chaos.Player;
 using Chaos.Voxels;
@@ -21,11 +22,17 @@ internal sealed class ChaosCountryArms : IDisposable
 {
     private const ulong FirstId = 95_000;
     private static readonly Color White = new(1, 1, 1, 1);
+    private static readonly string[] FinishNames = ["steel", "iron", "gold", "bronze", "walnut", "wood", "leather", "cloth", "seam", "ivory", "red", "black"];
 
     private readonly IEngineContext engine;
     private readonly Stack<IDisposable> owned = [];
     private readonly Appearance[] equipment = [];
     private readonly Appearance? loader;
+    // The same weapons without hands, and the gloves on the shared rig. Loaded when the clips are first asked for.
+    private readonly Dictionary<string, Material[]> worn = [];
+    private Appearance?[] bare = [];
+    private Appearance? bareLoader;
+    private ClipArms? clipArms;
     private readonly Appearance? bombProp;
     private readonly SupportHand? support;
     private readonly CarbineShot? carbineShot;
@@ -96,6 +103,7 @@ internal sealed class ChaosCountryArms : IDisposable
             fists = new(engine.Animation.ReadJoints(fistsModel));
 
             Appearance openHands = Load("casting", [finishes[0], finishes[2], finishes[3], .. finishes[5..11]], out RenderResource castModel);
+            worn["casting"] = [.. finishes];
             var gloveRig = engine.Animation.ReadJoints(castModel);
             handAction = new(gloveRig);
             Casting = new(gloveRig);
@@ -128,6 +136,10 @@ internal sealed class ChaosCountryArms : IDisposable
     internal BallEffects? Ball => effects?.Ball;
     internal float AimShare => HasVisuals ? kit.ThumbRoll : 0f;
     internal bool HasVisuals { get; }
+    /// <summary>Whether clips move the arms and weapons instead of the curves in Chaos.Field.</summary>
+    internal bool ClipLed { get; private set; }
+    /// <summary>A developer's stand-in for holding aim or guard: "sights", "guard" or null.</summary>
+    internal string? Posed { get; set; }
     internal string? LoadWarning { get; }
     internal bool CarbineFiring => carbineShot?.Firing == true;
     internal bool CarbineReloading => carbineShot?.Reloading == true;
@@ -443,7 +455,8 @@ internal sealed class ChaosCountryArms : IDisposable
         int count = 0;
         if (!flying && !hideViewmodel)
         {
-            bool aiming = keys.Held(PointerButton.Secondary) && !CastingAlongside;
+            bool aiming = (Posed == "sights" || keys.Held(PointerButton.Secondary)) && !CastingAlongside;
+            bool carriesBomb = handAction!.Active ? handAction.Carrying : armory.HasCarried("bomb");
             bool raisePose = (aiming || guardHeight > 0.05f) && kit.Showing is not (FieldItem.Bomb or FieldItem.Spell);
             bool mounted = kit.Showing == FieldItem.FlintRifle ? armory.FlintRifleBayonet : armory.CarbineBayonet;
             Transform carry = kit.Pose(Busy ? 0 : delta, seconds, player.Walking, raisePose && !Busy, mounted, advanceDraw: false, guardHeight: guardHeight, includeSway: false);
@@ -467,7 +480,7 @@ internal sealed class ChaosCountryArms : IDisposable
             }
             if (pick!.Active) hold = pick.Hold(carry);
             if (sledge!.Active) hold = sledge.Hold(carry);
-            if (handAction!.Active) hold = handAction.Hold(carry);
+            if (handAction.Active) hold = handAction.Hold(carry);
             if (revolverReload!.Active) hold = revolverReload.Hold(hold);
 
             if (kit.Visible)
@@ -477,26 +490,36 @@ internal sealed class ChaosCountryArms : IDisposable
                 HandOffset primaryMotion = kit.Showing == FieldItem.Spell && Casting?.Hands == CastHands.Left
                     ? leftMotion
                     : rightMotion;
-                Transform root = kit.ApplyDraw(ChaosBodyMotion.ApplyHandOffset(hold, in primaryMotion, kit.ThumbRoll));
+                // Clips hold the weapon themselves. The curves' hold still places the parts that move within it.
+                Transform held = hold;
+                if (ClipLed && clipArms!.Play(ClipsNow(mounted, guardHeight, carriesBomb), SeatOf(kit.Showing), seconds,
+                        CastingAlongside && Casting!.Hands != CastHands.Right ? CastNow() with { Share = castLift } : null,
+                        CastingAlongside && Casting!.Hands != CastHands.Left ? CastNow() with { Share = castLift } : null,
+                        LendsStock ? .068f * castLift : 0) is { } seated)
+                    held = seated;
+                Transform root = kit.ApplyDraw(ChaosBodyMotion.ApplyHandOffset(held, in primaryMotion, kit.ThumbRoll));
+                Transform undropped = held;
                 Transform release = kit.ApplyDraw(ChaosBodyMotion.ApplyHandOffset(carry, in primaryMotion, kit.ThumbRoll));
                 int slot = (int)kit.Showing;
                 if (slot >= 0 && slot < equipment.Length)
                 {
-                    ulong weaponObjectId = FirstId + (ulong)slot;
+                    ulong weaponObjectId = First + (ulong)slot;
                     if (CastingAlongside)
                     {
                         float drop = LendsStock ? .068f : OffHandCasting ? 0 : .72f;
                         hold = hold with { Translation = hold.Translation - Vector3.UnitY * (drop * castLift) };
-                        root = kit.ApplyDraw(ChaosBodyMotion.ApplyHandOffset(hold, in rightMotion, kit.ThumbRoll));
+                        held = held with { Translation = held.Translation - Vector3.UnitY * (drop * castLift) };
+                        root = kit.ApplyDraw(ChaosBodyMotion.ApplyHandOffset(held, in rightMotion, kit.ThumbRoll));
+                        if (OffHandCasting) undropped = held;
                         float lower = LendsStock ? 0 : .42f * (1 - castLift);
                         Transform spellBase = new(new Vector3(0, -lower, 0), Quaternion.Identity, Vector3.One);
                         HandOffset spellMotion = OffHandCasting ? leftMotion : rightMotion;
                         Transform spellRoot = ChaosBodyMotion.ApplyHandOffset(spellBase, in spellMotion, aim: 0f);
                         const int open = (int)FieldItem.Spell;
-                        factBuffer[count++] = new(FirstId + open, false, 0, spellRoot, equipment[open], true, RenderLayer.Viewmodel, ShadowCasting.None);
+                        factBuffer[count++] = new(First + open, false, 0, spellRoot, Looks[open]!, true, RenderLayer.Viewmodel, ShadowCasting.None);
                         PoseMagic(spellRoot, eyes, player);
                     }
-                    if (guardHeight > 0 && !OffHandCasting && kit.Showing is FieldItem.Pistol or FieldItem.FlintPistol)
+                    if (!ClipLed && guardHeight > 0 && !OffHandCasting && kit.Showing is FieldItem.Pistol or FieldItem.FlintPistol)
                     {
                         const int f = (int)FieldItem.Fists;
                         Transform glovesBase = new(Vector3.Zero, Quaternion.Identity, Vector3.One);
@@ -506,27 +529,42 @@ internal sealed class ChaosCountryArms : IDisposable
                         factBuffer[count++] = new(FirstId + f, false, 0, glovesRoot, equipment[f], true, RenderLayer.Viewmodel, ShadowCasting.None);
                     }
                     bool showWeapon = !CastingAlongside || OffHandCasting || castLift < .95f;
-                    factBuffer[count++] = new(weaponObjectId, false, 0, root, equipment[slot], showWeapon, RenderLayer.Viewmodel, ShadowCasting.None);
-                    if (LoaderVisible && loader is not null)
-                        factBuffer[count++] = new(FirstId + 20, false, 0, root, loader, true, RenderLayer.Viewmodel, ShadowCasting.None);
+                    if (Looks[slot] is { } weapon)
+                        factBuffer[count++] = new(weaponObjectId, false, 0, root, weapon, showWeapon, RenderLayer.Viewmodel, ShadowCasting.None);
+                    if (LoaderVisible && LoaderLook is { } tool)
+                        factBuffer[count++] = new(First + 20, false, 0, root, tool, true, RenderLayer.Viewmodel, ShadowCasting.None);
+                    if (ClipLed)
+                    {
+                        // The draw and the body's sway move hands and weapon as one, from where the clips hold them.
+                        Transform still = SeatOf(kit.Showing) is null ? new(Vector3.Zero, Quaternion.Identity, Vector3.One) : undropped;
+                        HandOffset motion = kit.Showing == FieldItem.Spell && Casting?.Hands == CastHands.Left ? leftMotion : rightMotion;
+                        Transform moved = SeatOf(kit.Showing) is null ? root : kit.ApplyDraw(ChaosBodyMotion.ApplyHandOffset(undropped, in motion, kit.ThumbRoll));
+                        factBuffer[count++] = clipArms!.Fact(ClipArms.Between(still, moved));
+                    }
                     if (kit.Showing == FieldItem.Bomb && bombProp is not null)
                     {
-                        bool holdingBomb = handAction.Active ? handAction.Carrying : armory.HasCarried("bomb");
-                        if (holdingBomb)
+                        if (carriesBomb)
                         {
                             Transform propPose = handAction.Prop(root, carryingIdle: !handAction.Active);
                             factBuffer[count++] = new(FirstId + 21, false, 0, propPose, bombProp, true, RenderLayer.Viewmodel, ShadowCasting.None);
                         }
                     }
 
+                    effects!.Gloves = ClipLed ? clipArms!.Instance : null;
                     UpdatePoses(armory, hold, release, eyes, player, seconds, weaponObjectId, guardHeight);
-                    effects!.Present(root, seconds);
+                    effects.Present(root, seconds);
                 }
             }
         }
         else
         {
             effects!.Present(new Transform(Vector3.Zero, Quaternion.Identity, Vector3.One), seconds);
+        }
+
+        if (ClipLed && (flying || hideViewmodel || !kit.Visible))
+        {
+            effects!.Gloves = null;
+            clipArms!.Hidden();
         }
 
         if (bombs is not null && bombProp is not null && bombs.ActiveCount > 0)
@@ -543,9 +581,10 @@ internal sealed class ChaosCountryArms : IDisposable
     private void PoseMagic(Transform hold, Vector3 eyes, PlayerBody player)
     {
         const int slot = (int)FieldItem.Spell;
-        castingHands ??= engine.Animation.CreateInstance(new(equipment[slot], FirstId + slot));
+        castingHands ??= engine.Animation.CreateInstance(new(Looks[slot]!, First + slot));
         engine.Animation.SetPose(new(castingHands, default, Casting!.Pose(hold, LendsStock ? castLift : 1)));
         engine.Animation.SetInstanceParameter(new(castingHands, Casting.Light));
+        if (ClipLed && clipArms!.Instance is { } gloves) engine.Animation.SetInstanceParameter(new(gloves, Casting.Light));
         if (Casting is { Active: true, Motion: CastMotion.Channel })
         {
             Vector4 light = Casting.Light;
@@ -557,7 +596,7 @@ internal sealed class ChaosCountryArms : IDisposable
     {
         if (kit.Showing == FieldItem.Carbine)
         {
-            hands ??= engine.Animation.CreateInstance(new(equipment[0], FirstId));
+            hands ??= engine.Animation.CreateInstance(new(Looks[0]!, First));
             if (carbineShot!.Discharge)
             {
                 effects!.Fire(hands, carry, eyes, player, seconds, FieldItem.Carbine);
@@ -570,7 +609,7 @@ internal sealed class ChaosCountryArms : IDisposable
         {
             int slot = (int)kit.Showing;
             ref AnimationInstance? grip = ref (flint.Pistol ? ref flintGrip : ref flintStock);
-            grip ??= engine.Animation.CreateInstance(new(equipment[slot], weaponObjectId));
+            grip ??= engine.Animation.CreateInstance(new(Looks[slot]!, weaponObjectId));
             engine.Animation.SetPose(new(grip, default, flint.Pose(hold, kit.ThumbRoll, guardHeight, OffHandCasting ? castLift : 0)));
             if (flint.Sparks || flint.PanFlash)
                 effects!.Pan(grip, carry, eyes, player, seconds, flint);
@@ -581,27 +620,31 @@ internal sealed class ChaosCountryArms : IDisposable
         else if (kit.Showing == FieldItem.Sword && (sabre!.Active || restoreSword))
         {
             const int s = (int)FieldItem.Sword;
-            swordArm ??= engine.Animation.CreateInstance(new(equipment[s], FirstId + (ulong)s));
+            swordArm ??= engine.Animation.CreateInstance(new(Looks[s]!, First + (ulong)s));
             engine.Animation.SetPose(new(swordArm, default, sabre.Pose(hold)));
             restoreSword = sabre.Active;
         }
         else if (kit.Showing == FieldItem.Pickaxe && (restorePick || pick!.Active || pickArms is null || guardHeight > 0))
         {
             const int p = (int)FieldItem.Pickaxe;
-            pickArms ??= engine.Animation.CreateInstance(new(equipment[p], FirstId + (ulong)p));
+            pickArms ??= engine.Animation.CreateInstance(new(Looks[p]!, First + (ulong)p));
             engine.Animation.SetPose(new(pickArms, default, pick!.Pose(hold, guardHeight)));
             restorePick = pick.Active || guardHeight > 0;
         }
         else if (kit.Showing == FieldItem.Sledgehammer && (restoreSledge || sledge!.Active || sledgeArms is null || guardHeight > 0))
         {
             const int sl = (int)FieldItem.Sledgehammer;
-            sledgeArms ??= engine.Animation.CreateInstance(new(equipment[sl], FirstId + (ulong)sl));
+            sledgeArms ??= engine.Animation.CreateInstance(new(Looks[sl]!, First + (ulong)sl));
             engine.Animation.SetPose(new(sledgeArms, default, sledge!.Pose(hold, guardHeight)));
             restoreSledge = sledge.Active || guardHeight > 0;
         }
         else if (kit.Showing == FieldItem.Spell)
         {
             PoseMagic(hold, eyes, player);
+        }
+        else if (ClipLed && kit.Showing is FieldItem.Bomb or FieldItem.Fists)
+        {
+            // Nothing but hands, and the clips have those.
         }
         else if (kit.Showing == FieldItem.Bomb)
         {
@@ -618,7 +661,7 @@ internal sealed class ChaosCountryArms : IDisposable
         else if (kit.Showing == FieldItem.Pistol && (revolverReload!.Active || revolverShot!.Active || revolverShot.Whip.Active || revolverShot.Discharge || restorePistol))
         {
             const int p = (int)FieldItem.Pistol;
-            pistolGrip ??= engine.Animation.CreateInstance(new(equipment[p], FirstId + (ulong)p));
+            pistolGrip ??= engine.Animation.CreateInstance(new(Looks[p]!, First + (ulong)p));
             if (revolverShot!.Discharge)
             {
                 effects!.Fire(pistolGrip, carry, eyes, player, seconds, FieldItem.Pistol);
@@ -633,14 +676,115 @@ internal sealed class ChaosCountryArms : IDisposable
                 revolverReload!.Pose(hold);
                 engine.Animation.SetPose(new(pistolGrip, default, revolverReload.Gun));
             }
-            if (LoaderVisible && loader is not null)
+            if (LoaderVisible && LoaderLook is { } tool)
             {
-                loadHand ??= engine.Animation.CreateInstance(new(loader, FirstId + 20));
+                loadHand ??= engine.Animation.CreateInstance(new(tool, First + 20));
                 engine.Animation.SetPose(new(loadHand, default, revolverReload!.Left));
             }
             restorePistol = revolverReload.Active || revolverShot.Active || revolverShot.Whip.Active;
         }
     }
+
+    private ulong First => ClipLed ? FirstId + 200 : FirstId;
+    private Appearance?[] Looks => ClipLed ? bare : equipment;
+    private Appearance? LoaderLook => ClipLed ? bareLoader : loader;
+
+    /// <summary>Moves the arms by clips or by curves. Returns why not when it cannot.</summary>
+    internal string? LeadByClips(bool clips)
+    {
+        if (!HasVisuals) return LoadWarning ?? "There are no first-person models.";
+        if (clips == ClipLed) return null;
+        if (clips && clipArms is null)
+        {
+            using Stream file = typeof(ChaosCountryArms).Assembly.GetManifestResourceStream("atelier/arms.json")
+                ?? throw new InvalidOperationException("The build has no atelier/arms/arms.json.");
+            using JsonDocument about = JsonDocument.Parse(file);
+            JsonElement finishes = about.RootElement.GetProperty("finishes");
+            Material[] Finish(string model, string set) =>
+                [.. finishes.GetProperty(model).EnumerateArray().Select(name => worn[set][Array.IndexOf(FinishNames, name.GetString()!)])];
+            Appearance Bare(string name) => Load($"bare/{name}", Finish(name, name), out _);
+            bareLoader = Bare("loader");
+            bare = [Bare("carbine"), Bare("pistol"), Bare("pickaxe"), Bare("flint-pistol"), Bare("flint-rifle"), Bare("sword"), null, Bare("casting"), null, Bare("sledgehammer"), null];
+            clipArms = Own(new ClipArms(engine, FirstId + 220, about.RootElement, Finish("arms", "casting")));
+        }
+        ReleaseInstances();
+        effects!.Forget();
+        support!.Forget();
+        if (!clips) clipArms!.Hidden();
+        ClipLed = clips;
+        restorePistol = restorePick = restoreSword = restoreSledge = true;
+        return null;
+    }
+
+    private static string? SeatOf(FieldItem item) => item switch
+    {
+        FieldItem.Carbine => "carbine",
+        FieldItem.Pistol => "pistol",
+        FieldItem.Pickaxe => "pickaxe",
+        FieldItem.FlintPistol => "flint-pistol",
+        FieldItem.FlintRifle => "flint-rifle",
+        FieldItem.Sword => "sword",
+        FieldItem.Sledgehammer => "sledgehammer",
+        _ => null,
+    };
+
+    // The controllers keep the clock: a clip shows the moment the action has reached.
+    private ClipView ClipsNow(bool mounted, float guard, bool carriesBomb)
+    {
+        float aim = kit.ThumbRoll;
+        string with = mounted ? "_bayonet" : "";
+        switch (kit.Showing)
+        {
+            case FieldItem.Carbine:
+            case FieldItem.FlintRifle:
+            {
+                FlintlockShot? flint = ActiveFlint;
+                string name = flint is null ? "carbine" : "flintrifle";
+                bool firing = flint?.Firing ?? carbineShot!.Firing, loading = flint?.Reloading ?? carbineShot!.Reloading;
+                var (at, share) = flint?.ReloadView ?? carbineShot!.ReloadView;
+                ClipAction? action = ActiveBayonet!.Active
+                        ? new(ActiveBayonet.View.Fixing ? $"{name}_fix_bayonet" : $"{name}_unfix_bayonet", ActiveBayonet.View.Time)
+                    : ActiveMelee!.Active ? new(ActiveMelee.Thrust ? $"{name}_thrust" : $"{name}_stock", ActiveMelee.Time)
+                    : loading ? new($"{name}_reload{with}", at, Share: share, Fade: 0, Loops: true)
+                    : firing ? new($"{name}_fire{with}", flint?.Time ?? carbineShot!.Time, $"{name}_aim_fire")
+                    : null;
+                return new($"{name}_idle{with}", $"{name}_aim", aim, $"{name}_guard", guard, action);
+            }
+            case FieldItem.Pistol:
+            case FieldItem.FlintPistol:
+            {
+                FlintlockShot? flint = ActiveFlint;
+                string name = flint is null ? "revolver" : "flintpistol";
+                ClipAction? action = ActiveWhip!.Active ? new($"{name}_whip", ActiveWhip.Time)
+                    : flint is { Reloading: true } ? new($"{name}_reload", flint.ReloadView.Time, Share: flint.ReloadView.Share, Fade: 0, Loops: true)
+                    : flint is { Firing: true } ? new($"{name}_fire", flint.Time, $"{name}_aim_fire")
+                    : flint is null && revolverReload!.Active ? new($"{name}_reload", revolverReload.Time, Share: revolverReload.Share, Fade: 0, Loops: true)
+                    : flint is null && revolverShot!.Active ? new($"{name}_fire", revolverShot.Time, $"{name}_aim_fire")
+                    : null;
+                return new($"{name}_idle", $"{name}_aim", aim, $"{name}_guard", OffHandCasting ? 0 : guard, action);
+            }
+            case FieldItem.Sword:
+                return new("sabre_idle", null, 0, "sabre_guard", guard, !sabre!.Active ? null
+                    : new($"sabre_{sabre.Stroke.ToString().ToLowerInvariant()}{(sabre.Linked ? "_linked" : "")}", sabre.Time));
+            case FieldItem.Pickaxe:
+                return new("pickaxe_idle", null, 0, "pickaxe_guard", guard, pick!.Active ? new("pickaxe_swing", pick.Time, Loops: true) : null);
+            case FieldItem.Sledgehammer:
+                return new("sledge_idle", null, 0, "sledge_guard", guard,
+                    sledge!.Active ? new(sledge.Stroke == SledgeStroke.Sweep ? "sledge_sweep" : "sledge_overhead", sledge.Time, Loops: true) : null);
+            case FieldItem.Fists:
+                return new("fists_idle", null, 0, "fists_guard", guard, fists!.Active ? new($"fists_{fists.Stroke.ToString().ToLowerInvariant()}", fists.Time) : null);
+            case FieldItem.Bomb:
+                return new(carriesBomb && !handAction!.Active ? "bomb_carry" : "bomb_idle", null, 0, null, 0, handAction!.Active ? new("bomb_throw", handAction.Time) : null);
+            default:
+                return new($"cast_idle{CastSide}", null, 0, null, 0, Casting!.Active ? CastNow() : null);
+        }
+    }
+
+    private string CastSide => Casting!.Hands switch { CastHands.Left => "_left", CastHands.Right => "_right", _ => "" };
+
+    private ClipAction CastNow() => !Casting!.Active ? new($"cast_idle{CastSide}", 0)
+        : new($"cast_{Casting.Motion.ToString().ToLowerInvariant()}{CastSide}", Casting.Time,
+            Share: Casting.Motion == CastMotion.Channel ? Casting.Stream : 1, Loops: Casting.Motion == CastMotion.Channel);
 
     private static FieldItem ItemFromName(string name) => name switch
     {
@@ -679,10 +823,11 @@ internal sealed class ChaosCountryArms : IDisposable
         MeshMaterialBinding[] bindings = new MeshMaterialBinding[finishes.Length];
         for (int i = 0; i < finishes.Length; i++) bindings[i] = new((uint)i, finishes[i]);
         engine.Animation.UpdateAnimatedMeshMaterials(new(look, bindings));
+        if (finishes.Length == FinishNames.Length) worn[name] = [.. finishes];
         return look;
     }
 
-    private void DisposeOwned()
+    private void ReleaseInstances()
     {
         hands?.Dispose(); hands = null;
         pistolGrip?.Dispose(); pistolGrip = null;
@@ -695,6 +840,11 @@ internal sealed class ChaosCountryArms : IDisposable
         flintGrip?.Dispose(); flintGrip = null;
         flintStock?.Dispose(); flintStock = null;
         boxing?.Dispose(); boxing = null;
+    }
+
+    private void DisposeOwned()
+    {
+        ReleaseInstances();
         while (owned.TryPop(out IDisposable? resource)) resource.Dispose();
     }
 

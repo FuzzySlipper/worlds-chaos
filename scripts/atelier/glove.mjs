@@ -13,12 +13,15 @@ export function gauntlet(tools, hold, rig) {
   const grip = ([x, y, z]) => [x * size, y, z * size + (pistol ? 0.35 * y : 0)];
   const wrist = grip([2.14, -1.84, -4.1]);
   const axis = unit(sword ? [0.37, -0.92, -0.21] : pistol ? [0.42, -0.48, -0.87] : [0.31, -0.66, -0.67]);
-  const digits = [];
+  const digits = [],
+    lines = [];
   const digit = (p, r, name) => {
     const path = p.map(grip);
+    lines.push({ path, radii: r, joints: [] });
     if (!pistol) return finger(path, r);
     const joints = name ? [[rig.pivot(name, path[1]), 1]] : undefined;
     if (name === 'Dispatch index') joints.push([rig.pivot('Dispatch knuckle', path[3], joints[0][0]), 3]);
+    lines.at(-1).joints = joints ?? [];
     digits.push({ path, radii: r, joints });
   };
   const crease = (p, w = 0.063, dye = 'seam') => tube(p.map(grip), w, dye, 6);
@@ -147,6 +150,8 @@ export function gauntlet(tools, hold, rig) {
       0.085,
     );
   }
+  // The pistol's index is built after its other fingers.
+  const [thumb, ...fingers] = pistol ? [lines[4], lines[3], ...lines.slice(0, 3)] : [lines[4], ...lines.slice(0, 4)];
   const back = -1.73;
   if (!pistol)
     for (let i = 0; i < 3; i++) {
@@ -164,11 +169,14 @@ export function gauntlet(tools, hold, rig) {
   // broad plane of the forearm runs up the grip.
   // Match the articulated left cuff. Its last forearm ring must clear
   // the elbow folds that start 18.8 cm from the wrist.
+  let palm = 0;
   if (hold === 'pickaxe') {
     // The closed glove slides down the handle. Leave the haft and its
     // fittings on the root and the sleeve on its own elbow joints.
-    const grip = rig.pivot('Sliding grip', [0, 0, 0]);
-    for (let i = start; i < tools.pts.length; i++) rig.weights[i] = [grip];
+    palm = rig.pivot('Sliding grip', [0, 0, 0]);
+    for (let i = start; i < tools.pts.length; i++) rig.weights[i] = [palm];
   }
   rightSleeve(tools, rig, wrist, axis, pistol ? cross(axis, Y) : Y, 2.35);
+  const turned = pistol ? cross(axis, Y) : Y;
+  return tools.wear(start, { side: 'right', palm, wrist, across: turned, fingers, thumb });
 }

@@ -67,6 +67,13 @@ export function rifleHands(tools, rig) {
   );
   rigid(triggerStart, pivot('Trigger', [0, -3.9, 0.73]));
   supportGlove(tools, rig);
+  const start = pts.length,
+    lines = [];
+  // Each digit's centre line, kept as it is built.
+  const digit = (path, radii, ...rest) => {
+    lines.push({ path, radii, joints: [] });
+    finger(path, radii, ...rest);
+  };
   // Grip hand. The thumb hooks over the stock, three fingers below the guard.
   // The fingers stay set in the wrist of the stock. The coat can now turn
   // around that grasp as the right elbow comes across the body.
@@ -87,7 +94,7 @@ export function rifleHands(tools, rig) {
     -0.61,
   );
   const indexStart = pts.length;
-  finger(
+  digit(
     [
       [4, -3.1, -3.12],
       [3.58, -3.61, -1.73],
@@ -106,7 +113,7 @@ export function rifleHands(tools, rig) {
   for (let i = 0; i < 3; i++) {
     const z = -4.02 - 2.26 * i,
       b = -i * 0.53;
-    finger(
+    digit(
       [
         [3.64, -5.38 + b, z - 0.1],
         [2.14, -5.9 + b, z - 0.11],
@@ -134,7 +141,7 @@ export function rifleHands(tools, rig) {
   }
 
   const thumbStart = pts.length;
-  finger(
+  digit(
     [
       [4.3, -1.4, -9.71],
       [2.82, 0.14, -9.22],
@@ -191,5 +198,9 @@ export function rifleHands(tools, rig) {
     );
   }
 
-  rigid(thumbStart, pivot('Shooting thumb', [0, -2.54, -7.4]));
+  const thumb = pivot('Shooting thumb', [0, -2.54, -7.4]);
+  rigid(thumbStart, thumb);
+  lines[0].joints = [[index, 3]];
+  lines[4].joints = [[thumb, 0]];
+  tools.wear(start, { side: 'right', palm: 0, wrist, across: Y, fingers: lines.slice(0, 4), thumb: lines[4] });
 }

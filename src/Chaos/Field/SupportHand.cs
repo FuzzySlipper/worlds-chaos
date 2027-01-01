@@ -52,6 +52,9 @@ internal sealed class SupportHand
         return SupportGlove.Reach(centre * .86f, rotation);
     }
 
+    /// <summary>Poses the next model even if nothing has moved.</summary>
+    internal void Forget() => lastRoll = -1;
+
     internal ReadOnlyMemory<JointOverride> Pose(Transform hold, float roll, CottageLatch? door,
         Vector3 eye, Vector3 forward, float fieldOfView, CarbineShot? shot = null, float guard = 0, float castLift = 0, float handFov = FieldKit.VerticalFieldOfView)
     {

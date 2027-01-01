@@ -37,6 +37,7 @@ internal sealed class CarbineShot
     internal bool Firing { get; private set; }
     internal bool Reloading => loading.Active;
     internal bool CancellingReload => loading.Cancelling;
+    internal (float Time, float Share) ReloadView => (loading.CurveTime - CarbineReload.Start, loading.Blend);
     internal bool Active => Firing || Reloading;
     internal bool Spent { get; private set; }
     private float CancelBlend => loading.Blend;

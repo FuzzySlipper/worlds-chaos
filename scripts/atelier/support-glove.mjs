@@ -7,6 +7,7 @@ import { leather } from './leather.mjs';
 export function supportGlove(tools, rig, grip = 'stock', parent = 0) {
   const loading = grip === 'loader';
   const { pts } = tools;
+  const first = pts.length;
   const { pivot } = rig;
   const palm = pivot('Support palm', [0, -2, 18.18], parent);
   const cuff = pivot('Support cuff', [-4.55, -14.47, 10.6], parent);
@@ -102,4 +103,6 @@ export function supportGlove(tools, rig, grip = 'stock', parent = 0) {
     const [, y] = pts[i];
     if (y < -7.38) rig.weights[i] = [palm, cuff, Math.min(1, (-7.38 - y) / 2.77)];
   }
+  // Finger 3 is the index.
+  tools.wear(first, { side: 'left', palm, wrist, across: X, fingers: digits.slice(0, 4).reverse(), thumb: digits[4] });
 }

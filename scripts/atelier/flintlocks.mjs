@@ -370,10 +370,14 @@ function pistolGrip(t, rig) {
   bind(t, rig, trigger, 'Trigger', [0, -2.9, 2.29]);
   const start = pts.length,
     bone = rig.bones.length;
-  gauntlet(t, 'pistol', rig);
+  const grip = gauntlet(t, 'pistol', rig);
   // The forearm, upper sleeve and fold share one elbow pivot. Translate
   // each point once, including any shared between a joint and the mesh.
   for (const p of new Set([...pts.slice(start), ...rig.bones.slice(bone).map((b) => b.centre)])) {
+    p[1] -= 7.7;
+    p[2] -= 3.6;
+  }
+  for (const p of [grip.wrist, ...[...grip.fingers, grip.thumb].flatMap(({ path }) => path)]) {
     p[1] -= 7.7;
     p[2] -= 3.6;
   }

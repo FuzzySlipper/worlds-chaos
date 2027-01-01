@@ -10,6 +10,7 @@ internal sealed class RifleBayonet
 {
     internal const float Duration = 2.52f;
     private const float Seat = 1.51f;
+    internal const float Unfix = 1.14f;
     private readonly Vector3 muzzle, socket;
     private static readonly Vector3 Belt = new(-.145f, -.46f, -.31f);
     private static readonly Quaternion Sheathed = Quaternion.CreateFromYawPitchRoll(.76f, -.13f, -1.38f);
@@ -27,6 +28,7 @@ internal sealed class RifleBayonet
 
     internal bool Mounted { get; private set; }
     internal bool Active { get; private set; }
+    internal (bool Fixing, float Time) View => (fixing, fixing ? phase : (Duration - phase) / Unfix);
     internal float Reach => Smooth(.12f, .53f, phase) * (1 - Smooth(1.76f, 2.34f, phase));
 
     internal void Begin()
@@ -40,7 +42,7 @@ internal sealed class RifleBayonet
     internal void Step(float seconds)
     {
         if (!Active) return;
-        phase = Math.Clamp(phase + (fixing ? seconds : -1.14f * seconds), 0, Duration);
+        phase = Math.Clamp(phase + (fixing ? seconds : -Unfix * seconds), 0, Duration);
         Mounted = phase >= Seat;
         Active = fixing ? phase < Duration : phase > 0;
     }

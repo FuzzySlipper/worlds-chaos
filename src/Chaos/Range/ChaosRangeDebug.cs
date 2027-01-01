@@ -186,7 +186,8 @@ internal sealed class ChaosStrikeLog
 internal sealed partial class ChaosRangeDebugModule(
     Func<ChaosWorld> getWorld,
     Action jumpToRange,
-    Action<string>? notify = null) : IDebugCommandModule
+    Action<string>? notify = null,
+    Func<ChaosCountryArms?>? getArms = null) : IDebugCommandModule
 {
     private string selectedWeapon = WeaponIds.Carbine;
     private string selectedSoldierBlow = SoldierBlowIds.SabreFromRight;
@@ -212,6 +213,7 @@ internal sealed partial class ChaosRangeDebugModule(
             .Select(item => (item == "pistol" ? "revolver" : item, PageLines.Command("range.select", item))));
         page.Button("Reset range", "range.reset", "Stop the mage, repair his craters and restore the practice targets.");
         MageControls(page, world);
+        page.Choice("Arms moved by", getArms?.Invoke()?.ClipLed == true ? "clips" : "curves", new[] { "curves", "clips" }.Select(by => (by, PageLines.Command("range.arms", by))));
         page.Button("Restock ammo", "range.restock", "Tops up every weapon and reserve pool.");
         page.Button("Reload held weapon", "range.reload", "Starts a real-time reload for the currently held firearm.");
 
@@ -494,6 +496,25 @@ internal sealed partial class ChaosRangeDebugModule(
     {
         getWorld().Weapons.Reset();
         return DebugCommandResult.Success("Restored default weapon numbers.");
+    }
+
+    [DebugCommand("range.arms", Description = "Moves the first-person arms by curves (the default) or by clips on the shared first-person rig.")]
+    public DebugCommandResult MoveArmsBy(string by)
+    {
+        if (by is not ("curves" or "clips")) return DebugCommandResult.Failure(DebugCommandStatus.InvalidArguments, "Say curves or clips.");
+        if (getArms?.Invoke() is not { } arms) return DebugCommandResult.Failure(DebugCommandStatus.InvalidArguments, "There are no first-person arms here.");
+        return arms.LeadByClips(by == "clips") is { } why
+            ? DebugCommandResult.Failure(DebugCommandStatus.InvalidArguments, why)
+            : DebugCommandResult.Success($"The arms move by {by}.");
+    }
+
+    [DebugCommand("range.pose", Description = "Keeps the held weapon at its sights or in guard, as if the button were held: sights, guard or off.")]
+    public DebugCommandResult HoldPose(string pose)
+    {
+        if (pose is not ("sights" or "guard" or "off")) return DebugCommandResult.Failure(DebugCommandStatus.InvalidArguments, "Say sights, guard or off.");
+        if (getArms?.Invoke() is not { } arms) return DebugCommandResult.Failure(DebugCommandStatus.InvalidArguments, "There are no first-person arms here.");
+        arms.Posed = pose == "off" ? null : pose;
+        return DebugCommandResult.Success($"Pose: {pose}.");
     }
 
     [DebugCommand("range.restock", Description = "Restocks all firearm chambers and reserve ammo.")]

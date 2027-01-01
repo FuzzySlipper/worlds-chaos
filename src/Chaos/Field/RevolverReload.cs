@@ -112,6 +112,7 @@ internal sealed class RevolverReload
         if (Time >= Duration) Reset();
     }
 
+    internal float Share => 1 - Smooth(CloseDelay + .16f, CloseDelay + .55f, withdrawal);
     private float CloseDelay => Time >= .96f ? .47f : 0;
     private float Closing => latched ? 1 : Smooth(CloseDelay, CloseDelay + .31f, withdrawal);
     private float HingeAngle => Open * Smooth(.31f, Eject, Time) * (1 - Smooth(2.64f, 2.90f, Time)) * (1 - Closing);

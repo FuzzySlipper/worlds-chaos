@@ -31,6 +31,8 @@ internal sealed class Sabre(ReadOnlyMemory<AnimationJointInfo> rig)
     internal float Contact => HitsAt(Stroke);
     internal float Duration => Stroke == SwordStroke.Thrust ? .78f : .84f;
     private float Link => Contact + .16f;
+    /// <summary>The cut came straight out of the other one, before the arm was back.</summary>
+    internal bool Linked => recovered < .5f && Stroke != SwordStroke.Thrust && previous != SwordStroke.Thrust && previous != Stroke;
     private float Recovery => Smooth(Link, Duration, Time);
 
     internal void Begin(bool thrust)

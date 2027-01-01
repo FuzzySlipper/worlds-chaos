@@ -37,6 +37,7 @@ internal sealed class SpellCast(ReadOnlyMemory<AnimationJointInfo> rig)
     internal float Release => Motion == CastMotion.Quick ? .20f : 1.10f;
     internal float Duration => Motion == CastMotion.Quick ? .52f : 1.56f;
     internal Vector4 Light { get; private set; }
+    internal float Stream => Smooth(0, 1, channel);
 
     internal void Select(CastHands hands)
     {

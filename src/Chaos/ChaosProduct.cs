@@ -744,7 +744,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     internal ChaosRangeDebugModule RangeDebug => rangeDebug ??= new ChaosRangeDebugModule(
         () => World,
         () => JumpToSite(World.Range.FiringPoint, yawDegrees: 90f),
-        msg => { notice = msg; hudDirty = true; PublishUi(); });
+        msg => { notice = msg; hudDirty = true; PublishUi(); },
+        () => countryArms);
 
     private string TimingWhere()
     {
@@ -5120,7 +5121,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         // Aim down sights with secondary. The separate guard key can
         // raise a pistol's free arm while the trigger hand is in use.
         bool firearm = world!.Armory.Selected is "pistol" or "flint-pistol" or "carbine" or "flint-rifle";
-        bool guardHeld = keys.Held(KeyboardControl.KeyQ) || keys.Held(ControllerButton.Button6)
+        bool guardHeld = countryArms?.Posed == "guard" || keys.Held(KeyboardControl.KeyQ) || keys.Held(ControllerButton.Button6)
             || (!firearm && keys.Held(PointerButton.Secondary));
         world.SetPlayerGuard(guardHeld && world.Armory.Grips.Sample(Hands.Right).IsDrawn);
 

@@ -48,6 +48,7 @@ for (const side of [-1, 1]) {
     ].map(mirror),
     radii: [1.49, 1.55, 1.26, 1.16, 1.06, 0.978, 0.906],
   });
+  const first = tools.pts.length;
   const surface = leather(
     tools,
     rig,
@@ -107,6 +108,8 @@ for (const side of [-1, 1]) {
   }
   for (let i = start; i < tools.pts.length; i++) rig.weights[i] = [palm];
   armSleeve(tools, rig, [0, 0, 0], [0, 0, -1], Y, 2.35, name, root);
+  const lines = digits.map((digit) => ({ ...digit, joints: [] }));
+  tools.wear(first, { side: name.toLowerCase(), palm, wrist: [0, 0, 0], across: Y, fingers: lines.slice(0, 4), thumb: lines[4] });
 }
 
 await tools.save('fists', { rig });

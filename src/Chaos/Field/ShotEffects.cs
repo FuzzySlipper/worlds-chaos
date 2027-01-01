@@ -12,6 +12,8 @@ internal sealed class ShotEffects : IDisposable
     private readonly IEngineContext engine;
     private readonly Light light;
     private AnimationInstance? litGun;
+    /// <summary>The hands on the gun, when they are a model of their own.</summary>
+    internal AnimationInstance? Gloves { get; set; }
     private Vector3 lamp;
     private double litUntil;
     private ulong seed;
@@ -447,7 +449,11 @@ internal sealed class ShotEffects : IDisposable
     {
         engine.Graphics.UpdateLight(new(light, Flash(brightness)));
         engine.Animation.SetInstanceParameter(new(gun, new Vector4(hotSpot, brightness)));
+        if (Gloves is not null) engine.Animation.SetInstanceParameter(new(Gloves, new Vector4(hotSpot, brightness)));
     }
+
+    /// <summary>The gun last lit is no longer drawn.</summary>
+    internal void Forget() => (litGun, Gloves) = (null, null);
 
     // Adapt the Engine skirmish effects for a muzzle less than a metre from
     // the eye. Keep the hot core short so the grains show at its edges.

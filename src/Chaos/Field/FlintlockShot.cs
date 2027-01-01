@@ -61,6 +61,7 @@ internal sealed class FlintlockShot
     internal bool Firing { get; private set; }
     internal bool Reloading => loading.Active;
     internal bool CancellingReload => loading.Cancelling;
+    internal (float Time, float Share) ReloadView => (loading.CurveTime - WorkStart, loading.Blend);
     internal bool Active => Firing || Reloading;
     internal bool Spent { get; private set; }
     internal bool Sparks { get; private set; }
