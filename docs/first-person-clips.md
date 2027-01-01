@@ -1,0 +1,30 @@
+# First-person clips
+
+A second way to move the player's arms, beside the [procedural one](first-person-combat.md): every action is a clip that
+can be edited key by key in Asset Studio. The procedural arms stay the default. `range.arms clips` switches to the clips,
+`range.arms curves` switches back.
+
+## Edit a clip
+
+1. In Asset Studio, open Chaos and then **FPS Studio**.
+2. Pick an animation. Its weapon comes along. Keys are on the strip: drag the weapon in the view, or type numbers.
+3. **Save** writes the keys and bakes the arms the game loads. Restart the game to see them.
+
+| What | How it behaves |
+| --- | --- |
+| A still pose (`carbine_idle`, `sabre_idle`, …) | The actions that start and end on it move with it. The aimed and guard poses are poses of their own. |
+| `carbine reload (left hand)` and the like | The left hand where it works alone. Other entries move the weapon, and both hands stay on it. |
+| A key with a note, such as *the blow lands* | The game's code times that moment and the clip's length. The pose can change, the time cannot: Save says so and writes nothing. |
+| Hammer, cylinder, ramrod, speedloader | The game's code moves them. The Lab shows them at rest, and the carbine with its bayonet on. |
+
+Move the weapon before its left hand. The left hand's keys keep the numbers they had, though the hand itself moves along.
+
+## Files
+
+- `authoring/motion/arms/*.motion.json`: the keys. `source/` has the recording of the procedural arms and the keys traced
+  from it. A bake moves the recording by what changed in the keys, so an untouched clip plays as recorded.
+- `content/atelier/arms/`: the baked arms the game loads. Do not edit them by hand.
+- `authoring/tools/arms/bake.py`: `bake` rebuilds them from the keys, `bake --check` says whether they are up to date.
+  Both need Asset Studio's `studio` command: set `STUDIO`, or keep asset-studio beside this repository.
+- `authoring/tools/arms/clips.py`: makes the recording again after the procedural arms change; its first lines say how. Edited keys are kept.
+- `authoring/tools/arms/hold.py`: fits the trigger hand round the long guns' stocks.

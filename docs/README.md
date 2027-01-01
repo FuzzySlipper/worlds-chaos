@@ -40,6 +40,8 @@ For the places you can visit now, see [Nine districts](valley-districts.md).
   fire exposure, save state and the handoff to spell actions.
 - [first-person-combat.md](first-person-combat.md) — integration guide for procedural
   arms, attack timing, guards, reloads and effects in country combat.
+- [first-person-clips.md](first-person-clips.md) — the same arms as clips, edited key by key
+  in Asset Studio's FPS Studio tab.
 - [land-and-voxels.md](land-and-voxels.md) — `RustyWorlds.Land` country recipe,
   stratified terrain columns, and how they feed the upcoming small-cube voxel
   terrain stage.
