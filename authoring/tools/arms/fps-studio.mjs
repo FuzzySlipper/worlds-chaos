@@ -4,8 +4,8 @@
 
 const KEYS = 'authoring/motion/arms';
 const ATELIER = 'content/atelier';
-// As bake.py has them.
-const WRIST = { flexion: 95, extension: 95, radial: 60, ulnar: 60 };
+// As bake.py has them: any bend plays, and the panel says which of them hurt.
+const WRIST = { flexion: 180, extension: 180, radial: 90, ulnar: 90 };
 
 const weapon = (id, label, rest, more) => ({
   id,
@@ -69,7 +69,7 @@ export async function mount(container, ctx) {
       kind: 'embedded',
       clipName: clip,
       weaponId: HOLDS[clip.split('_')[0]] ?? 'hands',
-      edit: { weaponRig: `${KEYS}/rigs/${rig}.weapon-rig.json`, wrist: WRIST },
+      edit: { weaponRig: `${KEYS}/rigs/${rig}.weapon-rig.json`, wrist: WRIST, easesSides: both ? [rig === 'left-hand' ? 'L' : 'R'] : undefined },
     };
   });
 

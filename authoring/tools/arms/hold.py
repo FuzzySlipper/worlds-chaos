@@ -5,7 +5,10 @@
 
 Writes holds.json for clips.py. The built-in glove's thumb is half as long again as the open one's, so a plain fit of the
 digits' lines (rig.fit_grip) lifts the whole hand to get it over the stock and pushes the wrist into the wood. This fit
-knows where the wood is, keeps the wrist low enough to leave the sights clear, and lets the thumb fall short instead."""
+knows where the wood is, keeps the wrist low enough to leave the sights clear, and lets the thumb fall short instead.
+
+Some of the built-in gloves also hold on with a wrist no arm could follow. TURNED turns those hands round what they hold,
+with their fingertips where they were."""
 
 from __future__ import annotations
 
@@ -21,15 +24,17 @@ from scipy.spatial.transform import Rotation as R
 
 from clips import HOLDS, ROOT
 from look import Model
-from rig import DIGITS, NEUTRAL, Skeleton, along, finger_miss, grips, metres, sampled, thumb_miss, unit  # noqa: F401
+from rig import DIGITS, NEUTRAL, Skeleton, along, finger_miss, fit_turned, grips, metres, sampled, thumb_miss, unit  # noqa: F401
 
 ATELIER = ROOT / "content/atelier"
 # The stock round the right hand, in the gun's own space, and the way its sleeve runs from the wrist.
 LOW, HIGH, STEP = (-0.10, -0.16, -0.06), (0.14, 0.10, 0.22), 0.004
-SLEEVE = unit(np.array([0.7, -0.34, 0.63]))
+SLEEVE = unit(np.array([0.72, -0.1, 0.68]))
 WRIST_BELOW = -0.045
 # Aiming and on guard the built-in thumb lies beside the stock, off the sights: it turns this far about the gun's own length.
 ASIDE, THUMB_JOINT = R.from_euler("z", -95.1, degrees=True), np.array([0, -0.0254, 0.074])
+# Degrees that bring the back of the hand towards the forearm's line. Further than this the fingers leave the weapon.
+TURNED = {("carbine", "left"): 20, ("flint-rifle", "left"): 20, ("sword", "right"): 30, ("pickaxe", "left"): 25, ("sledgehammer", "left"): 25}
 BEND_LOW, BEND_HIGH = np.radians([-25, -20, -5, -5]), np.radians([105, 20, 115, 80])
 THUMB = np.radians([80, 80, 80, 25, 75, 75])
 
@@ -142,7 +147,7 @@ class Fit:
         root, spread, middle, tip = bends[:16].reshape(4, 4).T
         fist = [(tip - 0.55 * middle) * 25, (middle - 0.9 * root - 0.25) * 15, np.diff(spread) * 40, np.diff(root) * 7.5, np.diff(middle) * 15]
         return np.concatenate([tips, inside, *easy, *fist, bends[16:] * [2, 2, 3, 3, 2, 2], x[3:6] * 0.5, x[:3],
-                               [max(0, back - 45), max(0, side - 22), max(0, (at[1] - WRIST_BELOW) * 800)]])
+                               [2 * max(0, back - 15), 2 * max(0, side - 10), max(0, (at[1] - WRIST_BELOW) * 800)]])
 
     def solve(self, seed: int):
         rng = np.random.default_rng(seed)
@@ -177,6 +182,10 @@ def main() -> None:
     print("from the built-in tips: " + ", ".join(f"{d} {t:.1f}" for d, t in zip((*DIGITS, "thumb"), tips)) + f" mm; {fit.deepest(x):.1f} mm into the wood at most; wrist bent {back:.0f}, {side:.0f} degrees")
     for gun in ("carbine", "flint-rifle"):
         holds[gun] = {"right": {"turn": R.from_matrix(turn).as_quat().round(7).tolist(), "at": at.round(6).tolist(), "bends": bends.round(5).tolist(), "aside": aside.round(5).tolist()}}
+    for (model, side), degrees in TURNED.items():
+        turn, at, bends, off = fit_turned(Skeleton().gloves[side], next(h for h in grips(model)["hands"] if h["side"] == side), degrees)
+        holds.setdefault(model, {})[side] = {"turn": R.from_matrix(turn).as_quat().round(7).tolist(), "at": at.round(6).tolist(), "bends": bends.round(5).tolist()}
+        print(f"{model}, {side} hand turned {degrees} degrees: fingertips {off:.1f} mm off at most")
     HOLDS.write_text(json.dumps(holds, indent=2) + "\n")
 
 

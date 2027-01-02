@@ -19,7 +19,7 @@
       "lockOffHand": false,
       "label": "Weapon path",
       "keys": [
-        {"t": 0.0, "pos": [0.47, -13.74, 0.5072], "aim": [0.0, 0.0], "edgeDir": [0.0, -1.0, -0.0], "forearm": [0.479, -0.474, -0.739], "sights": true}
+        {"t": 0.0, "pos": [0.47, -13.74, 0.5072], "aim": [0.0, 0.0], "edgeDir": [0.0, -1.0, -0.0], "forearm": [-0.098, -0.483, -0.87], "sights": true}
       ]
     }
   ]

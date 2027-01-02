@@ -227,7 +227,9 @@ def convert(job: tuple) -> dict:
     arms = {}
     built = grips(take["model"])
     for hand in built["hands"]:
-        arms[hand["side"]] = hold_hidden(hand_over(SKELETON.gloves[hand["side"]], built, hand, fits[take["model"]][hand["side"]], times, place, turn, scale, names, held(take["model"]).get(hand["side"])))
+        # A hand fitted to the wood keeps its own hold. One that was only turned still follows the built-in digits.
+        own = held(take["model"]).get(hand["side"], {})
+        arms[hand["side"]] = hold_hidden(hand_over(SKELETON.gloves[hand["side"]], built, hand, fits[take["model"]][hand["side"]], times, place, turn, scale, names, own if "aside" in own else None))
     if "with" in take:
         other = take["with"]
         t2, p2, r2, s2, n2 = takes.read(other)

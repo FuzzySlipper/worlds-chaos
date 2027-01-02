@@ -19,6 +19,16 @@ can be edited key by key in Asset Studio. The procedural arms stay the default. 
 
 Move the weapon before its left hand. The left hand's keys keep the numbers they had, though the hand itself moves along.
 
+## Wrists
+
+A wrist may pass through a strained bend, but must not stay in one. The Lab draws strained stretches yellow and red under
+the key strip, and **This key** or **Whole clip** turns the elbows to ease them. Every bake lists what is left.
+
+- `bake.py wrists` lists them for all clips. `bake.py ease` turns the elbows of all clips, `bake.py ease sabre_idle` of one.
+- When no elbow helps, turn the hand on its weapon: `TURNED` in `hold.py`, then `clips.py`. Or turn the weapon in the pose.
+- Still poses are all easy. The sabre cuts, the pickaxe and sledgehammer swings, the rifle-butt blow and parts of the
+  flintlock reloads still have red stretches: their weapons go where no arm could follow, so they need another path.
+
 ## Files
 
 - `authoring/motion/arms/*.motion.json`: the keys. `source/` has the recording of the procedural arms and the keys traced
@@ -27,4 +37,4 @@ Move the weapon before its left hand. The left hand's keys keep the numbers they
 - `authoring/tools/arms/bake.py`: `bake` rebuilds them from the keys, `bake --check` says whether they are up to date.
   Both need Asset Studio's `studio` command: set `STUDIO`, or keep asset-studio beside this repository.
 - `authoring/tools/arms/clips.py`: makes the recording again after the procedural arms change; its first lines say how. Edited keys are kept.
-- `authoring/tools/arms/hold.py`: fits the trigger hand round the long guns' stocks.
+- `authoring/tools/arms/hold.py`: fits the trigger hand round the long guns' stocks, and turns other hands on their weapons where a wrist could not follow.

@@ -151,6 +151,27 @@ def fit_grip(glove: Glove, hand: dict) -> tuple[np.ndarray, np.ndarray, np.ndarr
     return turn, at, bends, float(np.median(np.concatenate(gaps)) * 1000)
 
 
+def fit_turned(glove: Glove, hand: dict, degrees: float) -> tuple[np.ndarray, np.ndarray, np.ndarray, float]:
+    """`fit_grip` with the hand turned round what it holds, by `degrees` out of a wrist bent back, and its fingertips where
+    they were. Returns turn, place, bends and the furthest a tip is from its place in millimetres."""
+    turn, at, bends, _ = fit_grip(glove, hand)
+    lines = [metres(d["path"]) for d in [*hand["fingers"], hand["thumb"]]]
+    across = unit(turn @ (glove.fingers[0][0] - glove.fingers[3][0])) * glove.sign
+    held = np.mean([along(line, np.array([0.03, 0.06])).mean(0) for line in lines[1:4]], 0)
+    by = R.from_rotvec(across * np.radians(degrees))
+    turn, near = by.as_matrix() @ turn, held + by.apply(at - held)
+
+    def miss(x):
+        local = [(line - near - x[:3] / 100) @ turn for line in lines]
+        return np.concatenate([*(finger_miss(glove, i, x[3 + 4 * i:7 + 4 * i], local[i]) for i in range(4)), thumb_miss(glove, x[19:], local[4]), x[:3] * 1.5])
+
+    low, high = (np.concatenate([[b] * 3, *[f] * 4, t]) for b, f, t in ((-8, LOW, -THUMB), (8, HIGH, THUMB)))
+    x = least_squares(miss, np.clip(np.concatenate([np.zeros(3), bends]), low + 1e-4, high - 1e-4), bounds=(low, high), max_nfev=200).x
+    at, bends = near + x[:3] / 100, x[3:]
+    tips = [(glove.finger(i, bends[4 * i:4 * i + 4]) if i < 4 else glove.thumb_at(bends[16:]))[1][-1] for i in range(5)]
+    return turn, at, bends, float(max(np.linalg.norm(turn @ tip + at - line[-1]) for tip, line in zip(tips, lines)) * 1000)
+
+
 # ---- The rig ----------------------------------------------------------------------------------------
 
 

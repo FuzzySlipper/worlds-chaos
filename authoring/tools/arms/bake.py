@@ -4,6 +4,8 @@
     bake.py bake                       Bakes every clip into content/atelier/arms/arms.glb.
     bake.py bake --check               Fails when the shipped arms were baked from other keys.
     bake.py save CLIP --spec JSON      Takes an edited clip (the Studio tab's Save), then bakes.
+    bake.py ease [CLIP ...]            Turns the forearms where a wrist stays bent further than a person would keep it.
+    bake.py wrists                     Says which wrists still do.
 
 authoring/motion/arms holds each clip's keys as they are now, and its source folder the recorded clips with the keys traced
 from them. A bake moves a recorded clip by what changed between the two, so untouched keys play the recording exactly.
@@ -32,11 +34,12 @@ SOURCE = KEYS / "source"
 CLIPS = SOURCE / "arms.clips.glb"
 ARMS = ROOT / "content/atelier/arms/arms.glb"
 CAMERA = {"fovDeg": 55.1, "nearM": 0.02, "aspect": 16 / 9, "eyeAnchorM": [0, 0, 0], "fpsOffset": [0, 0, 0]}
-# How far the gloves' wrists go in the recorded clips, some of them further than a real one.
-WRIST = {"flexion": 95, "extension": 95, "radial": 60, "ulnar": 60}
+# The bake plays any bend its keys ask for. Studio's wrist check says which of them hurt.
+WRIST = {"flexion": 180, "extension": 180, "radial": 90, "ulnar": 90}
 # Moments the code sets. A key that stands in one carries its name.
 CUES = ("contact", "link", "fire", "release", "feed", "rammed", "capped", "eject", "seat", "catch", "gather")
 STANDS_M, STANDS_DEG = 0.003, 0.5
+FADES_DEG = 60
 POSE = ("pos", "aim", "edgeDir", "forearm", "offForearm")
 
 
@@ -65,14 +68,15 @@ def made_from(now: dict[str, dict], was: dict[str, dict]) -> str:
     return hashlib.sha256(b"\n".join(parts)).hexdigest()[:16]
 
 
-def moved(pack: Path, names: list[str], now: dict, was: dict, out: Path) -> None:
-    jobs = [{"clip": n.removesuffix(".left"), "sourceSpec": was[n], "spec": now[n], "weaponRig": str(KEYS / f"rigs/{now[n]['weapon']}.weapon-rig.json"), "camera": CAMERA, "wrist": WRIST} for n in names]
+def moved(pack: Path, names: list[str], now: dict, was: dict, out: Path, ease: dict[str, dict] | None = None) -> list[dict]:
+    """Bakes the clips `names` of `pack` with their keys as they are in `now`. Answers what Studio says of each."""
+    jobs = [{"clip": n.removesuffix(".left"), "sourceSpec": was[n], "spec": now[n], "weaponRig": str(KEYS / f"rigs/{now[n]['weapon']}.weapon-rig.json"), "camera": CAMERA, "wrist": WRIST, **({"ease": ease[n]} if ease else {})} for n in names]
     wanted = out.with_suffix(".jobs.json")
     wanted.write_text(json.dumps(jobs))
-    done = subprocess.run([studio(), "motion", "rekey", "--clips-glb", pack, "--jobs", wanted, "--out", out], capture_output=True, text=True)
+    done = subprocess.run([studio(), "motion", "rekey", "--clips-glb", pack, "--jobs", wanted, "--out", out, "--json"], capture_output=True, text=True)
     if done.returncode:
         raise SystemExit(done.stderr.strip() or done.stdout.strip())
-    print(done.stdout.rstrip().rpartition("\n")[0])
+    return json.loads(done.stdout)["clips"]
 
 
 def baked(now: dict[str, dict]) -> tuple[dict, bytearray]:
@@ -99,6 +103,13 @@ def baked(now: dict[str, dict]) -> tuple[dict, bytearray]:
 def ship(arms: tuple[dict, bytearray]) -> None:
     arms_glb.write_glb(ARMS, *arms)
     print(f"{ARMS.relative_to(ROOT)}: {len(arms[0]['animations'])} clips, {ARMS.stat().st_size / 1e6:.1f} MB")
+
+
+def wrists(clips: list[str] | None = None) -> None:
+    """Says which wrists stay bent further than a person would keep them. It warns, it does not stop a bake."""
+    only = ["--clips", ",".join(sorted({c.removesuffix(".left") for c in clips}))] if clips else []
+    said = subprocess.run([studio(), "motion", "wrist-check", ARMS, "--fov", str(CAMERA["fovDeg"]), *only], capture_output=True, text=True)
+    print((said.stdout if said.returncode == 0 else said.stderr).strip())
 
 
 # ---- Still poses ------------------------------------------------------------------------------------
@@ -134,11 +145,35 @@ def carried(key: dict, was: dict, now: dict) -> dict:
     (from_at, from_turn), (to_at, to_turn), (at, turn) = stance(was), stance(now), stance(key)
     move = to_turn @ from_turn.T
     at, turn = move @ (at - from_at) + to_at, move @ turn
-    out = {**key, "pos": [*angles(at), round(float(np.linalg.norm(at)), 4)], "aim": angles(turn[:, 0]), "edgeDir": [round(float(c), 4) for c in turn[:, 1]]}
+    return {**key, "pos": [*angles(at), round(float(np.linalg.norm(at)), 4)], "aim": angles(turn[:, 0]), "edgeDir": [round(float(c), 4) for c in turn[:, 1]], **arms_as(key, turn, was, now)}
+
+
+def arms_as(key: dict, turn, was: dict, now: dict, share: float = 1.0) -> dict:
+    """The forearms of `key`, turned as its still pose's were from `was` to `now`, both as seen from the hand. `turn` is how
+    the weapon is turned now. Without it an elbow would whip between the still pose and the keys next to it."""
+    import numpy as np
+    from scipy.spatial.transform import Rotation as R
+
+    (_, a), (_, b), (_, before) = stance(was), stance(now), stance(key)
+    out = {}
     for arm in ("forearm", "offForearm"):
         if arm in key:
-            out[arm] = [round(float(c), 3) for c in move @ np.array(key[arm], float)]
+            way = before.T @ np.array(key[arm], float)
+            if arm in was and arm in now:
+                old, new = (t.T @ (np.array(k[arm], float) / np.linalg.norm(k[arm])) for t, k in ((a, was), (b, now)))
+                axis, angle = np.cross(old, new), np.arccos(np.clip(old @ new, -1, 1))
+                if angle > 1e-3:
+                    way = R.from_rotvec(axis / np.linalg.norm(axis) * angle * share).apply(way)
+            out[arm] = [round(float(c), 3) for c in turn @ way]
     return out
+
+
+def near(key: dict, pose: dict) -> float:
+    """1 where a key has the weapon turned as `pose` has it, down to 0 at `FADES_DEG` from it."""
+    import numpy as np
+
+    off = np.degrees(np.arccos(np.clip((np.trace(stance(pose)[1].T @ stance(key)[1]) - 1) / 2, -1, 1)))
+    return max(0.0, 1 - float(off) / FADES_DEG)
 
 
 def follow(hold: str, was: dict, now: dict[str, dict]) -> list[str]:
@@ -155,9 +190,47 @@ def follow(hold: str, was: dict, now: dict[str, dict]) -> list[str]:
                     keys[i] = {**key, **{k: b[k] for k in POSE if k in key and k in b}}
                 elif belongs["keys"] == "all":
                     keys[i] = carried(key, a, b)
+                else:
+                    keys[i] = {**key, **arms_as(key, stance(key)[1], a, b, near(key, a))}
             if keys != keys_of(before):
                 went += [name, *follow(name, before, now)]
     return went
+
+
+# ---- Wrists -----------------------------------------------------------------------------------------
+
+
+def eased(now: dict[str, dict], only: list[str]) -> None:
+    """Turns the forearms of `now`, in place, until no wrist stays strained, as far as an elbow can go. Still poses go
+    first, and the clips that start and end on them keep those keys."""
+    was = specs(SOURCE)
+    source = arms_glb.read_glb(CLIPS)
+    order = [a["name"] for a in source[0]["animations"]]
+    todo = [n for n in now if not only or n in only]
+    with tempfile.TemporaryDirectory() as td:
+        before, after = Path(td) / "before.glb", Path(td) / "after.glb"
+        for left in (False, True):
+            # The left hand's own keys go on top of where the weapon took it.
+            pack = source
+            if left and (lead := [n for n in now if not n.endswith(".left") and asks(now[n]) != asks(was[n])]):
+                moved(CLIPS, lead, now, was, after)
+                pack = arms_glb.read_glb(after)
+            arms_glb.write_glb(before, *arms_glb.put_clips(source, [source, pack], order))
+            waiting = [n for n in todo if n.endswith(".left") == left]
+            while waiting:
+                ready = [n for n in waiting if now[n].get("hold", {}).get("clip") not in waiting]
+                how = {}
+                for n in ready:
+                    hold = now[n].get("hold")
+                    keep = [i for i, k in enumerate(keys_of(now[n])) if hold and stands(k, keys_of(now[hold["clip"]])[0])]
+                    main = now[n]["layers"][0]["weaponIk"]
+                    how[n] = {"keep": keep, "sides": [main] if left or f"{n}.left" in now else ["R", "L"]}
+                old = {n: json.loads(json.dumps(now[n])) for n in ready}
+                for n, said in zip(ready, moved(before, ready, now, was, after, how)):
+                    for key, went in zip(keys_of(now[n]), keys_of(said["easedSpec"])):
+                        key |= {arm: went[arm] for arm in ("forearm", "offForearm") if arm in key and went[arm] != key[arm]}
+                    follow(n, old[n], now)
+                waiting = [n for n in waiting if n not in ready]
 
 
 # ---- Commands ---------------------------------------------------------------------------------------
@@ -165,6 +238,7 @@ def follow(hold: str, was: dict, now: dict[str, dict]) -> list[str]:
 
 def bake() -> None:
     ship(baked(specs()))
+    wrists()
 
 
 def check() -> None:
@@ -195,8 +269,25 @@ def save(clip: str, edited: str) -> None:
     for name in [clip, *went]:
         (KEYS / f"{name}.motion.json").write_text(trace.text(now[name]))
     ship(arms)
+    wrists([clip, *went])
     if went:
         print(f"Took along, as they belong to this pose: {', '.join(went)}")
+
+
+def ease(only: list[str]) -> None:
+    import trace
+
+    was, now = specs(), specs()
+    if lost := set(only) - set(now):
+        raise SystemExit(f"No keys for {', '.join(sorted(lost))}")
+    eased(now, only)
+    arms = baked(now)
+    changed = [n for n in now if asks(now[n]) != asks(was[n])]
+    for name in changed:
+        (KEYS / f"{name}.motion.json").write_text(trace.text(now[name]))
+    ship(arms)
+    print(f"Turned forearms in {len(changed)} clips")
+    wrists(only or None)
 
 
 def main(args: list[str] | None = None) -> None:
@@ -206,9 +297,15 @@ def main(args: list[str] | None = None) -> None:
     one = does.add_parser("save")
     one.add_argument("clip")
     one.add_argument("--spec", required=True, help="the edited spec as JSON, or - to read it")
+    does.add_parser("wrists")
+    does.add_parser("ease").add_argument("clips", nargs="*", metavar="CLIP")
     got = ap.parse_args(args)
     if got.does == "save":
         save(got.clip, sys.stdin.read() if got.spec == "-" else got.spec)
+    elif got.does == "ease":
+        ease(got.clips)
+    elif got.does == "wrists":
+        wrists()
     else:
         check() if got.check else bake()
 
