@@ -150,7 +150,8 @@ public sealed class DenTests(DenHostFixture fixture) : IClassFixture<DenHostFixt
             {
                 Assert.Equal(JsonValueKind.Array, doc.RootElement.ValueKind);
                 Assert.True(doc.RootElement.GetArrayLength() >= 1);
-                Assert.Equal("high-mantles-1", doc.RootElement[0].GetProperty("Id").GetString());
+                Assert.Equal("high-mantles-1", doc.RootElement[0].GetProperty("Den").GetProperty("Id").GetString());
+                Assert.Equal("high-mantles-1", doc.RootElement[0].GetProperty("Household").GetProperty("DenId").GetString());
             }
             foreach (string spot in new[] { "chamber", "ridge", "vent", "mouth" })
             {

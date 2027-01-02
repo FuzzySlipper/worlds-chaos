@@ -98,16 +98,57 @@ internal sealed record DenMaterialSpec(
     string FloorRock,
     string CisternFill);
 
+/// <summary>Data-driven territory radii, dwell times, threat memory, and stand-down rules.</summary>
+internal sealed record DenTerritorySpec(
+    double PassRadius = 56.0,
+    double ApproachHalfWidth = 3.5,
+    double ApproachFrontMetres = 16.0,
+    double ApproachBehindMetres = 3.0,
+    double RetreatRadius = 22.0,
+    double WarningDwellSeconds = 1.6,
+    double RepeatThreatDwellScale = 0.6,
+    double StandDownSeconds = 8.0,
+    double ThreatMemorySeconds = 1800.0);
+
+/// <summary>Data-driven amber-lining signal relay and physical messenger timings.</summary>
+internal sealed record DenSignalSpec(
+    double RelayDelaySeconds = 1.38,
+    double FanOpenSeconds = 0.55,
+    double FanHoldSeconds = 1.84,
+    double FanCloseSeconds = 0.91,
+    double WarningEscalationSeconds = 3.6,
+    double MessengerSpeedMetresPerSecond = 3.4,
+    double InterDenMessengerSpeedMetresPerSecond = 4.2,
+    double MaxRelaySightMetres = 48.0);
+
+/// <summary>Data-driven paired air-mouth draught, smoke sensing, cistern tending, and relocation rules.</summary>
+internal sealed record DenVentilationSpec(
+    double DraughtFlipHours = 12.0,
+    double SmokeSenseRadius = 36.0,
+    double SmokeThreshold = 0.35,
+    double SmokeClearSeconds = 10.0,
+    double CisternDrainPerHour = 0.04,
+    double CisternRainRefillPerHour = 0.12,
+    double CisternTendThreshold = 0.45,
+    double CisternTargetLevel = 0.90,
+    double CisternTendRefillPerHour = 0.55,
+    double VentClearWorkSeconds = 45.0,
+    bool RelocateWhenVentsBlocked = true,
+    double RelocationGraceSeconds = 120.0);
+
 /// <summary>Tentative faction/household parameters stored alongside den geometry so tuning stays data-driven across milestones.</summary>
 internal sealed record DenHouseholdSpec(
     bool Tentative,
     string[] Watchers,
     string[] Defenders,
-    double WarningDwellSeconds,
-    double SignalRelayDelaySeconds,
-    double AirCheckIntervalSeconds,
-    double SmokeThreshold,
-    bool RelocateWhenVentsBlocked);
+    DenTerritorySpec? Territory = null,
+    DenSignalSpec? Signals = null,
+    DenVentilationSpec? Ventilation = null)
+{
+    internal DenTerritorySpec ResolvedTerritory => Territory ?? new DenTerritorySpec();
+    internal DenSignalSpec ResolvedSignals => Signals ?? new DenSignalSpec();
+    internal DenVentilationSpec ResolvedVentilation => Ventilation ?? new DenVentilationSpec();
+}
 
 /// <summary>Resolved Chaos voxel palette slots for one <see cref="DenMaterialSpec"/>.</summary>
 internal readonly record struct ResolvedDenMaterials(

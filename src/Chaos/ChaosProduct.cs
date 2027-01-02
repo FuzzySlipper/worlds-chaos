@@ -67,6 +67,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private ChaosCountryArms? countryArms;
     private readonly List<OrchardSitter> orchard = [];
     private HighMantles? mantles;
+    private Chaos.Dens.LivingDenRenderer? livingDens;
     private AppearanceFact[] orchardFacts = [];
     private ResidentWardrobe? wardrobe;
     private OrchardLibrary? fittingLibrary;
@@ -882,10 +883,13 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         page.Button("Clear watchers", "chaos.mantles off");
         page.Under("Living Dens");
         page.Button("List dens", "chaos.dens");
+        page.Button("Den 1 · State", "chaos.den.state 1");
         page.Button("Den 1 · Approach", "chaos.den 1 mouth");
         page.Button("Den 1 · Chamber", "chaos.den 1 chamber");
         page.Button("Den 1 · Ridge perch", "chaos.den 1 ridge");
         page.Button("Den 1 · Air vent", "chaos.den 1 vent");
+        page.Button("Den 1 · Draw smoke in", "chaos.den.smoke 1 0.8");
+        page.Button("Den 1 · Clear smoke", "chaos.den.smoke 1 off");
         page.Under("Horned travellers");
         page.Button("Silk merchant · Swift", "chaos.horns long_caravan swift 18 lida");
         page.Button("Silk merchant · Bow", "chaos.horns long_caravan bow 18 lida");
@@ -1297,20 +1301,103 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         return $"High Mantles · {view} · {company} · lead {mantles.Lead}";
     }
 
-    [DebugCommand("chaos.dens", Description = "List placed living dens on this seed. Pass 'json' for structured studio-tooling output.")]
+    [DebugCommand("chaos.dens", Description = "List placed living dens on this seed with live household state. Pass 'json' for structured studio-tooling output.")]
     public string ListDens(string format = "")
     {
-        if (country is null) return "Enter the valley first.";
+        if (country is null || world is null) return "Enter the valley first.";
         Chaos.Dens.DenInspectionSnapshot[] snapshots = country.Land.Dens.InspectAll(country.Land);
+        Chaos.Dens.DenHouseholdSnapshot[] households = world.Dens.SnapshotAll(world.Clock.Now);
         if (string.Equals(format.Trim(), "json", StringComparison.OrdinalIgnoreCase))
-            return System.Text.Json.JsonSerializer.Serialize(snapshots, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+        {
+            var combined = snapshots.Select((d, i) => new { Den = d, Household = i < households.Length ? households[i] : null }).ToArray();
+            return System.Text.Json.JsonSerializer.Serialize(combined, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+        }
         if (snapshots.Length == 0)
         {
             string reports = string.Join("; ", country.Land.Dens.Reports.Select(r => $"{r.KindId}: {r.Outcome} ({r.Note})"));
             return string.IsNullOrEmpty(reports) ? "No dens placed on this seed." : $"No dens placed · {reports}";
         }
         return string.Join("\n", snapshots.Select((d, i) =>
-            $"[{i + 1}] {d.Id} ({d.Name}, {d.PlacementTier}) · mouth=({d.MouthWorld.X:F1},{d.MouthWorld.Y:F1},{d.MouthWorld.Z:F1}) · road={d.NearestRoadDistance:F0}m · mouthOpen={d.MouthPassable} · vents={d.OpenAirVents}/{d.AirVentCount} · edits={d.RecordedVoxelEditsInBounds}"));
+        {
+            string hh = i < households.Length
+                ? $" · state={households[i].State} · draught={households[i].Draught} · watch={households[i].WatchingCount}/{households[i].Posts.Length} · cistern={households[i].CisternLevel:P0} · smoke={households[i].SmokeLevel:F2} · lowerInformed={households[i].LowerPartyInformed}"
+                : "";
+            return $"[{i + 1}] {d.Id} ({d.Name}, {d.PlacementTier}) · mouth=({d.MouthWorld.X:F1},{d.MouthWorld.Y:F1},{d.MouthWorld.Z:F1}) · road={d.NearestRoadDistance:F0}m · vents={d.OpenAirVents}/{d.AirVentCount} · edits={d.RecordedVoxelEditsInBounds}{hh}";
+        }));
+    }
+
+    [DebugCommand("chaos.den.state", Description = "Inspect full household, posts, air draught, cistern, messengers, and threat memory of one den.")]
+    public string DenState(string which = "1")
+    {
+        if (world is null) return "Enter the valley first.";
+        Chaos.Dens.DenHouseholdState? hh = world.Dens.FindByIndexOrId(which);
+        if (hh is null) return $"Unknown den '{which}'.";
+        Chaos.Dens.DenHouseholdSnapshot snap = hh.Snapshot(world.Clock.Now);
+        string posts = string.Join(", ", snap.Posts.Select(p => $"#{p.Index}:{p.Role}={(p.OccupiedBy is null ? "empty" : "watch")}{(p.Obstructed ? "(obstructed)" : "")}[fan={p.SignalOpening:F2}]"));
+        return $"{snap.DenId} · state={snap.State} · draught={snap.Draught} · smoke={snap.SmokeLevel:F2} · cistern={snap.CisternLevel:P0} · lowerInformed={snap.LowerPartyInformed} · alive={snap.AliveMembers} · posts=[{posts}] · messengers={snap.ActiveMessengers.Length} · threats={snap.Threats.Length} · passed={snap.Counters.PassagesAllowed} warned={snap.Counters.WarningsIssued} heeded={snap.Counters.WarningsHeeded} broken={snap.Counters.RelayBrokenCount} msgSent={snap.Counters.MessengersDispatched} sorties={snap.Counters.SortiesQueued}";
+    }
+
+    [DebugCommand("chaos.den.smoke", Description = "Inject or clear smoke at a living den: chaos.den.smoke [1|id] [0.8|off].")]
+    public string DenSmoke(string which = "1", string level = "0.8")
+    {
+        if (world is null) return "Enter the valley first.";
+        Chaos.Dens.DenHouseholdState? hh = world.Dens.FindByIndexOrId(which);
+        if (hh is null) return $"Unknown den '{which}'.";
+        if (string.Equals(level.Trim(), "off", StringComparison.OrdinalIgnoreCase))
+        {
+            hh.SetSmokeOverride(null);
+            return $"{hh.Den.Id} smoke override cleared";
+        }
+        if (!double.TryParse(level, System.Globalization.CultureInfo.InvariantCulture, out double val))
+            return "Specify a numeric smoke level (e.g. 0.8) or 'off'.";
+        hh.SetSmokeOverride(val);
+        hh.SetDraughtOverride(Chaos.Dens.DenDraughtDirection.Inward);
+        return $"{hh.Den.Id} smoke={val:F2} (draught forced Inward)";
+    }
+
+    [DebugCommand("chaos.den.draught", Description = "Force or reset paired air-mouth draught: chaos.den.draught [1|id] [inward|outward|auto].")]
+    public string DenDraught(string which = "1", string mode = "inward")
+    {
+        if (world is null) return "Enter the valley first.";
+        Chaos.Dens.DenHouseholdState? hh = world.Dens.FindByIndexOrId(which);
+        if (hh is null) return $"Unknown den '{which}'.";
+        string m = mode.Trim().ToLowerInvariant();
+        if (m == "auto") { hh.SetDraughtOverride(null); return $"{hh.Den.Id} draught=auto"; }
+        if (m == "inward") { hh.SetDraughtOverride(Chaos.Dens.DenDraughtDirection.Inward); return $"{hh.Den.Id} draught=Inward"; }
+        if (m == "outward") { hh.SetDraughtOverride(Chaos.Dens.DenDraughtDirection.Outward); return $"{hh.Den.Id} draught=Outward"; }
+        return "Choose inward, outward, or auto.";
+    }
+
+    [DebugCommand("chaos.den.obstruct", Description = "Toggle sight obstruction on a den watch post: chaos.den.obstruct [1|id] [postIndex] [on|off].")]
+    public string DenObstruct(string which = "1", int postIndex = 1, string onOff = "on")
+    {
+        if (world is null) return "Enter the valley first.";
+        Chaos.Dens.DenHouseholdState? hh = world.Dens.FindByIndexOrId(which);
+        if (hh is null) return $"Unknown den '{which}'.";
+        bool obstructed = !string.Equals(onOff.Trim(), "off", StringComparison.OrdinalIgnoreCase);
+        return hh.SetPostObstructed(postIndex, obstructed)
+            ? $"{hh.Den.Id} post #{postIndex} obstructed={obstructed}"
+            : $"Post index {postIndex} out of range.";
+    }
+
+    [DebugCommand("chaos.den.divert", Description = "Reassign a watch post member: chaos.den.divert [1|id] [postIndex] [cistern|clear|watch|lost].")]
+    public string DenDivert(string which = "1", int postIndex = 1, string duty = "cistern")
+    {
+        if (world is null) return "Enter the valley first.";
+        Chaos.Dens.DenHouseholdState? hh = world.Dens.FindByIndexOrId(which);
+        if (hh is null) return $"Unknown den '{which}'.";
+        Chaos.Dens.DenMemberAssignment? assign = duty.Trim().ToLowerInvariant() switch
+        {
+            "cistern" => Chaos.Dens.DenMemberAssignment.TendingCistern,
+            "clear" => Chaos.Dens.DenMemberAssignment.ClearingOpening,
+            "watch" => Chaos.Dens.DenMemberAssignment.WatchingPerch,
+            "lost" => Chaos.Dens.DenMemberAssignment.Lost,
+            _ => null,
+        };
+        if (assign is not Chaos.Dens.DenMemberAssignment a) return "Choose cistern, clear, watch, or lost.";
+        return hh.SetPostMemberAssignment(postIndex, a)
+            ? $"{hh.Den.Id} post #{postIndex} -> {a}"
+            : $"No member owns post #{postIndex}.";
     }
 
     [DebugCommand("chaos.den", Description = "Jump to a living den landmark: chaos.den [1|id] [mouth|chamber|ridge|vent].")]
@@ -4014,6 +4101,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         world?.SetWheelTrackListener(null);
         world?.SetPorteHouseCapture(null);
         ClearOrchardStudy();
+        livingDens?.Dispose();
+        livingDens = null;
         LeaveParty(restoreArms: false);
         countryArms?.Dispose();
         countryArms = null;
@@ -4249,7 +4338,11 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             if (world!.IsOnValley)
             {
                 foreach (var sitter in orchard) sitter.Animate(sampleTime);
-                if (party == null && BlockWalk == null) mantles?.Animate(sampleTime);
+                if (party == null && BlockWalk == null)
+                {
+                    if (mantles is not null) mantles.Animate(sampleTime);
+                    else livingDens?.Animate(sampleTime);
+                }
             }
             player.VisualOffset = flying || party is not null || BlockWalk is not null ? ViewOffset.None : bodyMotion.ViewOffset;
             if (flying)
@@ -4269,15 +4362,22 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
     private ReadOnlySpan<AppearanceFact> WithResidents(ReadOnlySpan<AppearanceFact> scene, Vector3 viewer, double seconds)
     {
-        if (orchard.Count == 0 && mantles == null) return scene;
+        bool drawLivingDens = mantles == null && party == null && world is { Dens.Households.Count: > 0 };
+        if (orchard.Count == 0 && mantles == null && !drawLivingDens) return scene;
         int count = scene.Length;
-        int capacity = count + OrchardSitter.MaxParts * orchard.Count + (mantles?.FactCount ?? 0) + 1; // one optional station caller
+        int denCap = drawLivingDens ? Chaos.Dens.LivingDenRenderer.MaxFactCount(world!.Dens) : 0;
+        int capacity = count + OrchardSitter.MaxParts * orchard.Count + (mantles?.FactCount ?? 0) + denCap + 1; // one optional station caller
         if (orchardFacts.Length < capacity) orchardFacts = new AppearanceFact[capacity];
         scene.CopyTo(orchardFacts);
         foreach (var sitter in orchard)
             count += sitter.Write(orchardFacts.AsSpan(count), country!, viewer, seconds);
         if (mantles != null && party == null)
             count += mantles.Write(orchardFacts.AsSpan(count), country!, flying ? flyEyes : player.Eyes);
+        else if (drawLivingDens)
+        {
+            livingDens ??= new Chaos.Dens.LivingDenRenderer(engine);
+            count += livingDens.Write(orchardFacts.AsSpan(count), country!, world!.Dens, flying ? flyEyes : player.Eyes, world.Clock.Now);
+        }
         return orchardFacts.AsSpan(0, count);
     }
 

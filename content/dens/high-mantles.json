@@ -81,10 +81,40 @@
     "tentative": true,
     "watchers": ["sill", "reed", "fold"],
     "defenders": ["tongs", "crook", "smother"],
-    "warningDwellSeconds": 1.6,
-    "signalRelayDelaySeconds": 1.38,
-    "airCheckIntervalSeconds": 180.0,
-    "smokeThreshold": 0.35,
-    "relocateWhenVentsBlocked": true
+    "territory": {
+      "passRadius": 56.0,
+      "approachHalfWidth": 3.5,
+      "approachFrontMetres": 16.0,
+      "approachBehindMetres": 3.0,
+      "retreatRadius": 22.0,
+      "warningDwellSeconds": 1.6,
+      "repeatThreatDwellScale": 0.6,
+      "standDownSeconds": 8.0,
+      "threatMemorySeconds": 1800.0
+    },
+    "signals": {
+      "relayDelaySeconds": 1.38,
+      "fanOpenSeconds": 0.55,
+      "fanHoldSeconds": 1.84,
+      "fanCloseSeconds": 0.91,
+      "warningEscalationSeconds": 3.6,
+      "messengerSpeedMetresPerSecond": 3.4,
+      "interDenMessengerSpeedMetresPerSecond": 4.2,
+      "maxRelaySightMetres": 48.0
+    },
+    "ventilation": {
+      "draughtFlipHours": 12.0,
+      "smokeSenseRadius": 36.0,
+      "smokeThreshold": 0.35,
+      "smokeClearSeconds": 10.0,
+      "cisternDrainPerHour": 0.04,
+      "cisternRainRefillPerHour": 0.12,
+      "cisternTendThreshold": 0.45,
+      "cisternTargetLevel": 0.90,
+      "cisternTendRefillPerHour": 0.55,
+      "ventClearWorkSeconds": 45.0,
+      "relocateWhenVentsBlocked": true,
+      "relocationGraceSeconds": 120.0
+    }
   }
 }
