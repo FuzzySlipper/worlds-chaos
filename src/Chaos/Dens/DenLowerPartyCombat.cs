@@ -238,7 +238,7 @@ internal static class DenLowerParty
             {
                 m.Assignment = DenMemberAssignment.ReadyAtMouth;
                 Vector3 goal = alertStaging ? mouthStaging : chamberHome;
-                StepMove(m, goal, (float)role.RetreatSpeed, dt, stepOnGround, combat.MaxSlopeGrade);
+                StepMove(den, m, goal, (float)role.RetreatSpeed, dt, stepOnGround, combat.MaxSlopeGrade);
                 if (DistanceXZ(m.WorldPosition, goal) <= 0.65)
                 {
                     m.WorldPosition = goal;
@@ -266,7 +266,7 @@ internal static class DenLowerParty
                     if (DistanceXZ(m.WorldPosition, mouthStaging) > 0.65)
                     {
                         m.Phase = DenDefenderPhase.Advancing;
-                        StepMove(m, mouthStaging, (float)role.MoveSpeed, dt, stepOnGround, combat.MaxSlopeGrade);
+                        StepMove(den, m, mouthStaging, (float)role.MoveSpeed, dt, stepOnGround, combat.MaxSlopeGrade);
                     }
                     else
                     {
@@ -332,7 +332,7 @@ internal static class DenLowerParty
                     else
                     {
                         m.Phase = DenDefenderPhase.Advancing;
-                        StepMove(m, target.WorldPosition, (float)role.MoveSpeed, dt, stepOnGround, combat.MaxSlopeGrade);
+                        StepMove(den, m, target.WorldPosition, (float)role.MoveSpeed, dt, stepOnGround, combat.MaxSlopeGrade);
                     }
                     break;
 
@@ -345,7 +345,7 @@ internal static class DenLowerParty
                         m.LockedStrikePoint = target.WorldPosition;
                         m.FacingYaw = YawTo(m.WorldPosition, target.WorldPosition, m.FacingYaw);
                         if (distToTarget > role.ReachMetres * 0.60)
-                            StepMove(m, target.WorldPosition, (float)(role.MoveSpeed * 0.55), dt, stepOnGround, combat.MaxSlopeGrade);
+                            StepMove(den, m, target.WorldPosition, (float)(role.MoveSpeed * 0.55), dt, stepOnGround, combat.MaxSlopeGrade);
                     }
                     if (m.PhaseElapsed >= role.TellSeconds)
                     {
@@ -559,9 +559,50 @@ internal static class DenLowerParty
         return -1;
     }
 
+    /// <summary>
+    /// Guides defenders cleanly along the exact carved fissure throat centerline (<see cref="ChaosDen.ThroatCenterU"/>)
+    /// whenever crossing between the interior nursery and the exterior hillside so they never clip chamber shoulders or throat walls.
+    /// </summary>
+    private static Vector3 NextWaypointToward(ChaosDen den, Vector3 current, Vector3 finalGoal)
+    {
+        den.LocalFromWorld(current.X, current.Z, out double curU, out double curW);
+        den.LocalFromWorld(finalGoal.X, finalGoal.Z, out _, out double goalW);
+        double throatLen = den.Spec.Geometry.Throat.Length;
+        double mouthClearHalf = den.Spec.Geometry.Mouth.Width * 0.32;
+
+        // Heading out of the den (chamber -> throat centerline -> mouthStaging or exterior target)
+        if (curW > -0.35 && goalW < throatLen && curW > goalW + 0.5)
+        {
+            double bendU = den.ThroatCenterU(throatLen);
+            if (curW > throatLen + 0.2)
+            {
+                if (Math.Abs(curU - bendU) > 0.45)
+                    return den.WorldFromLocal(bendU, 0, Math.Max(throatLen + 1.0, curW));
+                return den.WorldFromLocal(bendU, 0, throatLen - 0.5);
+            }
+            double nextW = Math.Max(Math.Min(-0.9, goalW), curW - 1.25);
+            if (goalW > 0.0) nextW = Math.Max(goalW, curW - 1.25);
+            double nextU = nextW > 0 ? den.ThroatCenterU(nextW) : 0.0;
+            return den.WorldFromLocal(nextU, 0, nextW);
+        }
+
+        // Returning into the den (exterior -> mouth apron -> throat centerline -> chamber)
+        if (curW < throatLen + 0.25 && goalW > throatLen + 0.25)
+        {
+            if (curW < -0.45 && Math.Abs(curU) > mouthClearHalf)
+                return den.WorldFromLocal(0, 0, -0.75);
+            double nextW = Math.Min(throatLen + 0.75, curW + 1.25);
+            double nextU = den.ThroatCenterU(Math.Max(0.0, nextW));
+            return den.WorldFromLocal(nextU, 0, nextW);
+        }
+
+        return finalGoal;
+    }
+
     private static void StepMove(
+        ChaosDen den,
         DenHouseholdState.Member m,
-        Vector3 goal,
+        Vector3 finalGoal,
         float speed,
         double dt,
         Func<Vector3, Vector3, float, Vector3>? stepOnGround,
@@ -570,6 +611,7 @@ internal static class DenLowerParty
         float maxStep = (float)(speed * dt);
         if (maxStep <= 1e-5f) return;
 
+        Vector3 goal = NextWaypointToward(den, m.WorldPosition, finalGoal);
         Vector3 next;
         if (stepOnGround is not null)
         {

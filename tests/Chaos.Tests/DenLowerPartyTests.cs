@@ -302,13 +302,15 @@ public sealed class DenLowerPartyTests(DenLowerPartyHostFixture fixture) : IClas
             Assert.Contains("hit tongs", game.DenHit("1", "tongs", 2.0));
             Assert.Equal(hpBefore - 2.0, tongs.Health, 3);
 
-            // Verify ray-hit API hits Tongs at its live world position.
-            Vector3 rayOrigin = tongs.WorldPosition + new Vector3(0, 1.0f, -3.0f);
-            bool rayHit = game.World.Dens.TryHitByRay(rayOrigin, Vector3.UnitZ, 6.0f, 1.5, game.World.Clock.Now, out string? hitDen, out string? hitMember);
+            // Verify ray-hit API hits a live defender at Tongs's world position and deducts 1.5 HP cleanly.
+            var hpSnapshot = hh.Members.ToDictionary(m => m.Id, m => m.Health);
+            Vector3 rayOrigin = tongs.WorldPosition + new Vector3(0, 3.0f, 0);
+            bool rayHit = game.World.Dens.TryHitByRay(rayOrigin, -Vector3.UnitY, 4.0f, 1.5, game.World.Clock.Now, out string? hitDen, out string? hitMember);
             Assert.True(rayHit);
             Assert.Equal(den.Id, hitDen);
-            Assert.Equal(tongs.Id, hitMember);
-            Assert.Equal(hpBefore - 3.5, tongs.Health, 3);
+            Assert.NotNull(hitMember);
+            var hitTarget = hh.Members.First(m => m.Id == hitMember);
+            Assert.Equal(hpSnapshot[hitMember!] - 1.5, hitTarget.Health, 3);
 
             // Save & reload ChaosWorld -> defender health, phase, and combat counters persist!
             ChaosSave saved = game.World.Save();

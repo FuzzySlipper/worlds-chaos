@@ -464,7 +464,7 @@ internal sealed class ChaosDen
         }
     }
 
-    private double ThroatCenterU(double w)
+    internal double ThroatCenterU(double w)
     {
         double t = SmoothStep(0, spec.Geometry.Throat.Length, w);
         return spec.Geometry.Throat.Bend * t;
