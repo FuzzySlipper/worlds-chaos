@@ -104,7 +104,7 @@ export async function mount(container, ctx) {
     title: 'Chaos FPS Studio',
     ...ctx.config,
     camera,
-    characters: [{ id: 'gloves', label: 'Redgate gloves', glb: `${ATELIER}/arms/arms.glb`, camera, default: true }],
+    characters: [{ id: 'gloves', label: 'Redgate gloves', glb: `${HELD}/arms.glb`, camera, default: true }],
     weapons: WEAPONS,
     animations: { includeEmbedded: true, default: 'carbine_idle', items, clipSpecs },
   });
