@@ -593,10 +593,12 @@ internal static class DenLowerParty
             }
         }
 
-        // Enforce slope limit so defenders never teleport vertically up sheer cliff walls.
+        // Enforce step/slope limit so defenders step cleanly down 12.5 cm voxel terraces at 60 Hz
+        // while never teleporting vertically up or down sheer cliff walls.
         float movedHoriz = MathF.Sqrt(MathF.Pow(next.X - m.WorldPosition.X, 2) + MathF.Pow(next.Z - m.WorldPosition.Z, 2));
         float movedY = MathF.Abs(next.Y - m.WorldPosition.Y);
-        if (movedHoriz > 1e-3f && movedY / movedHoriz <= maxSlopeGrade + 0.35)
+        float allowedDy = MathF.Max(0.55f, movedHoriz * (float)(maxSlopeGrade + 0.35));
+        if (movedHoriz > 1e-3f && movedY <= allowedDy)
         {
             m.FacingYaw = YawTo(m.WorldPosition, next, m.FacingYaw);
             m.WorldPosition = next;

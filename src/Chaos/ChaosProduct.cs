@@ -1463,16 +1463,16 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
         // Convert world direction yaw (atan2(x, z)) to SetView yaw convention (0 looks along -Z, +90 looks along +X).
         float viewYaw = MathF.Atan2(MathF.Sin(yawDeg * (MathF.PI / 180f)), -MathF.Cos(yawDeg * (MathF.PI / 180f))) * (180f / MathF.PI);
-        if (where == "chamber")
+        if (where is "chamber" or "ridge")
         {
-            // Place feet directly on the cave floor inside the chamber instead of snapping to exterior hillside height.
+            // Place feet near the requested elevation (cave floor for chamber; upper brow rock for ridge instead of snapping down into the cave below).
             if (!world.IsOnValley)
             {
                 world.LoadedGround.LeaveApart(world.Roster);
                 world.LoadedGround.SetIndoors(false);
             }
             country.JumpToWorld(dest.X, dest.Z, ShiftLocalViewer);
-            double floorY = country.NearRing.RoomFrom(dest.X, dest.Y, dest.Z, tuning.Radius, tuning.Height);
+            double floorY = country.NearRing.RoomFrom(dest.X, dest.Y - 0.5, dest.Z, tuning.Radius, tuning.Height);
             Vector3 feet = country.LocalFromWorld(dest.X, floorY, dest.Z);
             flying = false;
             player.Place(feet, viewYaw, onFloor: true);

@@ -289,19 +289,35 @@ public sealed class DenEquivalenceTests(DenEquivalenceHostFixture fixture) : ICl
             for (ulong s = 0; s < 30; s++)
                 game.Update(new ProductUpdate(new(ProductLifecycleState.Running, 1, 1, 0, s, 60, 1, 0, 1.0 / 60), []));
 
-            // Hold in the approach strip through dwell + warning + relay + escalation (~6.5 s total).
+            // Hold in the approach strip through dwell + warning + relay + escalation + live sortie exit (~10 s total).
             bool sawWarning = false;
             bool sawSortie = false;
-            for (ulong s = 30; s < 450; s++)
+            bool sawDefenderOutsideMouth = false;
+            for (ulong s = 30; s < 660; s++)
             {
                 game.Update(new ProductUpdate(new(ProductLifecycleState.Running, 1, 1, 0, s, 60, 1, 0, 1.0 / 60), []));
-                DenAlertState st = world.Dens.Households[0].State;
-                if (st is DenAlertState.Warning or DenAlertState.Alerted) sawWarning = true;
-                if (st == DenAlertState.SortieReady) { sawSortie = true; break; }
+                DenHouseholdState hh = world.Dens.Households[0];
+                if (hh.State is DenAlertState.Warning or DenAlertState.Alerted) sawWarning = true;
+                if (hh.State == DenAlertState.SortieReady) sawSortie = true;
+                if (sawSortie)
+                {
+                    foreach (DenHouseholdState.Member m in hh.Members)
+                    {
+                        if (m.IsWatcher) continue;
+                        den.LocalFromWorld(m.WorldPosition.X, m.WorldPosition.Z, out _, out double mw);
+                        if (mw < -1.0)
+                        {
+                            sawDefenderOutsideMouth = true;
+                            break;
+                        }
+                    }
+                    if (sawDefenderOutsideMouth) break;
+                }
             }
 
             Assert.True(sawWarning, $"Expected live valley steps to trigger Warning on approach, got {world.Dens.Households[0].State} (warned={world.Dens.Households[0].WarningsIssued}).");
             Assert.True(sawSortie, $"Expected live valley steps to escalate to SortieReady when warning is unheeded, got {world.Dens.Households[0].State} (lowerInformed={world.Dens.Households[0].LowerPartyInformed}).");
+            Assert.True(sawDefenderOutsideMouth, "Expected at least one lower-party defender to step out of the carved cave mouth onto the voxel apron at 60 FPS.");
         });
     }
 }
