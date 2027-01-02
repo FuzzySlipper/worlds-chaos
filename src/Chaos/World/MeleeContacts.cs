@@ -95,6 +95,13 @@ internal sealed class MeleeContacts(ChaosWorld world)
             return;
         }
         delivered = true;
+        if (world.IsOnValley && aim != Vector3.Zero)
+        {
+            (long ox, long oz) = world.CurrentOrigin;
+            Vector3 worldEye = new(eyes.X + ox, eyes.Y, eyes.Z + oz);
+            double meleeDamage = world.Weapons.TryGet(swing.Name, out WeaponSpec wSpec) && wSpec.Damage > 0 ? wSpec.Damage : 2.0;
+            world.Dens.TryHitByRay(worldEye, aim, swing.Reach + 0.5f, meleeDamage, world.Clock.Now, out _, out _);
+        }
         if (!solid) return;
 
         MeleeStroke stroke = MeleeStroke.For(swing.Name);

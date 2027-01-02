@@ -64,7 +64,8 @@ internal sealed record DenMemberSave(
     int HomePerchIndex,
     DenMemberAssignment Assignment,
     Vector3 WorldPosition,
-    double WorkUntil = 0);
+    double WorkUntil = 0,
+    DenDefenderCombatSave? Combat = null);
 
 /// <summary>Serializable in-flight physical messenger carrying news along real ground.</summary>
 internal sealed record DenMessengerSave(
@@ -88,7 +89,11 @@ internal sealed record DenCountersSave(
     int MessengersDispatched = 0,
     int MessengersDelivered = 0,
     int SortiesQueued = 0,
-    int Relocations = 0);
+    int Relocations = 0,
+    int StrikesLanded = 0,
+    int StrikesInterrupted = 0,
+    int FiresQuenched = 0,
+    int DefendersLost = 0);
 
 /// <summary>Serializable snapshot of one den household's simulation state.</summary>
 internal sealed record DenHouseholdSave(
@@ -158,6 +163,7 @@ internal sealed class DenSimulation
     private readonly ChaosLand land;
     private readonly List<DenHouseholdState> households = [];
     private readonly Dictionary<string, DenHouseholdState> byId = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<DenCombatEffect> stepEffects = [];
     private double lastClockNow;
 
     internal DenSimulation(ChaosLand land, double initialClockNow, DenSimulationSave? saved = null)
@@ -184,6 +190,7 @@ internal sealed class DenSimulation
     }
 
     internal IReadOnlyList<DenHouseholdState> Households => households;
+    internal IReadOnlyList<DenCombatEffect> LastStepEffects => stepEffects;
     internal double LastClockNow => lastClockNow;
 
     internal DenHouseholdState? Find(string id) => byId.TryGetValue(id, out DenHouseholdState? state) ? state : null;
@@ -197,7 +204,8 @@ internal sealed class DenSimulation
 
     /// <summary>
     /// Advances every living den deterministically to <paramref name="clockNow"/> using real world time,
-    /// optional live traveller position, active fire/smoke spots, rainfall, and real voxel line-of-sight checks.
+    /// optional live traveller position, active fire/smoke spots, rainfall, live combat targets,
+    /// slope-aware stepping, and real voxel line-of-sight checks.
     /// </summary>
     internal void Step(
         double clockNow,
@@ -205,10 +213,13 @@ internal sealed class DenSimulation
         string travellerId = "player",
         ReadOnlySpan<DenSmokeSource> smokeSources = default,
         float rainMmPerHour = 0f,
-        Func<Vector3, Vector3, bool>? isLineOfSightClear = null)
+        Func<Vector3, Vector3, bool>? isLineOfSightClear = null,
+        ReadOnlySpan<DenCombatTarget> combatTargets = default,
+        Func<Vector3, Vector3, float, Vector3>? stepOnGround = null)
     {
         double dt = Math.Max(0.0, clockNow - lastClockNow);
         lastClockNow = clockNow;
+        stepEffects.Clear();
 
         for (int i = 0; i < households.Count; i++)
         {
@@ -221,8 +232,80 @@ internal sealed class DenSimulation
                 travellerId,
                 smokeSources,
                 rainMmPerHour,
-                isLineOfSightClear);
+                isLineOfSightClear,
+                combatTargets,
+                stepOnGround,
+                stepEffects);
         }
+    }
+
+    /// <summary>Tests a world-space ray (shot or melee swing) against all living den household members and applies damage/interruption on hit.</summary>
+    internal bool TryHitByRay(Vector3 originWorld, Vector3 dirWorld, float maxRange, double damage, double clockNow, out string? hitDenId, out string? hitMemberId)
+    {
+        hitDenId = null;
+        hitMemberId = null;
+        if (dirWorld.LengthSquared() < 1e-6f || maxRange <= 0f || damage <= 0) return false;
+        Vector3 dir = Vector3.Normalize(dirWorld);
+
+        DenHouseholdState? bestHousehold = null;
+        DenHouseholdState.Member? bestMember = null;
+        float bestT = maxRange;
+
+        for (int h = 0; h < households.Count; h++)
+        {
+            DenHouseholdState hh = households[h];
+            if (hh.State == DenAlertState.Abandoned) continue;
+            for (int mIdx = 0; mIdx < hh.Members.Count; mIdx++)
+            {
+                DenHouseholdState.Member m = hh.Members[mIdx];
+                if (m.Assignment is DenMemberAssignment.Lost or DenMemberAssignment.Relocating) continue;
+                float radius = m.IsWatcher ? 0.65f : 0.72f;
+                float height = m.IsWatcher ? 3.2f : 2.2f;
+                Vector3 center = m.WorldPosition + new Vector3(0, height * 0.5f, 0);
+                Vector3 toCenter = center - originWorld;
+                float t = Vector3.Dot(toCenter, dir);
+                if (t < 0f || t > bestT) continue;
+                Vector3 closest = originWorld + dir * t;
+                float dx = closest.X - m.WorldPosition.X, dz = closest.Z - m.WorldPosition.Z;
+                if (dx * dx + dz * dz <= radius * radius
+                    && closest.Y >= m.WorldPosition.Y - 0.1f
+                    && closest.Y <= m.WorldPosition.Y + height + 0.1f)
+                {
+                    bestT = t;
+                    bestHousehold = hh;
+                    bestMember = m;
+                }
+            }
+        }
+
+        if (bestHousehold is null || bestMember is null) return false;
+        if (!bestHousehold.ApplyDamageToMember(bestMember, damage, clockNow)) return false;
+        hitDenId = bestHousehold.Den.Id;
+        hitMemberId = bestMember.Id;
+        return true;
+    }
+
+    /// <summary>Applies radial blast damage to any living den household members within <paramref name="radiusMetres"/>.</summary>
+    internal int ApplyBlastDamage(Vector3 centerWorld, float radiusMetres, double maxDamage, double clockNow)
+    {
+        if (radiusMetres <= 0f || maxDamage <= 0) return 0;
+        int hitCount = 0;
+        for (int h = 0; h < households.Count; h++)
+        {
+            DenHouseholdState hh = households[h];
+            if (hh.State == DenAlertState.Abandoned) continue;
+            for (int mIdx = 0; mIdx < hh.Members.Count; mIdx++)
+            {
+                DenHouseholdState.Member m = hh.Members[mIdx];
+                if (m.Assignment is DenMemberAssignment.Lost or DenMemberAssignment.Relocating) continue;
+                float dist = Vector3.Distance(m.WorldPosition + Vector3.UnitY, centerWorld);
+                if (dist > radiusMetres) continue;
+                double falloff = Math.Clamp(1.0 - (dist / radiusMetres) * 0.65, 0.35, 1.0);
+                if (hh.ApplyDamageToMember(m, maxDamage * falloff, clockNow))
+                    hitCount++;
+            }
+        }
+        return hitCount;
     }
 
     /// <summary>Finds another open, non-abandoned den of the same archetype to relocate to when openings are lost.</summary>
@@ -283,6 +366,7 @@ internal sealed class DenHouseholdState
     private readonly bool[] effectivePostObstructed;
     private readonly List<DenThreatMemory> threats = [];
     private readonly List<Messenger> messengers = [];
+    private readonly DenCombatTarget[] fallbackTarget = new DenCombatTarget[1];
 
     private DenAlertState state;
     private double cisternLevel;
@@ -316,6 +400,10 @@ internal sealed class DenHouseholdState
     private int messengersDelivered;
     private int sortiesQueued;
     private int relocations;
+    private int strikesLanded;
+    private int strikesInterrupted;
+    private int firesQuenched;
+    private int defendersLost;
 
     internal sealed class Member
     {
@@ -326,6 +414,16 @@ internal sealed class DenHouseholdState
         internal DenMemberAssignment Assignment;
         internal Vector3 WorldPosition;
         internal double WorkUntil;
+        internal double Health;
+        internal double MaxHealth;
+        internal DenDefenderPhase Phase;
+        internal double PhaseElapsed;
+        internal float FacingYaw;
+        internal string? TargetId;
+        internal DenTargetKind? TargetKind;
+        internal Vector3 LockedStrikePoint;
+        internal bool ContactApplied;
+        internal double WalkCycle;
     }
 
     internal sealed class Messenger
@@ -377,8 +475,10 @@ internal sealed class DenHouseholdState
             lowerPartyInformed = saved.LowerPartyInformed;
             relocatedToDenId = saved.RelocatedToDenId;
 
+            DenCombatSpec combatSpec = spec.ResolvedCombat;
             foreach (DenMemberSave ms in saved.Members)
             {
+                double defaultHp = ms.IsWatcher ? 6.0 : combatSpec.RoleFor(ms.Role).MaxHealth;
                 members.Add(new Member
                 {
                     Id = ms.Id,
@@ -388,6 +488,16 @@ internal sealed class DenHouseholdState
                     Assignment = ms.Assignment,
                     WorldPosition = ms.WorldPosition,
                     WorkUntil = ms.WorkUntil,
+                    Health = ms.Combat?.Health ?? defaultHp,
+                    MaxHealth = ms.Combat?.MaxHealth ?? defaultHp,
+                    Phase = ms.Combat?.Phase ?? DenDefenderPhase.IdleInChamber,
+                    PhaseElapsed = ms.Combat?.PhaseElapsed ?? 0,
+                    FacingYaw = ms.Combat?.FacingYaw ?? den.FacingOutwardYaw,
+                    TargetId = ms.Combat?.TargetId,
+                    TargetKind = ms.Combat?.TargetKind,
+                    LockedStrikePoint = ms.Combat?.LockedStrikePoint ?? default,
+                    ContactApplied = ms.Combat?.ContactApplied ?? false,
+                    WalkCycle = ms.Combat?.WalkCycle ?? 0,
                 });
             }
             for (int i = 0; i < Math.Min(postSignalStartedAt.Length, saved.PostSignalStartedAt.Length); i++)
@@ -421,6 +531,10 @@ internal sealed class DenHouseholdState
             messengersDelivered = saved.Counters.MessengersDelivered;
             sortiesQueued = saved.Counters.SortiesQueued;
             relocations = saved.Counters.Relocations;
+            strikesLanded = saved.Counters.StrikesLanded;
+            strikesInterrupted = saved.Counters.StrikesInterrupted;
+            firesQuenched = saved.Counters.FiresQuenched;
+            defendersLost = saved.Counters.DefendersLost;
         }
         else
         {
@@ -452,6 +566,30 @@ internal sealed class DenHouseholdState
     internal int MessengersDelivered => messengersDelivered;
     internal int SortiesQueued => sortiesQueued;
     internal int Relocations => relocations;
+    internal int StrikesLanded => strikesLanded;
+    internal int StrikesInterrupted => strikesInterrupted;
+    internal int FiresQuenched => firesQuenched;
+    internal int DefendersLost => defendersLost;
+
+    internal int RepeatCountFor(string sourceId) => GetThreatRepeatCount(sourceId);
+
+    internal bool ApplyDamageToMember(Member member, double damage, double now) =>
+        DenLowerParty.ApplyDamage(this, member, damage, now, ref strikesInterrupted, ref defendersLost);
+
+    internal bool TryDamageByRoleOrId(string roleOrId, double damage, double now)
+    {
+        for (int i = 0; i < members.Count; i++)
+        {
+            Member m = members[i];
+            if (m.Assignment == DenMemberAssignment.Lost) continue;
+            if (string.Equals(m.Id, roleOrId, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(m.Role, roleOrId, StringComparison.OrdinalIgnoreCase))
+            {
+                return ApplyDamageToMember(m, damage, now);
+            }
+        }
+        return false;
+    }
 
     internal void SetSmokeOverride(double? level) => smokeOverride = level is double v ? Math.Clamp(v, 0.0, 2.0) : null;
     internal void SetDraughtOverride(DenDraughtDirection? direction) => draughtOverride = direction;
@@ -544,7 +682,10 @@ internal sealed class DenHouseholdState
         string travellerId,
         ReadOnlySpan<DenSmokeSource> smokeSources,
         float rainMmPerHour,
-        Func<Vector3, Vector3, bool>? isLineOfSightClear)
+        Func<Vector3, Vector3, bool>? isLineOfSightClear,
+        ReadOnlySpan<DenCombatTarget> combatTargets,
+        Func<Vector3, Vector3, float, Vector3>? stepOnGround,
+        List<DenCombatEffect> outEffects)
     {
         if (state == DenAlertState.Abandoned) return;
 
@@ -693,8 +834,16 @@ internal sealed class DenHouseholdState
         // 8. Evaluate traveller territory, safe passage, observable warning, heeding, and stand-down.
         EvaluateTraveller(now, travellerWorld, travellerId, smokeHazardNow, isLineOfSightClear);
 
-        // 9. Keep defender readiness synced with LowerPartyInformed & AlertState.
-        SyncDefenderPositions();
+        // 9. Advance live lower-party AI & combat (Tongs, Crook, Smother) with slope-aware movement, tells, contact, and retreat.
+        if (combatTargets.IsEmpty && travellerWorld is Vector3 tPos && state == DenAlertState.SortieReady)
+        {
+            fallbackTarget[0] = new DenCombatTarget(travellerId, DenTargetKind.Intruder, tPos);
+            DenLowerParty.StepDefenders(this, now, dt, fallbackTarget, stepOnGround, outEffects, ref strikesLanded, ref firesQuenched);
+        }
+        else
+        {
+            DenLowerParty.StepDefenders(this, now, dt, combatTargets, stepOnGround, outEffects, ref strikesLanded, ref firesQuenched);
+        }
     }
 
     private void EvaluateSmoke(
@@ -1100,9 +1249,9 @@ internal sealed class DenHouseholdState
     private bool IsSightClearToMouth(int postIndex, Func<Vector3, Vector3, bool>? losCheck)
     {
         if (manualPostObstructed[postIndex]) return false;
-        Vector3 pEye = den.Perches[postIndex].WorldFoot + new Vector3(0, 2.2f, 0);
-        // Aim at the lower-road lookout spot just outside the rocky brow overhang so a defender peeking out sees the skyline.
-        Vector3 mouthLookout = den.WorldFromLocal(0, 1.6, -den.Spec.Geometry.BrowOverhang - 0.75);
+        Vector3 pEye = den.Perches[postIndex].WorldFoot + new Vector3(0, 2.5f, 0);
+        // Sightline to the open lower approach apron clear of the rocky brow overhang so the lower party sees the skyline flash.
+        Vector3 mouthLookout = den.ApproachPoint + new Vector3(0, 1.8f, 0);
         return losCheck is null || losCheck(pEye, mouthLookout);
     }
 
@@ -1118,6 +1267,7 @@ internal sealed class DenHouseholdState
 
     private void InitializeDefaultRoster()
     {
+        DenCombatSpec combatSpec = spec.ResolvedCombat;
         int perchCount = den.Perches.Length;
         for (int i = 0; i < spec.Watchers.Length; i++)
         {
@@ -1131,11 +1281,15 @@ internal sealed class DenHouseholdState
                 HomePerchIndex = perchIdx,
                 Assignment = perchIdx >= 0 ? DenMemberAssignment.WatchingPerch : DenMemberAssignment.InsideChamber,
                 WorldPosition = perchIdx >= 0 ? den.Perches[perchIdx].WorldFoot : den.ChamberPoint,
+                Health = 6.0,
+                MaxHealth = 6.0,
+                FacingYaw = perchIdx >= 0 ? den.Perches[perchIdx].FacingYaw : den.FacingOutwardYaw,
             });
         }
         for (int i = 0; i < spec.Defenders.Length; i++)
         {
             string role = spec.Defenders[i];
+            double hp = combatSpec.RoleFor(role).MaxHealth;
             double lateral = (i - 1) * 1.35;
             members.Add(new Member
             {
@@ -1145,6 +1299,10 @@ internal sealed class DenHouseholdState
                 HomePerchIndex = -1,
                 Assignment = DenMemberAssignment.InsideChamber,
                 WorldPosition = den.ChamberPoint + new Vector3((float)(den.RightX * lateral), 0, (float)(den.RightZ * lateral)),
+                Health = hp,
+                MaxHealth = hp,
+                Phase = DenDefenderPhase.IdleInChamber,
+                FacingYaw = den.FacingOutwardYaw,
             });
         }
     }
@@ -1286,12 +1444,14 @@ internal sealed class DenHouseholdState
         SmokeClearSinceAt: smokeClearSinceAt,
         LowerPartyInformed: lowerPartyInformed,
         RelocatedToDenId: relocatedToDenId,
-        Members: [.. members.Select(m => new DenMemberSave(m.Id, m.Role, m.IsWatcher, m.HomePerchIndex, m.Assignment, m.WorldPosition, m.WorkUntil))],
+        Members: [.. members.Select(m => new DenMemberSave(
+            m.Id, m.Role, m.IsWatcher, m.HomePerchIndex, m.Assignment, m.WorldPosition, m.WorkUntil,
+            new DenDefenderCombatSave(m.Health, m.MaxHealth, m.Phase, m.PhaseElapsed, m.FacingYaw, m.TargetId, m.TargetKind, m.LockedStrikePoint, m.ContactApplied, m.WalkCycle)))],
         PostSignalStartedAt: [.. postSignalStartedAt],
         ManualPostObstructed: [.. manualPostObstructed],
         Threats: [.. threats],
         Messengers: [.. messengers.Select(m => new DenMessengerSave(m.CarrierId, m.Kind, m.TargetDenId, m.StartWorld, m.GoalWorld, m.DispatchedAt, m.DistanceTravelled, m.TotalDistance, m.SpeedMetresPerSecond, m.Delivered))],
-        Counters: new DenCountersSave(passagesAllowed, warningsIssued, warningsHeeded, relayBrokenCount, messengersDispatched, messengersDelivered, sortiesQueued, relocations));
+        Counters: new DenCountersSave(passagesAllowed, warningsIssued, warningsHeeded, relayBrokenCount, messengersDispatched, messengersDelivered, sortiesQueued, relocations, strikesLanded, strikesInterrupted, firesQuenched, defendersLost));
 
     internal DenHouseholdSnapshot Snapshot(double clockNow)
     {
@@ -1325,11 +1485,13 @@ internal sealed class DenHouseholdState
             RelocatedToDenId: relocatedToDenId,
             AliveMembers: alive,
             WatchingCount: watching,
-            Members: [.. members.Select(m => new DenMemberSave(m.Id, m.Role, m.IsWatcher, m.HomePerchIndex, m.Assignment, m.WorldPosition, m.WorkUntil))],
+            Members: [.. members.Select(m => new DenMemberSave(
+                m.Id, m.Role, m.IsWatcher, m.HomePerchIndex, m.Assignment, m.WorldPosition, m.WorkUntil,
+                new DenDefenderCombatSave(m.Health, m.MaxHealth, m.Phase, m.PhaseElapsed, m.FacingYaw, m.TargetId, m.TargetKind, m.LockedStrikePoint, m.ContactApplied, m.WalkCycle)))],
             Posts: posts,
             ActiveMessengers: [.. messengers.Select(m => new DenMessengerSave(m.CarrierId, m.Kind, m.TargetDenId, m.StartWorld, m.GoalWorld, m.DispatchedAt, m.DistanceTravelled, m.TotalDistance, m.SpeedMetresPerSecond, m.Delivered))],
             Threats: [.. threats],
-            Counters: new DenCountersSave(passagesAllowed, warningsIssued, warningsHeeded, relayBrokenCount, messengersDispatched, messengersDelivered, sortiesQueued, relocations));
+            Counters: new DenCountersSave(passagesAllowed, warningsIssued, warningsHeeded, relayBrokenCount, messengersDispatched, messengersDelivered, sortiesQueued, relocations, strikesLanded, strikesInterrupted, firesQuenched, defendersLost));
     }
 
     private static double DistanceSq(Vector3 a, Vector3 b)

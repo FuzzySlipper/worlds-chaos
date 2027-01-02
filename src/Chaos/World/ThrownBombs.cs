@@ -232,6 +232,7 @@ internal sealed class ThrownBombs(ChaosWorld world) : IBlastRules
         // A live caster can stand in a child place. Compare in valley coordinates,
         // leaving the local point for Engine effects and voxel edits.
         Vector3 valley = world.Roster.InPlace(ChaosMap.Valley, localPos);
+        world.Dens.ApplyBlastDamage(valley, blastRadius + 1.0f, maxDamage, world.Clock.Now);
         bool altersGround = !practice || world.Range.IsNearRange(valley.X, valley.Z);
         if (altersGround && world.IsOnValley && world.LoadedGround.Country is { } country)
         {

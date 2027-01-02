@@ -114,7 +114,37 @@ weighted hem sway, and rolling 7-lid blink:
   the lower mouth past `relocationGraceSeconds` relocates surviving household
   members into another open den (`Abandoned` → `RelocatedToDenId`).
 - **Save/load:** Full household rosters, threat memory, cistern/smoke state,
-  active messengers, and counters persist in `ChaosSave.Dens`.
+  active messengers, defender combat state, and counters persist in `ChaosSave.Dens`.
+
+## Lower-party AI & combat (Milestone 3)
+
+`DenLowerParty` ([DenLowerPartyCombat.cs](../src/Chaos/Dens/DenLowerPartyCombat.cs))
+drives **Tongs**, **Crook**, and **Smother** from `household.combat` in
+[`content/dens/high-mantles.json`](../content/dens/high-mantles.json):
+
+- **Distinct role actions & target priorities:**
+  - **Tongs** (`Intruder → FactionActor → Fire → Convoy → Smoke`): closes in,
+    clamps with a brief interruptible **seize** (`Holding` + `SeizeActor`), or
+    lifts embers clear.
+  - **Crook** (`Fire → Convoy → Intruder → FactionActor → Smoke`): long-reach
+    hook (`2.85 m`) that **draws targets back** (`pullMetres: 2.4 m`) toward the
+    den or off a fire/wagon.
+  - **Smother** (`Fire → Smoke → Intruder → FactionActor → Convoy`): spreads a
+    heavy soaked-felt screen that **shoves** targets outward (`pushMetres: 1.8 m`),
+    drains breath, and **physically douses** real Engine voxel fires via
+    `ChaosFire.SplashWater`.
+- **Clear-air convoy rule:** Passing convoys in clear air are left untouched
+  unless smoky, during a `SmokeHazard`, or remembered as a repeat threat.
+- **Live slope pathing, readable tells, dodging, interruption & retreat:**
+  Defenders track moving targets on real 12.5 cm slopes (`NearRing.RoomFrom` with
+  `maxSlopeGrade` cap), lock strike aim 70% through `Tell` so players can dodge
+  out of contact radius, stagger/interrupt on hits above `staggerThreshold`
+  (releasing Tongs's seize), and retreat back to the chamber when badly wounded,
+  beyond leash, or after the fire/threat clears.
+- **No double-applied clip displacement:** `DenDefenderMotion.BakedForwardOffset`
+  analytically matches `scripts/atelier/mantles/stride.mjs` (`pulse(1.3, 2.8, 4.0, 5.8)`)
+  and subtracts the baked forward travel from `LivingDenRenderer`'s transform so
+  live AI drives 100% of world translation.
 
 ## Observability & debug commands
 

@@ -115,6 +115,72 @@
       "ventClearWorkSeconds": 45.0,
       "relocateWhenVentsBlocked": true,
       "relocationGraceSeconds": 120.0
+    },
+    "combat": {
+      "maxPursuitRadius": 42.0,
+      "leashReturnDistance": 48.0,
+      "maxSlopeGrade": 0.72,
+      "staggerThreshold": 1.5,
+      "staggerSeconds": 0.9,
+      "retreatHealthRatio": 0.30,
+      "breakOffAfterQuenchSeconds": 2.5,
+      "convoySenseRadius": 44.0,
+      "roles": {
+        "tongs": {
+          "maxHealth": 8.0,
+          "moveSpeed": 3.3,
+          "retreatSpeed": 3.0,
+          "reachMetres": 2.15,
+          "contactRadiusMetres": 0.95,
+          "tellSeconds": 0.85,
+          "strikeSeconds": 0.55,
+          "holdSeconds": 1.40,
+          "recoverSeconds": 0.85,
+          "damage": 2.5,
+          "pullMetres": 0.0,
+          "pushMetres": 0.0,
+          "breathDrain": 18.0,
+          "quenchRadiusMetres": 1.2,
+          "bakedClipStride": 1.78,
+          "targetPriorities": ["Intruder", "FactionActor", "Fire", "Convoy", "Smoke"]
+        },
+        "crook": {
+          "maxHealth": 7.0,
+          "moveSpeed": 3.0,
+          "retreatSpeed": 2.9,
+          "reachMetres": 2.85,
+          "contactRadiusMetres": 0.85,
+          "tellSeconds": 0.95,
+          "strikeSeconds": 0.65,
+          "holdSeconds": 0.0,
+          "recoverSeconds": 0.90,
+          "damage": 2.0,
+          "pullMetres": 2.40,
+          "pushMetres": 0.0,
+          "breathDrain": 12.0,
+          "quenchRadiusMetres": 1.5,
+          "bakedClipStride": 1.54,
+          "targetPriorities": ["Fire", "Convoy", "Intruder", "FactionActor", "Smoke"]
+        },
+        "smother": {
+          "maxHealth": 10.0,
+          "moveSpeed": 2.4,
+          "retreatSpeed": 2.2,
+          "reachMetres": 2.35,
+          "contactRadiusMetres": 1.45,
+          "tellSeconds": 1.05,
+          "strikeSeconds": 0.75,
+          "holdSeconds": 0.0,
+          "recoverSeconds": 1.00,
+          "damage": 1.5,
+          "pullMetres": 0.0,
+          "pushMetres": 1.80,
+          "breathDrain": 28.0,
+          "quenchRadiusMetres": 2.8,
+          "bakedClipStride": 1.22,
+          "targetPriorities": ["Fire", "Smoke", "Intruder", "FactionActor", "Convoy"]
+        }
+      }
     }
   }
 }

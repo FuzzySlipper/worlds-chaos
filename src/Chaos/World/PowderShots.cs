@@ -44,6 +44,13 @@ internal sealed class PowderShots(ChaosWorld world, IVoxelService voxels)
         float reach = shot.Attack.Reach - shot.Gone;
         Vector3 push = way * (gun.Impulse * force);
 
+        if (valley && world.Dens.Households.Count > 0)
+        {
+            Vector3 shotWorld = world.Atlas.In(ChaosMap.Valley, new Spot(shot.Place, shot.At)).Feet;
+            Vector3 startWorld = shotWorld - way * MathF.Max(0.5f, shot.Gone);
+            world.Dens.TryHitByRay(startWorld, way, MathF.Max(1.0f, shot.Gone + 0.5f), Math.Max(1.5, gun.Damage * force), world.Clock.Now, out _, out _);
+        }
+
         if (met.Thing is { } box)
         {
             if (ChaosPowderKegs.IsKeg(box.Key))

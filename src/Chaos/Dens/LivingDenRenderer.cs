@@ -48,6 +48,7 @@ internal sealed class LivingDenRenderer : IDisposable
         internal Vector3 RelativeTarget;
         internal float Yaw;
         internal float Opening;
+        internal float DefenderClipTime;
         internal int PhaseSlot;
         internal bool Visible;
 
@@ -127,7 +128,37 @@ internal sealed class LivingDenRenderer : IDisposable
                     ? household.SignalOpeningAt(m.HomePerchIndex, clockNow)
                     : 0f;
 
-                Transform xform = new(footLocal, Quaternion.CreateFromAxisAngle(Vector3.UnitY, rm.Yaw), Vector3.One);
+                Vector3 drawPos = footLocal;
+                if (!m.IsWatcher)
+                {
+                    DenDefenderRoleSpec roleSpec = household.Den.Spec.Household.ResolvedCombat.RoleFor(m.Role);
+                    float phaseDuration = m.Phase switch
+                    {
+                        DenDefenderPhase.Tell => (float)roleSpec.TellSeconds,
+                        DenDefenderPhase.Striking => (float)roleSpec.StrikeSeconds,
+                        DenDefenderPhase.Holding => (float)Math.Max(0.2, roleSpec.HoldSeconds),
+                        DenDefenderPhase.Recovering => (float)roleSpec.RecoverSeconds,
+                        DenDefenderPhase.Staggered => (float)household.Den.Spec.Household.ResolvedCombat.StaggerSeconds,
+                        _ => 1f,
+                    };
+                    float progress = phaseDuration > 1e-4f ? Math.Clamp((float)m.PhaseElapsed / phaseDuration, 0f, 1f) : 0f;
+                    rm.DefenderClipTime = DenDefenderMotion.ClipTimeFor(m.Phase, progress, (float)m.WalkCycle);
+
+                    // Cancel the forward travel baked into the 7-second stride.mjs clip along the defender's
+                    // facing axis so live pathing never applies forward displacement twice!
+                    float bakedForward = DenDefenderMotion.BakedForwardOffset(roleSpec.BakedClipStride, rm.DefenderClipTime);
+                    if (MathF.Abs(bakedForward) > 1e-4f)
+                    {
+                        drawPos.X -= MathF.Sin(rm.Yaw) * bakedForward;
+                        drawPos.Z -= MathF.Cos(rm.Yaw) * bakedForward;
+                    }
+                }
+                else
+                {
+                    rm.DefenderClipTime = 0f;
+                }
+
+                Transform xform = new(drawPos, Quaternion.CreateFromAxisAngle(Vector3.UnitY, rm.Yaw), Vector3.One);
                 target[written++] = new AppearanceFact(rm.Id, false, 0, xform, rm.Look, true, RenderLayer.Scene);
             }
         }
@@ -147,7 +178,7 @@ internal sealed class LivingDenRenderer : IDisposable
 
             RoleAsset asset = rm.Asset;
             AnimationInstance actor = rm.Instance ??= engine.Animation.CreateInstance(new(rm.Look, rm.Id));
-            float clip = asset.Hem.HasValue ? rm.Opening : 0f;
+            float clip = asset.Hem.HasValue ? rm.Opening : rm.DefenderClipTime;
             rm.Layers[0] = new(0, clip, false, 1, false, 0, 0, 0);
             engine.Animation.SetLayers(new(actor, rm.Layers, default));
 
@@ -158,6 +189,11 @@ internal sealed class LivingDenRenderer : IDisposable
             float yaw = MathF.IEEERemainder(MathF.Atan2(eye.X, eye.Z) - rm.Yaw, MathF.Tau);
             yaw *= Math.Clamp((MathF.PI - MathF.Abs(yaw)) / 1.12f, 0f, 1f);
             float nod = MathF.Atan2(asset.EyeHeight - eye.Y, MathF.Max(0.25f, d));
+            if (!asset.Hem.HasValue)
+            {
+                // Counter the forward torso pitch of the gathered coat through the strike so eyes stay on target.
+                nod -= 0.18f * Math.Clamp(MathF.Min(clip - 1f, 4.45f - clip), 0f, 1f);
+            }
             Quaternion turn = Quaternion.CreateFromYawPitchRoll(
                 Math.Clamp(yaw, -1.12f, 1.12f),
                 Math.Clamp(nod, asset.Hem.HasValue ? 0.02f : -0.38f, 0.49f),
@@ -194,6 +230,8 @@ internal sealed class LivingDenRenderer : IDisposable
         {
             return household.Den.Perches[m.HomePerchIndex].FacingYaw;
         }
+        if (!m.IsWatcher)
+            return m.FacingYaw;
         if (m.Assignment == DenMemberAssignment.ReadyAtMouth && toTarget.LengthSquared() > 0.25f)
             return MathF.Atan2(toTarget.X, toTarget.Z);
         return household.Den.FacingOutwardYaw;

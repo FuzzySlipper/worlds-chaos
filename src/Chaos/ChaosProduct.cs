@@ -890,6 +890,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         page.Button("Den 1 · Air vent", "chaos.den 1 vent");
         page.Button("Den 1 · Draw smoke in", "chaos.den.smoke 1 0.8");
         page.Button("Den 1 · Clear smoke", "chaos.den.smoke 1 off");
+        page.Button("Den 1 · Hit Tongs (interrupt)", "chaos.den.hit 1 tongs 2.0");
         page.Under("Horned travellers");
         page.Button("Silk merchant · Swift", "chaos.horns long_caravan swift 18 lida");
         page.Button("Silk merchant · Bow", "chaos.horns long_caravan bow 18 lida");
@@ -1334,7 +1335,19 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (hh is null) return $"Unknown den '{which}'.";
         Chaos.Dens.DenHouseholdSnapshot snap = hh.Snapshot(world.Clock.Now);
         string posts = string.Join(", ", snap.Posts.Select(p => $"#{p.Index}:{p.Role}={(p.OccupiedBy is null ? "empty" : "watch")}{(p.Obstructed ? "(obstructed)" : "")}[fan={p.SignalOpening:F2}]"));
-        return $"{snap.DenId} · state={snap.State} · draught={snap.Draught} · smoke={snap.SmokeLevel:F2} · cistern={snap.CisternLevel:P0} · lowerInformed={snap.LowerPartyInformed} · alive={snap.AliveMembers} · posts=[{posts}] · messengers={snap.ActiveMessengers.Length} · threats={snap.Threats.Length} · passed={snap.Counters.PassagesAllowed} warned={snap.Counters.WarningsIssued} heeded={snap.Counters.WarningsHeeded} broken={snap.Counters.RelayBrokenCount} msgSent={snap.Counters.MessengersDispatched} sorties={snap.Counters.SortiesQueued}";
+        string defs = string.Join(", ", snap.Members.Where(m => !m.IsWatcher).Select(m => $"{m.Role}:{m.Combat?.Phase.ToString() ?? m.Assignment.ToString()}({m.Combat?.Health:F1}/{m.Combat?.MaxHealth:F1})"));
+        return $"{snap.DenId} · state={snap.State} · draught={snap.Draught} · smoke={snap.SmokeLevel:F2} · cistern={snap.CisternLevel:P0} · lowerInformed={snap.LowerPartyInformed} · alive={snap.AliveMembers} · posts=[{posts}] · defenders=[{defs}] · messengers={snap.ActiveMessengers.Length} · threats={snap.Threats.Length} · passed={snap.Counters.PassagesAllowed} warned={snap.Counters.WarningsIssued} heeded={snap.Counters.WarningsHeeded} broken={snap.Counters.RelayBrokenCount} msgSent={snap.Counters.MessengersDispatched} sorties={snap.Counters.SortiesQueued} landed={snap.Counters.StrikesLanded} interrupted={snap.Counters.StrikesInterrupted} quenched={snap.Counters.FiresQuenched} lost={snap.Counters.DefendersLost}";
+    }
+
+    [DebugCommand("chaos.den.hit", Description = "Deal damage to a living den member to test stagger/interruption/retreat: chaos.den.hit [1|id] [tongs|crook|smother|memberId] [damage].")]
+    public string DenHit(string which = "1", string member = "tongs", double damage = 2.0)
+    {
+        if (world is null) return "Enter the valley first.";
+        Chaos.Dens.DenHouseholdState? hh = world.Dens.FindByIndexOrId(which);
+        if (hh is null) return $"Unknown den '{which}'.";
+        return hh.TryDamageByRoleOrId(member, damage, world.Clock.Now)
+            ? $"{hh.Den.Id} hit {member} for {damage:F1} -> {DenState(which)}"
+            : $"No active member matching '{member}' in {hh.Den.Id}.";
     }
 
     [DebugCommand("chaos.den.smoke", Description = "Inject or clear smoke at a living den: chaos.den.smoke [1|id] [0.8|off].")]
