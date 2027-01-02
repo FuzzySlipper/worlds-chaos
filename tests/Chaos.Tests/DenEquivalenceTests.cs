@@ -272,4 +272,36 @@ public sealed class DenEquivalenceTests(DenEquivalenceHostFixture fixture) : ICl
         double msPerStep = sw.Elapsed.TotalMilliseconds / 600.0;
         Assert.True(msPerStep < 5.0, $"Expected fast multi-den step (< 5 ms/step for {states.Length} dens), measured {msPerStep:F3} ms/step.");
     }
+
+    [Fact]
+    public void Live_valley_step_triggers_approach_warning_relay_and_sortie_without_due_callback_reset()
+    {
+        fixture.Host.Call(engine =>
+        {
+            using var game = ChaosProduct.CreateCountry(engine, seed: 7, includeTrees: false);
+            game.Start();
+            ChaosVoxelCountry country = game.Country!;
+            ChaosWorld world = game.World!;
+            ChaosDen den = country.Land.Dens.All[0];
+
+            // Jump right onto Den 1's approach apron and wait for live play to stream in.
+            Assert.Contains(den.Id, game.VisitDen("1", "mouth"));
+            for (ulong s = 0; s < 30; s++)
+                game.Update(new ProductUpdate(new(ProductLifecycleState.Running, 1, 1, 0, s, 60, 1, 0, 1.0 / 60), []));
+
+            // Hold in the approach strip through dwell + warning + relay + escalation (~6.5 s total).
+            bool sawWarning = false;
+            bool sawSortie = false;
+            for (ulong s = 30; s < 450; s++)
+            {
+                game.Update(new ProductUpdate(new(ProductLifecycleState.Running, 1, 1, 0, s, 60, 1, 0, 1.0 / 60), []));
+                DenAlertState st = world.Dens.Households[0].State;
+                if (st is DenAlertState.Warning or DenAlertState.Alerted) sawWarning = true;
+                if (st == DenAlertState.SortieReady) { sawSortie = true; break; }
+            }
+
+            Assert.True(sawWarning, $"Expected live valley steps to trigger Warning on approach, got {world.Dens.Households[0].State} (warned={world.Dens.Households[0].WarningsIssued}).");
+            Assert.True(sawSortie, $"Expected live valley steps to escalate to SortieReady when warning is unheeded, got {world.Dens.Households[0].State} (lowerInformed={world.Dens.Households[0].LowerPartyInformed}).");
+        });
+    }
 }

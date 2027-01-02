@@ -1311,7 +1311,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         if (string.Equals(format.Trim(), "json", StringComparison.OrdinalIgnoreCase))
         {
             var combined = snapshots.Select((d, i) => new { Den = d, Household = i < households.Length ? households[i] : null }).ToArray();
-            return System.Text.Json.JsonSerializer.Serialize(combined, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+            return System.Text.Json.JsonSerializer.Serialize(combined, new System.Text.Json.JsonSerializerOptions { WriteIndented = true, IncludeFields = true });
         }
         if (snapshots.Length == 0)
         {
@@ -1436,14 +1436,17 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         switch (where)
         {
             case "chamber":
-                dest = den.ChamberPoint;
-                yawDeg = MathF.Atan2((float)(-den.ForwardX), (float)(-den.ForwardZ)) * (180f / MathF.PI);
-                pitchDeg = 0f;
+                // Stand just inside the chamber throat entry looking into the vaulted nursery, cistern, and defenders.
+                dest = den.ChamberPoint - new Vector3((float)den.ForwardX, 0f, (float)den.ForwardZ) * 2.2f;
+                yawDeg = MathF.Atan2((float)den.ForwardX, (float)den.ForwardZ) * (180f / MathF.PI);
+                pitchDeg = -4f;
                 break;
             case "ridge":
-                dest = den.Perches.Length > 0 ? den.Perches[0].WorldFoot : den.MouthPoint + new Vector3(0, 4.5f, 0);
+                // Stand just behind Perch 0 along the rocky brow looking out past the ridge watchers over the approach.
+                dest = (den.Perches.Length > 0 ? den.Perches[0].WorldFoot : den.MouthPoint + new Vector3(0, 4.5f, 0))
+                    + new Vector3((float)den.ForwardX, 0f, (float)den.ForwardZ) * 2.6f;
                 yawDeg = den.FacingOutwardYaw * (180f / MathF.PI);
-                pitchDeg = -10f;
+                pitchDeg = -8f;
                 break;
             case "vent":
                 dest = den.AirVents.Length > 0 ? den.AirVents[0].SurfaceMouthWorld + new Vector3(1.2f, 0, 0) : den.ChamberPoint + new Vector3(0, 6f, 0);

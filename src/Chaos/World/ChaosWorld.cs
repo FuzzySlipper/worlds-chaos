@@ -167,6 +167,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     private bool lastPlayerMeleeContacted;
     private bool playerGuardHeld;
     private Vector3 pendingPlayerPush;
+    private bool deferDueDensToLiveStep;
     private readonly List<string> warned = [];
     private readonly BodySize crouchedSize;
     private readonly float eyeBelowTop;
@@ -588,7 +589,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             }),
             new Due("posts-review", () => People.NextReviewAt, People.ReviewAt),
             new Due("winter-porte-day-part", () => Porte.NextPartAt, Porte.OnDayPart),
-            new Due("dens", () => Dens.NextDueAt, at => Dens.Step(at)),
+            new Due("dens", () => deferDueDensToLiveStep ? null : Dens.NextDueAt, at => Dens.Step(at)),
             Reports.ReceiptLine,
             Reports.DecisionLine,
             Grain.Line,
@@ -2429,7 +2430,9 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             NoticingRules.RecordPlayerMotion(playerSceneFeet, seconds);
         }
         Convoy.Journeys.Step(seconds, Clock.Pace);
-        Clock.Step(seconds);
+        deferDueDensToLiveStep = onValley && ready;
+        try { Clock.Step(seconds); }
+        finally { deferDueDensToLiveStep = false; }
         if (onValley && ready)
         {
             (long ox, long oz) = CurrentOrigin;
