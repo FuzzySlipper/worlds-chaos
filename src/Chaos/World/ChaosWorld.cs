@@ -193,8 +193,11 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     private ChaosPeopleCatalog? peopleCatalog;
     private ChaosPersonRenderer? personRenderer;
     private DenSmokeSource[] denSmokeScratch = new DenSmokeSource[32];
+    private DenCombatTarget[] denTargetScratch = new DenCombatTarget[48];
+    private double playerSeizedUntil;
 
     internal DenSimulation Dens { get; }
+    internal bool IsPlayerSeizedByDen => Clock.Now < playerSeizedUntil;
 
     internal ChaosPeopleBench PeopleBench { get; } = new();
 
@@ -2785,8 +2788,18 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             : null;
 
         int smokeCount = 0;
+        int targetCount = 0;
         float rain = 0f;
         Func<Vector3, Vector3, bool>? los = null;
+        Func<Vector3, Vector3, float, Vector3>? stepOnGround = null;
+
+        if (travellerWorld is Vector3 pWorld && targetCount < denTargetScratch.Length)
+            denTargetScratch[targetCount++] = new DenCombatTarget("player", DenTargetKind.Intruder, pWorld, Player.Value);
+
+        // Live grain convoy wagon as a targetable world entity (left untouched in clear air unless smoky or remembered).
+        if (Convoy.WagonWorldFeet(Clock.Now) is Vector3 wagonWorld && targetCount < denTargetScratch.Length)
+            denTargetScratch[targetCount++] = new DenCombatTarget("grain-convoy", DenTargetKind.Convoy, wagonWorld, 0, IsSmoky: false);
+
         if (activeCountry is not null)
         {
             rain = activeCountry.Atmosphere.LastAir.Rain;
@@ -2798,8 +2811,21 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
                 {
                     Vector3 wp = new(burning[i].Position.X + ox, burning[i].Position.Y, burning[i].Position.Z + oz);
                     denSmokeScratch[smokeCount++] = new DenSmokeSource(wp, 0.85f, IsFire: true, SourceId: "world-fire");
+                    if (targetCount < denTargetScratch.Length)
+                        denTargetScratch[targetCount++] = new DenCombatTarget($"fire:{i}", DenTargetKind.Fire, wp);
                 }
             }
+
+            // Awake nearby non-player actors (other factions, guards, road-band) on the Valley.
+            foreach (ActorId who in Roster.Awake)
+            {
+                if (who == Player || targetCount >= denTargetScratch.Length) continue;
+                if (Ledger.FateOf(who) != Fate.Alive) continue;
+                if (Roster.Where(who) is not Spot sp || !Atlas.Together(sp.Place, ChaosMap.Valley)) continue;
+                Vector3 actorWorld = Atlas.In(ChaosMap.Valley, sp).Feet;
+                denTargetScratch[targetCount++] = new DenCombatTarget(Ledger.OriginOf(who).Name, DenTargetKind.FactionActor, actorWorld, who.Value);
+            }
+
             los = (a, b) =>
             {
                 // Only cast real Engine voxel rays when both endpoints lie inside the loaded Ring-0 collision reach.
@@ -2811,9 +2837,82 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
                 Vector3 lb = activeCountry.LocalFromWorld(b.X, b.Y, b.Z);
                 return !Walk.Barriers.Stops(Reaching.Look, la, lb);
             };
+
+            stepOnGround = (fromWorld, goalWorld, maxStep) =>
+            {
+                Vector3 diff = goalWorld - fromWorld;
+                float horiz = MathF.Sqrt(diff.X * diff.X + diff.Z * diff.Z);
+                float nx, nz;
+                if (horiz <= maxStep) { nx = goalWorld.X; nz = goalWorld.Z; }
+                else { float frac = maxStep / horiz; nx = fromWorld.X + diff.X * frac; nz = fromWorld.Z + diff.Z * frac; }
+
+                double distToViewerSq = Math.Pow(nx - (playerSceneFeet.X + ox), 2) + Math.Pow(nz - (playerSceneFeet.Z + oz), 2);
+                double ny;
+                if (distToViewerSq <= (ChaosGround.CubeStretchRadius - 2f) * (ChaosGround.CubeStretchRadius - 2f))
+                {
+                    // Sample real 12.5 cm voxel floor (supporting cave interiors AND exterior slopes!).
+                    ny = activeCountry.NearRing.RoomFrom(nx, fromWorld.Y - 0.55, nz, 0.45f, 2.40f);
+                }
+                else
+                {
+                    ny = Land.StandHeightAt(nx, nz);
+                }
+                return new Vector3(nx, (float)ny, nz);
+            };
         }
 
-        Dens.Step(Clock.Now, travellerWorld, "player", denSmokeScratch.AsSpan(0, smokeCount), rain, los);
+        Dens.Step(Clock.Now, travellerWorld, "player", denSmokeScratch.AsSpan(0, smokeCount), rain, los, denTargetScratch.AsSpan(0, targetCount), stepOnGround);
+        ApplyDenCombatEffects(activeCountry, ox, oz);
+    }
+
+    private void ApplyDenCombatEffects(ChaosVoxelCountry? activeCountry, long ox, long oz)
+    {
+        IReadOnlyList<DenCombatEffect> effects = Dens.LastStepEffects;
+        for (int i = 0; i < effects.Count; i++)
+        {
+            DenCombatEffect fx = effects[i];
+            switch (fx.Kind)
+            {
+                case DenCombatEffectKind.DamageAndMoveActor:
+                    if (fx.TargetActorId != 0)
+                    {
+                        ActorId victim = new(fx.TargetActorId);
+                        if (Ledger.FateOf(victim) == Fate.Alive)
+                        {
+                            if (fx.Damage > 0)
+                                Harm.Hurt(victim, new Blow((float)fx.Damage, $"mantle.{fx.Role}", Player));
+                            if (fx.BreathDrain > 0)
+                                Bodies.Change(victim, Living.Breath, -(float)fx.BreathDrain);
+                            if (fx.Displacement.LengthSquared() > 1e-4f)
+                            {
+                                if (victim == Player)
+                                    pendingPlayerPush += fx.Displacement;
+                                else if (Roster.PresenceOf(victim) == Presence.Awake)
+                                {
+                                    Standing cur = Roster.StandingOf(victim);
+                                    Vector3 next = MoveActorStoppingAtWalls(victim, cur.Feet, fx.Displacement);
+                                    if (Vector3.DistanceSquared(next, cur.Feet) > 1e-8f)
+                                        Roster.Walk(victim, next, cur.Yaw);
+                                }
+                            }
+                        }
+                    }
+                    break;
+
+                case DenCombatEffectKind.SeizeActor:
+                    if (fx.TargetActorId == Player.Value)
+                        playerSeizedUntil = Math.Max(playerSeizedUntil, Clock.Now + fx.HoldSeconds);
+                    break;
+
+                case DenCombatEffectKind.QuenchFire:
+                    if (activeCountry is not null)
+                    {
+                        Vector3 local = new(fx.WorldPosition.X - ox, fx.WorldPosition.Y, fx.WorldPosition.Z - oz);
+                        activeCountry.FireSystem.SplashWater(local, MathF.Max(1.2f, fx.QuenchRadius), 10f);
+                    }
+                    break;
+            }
+        }
     }
 
     internal void ReshapePlayer(BodySize size)

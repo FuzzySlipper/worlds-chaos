@@ -136,6 +136,58 @@ internal sealed record DenVentilationSpec(
     bool RelocateWhenVentsBlocked = true,
     double RelocationGraceSeconds = 120.0);
 
+/// <summary>Data-driven combat parameters for one lower-party defender role (Tongs, Crook, Smother).</summary>
+internal sealed record DenDefenderRoleSpec(
+    double MaxHealth = 8.0,
+    double MoveSpeed = 3.0,
+    double RetreatSpeed = 2.8,
+    double ReachMetres = 2.25,
+    double ContactRadiusMetres = 0.95,
+    double TellSeconds = 0.9,
+    double StrikeSeconds = 0.6,
+    double HoldSeconds = 0.0,
+    double RecoverSeconds = 0.9,
+    double Damage = 2.0,
+    double PullMetres = 0.0,
+    double PushMetres = 0.0,
+    double BreathDrain = 15.0,
+    double QuenchRadiusMetres = 1.5,
+    float BakedClipStride = 1.54f,
+    string[]? TargetPriorities = null)
+{
+    internal string[] ResolvedPriorities => TargetPriorities ?? ["Fire", "Intruder", "FactionActor", "Convoy", "Smoke"];
+}
+
+/// <summary>Data-driven lower-party sortie, pursuit, stagger, retreat, and per-role combat config.</summary>
+internal sealed record DenCombatSpec(
+    double MaxPursuitRadius = 42.0,
+    double LeashReturnDistance = 48.0,
+    double MaxSlopeGrade = 0.72,
+    double StaggerThreshold = 1.5,
+    double StaggerSeconds = 0.9,
+    double RetreatHealthRatio = 0.30,
+    double BreakOffAfterQuenchSeconds = 2.5,
+    double ConvoySenseRadius = 44.0,
+    Dictionary<string, DenDefenderRoleSpec>? Roles = null)
+{
+    private static readonly DenDefenderRoleSpec DefaultTongs = new(8.0, 3.3, 3.0, 2.15, 0.95, 0.85, 0.55, 1.40, 0.85, 2.5, 0.0, 0.0, 18.0, 1.2, 1.78f, ["Intruder", "FactionActor", "Fire", "Convoy", "Smoke"]);
+    private static readonly DenDefenderRoleSpec DefaultCrook = new(7.0, 3.0, 2.9, 2.85, 0.85, 0.95, 0.65, 0.0, 0.90, 2.0, 2.40, 0.0, 12.0, 1.5, 1.54f, ["Fire", "Convoy", "Intruder", "FactionActor", "Smoke"]);
+    private static readonly DenDefenderRoleSpec DefaultSmother = new(10.0, 2.4, 2.2, 2.35, 1.45, 1.05, 0.75, 0.0, 1.00, 1.5, 0.0, 1.80, 28.0, 2.8, 1.22f, ["Fire", "Smoke", "Intruder", "FactionActor", "Convoy"]);
+
+    internal DenDefenderRoleSpec RoleFor(string role)
+    {
+        if (Roles is not null && Roles.TryGetValue(role, out DenDefenderRoleSpec? found))
+            return found;
+        return role.ToLowerInvariant() switch
+        {
+            "tongs" => DefaultTongs,
+            "crook" => DefaultCrook,
+            "smother" => DefaultSmother,
+            _ => DefaultTongs,
+        };
+    }
+}
+
 /// <summary>Tentative faction/household parameters stored alongside den geometry so tuning stays data-driven across milestones.</summary>
 internal sealed record DenHouseholdSpec(
     bool Tentative,
@@ -143,11 +195,13 @@ internal sealed record DenHouseholdSpec(
     string[] Defenders,
     DenTerritorySpec? Territory = null,
     DenSignalSpec? Signals = null,
-    DenVentilationSpec? Ventilation = null)
+    DenVentilationSpec? Ventilation = null,
+    DenCombatSpec? Combat = null)
 {
     internal DenTerritorySpec ResolvedTerritory => Territory ?? new DenTerritorySpec();
     internal DenSignalSpec ResolvedSignals => Signals ?? new DenSignalSpec();
     internal DenVentilationSpec ResolvedVentilation => Ventilation ?? new DenVentilationSpec();
+    internal DenCombatSpec ResolvedCombat => Combat ?? new DenCombatSpec();
 }
 
 /// <summary>Resolved Chaos voxel palette slots for one <see cref="DenMaterialSpec"/>.</summary>
