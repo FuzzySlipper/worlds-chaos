@@ -109,7 +109,7 @@ def wrists(clips: list[str] | None = None) -> None:
     """Says which wrists stay bent further than a person would keep them. It warns, it does not stop a bake."""
     only = ["--clips", ",".join(sorted({c.removesuffix(".left") for c in clips}))] if clips else []
     said = subprocess.run([studio(), "motion", "wrist-check", ARMS, "--fov", str(CAMERA["fovDeg"]), *only], capture_output=True, text=True)
-    print((said.stdout if said.returncode == 0 else said.stderr).strip())
+    print(said.stdout.strip() if said.returncode == 0 else f"wrists not checked: {(said.stderr.strip().splitlines() or ['no answer'])[0]}")
 
 
 # ---- Still poses ------------------------------------------------------------------------------------
