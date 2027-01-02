@@ -68,6 +68,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     private readonly List<OrchardSitter> orchard = [];
     private HighMantles? mantles;
     private AppearanceFact[] orchardFacts = [];
+    private HollowChoir? choir;
     private ResidentWardrobe? wardrobe;
     private OrchardLibrary? fittingLibrary;
     private ChaosRangeDebugModule? rangeDebug;
@@ -701,7 +702,7 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
 
     private void VisitStudy(FieldStudy study)
     {
-        if (orchard.Count > 0 || mantles != null) ClearOrchardStudy();
+        if (orchard.Count > 0 || mantles != null || choir != null) ClearOrchardStudy();
         if (party is null) VisitParty();
         flying = false;
         party!.AtStudy(player, study);
@@ -849,6 +850,14 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         page.Button("Fists", "chaos.goto fists");
         page.Button("Casting", "chaos.goto spell");
         page.Button("Use and throw", "chaos.goto hands");
+        page.Under("Hollow Choir");
+        page.Button("At the lake", "chaos.choir lake");
+        page.Button("On the clay bank", "chaos.choir bank");
+        page.Button("The first footfall", "chaos.choir approach");
+        page.Button("Sounder · listen", "chaos.choir sounder");
+        page.Button("Caller · answer", "chaos.choir caller");
+        page.Button("Drumback · carry", "chaos.choir drumback");
+        page.Button("Clear the bank", "chaos.choir off");
         page.Under("Survey Strand residents");
         page.Button("At customs · Orchard Cross", "chaos.dress rural saved strand");
         page.Button("At customs · Railway Cut", "chaos.dress utilitarian saved strand");
@@ -1294,6 +1303,8 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
     {
         mantles?.Dispose();
         mantles = null;
+        choir?.Dispose();
+        choir = null;
         foreach (var sitter in orchard) sitter.Dispose();
         orchard.Clear();
         orchardFacts = [];
@@ -1559,6 +1570,29 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             return "Choose none or " + string.Join(", ", roster.Hats.Where(x => x.Value.Frame == frame).Select(x => x.Key));
         var trial = look with { Hat = hat };
         return VisitOrchard(name, view, roster, [trial]) + "\n" + trial.Description;
+    }
+
+    internal int ChoirCalls => choir?.Calls ?? 0;
+
+    [DebugCommand("chaos.choir", Description = "Hollow Choir on seed 7. Choose bank, lake, bend, alder, approach, sounder, caller, drumback or off.")]
+    public string StudyChoir(string view)
+    {
+        if (view == "off")
+        {
+            choir?.Dispose();
+            choir = null;
+            return "Hollow Choir off";
+        }
+        if (view is not ("bank" or "bend" or "lake" or "alder" or "approach" or "sounder" or "caller" or "drumback"))
+            return "Choose bank, lake, bend, alder, approach, sounder, caller, drumback or off";
+        if (world is null || country is null) return "Enter the valley first.";
+        if (world.Travel.IsActive) return "Step down from road travel before visiting the bank.";
+        LeaveParty();
+        ClearOrchardStudy();
+        var (x, z, distance, pitch) = HollowChoir.Setting(view);
+        SetView(x, z - distance, 1.67f, 180, pitch);
+        choir = new(engine, country, view);
+        return $"Hollow Choir · {view} · {choir.Count} at ({x}, {z})";
     }
 
     [DebugCommand("chaos.orchard", Description = "Orchard Cross fitting. Choose marta, pavel or ivar and home, portrait, path or walk. Use all green for the group.")]
@@ -4145,11 +4179,13 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
                 if (world.IsOnValley)
                 {
                     armFacts = country!.WithScenery(armFacts, sampleTime);
+                    if (choir != null) armFacts = choir.Present(armFacts, country, viewEyes);
                     armFacts = WithResidents(armFacts, viewer, sampleTime);
                     armFacts = world.Cannons.WithFacts(armFacts, flying ? flyEyes : player.Feet, country.OriginX, country.OriginZ);
                     armFacts = world.Kegs.WithFacts(armFacts, flying ? flyEyes : player.Feet, country.OriginX, country.OriginZ);
                 }
                 world.Publish(world.IsOnValley ? country!.Cottage?.ClosedDoorFact(country.OriginX, country.OriginZ) : null, armFacts, viewEyes, countryArms?.ChannelPoint);
+                if (world.IsOnValley) choir?.Animate(sampleTime);
             }
             if (world!.IsOnValley)
             {

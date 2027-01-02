@@ -11,6 +11,8 @@ For the places you can visit now, see [Nine districts](valley-districts.md).
 
 ## Documents
 
+- [Hollow Choir](hollow-choir.md) — the three voices of the riverbank, their carved bodies and the travelling pool.
+
 - [High Mantles](mantle-study.md) — three ridge watchers and the silent signal between them.
 
 - [Traces of a working](court-traces.md) — the Court of Hours, seen in a mirror polisher’s hand and an astronomer’s two small moons.

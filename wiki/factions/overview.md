@@ -65,6 +65,10 @@ joined. Their first concern is what comes down the air shafts.
 A remarkably small coal cart could be a greater threat to them
 than a passing army.
 
+The [Hollow Choir](hollow-choir.md) may be following the first
+railway through the valley. A fault in the track sounds uncannily
+like an invitation from another pool.
+
 ## Recognising a power
 
 From the road, use [the skyline](../../docs/environment-art.md#reading-a-town-from-the-road).
