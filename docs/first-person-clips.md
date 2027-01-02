@@ -26,13 +26,15 @@ the key strip, and **This key** or **Whole clip** turns the elbows to ease them.
 
 - `bake.py wrists` lists them for all clips. `bake.py ease` turns the elbows of all clips, `bake.py ease sabre_idle` of one.
 - When no elbow helps, turn the hand on its weapon: `TURNED` in `hold.py`, then `clips.py`. Or turn the weapon in the pose.
-- Still poses are all easy. The sabre cuts, the pickaxe and sledgehammer swings, the rifle-butt blow and parts of the
-  flintlock reloads still have red stretches: their weapons go where no arm could follow, so they need another path.
+- When that looks wrong too, give the weapon another path: move the hand with the arm and turn the blade less, so that the
+  arm carries the blow and not the wrist. Keep the marked keys' strike points.
+- No clip has a wrist that stays yellow or red. Keep it that way when you edit one.
 
 ## Files
 
 - `authoring/motion/arms/*.motion.json`: the keys. `source/` has the recording of the procedural arms and the keys traced
-  from it. A bake moves the recording by what changed in the keys, so an untouched clip plays as recorded.
+  from it. A bake moves the recording by what changed in the keys, so an untouched clip plays as recorded. A key added by
+  script needs one at the same moment in `source/`, in the recorded pose, or the motion around it swings.
 - `content/atelier/arms/`: the baked arms the game loads. Do not edit them by hand.
 - `authoring/tools/arms/bake.py`: `bake` rebuilds them from the keys, `bake --check` says whether they are up to date.
   Both need Asset Studio's `studio` command: set `STUDIO`, or keep asset-studio beside this repository.

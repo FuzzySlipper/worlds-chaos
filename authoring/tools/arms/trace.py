@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import re
+from pathlib import Path
 
 import numpy as np
 from scipy.interpolate import PchipInterpolator
@@ -14,6 +15,7 @@ from scipy.spatial.transform import Rotation as R
 
 from rig import unit
 
+KEYS = Path(__file__).resolve().parents[3] / "authoring/motion/arms"
 NEAR_M, NEAR_DEG, MOST_KEYS, APART_S = 0.012, 5.0, 24, 0.045
 # The still pose each clip belongs to, by how its name goes on. Saving the pose takes the clips along: every key, or those
 # that stand in it.
@@ -73,6 +75,13 @@ def choose(times: np.ndarray, at: np.ndarray, turn: np.ndarray, always: list[flo
     return sorted(keep)
 
 
+def edited(clip: str) -> list[float]:
+    """The moments the clip's keys stand at now. The recording needs keys there too: each stretch between two keys starts and
+    stops softly, so with other moments a bake would add that difference to the motion."""
+    path = KEYS / f"{clip}.motion.json"
+    return [k["t"] for k in json.loads(path.read_text())["layers"][0]["keys"]] if path.exists() else []
+
+
 def spec(clip: str, rig: dict, times, at, turn, forearm, off_forearm, cues: dict) -> dict:
     """`at` and `turn` place the weapon's model in the view. The forearms run from wrist to elbow."""
     side, grip = rig["side"], np.array(rig["parts"]["primaryGrip"]["point"])
@@ -80,7 +89,7 @@ def spec(clip: str, rig: dict, times, at, turn, forearm, off_forearm, cues: dict
     point = at + turn @ grip
     still = len(times) == 1
     eased = still or any(k in clip for k in ("reload", "fix_", "channel"))
-    picked = [0] if still else choose(times, point, turn, list(cues.values()), eased)
+    picked = [0] if still else choose(times, point, turn, [*cues.values(), *(t for t in edited(clip + (".left" if side == "L" else "")) if t <= times[-1])], eased)
     keys = []
     for i in picked:
         key = {"t": round(float(times[i]), 4), "pos": [*angles(point[i]).round(2).tolist(), round(float(np.linalg.norm(point[i])), 4)],

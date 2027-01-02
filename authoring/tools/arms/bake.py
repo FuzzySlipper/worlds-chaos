@@ -68,9 +68,20 @@ def made_from(now: dict[str, dict], was: dict[str, dict]) -> str:
     return hashlib.sha256(b"\n".join(parts)).hexdigest()[:16]
 
 
+def unbroken(spec: dict) -> dict:
+    """The same poses with angles that run on past 180 degrees. Studio blends the numbers, so from 171 to -179 it would turn the
+    hand all the way round."""
+    spec = json.loads(json.dumps(spec))
+    for before, key in zip(keys_of(spec), keys_of(spec)[1:]):
+        for angles in ("pos", "aim"):
+            if isinstance(key.get(angles), list) and isinstance(before.get(angles), list):
+                key[angles][0] -= 360 * round((key[angles][0] - before[angles][0]) / 360)
+    return spec
+
+
 def moved(pack: Path, names: list[str], now: dict, was: dict, out: Path, ease: dict[str, dict] | None = None) -> list[dict]:
     """Bakes the clips `names` of `pack` with their keys as they are in `now`. Answers what Studio says of each."""
-    jobs = [{"clip": n.removesuffix(".left"), "sourceSpec": was[n], "spec": now[n], "weaponRig": str(KEYS / f"rigs/{now[n]['weapon']}.weapon-rig.json"), "camera": CAMERA, "wrist": WRIST, **({"ease": ease[n]} if ease else {})} for n in names]
+    jobs = [{"clip": n.removesuffix(".left"), "sourceSpec": unbroken(was[n]), "spec": unbroken(now[n]), "weaponRig": str(KEYS / f"rigs/{now[n]['weapon']}.weapon-rig.json"), "camera": CAMERA, "wrist": WRIST, **({"ease": ease[n]} if ease else {})} for n in names]
     wanted = out.with_suffix(".jobs.json")
     wanted.write_text(json.dumps(jobs))
     done = subprocess.run([studio(), "motion", "rekey", "--clips-glb", pack, "--jobs", wanted, "--out", out, "--json"], capture_output=True, text=True)
