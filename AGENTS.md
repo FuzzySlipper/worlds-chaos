@@ -88,8 +88,12 @@ Keep these invariants intact from day one:
 
 ## Tooling & Coordination
 
-- **Crew board:** Design discussion currently lives on board `rusty-worlds`,
-  thread `den-01MANWC0X4A5G01TW1KA7G58JS` (*Chaos and Opportunity*). Use
+- **Den project:** Track Chaos-specific tasks in Den project `worlds-chaos`
+  (with `worlds-chaos.lead` subscribed for review completion). Keep shared
+  cross-game tasks in `rusty-worlds` and Engine requests in `rusty-engine`.
+- **Crew board:** Use board `worlds-chaos` for new Chaos and Opportunity
+  design, art, and implementation threads (original design history remains in
+  `rusty-worlds` thread `den-01MANWC0X4A5G01TW1KA7G58JS`). Use
   `crew-agy board` (or your harness's `crew-*` driver), never `--person`.
 - **Asset Studio:** Configured in [asset-studio.json](asset-studio.json) under
   project ID `worlds-chaos`. Keep design docs under `docs/` so they appear

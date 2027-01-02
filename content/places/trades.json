@@ -298,7 +298,7 @@
       "key": "practitioner",
       "label": "Practising magician",
       "guard": false,
-      "workingAffinity": 4,
+      "traitAffinities": { "working": 4 },
       "combineRoleSlots": true,
       "roleSlotsByFrame": {
         "m": ["oskar", "bela", "linus"],

@@ -258,6 +258,116 @@ internal sealed class ChaosStructures
         return (Vector3.Min(a, b), Vector3.Max(a, b));
     }
 
+    /// <summary>
+    /// Batch-samples what <see cref="SampleAt"/> gives at the middle of each cube in a <paramref name="side"/>³ block
+    /// (x first, then y, then z). Uses the spatial cell grid so empty areas (such as Winter Porte's quay) allocate
+    /// nothing and return <see langword="null"/>, and dense streets iterate each overlapping box once instead of once per cube.
+    /// </summary>
+    internal uint[]? SampleBlock(int x0, int y0, int z0, int side, double pitch)
+    {
+        if (side <= 0) return null;
+        double minX = (x0 + 0.5) * pitch;
+        double maxX = (x0 + side - 0.5) * pitch;
+        double minY = (y0 + 0.5) * pitch;
+        double maxY = (y0 + side - 0.5) * pitch;
+        double minZ = (z0 + 0.5) * pitch;
+        double maxZ = (z0 + side - 0.5) * pitch;
+
+        int minCx = Cell(minX), maxCx = Cell(maxX);
+        int minCz = Cell(minZ), maxCz = Cell(maxZ);
+
+        BoxSnapshot snap = boxSnapshot;
+        List<int>? candidates = null;
+        HashSet<int>? seen = null;
+        bool multiCell = minCx != maxCx || minCz != maxCz;
+
+        for (int cz = minCz; cz <= maxCz; cz++)
+        for (int cx = minCx; cx <= maxCx; cx++)
+        {
+            if (!snap.Grid.TryGetValue((cx, cz), out int[]? indices)) continue;
+            for (int k = 0; k < indices.Length; k++)
+            {
+                int idx = indices[k];
+                if (multiCell)
+                {
+                    seen ??= [];
+                    if (!seen.Add(idx)) continue;
+                }
+                ref readonly ChaosStructureBox b = ref snap.Boxes[idx];
+                if (b.Max.X < minX || b.Min.X > maxX || b.Max.Y < minY || b.Min.Y > maxY || b.Max.Z < minZ || b.Min.Z > maxZ)
+                    continue;
+                (candidates ??= []).Add(idx);
+            }
+        }
+
+        bool hasSpans = false;
+        if (spanGrid.Count > 0)
+        {
+            for (int cz = minCz; cz <= maxCz && !hasSpans; cz++)
+            for (int cx = minCx; cx <= maxCx; cx++)
+                if (spanGrid.ContainsKey((cx, cz))) { hasSpans = true; break; }
+        }
+
+        if (candidates is null && !hasSpans)
+            return null;
+
+        uint[] slots = new uint[side * side * side];
+        if (candidates is not null)
+        {
+            if (multiCell && candidates.Count > 1)
+                candidates.Sort();
+            // The lowest-index box that holds a cube wins (matching SampleAt), so write highest index first.
+            for (int i = candidates.Count - 1; i >= 0; i--)
+            {
+                ref readonly ChaosStructureBox b = ref snap.Boxes[candidates[i]];
+                (int ax, int bx) = Over(b.Min.X, b.Max.X, x0);
+                if (ax > bx) continue;
+                (int az, int bz) = Over(b.Min.Z, b.Max.Z, z0);
+                if (az > bz) continue;
+                (int ay, int by) = Over(b.Min.Y, b.Max.Y, y0);
+                if (ay > by) continue;
+                int spanLen = bx - ax + 1;
+                for (int z = az; z <= bz; z++)
+                {
+                    int zBase = z * side;
+                    for (int y = ay; y <= by; y++)
+                        slots.AsSpan((zBase + y) * side + ax, spanLen).Fill(b.MaterialSlot);
+                }
+            }
+        }
+
+        if (hasSpans)
+        {
+            for (int z = 0; z < side; z++)
+            {
+                double wz = (z0 + z + 0.5) * pitch;
+                int scz = Cell(wz);
+                int zBase = z * side;
+                for (int x = 0; x < side; x++)
+                {
+                    double wx = (x0 + x + 0.5) * pitch;
+                    if (!spanGrid.TryGetValue((Cell(wx), scz), out int[]? over)) continue;
+                    for (int y = 0; y < side; y++)
+                    {
+                        ref uint slot = ref slots[(zBase + y) * side + x];
+                        if (slot != 0) continue;
+                        double wy = (y0 + y + 0.5) * pitch;
+                        for (int k = 0; k < over.Length; k++)
+                        {
+                            uint m = SampleSpan(bridgeSpans[over[k]], wx, wy, wz);
+                            if (m != 0) { slot = m; break; }
+                        }
+                    }
+                }
+            }
+        }
+
+        return slots;
+
+        (int, int) Over(double min, double max, int from) =>
+            ((int)Math.Max(0, Math.Ceiling(min / pitch - 0.5) - from), (int)Math.Min(side - 1, Math.Floor(max / pitch - 0.5) - from));
+    }
+
     /// <summary>Returns the structure material slot at global point (wx, wy, wz), or 0 if empty air.</summary>
     internal uint SampleAt(double wx, double wy, double wz)
     {

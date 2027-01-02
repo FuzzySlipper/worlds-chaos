@@ -1,4 +1,4 @@
-using Chaos.Residents.Core;
+using RustyWorlds.Residents;
 
 namespace Chaos.Residents;
 
@@ -9,12 +9,17 @@ internal static class ChaosFittings
     internal const string Wind = "atelier/village/wind/";
     internal const string Soundings = "atelier/village/soundings/";
 
-    internal static void Apply(DrawnPerson p, CutSpec cut, List<PieceSpec> pieces)
+    internal static void Apply(DrawnPerson p, CutSpec cut, PersonLod _, List<PieceSpec> pieces)
     {
-        string? finish = p.Glaze ?? p.Tide ?? p.Fleece;
-        bool stars = p.Working == "stars";
-        bool marked = stars || p.Working == "eclipse";
-        bool horned = p.Horns != null;
+        string? glaze = p.Glaze();
+        string? tide = p.Tide();
+        string? horns = p.Horns();
+        string? fleece = p.Fleece();
+        string? working = p.Working();
+        string? finish = glaze ?? tide ?? fleece;
+        bool stars = working == "stars";
+        bool marked = stars || working == "eclipse";
+        bool horned = horns != null;
         string tone = finish == null ? "" : $"|{p.Ancestry}:{finish}";
         for (int i = 0; i < pieces.Count; i++)
         {
@@ -24,13 +29,13 @@ internal static class ChaosFittings
                 PersonPieceSlot.Head => part with
                 {
                     MeshPath = horned ? $"{Wind}{p.Face}.glb" : part.MeshPath,
-                    AppearanceKey = part.AppearanceKey + tone + (marked ? "|" + p.Working : "")
+                    AppearanceKey = part.AppearanceKey + tone + (marked ? "|" + working : "")
                 },
                 PersonPieceSlot.Coat => part with { AppearanceKey = part.AppearanceKey + tone + (stars ? "|stars" : "") },
                 PersonPieceSlot.Beard => part with { AppearanceKey = part.AppearanceKey + tone },
                 PersonPieceSlot.Hair => part with
                 {
-                    AppearanceKey = part.AppearanceKey + (p.Tide != null || horned ? tone : ""),
+                    AppearanceKey = part.AppearanceKey + (tide != null || horned ? tone : ""),
                     MorphTargets = cut.Trims is "canal" or "road" or "strand" && !part.MorphTargets.Contains("jacket")
                         ? [.. part.MorphTargets, "jacket"] : part.MorphTargets
                 },
@@ -39,16 +44,16 @@ internal static class ChaosFittings
             };
         }
 
-        if (p.Tide != null)
-            pieces.Add(new(PersonPieceSlot.Crest, $"{Soundings}fans-{p.Frame}.glb", $"fans:{p.Tide}", []));
+        if (tide != null)
+            pieces.Add(new(PersonPieceSlot.Crest, $"{Soundings}fans-{p.Frame}.glb", $"fans:{tide}", []));
         if (horned)
         {
             string kit = ChaosPeopleCatalog.Fit(p).Kit;
-            pieces.Add(new(PersonPieceSlot.Crest, $"{Wind}{p.Horns}-{p.Frame}.glb", $"horns:{p.Horns}", []));
+            pieces.Add(new(PersonPieceSlot.Crest, $"{Wind}{horns}-{p.Frame}.glb", $"horns:{horns}", []));
             pieces.Add(new(PersonPieceSlot.Footwear, $"{Wind}kit-{kit}.glb", $"boots:{cut.Shoes}",
                 cut.Shoes == "festival" ? [p.Build, "curl"] : [p.Build]));
         }
-        if (p.Working == "wanderer")
+        if (working == "wanderer")
             pieces.Add(new(PersonPieceSlot.Ornament, $"{ChaosPeopleCatalog.Hours}sun-{p.Frame}.glb", "sun", []));
     }
 }

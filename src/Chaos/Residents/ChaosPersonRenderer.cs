@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Numerics;
 using Chaos.Field;
-using Chaos.Residents.Core;
+using RustyWorlds.Residents;
 using static Chaos.Field.ResidentPaint;
 using static Chaos.Residents.ChaosFittings;
 using Trace = Chaos.Field.ResidentPaint.Trace;
@@ -510,7 +510,7 @@ internal sealed class ChaosPersonRenderer : IDisposable
                     && part.Mesh.NeckJoint != uint.MaxValue
                     && part.Mesh.HeadJoint != uint.MaxValue)
                 {
-                    bool tall = one.Person.Horns != null;
+                    bool tall = one.Person.Horns() != null;
                     if (tall || MathF.Abs(one.NeckYaw) > 0.001f)
                     {
                         one.HeadPose[0] = Turn(part.Mesh.NeckJoint, -one.NeckYaw * .4f, 0, tall);
@@ -597,15 +597,17 @@ internal sealed class ChaosPersonRenderer : IDisposable
             case PersonPieceSlot.Coat:
             {
                 string fabricPath = layout.FabricTexture(cut.Pattern ?? person.Cut);
-                string? trimPath = cut.Pattern is not null ? layout.TrimTexture(cut.Trims) : null;
+                string? trimPath = cut.Pattern is not null ? layout.TrimTexture!(cut.Trims) : null;
                 string baseSkin = catalog.Faces[cut.BaseFace].Skin;
                 Color dye0 = Dye(palette[0]);
                 Color dye1 = Dye(palette[1]);
                 Color dye2 = Dye(palette[2]);
                 Color skinTransfer = Dye(skin, baseSkin);
                 string fabric = cut.Pattern ?? person.Cut;
-                string? wrist = person.Working == "stars" ? $"{hours}hand-{fabric}.png" : null;
-                string? hands = person.Fleece == null ? null : $"{Wind}hands/{fabric}";
+                string? working = person.Working();
+                string? fleece = person.Fleece();
+                string? wrist = working == "stars" ? $"{hours}hand-{fabric}.png" : null;
+                string? hands = fleece == null ? null : $"{Wind}hands/{fabric}";
                 Color dye3 = Dye(palette.Length > 3 ? palette[3] : palette[2]);
                 bool frontPanel = cut.Uniform || cut.Panel;
 
@@ -619,9 +621,9 @@ internal sealed class ChaosPersonRenderer : IDisposable
                 Add(Surface.Cloth, fabricPath, dye0);
                 Add(Surface.Cloth, fabricPath, dye1);
                 Add(Surface.Cloth, cut.BoundLegs && trimPath is not null ? trimPath : fabricPath, dye2);
-                var cuff = person.Tide != null || person.Glaze != null ? Surface.Bisque : Surface.Skin;
+                var cuff = person.Tide() != null || person.Glaze() != null ? Surface.Bisque : Surface.Skin;
                 list.Add(new((uint)list.Count, GetOrCreateMaterial(cuff,
-                    hands == null ? fabricPath : $"{hands}-{person.Fleece}.png", TextureWrap.Clamp,
+                    hands == null ? fabricPath : $"{hands}-{fleece}.png", TextureWrap.Clamp,
                     hands == null ? skinTransfer : white, wrist == null ? Trace.None : Trace.Stars, wrist)));
                 if (trimPath is not null)
                 {
@@ -633,21 +635,25 @@ internal sealed class ChaosPersonRenderer : IDisposable
             }
             case PersonPieceSlot.Head:
             {
-                string faceTex = person switch
-                {
-                    { Horns: not null } => $"{Wind}{person.Face}.png",
-                    { Tide: { } tide } => layout.TideTexture!(person.Face, tide),
-                    { Glaze: { } glaze } => layout.GlazeTexture!(person.Face, glaze),
-                    _ => layout.FaceTexture(person.Face)
-                };
-                string eyeTex = person switch
-                {
-                    { Fleece: { } fleece } => $"{Wind}{fleece}-eyes.png",
-                    { Tide: { } tide } => $"{Soundings}{tide}-eyes.png",
-                    _ => layout.EyeTexture(person.Eyes)
-                };
-                var trace = person.Working switch { "stars" => Trace.Stars, "eclipse" => Trace.Eclipse, _ => Trace.None };
-                string? mask = trace == Trace.None ? null : $"{hours}{person.Working}-{look.WorkingFace}.png";
+                string? horns = person.Horns();
+                string? tide = person.Tide();
+                string? glaze = person.Glaze();
+                string? fleece = person.Fleece();
+                string? working = person.Working();
+                string faceTex = horns is not null
+                    ? $"{Wind}{person.Face}.png"
+                    : tide is not null
+                        ? ChaosPeopleCatalog.TideTexture(person.Face, tide)
+                        : glaze is not null
+                            ? ChaosPeopleCatalog.GlazeTexture(person.Face, glaze)
+                            : layout.FaceTexture(person.Face);
+                string eyeTex = fleece is not null
+                    ? $"{Wind}{fleece}-eyes.png"
+                    : tide is not null
+                        ? $"{Soundings}{tide}-eyes.png"
+                        : layout.EyeTexture(person.Eyes);
+                var trace = working switch { "stars" => Trace.Stars, "eclipse" => Trace.Eclipse, _ => Trace.None };
+                string? mask = trace == Trace.None ? null : $"{hours}{working}-{look.WorkingFace}.png";
                 return
                 [
                     new(0, GetOrCreateMaterial(FaceSurface(look), faceTex, TextureWrap.Clamp, white, trace, mask)),
@@ -656,16 +662,16 @@ internal sealed class ChaosPersonRenderer : IDisposable
                 ];
             }
             case PersonPieceSlot.Crest:
-                return person.Horns != null
-                    ? [new(0, GetOrCreateMaterial(Surface.Cloth, $"{Wind}{person.Horns}.png", TextureWrap.Clamp, white))]
-                    : [new(0, GetOrCreateMaterial(Surface.Fan, $"{Soundings}{person.Tide}-fans.png", TextureWrap.Clamp, white))];
+                return person.Horns() is { } crestHorns
+                    ? [new(0, GetOrCreateMaterial(Surface.Cloth, $"{Wind}{crestHorns}.png", TextureWrap.Clamp, white))]
+                    : [new(0, GetOrCreateMaterial(Surface.Fan, $"{Soundings}{person.Tide()}-fans.png", TextureWrap.Clamp, white))];
             case PersonPieceSlot.Footwear:
                 return [new(0, GetOrCreateMaterial(Surface.Cloth, $"{Wind}{cut.Shoes}-leather.png", TextureWrap.Clamp, white))];
             case PersonPieceSlot.Ornament:
                 return [new(0, GetOrCreateMaterial(Surface.Cloth, hours + "sun.png", TextureWrap.Clamp, white, Trace.Sun))];
             case PersonPieceSlot.Hair:
             {
-                string dryTex = layout.FaceDryTexture(person.Face);
+                string dryTex = layout.FaceDryTexture!(person.Face);
                 Color hairTint = Dye(ink);
                 return
                 [
@@ -675,7 +681,7 @@ internal sealed class ChaosPersonRenderer : IDisposable
             }
             case PersonPieceSlot.Beard:
             {
-                string dryTex = layout.FaceDryTexture(person.Face);
+                string dryTex = layout.FaceDryTexture!(person.Face);
                 Color whiskerTint = Dye(ink, skin: skin);
                 return
                 [

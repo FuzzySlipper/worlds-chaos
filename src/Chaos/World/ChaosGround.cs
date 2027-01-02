@@ -16,6 +16,7 @@ namespace Chaos.World;
 internal sealed class ChaosGround(ChaosValleyLayout layout, BoxWorld boxes, Grounds grounds, Atlas atlas, WalkGround walk, ShutDoors shutDoors, ChaosLiving living, Action<Part> onLoaded, Func<Things> things)
 {
     private const ulong CubeGridId = 100;
+    private const uint CubeGridSupportsPerColumn = 6;
     private static readonly ulong[] CubeGrids = [CubeGridId];
 
     /// <summary>Keep one full chunk of detailed terrain beyond the 76 m live circle for actors and shots.</summary>
@@ -100,7 +101,7 @@ internal sealed class ChaosGround(ChaosValleyLayout layout, BoxWorld boxes, Grou
     internal void AttachCubeCountry(ChaosVoxelCountry country)
     {
         cubeCountry = country;
-        cubeGrid ??= boxes.WaysOf(CubeGridId, .5f, shutDoors, living.CostsFor(ChaosMap.Valley));
+        cubeGrid ??= boxes.WaysOf(CubeGridId, .5f, CubeGridSupportsPerColumn, shutDoors, living.CostsFor(ChaosMap.Valley));
         cubeWays ??= new Wayfinder(walk, new WalkRules
         {
             MayStep = living.Zones.MayStep,

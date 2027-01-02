@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Numerics;
+using Chaos.Dens;
 using Chaos.Saving;
 using RustyWorlds.Land;
 using RustyWorlds.Roads;
@@ -66,7 +67,8 @@ internal sealed class ChaosLand
         ChaosPorteSite WinterPorte,
         ChaosTownSite[] Districts,
         ChaosSecondaryRoad[] SecondaryRoads,
-        ChaosStructures Structures)
+        ChaosStructures Structures,
+        ChaosDens Dens)
     {
         internal ChaosCoast? CachedCoast;
     }
@@ -126,6 +128,7 @@ internal sealed class ChaosLand
         TownSites = built.Districts;
         SecondaryRoads = built.SecondaryRoads;
         structures = built.Structures;
+        Dens = built.Dens;
     }
 
     private ChaosLand(ulong seed, CachedSeedData cached, bool shapesRock)
@@ -154,6 +157,7 @@ internal sealed class ChaosLand
         TownSites = cached.Districts;
         SecondaryRoads = cached.SecondaryRoads;
         structures = cached.Structures.CloneForInstance();
+        Dens = cached.Dens;
     }
 
     /// <summary>Creates a fresh <see cref="ChaosLand"/> sharing this seed's immutable terrain/routing data with empty voxel edits and cloned structures.</summary>
@@ -197,7 +201,8 @@ internal sealed class ChaosLand
             districts, wg, trailGround, seed, st, porte, allRoadsForBridges, crossMap,
             primaryRoadPoints: pts, padMap: padMap, includeSecondary: includeSecondaryRoads);
         ChaosStructures str = BuildStructures(wg, st, redQ, northQ, [.. allRoadsForBridges, .. districtResult.BridgeSpans]);
-        return new CachedSeedData(f, m, wg, padMap, crossMap, allSites, pd, pts, rds, br, len, grade, redQ, northQ, wgOut, wgBack, porte, districts, [.. districtResult.SecondaryRoads], str);
+        ChaosDens dens = DenPlacer.PlaceAll(m, wg, seed, allSites, allRoadsForBridges, DenCatalog.Default.Kinds);
+        return new CachedSeedData(f, m, wg, padMap, crossMap, allSites, pd, pts, rds, br, len, grade, redQ, northQ, wgOut, wgBack, porte, districts, [.. districtResult.SecondaryRoads], str, dens);
     }
 
     /// <summary>Generates a fresh country from <paramref name="seed"/> (reusing bounded cached fields/ground/routing/structures per seed; mutable cube edits are per instance).</summary>
@@ -248,6 +253,7 @@ internal sealed class ChaosLand
     internal IReadOnlyList<ChaosRoadSegment> RoadSegments => roads;
     internal IReadOnlyList<ChaosBridgeCrossing> Bridges => bridges;
     internal ChaosStructures Structures => structures;
+    internal ChaosDens Dens { get; }
     internal double PrimaryRoadLength { get; }
     internal double PrimaryRoadMaxGrade { get; }
     internal int RedgateQuarterTurns { get; }
@@ -460,6 +466,29 @@ internal sealed class ChaosLand
             bridgePassableCache.Clear();
             Interlocked.Increment(ref editVersion);
         }
+    }
+
+    internal bool TryGetVoxelEdit(int vx, int vy, int vz, out ushort slot)
+    {
+        if (!hasVoxelEdits) { slot = 0; return false; }
+        lock (editLock) return voxelEdits.TryGetValue((vx, vy, vz), out slot);
+    }
+
+    internal int CountVoxelEditsInBounds(double minX, double maxX, double minY, double maxY, double minZ, double maxZ)
+    {
+        if (!hasVoxelEdits) return 0;
+        const double pitch = ChaosVoxelPitch.Medium;
+        int vx0 = (int)Math.Floor(minX / pitch), vx1 = (int)Math.Ceiling(maxX / pitch);
+        int vy0 = (int)Math.Floor(minY / pitch), vy1 = (int)Math.Ceiling(maxY / pitch);
+        int vz0 = (int)Math.Floor(minZ / pitch), vz1 = (int)Math.Ceiling(maxZ / pitch);
+        int count = 0;
+        lock (editLock)
+        {
+            foreach ((int vx, int vy, int vz) in voxelEdits.Keys)
+                if (vx >= vx0 && vx <= vx1 && vy >= vy0 && vy <= vy1 && vz >= vz0 && vz <= vz1)
+                    count++;
+        }
+        return count;
     }
 
     /// <summary>Whether the 12.5 cm road surface around (wx, wz) has been blasted down into a crater deep enough to stop a wagon (&gt;= 0.5 m).</summary>
@@ -837,6 +866,17 @@ internal sealed class ChaosLand
     {
         WalkedSpot spot = walked.At(x, z);
         return ColumnFromSpot(spot, x, z);
+    }
+
+    /// <summary>Batch-samples what <see cref="ColumnAt"/> gives over a square grid, x-first.</summary>
+    internal ChaosColumn[] ColumnsOver(double originX, double originZ, double step, int side)
+    {
+        WalkedSpot[] spots = new WalkedSpot[side * side];
+        walked.Fill(new GroundPatch(originX, originZ, step, side, side), spots, slopes: true);
+        ChaosColumn[] columns = new ChaosColumn[spots.Length];
+        for (int i = 0; i < spots.Length; i++)
+            columns[i] = ColumnFromSpot(spots[i], originX + i % side * step, originZ + i / side * step);
+        return columns;
     }
 
     private ChaosColumn ColumnFromSpot(in WalkedSpot spot, double wx, double wz, bool fine = true)

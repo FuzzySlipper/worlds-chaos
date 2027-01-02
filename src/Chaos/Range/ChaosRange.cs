@@ -1,5 +1,6 @@
 using System.Numerics;
 using Chaos.Land;
+using Chaos.Residents;
 using Chaos.World;
 using Rusty.Engine;
 using RustyWorlds.Actors;
@@ -73,6 +74,7 @@ internal sealed class ChaosRange : IDisposable
     private long wallsOriginZ = long.MinValue;
     private bool duelActive;
     private bool duelSoldierGuards;
+    private bool duelSoldierMoved;
     private string? duelOnlyBlowId;
     private string lastDuelBlowId = SoldierBlowIds.SabreFromRight;
     private float duelWaitSeconds;
@@ -270,6 +272,7 @@ internal sealed class ChaosRange : IDisposable
         lastDuelState = state;
 
         // While a lunge owns his feet (from warning until hit point), never walk or turn him beside Strikes.
+        duelSoldierMoved = doing.IsComing;
         if (doing.IsComing) return;
 
         Standing he = roster.StandingOf(CloseSoldier);
@@ -317,6 +320,7 @@ internal sealed class ChaosRange : IDisposable
                 {
                     Vector3 delta = (toYou / dist) * step;
                     nextFeet = world.MoveActorStoppingAtWalls(CloseSoldier, he.Feet, delta);
+                    duelSoldierMoved = Vector3.DistanceSquared(he.Feet, nextFeet) > 1e-6f;
                 }
             }
             roster.Walk(CloseSoldier, nextFeet, nextYaw);
@@ -399,42 +403,64 @@ internal sealed class ChaosRange : IDisposable
         DrawSoldier(drawBoxes, ref id, CloseSoldier, world);
     }
 
-    internal void DrawSoldier(BoxWorld drawBoxes, ref ulong id, ActorId who, ChaosWorld? world)
+    internal void DrawSoldier(BoxWorld drawBoxes, ref ulong id, ActorId who, ChaosWorld? world, bool allowRecipe = true)
     {
         if (roster.PresenceOf(who) == Presence.Away) return;
         Standing s = roster.StandingOf(who);
-        if (s.Fate != Fate.Alive)
-        {
-            drawBoxes.Draw(id++, new Box(s.Feet + Vector3.UnitY * 0.15f, new Vector3(0.50f, 0.30f, 1.6f), TargetCoat), s.Yaw);
-            return;
-        }
-
         Doing? doing = world?.TryDoingOf(who);
-        Vector3 forward = RustyWorlds.Walking.Facing.Forward(s.Yaw);
+        bool down = s.Fate != Fate.Alive;
+
+        bool renderedRecipe = false;
+        if (allowRecipe && world is not null)
+        {
+            string originName = ledger.OriginOf(who).Name;
+            PersonMove move = down
+                ? PersonMove.Lie
+                : who == CloseSoldier && duelActive && (duelSoldierMoved || doing?.IsComing == true)
+                    ? PersonMove.Walk
+                    : PersonMove.Stand;
+            renderedRecipe = world.ValleyCast.Show(
+                world.EnsurePersonRenderer(),
+                originName,
+                move,
+                s.Feet,
+                down ? s.Yaw + MathF.PI : s.Yaw,
+                world.Clock.Played);
+        }
 
         Color coat = doing is { IsOpen: true } or { Is: DoingIs.Stagger } ? OpenTint
             : doing is { Is: DoingIs.Flinch } ? FlinchTint
             : DuelWarningFlash && doing is { Is: DoingIs.Warning or DoingIs.Committed } && who == CloseSoldier && duelActive ? WarningFlash
             : TargetCoat;
 
-        float leanBack = doing?.Is switch
+        if (!renderedRecipe)
         {
-            DoingIs.Flinch => MathF.Sin(MathF.PI * Math.Clamp(doing.Over, 0f, 1f)) * 0.20f,
-            DoingIs.Stagger => MathF.Sin(MathF.PI * Math.Clamp(doing.Over, 0f, 1f)) * 0.34f,
-            _ => 0f,
-        };
-        Vector3 torsoBack = -forward * (leanBack * 0.35f);
-        Quaternion bodyTurn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, -s.Yaw);
-        if (leanBack > 1e-4f)
-            bodyTurn *= Quaternion.CreateFromAxisAngle(Vector3.UnitX, leanBack);
+            if (down)
+            {
+                drawBoxes.Draw(id++, new Box(s.Feet + Vector3.UnitY * 0.15f, new Vector3(0.50f, 0.30f, 1.6f), TargetCoat), s.Yaw);
+                return;
+            }
 
-        drawBoxes.Draw(id++, new Box(s.Feet + new Vector3(0, 0.72f, 0) + torsoBack, new Vector3(0.50f, 1.44f, 0.34f), coat), bodyTurn);
-        drawBoxes.Draw(id++, new Box(s.Feet + new Vector3(0, 1.58f, 0) + torsoBack * 1.4f, new Vector3(0.28f, 0.30f, 0.28f), Skin), bodyTurn);
-        drawBoxes.Draw(id++, new Box(s.Feet + new Vector3(0, 1.75f, 0) + torsoBack * 1.5f, new Vector3(0.36f, 0.10f, 0.36f), HatDark), bodyTurn);
-        drawBoxes.Draw(id++, new Box(s.Feet + new Vector3(0, 1.58f, 0) + torsoBack * 1.4f + forward * 0.15f, new Vector3(0.16f, 0.08f, 0.04f), HatDark), bodyTurn);
+            Vector3 forward = RustyWorlds.Walking.Facing.Forward(s.Yaw);
+            float leanBack = doing?.Is switch
+            {
+                DoingIs.Flinch => MathF.Sin(MathF.PI * Math.Clamp(doing.Over, 0f, 1f)) * 0.20f,
+                DoingIs.Stagger => MathF.Sin(MathF.PI * Math.Clamp(doing.Over, 0f, 1f)) * 0.34f,
+                _ => 0f,
+            };
+            Vector3 torsoBack = -forward * (leanBack * 0.35f);
+            Quaternion bodyTurn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, -s.Yaw);
+            if (leanBack > 1e-4f)
+                bodyTurn *= Quaternion.CreateFromAxisAngle(Vector3.UnitX, leanBack);
+
+            drawBoxes.Draw(id++, new Box(s.Feet + new Vector3(0, 0.72f, 0) + torsoBack, new Vector3(0.50f, 1.44f, 0.34f), coat), bodyTurn);
+            drawBoxes.Draw(id++, new Box(s.Feet + new Vector3(0, 1.58f, 0) + torsoBack * 1.4f, new Vector3(0.28f, 0.30f, 0.28f), Skin), bodyTurn);
+            drawBoxes.Draw(id++, new Box(s.Feet + new Vector3(0, 1.75f, 0) + torsoBack * 1.5f, new Vector3(0.36f, 0.10f, 0.36f), HatDark), bodyTurn);
+            drawBoxes.Draw(id++, new Box(s.Feet + new Vector3(0, 1.58f, 0) + torsoBack * 1.4f + forward * 0.15f, new Vector3(0.16f, 0.08f, 0.04f), HatDark), bodyTurn);
+        }
 
         // Plain figure-agnostic stand-in arm (2 boxes) + sabre aligned to the active blow's BlowPath (replaced by Motion Builder clips later).
-        if (duelActive && who == CloseSoldier && doing is not null && world is not null)
+        if (!down && duelActive && who == CloseSoldier && doing is not null && world is not null)
         {
             string blowId = doing.Attack?.Name is string activeName && world.SoldierBlows.TryGet(activeName, out _)
                 ? activeName

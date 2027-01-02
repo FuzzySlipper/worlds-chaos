@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using Chaos.Dens;
 using Chaos.Land;
 using Chaos.Saving;
 using Rusty.Engine;
@@ -979,20 +980,30 @@ internal sealed class ChaosVoxelRing : IDisposable
                     cache.ColBoxes, cache.ColSpans,
                     colX, colZ, cy, cy,
                     ChunkEdge, voxelSize, spec.YBiasMetres, materials);
-                if (straddlesHole)
+            }
+
+            // Stamp living wild dens (rock brow/walls/floor and carved cave voids/air vents) BEFORE player edits.
+            if (cache.HasDens && cache.ColDens is not null)
+            {
+                ChaosDens.StampColumn(
+                    cache.ColDens,
+                    colX, colZ, cy,
+                    ChunkEdge, voxelSize, spec.YBiasMetres, materials);
+            }
+
+            if ((cache.HasStructures || cache.HasDens) && straddlesHole)
+            {
+                for (int lz = 0; lz < ChunkEdge; lz++)
                 {
-                    for (int lz = 0; lz < ChunkEdge; lz++)
+                    double dzHole = (cache.ChunkMinZ + (lz + 0.5) * voxelSize) - holeZ;
+                    double dzHoleSq = dzHole * dzHole;
+                    int zBase = lz * ChunkEdge * ChunkEdge;
+                    for (int lx = 0; lx < ChunkEdge; lx++)
                     {
-                        double dzHole = (cache.ChunkMinZ + (lz + 0.5) * voxelSize) - holeZ;
-                        double dzHoleSq = dzHole * dzHole;
-                        int zBase = lz * ChunkEdge * ChunkEdge;
-                        for (int lx = 0; lx < ChunkEdge; lx++)
-                        {
-                            double dxHole = (cache.ChunkMinX + (lx + 0.5) * voxelSize) - holeX;
-                            if (dxHole * dxHole + dzHoleSq >= holeRadiusSq) continue;
-                            for (int ly = 0; ly < ChunkEdge; ly++)
-                                materials[zBase + ly * ChunkEdge + lx] = 0;
-                        }
+                        double dxHole = (cache.ChunkMinX + (lx + 0.5) * voxelSize) - holeX;
+                        if (dxHole * dxHole + dzHoleSq >= holeRadiusSq) continue;
+                        for (int ly = 0; ly < ChunkEdge; ly++)
+                            materials[zBase + ly * ChunkEdge + lx] = 0;
                     }
                 }
             }
@@ -1168,6 +1179,20 @@ internal sealed class ChaosVoxelRing : IDisposable
                 highChunkY = Math.Max(highChunkY, FloorDiv(sMaxVy, ChunkEdge));
             }
 
+            bool hasDens = land.Dens.CollectForColumn(
+                chunkMinX, chunkMaxX, chunkMinZ, chunkMaxZ,
+                out List<ChaosDen>? colDens,
+                out double denMinY,
+                out double denMaxY);
+            if (hasDens)
+            {
+                int dMinVy = ChaosVoxelPitch.ToVoxelY(denMinY + spec.YBiasMetres, voxelSize) - padUnder;
+                int dMaxVy = ChaosVoxelPitch.ToVoxelY(denMaxY + spec.YBiasMetres, voxelSize) + 2;
+                floorVoxel = Math.Min(floorVoxel, dMinVy);
+                lowChunkY = Math.Min(lowChunkY, FloorDiv(dMinVy, ChunkEdge));
+                highChunkY = Math.Max(highChunkY, FloorDiv(dMaxVy, ChunkEdge));
+            }
+
             if (voxelSize <= 0.13f)
                 land.ExpandColumnEditYBounds(colX, colZ, ref lowChunkY, ref highChunkY);
 
@@ -1181,6 +1206,8 @@ internal sealed class ChaosVoxelRing : IDisposable
             c.HasStructures = hasStructures;
             c.ColBoxes = colBoxes;
             c.ColSpans = colSpans;
+            c.HasDens = hasDens;
+            c.ColDens = colDens;
             return c;
         }
 
@@ -1194,6 +1221,8 @@ internal sealed class ChaosVoxelRing : IDisposable
             internal bool HasStructures;
             internal List<ChaosStructureBox>? ColBoxes;
             internal List<ChaosBridgeSpan>? ColSpans;
+            internal bool HasDens;
+            internal List<ChaosDen>? ColDens;
             internal ChaosColumn[] Sampled = [];
             internal bool HasRock;
             internal readonly ChaosRockPatch Rock = new();

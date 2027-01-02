@@ -30,6 +30,7 @@
     <EmbeddedResource Include="$(Root)/content/tuning/living.json" LogicalName="living.json" />
     <EmbeddedResource Include="$(Root)/content/tuning/spells.json" LogicalName="spells.json" />
     <EmbeddedResource Include="$(Root)/content/places/*.json" LogicalName="places/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="$(Root)/content/dens/*.json" LogicalName="dens/%(Filename)%(Extension)" />
     <EmbeddedResource Include="$(Root)/content/atelier/village/roster.json" LogicalName="atelier/village/roster.json" />
     <EmbeddedResource Include="$(Root)/content/atelier/village/bodies.json" LogicalName="atelier/village/bodies.json" />
     <EmbeddedResource Include="$(Root)/content/atelier/arms/arms.json" LogicalName="atelier/arms.json" />
@@ -106,6 +107,31 @@
     <ItemGroup>
       <Compile Include="$(_PlaceManifestPath)" Condition="!@(Compile->AnyHaveMetadataValue('FullPath', '$([System.IO.Path]::GetFullPath($(_PlaceManifestPath)))'))" />
       <FileWrites Include="$(_PlaceManifestPath)" />
+    </ItemGroup>
+  </Target>
+  <Target Name="GenerateDenContentManifest" BeforeTargets="CoreCompile">
+    <ItemGroup>
+      <_DenContentFile Include="$(Root)/content/dens/*.json" />
+      <_DenManifestEntry Include="@(_DenContentFile -> 'dens/%(Filename)%(Extension)')" />
+    </ItemGroup>
+    <PropertyGroup>
+      <_DenManifestPath>$(IntermediateOutputPath)DenContentManifest.g.cs</_DenManifestPath>
+    </PropertyGroup>
+    <ItemGroup>
+      <_DenManifestLines Include="// Auto-generated from content/dens at build time." />
+      <_DenManifestLines Include="namespace Chaos.Dens%3B" />
+      <_DenManifestLines Include="internal static class DenContentManifest" />
+      <_DenManifestLines Include="{" />
+      <_DenManifestLines Include="    internal static readonly string[] Entries = Sort([" />
+      <_DenManifestLines Include="@(_DenManifestEntry -> Replace('\', '/') -> '        &quot;%(Identity)&quot;,')" />
+      <_DenManifestLines Include="    ])%3B" />
+      <_DenManifestLines Include="    private static string[] Sort(string[] entries) { System.Array.Sort(entries, System.StringComparer.Ordinal)%3B return entries%3B }" />
+      <_DenManifestLines Include="}" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(_DenManifestPath)" Lines="@(_DenManifestLines)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <Compile Include="$(_DenManifestPath)" Condition="!@(Compile->AnyHaveMetadataValue('FullPath', '$([System.IO.Path]::GetFullPath($(_DenManifestPath)))'))" />
+      <FileWrites Include="$(_DenManifestPath)" />
     </ItemGroup>
   </Target>
 </Project>

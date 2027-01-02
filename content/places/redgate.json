@@ -1,0 +1,40 @@
+{
+  "place": "redgate",
+  "seed": 101,
+  "people": "utilitarian",
+  "allegiance": "crown",
+  "guard": {
+    "set": "garrison",
+    "livery": "midnight",
+    "allegiance": "crown"
+  },
+  "trades": {},
+  "named": [
+    {
+      "id": "mercer",
+      "name": "Captain Mercer",
+      "trade": "guard_officer",
+      "shift": "day",
+      "frame": "m",
+      "age": "older",
+      "means": "comfortable"
+    },
+    {
+      "id": "maren",
+      "name": "Maren",
+      "trade": "storekeeper",
+      "frame": "f",
+      "age": "adult",
+      "means": "modest"
+    },
+    {
+      "id": "hale",
+      "name": "Corporal Hale",
+      "trade": "gate_watch",
+      "shift": "day",
+      "frame": "m",
+      "age": "adult",
+      "means": "modest"
+    }
+  ]
+}

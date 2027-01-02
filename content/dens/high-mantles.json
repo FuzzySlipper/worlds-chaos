@@ -1,0 +1,90 @@
+{
+  "id": "high-mantles",
+  "name": "High Mantles",
+  "factionKind": "wild",
+  "joinable": false,
+  "summary": "Ridge-watching wild household occupying paired-opening hillside dens overlooking valley passes.",
+  "placement": {
+    "minCount": 1,
+    "maxCount": 3,
+    "minElevationAboveSea": 20.0,
+    "minSlope": 0.24,
+    "maxSlope": 0.85,
+    "preferredSlope": 0.42,
+    "minRock": 0.12,
+    "minDistanceFromTowns": 240.0,
+    "minDistanceFromRoads": 40.0,
+    "maxDistanceFromRoads": 420.0,
+    "minSpacingBetweenDens": 700.0,
+    "waterClearance": 28.0,
+    "edgeMargin": 220.0,
+    "allowFallbackSlope": true,
+    "fallbackMinSlope": 0.10,
+    "fallbackMinElevationAboveSea": 8.0
+  },
+  "geometry": {
+    "pitch": 0.125,
+    "minRoofThickness": 1.625,
+    "browHeight": 4.25,
+    "browOverhang": 1.5,
+    "shellMargin": 2.5,
+    "approachLength": 5.5,
+    "approachWidth": 4.5,
+    "mouth": {
+      "width": 3.25,
+      "height": 3.125,
+      "jambFlare": 1.125
+    },
+    "throat": {
+      "length": 6.5,
+      "bend": 2.0,
+      "minWidth": 2.25,
+      "minHeight": 2.875
+    },
+    "chamber": {
+      "length": 7.5,
+      "width": 7.5,
+      "height": 4.625,
+      "cisternRadius": 1.375,
+      "cisternDepth": 0.5
+    },
+    "airVents": {
+      "count": 2,
+      "width": 0.5,
+      "depth": 0.75,
+      "lateralOffset": 2.125,
+      "forwardBias": 1.0,
+      "rimHeight": 0.375
+    },
+    "perches": [
+      { "role": "sill", "across": 1.75, "depth": 1.125, "yawOffset": 0.22 },
+      { "role": "reed", "across": -2.875, "depth": 1.375, "yawOffset": -0.31 },
+      { "role": "fold", "across": 4.5, "depth": 2.75, "yawOffset": 0.34 }
+    ]
+  },
+  "clearance": {
+    "playerStanding": { "radius": 0.35, "height": 1.80 },
+    "defenderWorking": { "radius": 0.55, "height": 2.50 },
+    "watcherFolded": { "radius": 0.45, "height": 2.65 },
+    "watcherUnfolded": { "radius": 0.55, "height": 4.15 },
+    "airCreviceMaxHumanWidth": 0.65
+  },
+  "materials": {
+    "outerRock": "sandstone",
+    "seamRock": "shale",
+    "hardRock": "granite",
+    "interiorRock": "dark_sandstone",
+    "floorRock": "dark_shale",
+    "cisternFill": "water"
+  },
+  "household": {
+    "tentative": true,
+    "watchers": ["sill", "reed", "fold"],
+    "defenders": ["tongs", "crook", "smother"],
+    "warningDwellSeconds": 1.6,
+    "signalRelayDelaySeconds": 1.38,
+    "airCheckIntervalSeconds": 180.0,
+    "smokeThreshold": 0.35,
+    "relocateWhenVentsBlocked": true
+  }
+}

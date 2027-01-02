@@ -1,0 +1,47 @@
+{
+  "place": "firing-range",
+  "seed": 404,
+  "people": "utilitarian",
+  "allegiance": "target",
+  "guard": {
+    "set": "garrison",
+    "livery": "madder",
+    "allegiance": "target"
+  },
+  "trades": {},
+  "named": [
+    {
+      "id": "range-soldier-east",
+      "name": "East 32m Soldier",
+      "trade": "soldier",
+      "frame": "m",
+      "age": "adult",
+      "means": "modest"
+    },
+    {
+      "id": "range-soldier-diag",
+      "name": "Diagonal 32m Soldier",
+      "trade": "soldier",
+      "frame": "m",
+      "age": "adult",
+      "means": "modest"
+    },
+    {
+      "id": "range-soldier-close",
+      "name": "Close Range Soldier",
+      "trade": "soldier",
+      "frame": "m",
+      "age": "adult",
+      "means": "modest"
+    },
+    {
+      "id": "range-soldier-mage",
+      "name": "Range Mage",
+      "trade": "practitioner",
+      "people": "celestial",
+      "allegiance": "target",
+      "frame": "m",
+      "traits": { "working": "stars" }
+    }
+  ]
+}

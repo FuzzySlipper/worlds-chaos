@@ -1,5 +1,5 @@
 using System.Numerics;
-using Chaos.Residents.Core;
+using RustyWorlds.Residents;
 using Chaos.World;
 using RustyWorlds.Actors;
 using RustyWorlds.Days;

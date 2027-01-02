@@ -1,4 +1,5 @@
 using System.Numerics;
+using Chaos.Residents;
 using Rusty.Engine;
 using Rusty.Engine.Entities;
 using RustyWorlds.Actors;
@@ -78,6 +79,7 @@ internal sealed class ChaosConvoy : IJourneyRules
     private readonly Action? onGateChanged;
     private readonly Action? onConvoyEnded;
     private readonly Func<Spot?>? getLandingPlayerSpot;
+    private readonly Func<string, string> resolveName;
     private GateTimes gate;
     private ulong carried;
     private ulong inGranary;
@@ -121,7 +123,8 @@ internal sealed class ChaosConvoy : IJourneyRules
         Action? onGateOpened = null,
         Action? onGateChanged = null,
         Action? onConvoyEnded = null,
-        Func<Spot?>? getLandingPlayerSpot = null)
+        Func<Spot?>? getLandingPlayerSpot = null,
+        Func<string, string>? resolveName = null)
     {
         (this.layout, this.ledger, this.roster, this.atlas, this.ground, this.walk, this.things, this.contents, this.uses, this.ownership, this.goods, this.doorways, this.pace, this.gate, this.notify, this.playerId, this.isGroundReady, this.getDispatchCrew, this.onUnloaded, this.onReturnedHome, this.onPlayerObservedWagon) =
             (layout, ledger, roster, atlas, ground, walk, things, contents, uses, ownership, goods, doorways, pace, gate, notify, playerId, isGroundReady, getDispatchCrew, onUnloaded, onReturnedHome, onPlayerObservedWagon);
@@ -131,6 +134,7 @@ internal sealed class ChaosConvoy : IJourneyRules
         this.onGateChanged = onGateChanged;
         this.onConvoyEnded = onConvoyEnded;
         this.getLandingPlayerSpot = getLandingPlayerSpot;
+        this.resolveName = resolveName ?? ChaosPeople.DisplayName;
         Carter = ledger.Know(CarterOrigin);
         Escort = ledger.Know(EscortOrigin);
         Journeys = new Journeys(ledger, roster, this);
@@ -543,6 +547,12 @@ internal sealed class ChaosConvoy : IJourneyRules
     internal ulong TakeFromWagon(ActorId taker, ulong amount)
     {
         if (amount == 0 || !roster.TryGet(taker, out Actor? actor) || Contents.PackOf(actor) is not HoldsThings pack) return 0;
+        return TakeFromWagon(taker, pack, amount);
+    }
+
+    internal ulong TakeFromWagon(ActorId taker, HoldsThings pack, ulong amount)
+    {
+        if (amount == 0) return 0;
         ulong before = OnWagon;
         ulong want = Math.Min(amount, before);
         if (want == 0) return 0;
@@ -608,8 +618,10 @@ internal sealed class ChaosConvoy : IJourneyRules
         ulong fallback = 0;
         contents.Change(ChaosMap.GrainWagonId, (edit, wagonContainer) =>
         {
-            fallback = edit.Add(pack.Container, ChaosGoods.Grain.Id, amount, WhenFull.MoveWhatFits).Added;
+            ulong have = goods.Count(wagonContainer, ChaosGoods.Grain);
+            fallback = edit.Add(pack.Container, ChaosGoods.Grain.Id, Math.Min(amount, have), WhenFull.MoveWhatFits).Added;
             if (fallback > 0) edit.Use(wagonContainer, ChaosGoods.Grain.Id, fallback);
+            carried = have - fallback;
         });
         return fallback;
     }
@@ -665,7 +677,7 @@ internal sealed class ChaosConvoy : IJourneyRules
     }
 
     /// <summary>Draws the West Gate, lever, Granary grain sacks, wagon, and convoy crew.</summary>
-    internal void Draw(BoxWorld boxes, ref ulong id)
+    internal void Draw(BoxWorld boxes, ref ulong id, ChaosPersonRenderer? renderer = null, ChaosValleyCast? cast = null, double played = 0)
     {
         ulong next = id;
 
@@ -697,16 +709,25 @@ internal sealed class ChaosConvoy : IJourneyRules
                 boxes.Draw(next++, new Box(at + aside * off.X + ahead * off.Z + Vector3.UnitY * off.Y, size, color), yaw);
         }
 
-        DrawCrew(Carter, CarterCoat);
-        DrawCrew(Escort, EscortCoat);
-        BandDelegate?.Draw(boxes, ref next);
+        bool rolling = Way is { InPlay: true, Held: null, Speed: > 0 };
+        DrawCrew(Carter, "carter", CarterCoat);
+        DrawCrew(Escort, "escort-1", EscortCoat);
+        BandDelegate?.Draw(boxes, ref next, renderer, cast, played);
         id = next;
 
-        void DrawCrew(ActorId who, Color coat)
+        void DrawCrew(ActorId who, string originName, Color coat)
         {
             if (roster.PresenceOf(who) == Presence.Away) return;
             Standing s = roster.StandingOf(who);
-            if (s.Fate != Fate.Alive)
+            bool down = s.Fate != Fate.Alive;
+            if (renderer is not null && cast is not null)
+            {
+                bool marching = rolling && IsOnConvoy(who);
+                PersonMove move = down ? PersonMove.Lie : marching ? PersonMove.Walk : PersonMove.Stand;
+                if (cast.Show(renderer, originName, move, s.Feet, down ? s.Yaw + MathF.PI : s.Yaw, played))
+                    return;
+            }
+            if (down)
             {
                 boxes.Draw(next++, new Box(s.Feet + Vector3.UnitY * .15f, new(.50f, .30f, 1.6f), HatDark), s.Yaw);
                 return;
@@ -787,7 +808,7 @@ internal sealed class ChaosConvoy : IJourneyRules
         if (journey.Name == ChaosMap.RoadBandId && BandDelegate is { } band)
             return band.TakesOver(journey, moment);
         if (journey.InPlay)
-            notify($"{ChaosPeople.DisplayName(ledger.OriginOf(journey.People[0]).Name)} takes the reins of the grain wagon.");
+            notify($"{resolveName(ledger.OriginOf(journey.People[0]).Name)} takes the reins of the grain wagon.");
         return new Takeover(journey.People[0], HandsOver * pace);
     }
 

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Numerics;
+using Chaos.Residents;
 using Chaos.Saving;
 using Chaos.Towns;
 using Rusty.Engine;
@@ -125,6 +126,7 @@ internal sealed class ChaosPeople : IPostRules
     private readonly double pace;
     private readonly Func<ActorId, bool> isOnRoad;
     private readonly Action<string, ActorId?, ActorId?, double>? onPostChanged;
+    private readonly Func<string, string> resolveName;
     private readonly Patrol[] patrols;
     private readonly Dictionary<string, ActorOrigin> assigned = new(StringComparer.Ordinal);
     private readonly Dictionary<string, double> vacantSince = new(StringComparer.Ordinal);
@@ -141,10 +143,12 @@ internal sealed class ChaosPeople : IPostRules
         double pace,
         Func<ActorId, bool> isOnRoad,
         Action<string, ActorId?, ActorId?, double>? onPostChanged = null,
-        ChaosPostTuning? postTuning = null)
+        ChaosPostTuning? postTuning = null,
+        Func<string, string>? resolveName = null)
     {
         (this.layout, this.ledger, this.roster, this.ground, Player, this.pace, this.isOnRoad, this.onPostChanged) =
             (layout, ledger, roster, ground, player, pace, isOnRoad, onPostChanged);
+        this.resolveName = resolveName ?? DisplayName;
         tuning = postTuning ?? new ChaosPostTuning();
 
         Mercer = ledger.Know(MercerOrigin);
@@ -160,7 +164,7 @@ internal sealed class ChaosPeople : IPostRules
         {
             Posts.Found(spec.Id, spec.Usual);
             assigned[spec.Id] = spec.Usual;
-            reasons[spec.Id] = $"{DisplayName(spec.Usual.Name)} holds {spec.Title} (usual holder)";
+            reasons[spec.Id] = $"{this.resolveName(spec.Usual.Name)} holds {spec.Title} (usual holder)";
         }
 
         patrols =
@@ -257,7 +261,7 @@ internal sealed class ChaosPeople : IPostRules
             {
                 string reason = reasons.TryGetValue(spec.Id, out string? why)
                     ? why
-                    : $"{DisplayName(ledger.OriginOf(holder).Name)} holds {spec.Title}";
+                    : $"{resolveName(ledger.OriginOf(holder).Name)} holds {spec.Title}";
                 lines.Add($"  {spec.Title}: {reason}");
             }
             else if (vacantSince.TryGetValue(spec.Id, out double since))
@@ -343,16 +347,17 @@ internal sealed class ChaosPeople : IPostRules
     internal string SpeakLine(string originName, int days, double secondsOfDay, ulong wagonGrain)
     {
         string watch = secondsOfDay switch { < 6 * 3600 or >= 20 * 3600 => "night watch", < 12 * 3600 => "morning", < 18 * 3600 => "afternoon", _ => "evening" };
+        string speaker = resolveName(originName);
         return originName switch
         {
-            "mercer" => $"Captain Mercer: \"Quiet {watch} at the west gate (day {days}). Keep clear of the wall if the garrison drills.\"",
-            "hale" => $"Corporal Hale: \"Dispatches from the valley go on the desk. The west gate watch keeps its orders there.\"",
-            "osric" => $"Osric: \"Tallying sacks in Northbank yard (day {days}). If the depot needs a hand or a driver, I'm here.\"",
-            "carter" => $"Tomas the Carter: \"Hauling {wagonGrain} sacks of Northbank grain to Redgate Granary. Mind the wheels.\"",
-            "escort-1" => $"Guild Escort: \"Hired to see this wagon safely through Redgate's West Gate.\"",
-            "raider-lead" => "Vane (Ridge outrider): \"This stretch of the grain road answers to us once the noon watch clears. Pay the toll or draw.\"",
-            "raider-scout" => "Tamsin (Ridge outrider): \"Saw you coming down the open road from half a ridge away.\"",
-            _ => $"{DisplayName(originName)} nods.",
+            "mercer" => $"{speaker}: \"Quiet {watch} at the west gate (day {days}). Keep clear of the wall if the garrison drills.\"",
+            "hale" => $"{speaker}: \"Dispatches from the valley go on the desk. The west gate watch keeps its orders there.\"",
+            "osric" => $"{speaker}: \"Tallying sacks in Northbank yard (day {days}). If the depot needs a hand or a driver, I'm here.\"",
+            "carter" => $"{speaker}: \"Hauling {wagonGrain} sacks of Northbank grain to Redgate Granary. Mind the wheels.\"",
+            "escort-1" => $"{speaker}: \"Hired to see this wagon safely through Redgate's West Gate.\"",
+            "raider-lead" => $"{speaker}: \"This stretch of the grain road answers to us once the noon watch clears. Pay the toll or draw.\"",
+            "raider-scout" => $"{speaker}: \"Saw you coming down the open road from half a ridge away.\"",
+            _ => $"{speaker} nods.",
         };
     }
 
@@ -361,6 +366,7 @@ internal sealed class ChaosPeople : IPostRules
     {
         foreach (Patrol patrol in patrols)
         {
+            patrol.Walking = false;
             if (roster.PresenceOf(patrol.Who) != Presence.Awake) continue;
             if (roster.StandingOf(patrol.Who).Fate != Fate.Alive) continue;
             if (roster.TryGet(patrol.Who, out Actor? actor) && actor.TryGet(out Doing? doing) && doing.IsComing)
@@ -391,26 +397,50 @@ internal sealed class ChaosPeople : IPostRules
 
             if (ground.GetWalkFor(roster.Where(patrol.Who)!.Value) is not (Wayfinder ways, ulong[] grids)) continue;
             WalkStep next = ways.Step(walker, new WalkRequest(goal, patrol.Speed * seconds, seconds, grids, 8192, step));
-            if (next.Kind is not (WalkKind.Straight or WalkKind.Stay)) roster.Walk(patrol.Who, next.Feet, next.Yaw);
+            if (next.Kind is not (WalkKind.Straight or WalkKind.Stay))
+            {
+                patrol.Walking = Vector3.DistanceSquared(walker.Feet, next.Feet) > 1e-6f;
+                roster.Walk(patrol.Who, next.Feet, next.Yaw);
+            }
         }
     }
 
-    /// <summary>Draws every resident currently awake in the scene as a readable figure.</summary>
-    internal void Draw(BoxWorld boxes, ref ulong id)
+    private bool IsPatrolWalking(ActorId who)
+    {
+        for (int i = 0; i < patrols.Length; i++)
+            if (patrols[i].Who == who) return patrols[i].Walking;
+        return false;
+    }
+
+    /// <summary>Draws every resident currently awake in the scene via <see cref="ChaosPersonRenderer"/> (or box fallback in headless tests without GLB assets).</summary>
+    internal void Draw(BoxWorld boxes, ref ulong id, ChaosPersonRenderer? renderer = null, ChaosValleyCast? cast = null, double played = 0)
     {
         ulong next = id;
-        DrawPerson(Mercer, CrownBlue, Brass);
-        DrawPerson(Maren, MillerOchre, MillerOchre);
-        DrawPerson(Hale, WatchSlate, Brass);
-        DrawPerson(Bram, GuildGreen, GuildGreen);
-        DrawPerson(Osric, GuildTan, Brass);
+        DrawPerson(Mercer, "mercer", CrownBlue, Brass);
+        DrawPerson(Maren, "maren", MillerOchre, MillerOchre);
+        DrawPerson(Hale, "hale", WatchSlate, Brass);
+        DrawPerson(Bram, "bram", GuildGreen, GuildGreen);
+        DrawPerson(Osric, "osric", GuildTan, Brass);
+        if (cast is not null)
+        {
+            IReadOnlyList<(ActorId Who, string OriginName)> ordinary = cast.OrdinaryResidents;
+            for (int i = 0; i < ordinary.Count; i++)
+                DrawPerson(ordinary[i].Who, ordinary[i].OriginName, WatchSlate, Brass);
+        }
         id = next;
 
-        void DrawPerson(ActorId who, Color coat, Color trim)
+        void DrawPerson(ActorId who, string originName, Color coat, Color trim)
         {
             if (roster.PresenceOf(who) == Presence.Away) return;
             Standing s = roster.StandingOf(who);
-            if (s.Fate != Fate.Alive)
+            bool down = s.Fate != Fate.Alive;
+            if (renderer is not null && cast is not null)
+            {
+                PersonMove move = down ? PersonMove.Lie : IsPatrolWalking(who) ? PersonMove.Walk : PersonMove.Stand;
+                if (cast.Show(renderer, originName, move, s.Feet, down ? s.Yaw + MathF.PI : s.Yaw, played))
+                    return;
+            }
+            if (down)
             {
                 boxes.Draw(next++, new Box(s.Feet + Vector3.UnitY * .15f, new(.50f, .30f, 1.6f), WatchSlate), s.Yaw);
                 return;
@@ -472,7 +502,7 @@ internal sealed class ChaosPeople : IPostRules
             ActorOrigin origin = ledger.OriginOf(holder);
             assigned[post] = origin;
             if (SpecById.TryGetValue(post, out PostSpec? spec) && origin == spec.Usual)
-                reasons[post] = $"{DisplayName(origin.Name)} holds {spec.Title} (usual holder)";
+                reasons[post] = $"{resolveName(origin.Name)} holds {spec.Title} (usual holder)";
         }
         onPostChanged?.Invoke(post, was, now, reviewNow);
     }
@@ -544,9 +574,9 @@ internal sealed class ChaosPeople : IPostRules
         return a.Settlement != b.Settlement;
     }
 
-    private static string FormatAssignmentReason(PostSpec spec, ActorOrigin candidate, bool isDeputy, bool sameTown, int otherPosts)
+    private string FormatAssignmentReason(PostSpec spec, ActorOrigin candidate, bool isDeputy, bool sameTown, int otherPosts)
     {
-        string who = DisplayName(candidate.Name);
+        string who = resolveName(candidate.Name);
         string town = spec.Settlement == ChaosMap.Northbank ? "Northbank" : "Redgate";
         if (otherPosts == 0 && isDeputy)
             return $"{who}, because they are named deputy for {spec.Title} at {town} and not needed elsewhere";
@@ -637,6 +667,7 @@ internal sealed class ChaosPeople : IPostRules
         internal float Speed => speed;
         internal int Index { get; set; }
         internal float Wait { get; set; }
+        internal bool Walking { get; set; }
         internal Spot? RestoredAt { get; set; }
     }
 }

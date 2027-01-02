@@ -2,10 +2,10 @@
   <PropertyGroup>
     <!-- The game's pins. The first two move together: a Worlds release works with
          the one Engine version it was built for. The hashes are on the release page, with the lines ready to paste. -->
-    <RustyEnginePackageVersion>0.1.0-dev.3dd7038263da</RustyEnginePackageVersion>
-    <WorldsVersion>0.1.138-dev</WorldsVersion>
-    <WorldsSha256>41c7d92920203c16234d200821b4ce0b6696d2c312f86ae816ce8b7c5e28d4ec</WorldsSha256>
-    <WorldsLandSha256>7b5a6e76577d3e7426225763c8e182f67026d599335eadeeca81c155085a280a</WorldsLandSha256>
+    <RustyEnginePackageVersion>0.1.0-dev.cf7adc488fd7</RustyEnginePackageVersion>
+    <WorldsVersion>0.1.141-dev</WorldsVersion>
+    <WorldsSha256>73fbada4c5071ed95ec6bc72c23846c7b5431e5df1aa0f6c2f1df6625b53b23e</WorldsSha256>
+    <WorldsLandSha256>7205e71d89dc040df36b1f5c9055f1fe94932623a49169565cfdfa2d11da2231</WorldsLandSha256>
 
     <!-- The product `rusty dev` and `rusty build` run when no project is named. -->
     <RustyEngineProject>src/Chaos/Chaos.csproj</RustyEngineProject>
@@ -24,6 +24,8 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Optimized C# during development too (#13410); override with -p:Optimize=false when debugger stepping is needed. -->
+    <Optimize Condition="'$(Optimize)' == ''">true</Optimize>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <AnalysisLevel>latest</AnalysisLevel>

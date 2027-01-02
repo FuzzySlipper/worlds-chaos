@@ -393,8 +393,9 @@ public sealed class LandTests
     [Fact]
     public void Real_voxel_floor_along_grain_road_has_no_drop_or_hole_in_25cm_steps_across_25_seeds()
     {
-        for (ulong seed = 1; seed <= 25; seed++)
+        Parallel.For(1, 26, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount) }, seedInt =>
         {
+            ulong seed = (ulong)seedInt;
             ChaosLand land = ReadOnlySeed(seed);
             Road road = land.BuildPrimaryRoad("check", "valley");
             double? prevFloor = null;
@@ -444,6 +445,6 @@ public sealed class LandTests
                 prevStand = col.StandY;
                 prevAlong = along;
             }
-        }
+        });
     }
 }

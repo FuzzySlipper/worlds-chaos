@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Numerics;
 using Chaos.Residents;
-using Chaos.Residents.Core;
+using RustyWorlds.Residents;
 using Chaos.Towns;
 using Chaos.Voxels;
 using Chaos.World;
