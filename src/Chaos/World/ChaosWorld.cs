@@ -588,6 +588,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
             }),
             new Due("posts-review", () => People.NextReviewAt, People.ReviewAt),
             new Due("winter-porte-day-part", () => Porte.NextPartAt, Porte.OnDayPart),
+            new Due("dens", () => Dens.NextDueAt, at => Dens.Step(at)),
             Reports.ReceiptLine,
             Reports.DecisionLine,
             Grain.Line,
@@ -3124,6 +3125,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Notices.Passes(Clock.Now);
         People.ReviewAt(Clock.Now);
         Porte.AfterTimePassed();
+        Dens.Step(Clock.Now);
         Zones.Step();
         Convoy.OnClockStop();
     }

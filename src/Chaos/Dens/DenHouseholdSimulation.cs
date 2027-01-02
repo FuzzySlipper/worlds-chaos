@@ -193,6 +193,27 @@ internal sealed class DenSimulation
     internal IReadOnlyList<DenCombatEffect> LastStepEffects => stepEffects;
     internal double LastClockNow => lastClockNow;
 
+    /// <summary>
+    /// Earliest strictly-future world-clock timestamp at which any living den has a scheduled threshold,
+    /// draught flip, relay echo, messenger arrival, relocation, or threat expiry due.
+    /// Registered directly on <see cref="RustyWorlds.Time.Clock"/> as a <c>Due</c> line so resting,
+    /// road travel, and live play share one single clock in exact due order.
+    /// </summary>
+    internal double? NextDueAt
+    {
+        get
+        {
+            double? earliest = null;
+            for (int i = 0; i < households.Count; i++)
+            {
+                double? candidate = households[i].NextDueAt(land, lastClockNow);
+                if (candidate is double t && (!earliest.HasValue || t < earliest.Value))
+                    earliest = t;
+            }
+            return earliest;
+        }
+    }
+
     internal DenHouseholdState? Find(string id) => byId.TryGetValue(id, out DenHouseholdState? state) ? state : null;
 
     internal DenHouseholdState? FindByIndexOrId(string which)
@@ -203,9 +224,9 @@ internal sealed class DenSimulation
     }
 
     /// <summary>
-    /// Advances every living den deterministically to <paramref name="clockNow"/> using real world time,
-    /// optional live traveller position, active fire/smoke spots, rainfall, live combat targets,
-    /// slope-aware stepping, and real voxel line-of-sight checks.
+    /// Advances every living den deterministically to <paramref name="clockNow"/> in exact due order
+    /// (splitting long jumps at internal event timestamps so 1 long jump, many short steps, and save/reload
+    /// produce equivalent outcomes). Never simulates past <paramref name="clockNow"/>.
     /// </summary>
     internal void Step(
         double clockNow,
@@ -217,17 +238,18 @@ internal sealed class DenSimulation
         ReadOnlySpan<DenCombatTarget> combatTargets = default,
         Func<Vector3, Vector3, float, Vector3>? stepOnGround = null)
     {
-        double dt = Math.Max(0.0, clockNow - lastClockNow);
+        if (clockNow < lastClockNow) return;
+        double startNow = lastClockNow;
         lastClockNow = clockNow;
         stepEffects.Clear();
 
         for (int i = 0; i < households.Count; i++)
         {
-            households[i].Step(
+            households[i].AdvanceTo(
                 land,
                 this,
+                startNow,
                 clockNow,
-                dt,
                 travellerWorld,
                 travellerId,
                 smokeSources,
@@ -673,7 +695,182 @@ internal sealed class DenHouseholdState
         }
     }
 
-    internal void Step(
+    /// <summary>Computes the earliest strictly-future due timestamp for this den after <paramref name="now"/>.</summary>
+    internal double? NextDueAt(ChaosLand land, double now, float rainMmPerHour = 0f)
+    {
+        if (state == DenAlertState.Abandoned) return null;
+        RefreshOpeningInspection(land);
+
+        double? best = null;
+        void Consider(double t)
+        {
+            if (double.IsNaN(t) || double.IsInfinity(t)) return;
+            if (t <= now + 1e-6) return;
+            if (!best.HasValue || t < best.Value) best = t;
+        }
+
+        // 1. Next draught flip boundary.
+        if (draughtOverride is null)
+        {
+            double cycleHours = Math.Max(1.0, vent.DraughtFlipHours);
+            double shiftedHours = (now / 3600.0) + draughtPhaseOffsetHours;
+            double nextFlipHours = (Math.Floor(shiftedHours / cycleHours) + 1.0) * cycleHours - draughtPhaseOffsetHours;
+            Consider(nextFlipHours * 3600.0);
+        }
+
+        // 2. Cistern threshold crossing (drain to tend threshold OR tending refill to target level).
+        double rainShare = Math.Clamp(rainMmPerHour / 6.0, 0.0, 1.5);
+        Member? cisternTender = FindMemberByAssignment(DenMemberAssignment.TendingCistern);
+        if (cisternTender is not null)
+        {
+            double netRefillPerHour = vent.CisternTendRefillPerHour + vent.CisternRainRefillPerHour * rainShare - vent.CisternDrainPerHour;
+            if (netRefillPerHour > 1e-6 && cisternLevel < vent.CisternTargetLevel)
+            {
+                double tTarget = now + ((vent.CisternTargetLevel - cisternLevel) / netRefillPerHour) * 3600.0;
+                Consider(Math.Max(tTarget, cisternTender.WorkUntil));
+            }
+            else if (cisternTender.WorkUntil > now + 1e-6)
+            {
+                Consider(cisternTender.WorkUntil);
+            }
+        }
+        else if (state == DenAlertState.Calm)
+        {
+            double netDrainPerHour = vent.CisternDrainPerHour - vent.CisternRainRefillPerHour * rainShare;
+            if (netDrainPerHour > 1e-6 && cisternLevel > vent.CisternTendThreshold)
+            {
+                double tTend = now + ((cisternLevel - vent.CisternTendThreshold) / netDrainPerHour) * 3600.0;
+                Consider(tTend);
+            }
+        }
+
+        // 3. Vent clearing completion.
+        Member? ventClearer = FindMemberByAssignment(DenMemberAssignment.ClearingOpening);
+        if (ventClearer is not null && ventClearer.WorkUntil > now + 1e-6)
+            Consider(ventClearer.WorkUntil);
+
+        // 4. Relocation grace expiry when all openings are lost.
+        bool openingsLost = !cachedMouthPassable || (den.AirVents.Length > 0 && cachedOpenVents == 0);
+        if (openingsLost && vent.RelocateWhenVentsBlocked)
+        {
+            double lostSince = openingsLostSinceAt ?? now;
+            Consider(lostSince + vent.RelocationGraceSeconds);
+        }
+
+        // 5. Threat memory expiry.
+        for (int i = 0; i < threats.Count; i++)
+            Consider(threats[i].RememberedUntil);
+
+        // 6. Active physical messenger arrivals.
+        for (int i = 0; i < messengers.Count; i++)
+        {
+            Messenger msg = messengers[i];
+            if (msg.Delivered || msg.SpeedMetresPerSecond <= 1e-5) continue;
+            double remaining = Math.Max(0.0, msg.TotalDistance - msg.DistanceTravelled);
+            Consider(now + remaining / msg.SpeedMetresPerSecond);
+        }
+
+        // 7. Signal relay handoffs, lower-mouth visual confirmation, and broken-relay dispatch.
+        if (warningStartedAt is double warnStart)
+        {
+            for (int prev = 0; prev < postSignalStartedAt.Length - 1; prev++)
+            {
+                if (postSignalStartedAt[prev] is double prevT && !postSignalStartedAt[prev + 1].HasValue)
+                    Consider(prevT + signals.RelayDelaySeconds);
+            }
+            if (!lowerPartyInformed)
+            {
+                for (int p = 1; p < postSignalStartedAt.Length; p++)
+                    if (postSignalStartedAt[p] is double flashedAt)
+                        Consider(flashedAt + 0.30);
+                Consider(warnStart + signals.RelayDelaySeconds + 0.35);
+            }
+            Consider(warnStart + signals.WarningEscalationSeconds);
+        }
+
+        // 8. Dwell, smoke clear, and stand-down timers.
+        if (dwellStartedAt is double dwellStart)
+        {
+            Consider(dwellStart + territory.WarningDwellSeconds * territory.RepeatThreatDwellScale);
+            Consider(dwellStart + territory.WarningDwellSeconds);
+        }
+        if (smokeClearSinceAt is double smokeClr)
+            Consider(smokeClr + vent.SmokeClearSeconds);
+        if (calmSinceAt is double calmAt)
+            Consider(calmAt + territory.StandDownSeconds);
+
+        return best;
+    }
+
+    /// <summary>
+    /// Advances this household from <paramref name="fromNow"/> to <paramref name="targetNow"/> in exact due order:
+    /// long jumps split cleanly at every internal threshold/event timestamp so long jumps, short steps, and
+    /// save/reload produce equivalent results.
+    /// </summary>
+    internal void AdvanceTo(
+        ChaosLand land,
+        DenSimulation sim,
+        double fromNow,
+        double targetNow,
+        Vector3? travellerWorld,
+        string travellerId,
+        ReadOnlySpan<DenSmokeSource> smokeSources,
+        float rainMmPerHour,
+        Func<Vector3, Vector3, bool>? isLineOfSightClear,
+        ReadOnlySpan<DenCombatTarget> combatTargets,
+        Func<Vector3, Vector3, float, Vector3>? stepOnGround,
+        List<DenCombatEffect> outEffects)
+    {
+        if (state == DenAlertState.Abandoned) return;
+
+        // Stamp any newly-observed opening loss at the start of the interval (fromNow) rather than the end,
+        // so blocking vents right before a 300 s jump starts the relocation grace timer at the exact same moment as 1 s steps.
+        RefreshOpeningInspection(land);
+        bool openingsLostAtStart = !cachedMouthPassable || (den.AirVents.Length > 0 && cachedOpenVents == 0);
+        if (openingsLostAtStart && openingsLostSinceAt is null)
+            openingsLostSinceAt = fromNow;
+
+        double cur = fromNow;
+        if (targetNow <= cur + 1e-9)
+        {
+            StepSlice(land, sim, targetNow, 0.0, travellerWorld, travellerId, smokeSources, rainMmPerHour, isLineOfSightClear, combatTargets, stepOnGround, outEffects);
+            return;
+        }
+
+        const int maxSlices = 512;
+        int slices = 0;
+        while (cur < targetNow - 1e-9 && state != DenAlertState.Abandoned && slices < maxSlices)
+        {
+            slices++;
+            double? due = NextDueAt(land, cur, rainMmPerHour);
+            double next = due is double d && d < targetNow ? d : targetNow;
+
+            // If defenders are actively walking/fighting in a live sortie, keep motion slices <= 0.10 s for accurate contact.
+            if (HasActiveCombatMotion() && next - cur > 0.10)
+                next = Math.Min(targetNow, cur + 0.10);
+
+            double sliceDt = Math.Max(0.0, next - cur);
+            cur = next;
+            StepSlice(land, sim, cur, sliceDt, travellerWorld, travellerId, smokeSources, rainMmPerHour, isLineOfSightClear, combatTargets, stepOnGround, outEffects);
+        }
+
+        if (cur < targetNow - 1e-9 && state != DenAlertState.Abandoned)
+            StepSlice(land, sim, targetNow, targetNow - cur, travellerWorld, travellerId, smokeSources, rainMmPerHour, isLineOfSightClear, combatTargets, stepOnGround, outEffects);
+    }
+
+    private bool HasActiveCombatMotion()
+    {
+        if (!lowerPartyInformed && state == DenAlertState.Calm) return false;
+        for (int i = 0; i < members.Count; i++)
+        {
+            Member m = members[i];
+            if (!m.IsWatcher && m.Phase is not (DenDefenderPhase.IdleInChamber or DenDefenderPhase.StagingAtMouth))
+                return true;
+        }
+        return state is DenAlertState.SortieReady or DenAlertState.SmokeHazard;
+    }
+
+    private void StepSlice(
         ChaosLand land,
         DenSimulation sim,
         double now,
@@ -725,10 +922,10 @@ internal sealed class DenHouseholdState
         {
             cisternLevel = Math.Clamp(cisternLevel + vent.CisternTendRefillPerHour * dtHours, 0.0, 1.0);
             cisternTender.WorldPosition = den.CisternPoint;
-            if (cisternLevel >= vent.CisternTargetLevel && now >= cisternTender.WorkUntil)
+            if (cisternLevel >= vent.CisternTargetLevel - 1e-6 && now >= cisternTender.WorkUntil - 1e-6)
                 ReturnToHomeDuty(cisternTender);
         }
-        else if (cisternLevel < vent.CisternTendThreshold && state == DenAlertState.Calm)
+        else if (cisternLevel <= vent.CisternTendThreshold + 1e-6 && state == DenAlertState.Calm)
         {
             Member? candidate = PickDivertableWatcher();
             if (candidate is not null)
@@ -765,7 +962,7 @@ internal sealed class DenHouseholdState
         {
             openingsLostSinceAt ??= now;
             RecordThreat("den-opening-lost", DenThreatKind.OpeningDamage, den.MouthPoint, now);
-            if (vent.RelocateWhenVentsBlocked && now - openingsLostSinceAt.Value >= vent.RelocationGraceSeconds)
+            if (vent.RelocateWhenVentsBlocked && now - openingsLostSinceAt.Value >= vent.RelocationGraceSeconds - 1e-6)
             {
                 DenHouseholdState? destination = sim.FindRelocationTarget(this);
                 if (destination is not null)

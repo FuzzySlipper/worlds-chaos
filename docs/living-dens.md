@@ -146,6 +146,34 @@ drives **Tongs**, **Crook**, and **Smother** from `household.combat` in
   and subtracts the baked forward travel from `LivingDenRenderer`'s transform so
   live AI drives 100% of world translation.
 
+## Offscreen/live single-clock equivalence & layer boundaries (Milestone 4)
+
+- **One simulation owner on the common clock:** `ChaosWorld.Dens` (`DenSimulation`)
+  is the sole owner of every living den's state whether the player is standing in
+  the cave mouth, walking across the valley, inside an `Apart` interior, resting
+  (`Rest`), or travelling (`RoadTravel`). It registers directly on
+  `ChaosWorld.Clock` via `new Due("dens", () => Dens.NextDueAt, at => Dens.Step(at))`.
+- **Step-size & save/reload invariance:** `DenHouseholdState.AdvanceTo` splits
+  any long jump cleanly at internal due timestamps (cistern tending thresholds,
+  draught flips, post relays, messenger arrivals, relocation grace, and threat
+  expiry) so **one long jump**, **many short steps**, and **save/reload midway**
+  reach identical outcomes without double-applying any event or simulating past
+  `Clock.Now`.
+- **Layer boundary review:**
+  - **Rusty Engine:** All required capabilities already live in Engine (`VoxelStreamer`
+    + persistent `VoxelEdit`, multi-layer `WalkGrid` via `SupportsPerColumn = 6`,
+    voxel line-of-sight via `Walk.Barriers.Stops(Reaching.Look, ...)`, `IFireService`
+    + `SplashWater`, and `IAnimationService` clip layers + `JointOverride`). No
+    Engine changes were needed.
+  - **Rusty Worlds:** Consumes `Clock`/`Due`, `WalkGrid`/`Wayfinder`, `WalkedGround`,
+    `Harm`/`Blow`/`Fate`, and `RoadTravel` directly. The High Mantles cave
+    carving, paired air mouths, amber handoff, and Tongs/Crook/Smother combat are
+    Chaos-specific game rules; no premature Worlds extraction was added before a
+    second game needs wild-faction dens.
+  - **Future studio tooling:** `content/dens/*.json` + `chaos.dens json`
+    (`{ Den, Household }[]`) provide the stable data contract for a future Asset
+    Studio den/creature inspector without scraping console text.
+
 ## Observability & debug commands
 
 The opt-in art studies (`chaos.mantles ...`) remain intact as reference views
