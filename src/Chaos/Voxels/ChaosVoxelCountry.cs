@@ -558,7 +558,7 @@ internal sealed partial class ChaosVoxelCountry : IDisposable
     {
         if (!includeTrees || trees is not null || disposed) return;
         trees = new ChaosCubeTrees(engine, near.Session, land, palette, camera, viewerX, viewerZ, treeMode,
-            excludeTree: (x, z) => Cottage?.ExcludesTree(x, z) == true || InTown(x, z),
+            excludeTree: (x, z) => Cottage?.ExcludesTree(x, z) == true || InTown(x, z) || land.Dens.ExcludesTree(x, z),
             prepareGroundCheck: RefreshTerrainMeshRevisions,
             hasDrawnGroundAt: HasDrawnGroundAtCached,
             readTerrainLossStamp: ReadTerrainLossStamp);
@@ -946,7 +946,8 @@ internal sealed partial class ChaosVoxelCountry : IDisposable
         ChaosTerrainMaterial deepest = ChaosTerrainMaterial.Air;
         int lowestClearedY = int.MaxValue;
         uint firstRemovedSlot = 0;
-        ChaosRockCrater? broken = land.BareRock.IsShaped ? near.NewCrater() : null;
+        bool touchesDen = land.Dens.Intersects(gx - radiusMetres - 1, gx + radiusMetres + 1, gz - radiusMetres - 1, gz + radiusMetres + 1);
+        ChaosRockCrater? broken = (land.BareRock.IsShaped || touchesDen) ? near.NewCrater() : null;
         int west = cx - reach, low = cy - reach, north = cz - reach, side = 2 * reach + 1;
         uint[]? built = land.Structures.SampleBlock(west, low, north, side, pitch);
         ChaosColumn[] columns = land.ColumnsOver((west + 0.5) * pitch, (north + 0.5) * pitch, pitch, side);
@@ -1256,6 +1257,8 @@ internal sealed partial class ChaosVoxelCountry : IDisposable
         exclusions = [.. exclusions, .. porteStrips.Select(a => new VoxelSceneScatterExclusion(a.Min - origin, a.Max - origin))];
         if (townPlots.Length != 0)
             exclusions = [.. exclusions, .. townPlots.Select(a => new VoxelSceneScatterExclusion(a.Min - origin, a.Max - origin))];
+        if (land.Dens.Count > 0)
+            exclusions = [.. exclusions, .. land.Dens.All.Select(d => new VoxelSceneScatterExclusion(d.TreeExclusionMin - origin, d.TreeExclusionMax - origin))];
         engine.VoxelScenePresentation.SetScatterExclusions(new(near.Presentation, exclusions));
         engine.VoxelScenePresentation.SetScatterExclusions(new(mid.Presentation, exclusions));
     }

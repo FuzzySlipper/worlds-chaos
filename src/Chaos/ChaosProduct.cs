@@ -879,6 +879,12 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
         page.Button("Answer from below", "chaos.mantles below");
         page.Button("The lower road", "chaos.mantles approach");
         page.Button("Clear watchers", "chaos.mantles off");
+        page.Under("Living Dens");
+        page.Button("List dens", "chaos.dens");
+        page.Button("Den 1 · Approach", "chaos.den 1 mouth");
+        page.Button("Den 1 · Chamber", "chaos.den 1 chamber");
+        page.Button("Den 1 · Ridge perch", "chaos.den 1 ridge");
+        page.Button("Den 1 · Air vent", "chaos.den 1 vent");
         page.Under("Horned travellers");
         page.Button("Silk merchant · Swift", "chaos.horns long_caravan swift 18 lida");
         page.Button("Silk merchant · Bow", "chaos.horns long_caravan bow 18 lida");
@@ -1288,6 +1294,94 @@ public sealed class ChaosProduct : IEngineProduct, IDebugCommandModuleSource, ID
             _ => mantles.Count == 1 ? "1 watcher" : "3 watchers"
         };
         return $"High Mantles · {view} · {company} · lead {mantles.Lead}";
+    }
+
+    [DebugCommand("chaos.dens", Description = "List placed living dens on this seed. Pass 'json' for structured studio-tooling output.")]
+    public string ListDens(string format = "")
+    {
+        if (country is null) return "Enter the valley first.";
+        Chaos.Dens.DenInspectionSnapshot[] snapshots = country.Land.Dens.InspectAll(country.Land);
+        if (string.Equals(format.Trim(), "json", StringComparison.OrdinalIgnoreCase))
+            return System.Text.Json.JsonSerializer.Serialize(snapshots, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+        if (snapshots.Length == 0)
+        {
+            string reports = string.Join("; ", country.Land.Dens.Reports.Select(r => $"{r.KindId}: {r.Outcome} ({r.Note})"));
+            return string.IsNullOrEmpty(reports) ? "No dens placed on this seed." : $"No dens placed · {reports}";
+        }
+        return string.Join("\n", snapshots.Select((d, i) =>
+            $"[{i + 1}] {d.Id} ({d.Name}, {d.PlacementTier}) · mouth=({d.MouthWorld.X:F1},{d.MouthWorld.Y:F1},{d.MouthWorld.Z:F1}) · road={d.NearestRoadDistance:F0}m · mouthOpen={d.MouthPassable} · vents={d.OpenAirVents}/{d.AirVentCount} · edits={d.RecordedVoxelEditsInBounds}"));
+    }
+
+    [DebugCommand("chaos.den", Description = "Jump to a living den landmark: chaos.den [1|id] [mouth|chamber|ridge|vent].")]
+    public string VisitDen(string which = "1", string spot = "mouth")
+    {
+        if (world is null || country is null) return "Enter the valley first.";
+        if (world.Travel.IsActive) return "Step down from road travel before visiting a den.";
+        var all = country.Land.Dens.All;
+        if (all.Count == 0) return "No living dens placed on this seed.";
+
+        Chaos.Dens.ChaosDen? den = int.TryParse(which, out int ordinal) && ordinal >= 1 && ordinal <= all.Count
+            ? all[ordinal - 1]
+            : country.Land.Dens.FindById(which);
+        if (den is null) return $"Unknown den '{which}'. Choose 1..{all.Count} or {string.Join(", ", all.Select(d => d.Id))}.";
+
+        ClearOrchardStudy();
+        LeaveParty();
+
+        string where = string.IsNullOrWhiteSpace(spot) ? "mouth" : spot.Trim().ToLowerInvariant();
+        Vector3 dest;
+        float yawDeg;
+        float pitchDeg;
+        switch (where)
+        {
+            case "chamber":
+                dest = den.ChamberPoint;
+                yawDeg = MathF.Atan2((float)(-den.ForwardX), (float)(-den.ForwardZ)) * (180f / MathF.PI);
+                pitchDeg = 0f;
+                break;
+            case "ridge":
+                dest = den.Perches.Length > 0 ? den.Perches[0].WorldFoot : den.MouthPoint + new Vector3(0, 4.5f, 0);
+                yawDeg = den.FacingOutwardYaw * (180f / MathF.PI);
+                pitchDeg = -10f;
+                break;
+            case "vent":
+                dest = den.AirVents.Length > 0 ? den.AirVents[0].SurfaceMouthWorld + new Vector3(1.2f, 0, 0) : den.ChamberPoint + new Vector3(0, 6f, 0);
+                yawDeg = den.FacingOutwardYaw * (180f / MathF.PI);
+                pitchDeg = -25f;
+                break;
+            default:
+                where = "mouth";
+                dest = den.ApproachPoint;
+                yawDeg = MathF.Atan2((float)den.ForwardX, (float)den.ForwardZ) * (180f / MathF.PI);
+                pitchDeg = 4f;
+                break;
+        }
+
+        // Convert world direction yaw (atan2(x, z)) to SetView yaw convention (0 looks along -Z, +90 looks along +X).
+        float viewYaw = MathF.Atan2(MathF.Sin(yawDeg * (MathF.PI / 180f)), -MathF.Cos(yawDeg * (MathF.PI / 180f))) * (180f / MathF.PI);
+        if (where == "chamber")
+        {
+            // Place feet directly on the cave floor inside the chamber instead of snapping to exterior hillside height.
+            if (!world.IsOnValley)
+            {
+                world.LoadedGround.LeaveApart(world.Roster);
+                world.LoadedGround.SetIndoors(false);
+            }
+            country.JumpToWorld(dest.X, dest.Z, ShiftLocalViewer);
+            double floorY = country.NearRing.RoomFrom(dest.X, dest.Y, dest.Z, tuning.Radius, tuning.Height);
+            Vector3 feet = country.LocalFromWorld(dest.X, floorY, dest.Z);
+            flying = false;
+            player.Place(feet, viewYaw, onFloor: true);
+            if (MathF.Abs(pitchDeg) > 0.01f) player.LookBy(0, pitchDeg);
+            world.SyncCubeGroundAfterJump(country, feet, player.Looks.YawRadians);
+            player.Publish(0);
+            PublishUi();
+        }
+        else
+        {
+            SetView(dest.X, dest.Z, 1.67f, viewYaw, pitchDeg);
+        }
+        return $"Den · {den.Id} ({den.Tier}) · {where} · ({dest.X:F1}, {dest.Y:F1}, {dest.Z:F1})";
     }
 
     private void ClearOrchardStudy()

@@ -12,6 +12,7 @@ For the places you can visit now, see [Nine districts](valley-districts.md).
 ## Documents
 
 - [High Mantles](mantle-study.md) — three ridge watchers and the silent signal between them.
+- [Living Dens & Wild Factions](living-dens.md) — data-driven `content/dens/*.json` recipes, hillside placement & fallback, carved cave geometry, multi-layer navigation, and `chaos.dens` / `chaos.den` inspection commands.
 
 - [Traces of a working](court-traces.md) — the Court of Hours, seen in a mirror polisher’s hand and an astronomer’s two small moons.
 
