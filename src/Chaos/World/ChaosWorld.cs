@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using System.Text.Json;
+using Chaos.Dens;
 using Chaos.Land;
 using Chaos.Map;
 using Chaos.Player;
@@ -104,7 +105,8 @@ internal sealed record ChaosSave(
     WagonTrailState? WagonTrail = null,
     RoadBandSave? RoadBand = null,
     int? PassedBandRun = null,
-    IReadOnlyList<DrawnPerson>? ValleyDrawn = null);
+    IReadOnlyList<DrawnPerson>? ValleyDrawn = null,
+    DenSimulationSave? Dens = null);
 
 /// <summary>
 /// Owns the Chaos world simulation: single world clock, places, loaded ground pieces, residents,
@@ -190,6 +192,9 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
     private int originRebases;
     private ChaosPeopleCatalog? peopleCatalog;
     private ChaosPersonRenderer? personRenderer;
+    private DenSmokeSource[] denSmokeScratch = new DenSmokeSource[32];
+
+    internal DenSimulation Dens { get; }
 
     internal ChaosPeopleBench PeopleBench { get; } = new();
 
@@ -264,6 +269,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Days = saved?.Days ?? 0;
         step = saved?.Step ?? 0;
         double startClock = saved?.Clock.Now ?? 12 * 3600;
+        Dens = new DenSimulation(Land, startClock, saved?.Dens);
         Roster = new Roster(store, Ledger, this, startClock);
         Harm = new Harm(Ledger, Roster, this);
         Player = Ledger.Know(ActorOrigin.Named("player"));
@@ -2461,6 +2467,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Convoy.StepAfterClock(seconds, step);
         People.Step(seconds, playerSceneFeet, step);
         Porte.Step(seconds, playerSceneFeet, onValley && ready ? ground.Country : null, step, allowDeferredGrid);
+        StepDens(activeCountry, playerSceneFeet, curOx, curOz);
         Living.UpdateFire(activeCountry, seconds);
         Zones.Step();
         Things.Step(seconds);
@@ -2766,7 +2773,47 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         Clock.Step(seconds);
         Roster.Step(Clock.Now);
         Zones.Step();
+        Dens.Step(Clock.Now);
         Convoy.StepAfterClock(seconds, step);
+    }
+
+    private void StepDens(ChaosVoxelCountry? activeCountry, Vector3 playerSceneFeet, long ox, long oz)
+    {
+        if (Dens.Households.Count == 0) return;
+        Vector3? travellerWorld = activeCountry is not null
+            ? new Vector3(playerSceneFeet.X + ox, playerSceneFeet.Y, playerSceneFeet.Z + oz)
+            : null;
+
+        int smokeCount = 0;
+        float rain = 0f;
+        Func<Vector3, Vector3, bool>? los = null;
+        if (activeCountry is not null)
+        {
+            rain = activeCountry.Atmosphere.LastAir.Rain;
+            if (activeCountry.FireSystem.HasHeat)
+            {
+                ReadOnlySpan<FireSpot> burning = activeCountry.FireSystem.Burning;
+                int cap = Math.Min(burning.Length, denSmokeScratch.Length);
+                for (int i = 0; i < cap; i++)
+                {
+                    Vector3 wp = new(burning[i].Position.X + ox, burning[i].Position.Y, burning[i].Position.Z + oz);
+                    denSmokeScratch[smokeCount++] = new DenSmokeSource(wp, 0.85f, IsFire: true, SourceId: "world-fire");
+                }
+            }
+            los = (a, b) =>
+            {
+                // Only cast real Engine voxel rays when both endpoints lie inside the loaded Ring-0 collision reach.
+                double midX = 0.5 * (a.X + b.X), midZ = 0.5 * (a.Z + b.Z);
+                double dx = midX - (playerSceneFeet.X + ox), dz = midZ - (playerSceneFeet.Z + oz);
+                if (dx * dx + dz * dz > (ChaosGround.CubeStretchRadius - 4f) * (ChaosGround.CubeStretchRadius - 4f))
+                    return true;
+                Vector3 la = activeCountry.LocalFromWorld(a.X, a.Y, a.Z);
+                Vector3 lb = activeCountry.LocalFromWorld(b.X, b.Y, b.Z);
+                return !Walk.Barriers.Stops(Reaching.Look, la, lb);
+            };
+        }
+
+        Dens.Step(Clock.Now, travellerWorld, "player", denSmokeScratch.AsSpan(0, smokeCount), rain, los);
     }
 
     internal void ReshapePlayer(BodySize size)
@@ -3082,7 +3129,7 @@ internal sealed class ChaosWorld : IActorMaker<ActorKept, string>, IRosterRules,
         IReadOnlyList<ChasedNoticeSave>? savedChased = NoticingRules.SaveActive();
         IReadOnlyList<FieldRoadState> savedFieldRoads = FieldRoadState.Capture(Travel, Layout.TravelNetwork);
         WagonTrailState? savedTrail = WagonTrail == new WagonTrailState() ? null : WagonTrail;
-        return new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.HasVoxelEdits ? Land.ExportChunkEdits() : null, Armory.Save(), Cargo.Save(), RockHasShape: true, Hotbar: Hotbar.Save(), LitBombs: Bombs.Save(), PorteHouses: porteHouses, PorteLife: Porte.Save(), Cannons: Cannons.Save(), PowderKegs: Kegs.Save(), Zones: Zones.Save(), PracticeCuts: Mage.SaveCuts(), Travel: Travel.Read(), Spells: Casting.Save(), Fight: SaveFight(), KnownRoadBlocks: TravelRules.SaveKnownBlocks(), OnFoot: PlayerOnFoot, Recovery: savedRecovery, Ranges: savedRanges.Count > 0 ? savedRanges : null, Meeting: Meetings.Read(), PassedConvoyId: Travel.IsActive ? TravelRules.PassedConvoyId : null, ChasedNotices: savedChased, HostileWatchers: NoticingRules.SaveHostiles(), FieldRoads: savedFieldRoads.Count > 0 ? savedFieldRoads : null, TravelMode: TravelRules.TravelMode, Sightings: savedSightings.Count > 0 ? savedSightings : null, RoadTraces: savedTraces.Each.Count > 0 ? savedTraces : null, WagonTrail: savedTrail, RoadBand: RoadBand.Save(), PassedBandRun: Travel.IsActive ? TravelRules.PassedBandRun : null, ValleyDrawn: ValleyCast.Save());
+        return new(Ledger.Read(), Things.Read(), Clock.Read(), Convoy.Journeys.Read(), People.Posts.Read(), Convoy.Gate, Convoy.Delivered, Convoy.ArrivedAt, Days, PlayerCrouches, People.ReadPatrols(Ledger), PlayerPitchDegrees, step, Reports.Save(Clock.Now), Grain.Save(), Convoy.Returning, Convoy.WagonAtNorthbank, People.SavePostsState(), Land.Seed, Land.HasVoxelEdits ? Land.ExportChunkEdits() : null, Armory.Save(), Cargo.Save(), RockHasShape: true, Hotbar: Hotbar.Save(), LitBombs: Bombs.Save(), PorteHouses: porteHouses, PorteLife: Porte.Save(), Cannons: Cannons.Save(), PowderKegs: Kegs.Save(), Zones: Zones.Save(), PracticeCuts: Mage.SaveCuts(), Travel: Travel.Read(), Spells: Casting.Save(), Fight: SaveFight(), KnownRoadBlocks: TravelRules.SaveKnownBlocks(), OnFoot: PlayerOnFoot, Recovery: savedRecovery, Ranges: savedRanges.Count > 0 ? savedRanges : null, Meeting: Meetings.Read(), PassedConvoyId: Travel.IsActive ? TravelRules.PassedConvoyId : null, ChasedNotices: savedChased, HostileWatchers: NoticingRules.SaveHostiles(), FieldRoads: savedFieldRoads.Count > 0 ? savedFieldRoads : null, TravelMode: TravelRules.TravelMode, Sightings: savedSightings.Count > 0 ? savedSightings : null, RoadTraces: savedTraces.Each.Count > 0 ? savedTraces : null, WagonTrail: savedTrail, RoadBand: RoadBand.Save(), PassedBandRun: Travel.IsActive ? TravelRules.PassedBandRun : null, ValleyDrawn: ValleyCast.Save(), Dens: Dens.Save());
     }
 
     private FightSave? SaveFight()

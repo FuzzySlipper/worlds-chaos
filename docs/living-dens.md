@@ -47,9 +47,13 @@ Key sections in every archetype:
   `dark_sandstone`, `dark_shale`, `water`, etc.) resolved to Chaos's standard
   voxel palette so dens blend into valley geology and participate in normal
   blasts, pickaxe cuts, and rock overhang collapses.
-- **`household`** — tentative wild-faction parameters (`tentative: true`) kept
-  beside the geometry so Milestones 2–4 (household motives, warning relay,
-  ventilation/smoke rules, relocation) stay data-driven from day one.
+- **`household`** — tentative wild-faction parameters (`tentative: true`) split
+  into `territory` (pass radius, approach strip, retreat radius, warning dwell,
+  repeat-threat dwell scale, stand-down & threat-memory durations), `signals`
+  (amber-lining fan open/hold/close timings, post relay delay, warning escalation,
+  messenger speeds, max sight range), and `ventilation` (draught flip hours, smoke
+  sensing radius/threshold/clear time, cistern drain/rain/tending rates, vent
+  clearing duration, and relocation grace when all openings are lost).
 
 ## Placement & seed fallback
 
@@ -80,16 +84,51 @@ stream (never perturbing town, road, or weather generation):
   `SupportsPerColumn = 6` so a single column tracks both the carved interior
   cave floor and the exterior ridge roof above it simultaneously.
 
+## Household, signals & ventilation (Milestone 2)
+
+`DenSimulation` (owned by `ChaosWorld` and ticked on Chaos's single `Clock.Now`)
+gives every placed den a **finite household** shared across ridge watchers and
+lower-mouth defenders, and `LivingDenRenderer` draws every occupied figure in
+live play with its approved amber-lining handoff, independent crown gaze,
+weighted hem sway, and rolling 7-lid blink:
+
+- **Safe passage & heedable warning:** Ordinary travellers passing inside
+  `passRadius` outside the approach strip are tracked by the rotating crowns and
+  allowed through (`PassagesAllowed++`) with no alarm. Lingering inside the
+  approach strip past `warningDwellSeconds` opens the spotting post's amber lining;
+  backing clear before escalation stands the den down (`WarningsHeeded++`) with
+  zero violence.
+- **No omniscient updates:** The amber warning propagates strictly from occupied
+  post to occupied post along unobstructed sightlines (checked against real Engine
+  voxel collision via `Walk.Barriers.Stops(Reaching.Look, ...)` when loaded). If
+  an answering post is missing (diverted to tend the cistern, clear a vent, or
+  lost) or obstructed, the visual relay breaks (`RelayBrokenCount++`) and an
+  actual household member leaves its perch to carry the message physically down
+  `ReturnPath` (`CarryingMessage`) — the lower party stays uninformed until the
+  runner arrives.
+- **Paired air mouths, smoke, cistern & relocation:** Draught alternates between
+  `Outward` and `Inward` on the world clock; inward draught pulls nearby fire or
+  smoke (`ChaosFire.Burning` or debug smoke) into the nursery (`SmokeHazard`) and
+  stands down once the air clears. Low cistern water or a partially blocked air
+  vent diverts outer ridge watchers off their perches; losing all upper vents or
+  the lower mouth past `relocationGraceSeconds` relocates surviving household
+  members into another open den (`Abandoned` → `RelocatedToDenId`).
+- **Save/load:** Full household rosters, threat memory, cistern/smoke state,
+  active messengers, and counters persist in `ChaosSave.Dens`.
+
 ## Observability & debug commands
 
-The opt-in art studies (`chaos.mantles ...`) remain intact as reference views.
-For inspecting live placed dens (and wiring future Asset Studio tooling):
+The opt-in art studies (`chaos.mantles ...`) remain intact as reference views
+(and temporarily yield live den rendering while active). For inspecting live
+placed dens (and wiring future Asset Studio tooling):
 
 | Command | Purpose |
 | --- | --- |
-| `chaos.dens` | Lists every placed den on the current seed with tier, mouth coords, road distance, live opening/vent passability, and edit count. |
-| `chaos.dens json` | Emits the full `DenInspectionSnapshot[]` array as JSON for external tools and scripts. |
-| `chaos.den 1 mouth` | Jumps to Den 1's exterior approach apron looking into the lower mouth. |
-| `chaos.den 1 chamber` | Places feet directly on the cave floor inside Den 1's nursery chamber. |
-| `chaos.den 1 ridge` | Jumps to Den 1's primary watcher perch on the rocky brow. |
-| `chaos.den 1 vent` | Jumps to Den 1's upper air crevice mouth on the hillside above the chamber. |
+| `chaos.dens` | Lists every placed den on the current seed with tier, mouth coords, road distance, live opening/vent passability, edit count, and household state. |
+| `chaos.dens json` | Emits `{ Den, Household }[]` (`DenInspectionSnapshot` + `DenHouseholdSnapshot`) as JSON for external tools and scripts. |
+| `chaos.den.state 1` | Prints full household, occupied/obstructed posts, amber fan openings, draught, smoke, cistern, active messengers, threats, and counters. |
+| `chaos.den.smoke 1 0.8\|off` | Injects or clears smoke at Den 1 (forcing inward draught when set) to observe `SmokeHazard` and stand-down live. |
+| `chaos.den.draught 1 inward\|outward\|auto` | Overrides or resets paired air-mouth draught direction. |
+| `chaos.den.obstruct 1 1 on\|off` | Toggles sight obstruction on a watch post to observe broken visual relays and physical messenger fallback. |
+| `chaos.den.divert 1 1 cistern\|clear\|watch\|lost` | Reassigns a watch post member to inspect missing-post consequences. |
+| `chaos.den 1 mouth\|chamber\|ridge\|vent` | Jumps to Den 1's approach apron, interior nursery chamber floor, primary ridge perch, or upper air crevice mouth. |
