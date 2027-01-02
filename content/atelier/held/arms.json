@@ -1,0 +1,319 @@
+{
+  "weapons": {
+    "carbine": {
+      "at": [
+        -0.000616,
+        0.060822,
+        0.06416
+      ],
+      "turn": [
+        0.0,
+        1.0,
+        0.0,
+        -0.0
+      ]
+    },
+    "flint-pistol": {
+      "at": [
+        0.004007,
+        0.08643,
+        0.009311
+      ],
+      "turn": [
+        0.0,
+        1.0,
+        0.0,
+        -0.0
+      ]
+    },
+    "flint-rifle": {
+      "at": [
+        -0.000616,
+        0.060822,
+        0.06416
+      ],
+      "turn": [
+        0.0,
+        1.0,
+        0.0,
+        -0.0
+      ]
+    },
+    "pickaxe": {
+      "at": [
+        0.00198,
+        0.031944,
+        0.009618
+      ],
+      "turn": [
+        0.0,
+        0.7071068,
+        0.7071068,
+        0.0
+      ]
+    },
+    "pistol": {
+      "at": [
+        0.004007,
+        0.00943,
+        -0.026689
+      ],
+      "turn": [
+        0.0,
+        1.0,
+        0.0,
+        -0.0
+      ]
+    },
+    "sledgehammer": {
+      "at": [
+        0.00198,
+        0.031944,
+        0.009618
+      ],
+      "turn": [
+        0.0,
+        0.7071068,
+        0.7071068,
+        0.0
+      ]
+    },
+    "sword": {
+      "at": [
+        0.006292,
+        0.028032,
+        0.009193
+      ],
+      "turn": [
+        0.0,
+        0.7071068,
+        0.7071068,
+        0.0
+      ]
+    }
+  },
+  "clips": {
+    "sabre_idle": {
+      "length": 1.0
+    },
+    "sabre_guard": {
+      "length": 1.0
+    },
+    "sabre_forehand": {
+      "length": 0.84
+    },
+    "sabre_backhand": {
+      "length": 0.84
+    },
+    "sabre_thrust": {
+      "length": 0.78
+    },
+    "sabre_backhand_linked": {
+      "length": 0.84
+    },
+    "sabre_forehand_linked": {
+      "length": 0.84
+    },
+    "pickaxe_idle": {
+      "length": 1.0
+    },
+    "pickaxe_guard": {
+      "length": 1.0
+    },
+    "pickaxe_swing": {
+      "length": 1.56
+    },
+    "sledge_idle": {
+      "length": 1.0
+    },
+    "sledge_guard": {
+      "length": 1.0
+    },
+    "sledge_overhead": {
+      "length": 1.68
+    },
+    "sledge_sweep": {
+      "length": 1.46
+    },
+    "fists_idle": {
+      "length": 1.0
+    },
+    "fists_guard": {
+      "length": 1.0
+    },
+    "fists_jab": {
+      "length": 0.4
+    },
+    "fists_cross": {
+      "length": 0.5
+    },
+    "fists_hook": {
+      "length": 0.72
+    },
+    "carbine_idle": {
+      "length": 1.0
+    },
+    "carbine_reload": {
+      "length": 6.98
+    },
+    "carbine_stock": {
+      "length": 1.1
+    },
+    "carbine_idle_bayonet": {
+      "length": 1.0
+    },
+    "carbine_reload_bayonet": {
+      "length": 6.98
+    },
+    "carbine_thrust": {
+      "length": 0.9
+    },
+    "carbine_fire": {
+      "length": 0.785
+    },
+    "carbine_aim": {
+      "length": 1.0
+    },
+    "carbine_aim_fire": {
+      "length": 0.785
+    },
+    "carbine_fire_bayonet": {
+      "length": 0.785
+    },
+    "carbine_guard": {
+      "length": 1.0
+    },
+    "carbine_fix_bayonet": {
+      "length": 2.52
+    },
+    "carbine_unfix_bayonet": {
+      "length": 2.21053
+    },
+    "flintpistol_idle": {
+      "length": 1.0
+    },
+    "flintpistol_aim": {
+      "length": 1.0
+    },
+    "flintpistol_guard": {
+      "length": 1.0
+    },
+    "flintpistol_fire": {
+      "length": 0.88
+    },
+    "flintpistol_aim_fire": {
+      "length": 0.88
+    },
+    "flintpistol_reload": {
+      "length": 9.0355
+    },
+    "flintpistol_whip": {
+      "length": 0.88
+    },
+    "flintrifle_idle": {
+      "length": 1.0
+    },
+    "flintrifle_aim": {
+      "length": 1.0
+    },
+    "flintrifle_guard": {
+      "length": 1.0
+    },
+    "flintrifle_fire": {
+      "length": 0.88
+    },
+    "flintrifle_aim_fire": {
+      "length": 0.88
+    },
+    "flintrifle_reload": {
+      "length": 10.584
+    },
+    "flintrifle_reload_bayonet": {
+      "length": 10.584
+    },
+    "flintrifle_stock": {
+      "length": 1.1
+    },
+    "flintrifle_thrust": {
+      "length": 0.9
+    },
+    "flintrifle_fire_bayonet": {
+      "length": 0.88
+    },
+    "flintrifle_fix_bayonet": {
+      "length": 2.52
+    },
+    "flintrifle_unfix_bayonet": {
+      "length": 2.21053
+    },
+    "flintrifle_idle_bayonet": {
+      "length": 1.0
+    },
+    "revolver_idle": {
+      "length": 1.0
+    },
+    "revolver_aim": {
+      "length": 1.0
+    },
+    "revolver_guard": {
+      "length": 1.0
+    },
+    "revolver_fire": {
+      "length": 0.49
+    },
+    "revolver_aim_fire": {
+      "length": 0.49
+    },
+    "revolver_whip": {
+      "length": 0.76
+    },
+    "revolver_reload": {
+      "length": 3.48
+    },
+    "cast_idle": {
+      "length": 1.0
+    },
+    "cast_quick": {
+      "length": 0.52
+    },
+    "cast_long": {
+      "length": 1.56
+    },
+    "cast_channel": {
+      "length": 1.2
+    },
+    "cast_idle_left": {
+      "length": 1.0
+    },
+    "cast_quick_left": {
+      "length": 0.52
+    },
+    "cast_long_left": {
+      "length": 1.56
+    },
+    "cast_channel_left": {
+      "length": 1.2
+    },
+    "cast_idle_right": {
+      "length": 1.0
+    },
+    "cast_quick_right": {
+      "length": 0.52
+    },
+    "cast_long_right": {
+      "length": 1.56
+    },
+    "cast_channel_right": {
+      "length": 1.2
+    },
+    "bomb_idle": {
+      "length": 1.0
+    },
+    "bomb_carry": {
+      "length": 1.0
+    },
+    "bomb_throw": {
+      "length": 1.17
+    }
+  }
+}

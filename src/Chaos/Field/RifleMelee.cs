@@ -16,8 +16,8 @@ internal sealed class RifleMelee(ReadOnlyMemory<AnimationJointInfo> rig, Vector3
     internal Vector3 Heel { get; } = heel;
     private static readonly Vector3 Wrist = new(.0674f, -.0748f, .097f);
     private static readonly Vector3 Forearm = Vector3.Normalize(new Vector3(.7f, -.34f, .63f)) * .236f;
-    private readonly Sleeve sleeve = new(AnimationJoints.IndexOf(rig.Span, "Shooting forearm"),
-        AnimationJoints.IndexOf(rig.Span, "Shooting upper sleeve"), AnimationJoints.IndexOf(rig.Span, "Shooting elbow fold"),
+    private readonly Sleeve sleeve = new(HeldJoints.Hand(rig.Span, "Shooting forearm"),
+        HeldJoints.Hand(rig.Span, "Shooting upper sleeve"), HeldJoints.Hand(rig.Span, "Shooting elbow fold"),
         Forearm, new(.69f, -1, .12f));
 
     internal bool Active { get; private set; }

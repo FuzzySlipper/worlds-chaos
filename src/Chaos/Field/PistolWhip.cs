@@ -14,8 +14,8 @@ internal sealed class PistolWhip(ReadOnlyMemory<AnimationJointInfo> rig, bool fl
     private static float HitsAt(bool flint) => flint ? 10f / 30 : 8f / 30;
     private static float EndsAt(bool flint) => flint ? .88f : .76f;
     internal Vector3 Heel => HeelOf(flintlock);
-    private readonly Sleeve sleeve = new(AnimationJoints.IndexOf(rig.Span, "Shooting forearm"),
-        AnimationJoints.IndexOf(rig.Span, "Shooting upper sleeve"), AnimationJoints.IndexOf(rig.Span, "Shooting elbow fold"),
+    private readonly Sleeve sleeve = new(HeldJoints.Hand(rig.Span, "Shooting forearm"),
+        HeldJoints.Hand(rig.Span, "Shooting upper sleeve"), HeldJoints.Hand(rig.Span, "Shooting elbow fold"),
         Vector3.Normalize(new Vector3(.42f, -.48f, .87f)) * .236f, new(.91f, -.48f, .12f));
 
     internal bool Active { get; private set; }

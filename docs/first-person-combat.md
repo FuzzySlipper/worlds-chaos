@@ -30,24 +30,31 @@ the actual shared attack phases. Under **~ → Range** you can duel a mage.
 | Worlds `HeldHands` and [GripTiming](../src/Chaos/Range/GripTiming.cs) | Shown item, swap, draw, support hand, regrip and usable work time. |
 | [PlayerWeapons](../src/Chaos/Player/PlayerWeapons.cs) and [PlayerCasting](../src/Chaos/Player/PlayerCasting.cs) | Independent trigger and spell presses through Worlds `Presses`. |
 | [GunReload](../src/Chaos/Range/GunReload.cs) | One gun's elapsed work and duration, with the mapping to the authored motion, transfer cues and HUD stage. |
-| [ChaosCountryArms](../src/Chaos/Range/ChaosCountryArms.cs) | Country presentation. Loads the rigs, steps motion, publishes viewmodel facts and applies joint overrides. Extend this path with the existing [Field](../src/Chaos/Field) controllers. |
+| [ChaosCountryArms](../src/Chaos/Range/ChaosCountryArms.cs) | Country presentation. Loads arms and weapons, steps motion, chooses the clips and publishes viewmodel facts. |
+| [ClipArms](../src/Chaos/Range/ClipArms.cs) | The player's arms. Plays the chosen clips, blends them and says where the weapon goes. |
+| [Field](../src/Chaos/Field) controllers | Each action's length, cues and recoil, and the weapon's moving parts. In the cottage party study they also move the old gloves. |
 
 ## How the motion is built
 
-The first-person arms are custom skinned meshes. The GLBs supply geometry,
-joint pivots, weights and fitted grips. C# supplies the motion at runtime.
-The third-person cast uses a separate rig and clips. You can tune a punch
-or a reload in C# without opening Studio or rebaking the mesh.
+The player's arms are a Parahuman on the shared first-person rig. They play
+keyed clips, which also hold the weapon: [First-person arms, weapons and
+clips](first-person-clips.md) says how to change them. C# keeps the clock. A
+controller says how far its action is, and the clip shows that moment, so a
+pose changes in Studio and a duration changes in C#. Controllers also move a
+weapon's own parts, such as the hammer, cylinder and ramrod.
+
+The [cottage party](cottage-party.md) study still has the earlier gloves, which
+the same controllers move joint by joint. The table marks what only it uses.
 
 | Phase | What to keep together |
 | --- | --- |
 | Start | Keep one controller per item across frames. Resolve joints by name when loading the rig. Start accepted strikes once. Sample an active country reload from the armory. |
 | Step | Advance elapsed seconds with `Step`. Detect a cue when `previous < cue && current >= cue`. A long step may cross several cues. |
-| Position | `FieldKit.Pose` gives the base carry. The action's `Hold` moves the whole item and its fixed grip. Publish that transform on `RenderLayer.Viewmodel`. Punches keep the common root and move the two arms through joints. |
-| Articulate | Pass the same final hold to the hand solver. Submit the returned overrides with `engine.Animation.SetPose`. The buffers are reused, so consume them before sampling again. An empty cached result from `SupportHand.Pose` means leave the last pose alone. |
+| Position (study) | `FieldKit.Pose` gives the base carry. The action's `Hold` moves the whole item and its fixed grip. Publish that transform on `RenderLayer.Viewmodel`. Punches keep the common root and move the two arms through joints. |
+| Articulate (study) | Pass the same final hold to the hand solver. Submit the returned overrides with `engine.Animation.SetPose`. The buffers are reused, so consume them before sampling again. An empty cached result from `SupportHand.Pose` means leave the last pose alone. |
 | Finish | Apply the resting overrides once, including persistent parts such as the cylinder and blade. Clear transient props and queued inputs on interruption. Dispose instances when leaving the presentation. |
 
-The [workshop](../scripts/atelier/workshop.mjs) authors in centimetres with
+For the study, the [workshop](../scripts/atelier/workshop.mjs) authors in centimetres with
 `+Z` forward. Runtime holds use metres, radians and `-Z` forward. The viewmodel
 has a 55.1° vertical field of view. Keep contact on the prop in model space,
 then solve the [sleeve](../src/Chaos/Field/Sleeve.cs) back to the shoulder.

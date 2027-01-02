@@ -35,8 +35,8 @@ internal sealed class RevolverReload
         cylinder = Joint("Cylinder");
         catchLever = Joint("Catch");
         extractor = Joint("Extractor");
-        thumb = Joint("Dispatch thumb");
-        index = Joint("Dispatch index");
+        thumb = HeldJoints.Hand(pistol.Span, "Dispatch thumb");
+        index = HeldJoints.Hand(pistol.Span, "Dispatch index");
         for (int i = 0; i < cases.Length; i++) cases[i] = Joint($"Case {i}");
         loader = AnimationJoints.IndexOf(tool.Span, "Loader");
         rounds = AnimationJoints.IndexOf(tool.Span, "Cartridges");

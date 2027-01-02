@@ -34,13 +34,13 @@ internal sealed class SledgehammerSwing(ReadOnlyMemory<AnimationJointInfo> rig)
     internal static readonly Vector3 Anchor = new(0, -.295f, .0056f);
     private static readonly Vector3 Wrist = new(.022684f, -.0184f, .04346f);
 
-    private readonly uint grip = AnimationJoints.IndexOf(rig.Span, "Sliding grip");
-    private readonly uint lower = AnimationJoints.IndexOf(rig.Span, "Lower hand");
+    private readonly uint grip = HeldJoints.Hand(rig.Span, "Sliding grip");
+    private readonly uint lower = HeldJoints.Hand(rig.Span, "Lower hand");
     private readonly SupportGlove left = new(rig);
     private readonly Sleeve right = new(
-        AnimationJoints.IndexOf(rig.Span, "Shooting forearm"),
-        AnimationJoints.IndexOf(rig.Span, "Shooting upper sleeve"),
-        AnimationJoints.IndexOf(rig.Span, "Shooting elbow fold"),
+        HeldJoints.Hand(rig.Span, "Shooting forearm"),
+        HeldJoints.Hand(rig.Span, "Shooting upper sleeve"),
+        HeldJoints.Hand(rig.Span, "Shooting elbow fold"),
         Vector3.Normalize(new Vector3(.31f, -.66f, .67f)) * .236f,
         new(.72f, -1, .12f));
     private readonly JointOverride[] joints = new JointOverride[5 + SupportGlove.Count];

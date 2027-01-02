@@ -25,7 +25,7 @@ internal sealed class OpenGlove
     internal OpenGlove(ReadOnlyMemory<AnimationJointInfo> rig, string name, int side)
     {
         this.side = side;
-        uint Joint(string part) => AnimationJoints.IndexOf(rig.Span, name + " " + part);
+        uint Joint(string part) => HeldJoints.Hand(rig.Span, name + " " + part);
         root = Joint("arm");
         palm = Joint("palm");
         thumb = Joint("thumb");

@@ -14,8 +14,8 @@ internal readonly record struct ClipView(string Rest, string? Aim, float Aiming,
 internal readonly record struct ClipAction(string Clip, float Time, string? Raised = null, float Share = 1, float Fade = .1f, bool Loops = false);
 
 /// <summary>
-/// Chaos's gloves on the shared first-person rig (<c>fp-view-68</c>), playing clips (see
-/// <c>authoring/tools/arms/clips.py</c>). The clips hold the weapon too: <see cref="Play"/> says where its model goes.
+/// The player's Parahuman arms on the shared first-person rig (<c>fp-view-68</c>), playing clips (see
+/// <c>docs/first-person-clips.md</c>). The clips hold the weapon too: <see cref="Play"/> says where its model goes.
 /// </summary>
 internal sealed class ClipArms : IDisposable
 {
@@ -31,23 +31,24 @@ internal sealed class ClipArms : IDisposable
     private readonly AnimationJointWeight[][] arms;
     private readonly uint weaponJoint;
     private readonly Chain[] chains;
+    private readonly JointTwist[] twists;
     private readonly AnimationLayerSet layers = new();
     private readonly List<(string Clip, float Time, float Weight)> laid = [];
     private readonly Dictionary<string, Hold> still = [];
-    private readonly JointOverride[] joined = new JointOverride[8];
+    private readonly JointOverride[] joined = new JointOverride[6];
     private AnimationInstance? instance;
     private double? last;
     private string? rest;
     private (string Clip, string? Raised, float Time, float Weight)? playing, leaving;
     private float blend = 1, fade;
 
-    internal ClipArms(IEngineContext engine, ulong id, JsonElement about, IReadOnlyList<Material> finishes)
+    internal ClipArms(IEngineContext engine, ulong id, JsonElement about, Material paint)
     {
         (this.engine, this.id) = (engine, id);
-        using (ContentReference source = engine.Content.OpenReference(new("atelier/arms/arms.glb")))
+        using (ContentReference source = engine.Content.OpenReference(new("atelier/held/arms.glb")))
             model = engine.Animation.OpenAnimatedMeshFromContent(new(source));
         look = engine.Animation.CreateAnimatedMeshAppearance(new(model));
-        engine.Animation.UpdateAnimatedMeshMaterials(new(look, finishes.Select((finish, i) => new MeshMaterialBinding((uint)i, finish)).ToArray()));
+        engine.Animation.UpdateAnimatedMeshMaterials(new(look, new MeshMaterialBinding[] { new(0, paint) }));
         JsonElement lengths = about.GetProperty("clips");
         uint index = 0;
         foreach (AnimationClipInfo clip in engine.Animation.ReadClips(model).Span)
@@ -62,6 +63,7 @@ internal sealed class ClipArms : IDisposable
         arms = [Below(joints, "clavicle_l"), Below(joints, "clavicle_r")];
         JointPose[] atRest = engine.Animation.SampleModelJointPose(AnimationModelPoseSampleRequest.OfClip(model, "", 0, Unplaced)).ToArray();
         chains = [Chain.Of(joints, atRest, "l"), Chain.Of(joints, atRest, "r")];
+        twists = RigTwist.Resolve(joints, Ue5FirstPersonRig.Twists);
     }
 
     /// <summary>The drawn arms, for light in the gloves. Null until they have been drawn.</summary>
@@ -105,8 +107,8 @@ internal sealed class ClipArms : IDisposable
         Arm[] drawn = [all.Left.Under(all.Weapon), all.Right.Under(all.Weapon)];
         if (left is { } lc) drawn[0] = Mix(drawn[0], Sample(lc.Clip, lc.Time, raised).Left, lc.Share, chains[0]);
         if (right is { } rc) drawn[1] = Mix(drawn[1], Sample(rc.Clip, rc.Time, raised).Right, rc.Share, chains[1]);
-        for (int i = 0; i < 2; i++) chains[i].Pose(joined.AsSpan(4 * i), drawn[i]);
-        engine.Animation.SetPose(new(instance, default, joined));
+        for (int i = 0; i < 2; i++) chains[i].Pose(joined.AsSpan(3 * i), drawn[i]);
+        engine.Animation.SetPose(new(instance, default, joined, twists));
 
         if (weapon is null || !seats.TryGetValue(weapon, out Transform seat)) return null;
         Transform held = Under(all.Weapon, seat);
@@ -233,17 +235,16 @@ internal sealed class ClipArms : IDisposable
         internal Arm Under(Transform parent) => new(ClipArms.Under(parent, Upper), ClipArms.Under(parent, Lower), ClipArms.Under(parent, Hand));
     }
 
-    /// <summary>One arm's joints, its bones in their own joints' space, and how the sleeve folds at the elbow.</summary>
-    private sealed record Chain(uint Upper, uint Lower, uint Fold, uint Hand, Vector3 UpperArm, Vector3 Forearm, Quaternion Straight)
+    /// <summary>One arm's joints, and its bones in their own joints' space.</summary>
+    private sealed record Chain(uint Upper, uint Lower, uint Hand, Vector3 UpperArm, Vector3 Forearm)
     {
         internal static Chain Of(ReadOnlySpan<AnimationJointInfo> joints, JointPose[] rest, string side)
         {
             uint upper = AnimationJoints.IndexOf(joints, $"upperarm_{side}"), lower = AnimationJoints.IndexOf(joints, $"lowerarm_{side}"), hand = AnimationJoints.IndexOf(joints, $"hand_{side}");
             Transform u = rest[upper].Model, l = rest[lower].Model, h = rest[hand].Model;
-            return new(upper, lower, AnimationJoints.IndexOf(joints, $"lowerarm_twist_02_{side}"), hand,
+            return new(upper, lower, hand,
                 Vector3.Transform(l.Translation - u.Translation, Quaternion.Conjugate(u.Rotation)),
-                Vector3.Transform(h.Translation - l.Translation, Quaternion.Conjugate(l.Rotation)),
-                Quaternion.Conjugate(u.Rotation) * l.Rotation);
+                Vector3.Transform(h.Translation - l.Translation, Quaternion.Conjugate(l.Rotation)));
         }
 
         internal Arm Read(ReadOnlySpan<JointPose> joints) => new(joints[(int)Upper].Model, joints[(int)Lower].Model, joints[(int)Hand].Model);
@@ -252,8 +253,7 @@ internal sealed class ClipArms : IDisposable
         {
             to[0] = JointOverride.Place(Upper, PoseSpace.Model, arm.Upper.Translation, arm.Upper.Rotation);
             to[1] = JointOverride.Place(Lower, PoseSpace.Model, arm.Lower.Translation, arm.Lower.Rotation);
-            to[2] = JointOverride.Place(Fold, PoseSpace.Model, arm.Lower.Translation, Quaternion.Slerp(arm.Lower.Rotation, arm.Upper.Rotation * Straight, .5f));
-            to[3] = JointOverride.Place(Hand, PoseSpace.Model, arm.Hand.Translation, arm.Hand.Rotation);
+            to[2] = JointOverride.Place(Hand, PoseSpace.Model, arm.Hand.Translation, arm.Hand.Rotation);
         }
     }
 

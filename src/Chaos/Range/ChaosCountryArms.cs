@@ -13,26 +13,23 @@ namespace Chaos.Range;
 
 /// <summary>
 /// Renders and animates the player's held <see cref="FieldKit"/> weapon anywhere in the country
-/// (Redgate, Firing Range, valley road, Northbank) using the exact same weapon models, poses, and
-/// powder/spark effects as <see cref="CottageParty"/>, driven in lockstep with <see cref="ChaosArmory"/>
-/// and <see cref="ChaosWorld.Strikes"/>. Falls back silently when <c>atelier/*.glb</c> content is absent
-/// in headless tests.
+/// (Redgate, Firing Range, valley road, Northbank), driven in lockstep with <see cref="ChaosArmory"/>
+/// and <see cref="ChaosWorld.Strikes"/>. <see cref="ClipArms"/> plays the arms and holds the weapon; the controllers
+/// in Chaos.Field time each action and move the weapon's own parts. Falls back silently when <c>atelier/held</c>
+/// content is absent in headless tests.
 /// </summary>
 internal sealed class ChaosCountryArms : IDisposable
 {
     private const ulong FirstId = 95_000;
     private static readonly Color White = new(1, 1, 1, 1);
-    private static readonly string[] FinishNames = ["steel", "iron", "gold", "bronze", "walnut", "wood", "leather", "cloth", "seam", "ivory", "red", "black"];
 
     private readonly IEngineContext engine;
     private readonly Stack<IDisposable> owned = [];
-    private readonly Appearance[] equipment = [];
+    // By FieldItem. Fists and bombs are hands alone.
+    private readonly Appearance?[] equipment = [];
     private readonly Appearance? loader;
-    // The same weapons without hands, and the gloves on the shared rig. Loaded when the clips are first asked for.
-    private readonly Dictionary<string, Material[]> worn = [];
-    private Appearance?[] bare = [];
-    private Appearance? bareLoader;
-    private ClipArms? clipArms;
+    private readonly ClipArms? clipArms;
+    private readonly JointOverride[] parts = new JointOverride[64];
     private readonly Appearance? bombProp;
     private readonly SupportHand? support;
     private readonly CarbineShot? carbineShot;
@@ -53,7 +50,7 @@ internal sealed class ChaosCountryArms : IDisposable
     private readonly List<Transform> bombPoses = [];
 
     private readonly FieldKit kit = new();
-    private AnimationInstance? hands, pistolGrip, loadHand, swordArm, pickArms, sledgeArms, freeHand, flintGrip, flintStock, boxing;
+    private AnimationInstance? hands, pistolGrip, loadHand, swordArm, pickArms, sledgeArms, flintGrip, flintStock;
     private string? activeReloadWeapon;
     private bool restorePistol, restoreSword, restorePick, restoreSledge;
     private bool disposed;
@@ -64,59 +61,58 @@ internal sealed class ChaosCountryArms : IDisposable
         bool loadedAny = false;
         try
         {
-            RenderResource steel = Open("shaders/carbine.wgsl");
+            RenderResource paint = Open("shaders/held.wgsl");
             loadedAny = true;
-            RenderResource ramps = Open("atelier/carbine-ramps.png");
-            Material FinishRow(int i, float wear, bool skinned) =>
-                Own(engine.Graphics.CreateMaterial(new MaterialRequest(White, default, i < 4 ? .36f : .73f, White, Vector3.Zero, 0, true)
+            Material Painted(string name, bool skinned) =>
+                Own(engine.Graphics.CreateMaterial(new MaterialRequest(White, new RenderResourceReference(Open($"atelier/held/{name}.png")), 1, White, Vector3.Zero, 0, true)
                 {
-                    Shader = new MaterialShader(steel, new Vector4(i, wear, 0, 0)) { TextureA = ramps, Skinned = skinned },
+                    Metalness = 1,
+                    OrmMap = new RenderResourceReference(Open($"atelier/held/{name}-orm.png", TextureColorSpace.Linear)),
+                    Shader = new MaterialShader(paint, default) { Skinned = skinned },
                 }));
 
-            Material[] finishes = new Material[12];
-            for (int i = 0; i < finishes.Length; i++) finishes[i] = FinishRow(i, 0, skinned: true);
-            Appearance rifle = Load("carbine", finishes, out RenderResource carbine);
-
-            for (int i = 0; i < 4; i++) finishes[i] = FinishRow(i, .74f, skinned: true);
-            Appearance pistol = Load("pistol", finishes, out RenderResource revolver);
-            loader = Load("loader", finishes, out RenderResource charge);
+            Appearance rifle = Load("carbine", Painted("carbine", skinned: true), out RenderResource carbine);
+            Appearance pistol = Load("pistol", Painted("pistol", skinned: true), out RenderResource revolver);
+            loader = Load("loader", Painted("loader", skinned: true), out RenderResource charge);
             var pistolRig = engine.Animation.ReadJoints(revolver);
             revolverReload = new(pistolRig, engine.Animation.ReadJoints(charge));
             revolverShot = new(pistolRig, revolverReload.Drum);
 
-            Appearance sword = Load("sword", finishes, out RenderResource sabreModel);
+            Appearance sword = Load("sword", Painted("sword", skinned: true), out RenderResource sabreModel);
             sabre = new(engine.Animation.ReadJoints(sabreModel));
 
-            Appearance shortArm = Load("flint-pistol", finishes, out RenderResource shortModel);
-            Appearance longArm = Load("flint-rifle", finishes, out RenderResource longModel);
+            Appearance shortArm = Load("flint-pistol", Painted("flint-pistol", skinned: true), out RenderResource shortModel);
+            Appearance longArm = Load("flint-rifle", Painted("flint-rifle", skinned: true), out RenderResource longModel);
             flintPistol = new(engine.Animation.ReadJoints(shortModel), pistol: true);
             flintRifle = new(engine.Animation.ReadJoints(longModel), pistol: false);
 
-            for (int i = 0; i < 2; i++) finishes[i] = FinishRow(i, 1.43f, skinned: true);
-            Appearance pickLook = Load("pickaxe", finishes, out RenderResource pickaxe);
+            Appearance pickLook = Load("pickaxe", Painted("pickaxe", skinned: true), out RenderResource pickaxe);
             pick = new(engine.Animation.ReadJoints(pickaxe));
 
-            Appearance sledgeLook = Load("sledgehammer", finishes, out RenderResource sledgeModel);
+            Appearance sledgeLook = Load("sledgehammer", Painted("sledgehammer", skinned: true), out RenderResource sledgeModel);
             sledge = new(engine.Animation.ReadJoints(sledgeModel));
 
-            Appearance gloves = Load("fists", [finishes[2], finishes[3], .. finishes[5..11]], out RenderResource fistsModel);
-            fists = new(engine.Animation.ReadJoints(fistsModel));
+            Material glow = Own(engine.Graphics.CreateMaterial(new MaterialRequest(White, default, .36f, White, Vector3.Zero, 0, true)
+            {
+                Shader = new MaterialShader(paint, Vector4.UnitX) { Skinned = true },
+            }));
+            Appearance sparks = Load("sparks", glow, out RenderResource sparksModel);
+            var sparkRig = engine.Animation.ReadJoints(sparksModel);
+            handAction = new(sparkRig);
+            Casting = new(sparkRig);
+            fists = new(sparkRig);
 
-            Appearance openHands = Load("casting", [finishes[0], finishes[2], finishes[3], .. finishes[5..11]], out RenderResource castModel);
-            worn["casting"] = [.. finishes];
-            var gloveRig = engine.Animation.ReadJoints(castModel);
-            handAction = new(gloveRig);
-            Casting = new(gloveRig);
+            bombProp = Load("bomb", Painted("bomb", skinned: false), out _);
 
-            bombProp = Load("bomb",
-                [FinishRow(0, 1.1f, false), FinishRow(1, 1.43f, false), FinishRow(2, .4f, false), FinishRow(3, .74f, false),
-                 FinishRow(8, 0, false), FinishRow(9, 0, false), FinishRow(10, 0, false)],
-                out _);
-
-            equipment = [rifle, pistol, pickLook, shortArm, longArm, sword, gloves, openHands, openHands, sledgeLook, openHands];
+            equipment = [rifle, pistol, pickLook, shortArm, longArm, sword, null, sparks, null, sledgeLook, null];
             var rifleRig = engine.Animation.ReadJoints(carbine);
             support = new(rifleRig);
             carbineShot = new(rifleRig);
+
+            using Stream file = typeof(ChaosCountryArms).Assembly.GetManifestResourceStream("atelier/arms.json")
+                ?? throw new InvalidOperationException("The build has no atelier/held/arms.json.");
+            using JsonDocument about = JsonDocument.Parse(file);
+            clipArms = Own(new ClipArms(engine, FirstId + 30, about.RootElement, Painted("arms", skinned: true)));
             effects = Own(new ShotEffects(engine));
             HasVisuals = true;
         }
@@ -136,8 +132,6 @@ internal sealed class ChaosCountryArms : IDisposable
     internal BallEffects? Ball => effects?.Ball;
     internal float AimShare => HasVisuals ? kit.ThumbRoll : 0f;
     internal bool HasVisuals { get; }
-    /// <summary>Whether clips move the arms and weapons instead of the curves in Chaos.Field.</summary>
-    internal bool ClipLed { get; private set; }
     /// <summary>A developer's stand-in for holding aim or guard: "sights", "guard" or null.</summary>
     internal string? Posed { get; set; }
     internal string? LoadWarning { get; }
@@ -490,13 +484,13 @@ internal sealed class ChaosCountryArms : IDisposable
                 HandOffset primaryMotion = kit.Showing == FieldItem.Spell && Casting?.Hands == CastHands.Left
                     ? leftMotion
                     : rightMotion;
-                // Clips hold the weapon themselves. The curves' hold still places the parts that move within it.
+                // The clips hold the weapon. The controllers' hold still places the parts that move within it.
                 Transform held = hold;
                 float drop = !CastingAlongside ? 0 : castLift * (LendsStock ? .068f : OffHandCasting ? 0 : .72f);
                 float lower = LendsStock ? 0 : .42f * (1 - castLift);
                 // The hand that holds the weapon goes down with it and comes back up casting, changing over out of view.
                 float casts = LendsStock ? castLift : OffHandCasting || castLift >= .5f ? 1 : 0;
-                if (ClipLed && clipArms!.Play(ClipsNow(mounted, guardHeight, carriesBomb), SeatOf(kit.Showing), seconds,
+                if (clipArms!.Play(ClipsNow(mounted, guardHeight, carriesBomb), SeatOf(kit.Showing), seconds,
                         CastingAlongside && Casting!.Hands != CastHands.Right ? CastNow() with { Share = casts } : null,
                         CastingAlongside && Casting!.Hands != CastHands.Left ? CastNow() with { Share = casts } : null,
                         drop - lower) is { } seated)
@@ -507,7 +501,7 @@ internal sealed class ChaosCountryArms : IDisposable
                 int slot = (int)kit.Showing;
                 if (slot >= 0 && slot < equipment.Length)
                 {
-                    ulong weaponObjectId = First + (ulong)slot;
+                    ulong weaponObjectId = FirstId + (ulong)slot;
                     if (CastingAlongside)
                     {
                         hold = hold with { Translation = hold.Translation - Vector3.UnitY * drop };
@@ -517,29 +511,17 @@ internal sealed class ChaosCountryArms : IDisposable
                         HandOffset spellMotion = OffHandCasting ? leftMotion : rightMotion;
                         Transform spellRoot = ChaosBodyMotion.ApplyHandOffset(spellBase, in spellMotion, aim: 0f);
                         const int open = (int)FieldItem.Spell;
-                        factBuffer[count++] = new(First + open, false, 0, spellRoot, Looks[open]!, true, RenderLayer.Viewmodel, ShadowCasting.None);
+                        factBuffer[count++] = new(FirstId + open, false, 0, spellRoot, equipment[open]!, true, RenderLayer.Viewmodel, ShadowCasting.None);
                         PoseMagic(spellRoot, eyes, player);
                     }
-                    if (!ClipLed && guardHeight > 0 && !OffHandCasting && kit.Showing is FieldItem.Pistol or FieldItem.FlintPistol)
-                    {
-                        const int f = (int)FieldItem.Fists;
-                        Transform glovesBase = new(Vector3.Zero, Quaternion.Identity, Vector3.One);
-                        Transform glovesRoot = ChaosBodyMotion.ApplyHandOffset(glovesBase, in leftMotion, aim: 0f);
-                        boxing ??= engine.Animation.CreateInstance(new(equipment[f], FirstId + f));
-                        engine.Animation.SetPose(new(boxing, default, fists!.Pose(glovesBase, guardHeight, offHandOnly: true)));
-                        factBuffer[count++] = new(FirstId + f, false, 0, glovesRoot, equipment[f], true, RenderLayer.Viewmodel, ShadowCasting.None);
-                    }
                     bool showWeapon = !CastingAlongside || OffHandCasting || castLift < .95f;
-                    if (Looks[slot] is { } weapon)
+                    if (equipment[slot] is { } weapon)
                         factBuffer[count++] = new(weaponObjectId, false, 0, root, weapon, showWeapon, RenderLayer.Viewmodel, ShadowCasting.None);
-                    if (LoaderVisible && LoaderLook is { } tool)
-                        factBuffer[count++] = new(First + 20, false, 0, root, tool, true, RenderLayer.Viewmodel, ShadowCasting.None);
-                    if (ClipLed)
-                    {
-                        // The draw and the body's sway move hands and weapon as one, from where the clips hold them.
-                        Transform still = SeatOf(kit.Showing) is null ? new(Vector3.Zero, Quaternion.Identity, Vector3.One) : undropped;
-                        factBuffer[count++] = clipArms!.Fact(ClipArms.Between(still, root));
-                    }
+                    if (LoaderVisible && loader is { } tool)
+                        factBuffer[count++] = new(FirstId + 20, false, 0, root, tool, true, RenderLayer.Viewmodel, ShadowCasting.None);
+                    // The draw and the body's sway move hands and weapon as one, from where the clips hold them.
+                    Transform still = SeatOf(kit.Showing) is null ? new(Vector3.Zero, Quaternion.Identity, Vector3.One) : undropped;
+                    factBuffer[count++] = clipArms.Fact(ClipArms.Between(still, root));
                     if (kit.Showing == FieldItem.Bomb && bombProp is not null)
                     {
                         if (carriesBomb)
@@ -549,7 +531,7 @@ internal sealed class ChaosCountryArms : IDisposable
                         }
                     }
 
-                    effects!.Gloves = ClipLed ? clipArms!.Instance : null;
+                    effects!.Gloves = clipArms.Instance;
                     UpdatePoses(armory, hold, release, eyes, player, seconds, weaponObjectId, guardHeight);
                     effects.Present(root, seconds);
                 }
@@ -560,7 +542,7 @@ internal sealed class ChaosCountryArms : IDisposable
             effects!.Present(new Transform(Vector3.Zero, Quaternion.Identity, Vector3.One), seconds);
         }
 
-        if (ClipLed && (flying || hideViewmodel || !kit.Visible))
+        if (flying || hideViewmodel || !kit.Visible)
         {
             effects!.Gloves = null;
             clipArms!.Hidden();
@@ -580,10 +562,10 @@ internal sealed class ChaosCountryArms : IDisposable
     private void PoseMagic(Transform hold, Vector3 eyes, PlayerBody player)
     {
         const int slot = (int)FieldItem.Spell;
-        castingHands ??= engine.Animation.CreateInstance(new(Looks[slot]!, First + slot));
-        engine.Animation.SetPose(new(castingHands, default, Casting!.Pose(hold, LendsStock ? castLift : 1)));
+        castingHands ??= engine.Animation.CreateInstance(new(equipment[slot]!, FirstId + slot));
+        PoseParts(castingHands, Casting!.Pose(hold, LendsStock ? castLift : 1));
         engine.Animation.SetInstanceParameter(new(castingHands, Casting.Light));
-        if (ClipLed && clipArms!.Instance is { } gloves) engine.Animation.SetInstanceParameter(new(gloves, Casting.Light));
+        if (clipArms!.Instance is { } gloves) engine.Animation.SetInstanceParameter(new(gloves, Casting.Light));
         if (Casting is { Active: true, Motion: CastMotion.Channel })
         {
             Vector4 light = Casting.Light;
@@ -595,21 +577,21 @@ internal sealed class ChaosCountryArms : IDisposable
     {
         if (kit.Showing == FieldItem.Carbine)
         {
-            hands ??= engine.Animation.CreateInstance(new(Looks[0]!, First));
+            hands ??= engine.Animation.CreateInstance(new(equipment[0]!, FirstId));
             if (carbineShot!.Discharge)
             {
                 effects!.Fire(hands, carry, eyes, player, seconds, FieldItem.Carbine);
                 carbineShot.Presented();
             }
             var pose = support!.Pose(hold, kit.ThumbRoll, null, eyes, player.Gaze.Forward, player.ViewFov, carbineShot, guardHeight, OffHandCasting ? castLift : 0, player.HandFov);
-            if (!pose.IsEmpty) engine.Animation.SetPose(new(hands, default, pose));
+            if (!pose.IsEmpty) PoseParts(hands, pose);
         }
         else if (ActiveFlint is { } flint)
         {
             int slot = (int)kit.Showing;
             ref AnimationInstance? grip = ref (flint.Pistol ? ref flintGrip : ref flintStock);
-            grip ??= engine.Animation.CreateInstance(new(Looks[slot]!, weaponObjectId));
-            engine.Animation.SetPose(new(grip, default, flint.Pose(hold, kit.ThumbRoll, guardHeight, OffHandCasting ? castLift : 0)));
+            grip ??= engine.Animation.CreateInstance(new(equipment[slot]!, weaponObjectId));
+            PoseParts(grip, flint.Pose(hold, kit.ThumbRoll, guardHeight, OffHandCasting ? castLift : 0));
             if (flint.Sparks || flint.PanFlash)
                 effects!.Pan(grip, carry, eyes, player, seconds, flint);
             if (flint.Discharge)
@@ -619,101 +601,58 @@ internal sealed class ChaosCountryArms : IDisposable
         else if (kit.Showing == FieldItem.Sword && (sabre!.Active || restoreSword))
         {
             const int s = (int)FieldItem.Sword;
-            swordArm ??= engine.Animation.CreateInstance(new(Looks[s]!, First + (ulong)s));
-            engine.Animation.SetPose(new(swordArm, default, sabre.Pose(hold)));
+            swordArm ??= engine.Animation.CreateInstance(new(equipment[s]!, FirstId + (ulong)s));
+            PoseParts(swordArm, sabre.Pose(hold));
             restoreSword = sabre.Active;
         }
         else if (kit.Showing == FieldItem.Pickaxe && (restorePick || pick!.Active || pickArms is null || guardHeight > 0))
         {
             const int p = (int)FieldItem.Pickaxe;
-            pickArms ??= engine.Animation.CreateInstance(new(Looks[p]!, First + (ulong)p));
-            engine.Animation.SetPose(new(pickArms, default, pick!.Pose(hold, guardHeight)));
+            pickArms ??= engine.Animation.CreateInstance(new(equipment[p]!, FirstId + (ulong)p));
+            PoseParts(pickArms, pick!.Pose(hold, guardHeight));
             restorePick = pick.Active || guardHeight > 0;
         }
         else if (kit.Showing == FieldItem.Sledgehammer && (restoreSledge || sledge!.Active || sledgeArms is null || guardHeight > 0))
         {
             const int sl = (int)FieldItem.Sledgehammer;
-            sledgeArms ??= engine.Animation.CreateInstance(new(Looks[sl]!, First + (ulong)sl));
-            engine.Animation.SetPose(new(sledgeArms, default, sledge!.Pose(hold, guardHeight)));
+            sledgeArms ??= engine.Animation.CreateInstance(new(equipment[sl]!, FirstId + (ulong)sl));
+            PoseParts(sledgeArms, sledge!.Pose(hold, guardHeight));
             restoreSledge = sledge.Active || guardHeight > 0;
         }
         else if (kit.Showing == FieldItem.Spell)
         {
             PoseMagic(hold, eyes, player);
         }
-        else if (ClipLed && kit.Showing is FieldItem.Bomb or FieldItem.Fists)
-        {
-            // Nothing but hands, and the clips have those.
-        }
-        else if (kit.Showing == FieldItem.Bomb)
-        {
-            const int b = (int)FieldItem.Bomb;
-            freeHand ??= engine.Animation.CreateInstance(new(equipment[b], FirstId + (ulong)b));
-            engine.Animation.SetPose(new(freeHand, default, handAction!.Pose(hold, carryingIdle: !handAction.Active && armory.HasCarried("bomb"))));
-        }
-        else if (kit.Showing == FieldItem.Fists)
-        {
-            const int f = (int)FieldItem.Fists;
-            boxing ??= engine.Animation.CreateInstance(new(equipment[f], FirstId + (ulong)f));
-            engine.Animation.SetPose(new(boxing, default, fists!.Pose(hold, guard: guardHeight)));
-        }
         else if (kit.Showing == FieldItem.Pistol && (revolverReload!.Active || revolverShot!.Active || revolverShot.Whip.Active || revolverShot.Discharge || restorePistol))
         {
             const int p = (int)FieldItem.Pistol;
-            pistolGrip ??= engine.Animation.CreateInstance(new(Looks[p]!, First + (ulong)p));
+            pistolGrip ??= engine.Animation.CreateInstance(new(equipment[p]!, FirstId + (ulong)p));
             if (revolverShot!.Discharge)
             {
                 effects!.Fire(pistolGrip, carry, eyes, player, seconds, FieldItem.Pistol);
                 revolverShot.Presented();
             }
             if (revolverShot.Whip.Active)
-                engine.Animation.SetPose(new(pistolGrip, default, revolverShot.WhipPose(hold)));
+                PoseParts(pistolGrip, revolverShot.WhipPose(hold));
             else if (revolverShot.Active)
-                engine.Animation.SetPose(new(pistolGrip, default, revolverShot.Pose()));
+                PoseParts(pistolGrip, revolverShot.Pose());
             else
             {
                 revolverReload!.Pose(hold);
-                engine.Animation.SetPose(new(pistolGrip, default, revolverReload.Gun));
+                PoseParts(pistolGrip, revolverReload.Gun);
             }
-            if (LoaderVisible && LoaderLook is { } tool)
+            if (LoaderVisible && loader is { } tool)
             {
-                loadHand ??= engine.Animation.CreateInstance(new(tool, First + 20));
-                engine.Animation.SetPose(new(loadHand, default, revolverReload!.Left));
+                loadHand ??= engine.Animation.CreateInstance(new(tool, FirstId + 20));
+                PoseParts(loadHand, revolverReload!.Left);
             }
             restorePistol = revolverReload.Active || revolverShot.Active || revolverShot.Whip.Active;
         }
     }
 
-    private ulong First => ClipLed ? FirstId + 200 : FirstId;
-    private Appearance?[] Looks => ClipLed ? bare : equipment;
-    private Appearance? LoaderLook => ClipLed ? bareLoader : loader;
-
-    /// <summary>Moves the arms by clips or by curves. Returns why not when it cannot.</summary>
-    internal string? LeadByClips(bool clips)
-    {
-        if (!HasVisuals) return LoadWarning ?? "There are no first-person models.";
-        if (clips == ClipLed) return null;
-        if (clips && clipArms is null)
-        {
-            using Stream file = typeof(ChaosCountryArms).Assembly.GetManifestResourceStream("atelier/arms.json")
-                ?? throw new InvalidOperationException("The build has no atelier/arms/arms.json.");
-            using JsonDocument about = JsonDocument.Parse(file);
-            JsonElement finishes = about.RootElement.GetProperty("finishes");
-            Material[] Finish(string model, string set) =>
-                [.. finishes.GetProperty(model).EnumerateArray().Select(name => worn[set][Array.IndexOf(FinishNames, name.GetString()!)])];
-            Appearance Bare(string name) => Load($"bare/{name}", Finish(name, name), out _);
-            bareLoader = Bare("loader");
-            bare = [Bare("carbine"), Bare("pistol"), Bare("pickaxe"), Bare("flint-pistol"), Bare("flint-rifle"), Bare("sword"), null, Bare("casting"), null, Bare("sledgehammer"), null];
-            clipArms = Own(new ClipArms(engine, FirstId + 230, about.RootElement, Finish("arms", "casting")));
-        }
-        ReleaseInstances();
-        effects!.Forget();
-        support!.Forget();
-        if (!clips) clipArms!.Hidden();
-        ClipLed = clips;
-        restorePistol = restorePick = restoreSword = restoreSledge = true;
-        return null;
-    }
+    // A weapon's own moving parts. The hands come from the clips.
+    private void PoseParts(AnimationInstance weapon, ReadOnlyMemory<JointOverride> pose) =>
+        engine.Animation.SetPose(new(weapon, default, HeldJoints.Parts(pose, parts)));
 
     private static string? SeatOf(FieldItem item) => item switch
     {
@@ -814,16 +753,13 @@ internal sealed class ChaosCountryArms : IDisposable
             new RenderResourceContentRequest(source, TextureFilter.NearestMipmapped, TextureWrap.Clamp, space) { Deferred = true }).Handle);
     }
 
-    private Appearance Load(string name, Material[] finishes, out RenderResource model)
+    private Appearance Load(string name, Material look, out RenderResource model)
     {
-        using ContentReference source = engine.Content.OpenReference(new($"atelier/{name}.glb"));
+        using ContentReference source = engine.Content.OpenReference(new($"atelier/held/{name}.glb"));
         model = Own(engine.Animation.OpenAnimatedMeshFromContent(new(source) { Deferred = true }));
-        Appearance look = Own(engine.Animation.CreateAnimatedMeshAppearance(new(model)));
-        MeshMaterialBinding[] bindings = new MeshMaterialBinding[finishes.Length];
-        for (int i = 0; i < finishes.Length; i++) bindings[i] = new((uint)i, finishes[i]);
-        engine.Animation.UpdateAnimatedMeshMaterials(new(look, bindings));
-        if (finishes.Length == FinishNames.Length) worn[name] = [.. finishes];
-        return look;
+        Appearance appearance = Own(engine.Animation.CreateAnimatedMeshAppearance(new(model)));
+        engine.Animation.UpdateAnimatedMeshMaterials(new(appearance, new MeshMaterialBinding[] { new(0, look) }));
+        return appearance;
     }
 
     private void ReleaseInstances()
@@ -835,10 +771,8 @@ internal sealed class ChaosCountryArms : IDisposable
         pickArms?.Dispose(); pickArms = null;
         sledgeArms?.Dispose(); sledgeArms = null;
         castingHands?.Dispose(); castingHands = null;
-        freeHand?.Dispose(); freeHand = null;
         flintGrip?.Dispose(); flintGrip = null;
         flintStock?.Dispose(); flintStock = null;
-        boxing?.Dispose(); boxing = null;
     }
 
     private void DisposeOwned()

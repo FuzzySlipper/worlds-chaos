@@ -15,9 +15,9 @@ internal sealed class Sabre(ReadOnlyMemory<AnimationJointInfo> rig)
     internal static readonly Vector3 Point = new(0, .8678f, .1324f);
     private static readonly Vector3 Wrist = new(.020116f, -.0184f, .03854f);
     private static readonly Vector3 Forearm = Vector3.Normalize(new Vector3(.37f, -.92f, .21f)) * .236f;
-    private readonly uint elbow = AnimationJoints.IndexOf(rig.Span, "Shooting forearm");
-    private readonly uint upper = AnimationJoints.IndexOf(rig.Span, "Shooting upper sleeve");
-    private readonly uint fold = AnimationJoints.IndexOf(rig.Span, "Shooting elbow fold");
+    private readonly uint elbow = HeldJoints.Hand(rig.Span, "Shooting forearm");
+    private readonly uint upper = HeldJoints.Hand(rig.Span, "Shooting upper sleeve");
+    private readonly uint fold = HeldJoints.Hand(rig.Span, "Shooting elbow fold");
     private readonly JointOverride[] joints = new JointOverride[3];
     private SwordStroke previous;
     private SwordStroke? queued;

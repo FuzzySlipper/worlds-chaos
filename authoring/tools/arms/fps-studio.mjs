@@ -1,16 +1,16 @@
-// Chaos and Opportunity: the first-person tab in Asset Studio. It shows Chaos's own gloves playing the clips of
-// content/atelier/arms, and edits their keys. Save runs `authoring/tools/arms/bake.py save`, which writes the keys and bakes
-// the arms the game loads. The game plays them with `range.arms clips`.
+// Chaos and Opportunity: the first-person tab in Asset Studio. It shows the player's arms and weapons from
+// content/atelier/held, and edits the clips' keys. Save runs `authoring/tools/arms/bake.py save`, which writes the keys and
+// bakes the arms the game loads.
 
 const KEYS = 'authoring/motion/arms';
-const ATELIER = 'content/atelier';
+const HELD = 'content/atelier/held';
 // As bake.py has them: any bend plays, and the panel says which of them hurt.
 const WRIST = { flexion: 180, extension: 180, radial: 90, ulnar: 90 };
 
 const weapon = (id, label, rest, more) => ({
   id,
   label,
-  glb: `${ATELIER}/bare/${id}.glb`,
+  glb: `${HELD}/${id}.glb`,
   weaponRig: `${KEYS}/rigs/${id}.weapon-rig.json`,
   autoGrip: false,
   defaultAnimation: rest,

@@ -30,7 +30,7 @@ internal sealed class CarbineShot
         hammer = Joint("Hammer");
         pin = Joint("Firing pin");
         trigger = Joint("Trigger");
-        index = Joint("Shooting index");
+        index = HeldJoints.Hand(rig.Span, "Shooting index");
     }
 
     internal float Time => Reloading ? loading.Time : shotTime;

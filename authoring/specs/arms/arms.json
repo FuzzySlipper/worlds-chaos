@@ -1,0 +1,254 @@
+{
+  "schema": "first-person-arms/1",
+  "about": "Chaos's first-person arms. asset-studio's docs/motion/first-person-standard.md describes every field. Ramps are the finishes the weapons are painted in, dark to light.",
+  "skeleton": "field-coat",
+  "scale": 1.0,
+  "sheet": 1024,
+  "base": {
+    "schema": "parahuman/1",
+    "quality": "medium",
+    "surfaceMode": "styled",
+    "mittenHands": false,
+    "seed": 10493,
+    "params": {
+      "body.gender": 1,
+      "body.age": 0.4,
+      "body.muscle": 0.55,
+      "body.weight": 0.5,
+      "body.height": 1.8,
+      "body.proportions": 0.5,
+      "outfit.top": "none",
+      "outfit.bottom": "trousers",
+      "outfit.shoes": "boots",
+      "outfit.armor": "none",
+      "outfit.cloak": "none",
+      "style.hairStyle": "none"
+    },
+    "wardrobe": {}
+  },
+  "materials": {
+    "skin": {
+      "ramp": [
+        "#3a2018",
+        "#5a3424",
+        "#7c4a34",
+        "#9c6448",
+        "#b87e5e",
+        "#d09a78",
+        "#e6b896"
+      ],
+      "tone": 0.5,
+      "light": 0.2,
+      "detail": 0.5,
+      "rough": 0.7
+    },
+    "leather": {
+      "ramp": [
+        "#16141b",
+        "#20191e",
+        "#2d2224",
+        "#342728",
+        "#42322e",
+        "#54413a",
+        "#6a5141",
+        "#85694f",
+        "#a1825c",
+        "#c29b6e",
+        "#dabc90"
+      ],
+      "tone": 0.36,
+      "light": 0.1,
+      "detail": 0.1,
+      "folds": 0.06,
+      "grain": 0.17,
+      "rough": 0.62
+    },
+    "cloth": {
+      "ramp": [
+        "#151a21",
+        "#212730",
+        "#293338",
+        "#314245",
+        "#3f5252",
+        "#506460",
+        "#61786b",
+        "#809071",
+        "#9da57a",
+        "#b9bf91",
+        "#d7c493"
+      ],
+      "tone": 0.36,
+      "light": 0.1,
+      "detail": 0,
+      "folds": 0.1,
+      "grain": 0.13,
+      "rough": 0.95
+    },
+    "seam": {
+      "ramp": [
+        "#1d161c",
+        "#291c20",
+        "#302023",
+        "#3e2c29",
+        "#4a362d",
+        "#5a4134",
+        "#775437",
+        "#946a45",
+        "#b67b59",
+        "#c99965",
+        "#e6c796"
+      ],
+      "tone": 0.5,
+      "light": 0.1,
+      "grain": 0.12,
+      "rough": 0.8
+    },
+    "ivory": {
+      "ramp": [
+        "#4d3a2a",
+        "#766047",
+        "#958160",
+        "#b39d72",
+        "#cbb480",
+        "#d7c895",
+        "#ebdca7",
+        "#fce4b2",
+        "#ffebca",
+        "#fff7d3",
+        "#fff6d7"
+      ],
+      "tone": 0.42,
+      "light": 0.12,
+      "grain": 0.08,
+      "rough": 0.9
+    },
+    "red": {
+      "ramp": [
+        "#280e1a",
+        "#401423",
+        "#621f26",
+        "#842825",
+        "#9e3229",
+        "#c3462d",
+        "#da582e",
+        "#e07938",
+        "#e88e58",
+        "#fdbe7f",
+        "#ffebab"
+      ],
+      "tone": 0.38,
+      "light": 0.1,
+      "grain": 0.1,
+      "rough": 0.9
+    },
+    "gold": {
+      "ramp": [
+        "#2b1816",
+        "#46271d",
+        "#5d3a27",
+        "#765030",
+        "#986538",
+        "#b18448",
+        "#c79756",
+        "#ddb569",
+        "#f1cf8f",
+        "#ffe7a7",
+        "#fff4d2"
+      ],
+      "tone": 0.55,
+      "light": 0.3,
+      "rough": 0.3,
+      "metal": 1
+    }
+  },
+  "sets": {
+    "field-coat": {
+      "glove": {
+        "paint": "leather",
+        "to": 0.06,
+        "lift": 0.0008
+      },
+      "sleeves": {
+        "coat": {
+          "paint": "cloth",
+          "profile": [
+            [
+              0.012,
+              0.0085
+            ],
+            [
+              0.016,
+              0.0095
+            ],
+            [
+              0.066,
+              0.0105
+            ],
+            [
+              0.067,
+              0.0065
+            ],
+            [
+              0.16,
+              0.009
+            ],
+            [
+              0.3,
+              0.011
+            ],
+            [
+              0.42,
+              0.013
+            ]
+          ],
+          "plain": 0.06,
+          "wrinkle": 0.005,
+          "bands": [
+            {
+              "from": -1,
+              "to": 0.0165,
+              "paint": "ivory"
+            },
+            {
+              "from": 0.0165,
+              "to": 0.021,
+              "paint": "seam"
+            },
+            {
+              "from": 0.046,
+              "to": 0.052,
+              "paint": "red"
+            },
+            {
+              "from": 0.054,
+              "to": 0.0575,
+              "paint": "ivory"
+            },
+            {
+              "from": 0.0655,
+              "to": 0.0685,
+              "paint": "seam"
+            }
+          ],
+          "spots": [
+            {
+              "at": 0.033,
+              "round": 60,
+              "radius": 0.0045,
+              "paint": "gold"
+            },
+            {
+              "at": 0.033,
+              "round": 88,
+              "radius": 0.0045,
+              "paint": "gold"
+            }
+          ]
+        }
+      },
+      "paint": {
+        "skin": "skin"
+      }
+    }
+  }
+}

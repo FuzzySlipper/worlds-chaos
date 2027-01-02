@@ -8,7 +8,7 @@ from pathlib import Path
 
 try:
     import numpy as np
-except ImportError:  # `fps_clips.py bake --check` runs on machines without it.
+except ImportError:  # `bake.py bake --check` runs on machines without it.
     np = None
 
 WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}

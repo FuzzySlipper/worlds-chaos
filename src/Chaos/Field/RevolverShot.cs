@@ -69,8 +69,8 @@ internal sealed class RevolverShot(ReadOnlyMemory<AnimationJointInfo> rig, Revol
     private readonly uint contents = AnimationJoints.IndexOf(rig.Span, "Chamber contents");
     private readonly uint hammer = AnimationJoints.IndexOf(rig.Span, "Hammer");
     private readonly uint trigger = AnimationJoints.IndexOf(rig.Span, "Trigger");
-    private readonly uint index = AnimationJoints.IndexOf(rig.Span, "Dispatch index");
-    private readonly uint knuckle = AnimationJoints.IndexOf(rig.Span, "Dispatch knuckle");
+    private readonly uint index = HeldJoints.Hand(rig.Span, "Dispatch index");
+    private readonly uint knuckle = HeldJoints.Hand(rig.Span, "Dispatch knuckle");
     private readonly uint[] cases = Enumerable.Range(0, RevolverCylinder.Capacity)
         .Select(i => AnimationJoints.IndexOf(rig.Span, $"Case {i}")).ToArray();
     private readonly JointOverride[] joints = new JointOverride[6 + RevolverCylinder.Capacity];

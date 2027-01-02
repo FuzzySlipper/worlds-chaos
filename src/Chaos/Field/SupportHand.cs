@@ -21,7 +21,7 @@ internal sealed class SupportHand
 
     internal SupportHand(ReadOnlyMemory<AnimationJointInfo> rig)
     {
-        shootingThumb = AnimationJoints.IndexOf(rig.Span, "Shooting thumb");
+        shootingThumb = HeldJoints.Hand(rig.Span, "Shooting thumb");
         glove = new(rig);
         rifle = new(rig, flintlock: false);
     }

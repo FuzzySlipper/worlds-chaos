@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""The first-person clips as their keys ask for them.
+"""The first-person arms and their clips, as the recipe and the keys ask for them.
 
-    bake.py bake                       Bakes every clip into content/atelier/arms/arms.glb.
-    bake.py bake --check               Fails when the shipped arms were baked from other keys.
+    bake.py bake                       Bakes every clip into content/atelier/held/arms.glb.
+    bake.py bake --check               Fails when the shipped files were baked from other keys or models.
+    bake.py arms                       Builds the arms again from authoring/specs/arms/arms.json, then bakes.
     bake.py save CLIP --spec JSON      Takes an edited clip (the Studio tab's Save), then bakes.
     bake.py ease [CLIP ...]            Turns the forearms where a wrist stays bent further than a person would keep it.
     bake.py wrists                     Says which wrists still do.
 
-authoring/motion/arms holds each clip's keys as they are now, and its source folder the recorded clips with the keys traced
-from them. A bake moves a recorded clip by what changed between the two, so untouched keys play the recording exactly.
-Never edit the source folder: clips.py writes it.
+authoring/motion/arms holds each clip's keys as they are now, and its source folder the clips in full with the keys that
+stood for them then. A bake moves a clip by what changed between the two, so untouched keys play it exactly. Never edit the
+source folder.
 
 `<clip>` places the weapon, or the right hand where it holds none. `<clip>.left` places the left hand where it acts alone.
 The game's code times every action, so a clip keeps its length, and its marked keys their moments."""
@@ -20,6 +21,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -32,7 +34,10 @@ ROOT = Path(__file__).resolve().parents[3]
 KEYS = ROOT / "authoring/motion/arms"
 SOURCE = KEYS / "source"
 CLIPS = SOURCE / "arms.clips.glb"
-ARMS = ROOT / "content/atelier/arms/arms.glb"
+HELD = ROOT / "content/atelier/held"
+ARMS = HELD / "arms.glb"
+RECIPE = ROOT / "authoring/specs/arms/arms.json"
+LOOK = "field-coat"
 CAMERA = {"fovDeg": 55.1, "nearM": 0.02, "aspect": 16 / 9, "eyeAnchorM": [0, 0, 0], "fpsOffset": [0, 0, 0]}
 # The bake plays any bend its keys ask for. Studio's wrist check says which of them hurt.
 WRIST = {"flexion": 180, "extension": 180, "radial": 90, "ulnar": 90}
@@ -90,8 +95,16 @@ def moved(pack: Path, names: list[str], now: dict, was: dict, out: Path, ease: d
     return json.loads(done.stdout)["clips"]
 
 
-def baked(now: dict[str, dict]) -> tuple[dict, bytearray]:
-    """The gloves playing what the keys `now` ask for."""
+def text(spec: dict) -> str:
+    """Indented, with each key on a line of its own."""
+    def flat(match: re.Match) -> str:
+        return json.dumps(json.loads(match.group(0)), separators=(", ", ": "))
+
+    return re.sub(r"\{\s+\"(?:t|time)\": [^{}]*\}", flat, json.dumps(spec, indent=2, ensure_ascii=False)) + "\n"
+
+
+def baked(now: dict[str, dict], arms: Path = ARMS) -> tuple[dict, bytearray]:
+    """The arms playing what the keys `now` ask for."""
     was = specs(SOURCE)
     if lost := set(now) ^ set(was):
         raise SystemExit(f"These clips have keys in only one of {KEYS.name}/ and {SOURCE.name}/: {', '.join(sorted(lost))}")
@@ -106,13 +119,36 @@ def baked(now: dict[str, dict]) -> tuple[dict, bytearray]:
                 arms_glb.write_glb(before, *arms_glb.put_clips(source, packs, order))
                 moved(before, names, now, was, after)
                 packs.append(arms_glb.read_glb(after))
-    g, data = arms_glb.put_clips(arms_glb.read_glb(ARMS), packs, order)
+    g, data = arms_glb.put_clips(arms_glb.read_glb(arms), packs, order)
     g["asset"].setdefault("extras", {})["keys"] = made_from(now, was)
     return g, data
 
 
+def sheets() -> dict[Path, bytes]:
+    """The pictures inside each model, as files of their own: the game's shader takes them from there."""
+    out = {}
+    for path in sorted(HELD.glob("*.glb")):
+        g, data = arms_glb.read_glb(path)
+        for image, suffix in zip(g.get("images", []), ("", "-orm")):
+            view = g["bufferViews"][image["bufferView"]]
+            start = view.get("byteOffset", 0)
+            out[path.with_name(f"{path.stem}{suffix}.png")] = bytes(data[start:start + view["byteLength"]])
+    return out
+
+
+def about(g: dict) -> str:
+    """What the game reads beside the models: where each weapon lies on the weapon joint, and how long each clip is."""
+    rigs = [json.loads(p.read_text()) for p in sorted((KEYS / "rigs").glob("*.json"))]
+    lengths = {a["name"]: round(max(g["accessors"][s["input"]]["max"][0] for s in a["samplers"]), 5) for a in g["animations"]}
+    return json.dumps({"weapons": {r["id"]: {"at": r["socket"]["position"], "turn": r["socket"]["quaternion"]} for r in rigs if r["handBone"] == "weapon_r"},
+                       "clips": {name: {"length": length} for name, length in lengths.items()}}, indent=2) + "\n"
+
+
 def ship(arms: tuple[dict, bytearray]) -> None:
     arms_glb.write_glb(ARMS, *arms)
+    (HELD / "arms.json").write_text(about(arms[0]))
+    for path, picture in sheets().items():
+        path.write_bytes(picture)
     print(f"{ARMS.relative_to(ROOT)}: {len(arms[0]['animations'])} clips, {ARMS.stat().st_size / 1e6:.1f} MB")
 
 
@@ -253,14 +289,32 @@ def bake() -> None:
 
 
 def check() -> None:
-    if arms_glb.read_glb(ARMS)[0]["asset"].get("extras", {}).get("keys") != made_from(specs(), specs(SOURCE)):
-        raise SystemExit(f"{ARMS.relative_to(ROOT)} was not baked from these keys: run authoring/tools/arms/bake.py bake")
-    print("the shipped arms play what their keys ask for")
+    g, _ = arms_glb.read_glb(ARMS)
+    stale = [p for p, picture in sheets().items() if not p.exists() or p.read_bytes() != picture]
+    if g["asset"].get("extras", {}).get("keys") != made_from(specs(), specs(SOURCE)):
+        stale.append(ARMS)
+    if (HELD / "arms.json").read_text() != about(g):
+        stale.append(HELD / "arms.json")
+    if stale:
+        raise SystemExit(f"{', '.join(str(p.relative_to(ROOT)) for p in stale)}: out of date, run authoring/tools/arms/bake.py bake")
+    print("the shipped arms and weapons are what their keys and models ask for")
+
+
+def rebuild() -> None:
+    """The arms from their recipe. The clips are made for this skeleton, so a recipe that changes the body needs new ones."""
+    with tempfile.TemporaryDirectory() as td:
+        done = subprocess.run([studio(), "motion", "arms", RECIPE, "--set", LOOK, "--out-dir", td], capture_output=True, text=True)
+        if done.returncode:
+            raise SystemExit(done.stderr.strip() or done.stdout.strip())
+        built = Path(td) / f"{LOOK}.glb"
+        at = lambda path: {n["name"]: n.get("translation") for n in arms_glb.read_glb(path)[0]["nodes"] if n.get("name", "").endswith(("_l", "_r"))}  # noqa: E731
+        new, old = at(built), at(CLIPS)
+        if moved_joints := [n for n in old if max(abs(a - b) for a, b in zip(new.get(n, [9, 9, 9]), old[n])) > 1e-4]:
+            raise SystemExit(f"The recipe's body has another skeleton than the clips ({', '.join(moved_joints[:4])} …): the clips would not hold the weapons.")
+        ship(baked(specs(), built))
 
 
 def save(clip: str, edited: str) -> None:
-    import trace
-
     now = specs()
     if clip not in now:
         raise SystemExit(f"{clip} has no keys")
@@ -278,7 +332,7 @@ def save(clip: str, edited: str) -> None:
     # Nothing is written unless everything bakes.
     arms = baked(now)
     for name in [clip, *went]:
-        (KEYS / f"{name}.motion.json").write_text(trace.text(now[name]))
+        (KEYS / f"{name}.motion.json").write_text(text(now[name]))
     ship(arms)
     wrists([clip, *went])
     if went:
@@ -286,8 +340,6 @@ def save(clip: str, edited: str) -> None:
 
 
 def ease(only: list[str]) -> None:
-    import trace
-
     was, now = specs(), specs()
     if lost := set(only) - set(now):
         raise SystemExit(f"No keys for {', '.join(sorted(lost))}")
@@ -295,7 +347,7 @@ def ease(only: list[str]) -> None:
     arms = baked(now)
     changed = [n for n in now if asks(now[n]) != asks(was[n])]
     for name in changed:
-        (KEYS / f"{name}.motion.json").write_text(trace.text(now[name]))
+        (KEYS / f"{name}.motion.json").write_text(text(now[name]))
     ship(arms)
     print(f"Turned forearms in {len(changed)} clips")
     wrists(only or None)
@@ -305,6 +357,7 @@ def main(args: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     does = ap.add_subparsers(dest="does", required=True)
     does.add_parser("bake").add_argument("--check", action="store_true")
+    does.add_parser("arms")
     one = does.add_parser("save")
     one.add_argument("clip")
     one.add_argument("--spec", required=True, help="the edited spec as JSON, or - to read it")
@@ -315,6 +368,8 @@ def main(args: list[str] | None = None) -> None:
         save(got.clip, sys.stdin.read() if got.spec == "-" else got.spec)
     elif got.does == "ease":
         ease(got.clips)
+    elif got.does == "arms":
+        rebuild()
     elif got.does == "wrists":
         wrists()
     else:

@@ -34,13 +34,13 @@ internal sealed class FlintlockShot
         cock = Joint("Cock");
         steel = Joint("Frizzen");
         trigger = Joint("Trigger");
-        index = Joint(pistol ? "Dispatch index" : "Shooting index");
-        knuckleOrThumb = Joint(pistol ? "Dispatch knuckle" : "Shooting thumb");
+        index = HeldJoints.Hand(rig.Span, pistol ? "Dispatch index" : "Shooting index");
+        knuckleOrThumb = HeldJoints.Hand(rig.Span, pistol ? "Dispatch knuckle" : "Shooting thumb");
         flask = Joint("Priming flask");
         powder = Joint("Priming dust");
         if (pistol)
         {
-            lower = Joint("Lower hand");
+            lower = HeldJoints.Hand(rig.Span, "Lower hand");
             Whip = new(rig, flintlock: true);
         }
         else Rifle = new(rig, flintlock: true);

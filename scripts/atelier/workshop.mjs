@@ -1,6 +1,4 @@
 import { io, model, primitive, linear, output, attribute } from './glb.mjs';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { Matrix4 } from 'three';
 import { weld } from '@gltf-transform/functions';
@@ -53,24 +51,11 @@ export function skeleton() {
   };
 }
 
-// What a glove built into a model holds, for arms that play clips: the
-// centre line of each digit, and the joints that move it. See authoring/tools/arms.
-const grips = fileURLToPath(new URL('../../authoring/tools/arms/grips/', import.meta.url));
-
 // Local centimetres, X right, Y up, Z away. Each build owns a fresh mesh.
 export function workshop() {
   const pts = [],
     tris = [];
   const skinNormals = [];
-  const worn = [],
-    held = [];
-  // Everything built since start is glove and sleeve. Returns a copy of the
-  // grip, which a model that moves its glove afterwards has to move too.
-  function wear(start, grip) {
-    worn.length = pts.length;
-    worn.fill(true, start);
-    return held[held.push(structuredClone(grip)) - 1];
-  }
   function vert(p, skinNormal) {
     if (skinNormal) skinNormals[pts.length] = skinNormal;
     pts.push(p);
@@ -239,18 +224,7 @@ export function workshop() {
       s,
     );
   };
-  async function save(name, finish = {}) {
-    await write(name, finish, () => true);
-    if (!held.length) return;
-    const { bones } = finish.rig;
-    mkdirSync(grips, { recursive: true });
-    writeFileSync(grips + name + '.json', JSON.stringify({ joints: bones, hands: held }) + '\n');
-    // The same model without the hands, for arms that are a model of their own.
-    if (tris.every(({ a }) => worn[a])) return;
-    mkdirSync(output + 'bare', { recursive: true });
-    await write('bare/' + name, finish, ({ a }) => !worn[a]);
-  }
-  async function write(name, { rig, woodAxis = Z, brushed = false, metalAxis = Z }, keep) {
+  async function save(name, { rig, woodAxis = Z, brushed = false, metalAxis = Z } = {}) {
     const { doc, mesh } = model('Redgate ' + name);
     if (rig) {
       // Author pivots on the finished grip. Convert to parent-relative offsets
@@ -281,8 +255,6 @@ export function workshop() {
       const paint = linear('#' + ramp.split(' ')[5]);
       const supple = slot === 'leather' || slot === 'cloth' || slot === 'seam';
       const metal = slot === 'steel' || slot === 'iron' || slot === 'gold' || slot === 'bronze';
-      // For Asset Studio's first-person tab. The game has finishes of its own.
-      if (name.startsWith('bare/')) material.setMetallicFactor(metal ? 0.3 : 0).setRoughnessFactor(metal ? 0.5 : 0.9);
       const positions = [],
         normals = [],
         uv = [],
@@ -290,7 +262,7 @@ export function workshop() {
         joints = [],
         weights = [];
       for (const { a, b, c, m, n, s } of tris) {
-        if (m !== slot || !keep({ a })) continue;
+        if (m !== slot) continue;
         // Reflect Z into the Engine camera's -Z and reverse winding.
         for (const i of [a, c, b]) {
           const [x, y, z] = pts[i];
@@ -327,5 +299,5 @@ export function workshop() {
     await doc.transform(weld());
     await io.write(output + name + '.glb', doc);
   }
-  return { pts, vert, plate, rings, lathe, rod, slab, ribbon, tube, badge, band, fold, finger, wear, save };
+  return { pts, vert, plate, rings, lathe, rod, slab, ribbon, tube, badge, band, fold, finger, save };
 }

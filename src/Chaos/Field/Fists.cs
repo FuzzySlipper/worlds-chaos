@@ -12,7 +12,7 @@ internal sealed class Fists(ReadOnlyMemory<AnimationJointInfo> rig)
 {
     private readonly Arm left = new(rig, "Left", -1);
     private readonly Arm right = new(rig, "Right", 1);
-    private readonly uint rightArm = AnimationJoints.IndexOf(rig.Span, "Right arm");
+    private readonly uint rightArm = HeldJoints.Hand(rig.Span, "Right arm");
     private readonly JointOverride[] joints = new JointOverride[9];
     private bool cross;
     private Punch? queued;
@@ -66,10 +66,10 @@ internal sealed class Fists(ReadOnlyMemory<AnimationJointInfo> rig)
 
     private readonly struct Arm(ReadOnlyMemory<AnimationJointInfo> rig, string side, int sign)
     {
-        private readonly uint fist = AnimationJoints.IndexOf(rig.Span, side + " fist");
-        private readonly uint elbow = AnimationJoints.IndexOf(rig.Span, side + " forearm");
-        private readonly uint upper = AnimationJoints.IndexOf(rig.Span, side + " upper sleeve");
-        private readonly uint fold = AnimationJoints.IndexOf(rig.Span, side + " elbow fold");
+        private readonly uint fist = HeldJoints.Hand(rig.Span, side + " fist");
+        private readonly uint elbow = HeldJoints.Hand(rig.Span, side + " forearm");
+        private readonly uint upper = HeldJoints.Hand(rig.Span, side + " upper sleeve");
+        private readonly uint fold = HeldJoints.Hand(rig.Span, side + " elbow fold");
 
         internal void Place(Span<JointOverride> pose, Transform hold, Vector3 target, float roll, float drive, float hook)
         {

@@ -34,7 +34,7 @@ internal sealed class SupportGlove
 
     internal SupportGlove(ReadOnlyMemory<AnimationJointInfo> rig)
     {
-        uint Joint(string name) => AnimationJoints.IndexOf(rig.Span, name);
+        uint Joint(string name) => HeldJoints.Hand(rig.Span, name);
         palm = Joint("Support palm");
         cuff = Joint("Support cuff");
         sleeve = new(Joint("Elbow"), Joint("Upper sleeve"), Joint("Elbow fold"), Elbow - Wrist, Pole);
